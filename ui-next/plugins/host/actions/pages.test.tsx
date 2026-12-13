@@ -48,7 +48,10 @@ function windowHost() {
   const actions = createActionHost({ plugins: pluginSource([owner]), connections, tabs, load });
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: connectionID } } });
   const tabId = tabs.getSnapshot().active;
-  if (tabId === null) throw new Error('Expected an active tab');
+  if (tabId === null) {
+    throw new Error('Expected an active tab');
+  }
+
   const location = tabs.getSnapshot().tabs[tabId].location;
   const options = { actions, entry: owner, location, tabId, connection: connectionID, selection: undefined, chosen: undefined };
   return { actions, load, options, stop: actions.attach() };
@@ -65,9 +68,13 @@ it('warms acquisition-only scopes without reading rows and withdraws a revised f
       getRowKey: (value: typeof row) => value.id,
       view: { actionRecord, actionTypeTarget: type },
     }));
-    await act(async () => { result.current.bind?.([row], 'applied', () => filterOK); });
+    await act(async () => {
+      result.current.bind?.([row], 'applied', () => filterOK); 
+    });
     expect(actionRecord).not.toHaveBeenCalled();
-    act(() => { result.current.onRowFocus?.(row, row.id); });
+    act(() => {
+      result.current.onRowFocus?.(row, row.id); 
+    });
     const [focused] = actions.active();
     expect(focused?.ref.action).toBe('restart');
     expect(actions.current(focused)).toBe(true);
@@ -75,14 +82,22 @@ it('warms acquisition-only scopes without reading rows and withdraws a revised f
     expect(actions.current(focused)).toBe(false);
     filterOK = true;
     shown = record('2');
-    act(() => { result.current.bind?.([row], 'applied', () => true); });
+    act(() => {
+      result.current.bind?.([row], 'applied', () => true); 
+    });
     expect(actions.active()).toEqual([]);
     expect(actions.current(focused)).toBe(false);
-    act(() => { result.current.onRowFocus?.(row, row.id); });
+    act(() => {
+      result.current.onRowFocus?.(row, row.id); 
+    });
     expect(actions.active()[0]?.ref.action).toBe('restart');
-    act(() => { result.current.bind?.([], 'filtered', () => true); });
+    act(() => {
+      result.current.bind?.([], 'filtered', () => true); 
+    });
     expect(actions.active()).toEqual([]);
-    act(() => { result.current.bind?.([row], 'applied', () => true); });
+    act(() => {
+      result.current.bind?.([row], 'applied', () => true); 
+    });
     expect(actions.active()).toEqual([]);
   } finally {
     stop();
@@ -94,8 +109,12 @@ it('does not start discovery on a mixed-list row press', async () => {
   const actionRecord = vi.fn(() => record('1'));
   try {
     const { result } = renderHook(() => useListActionPage({ ...options, view: { actionRecord }, getRowKey: (value: typeof row) => value.id }));
-    await act(async () => { result.current.bind?.([row], undefined, undefined); });
-    act(() => { result.current.onRowFocus?.(row, row.id); });
+    await act(async () => {
+      result.current.bind?.([row], undefined, undefined); 
+    });
+    act(() => {
+      result.current.onRowFocus?.(row, row.id); 
+    });
     expect(load.mock.calls.map(([, , type]) => type)).toEqual(['', '']);
     expect(actionRecord).not.toHaveBeenCalled();
     expect(actions.active()).toEqual([]);
@@ -117,14 +136,18 @@ it('adopts first readiness on live detail, then rejects generation changes and r
       useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing } });
     }, { initialProps: { refreshing: true } });
     expect(resolve).not.toHaveBeenCalled();
-    await act(async () => { rerender({ refreshing: false }); });
+    await act(async () => {
+      rerender({ refreshing: false }); 
+    });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
     readiness.generation = 1;
     expect(actions.current(item)).toBe(true);
     readiness.generation = 2;
     expect(actions.current(item)).toBe(false);
-    act(() => { rerender({ refreshing: true }); });
+    act(() => {
+      rerender({ refreshing: true }); 
+    });
     expect(actions.active()).toEqual([]);
   } finally {
     stop();

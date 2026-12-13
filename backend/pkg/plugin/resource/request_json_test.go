@@ -107,6 +107,11 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 		}},
 		"invalid": {{ID: "inspect", Scope: sdkaction.ScopeInstance}},
 	}
+	changed := catalogs["declared"][0]
+	changed.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+		"revision": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740992")},
+	}}
+	catalogs["changed"] = []sdkaction.Descriptor{changed}
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
 		GetActionsFunc: func(_ context.Context, route resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 			return catalogs[route.Connection], nil
@@ -139,6 +144,32 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	var descriptor sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(selected), &descriptor))
 	require.Equal(t, decoded[0], descriptor)
+
+	type pinnedDescriptor struct {
+		Descriptor sdkaction.Descriptor `json:"descriptor"`
+		Digest     string               `json:"digest"`
+	}
+	listPinned := func(connection string) ([]pinnedDescriptor, string) {
+		t.Helper()
+		wire, pinErr := binding.ListPinned(ctx, "p1", actions.CatalogRoute{Connection: connection}, "pods")
+		require.NoError(t, pinErr)
+		var pinned []pinnedDescriptor
+		require.NoError(t, json.Unmarshal([]byte(wire), &pinned))
+		return pinned, wire
+	}
+	pinned, wire := listPinned("declared")
+	require.Contains(t, wire, `"minimum":`+minimum)
+	require.Len(t, pinned, 1)
+	require.Equal(t, decoded[0], pinned[0].Descriptor)
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	require.Equal(t, digest, pinned[0].Digest)
+
+	changedPin, _ := listPinned("changed")
+	require.Len(t, changedPin, 1)
+	require.NotEqual(t, pinned[0].Digest, changedPin[0].Digest, "a schema-only edit invalidates the pin")
+	_, empty := listPinned("undeclared")
+	require.Equal(t, "[]", empty)
 
 	encoded, err = getActions("invalid")
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)

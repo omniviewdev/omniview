@@ -304,7 +304,44 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	require.True(t, acknowledged, "a late withdrawal must not discard an already completed reply")
 }
 
-func TestNativeDeleteWithdrawalRevokesOnlyItsPendingOwner(t *testing.T) {
+func TestNativeDeleteWithdrawalMatchesOnlyItsWindowAndPlugin(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	var sent atomic.Int32
+	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one")
+	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
+	owner, other := windows.Context(open(1)), windows.Context(open(2))
+
+	presented, approve := holdDeleteConsent(ctrl)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.RunDeleteBatch(owner, "p1", input)
+		done <- err
+	}()
+	waitForDeleteConsent(t, presented)
+
+	acknowledged, err := ctrl.WithdrawDelete(other, "p1", input.Token)
+	require.NoError(t, err)
+	require.True(t, acknowledged)
+	acknowledged, err = ctrl.WithdrawDelete(owner, "different-plugin", input.Token)
+	require.NoError(t, err)
+	require.True(t, acknowledged)
+	_, err = ctrl.RunDeleteBatch(owner, "p1", input)
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+
+	close(approve)
+	require.NoError(t, waitForDeleteConsent(t, done))
+	require.EqualValues(t, 1, sent.Load(), "another window or plugin must not revoke this run")
+}
+
+func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
@@ -317,31 +354,26 @@ func TestNativeDeleteWithdrawalRevokesOnlyItsPendingOwner(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one")
 	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
-	owner, other := windows.Context(open(1)), windows.Context(open(2))
-	found, err := ctrl.WithdrawDelete(owner, "p1", input.Token)
-	require.NoError(t, err)
-	require.False(t, found, "unknown token allows caller to cancel its original transport")
-
+	owner := windows.Context(open(1))
 	presented, _ := holdDeleteConsent(ctrl)
+
+	acknowledged, err := ctrl.WithdrawDelete(owner, "p1", input.Token)
+	require.NoError(t, err)
+	require.True(t, acknowledged)
+	_, err = ctrl.RunDeleteBatch(owner, "p1", input)
+	require.True(t, requireAppError(t, err).NotDispatched)
+	require.Empty(t, presented)
+
+	input.Token = uuid.NewString()
 	done := make(chan error, 1)
 	go func() {
 		_, err := ctrl.RunDeleteBatch(owner, "p1", input)
 		done <- err
 	}()
 	waitForDeleteConsent(t, presented)
-
-	found, err = ctrl.WithdrawDelete(other, "p1", input.Token)
+	acknowledged, err = ctrl.WithdrawDelete(owner, "p1", input.Token)
 	require.NoError(t, err)
-	require.False(t, found)
-	found, err = ctrl.WithdrawDelete(owner, "different-plugin", input.Token)
-	require.NoError(t, err)
-	require.False(t, found)
-	_, err = ctrl.RunDeleteBatch(owner, "p1", input)
-	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
-
-	found, err = ctrl.WithdrawDelete(owner, "p1", input.Token)
-	require.NoError(t, err)
-	require.True(t, found)
+	require.True(t, acknowledged)
 	problem := requireAppError(t, waitForDeleteConsent(t, done))
 	require.Equal(t, "CANCELLED", problem.Code)
 	require.True(t, problem.NotDispatched)

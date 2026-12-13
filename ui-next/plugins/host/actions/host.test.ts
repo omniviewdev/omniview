@@ -11,10 +11,12 @@ const north = connection(owner.id, 'north', 'North');
 const south = connection(owner.id, 'south', 'South');
 const widget: NonNullable<ActionTargetV1['typeTarget']> = { provider: 'acme', authority: 'native', type: 'widgets', scope: [] };
 const pluginTarget: ActionTargetV1 = { pluginID: owner.id, route: { connection: '' } };
-const stops: (() => void)[] = [];
+const stops: Array<() => void> = [];
 
 afterEach(() => {
-  for (const stop of stops.splice(0).reverse()) stop();
+  for (const stop of stops.splice(0).reverse()) {
+    stop();
+  }
 });
 
 function descriptor(id: string, scope: ActionDescriptor['scope']): ActionDescriptor {
@@ -25,8 +27,8 @@ function windowHost() {
   const plugins = pluginSource([owner]);
   const connections = connectionStore([north, south]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
-  const requests: { connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }[] = [];
-  const actions = createActionHost({ plugins, connections, tabs, load: (_plugin, route, type) => {
+  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
+  const actions = createActionHost({ plugins, connections, tabs, load: async (_plugin, route, type) => {
     const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ connection: route.connection, type, resolve });
     return promise;
@@ -35,9 +37,13 @@ function windowHost() {
   function open(connection: string): ActionPagePlace {
     tabs.open({ route: route(connection) }, { how: 'new' });
     const { active, tabs: byId } = tabs.getSnapshot();
-    if (active === null) throw new Error('Expected an active tab');
+    if (active === null) {
+      throw new Error('Expected an active tab');
+    }
+
     return { entry: owner, location: byId[active].location, tabId: active, connection };
   }
+
   const stop = actions.attach();
   stops.push(stop);
   const ids = () => actions.active().map(action => action.ref.action);

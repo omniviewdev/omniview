@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -303,7 +304,7 @@ func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) Snapsho
 	if err := reader.load(); err != nil {
 		t.Fatal(err)
 	}
-	return reader.snapshotLocked()
+	return reader.snapshotLocked(invocation.Principal{})
 }
 
 func actionBaselineRecord(t *testing.T, snapshot Snapshot, id string) sdk.Record {
@@ -348,7 +349,7 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 		}
 		for _, r := range change.Records {
 			disk, ok := reader.state.Records[r.ID]
-			if !ok || !reflect.DeepEqual(viewRecord(disk), r) {
+			if !ok || !reflect.DeepEqual(reader.viewRecordLocked(disk, invocation.Principal{}), r) {
 				publishErr = fmt.Errorf("published activity differs from disk at revision %d: got %+v, want %+v", change.Revision, r, disk.Record)
 				return
 			}

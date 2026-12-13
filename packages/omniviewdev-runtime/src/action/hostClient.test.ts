@@ -6,6 +6,7 @@ import type { ActionRequest } from '../resource/v2/domain';
 import { decodeActionDescriptor } from './catalogJSON';
 import { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch, withdrawDeleteBatch } from './hostClient';
 import type { ConfirmExtensionCommandRequest, DeleteBatchResult } from './hostTypes';
+import { startResourceAction } from './tracked';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({ Call: { ByName: native.invoke } }));
@@ -66,6 +67,27 @@ describe('host action run lanes', () => {
     expect(retry.retryOf).toBe('first-attempt');
     expect(retry.request.input).toEqual(request.input);
     expect(retry).not.toHaveProperty('parentId');
+  });
+
+  it.each(['tracked', 'bulk', 'retry'] as const)('observes the raw %s receipt even if its projection is cancelled in the same turn', async lane => {
+    const reply = CancellablePromise.withResolvers<{ record: ActivityRecord }>();
+    const nativeCancel = vi.fn();
+    reply.oncancelled = nativeCancel;
+    native.invoke.mockReturnValueOnce(reply.promise);
+    const observe = vi.fn();
+    const pending = lane === 'tracked'
+      ? startResourceAction({ pluginID, request, presentation: { title: 'Resize' } }, observe)
+      : lane === 'bulk'
+        ? runBulkAction(pluginID, { requests: [request] }, observe)
+        : retryAction(pluginID, { retryOf: 'first', request }, observe);
+    const stopped = expect(pending).rejects.toMatchObject({ name: 'CancelError' });
+
+    reply.resolve({ record });
+    await pending.cancel();
+    await stopped;
+
+    expect(observe).toHaveBeenCalledExactlyOnceWith(record);
+    expect(nativeCancel).not.toHaveBeenCalled();
   });
 
   it('returns the native deletion dispositions without treating an uncertain target as accepted', async () => {

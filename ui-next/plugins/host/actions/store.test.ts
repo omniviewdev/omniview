@@ -19,8 +19,8 @@ function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDe
 }
 
 function deferredCatalog() {
-  const requests: { connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }[] = [];
-  const store = createActionStore((_plugin, route, key) => {
+  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
+  const store = createActionStore(async (_plugin, route, key) => {
     const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
     requests.push({ connection: route.connection, type: key, resolve });
     return promise;
@@ -201,7 +201,7 @@ describe('window action store', () => {
 
   it('suppresses errors until explicit refresh, and dispose fences later completion', async () => {
     const finish = Promise.withResolvers<readonly ActionDescriptor[]>();
-    const load = vi.fn(() => finish.promise);
+    const load = vi.fn(async () => finish.promise);
     load.mockRejectedValueOnce(new Error('disconnected'));
     const store = createActionStore(load);
     store.retain(a);

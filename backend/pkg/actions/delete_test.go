@@ -12,7 +12,7 @@ import (
 )
 
 func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
-	input := DeleteBatchRequest{Route: resourcev2.AccessRoute{Connection: "route"}, Targets: make([]DeleteBatchTarget, 51)}
+	input := DeleteBatchRequest{Route: resourcev2.AccessRoute{Connection: "route"}, Targets: make([]DeleteBatchTarget, 51), Token: ""}
 	for i := range input.Targets {
 		input.Targets[i] = DeleteBatchTarget{Reference: resourcev2.ResourceReference{
 			Address: resourcev2.ResourceAddress{
@@ -23,7 +23,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 		}, ExpectedRevision: new("revision")}
 	}
 	for _, size := range []int{0, 1, 3, 50, 51} {
-		batch := DeleteBatchRequest{Route: input.Route, Targets: input.Targets[:size]}
+		batch := DeleteBatchRequest{Route: input.Route, Targets: input.Targets[:size], Token: ""}
 		_, err := ownDeleteBatch(batch)
 		if size == 0 || size > 50 {
 			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
@@ -36,7 +36,7 @@ func TestDeleteBatchRequiresOneBoundedExactSet(t *testing.T) {
 	duplicate.Reference.Incarnation = new("different-incarnation")
 	duplicate.Reference.Address.Scope = slices.Clone(duplicate.Reference.Address.Scope)
 	slices.Reverse(duplicate.Reference.Address.Scope)
-	batch := DeleteBatchRequest{Route: input.Route, Targets: []DeleteBatchTarget{input.Targets[0], duplicate}}
+	batch := DeleteBatchRequest{Route: input.Route, Targets: []DeleteBatchTarget{input.Targets[0], duplicate}, Token: ""}
 	_, err := ownDeleteBatch(batch)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "different scope order and incarnation do not make new addresses")
 

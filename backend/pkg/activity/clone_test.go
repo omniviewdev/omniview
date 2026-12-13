@@ -3,6 +3,7 @@ package activity
 import (
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -56,7 +57,9 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 		{Record: sdk.Record{ID: "second", Task: &sdk.Task{State: "paused"}}, Owner: "native:alpha", Actor: nil, NativeAction: nil},
 	}
 	removed := []string{"removed"}
-	cloned := viewChange(3, records, removed)
+	var service Service
+	service.state.Revision = 3
+	cloned := service.viewChangeLocked(invocation.Principal{}, records, removed)
 	cloned.RemovedIDs[0] = "overwritten"
 	cloned.Records[1].ID = "overwritten"
 	cloned.Records[1].Task.State = "succeeded"

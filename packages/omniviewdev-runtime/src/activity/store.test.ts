@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityStore, connectActivityStore } from './store';
-import type { ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
+import type { ActivityAction, ActivityRecord, ActivityChange, ActivitySnapshot } from './types';
 
 function record(
   id: string,
@@ -22,6 +22,76 @@ function record(
 }
 
 describe('revisioned activity read model', () => {
+  it.each(['event before hydration', 'event after hydration'] as const)(
+    'permanently withdraws same-revision alert fixes (%s)',
+    (order) => {
+      const store = new ActivityStore();
+      const route = { connection: 'cluster' };
+      const reference = {
+        address: { provider: 'alpha', authority: 'authority', type: 'pod', scope: [], id: 'item' },
+      };
+      const open: ActivityAction = {
+        id: 'open', kind: 'navigate-resource', label: 'Open',
+        target: { pluginID: 'alpha', targetId: 'pod', representation: 'default', route, reference },
+      };
+      const fix: ActivityAction = {
+        id: 'fix', kind: 'resource-action', label: 'Fix',
+        intent: { pluginID: 'alpha', request: { action: 'restart', route, reference, input: { kind: 'null' } } },
+      };
+      const original: ActivityRecord = {
+        ...record('alert', 2), kind: 'alert', alert: { state: 'firing', key: 'pressure', occurrences: 1 },
+        presentation: { title: 'Pressure', actions: [open, fix] },
+      };
+      delete original.task;
+      const redacted = { ...original, presentation: { title: 'Pressure', actions: [open] } };
+      const snapshot = { revision: 5, records: [original] };
+      if (order === 'event after hydration') store.applySnapshot(snapshot);
+      store.applyChange({ revision: 5, records: [redacted] });
+
+      // A preceding Attach or snapshot response with the same durable
+      // revision cannot regrant authority.
+      store.applySnapshot(snapshot);
+      store.applyChange(snapshot);
+      expect(store.getSnapshot().records).toEqual([redacted]);
+
+      const refreshed: ActivityRecord = {
+        ...original, revision: 6, alert: { state: 'firing', key: 'pressure', occurrences: 2 },
+      };
+      store.applyChange({ revision: 6, records: [refreshed] });
+      store.applyChange({ revision: 5, records: [redacted] });
+      expect(store.getSnapshot().records).toEqual([refreshed]);
+    },
+  );
+
+  it.each(['change', 'snapshot'] as const)('fills retry metadata from an equal-revision host %s', (frame) => {
+    const store = new ActivityStore();
+    const receipt: ActivityRecord = {
+      ...record('attempt', 3),
+      task: { state: 'failed', cancellation: 'unsupported' },
+    };
+    const projected: ActivityRecord = {
+      ...receipt, actor: { kind: 'you' }, retryRootId: 'root', attempt: 2, retryEligible: true,
+      typeTarget: { provider: 'alpha', authority: 'authority', type: 'pod', scope: [] },
+    };
+    const observation = { revision: 3, records: [projected] };
+    store.applyRecord(receipt);
+    if (frame === 'change') store.applyChange(observation);
+    else store.applySnapshot(observation);
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  it('does not restore a scoped batch Cancel from an equal-revision receipt', () => {
+    const store = new ActivityStore();
+    const receipt = record('batch', 2);
+    const projected: ActivityRecord = {
+      ...receipt, batchSize: 2, task: { state: 'running', cancellation: 'unsupported' },
+    };
+    store.applyRecord(receipt);
+    store.applySnapshot({ revision: 2, records: [projected] });
+    store.applyChange({ revision: 2, records: [{ ...receipt, batchSize: 2 }] });
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
   it('merges hydration without rolling back newer records or removals', () => {
     const store = new ActivityStore();
     store.applyChange({

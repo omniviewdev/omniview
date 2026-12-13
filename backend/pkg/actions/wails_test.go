@@ -57,7 +57,7 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 			time.Sleep(3 * sweep)
 			synctest.Wait()
 		}()
-		service := NewService(&wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil)
+		service := NewService(&wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil)
 		route := CatalogRoute{Connection: "conn-1"}
 		pageCall := func(page *wailsTestPage) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, page), page.client)
@@ -83,7 +83,7 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		_, err = service.ListPinned(stale, "p1", route, "opaque")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
 		requireActionBindingCode(t, get(stale), "UNAVAILABLE")
-		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneCommand} {
+		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, laneCommand} {
 			_, err = service.Run(stale, "p1", lane, `{"invalid":"not dispatched"}`)
 			requireActionBindingCode(t, err, "UNAVAILABLE")
 		}
@@ -127,10 +127,11 @@ func (*wailsTestNativePage) OnWindowEvent(events.WindowEventType, func(*applicat
 
 type wailsLaneController struct {
 	*Hub
-	bulk    func(context.Context, string, BulkRequest) (sdkactivity.Record, error)
-	retry   func(context.Context, string, RetryRequest) (sdkactivity.Record, error)
-	delete  func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
-	command func(context.Context, string, CommandRequest) (bool, error)
+	bulk           func(context.Context, string, BulkRequest) (sdkactivity.Record, error)
+	retry          func(context.Context, string, RetryRequest) (sdkactivity.Record, error)
+	delete         func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
+	withdrawDelete func(context.Context, string, string) (bool, error)
+	command        func(context.Context, string, CommandRequest) (bool, error)
 }
 
 func (c *wailsLaneController) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (sdkactivity.Record, error) {
@@ -143,6 +144,10 @@ func (c *wailsLaneController) RetryAction(ctx context.Context, pluginID string, 
 
 func (c *wailsLaneController) RunDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest) (DeleteBatchResult, error) {
 	return c.delete(ctx, pluginID, input)
+}
+
+func (c *wailsLaneController) WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error) {
+	return c.withdrawDelete(ctx, pluginID, token)
 }
 
 func (c *wailsLaneController) ConfirmExtensionCommand(ctx context.Context, _ invocation.AuthenticatedWindows, _ CommandResolver, pluginID string, input CommandRequest) (bool, error) {
@@ -165,6 +170,8 @@ func newWailsLaneFixture(t *testing.T, controller *wailsLaneController) (*Servic
 const wailsTestActionJSON = `{"action":"restart","input":{"kind":"int64","value":"9007199254740993"}}`
 const wailsTestCommandJSON = `{"point":"owner/point@1","offer":"p1/command","ownerGeneration":"g1","contributorGeneration":"g2","target":{"subject":"deployment","scopeKey":"selected"},"input":{"count":9007199254740993}}`
 const wailsTestDeleteReferenceJSON = `{"address":{"provider":"native","authority":"bound","type":"objects","scope":[],"id":"opaque"}}`
+const wailsTestDeleteToken = "b22f2779-810f-4e15-be3a-27fc999ad25a"
+const wailsTestDeleteWithdrawJSON = `{"token":"` + wailsTestDeleteToken + `"}`
 
 func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 	const action = wailsTestActionJSON
@@ -194,6 +201,13 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		{"delete null route", laneDelete, `{"route":null,"targets":[]}`},
 		{"delete ambiguous revision", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":` + wailsTestDeleteReferenceJSON + `,"expectedRevision":"v1","ExpectedRevision":"v2"}]}`},
 		{"delete null revision", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":` + wailsTestDeleteReferenceJSON + `,"expectedRevision":null}]}`},
+		{"delete missing token", laneDelete, `{"route":{"connection":"c"},"targets":[]}`},
+		{"delete withdrawal missing token", laneDeleteWithdraw, `{}`},
+		{"delete withdrawal null token", laneDeleteWithdraw, `{"token":null}`},
+		{"delete withdrawal case alias", laneDeleteWithdraw, `{"Token":"` + wailsTestDeleteToken + `"}`},
+		{"delete withdrawal duplicate token", laneDeleteWithdraw, `{"token":"` + wailsTestDeleteToken + `","token":"replacement"}`},
+		{"delete withdrawal caller owner", laneDeleteWithdraw, `{"token":"` + wailsTestDeleteToken + `","ownerId":"other-window"}`},
+		{"delete withdrawal caller plugin", laneDeleteWithdraw, `{"token":"` + wailsTestDeleteToken + `","pluginID":"other-plugin"}`},
 		{"command caller approval", laneCommand, wailsTestCommandJSON[:len(wailsTestCommandJSON)-1] + `,"approved":true}`},
 		{"command ambiguous generation", laneCommand, wailsTestCommandJSON[:len(wailsTestCommandJSON)-1] + `,"OwnerGeneration":"g2"}`},
 		{"command missing provenance", laneCommand, `{"point":"owner/point@1","offer":"p1/command","target":{"subject":"deployment","scopeKey":"selected"},"input":{}}`},
@@ -204,8 +218,11 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := service.Run(ctx, "p1", test.lane, test.encoded)
 			app := requireActionBindingCode(t, err, "INVALID_REQUEST")
-			if test.lane == laneDelete {
+			switch test.lane {
+			case laneDelete:
 				require.True(t, app.NotDispatched)
+			case laneDeleteWithdraw:
+				require.False(t, app.NotDispatched, "a malformed withdrawal says nothing about the delete request")
 			}
 			require.Empty(t, result)
 		})
@@ -240,11 +257,17 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		requireCaller(ctx, pluginID)
 		require.Equal(t, "conn-1", input.Route.Connection)
 		require.Len(t, input.Targets, 1)
+		require.Equal(t, wailsTestDeleteToken, input.Token)
 		require.NotNil(t, input.Targets[0].ExpectedRevision)
 		require.Equal(t, "v1", *input.Targets[0].ExpectedRevision)
 		return DeleteBatchResult{Record: sdkactivity.Record{ID: "delete-parent"}, Outcomes: nil}, nil
 	}
 	var answer bool
+	controller.withdrawDelete = func(ctx context.Context, pluginID, token string) (bool, error) {
+		requireCaller(ctx, pluginID)
+		require.Equal(t, wailsTestDeleteToken, token)
+		return true, nil
+	}
 	controller.command = func(ctx context.Context, pluginID string, input CommandRequest) (bool, error) {
 		requireCaller(ctx, pluginID)
 		require.Equal(t, "g2", input.ContributorGeneration)
@@ -264,10 +287,16 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 	require.NotNil(t, retry.Record)
 	require.Equal(t, "retry-attempt", retry.Record.ID)
 
-	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`,"expectedRevision":"v1"}]}`)
+	deletion, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`,"expectedRevision":"v1"}],"token":"`+wailsTestDeleteToken+`"}`)
 	require.NoError(t, err)
 	require.NotNil(t, deletion.Delete)
 	require.Equal(t, "delete-parent", deletion.Delete.Record.ID)
+
+	withdrawal, err := service.Run(ctx, "p1", laneDeleteWithdraw, wailsTestDeleteWithdrawJSON)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(withdrawal)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"value":{"kind":"bool","value":true}}`, string(encoded))
 
 	for _, test := range []struct {
 		answer bool
@@ -277,9 +306,9 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		{true, `{"value":{"kind":"bool","value":true}}`},
 	} {
 		answer = test.answer
-		command, err := service.Run(ctx, "p1", laneCommand, wailsTestCommandJSON)
+		result, err := service.Run(ctx, "p1", laneCommand, wailsTestCommandJSON)
 		require.NoError(t, err)
-		encoded, err := json.Marshal(command)
+		encoded, err := json.Marshal(result)
 		require.NoError(t, err)
 		require.JSONEq(t, test.wire, string(encoded))
 	}
@@ -293,9 +322,17 @@ func TestWailsRunRejectsOversizedCommandBeforeDecoding(t *testing.T) {
 	require.Empty(t, result)
 }
 
+func TestWailsRunRejectsOversizedDeleteWithdrawal(t *testing.T) {
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	result, err := service.Run(ctx, "p1", laneDeleteWithdraw, `{"token":"`+strings.Repeat("x", 512)+`"}`)
+	app := requireActionBindingCode(t, err, "RESOURCE_LIMIT")
+	require.False(t, app.NotDispatched)
+	require.Empty(t, result)
+}
+
 func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {
 	controller := &wailsLaneController{
-		Hub: nil, bulk: nil, retry: nil,
+		Hub: nil, bulk: nil, retry: nil, withdrawDelete: nil,
 		delete: func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error) {
 			failure := apperror.ForResource(resourcev2.NewError("CONFLICT", "Delete admission expired."), "native-request")
 			failure.NotDispatched = true
@@ -306,7 +343,7 @@ func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {
 		},
 	}
 	service, ctx, _ := newWailsLaneFixture(t, controller)
-	deleteResult, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`}]}`)
+	deleteResult, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`}],"token":"`+wailsTestDeleteToken+`"}`)
 	requireActionBindingCode(t, err, "CONFLICT")
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
@@ -322,7 +359,7 @@ func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {
 func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
 	refusal := apperror.ForResource(resourcev2.NewError("INVALID_REQUEST", "Select resources first."), "")
 	controller := &wailsLaneController{
-		Hub: nil, retry: nil, command: nil,
+		Hub: nil, retry: nil, withdrawDelete: nil, command: nil,
 		bulk: func(context.Context, string, BulkRequest) (sdkactivity.Record, error) {
 			return sdkactivity.Record{}, refusal
 		},
@@ -336,7 +373,7 @@ func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
 	_, err := service.Run(ctx, "p1", laneBulk, `{"requests":[]}`)
 	bulk := requireActionBindingCode(t, err, "INVALID_REQUEST")
 
-	_, err = service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[]}`)
+	_, err = service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[],"token":"`+wailsTestDeleteToken+`"}`)
 	deletion := requireActionBindingCode(t, err, "INVALID_REQUEST")
 	require.True(t, deletion.NotDispatched)
 	require.NotEqual(t, bulk.RequestID, deletion.RequestID)
@@ -345,7 +382,7 @@ func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
 
 func TestWailsRunAdmitsCallerBeforeDecodingNewLanes(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
-	for _, lane := range []string{laneBulk, laneRetry, laneDelete, laneCommand} {
+	for _, lane := range []string{laneBulk, laneRetry, laneDelete, laneDeleteWithdraw, laneCommand} {
 		t.Run(lane, func(t *testing.T) {
 			page := ctx.Value(application.WindowKey)
 			fallback := context.WithValue(invocation.HostContext(t.Context()), application.WindowKey, page)

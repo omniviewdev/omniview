@@ -22,7 +22,10 @@ function mount(schema: Schema, validate?: (action: ActionItemV1, input: Value) =
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   const action = item(schema);
-  const validateInput = validate === undefined ? undefined : (input: Value) => validate(action, input);
+  const validateInput = validate === undefined ? undefined : (input: Value) => {
+    validate(action, input); 
+  };
+
   const view = render(<ActionParameters item={action} validateInput={validateInput} onSubmit={onSubmit} onCancel={onCancel} />);
   return { onSubmit, onCancel, ...view };
 }
@@ -33,6 +36,7 @@ const select = (root: HTMLElement, name: string, option: string) => {
   const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
   fireEvent.change(field, { target: { value: choice.value } });
 };
+
 const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name }));
 
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {
@@ -111,6 +115,7 @@ it('allows explicit integral doubles in an integer schema without rounding plain
     expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/whole number/);
     expect(onSubmit).not.toHaveBeenCalled();
   }
+
   text('count', '1e24');
   click('Continue');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { count: { kind: 'double', value: 1e24 } } });
@@ -171,11 +176,14 @@ it('keeps the form open when tagged nesting exceeds the actual unary envelope de
   for (let depth = 0; depth < 29; depth++) {
     child = { type: 'object', additionalProperties: false, required: ['node'], properties: { node: child } };
   }
+
   const { onSubmit } = mount({
     type: 'object', additionalProperties: false, required: ['node'], properties: { node: child },
-  }, ({ ref, descriptor: expectedDescriptor }, input) => assertHostActionRequestBudget(ref.target.pluginID, {
-    lane: 'unary', request: { route: ref.target.route, action: ref.action, expectedDescriptor, input },
-  }));
+  }, ({ ref, descriptor: expectedDescriptor }, input) => {
+    assertHostActionRequestBudget(ref.target.pluginID, {
+      lane: 'unary', request: { route: ref.target.route, action: ref.action, expectedDescriptor, input },
+    }); 
+  });
   click('Add item');
   const inner = screen.getByRole('group', { name: 'Item 1' });
   click('Add item', within(inner));

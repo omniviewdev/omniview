@@ -8,7 +8,7 @@ import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
 
 const native = vi.hoisted(() => ({ callHostAction: vi.fn(), startResourceAction: vi.fn() }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<object>(), ...native }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
 beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());
@@ -39,7 +39,7 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   const { runner, action } = setup();
   const payload = '<img src=x onerror=alert(1)>';
   native.callHostAction.mockResolvedValue({ kind: 'map', value: { sample: { kind: 'string', value: payload } } });
-  await act(() => runner.runAction(action));
+  await act(async () => runner.runAction(action));
   const dialog = screen.getByRole('dialog', { name: 'Action result' });
   expect(within(dialog).getByText(`{"sample":"${payload}"}`)).toBeVisible();
   expect(dialog.querySelector('img')).toBeNull();
@@ -53,25 +53,35 @@ it('has no local approval controls while the host handles confirmation', async (
   const { runner, action } = setup();
   const pending = Promise.withResolvers<Value>();
   native.callHostAction.mockReturnValue(pending.promise);
-  act(() => triggerAction(runner, {
-    ...action,
-    descriptor: { ...action.descriptor, confirmation: { title: 'Reveal restricted answer?', label: 'Reveal' } },
-  }));
+  act(() => {
+    triggerAction(runner, {
+      ...action,
+      descriptor: { ...action.descriptor, confirmation: { title: 'Reveal restricted answer?', label: 'Reveal' } },
+    }); 
+  });
   const waiting = screen.getByRole('dialog', { name: 'Running action' });
   expect(within(waiting).queryByRole('button', { name: 'Reveal' })).toBeNull();
   expect(screen.queryByText('Reveal restricted answer?')).toBeNull();
-  await act(async () => pending.resolve({ kind: 'null' }));
+  await act(async () => {
+    pending.resolve({ kind: 'null' }); 
+  });
   expect(screen.getByRole('dialog', { name: 'Action result' })).toBeVisible();
-  act(() => runner.dispose());
+  act(() => {
+    runner.dispose(); 
+  });
 });
 
 it('shows fixed failure text without an inline retry or provider detail', async () => {
   const { runner, action } = setup();
   native.callHostAction.mockRejectedValue(new Error('failed with private value'));
-  await act(async () => triggerAction(runner, action));
+  await act(async () => {
+    triggerAction(runner, action); 
+  });
   const dialog = screen.getByRole('dialog', { name: 'Action failed' });
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The action could not be completed.');
   expect(within(dialog).queryByText(/private value/)).toBeNull();
   expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
-  act(() => runner.dispose());
+  act(() => {
+    runner.dispose(); 
+  });
 });

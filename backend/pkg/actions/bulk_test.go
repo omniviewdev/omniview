@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -23,6 +24,7 @@ type bulkTestProvider struct {
 	*registryTestProvider
 	unary  func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error)
 	stream func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error
+	stop   func(context.Context, string) (bool, error)
 }
 
 func (p *bulkTestProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -31,6 +33,18 @@ func (p *bulkTestProvider) Action(ctx context.Context, request resourcev2.Action
 
 func (p *bulkTestProvider) StreamAction(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
 	return p.stream(ctx, request, out)
+}
+
+func (p *bulkTestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	traits := []resourcev2.Feature{resourcev2.FeatureActionCatalog, resourcev2.FeatureStreamingActions}
+	if p.stop != nil {
+		traits = append(traits, resourcev2.FeatureActionCancellation)
+	}
+	return resourcev2.FeatureSet{Traits: traits}, nil
+}
+
+func (p *bulkTestProvider) CancelAction(ctx context.Context, operationID string) (bool, error) {
+	return p.stop(ctx, operationID)
 }
 
 type bulkTestFixture struct {
@@ -51,7 +65,7 @@ func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.
 	descriptor.Scope, descriptor.Effect, descriptor.Bulk, descriptor.Streaming = sdkaction.ScopeInstance, sdkaction.EffectWrite, true, stream
 	descriptor.Label, descriptor.ParamsSchema = "Restart deployments", nil
 	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
-	provider := &bulkTestProvider{registryTestProvider: &catalog.p, unary: nil, stream: nil}
+	provider := &bulkTestProvider{registryTestProvider: &catalog.p, unary: nil, stream: nil, stop: nil}
 	source := catalog.source(ctx)
 	source.Provider = provider
 	hub := New(diagnosticHost{boundary: invocation.NewBoundary(policy), source: source}, nil)
@@ -62,8 +76,7 @@ func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.
 	require.NoError(t, err)
 	hub.SetRecorder(NewRecorder(activity, nil))
 	t.Cleanup(func() {
-		hub.StopConsent()
-		hub.Runs().StopAll()
+		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
 	})
 	subscription, err := activity.Subscribe("bulk-test")
@@ -86,6 +99,12 @@ func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.
 	return bulkTestFixture{hub: hub, catalog: catalog, provider: provider, activity: activity, changes: changes, ctx: ctx, input: BulkRequest{Requests: requests}}
 }
 
+func stopBulkTestHub(hub *Hub) {
+	hub.StopConsent()
+	hub.Runs().StopAll()
+	hub.WaitForActionBatches()
+}
+
 func (f bulkTestFixture) approve() {
 	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return true, nil })))
 }
@@ -98,6 +117,16 @@ func (f bulkTestFixture) childStates(parent string) map[string]string {
 		}
 	}
 	return states
+}
+
+func (f bulkTestFixture) skippedChildren(parent string) []string {
+	var skipped []string
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent && record.BatchSkipped && record.Source.Resource != nil {
+			skipped = append(skipped, record.Source.Resource.Reference.Address.ID)
+		}
+	}
+	return skipped
 }
 
 func (f bulkTestFixture) awaitState(t *testing.T, match func(hostactivity.Record) bool) hostactivity.Record {
@@ -294,22 +323,55 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "denied", "deployment-2": "succeeded"}, f.childStates(parent.ID))
 }
 
-func TestBulkDoesNotDispatchChangedDescriptorAfterApproval(t *testing.T) {
-	f := newBulkTestFixture(t, 3, false, nil)
+func TestBulkRechecksWholeSetBeforeCommit(t *testing.T) {
+	var revoked atomic.Bool
+	f := newBulkTestFixture(t, 3, false, invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if revoked.Load() && target.Object == "deployment-2" {
+			return errors.New("target write revoked")
+		}
+		return nil
+	}))
 	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
-		f.catalog.list[0].Label = "New description of the effect"
+		revoked.Store(true)
 		return true, nil
 	})))
-	var sends atomic.Int32
-	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
-		sends.Add(1)
-		return resourcev2.Value{Kind: "null"}, nil
-	}
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
-	requirePipelineCode(t, err, "RESET_REQUIRED")
-	require.Zero(t, sends.Load())
-	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+}
+
+func TestBulkDoesNotDispatchChangedDescriptorAfterApproval(t *testing.T) {
+	for _, duringConsent := range []bool{true, false} {
+		t.Run(fmt.Sprintf("during-consent=%t", duringConsent), func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, false, nil)
+			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+				if duringConsent {
+					f.catalog.list[0].Label = "New description of the effect"
+				}
+				return true, nil
+			})))
+			var sends atomic.Int32
+			f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				sends.Add(1)
+				f.catalog.list[0].Label = "Updated advertised action"
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			if duringConsent {
+				requirePipelineCode(t, err, "RESET_REQUIRED")
+				require.Zero(t, sends.Load())
+				require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+				require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+				return
+			}
+			require.NoError(t, err)
+			parent = f.terminal(t, parent)
+			require.EqualValues(t, 1, sends.Load())
+			require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+			require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "failed", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+		})
+	}
 }
 
 func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
@@ -318,7 +380,40 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
 	requirePipelineCode(t, err, "FORBIDDEN")
 	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
+	require.Contains(t, parent.Presentation.Message, "3 skipped")
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+	require.ElementsMatch(t, []string{"deployment-0", "deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+}
+
+func TestBulkConfirmationAndActivityKeepUsableTitle(t *testing.T) {
+	for _, expanded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("expanded=%t", expanded), func(t *testing.T) {
+			f := newBulkTestFixture(t, 1, false, nil)
+			descriptor := &f.catalog.list[0]
+			descriptor.Label = ""
+			if expanded {
+				descriptor.Confirmation = &sdkaction.Confirmation{Title: strings.Repeat("{name}", 6), Message: "This restarts the deployment.", Label: "Restart"}
+				f.input.Requests[0].Reference.Address.ID = strings.Repeat("d", 100)
+			}
+			f.input.Requests[0].ExpectedDescriptor = new(descriptor.Clone())
+			title := make(chan string, 1)
+			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, request Confirmation) (bool, error) {
+				title <- request.Title
+				return true, nil
+			})))
+			f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			require.NoError(t, err)
+			parent = f.terminal(t, parent)
+			shown := receiveConsentTest(t, title)
+			require.NotEmpty(t, shown)
+			require.LessOrEqual(t, len(shown), 512)
+			require.Equal(t, shown, parent.Presentation.Title)
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State)
+		})
+	}
 }
 
 type bulkTestResult struct {
@@ -378,7 +473,7 @@ func TestBulkCommittedRunOutlivesTransportCancellation(t *testing.T) {
 	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "succeeded"}, f.childStates(parent.ID))
 }
 
-func TestBulkCancellationSkipsQueuedChildrenAndDoesNotAssumeStop(t *testing.T) {
+func TestBulkConcurrentShutdownDrainsAggregate(t *testing.T) {
 	f := newBulkTestFixture(t, 3, false, nil)
 	f.approve()
 	entered := make(chan string, 3)
@@ -392,11 +487,116 @@ func TestBulkCancellationSkipsQueuedChildrenAndDoesNotAssumeStop(t *testing.T) {
 	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
 	require.NoError(t, result.err)
 	require.Equal(t, "deployment-0", receiveConsentTest(t, entered))
-	f.hub.StopConsent()
-	parent := f.terminal(t, result.record)
+	stopped := make(chan hostactivity.Snapshot, 2)
+	for range 2 {
+		go func() {
+			stopBulkTestHub(f.hub)
+			stopped <- f.activity.Snapshot()
+		}()
+	}
+	for range 2 {
+		snapshot := receiveConsentTest(t, stopped)
+		var parent hostactivity.Record
+		for _, record := range snapshot.Records {
+			if record.ID == result.record.ID {
+				parent = record
+				break
+			}
+		}
+		require.NotNil(t, parent.Task)
+		require.Equal(t, string(sdkaction.OutcomeUnknown), parent.Task.State)
+		require.Contains(t, parent.Presentation.Message, "2 skipped")
+	}
 	require.Empty(t, entered)
-	require.Equal(t, string(sdkaction.OutcomeUnknown), parent.Task.State)
-	require.Equal(t, map[string]string{"deployment-0": "unknown", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+	require.Equal(t, map[string]string{"deployment-0": "unknown", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(result.record.ID))
+}
+
+func TestBulkCancelsUnaryButAwaitsNativeReply(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.catalog.list[0].Cancellation = sdkaction.CancellationStop
+	for i := range f.input.Requests {
+		f.input.Requests[i].ExpectedDescriptor = new(f.catalog.list[0].Clone())
+	}
+	f.approve()
+	type nativeCall struct{ operationID, invocationID string }
+	entered, stop := make(chan nativeCall, 3), make(chan nativeCall, 1)
+	stopAccepted, reply := make(chan struct{}), make(chan struct{})
+	f.provider.unary = func(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+		session, _ := resourcev2.SessionFromContext(ctx)
+		entered <- nativeCall{operationID: request.OperationID, invocationID: session.RequestID}
+		select {
+		case <-ctx.Done():
+			return resourcev2.Value{}, ctx.Err()
+		case <-reply:
+		}
+		return resourcev2.Value{}, resourcev2.NewError("CANCELLED", "The provider stopped the action.")
+	}
+	f.provider.stop = func(ctx context.Context, id string) (bool, error) {
+		session, _ := resourcev2.SessionFromContext(ctx)
+		stop <- nativeCall{operationID: id, invocationID: session.RequestID}
+		close(stopAccepted)
+		return true, nil
+	}
+	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+	require.NoError(t, result.err)
+	call := receiveConsentTest(t, entered)
+	require.NotEmpty(t, call.operationID)
+	require.NotEmpty(t, call.invocationID)
+	f.hub.StopConsent()
+	receiveConsentTest(t, stopAccepted)
+	require.Equal(t, call, receiveConsentTest(t, stop))
+	for _, record := range f.activity.Snapshot().Records {
+		require.Empty(t, record.FinishedAt)
+	}
+	close(reply)
+	parent := f.terminal(t, result.record)
+	require.Equal(t, string(sdkaction.OutcomeCancelled), parent.Task.State)
+	require.Contains(t, parent.Presentation.Message, "1 cancelled")
+	require.Contains(t, parent.Presentation.Message, "2 skipped")
+	require.Empty(t, entered)
+	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+	require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+}
+
+func TestBulkCancellationDuringChildValidationPersistsSkipped(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming=%t", streaming), func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, streaming, nil)
+			f.approve()
+			var dispatched atomic.Bool
+			f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				dispatched.Store(true)
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+				dispatched.Store(true)
+				out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+				out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+				return nil
+			}
+			validating := make(chan struct{})
+			original := f.catalog.p.list
+			f.catalog.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+				request, _ := invocation.FromContext(ctx)
+				if dispatched.Load() && request.Target().Object == "deployment-1" {
+					close(validating)
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return original(ctx, route, typ)
+			}
+			result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+			require.NoError(t, result.err)
+			receiveConsentTest(t, validating)
+			f.hub.StopConsent()
+			parent := f.terminal(t, result.record)
+			require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+			require.Contains(t, parent.Presentation.Message, "1 succeeded")
+			require.Contains(t, parent.Presentation.Message, "2 skipped")
+			require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+			require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+		})
+	}
 }
 
 func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {

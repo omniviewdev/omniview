@@ -270,7 +270,7 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
   const targets = within(dialog.getByRole('list', { name: 'Affected targets' })).getAllByRole('listitem');
   expect(targets).toHaveLength(50);
   expect(targets[0]).toHaveTextContent('object-1');
-  expect(within(targets[0]!).getByText('Not pinned')).toBeVisible();
+  expect(within(targets[0]).getByText('Not pinned')).toBeVisible();
   expect(targets[49]).toHaveTextContent('object-50');
   expect(targets[49]).toHaveTextContent('host-resource-authority');
   expect(targets[49]).toHaveTextContent('⟦U+202E⟧remote');
