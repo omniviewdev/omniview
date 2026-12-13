@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import { runDeleteBatch, withdrawDeleteBatch } from '../../action/hostClient';
+import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../action/hostClient';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../action/hostTypes';
 import { watchActionConnectionReadiness, withConnectionReady } from '../../connection/connectionReadiness';
 import { parseAppError } from '../../errors/parseAppError';
@@ -8,8 +8,17 @@ import type { ResourceAddress } from './domain';
 
 export const MAX_RESOURCE_DELETE_TARGETS = 50;
 
-// A lost withdrawal response must not leave a stale approval pending until its full native deadline.
-const WITHDRAW_WAIT_MS = 3_000;
+const ORIGIN_POLL_MS = 500;
+const WITHDRAW_RETRY_MS = 500;
+const WITHDRAW_ATTEMPTS = 3;
+const AUXILIARY_REPLY_MS = 3_000;
+// Allow 30s for admission, two 600s native execution budgets, and 10s for the receipt.
+const RECEIPT_WAIT_MS = 1_240_000;
+const RECEIPT_TIMEOUT: AppError = {
+  type: ErrorTypes.RESOURCE_TIMEOUT, code: 'TIMEOUT', status: 408, title: 'Deletion outcome unknown',
+  detail: 'The host did not return a deletion receipt. Check Operations and refresh the affected resources before trying again.',
+  recovery: 'none',
+};
 const STALE: AppError = {
   type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Delete target changed',
   detail: 'The resources are no longer available for deletion. Refresh and select them again.',
@@ -38,25 +47,93 @@ function cancelTransport(call: Pick<CancellablePromise<unknown>, 'cancel'>): voi
   void call.cancel().catch(() => undefined);
 }
 
-function withdrawApproval(pluginID: string, token: string, fallback: () => void): (() => void) | undefined {
-  let reply: CancellablePromise<boolean>;
+/** A control request has its own lifetime. Its reply can never settle the Delete. */
+function observeAuxiliary<T>(
+  send: () => CancellablePromise<T>, settled: (value: T | undefined) => void,
+): (() => void) | undefined {
+  let reply: CancellablePromise<T>;
   try {
-    reply = withdrawDeleteBatch(pluginID, { token });
+    reply = send();
   } catch {
-    fallback();
-    return undefined;
+    settled(undefined);
+    return;
   }
 
-  const deadline = setTimeout(() => { cancelTransport(reply); }, WITHDRAW_WAIT_MS);
-  const settled = (acknowledged: boolean) => {
+  const stop = () => {
+    if (deadline === undefined) return false;
     clearTimeout(deadline);
-    if (!acknowledged) fallback();
+    deadline = undefined;
+    return true;
   };
-  void reply.then(settled, () => { settled(false); });
-  return () => {
-    clearTimeout(deadline);
+  let deadline: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    if (!stop()) return;
     cancelTransport(reply);
+    settled(undefined);
+  }, AUXILIARY_REPLY_MS);
+  const finish = (value?: T) => { if (stop()) settled(value); };
+  void reply.then(finish, () => { finish(); });
+  return () => { if (stop()) cancelTransport(reply); };
+}
+
+function pollOrigin(pluginID: string, token: string, current: () => boolean): () => void {
+  let stopRequest: (() => void) | undefined;
+  const query = { token, challenge: '' };
+  const probe = () => {
+    timer = undefined;
+    if (!current()) return;
+    stopRequest = observeAuxiliary(() => checkDeleteOrigin(pluginID, query), challenge => {
+      stopRequest = undefined;
+      if (!challenge) {
+        timer = setTimeout(probe, ORIGIN_POLL_MS);
+      } else if (current()) {
+        // A challenge proves nothing about consent. Echo once, only while the same evidence is current.
+        stopRequest = observeAuxiliary(() => checkDeleteOrigin(pluginID, { token, challenge }), () => {
+          stopRequest = undefined;
+        });
+      }
+    });
   };
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(probe, ORIGIN_POLL_MS);
+  return () => {
+    clearTimeout(timer);
+    stopRequest?.();
+  };
+}
+
+function withdrawApproval(pluginID: string, token: string): () => void {
+  let attemptsLeft = WITHDRAW_ATTEMPTS;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopRequest: (() => void) | undefined;
+  const request = { token };
+  const send = () => {
+    retry = undefined;
+    attemptsLeft--;
+    stopRequest = observeAuxiliary(() => withdrawDeleteBatch(pluginID, request), acknowledged => {
+      stopRequest = undefined;
+      if (!acknowledged && attemptsLeft > 0) retry = setTimeout(send, WITHDRAW_RETRY_MS);
+    });
+  };
+  send();
+  return () => {
+    clearTimeout(retry);
+    stopRequest?.();
+  };
+}
+
+async function waitForReceipt(receipt: CancellablePromise<DeleteBatchResult>): Promise<DeleteBatchResult> {
+  let expired = false;
+  const watchdog = setTimeout(() => {
+    expired = true;
+    cancelTransport(receipt);
+  }, RECEIPT_WAIT_MS);
+  try {
+    return await receipt;
+  } catch (cause) {
+    if (expired) rejectBatch(RECEIPT_TIMEOUT);
+    throw cause;
+  } finally {
+    clearTimeout(watchdog);
+  }
 }
 
 /** Submit one pinned batch. Withdraw admission without discarding the original receipt. */
@@ -99,28 +176,32 @@ export async function executeResourceDelete({ pluginID, route, targets, current,
     if (withdraw === undefined) readiness.abort(STALE);
     else withdraw();
   };
-  const offOrigin = watch?.(() => { if (!invalidated && !current()) retire(); });
+  const checkCurrent = () => {
+    if (!invalidated && !current()) retire();
+    return !invalidated;
+  };
+  const offOrigin = watch?.(checkCurrent);
   try {
     return await withConnectionReady(pluginID, route.connection, async () => {
       const offReadiness = watchActionConnectionReadiness(pluginID, route.connection, retire);
-      let stopWithdrawal: (() => void) | undefined;
+      let stopAuxiliary: (() => void) | undefined;
       try {
-        if (invalidated || !current()) rejectBatch(STALE);
+        if (!checkCurrent()) rejectBatch(STALE);
         const token = `${Date.now()}.${crypto.randomUUID()}`;
         const receipt = runDeleteBatch(pluginID, { route, targets }, token);
         submitted = true;
+        const pending = waitForReceipt(receipt);
         withdraw = () => {
-          stopWithdrawal = withdrawApproval(pluginID, token, () => {
-            // Without a native acknowledgement we cannot leave a stale approval pending.
-            if (withdraw !== undefined) cancelTransport(receipt);
-          });
+          stopAuxiliary?.();
+          stopAuxiliary = withdrawApproval(pluginID, token);
         };
         if (invalidated) withdraw();
-        observed = await receipt;
+        else stopAuxiliary = pollOrigin(pluginID, token, checkCurrent);
+        observed = await pending;
         return observed;
       } finally {
         withdraw = undefined;
-        stopWithdrawal?.();
+        stopAuxiliary?.();
         offReadiness();
       }
     }, { pinGeneration: true, signal: readiness.signal });

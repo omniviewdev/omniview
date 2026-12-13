@@ -27,14 +27,15 @@ const (
 	laneRetry          = "retry"
 	laneDelete         = "delete"
 	laneDeleteWithdraw = "delete-withdraw"
+	laneDeleteCurrent  = "delete-current"
 	laneCommand        = "command"
 )
 
 // Leave room for JSON escaping without using the general resource message limit.
 const maxEncodedCommandBytes = 128 << 10
 
-// A withdrawal carries just one token.
-const maxEncodedDeleteWithdrawBytes = 512
+// Delete control lanes carry a token and, for liveness, a challenge.
+const maxEncodedDeleteControlBytes = 512
 
 type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
@@ -231,6 +232,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runDelete(ctx, pluginID, encoded)
 	case laneDeleteWithdraw:
 		return s.runDeleteWithdraw(ctx, pluginID, encoded)
+	case laneDeleteCurrent:
+		return s.runDeleteCurrent(ctx, pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
 	default:
@@ -307,7 +310,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	}); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	result, err := s.controller.RunDeleteBatch(ctx, pluginID, input)
+	result, err := s.controller.RunDeleteBatch(context.WithValue(ctx, wailsDeleteOriginKey{}, struct{}{}), pluginID, input)
 	err = classifyRunError(err, false)
 	if result.Record.ID == "" {
 		return RunResult{}, err
@@ -317,7 +320,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 
 func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {
 	const operation = "resource.DeleteBatch.Withdraw"
-	if len(encoded) > maxEncodedDeleteWithdrawBytes {
+	if len(encoded) > maxEncodedDeleteControlBytes {
 		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded delete withdrawal JSON exceeds byte limit."), uuid.NewString())
 		return RunResult{}, finishRunDecode(ctx, operation, pluginID, err)
 	}
@@ -332,6 +335,36 @@ func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded strin
 		return RunResult{}, classifyRunError(err, false)
 	}
 	return boolRunResult(matched), nil
+}
+
+func (s *Service) runDeleteCurrent(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+	if len(encoded) > maxEncodedDeleteControlBytes {
+		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded delete liveness JSON exceeds byte limit."), uuid.NewString())
+		return RunResult{}, finishRunDecode(ctx, deleteCurrentOperation, pluginID, err)
+	}
+	var token, challenge string
+	if err := decodeRunObject(ctx, deleteCurrentOperation, pluginID, laneDeleteCurrent, encoded, runObject{
+		{name: "token", destination: &token, optional: false},
+		{name: "challenge", destination: &challenge, optional: false},
+	}); err != nil {
+		return RunResult{}, err
+	}
+	// The native controller promotes this private Hub method without making
+	// origin liveness part of the exported resource controller API.
+	controller, ok := s.controller.(interface {
+		deleteCurrent(context.Context, string, string, string) (string, error)
+	})
+	if !ok {
+		return RunResult{}, classifyRunError(unavailableAction(), false)
+	}
+	current, err := controller.deleteCurrent(ctx, pluginID, token, challenge)
+	if err != nil {
+		return RunResult{}, classifyRunError(err, false)
+	}
+	value := resourcev2.Value{
+		Kind: "string", Bool: false, String: current, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
+	}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {

@@ -47,8 +47,8 @@ type wailsDeleteOriginFixture struct {
 
 func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	t.Helper()
-	activity, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
-	require.NoError(t, err)
+	activity, activityErr := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
+	require.NoError(t, activityErr)
 	host := diagnosticHost{boundary: invocation.NewBoundary(nil)}
 	hub := New(host, nil)
 	t.Cleanup(func() {
@@ -81,24 +81,8 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 						}
 						return invocation.Recheck(ctx)
 					},
-					Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (_ resourcev2.ResourceReference, retErr error) {
-						target := referenceTarget(plugin, request.Route, request.Reference)
-						target.Action = request.Operation
-						child, err := host.Admit(ctx, "resource.Mutate", target)
-						if err != nil {
-							return resourcev2.ResourceReference{}, err
-						}
-						defer host.Finish(child, &retErr)
-						if f.beforeDispatch != nil {
-							if err = f.beforeDispatch(child); err != nil {
-								return resourcev2.ResourceReference{}, err
-							}
-						}
-						if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
-							return resourcev2.ResourceReference{}, err
-						}
-						f.dispatched.Add(1)
-						return request.Reference, nil
+					Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
+						return f.dispatch(ctx, host, plugin, request, gate)
 					},
 				}, nil
 			})
@@ -124,6 +108,28 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	return f
 }
 
+func (f *wailsDeleteOriginFixture) dispatch(ctx context.Context, host diagnosticHost, plugin string, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
+	target := referenceTarget(plugin, request.Route, request.Reference)
+	target.Action = request.Operation
+	child, err := host.Admit(ctx, "resource.Mutate", target)
+	if err != nil {
+		return resourcev2.ResourceReference{}, err
+	}
+	if f.beforeDispatch != nil {
+		err = f.beforeDispatch(child)
+	}
+	if err == nil {
+		err = gate(child, func() error { return invocation.Recheck(child) })
+	}
+	var reference resourcev2.ResourceReference
+	if err == nil {
+		f.dispatched.Add(1)
+		reference = request.Reference
+	}
+	host.Finish(child, &err)
+	return reference, err
+}
+
 type wailsDeleteOriginReceipt struct {
 	result RunResult
 	err    error
@@ -140,16 +146,16 @@ func (f *wailsDeleteOriginFixture) start(token string) <-chan wailsDeleteOriginR
 	return done
 }
 
-func (f *wailsDeleteOriginFixture) origin(t *testing.T, caller context.Context, plugin, token, echo string) (RunResult, error) {
+func (f *wailsDeleteOriginFixture) origin(caller context.Context, t *testing.T, plugin, token, echo string) (RunResult, error) {
 	t.Helper()
 	encoded, err := json.Marshal(map[string]string{"token": token, "challenge": echo})
 	require.NoError(t, err)
 	return f.service.Run(caller, plugin, wailsTestDeleteCurrentLane, string(encoded))
 }
 
-func (f *wailsDeleteOriginFixture) current(t *testing.T, caller context.Context, plugin, token, echo string) string {
+func (f *wailsDeleteOriginFixture) current(caller context.Context, t *testing.T, plugin, token, echo string) string {
 	t.Helper()
-	result, err := f.origin(t, caller, plugin, token, echo)
+	result, err := f.origin(caller, t, plugin, token, echo)
 	require.NoError(t, err)
 	require.NotNil(t, result.Value)
 	require.Equal(t, "string", result.Value.Kind)
@@ -160,7 +166,7 @@ func (f *wailsDeleteOriginFixture) approve(t *testing.T, token string) string {
 	t.Helper()
 	f.decision <- true
 	synctest.Wait()
-	challenge := f.current(t, f.caller, wailsTestDeletePlugin, token, "")
+	challenge := f.current(f.caller, t, wailsTestDeletePlugin, token, "")
 	require.NotEmpty(t, challenge)
 	return challenge
 }
@@ -195,7 +201,7 @@ func TestWailsDeleteOriginRequiresFreshEchoFromExactFlight(t *testing.T) {
 		token := wailsTestDeleteToken()
 		done := f.start(token)
 		receiveConsentTest(t, f.prompt)
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, ""))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, ""))
 		challenge := f.approve(t, token)
 
 		// Retain the UUID to check that the timestamp is part of the token binding.
@@ -210,14 +216,13 @@ func TestWailsDeleteOriginRequiresFreshEchoFromExactFlight(t *testing.T) {
 			{caller: f.caller, plugin: "other-plugin", token: token},
 			{caller: f.caller, plugin: wailsTestDeletePlugin, token: otherToken},
 		} {
-			require.Empty(t, f.current(t, bad.caller, bad.plugin, bad.token, ""))
-			require.Empty(t, f.current(t, bad.caller, bad.plugin, bad.token, challenge))
+			require.Empty(t, f.current(bad.caller, t, bad.plugin, bad.token, ""))
+			require.Empty(t, f.current(bad.caller, t, bad.plugin, bad.token, challenge))
 		}
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, wailsTestForgedEcho))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, wailsTestForgedEcho))
 		synctest.Wait()
-		require.Zero(t, f.rechecks.Load(), "foreign or forged proof must not advance the native plan")
-		require.Zero(t, f.dispatched.Load())
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
+		require.Zero(t, f.dispatched.Load(), "foreign or forged proof must not dispatch the native plan")
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, challenge))
 		requireWailsDeleteOriginAccepted(t, done)
 
 		// A real echo from a previous approved flight must not carry over.
@@ -225,11 +230,10 @@ func TestWailsDeleteOriginRequiresFreshEchoFromExactFlight(t *testing.T) {
 		receiveConsentTest(t, f.prompt)
 		fresh := f.approve(t, otherToken)
 		require.NotEqual(t, challenge, fresh)
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, otherToken, challenge))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, otherToken, challenge))
 		synctest.Wait()
-		require.EqualValues(t, 1, f.rechecks.Load())
 		require.EqualValues(t, 1, f.dispatched.Load())
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, otherToken, fresh))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, otherToken, fresh))
 		requireWailsDeleteOriginAccepted(t, next)
 		require.EqualValues(t, 2, f.dispatched.Load())
 	})
@@ -241,10 +245,10 @@ func TestWailsDeleteOriginCannotBypassNativeDenial(t *testing.T) {
 		token := wailsTestDeleteToken()
 		done := f.start(token)
 		receiveConsentTest(t, f.prompt)
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, wailsTestForgedEcho))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, wailsTestForgedEcho))
 		f.decision <- false
 		requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "FORBIDDEN")
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, ""))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, ""))
 		require.Zero(t, f.rechecks.Load())
 		require.Zero(t, f.dispatched.Load())
 	})
@@ -279,12 +283,45 @@ func TestWailsDeleteOriginTimesOutWithoutEcho(t *testing.T) {
 				case <-time.After(tc.budget + time.Millisecond):
 					t.Fatal("delete kept waiting past the origin proof deadline")
 				}
-				require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
-				require.Zero(t, f.rechecks.Load())
+				require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, challenge))
 				require.Zero(t, f.dispatched.Load())
 			})
 		})
 	}
+}
+
+func TestWailsDeleteOriginRequiresFreshEvidenceAfterSlowRecheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newWailsDeleteOriginFixture(t)
+		rechecking, release := make(chan struct{}), make(chan struct{})
+		f.recheck = func(ctx context.Context) error {
+			close(rechecking)
+			select {
+			case <-release:
+				return invocation.Recheck(ctx)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		token := wailsTestDeleteToken()
+		done := f.start(token)
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		synctest.Wait()
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, ""), "provider recheck is still pending")
+		receiveConsentTest(t, rechecking)
+
+		// The displayed evidence becomes stale. No further poll, echo, or
+		// withdrawal reaches native, and the original receipt stays live.
+		close(release)
+		select {
+		case reply := <-done:
+			requireWailsDeleteOriginRefused(t, reply, "TIMEOUT")
+		case <-time.After(deleteOriginTimeout + time.Millisecond):
+			t.Fatal("delete kept waiting for the retired origin")
+		}
+		require.Zero(t, f.dispatched.Load())
+	})
 }
 
 func TestWailsDeleteOriginCannotOutliveItsWindow(t *testing.T) {
@@ -296,11 +333,10 @@ func TestWailsDeleteOriginCannotOutliveItsWindow(t *testing.T) {
 		challenge := f.approve(t, token)
 
 		replacement := f.replaceCaller()
-		_, err := f.origin(t, f.caller, wailsTestDeletePlugin, token, challenge)
+		_, err := f.origin(f.caller, t, wailsTestDeletePlugin, token, challenge)
 		requireActionBindingCode(t, err, "FORBIDDEN")
-		require.Empty(t, f.current(t, replacement, wailsTestDeletePlugin, token, challenge))
+		require.Empty(t, f.current(replacement, t, wailsTestDeletePlugin, token, challenge))
 		requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "CANCELLED")
-		require.Zero(t, f.rechecks.Load())
 		require.Zero(t, f.dispatched.Load())
 	})
 }
@@ -314,45 +350,47 @@ func TestWailsDeleteOriginDoesNotOverrideRecheck(t *testing.T) {
 		token := wailsTestDeleteToken()
 		done := f.start(token)
 		receiveConsentTest(t, f.prompt)
-		challenge := f.approve(t, token)
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
+		f.decision <- true
 		requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "CONFLICT")
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, ""))
 		require.Zero(t, f.dispatched.Load())
 	})
 }
 
 func TestWailsDeleteOriginWithdrawalWinsBeforeCommit(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		echo bool
+		name          string
+		duringRecheck bool
 	}{
 		{name: "before echo"},
-		{name: "during recheck", echo: true},
+		{name: "during recheck", duringRecheck: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newWailsDeleteOriginFixture(t)
-				rechecking := make(chan struct{})
-				f.recheck = func(ctx context.Context) error {
-					close(rechecking)
-					<-ctx.Done()
-					return ctx.Err()
+				var rechecking <-chan struct{}
+				if tc.duringRecheck {
+					started := make(chan struct{})
+					rechecking = started
+					f.recheck = func(ctx context.Context) error {
+						close(started)
+						<-ctx.Done()
+						return ctx.Err()
+					}
 				}
 				token := wailsTestDeleteToken()
 				done := f.start(token)
 				receiveConsentTest(t, f.prompt)
-				challenge := f.approve(t, token)
-				if tc.echo {
-					require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
+				var challenge string
+				if tc.duringRecheck {
+					f.decision <- true
 					receiveConsentTest(t, rechecking)
-					require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, ""), "challenge was already consumed")
+				} else {
+					challenge = f.approve(t, token)
 				}
 				f.withdraw(t, token)
-				require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
+				require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, challenge))
 				requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "CANCELLED")
-				if !tc.echo {
-					require.Zero(t, f.rechecks.Load())
-				}
 				require.Zero(t, f.dispatched.Load())
 			})
 		})
@@ -376,7 +414,7 @@ func TestWailsDeleteOriginCommitWinnerRetainsReceipt(t *testing.T) {
 		done := f.start(token)
 		receiveConsentTest(t, f.prompt)
 		challenge := f.approve(t, token)
-		require.Empty(t, f.current(t, f.caller, wailsTestDeletePlugin, token, challenge))
+		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, challenge))
 		receiveConsentTest(t, committed)
 		f.withdraw(t, token)
 		close(release)

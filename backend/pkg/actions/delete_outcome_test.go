@@ -59,29 +59,30 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		return NativeDeletePlan{
 			Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
-			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (_ resourcev2.ResourceReference, retErr error) {
+			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceTarget(plugin, request.Route, request.Reference)
 				target.Action = request.Operation
-				child, err := host.Admit(ctx, "resource.Mutate", target)
-				if err != nil {
-					return resourcev2.ResourceReference{}, err
+				child, admitErr := host.Admit(ctx, "resource.Mutate", target)
+				if admitErr != nil {
+					return resourcev2.ResourceReference{}, admitErr
 				}
-				defer host.Finish(child, &retErr)
 				admitted, _ := invocation.FromContext(child)
 				id := request.Reference.Address.ID
 				childIDs[id] = admitted.ID()
 				// The second child's native preflight fails before it reaches the write gate.
-				if id == ids[1] {
-					return resourcev2.ResourceReference{}, timeout
+				if id != ids[1] {
+					if gateErr := gate(child, func() error { return invocation.Recheck(child) }); gateErr != nil {
+						host.Finish(child, &gateErr)
+						return resourcev2.ResourceReference{}, gateErr
+					}
+					dispatched = append(dispatched, id)
+					if id != ids[2] {
+						return request.Reference, nil
+					}
 				}
-				if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
-					return resourcev2.ResourceReference{}, err
-				}
-				dispatched = append(dispatched, id)
-				if id == ids[2] {
-					return resourcev2.ResourceReference{}, timeout
-				}
-				return request.Reference, nil
+				timeoutErr := timeout
+				host.Finish(child, &timeoutErr)
+				return resourcev2.ResourceReference{}, timeoutErr
 			},
 		}, nil
 	})
@@ -133,8 +134,8 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		diagnosis := record.Presentation.Message + "\n" + record.Presentation.Details
 		require.Contains(t, diagnosis, outcome.Error.Detail, id)
 		require.Contains(t, diagnosis, outcome.Error.RequestID, id)
-		wire, err := json.Marshal(record)
-		require.NoError(t, err)
+		wire, marshalErr := json.Marshal(record)
+		require.NoError(t, marshalErr)
 		require.NotContains(t, string(wire), secret, id)
 	}
 }
