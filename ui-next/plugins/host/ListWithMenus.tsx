@@ -1,11 +1,11 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import { resourceKeyOf, type TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
-import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { ListPageDefinition, ListPageProps } from '../../page';
 import type { ContextV1, ListPageViewV1 } from '../contract/v1';
 import { useActionHost } from './actions/context';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { pinActionReadiness } from './actions/readiness';
 import { triggerAction } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
@@ -149,18 +149,9 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     const incarnation = reference.incarnation;
     const address = resourceKeyOf(reference.address);
     const openedAt = committed.revision();
-    let generation = getConnectionReadinessGeneration(entry.id, connection);
-    const samePlace = () => {
-      if (!place.current() || tabs.getSnapshot().tabs[tabId]?.location !== place.visit.location || !plugins.getSnapshot().includes(entry)) {
-        return false;
-      }
-
-      const observed = getConnectionReadinessGeneration(entry.id, connection);
-      // Static pages may not have a readiness entry until the runner's first native check.
-      // That check fences its own generation; once known, this origin never adopts another.
-      generation ??= observed;
-      return generation === observed;
-    };
+    const readiness = pinActionReadiness(entry.id, evidence.route);
+    const samePlace = () => place.current() && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location &&
+      plugins.getSnapshot().includes(entry) && readiness.current();
 
     const current = () => {
       const latest = committed.read();
@@ -178,10 +169,12 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       const stopRows = committed.subscribe(notify);
       const stopPlace = place.watch(notify);
       const stopPlugins = plugins.subscribe(notify);
+      const stopReadiness = readiness.watch(notify);
       return () => {
         stopRows();
         stopPlace();
         stopPlugins();
+        stopReadiness();
       };
     };
 
