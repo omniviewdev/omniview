@@ -55,23 +55,26 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 	require.Equal(t, "Purge", contract.Verb)
 	require.Equal(t, "Purge task", contract.Label)
 	require.True(t, contract.Destructive)
-	for why, change := range map[string]func(*actions.CommandRequest){
-		"another point of the same protocol": func(req *actions.CommandRequest) { req.Point = "owner/other" },
-		"command with no question":          func(req *actions.CommandRequest) { req.Offer = "peer/probe" },
-		"uninstalled contributor":           func(req *actions.CommandRequest) { req.Offer = "absent/purge" },
-		"wrong owner generation":            func(req *actions.CommandRequest) { req.OwnerGeneration = req.ContributorGeneration },
-		"wrong contributor generation":      func(req *actions.CommandRequest) { req.ContributorGeneration = req.OwnerGeneration },
-		"masked field":                       func(req *actions.CommandRequest) { req.Input["area"] = json.RawMessage(`"private"`) },
-		"wrong condition":                    func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["inactive"]`) },
-		"null list member":                   func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["active",null]`) },
-		"wrong scalar type":                   func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`"7"`) },
-		"nonfinite fact":                      func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`1e999`) },
-		"missing required fact":              func(req *actions.CommandRequest) { delete(req.Input, "rank") },
+	for _, test := range []struct {
+		name   string
+		change func(*actions.CommandRequest)
+	}{
+		{name: "another point of the same protocol", change: func(req *actions.CommandRequest) { req.Point = "owner/other" }},
+		{name: "command with no question", change: func(req *actions.CommandRequest) { req.Offer = "peer/probe" }},
+		{name: "uninstalled contributor", change: func(req *actions.CommandRequest) { req.Offer = "absent/purge" }},
+		{name: "wrong owner generation", change: func(req *actions.CommandRequest) { req.OwnerGeneration = req.ContributorGeneration }},
+		{name: "wrong contributor generation", change: func(req *actions.CommandRequest) { req.ContributorGeneration = req.OwnerGeneration }},
+		{name: "masked field", change: func(req *actions.CommandRequest) { req.Input["area"] = json.RawMessage(`"private"`) }},
+		{name: "wrong condition", change: func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["inactive"]`) }},
+		{name: "null list member", change: func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["active",null]`) }},
+		{name: "wrong scalar type", change: func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`"7"`) }},
+		{name: "nonfinite fact", change: func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`1e999`) }},
+		{name: "missing required fact", change: func(req *actions.CommandRequest) { delete(req.Input, "rank") }},
 	} {
-		t.Run(why, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			probe := request
 			probe.Input = map[string]json.RawMessage{"rank": request.Input["rank"], "tags": request.Input["tags"]}
-			change(&probe)
+			test.change(&probe)
 			_, current := pm.ResolveExtensionCommand(probe)
 			require.False(t, current)
 		})

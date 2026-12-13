@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -127,7 +128,8 @@ func TestExtensionCommandRefusesAnythingButTheAdmittedCaller(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, "peer", testCommandRequest())
 			require.False(t, approved)
-			requireActionBindingCode(t, err, "FORBIDDEN")
+			app := requireActionBindingCode(t, err, "FORBIDDEN")
+			require.Equal(t, apperror.TypeResourceForbidden, app.Type)
 		})
 	}
 }
@@ -167,7 +169,8 @@ func TestExtensionCommandChecksLifetimesAndManifestAfterApproval(t *testing.T) {
 
 			approved, err := hub.ConfirmExtensionCommand(caller, windows, resolver, "peer", testCommandRequest())
 			require.False(t, approved)
-			requireActionBindingCode(t, err, "CANCELLED")
+			app := requireActionBindingCode(t, err, "CANCELLED")
+			require.Equal(t, apperror.TypeCancelled, app.Type)
 		})
 	}
 }
@@ -203,7 +206,8 @@ func TestExtensionCommandCannotAnswerAReconnectedBrowser(t *testing.T) {
 
 		approved, err := hub.ConfirmExtensionCommand(scope.Context(ctx), windows, resolver, "peer", testCommandRequest())
 		require.False(t, approved)
-		requireActionBindingCode(t, err, "CANCELLED")
+		app := requireActionBindingCode(t, err, "CANCELLED")
+		require.Equal(t, apperror.TypeCancelled, app.Type)
 	})
 }
 
@@ -215,21 +219,28 @@ func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 		t.Error("invalid request reached manifest resolution")
 		return CommandContract{}, false
 	})
-	approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, "owner", testCommandRequest())
-	require.False(t, approved)
-	requireActionBindingCode(t, err, "INVALID_REQUEST")
-	for name, change := range map[string]func(*CommandRequest){
-		"no subject":     func(req *CommandRequest) { req.Target.Subject = "" },
-		"no scope key":   func(req *CommandRequest) { req.Target.ScopeKey = "" },
-		"no input":       func(req *CommandRequest) { req.Input = nil },
-		"too much input": func(req *CommandRequest) { req.Input["rank"] = json.RawMessage(`"` + strings.Repeat("x", 16<<10) + `"`) },
+	for _, test := range []struct {
+		name   string
+		plugin string
+		change func(*CommandRequest)
+	}{
+		{name: "wrong contributor", plugin: "owner", change: nil},
+		{name: "no subject", plugin: "peer", change: func(req *CommandRequest) { req.Target.Subject = "" }},
+		{name: "no scope key", plugin: "peer", change: func(req *CommandRequest) { req.Target.ScopeKey = "" }},
+		{name: "no input", plugin: "peer", change: func(req *CommandRequest) { req.Input = nil }},
+		{name: "too much input", plugin: "peer", change: func(req *CommandRequest) {
+			req.Input["rank"] = json.RawMessage(`"` + strings.Repeat("x", 16<<10) + `"`)
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			request := testCommandRequest()
-			change(&request)
-			approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, "peer", request)
+			if test.change != nil {
+				test.change(&request)
+			}
+			approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, test.plugin, request)
 			require.False(t, approved)
-			requireActionBindingCode(t, err, "INVALID_REQUEST")
+			app := requireActionBindingCode(t, err, "INVALID_REQUEST")
+			require.Equal(t, apperror.TypeValidation, app.Type)
 		})
 	}
 }
