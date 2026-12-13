@@ -1,5 +1,5 @@
 import { Button, Checkbox, DataView, ListFilterBar, SearchField, type DataTableColumn, type FacetVisual, type ListFilterBarField } from '@omniviewdev/kit';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import styles from './ListFilterBar.examples.module.css';
 
 const ITEMS = [
@@ -91,7 +91,8 @@ function Editor({ field, text, applied, partial, onChange }: {
   );
 }
 
-function Collection({ initial = {}, narrow = false, partial = false, loading = false }: {
+function Collection({ initial = {}, narrow = false, partial = false, loading = false, end }: {
+  readonly end?: ReactNode;
   readonly loading?: boolean;
   readonly initial?: Applied;
   readonly narrow?: boolean;
@@ -145,6 +146,7 @@ function Collection({ initial = {}, narrow = false, partial = false, loading = f
               setApplied({});
               setSearch('');
             }}
+            end={end}
           />
         )}
         table={{ rows, columns: COLUMNS, getRowKey: (item) => item.key }}
@@ -163,6 +165,17 @@ export const NarrowApplied = () => <Collection initial={{ state: ['failed'], nod
 
 /** Preview both selected states. Open State for loaded counts or Node to enter an exact value. */
 export const LoadedOnly = () => <Collection initial={{ state: ['running', 'failed'] }} partial />;
+
+/** The view's own controls at the end of the lane, here the Columns chooser's seat: after Filter, the pinned fields and Clear, drawn as they are in every state, and the pinned fields give way to them when the lane is short. */
+export const WithEnd = () => (
+  <Collection
+    end={(
+      <Button variant="ghost" size="compact" icon="columns">
+        Columns
+      </Button>
+    )}
+  />
+);
 
 /** The collection is loading: the DataView tells the bar so. Filter and the pinned fields keep their place, unavailable and still Tab stops, and open nothing; the search beside it stays editable. */
 export const Pending = () => <Collection loading />;

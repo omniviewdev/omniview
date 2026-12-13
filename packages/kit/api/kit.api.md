@@ -562,6 +562,9 @@ export type DataTableColumn<TRow> = {
     readonly header: string;
     readonly hideHeader?: boolean | undefined;
     readonly fit: DataTableFit;
+    readonly required?: boolean | undefined;
+    readonly defaultHidden?: true | undefined;
+    readonly resizable?: false | undefined;
     readonly width?: number | undefined;
     readonly align?: DataTableAlign | undefined;
     readonly lead?: number | undefined;
@@ -579,12 +582,21 @@ export type DataTableDirection = 'ascending' | 'descending';
 // @public
 export type DataTableFit = 'fixed' | 'flex' | 'id';
 
+// @public
+export type DataTableLayout = {
+    readonly order?: readonly string[] | undefined;
+    readonly hidden?: readonly string[] | undefined;
+    readonly widths?: Readonly<Record<string, number>> | undefined;
+};
+
 // @public (undocumented)
 export type DataTableProps<TRow> = {
     readonly label: string;
     readonly rows: readonly TRow[];
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+    readonly layout?: DataTableLayout | undefined;
+    readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
     readonly lines?: 1 | 2 | undefined;
     readonly rowGlyph?: 20 | undefined;
     readonly sort?: DataTableSort | undefined;
@@ -2157,6 +2169,7 @@ export type ListFilterBarProps = {
     readonly onClear: () => void;
     readonly panelMessage?: string | undefined;
     readonly pending?: boolean | undefined;
+    readonly end?: ReactNode;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -3244,6 +3257,9 @@ export type ReadoutProps = {
 
 // @public
 export type ReadoutWidth = 'short' | 'medium' | 'long';
+
+// @public
+export function resolveColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, previous?: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>>;
 
 // @public
 export function ResourceCard(input: ResourceCardProps): JSX.Element;

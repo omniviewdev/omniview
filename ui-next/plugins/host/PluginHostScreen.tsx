@@ -6,6 +6,7 @@ import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
+import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { createRecordedStore } from '../../shell/settings/model/recordedConnections';
 import { runtimeClient } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
@@ -18,6 +19,7 @@ import { ExtensionSettingsContext } from './extensionPageContexts';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
+import { activateColumnLayouts, productionColumnLayouts } from './columnLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
@@ -182,6 +184,16 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
+  // The columns each person chose for the lists of each plugin: one store for each owner, started when the plugin's interface is up (the store tells it) and before any page of it draws, and let go with the window. The watch is
+  // in place before the first plugin is handed to the store (a layout effect, which runs before the one that loads them), so no plugin can come up unwatched.
+  const [columnLayouts] = useState(productionColumnLayouts);
+  useLayoutEffect(() => {
+    const stop = activateColumnLayouts(store, columnLayouts);
+    return () => {
+      stop();
+      columnLayouts.dispose();
+    };
+  }, [store, columnLayouts]);
   const [extensionSettings] = useState(() => createHostExtensionSettings());
   // What each dimension of a connection offers to be chosen, read from the plugin's backend (`ResourceClient.ScopeValues`) when a picker opens and again when the host says the values changed (`productionWatcher`): one store for the life of the window, which ends the reads still in flight and the watches when the screen goes.
   const [scopeValues] = useState(() => createScopeValues(productionReader, productionWatcher));
@@ -285,40 +297,42 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
       <ExtensionSettingsContext.Provider value={extensionSettings}>
-        <ActivityProvider>
-          <ActivityTap control={activity} />
-          {loaded === undefined ? null : (
-            <PluginRoleProvider owners={inventory.roleOwners}>
-              <PluginHost
-                plugins={store}
-                inventory={inventory.state}
-                link={link}
-                onRetry={(id) => {
-                  const plugin = plugins.find((candidate) => candidate.id === id);
-                  if (plugin !== undefined) {
-                    void store.retry(plugin);
-                  }
-                }}
-                onRetryInventory={inventory.retry}
-                onCloseWindow={onCloseWindow}
-                windows={windows}
-                openSettingsWindow={openSettingsWindow}
-                session={loaded.session}
-                savedNotices={loaded.notices}
-                scopes={loaded.scopes}
-                connections={productionApi}
-                resourceSearch={observedResourceTransport}
-                terminals={loaded.terminals}
-                activity={activity.feed}
-                networker={networker}
-                statusItems={statusItems}
-                history={historySource}
-                rail={rail}
-                devtools={devPlugins}
-              />
-            </PluginRoleProvider>
-          )}
-        </ActivityProvider>
+        <ColumnLayoutsContext.Provider value={columnLayouts}>
+          <ActivityProvider>
+            <ActivityTap control={activity} />
+            {loaded === undefined ? null : (
+              <PluginRoleProvider owners={inventory.roleOwners}>
+                <PluginHost
+                  plugins={store}
+                  inventory={inventory.state}
+                  link={link}
+                  onRetry={(id) => {
+                    const plugin = plugins.find((candidate) => candidate.id === id);
+                    if (plugin !== undefined) {
+                      void store.retry(plugin);
+                    }
+                  }}
+                  onRetryInventory={inventory.retry}
+                  onCloseWindow={onCloseWindow}
+                  windows={windows}
+                  openSettingsWindow={openSettingsWindow}
+                  session={loaded.session}
+                  savedNotices={loaded.notices}
+                  scopes={loaded.scopes}
+                  connections={productionApi}
+                  resourceSearch={observedResourceTransport}
+                  terminals={loaded.terminals}
+                  activity={activity.feed}
+                  networker={networker}
+                  statusItems={statusItems}
+                  history={historySource}
+                  rail={rail}
+                  devtools={devPlugins}
+                />
+              </PluginRoleProvider>
+            )}
+          </ActivityProvider>
+        </ColumnLayoutsContext.Provider>
       </ExtensionSettingsContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );

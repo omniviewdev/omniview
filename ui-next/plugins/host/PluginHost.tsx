@@ -5,6 +5,7 @@ import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLa
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
+import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
 import { perfMark } from '../../perf/perfMark';
 import {
@@ -1143,8 +1144,16 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const view = page.usePage(context);
   const { frame } = view;
   const source = view.source;
+  // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The store was started when the plugin came up, so it is reading, or has read, by now.
+  const layouts = useContext(ColumnLayoutsContext);
+  const columnLayout = useMemo<ColumnLayoutBinding | undefined>(
+    () => layouts === undefined ? undefined : { store: layouts.of(entry.id), scope: layoutScope(page.resourceType, pageId) },
+    [layouts, entry.id, page.resourceType, pageId],
+  );
+  // A list opens with the columns the person chose, or, if the host is slow to say what they are, with the declared ones after a moment (`FIRST_READ_MS`): until then the page before it stays, as it does for a plugin that loads.
+  const choosing = useColumnLayoutWait(columnLayout);
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
-  useReportSettled(listSettled(source, page.kind === 'filter-list'));
+  useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, chosen ?? null]), [entry.id, entry.generation, readIn, pageId, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1221,16 +1230,20 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     frames.publish(routeKey(route), frame);
   }, [frames, route, frame]);
 
+  if (choosing) {
+    return <StatePage title={page.definition.title} state={{ kind: 'loading' }} />;
+  }
+
   if (page.kind === 'filter-list') {
     if (!isFilterListSource(source)) {
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

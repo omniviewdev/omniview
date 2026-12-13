@@ -1,5 +1,5 @@
 import { Button, Count, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import styles from './FilterListToolbar.module.css';
 import { EMPTY_LIST_FILTER, listFilterValueLabel, startListFilterOptions, type AppliedListFilter, type CompiledListFilter, type ListFilterOptions } from './listFilters';
@@ -32,6 +32,8 @@ export type FilterListToolbarProps<TRow> = {
   readonly pin: (ids: readonly string[]) => string | undefined;
   /** The list has nothing to apply yet (it is loading): the lane is drawn and takes a draft, which is applied when the rows arrive. */
   readonly pending?: boolean | undefined;
+  /** What the page puts at the end of the lane (the seat of its Columns command): the bar draws it in every state and leaves it as it is. */
+  readonly end?: ReactNode;
 };
 
 type Clause = AppliedListFilter['clauses'][number];
@@ -559,7 +561,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
 
 /** Drafts live below the collection so typing, opening and browsing cannot rerender its table. */
 export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
-  const { title, catalog, applied, commit, pinned, pin, faultReason } = props;
+  const { title, catalog, applied, commit, pinned, pin, faultReason, end } = props;
   const pending = props.pending === true;
   const typed = useRef(false);
   const wasPending = useRef(pending);
@@ -655,6 +657,7 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
         appliedOrder={appliedOrder}
         primary={catalog.primary}
         panelMessage={pinProblem}
+        end={end}
         onPinnedChange={(ids) => {
           setPinProblem(pin(ids));
         }}
