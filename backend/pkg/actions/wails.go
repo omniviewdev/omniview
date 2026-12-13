@@ -28,6 +28,9 @@ const (
 	laneCommand = "command"
 )
 
+// Leave room for JSON escaping without using the general resource message limit.
+const maxEncodedCommandBytes = 128 << 10
+
 type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
 	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
@@ -39,6 +42,27 @@ type wailsController interface {
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
+}
+
+// CatalogRoute selects an action catalog. An empty connection selects the
+// plugin's own catalog, never a default connection.
+type CatalogRoute struct {
+	Connection string `json:"connection"`
+}
+
+// UnmarshalJSON allows an explicit empty connection without relaxing the
+// resource AccessRoute used by other Wails methods.
+func (r *CatalogRoute) UnmarshalJSON(data []byte) error {
+	if err := resourcev2.ValidateJSON(data); err != nil {
+		return err
+	}
+	var connection string
+	fields := runObject{{name: "connection", destination: &connection, optional: false}}
+	if err := fields.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	r.Connection = connection
+	return nil
 }
 
 // RunResult carries the result of one action lane.
@@ -86,8 +110,8 @@ func (s *Service) discover(ctx context.Context, pluginID string, route resourcev
 }
 
 // List carries admitted descriptors as JSON text to preserve exact schema bounds.
-func (s *Service) List(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) (string, error) {
-	catalog, err := s.discover(ctx, pluginID, route, typ)
+func (s *Service) List(ctx context.Context, pluginID string, route CatalogRoute, typ string) (string, error) {
+	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
 	if err != nil {
 		return "", err
 	}
@@ -95,8 +119,8 @@ func (s *Service) List(ctx context.Context, pluginID string, route resourcev2.Ac
 }
 
 // Get carries one admitted descriptor as JSON text, using the same catalog as List.
-func (s *Service) Get(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, actionID string) (string, error) {
-	catalog, err := s.discover(ctx, pluginID, route, typ)
+func (s *Service) Get(ctx context.Context, pluginID string, route CatalogRoute, typ, actionID string) (string, error) {
+	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
 	if err != nil {
 		return "", err
 	}
@@ -123,7 +147,7 @@ func encodeActionDescriptors(value any) (string, error) {
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
 	ctx, err := s.admit(ctx)
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, lane == laneDelete)
 	}
 	switch lane {
 	case laneUnary, laneStream:
@@ -209,10 +233,10 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 		{name: "route", destination: &input.Route, optional: false},
 		{name: "targets", destination: &input.Targets, optional: false},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	result, err := s.controller.RunDeleteBatch(ctx, pluginID, input)
-	err = classifyRunError(err)
+	err = classifyRunError(err, false)
 	if result.Record.ID == "" {
 		return RunResult{}, err
 	}
@@ -220,6 +244,10 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+	if len(encoded) > maxEncodedCommandBytes {
+		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded command JSON exceeds byte limit."), uuid.NewString())
+		return RunResult{}, finishRunDecode(ctx, commandOperation, pluginID, err)
+	}
 	var input CommandRequest
 	target := runObject{
 		{name: "subject", destination: &input.Target.Subject, optional: false},
@@ -239,7 +267,7 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 	}
 	allowed, err := s.controller.ConfirmExtensionCommand(ctx, s.windows, s.commandResolver, pluginID, input)
 	if err != nil {
-		return RunResult{}, classifyRunError(err)
+		return RunResult{}, classifyRunError(err, false)
 	}
 	value := resourcev2.Value{
 		Kind: "bool", Bool: allowed, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
@@ -248,19 +276,32 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
-	err = classifyRunError(err)
+	err = classifyRunError(err, false)
 	if record.ID == "" {
 		return RunResult{}, err
 	}
 	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil}, err
 }
 
-func classifyRunError(err error) error {
-	var app *apperror.AppError
-	if err != nil && !errors.As(err, &app) {
-		return apperror.ForResource(err, uuid.NewString())
+func classifyRunError(err error, notDispatched bool) error {
+	if err == nil {
+		return nil
 	}
-	return err
+	var app *apperror.AppError
+	if !errors.As(err, &app) {
+		app = apperror.ForResource(err, uuid.NewString())
+		app.NotDispatched = notDispatched
+		return app
+	}
+	if app.RequestID != "" && (!notDispatched || app.NotDispatched) {
+		return app
+	}
+	normalized := *app
+	normalized.NotDispatched = app.NotDispatched || notDispatched
+	if normalized.RequestID == "" {
+		normalized.RequestID = uuid.NewString()
+	}
+	return &normalized
 }
 
 func invalidRun(message string) error {
@@ -275,8 +316,8 @@ type runField struct {
 
 type runObject []runField
 
-// UnmarshalJSON requires exact field names. Decode applies the transport's
-// message and duplicate-key limits before this decoder is called.
+// UnmarshalJSON requires exact field names. Callers first check the message
+// and duplicate-key limits.
 func (o runObject) UnmarshalJSON(data []byte) error {
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(data, &members); err != nil {
@@ -309,7 +350,10 @@ func decodeRunObject(ctx context.Context, operation, pluginID, lane, encoded str
 }
 
 func decodeRun(ctx context.Context, operation, pluginID, lane, encoded string, out any) error {
-	err := transportjson.Decode(encoded, out, pluginID, lane)
+	return finishRunDecode(ctx, operation, pluginID, transportjson.Decode(encoded, out, pluginID, lane))
+}
+
+func finishRunDecode(ctx context.Context, operation, pluginID string, err error) error {
 	if err != nil {
 		_, end := startOperation(ctx, operation, attribute.String("plugin_id", pluginID))
 		end(&err)

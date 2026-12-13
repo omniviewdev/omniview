@@ -50,7 +50,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly label?: unknown };
   const { stage } = data;
   if ((data.origin !== 'trusted-ui' && data.origin !== 'external-agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -60,7 +60,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const request = data as BaseConfirmation;
+  const request = data as BaseConfirmation & { readonly label?: unknown };
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
     return { challenge, request: { ...request, stage } };
@@ -71,7 +71,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (stage === 'resource-delete' && (request.effect !== 'destructive' || request.providerDeclared))) {
     return undefined;
   }
-  const details = readNativeDetails(stage, request.argumentsJSON, request.target);
+  const details = readNativeDetails(stage, request);
   return details === undefined ? undefined : { challenge, request: { ...request, stage, details } };
 }
 

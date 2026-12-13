@@ -1946,6 +1946,43 @@ export class SourceCoverage {
 }
 
 /**
+ * TypeActionTarget selects a resource type without inventing an object identity.
+ * Authority is host-issued; Scope selects declared query dimensions.
+ */
+export class TypeActionTarget {
+    "provider": string;
+    "authority": string;
+    "type": string;
+    "scope": QueryScope;
+
+    /** Creates a new TypeActionTarget instance. */
+    constructor($$source: Partial<TypeActionTarget> = {}) {
+        if (!("provider" in $$source)) {
+            this["provider"] = "";
+        }
+        if (!("authority" in $$source)) {
+            this["authority"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TypeActionTarget instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TypeActionTarget {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TypeActionTarget($$parsedSource as Partial<TypeActionTarget>);
+    }
+}
+
+/**
  * Value preserves scalar intent rather than reducing every number to float64.
  * Kind is null, bool, string, int64, uint64, double, timestamp, list, or map; the
  * zero Value is invalid. Only the selected payload may be populated. Int and Uint

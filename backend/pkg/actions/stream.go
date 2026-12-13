@@ -77,11 +77,17 @@ func (h *Hub) openResolvedStream(ctx context.Context, pluginID string, input res
 		return "", err
 	}
 	defer cleanup()
-	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observer, observer != nil)
+	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observer, observer != nil, nil)
 	return id, err
 }
 
-func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), private bool) (string, Recording, error) {
+type bulkStreamAdmission struct {
+	recording Recording
+	proof     *bulkChildProof
+	settled   chan struct{}
+}
+
+func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), private bool, batch *bulkStreamAdmission) (string, Recording, error) {
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -108,7 +114,13 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		}
 	}()
 
-	recording, err = h.admitExecution(reservationCtx, pluginID, &action, presentation, parentID, reservation)
+	var proof *bulkChildProof
+	if batch == nil {
+		recording, err = h.admitExecution(reservationCtx, pluginID, &action, presentation, parentID, reservation)
+	} else {
+		recording, proof = batch.recording, batch.proof
+		err = h.runs.beginRecord(reservation)
+	}
 	if err != nil {
 		return "", recording, err
 	}
@@ -127,7 +139,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
 	producerDiagnostic.observationDone = make(chan struct{})
 	producerCtx = trace.ContextWithSpan(producerCtx, producerDiagnostic.span)
-	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch)
+	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch, proof)
 	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate, legacyRemote: dispatch.legacyRemote}
 
 	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, producerCtx, &opening, validators, fence, request.ID())
@@ -140,6 +152,9 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}
 	transferred = true
 	go func() {
+		if batch != nil {
+			defer close(batch.settled)
+		}
 		defer stopProducer()
 		h.runs.observeReady(handle)
 		h.runActionStream(observationCtx, handle, inbox.events, inbox.result, inbox.completed, inbox.resultErr, validators, fence)
@@ -247,12 +262,15 @@ func (s *streamEstablishment) checkOpen(ctx, producerCtx context.Context) error 
 	return nil
 }
 
-func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, consent *pendingConsent) error {
+func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, action preparedAction, proof *bulkChildProof) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := s.checkOpen(ctx, producerCtx)
 	if err == nil {
-		err = consent.commit()
+		err = action.consent.commit()
+	}
+	if err == nil && proof != nil {
+		err = proof.consume(producerCtx, action.Request)
 	}
 	s.dispatched = err == nil
 	return err
@@ -310,7 +328,7 @@ type streamInbox struct {
 	resultErr error
 }
 
-func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *streamEstablishment, diagnostic *actionDiagnostic, pluginID string, action preparedAction, dispatch streamDispatch) streamInbox {
+func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *streamEstablishment, diagnostic *actionDiagnostic, pluginID string, action preparedAction, dispatch streamDispatch, proof *bulkChildProof) streamInbox {
 	events := make(chan actionStreamEvent, streamChannelBuffer)
 	result := make(chan error, 1)
 	go func() {
@@ -319,17 +337,17 @@ func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *str
 			<-diagnostic.observationDone
 			diagnostic.finish(producerCtx, "producer_completion", producerErr)
 		}()
-		producerErr = h.produceStream(ctx, producerCtx, opening, pluginID, action, dispatch, events)
+		producerErr = h.produceStream(ctx, producerCtx, opening, pluginID, action, dispatch, events, proof)
 		result <- producerErr
 	}()
 	return streamInbox{events: events, result: result, completed: false, resultErr: nil}
 }
 
-func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent) error {
-	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil); err != nil {
+func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent, proof *bulkChildProof) error {
+	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil && proof == nil); err != nil {
 		return err
 	}
-	if err := opening.beginDispatch(ctx, producerCtx, action.consent); err != nil {
+	if err := opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
 		return err
 	}
 	var err error

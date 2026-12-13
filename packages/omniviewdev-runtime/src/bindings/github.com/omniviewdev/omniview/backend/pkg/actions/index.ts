@@ -9,5 +9,9 @@ export {
 export {
     ActionEventDTO,
     ActionSnapshot,
+    CatalogRoute,
+    DeleteBatchOutcome,
+    DeleteBatchResult,
+    DeleteBatchTarget,
     RunResult
 } from "./models.js";

@@ -27,7 +27,7 @@ type BatchTarget = {
 
 export type NativeDetails =
   | { readonly kind: 'batch'; readonly targets: readonly BatchTarget[]; readonly inputJSON: string }
-  | { readonly kind: 'command'; readonly point: string; readonly label: string; readonly targetLabel?: string; readonly inputJSON: string };
+  | { readonly kind: 'command'; readonly point: string; readonly label: string; readonly verb: string; readonly targetLabel?: string; readonly inputJSON: string };
 
 type TargetBinding = {
   readonly Provider: string;
@@ -54,14 +54,15 @@ function onlyFields(value: JSONObject, fields: readonly string[]): boolean {
   return Object.keys(value).every(key => fields.includes(key));
 }
 
-// JSON.parse validates the grammar. Scan the already valid text to retain the
-// exact input token and reject duplicate envelope members without rounding it.
+// JSON.parse validates the grammar but discards repeated properties and rounds
+// numbers. Scan the valid text to detect duplicates at every object and retain
+// the raw input token for display.
 function inputToken(raw: string): string | undefined {
-  let depth = 0;
-  let member: string | undefined;
+  const containers: (Set<string> | null)[] = [];
+  let expectingKey = false;
+  let atInput = false;
   let start = 0;
   let input: string | undefined;
-  const seen = new Set<string>();
   for (let index = 0; index < raw.length; index++) {
     const character = raw[index];
     if (character === '"') {
@@ -69,28 +70,32 @@ function inputToken(raw: string): string | undefined {
       while (raw[index] !== '"') {
         index += raw[index] === '\\' ? 2 : 1;
       }
-      if (depth === 1 && start === 0) {
+      if (expectingKey) {
         const key: string = JSON.parse(raw.slice(quote, index + 1));
-        if (seen.has(key)) {
+        // Valid grammar ensures a key is in an object, never in an array.
+        const keys = containers[containers.length - 1]!;
+        if (keys.has(key)) {
           return undefined;
         }
-        seen.add(key);
-        member = key;
+        keys.add(key);
+        atInput = containers.length === 1 ? key === 'input' : atInput;
+        expectingKey = false;
       }
     } else if (character === '{' || character === '[') {
-      depth++;
-    } else if (character === ':' && depth === 1) {
+      expectingKey = character === '{';
+      containers.push(expectingKey ? new Set<string>() : null);
+    } else if (character === ':' && containers.length === 1 && atInput) {
       start = index + 1;
     } else if (character === ',' || character === '}' || character === ']') {
-      if (depth === 1) {
-        if (member === 'input') {
-          input = raw.slice(start, index).trim();
-        }
-        member = undefined;
-        start = 0;
+      if (containers.length === 1 && atInput) {
+        input = raw.slice(start, index).trim();
+        atInput = false;
       }
-      if (character !== ',') {
-        depth--;
+      if (character === ',') {
+        expectingKey = containers[containers.length - 1] !== null;
+      } else {
+        containers.pop();
+        expectingKey = false;
       }
     }
   }
@@ -123,9 +128,16 @@ function isEvidence(value: unknown): value is DeleteEvidence {
 }
 
 function isBatchTarget(value: unknown, deleting: boolean): value is BatchTarget {
-  return isObject(value) && onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
-    && isReference(value.reference) && optionalText(value.expectedRevision)
-    && (value.evidence === undefined || (deleting && isEvidence(value.evidence)));
+  if (!isObject(value) || !isReference(value.reference)) {
+    return false;
+  }
+  // Bulk actions bind the reference but do not carry mutation revision
+  // preconditions. The native delete lane requires both pins.
+  return deleting
+    ? onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
+      && text(value.reference.incarnation) && text(value.expectedRevision)
+      && (value.evidence === undefined || isEvidence(value.evidence))
+    : onlyFields(value, ['reference']);
 }
 
 function isActionInput(value: unknown): value is JSONObject & { readonly kind: string } {
@@ -149,7 +161,7 @@ function isActionInput(value: unknown): value is JSONObject & { readonly kind: s
   }
 }
 
-function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, target: TargetBinding): NativeDetails | undefined {
+function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, target: TargetBinding, incarnation: string): NativeDetails | undefined {
   const { route, input, targets } = body;
   const deleting = stage === 'resource-delete';
   if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
@@ -159,8 +171,13 @@ function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, targ
     || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting))) {
     return undefined;
   }
-  const first = targets[0]!.reference.address;
-  if (target.Object !== '' && (!deleting || targets.length !== 1 || target.Object !== first.id)) {
+  const firstReference = targets[0]!.reference;
+  const first = firstReference.address;
+  if (deleting && targets.length === 1) {
+    if (target.Object !== first.id || incarnation !== firstReference.incarnation) {
+      return undefined;
+    }
+  } else if (target.Object !== '' || target.Scope !== null || incarnation !== '') {
     return undefined;
   }
 
@@ -180,10 +197,10 @@ function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, targ
   return { kind: 'batch', targets, inputJSON };
 }
 
-function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding): NativeDetails | undefined {
+function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding, verb: unknown): NativeDetails | undefined {
   const { point, offer, label, target: context, input } = body;
   if (!onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) || !text(point)
-    || offer !== target.Action || !text(label) || !isObject(context) || !isObject(input)
+    || offer !== target.Action || !text(label) || !text(verb) || !isObject(context) || !isObject(input)
     || !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label'])
     || !text(context.subject) || !text(context.scopeKey)
     || !optionalText(context.connection) || (context.connection ?? '') !== target.Connection
@@ -191,12 +208,17 @@ function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding)
     return undefined;
   }
   // Subject and scopeKey bind the operation. They are opaque, not display labels.
-  return context.label === undefined
-    ? { kind: 'command', point, label, inputJSON }
-    : { kind: 'command', point, label, targetLabel: context.label, inputJSON };
+  return { kind: 'command', point, label, verb, targetLabel: context.label, inputJSON };
 }
 
-export function readNativeDetails(stage: NativeStage, raw: string, target: TargetBinding): NativeDetails | undefined {
+export function readNativeDetails(stage: NativeStage, {
+  argumentsJSON: raw, incarnation, label, target,
+}: {
+  readonly argumentsJSON: string;
+  readonly incarnation: string;
+  readonly label?: unknown;
+  readonly target: TargetBinding;
+}): NativeDetails | undefined {
   let body: unknown;
   try {
     body = JSON.parse(raw);
@@ -210,5 +232,7 @@ export function readNativeDetails(stage: NativeStage, raw: string, target: Targe
   if (!inputJSON) {
     return undefined;
   }
-  return stage === 'command' ? readCommand(body, inputJSON, target) : readBatch(stage, body, inputJSON, target);
+  return stage === 'command'
+    ? readCommand(body, inputJSON, target, label)
+    : readBatch(stage, body, inputJSON, target, incarnation);
 }

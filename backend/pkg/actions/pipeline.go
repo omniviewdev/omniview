@@ -186,7 +186,7 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 	}
 	executionCtx, stop := context.WithTimeout(action.Context, action.deadline())
 	defer stop()
-	value, dispatched, err := h.executePreparedAction(executionCtx, pluginID, action, recording, nil)
+	value, dispatched, err := h.executePreparedAction(executionCtx, pluginID, action, recording, nil, nil)
 	sent = dispatched
 	return value, err
 }
@@ -213,7 +213,7 @@ func (o *unaryObservation) publish(ctx context.Context, event ActionEventDTO, un
 	})
 }
 
-func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot)) (resourcev2.Value, bool, error) {
+func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action preparedAction, recording Recording, observer func(ActionSnapshot), proof *bulkChildProof) (resourcev2.Value, bool, error) {
 	defer action.consent.end()
 	var observation *unaryObservation
 	if recording != nil || observer != nil {
@@ -222,9 +222,12 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	prepared, hasPrepared := action.source.Provider.(preparedActioner)
 	usePrepared := hasPrepared && action.PreparedActions
-	admissionErr := h.validateActionDispatch(ctx, pluginID, action, usePrepared)
+	admissionErr := h.validateActionDispatch(ctx, pluginID, action, usePrepared && proof == nil)
 	if admissionErr == nil {
 		admissionErr = action.consent.commit()
+	}
+	if admissionErr == nil && proof != nil {
+		admissionErr = proof.consume(ctx, action.Request)
 	}
 	if admissionErr != nil {
 		if observation != nil {
@@ -260,7 +263,12 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		return resourcev2.Value{}, true, replyErr
 	}
 	if observation != nil {
-		observation.complete(ctx, &value)
+		if proof != nil {
+			// A batch observes only the validated outcome, not the result data.
+			observation.complete(ctx, nil)
+		} else {
+			observation.complete(ctx, &value)
+		}
 	}
 	return value, true, nil
 }
@@ -384,6 +392,9 @@ type activityLaunch struct {
 // StartResourceAction runs an advertised mutation with its host-owned activity.
 // Unary actions return after admission and consent; streams also wait for readiness.
 func (h *Hub) StartResourceAction(ctx context.Context, input sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
+	if input.ParentID != "" {
+		return sdkactivity.Record{}, resourcev2.NewError("INVALID_REQUEST", "Action activity parents are assigned by the host.")
+	}
 	if err := resourcev2.ValidateActivityPresentation(input.Presentation); err != nil {
 		return sdkactivity.Record{}, err
 	}
@@ -420,7 +431,8 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
 	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Origin() == invocation.ExternalAgent {
+	if request.Principal().Origin() == invocation.ExternalAgent ||
+		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI) {
 		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
 	}
 	action, cleanup, err := h.resolve(ctx, pluginID, input, nil)
@@ -473,7 +485,7 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 		return launch, err
 	}
 	action.Context = streamCtx
-	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, true)
+	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, true, nil)
 	launch.recording = recording
 	if err != nil {
 		h.host.Finish(streamCtx, &err)
@@ -489,7 +501,7 @@ func (h *Hub) runTrackedAction(pluginID string, action preparedAction, recording
 	ctx, diagnostic := h.startActionDiagnostic(ctx, "resource.Action", actionDiagnosticFromContext(ctx).target)
 	var err error
 	defer func() { diagnostic.finish(ctx, "completion", err) }()
-	_, _, err = h.executePreparedAction(ctx, pluginID, action, recording, observer)
+	_, _, err = h.executePreparedAction(ctx, pluginID, action, recording, observer, nil)
 }
 
 // A staged preparation may be abandoned. Commit and ask only when it starts.
@@ -524,5 +536,5 @@ func (h *Hub) runStagedAction(caller context.Context, pluginID string, action pr
 	}
 	executionCtx, finish := context.WithTimeout(ctx, action.deadline())
 	defer finish()
-	_, _, err = h.executePreparedAction(executionCtx, pluginID, action, recording, observer)
+	_, _, err = h.executePreparedAction(executionCtx, pluginID, action, recording, observer, nil)
 }

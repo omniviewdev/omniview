@@ -90,12 +90,136 @@ export class ActionSnapshot {
 }
 
 /**
- * RunResult carries the result of one lane: a value, a stream handle, or an activity record.
+ * CatalogRoute selects an action catalog. An empty connection selects the
+ * plugin's own catalog, never a default connection.
+ */
+export class CatalogRoute {
+    "connection": string;
+
+    /** Creates a new CatalogRoute instance. */
+    constructor($$source: Partial<CatalogRoute> = {}) {
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CatalogRoute instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CatalogRoute {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CatalogRoute($$parsedSource as Partial<CatalogRoute>);
+    }
+}
+
+export class DeleteBatchOutcome {
+    "target": DeleteBatchTarget;
+    "status": string;
+    "reference"?: resourcev2$0.ResourceReference | null;
+    "error"?: apperror$0.AppError | null;
+
+    /** Creates a new DeleteBatchOutcome instance. */
+    constructor($$source: Partial<DeleteBatchOutcome> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new DeleteBatchTarget());
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DeleteBatchOutcome instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DeleteBatchOutcome {
+        const $$createField0_0 = $$createType5;
+        const $$createField2_0 = $$createType7;
+        const $$createField3_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
+        }
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
+        }
+        if ("error" in $$parsedSource) {
+            $$parsedSource["error"] = $$createField3_0($$parsedSource["error"]);
+        }
+        return new DeleteBatchOutcome($$parsedSource as Partial<DeleteBatchOutcome>);
+    }
+}
+
+export class DeleteBatchResult {
+    "record": activity$0.Record;
+    "outcomes": DeleteBatchOutcome[];
+
+    /** Creates a new DeleteBatchResult instance. */
+    constructor($$source: Partial<DeleteBatchResult> = {}) {
+        if (!("record" in $$source)) {
+            this["record"] = (new activity$0.Record());
+        }
+        if (!("outcomes" in $$source)) {
+            this["outcomes"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DeleteBatchResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DeleteBatchResult {
+        const $$createField0_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField0_0($$parsedSource["record"]);
+        }
+        if ("outcomes" in $$parsedSource) {
+            $$parsedSource["outcomes"] = $$createField1_0($$parsedSource["outcomes"]);
+        }
+        return new DeleteBatchResult($$parsedSource as Partial<DeleteBatchResult>);
+    }
+}
+
+export class DeleteBatchTarget {
+    "reference": resourcev2$0.ResourceReference;
+    "expectedRevision"?: string | null;
+
+    /** Creates a new DeleteBatchTarget instance. */
+    constructor($$source: Partial<DeleteBatchTarget> = {}) {
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DeleteBatchTarget instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DeleteBatchTarget {
+        const $$createField0_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
+        }
+        return new DeleteBatchTarget($$parsedSource as Partial<DeleteBatchTarget>);
+    }
+}
+
+/**
+ * RunResult carries the result of one action lane.
  */
 export class RunResult {
     "value"?: resourcev2$0.Value | null;
     "handle"?: string;
     "record"?: activity$0.Record | null;
+    "delete"?: DeleteBatchResult | null;
 
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
@@ -107,10 +231,14 @@ export class RunResult {
      * Creates a new RunResult instance from a string or object.
      */
     static createFrom($$source: any = {}): RunResult {
-        const $$createField2_0 = $$createType6;
+        const $$createField2_0 = $$createType11;
+        const $$createField3_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
+        }
+        if ("delete" in $$parsedSource) {
+            $$parsedSource["delete"] = $$createField3_0($$parsedSource["delete"]);
         }
         return new RunResult($$parsedSource as Partial<RunResult>);
     }
@@ -122,5 +250,12 @@ const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = resourcev2$0.ActivityPresentation.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = ActionEventDTO.createFrom;
-const $$createType5 = activity$0.Record.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
+const $$createType5 = DeleteBatchTarget.createFrom;
+const $$createType6 = resourcev2$0.ResourceReference.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = activity$0.Record.createFrom;
+const $$createType9 = DeleteBatchOutcome.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $Create.Nullable($$createType8);
+const $$createType12 = DeleteBatchResult.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

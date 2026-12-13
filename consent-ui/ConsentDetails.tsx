@@ -114,8 +114,10 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
             <dl>
               <dt>Incarnation</dt>
               <dd><bdi>{reference.incarnation === undefined ? 'Not pinned' : visibleText(reference.incarnation)}</bdi></dd>
-              <dt>Expected revision</dt>
-              <dd><bdi>{expectedRevision === undefined ? 'Not pinned' : visibleText(expectedRevision)}</bdi></dd>
+              {deleting && <>
+                <dt>Expected revision</dt>
+                <dd><bdi>{expectedRevision === undefined ? 'Not pinned' : visibleText(expectedRevision)}</bdi></dd>
+              </>}
             </dl>
             {deleting && <DeletionEvidence evidence={evidence} />}
           </li>
@@ -146,6 +148,8 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(details.point)}</bdi></dd>
           <dt>Declared command label</dt>
           <dd><bdi>{visibleText(details.label)}</bdi></dd>
+          <dt>Provider-declared confirmation verb</dt>
+          <dd><bdi>{visibleText(details.verb)}</bdi></dd>
           {details.targetLabel !== undefined && <>
             <dt>Context label</dt>
             <dd><bdi>{visibleText(details.targetLabel)}</bdi></dd>
@@ -170,7 +174,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(request.incarnation || (request.stage === 'exact' && request.target.Object)) && <>
+        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}
