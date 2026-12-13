@@ -111,7 +111,7 @@ with the optional Wails MCP inspector cannot approve. A confirmation-required
 call is denied without dispatch if the user declines or the private window is
 unavailable. Show the host error; do not add a fallback approval dialog or
 automatically retry. Keep input forms and confirmations for unrelated controls.
-See the [action migration guide](actions/MIGRATING.md#p3-host-bindings-and-native-confirmation).
+See the [action migration guide](actions/MIGRATING.md#switch-host-bindings-and-approval).
 
 ### Rich activity notifications
 

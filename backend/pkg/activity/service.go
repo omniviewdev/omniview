@@ -94,10 +94,16 @@ type taskCancellation struct {
 	actionState string // Nonempty only for a native attempt's process-local grant.
 }
 
+type activityStore interface {
+	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
+	Remove(name string) error
+	Rename(oldpath, newpath string) error
+}
+
 // Service serializes persistence and publication. An event never precedes its durable commit.
 type Service struct {
 	mu            sync.Mutex
-	root          *appstate.ScopedRoot
+	root          activityStore
 	state         diskState
 	subscriptions map[string]subscription
 	producers     map[string]bool

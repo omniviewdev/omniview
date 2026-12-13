@@ -4,8 +4,10 @@ import type { ActionDescriptor, HostRecord, TypeActionTarget } from '@omniviewde
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as WailsRuntime from '@wailsio/runtime';
 import { Profiler, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { GetActions } from '../../../packages/omniviewdev-runtime/src/action/host';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import {
@@ -22,6 +24,7 @@ import { task, units } from '../../shell/panel/operations/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import { acme } from '../testing';
+import { projectHeader } from './actions/project/header';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { createActionStore } from './actions/store';
 import type { ActionTargetV1 } from './actions/types';
@@ -46,10 +49,34 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 const readAsset = vi.fn();
 const nativeActions = vi.hoisted(() => ({
-  GetActions: vi.fn(), callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(),
+  callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...nativeActions }));
+
+const nativeCatalog = vi.hoisted(() => ({
+  listPinned: 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.ListPinned',
+  type: 'owner/item',
+  encoded: '[]',
+}));
+// Keep native catalog decoding in the path. Stand in only for the host reply.
+vi.mock('@wailsio/runtime', async original => {
+  const runtime = await original<typeof WailsRuntime>();
+  return {
+    ...runtime,
+    Call: {
+      ...runtime.Call,
+      // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding must return a cancellable promise.
+      ByName: vi.fn((name: string, ...args: unknown[]) => name === nativeCatalog.listPinned
+        ? runtime.CancellablePromise.resolve(args[2] === nativeCatalog.type ? nativeCatalog.encoded : '[]')
+        : runtime.Call.ByName(name, ...args)),
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- Wails names the binding entry point ByID.
+      ByID: vi.fn(runtime.Call.ByID),
+      Call: vi.fn(runtime.Call.Call),
+    },
+  };
+});
+const { Call } = WailsRuntime;
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the page menu fixture'));
 const features = `System.register([],function(ex){return {execute:function(){
   ex('always',function(){return {text:'Always told'};});
@@ -96,7 +123,7 @@ const peerTools: ExtensionSource = { ...peer, manifest: manifest('peer', { offer
 
 type Row = { readonly key: string; readonly name: string; readonly tag: string; readonly record?: HostRecord };
 const ROWS: readonly Row[] = [{ key: 'a', name: 'alpha', tag: 'on' }, { key: 'b', name: 'beta', tag: 'off' }, { key: 'c', name: 'gamma', tag: 'on' }];
-const actionTypeTarget: TypeActionTarget = { provider: 'owner', authority: 'realm', type: 'owner/item', scope: [] };
+const actionTypeTarget: TypeActionTarget = { provider: 'owner', authority: 'realm', type: nativeCatalog.type, scope: [] };
 const actionBase = { description: '', icon: '', scope: 'instance', streaming: false, effect: 'read' } as const;
 const rowActions = [
   { ...actionBase, id: 'remove', label: 'Remove item', group: 'cleanup', effect: 'destructive', confirmation: { title: 'Remove item?', label: 'Remove' } },
@@ -107,6 +134,31 @@ const rowActions = [
       reason: 'This item is not ready to check.' } },
   { ...actionBase, id: 'not-a-row-action', label: 'Inspect all items', scope: 'type' },
 ] satisfies ActionDescriptor[];
+
+const ROW_MENU_LABELS = {
+  on: ['Copy name', 'Always item', 'Gated item', 'Check item', 'Inspect item', 'Share item', 'Remove item'],
+  off: ['Copy name', 'Always item', 'Check item', 'Inspect item', 'Share item', 'Remove item'],
+};
+const HEADER_MENU_LABELS = ['Export items', 'Inspect all items'];
+
+function serveRowActions(descriptors: readonly ActionDescriptor[]) {
+  nativeCatalog.encoded = JSON.stringify(descriptors.map((descriptor, index) => ({
+    descriptor, digest: index.toString(16).padStart(64, '0'),
+  })));
+}
+
+const wailsCallCounts = () => ({
+  byName: vi.mocked(Call.ByName).mock.calls.length,
+  byID: vi.mocked(Call.ByID).mock.calls.length,
+  byOptions: vi.mocked(Call.Call).mock.calls.length,
+});
+
+function expectWarmRowCatalog() {
+  expect(vi.mocked(Call.ByName).mock.calls.filter(([method, , , type]) =>
+    method === nativeCatalog.listPinned && type === actionTypeTarget.type)).toEqual([
+    [nativeCatalog.listPinned, 'owner', { connection: 'west' }, actionTypeTarget.type],
+  ]);
+}
 
 function observedRow(
   row: Row, incarnation = `observed-${row.key}`, connection = 'west', sourceRevision = '1',
@@ -214,6 +266,8 @@ const rowDetail = vi.fn<(row: Row) => RowDetail | undefined>((row) => ({ page: '
 const rowLabel = vi.fn<(row: Row) => unknown>((row) => row.name);
 
 type BaselineCounts = { windowCommits: number; listCellRenders: number; rowMenuCalls: number };
+const baselineCounts = (): BaselineCounts => ({ windowCommits: 0, listCellRenders: 0, rowMenuCalls: 0 });
+const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.listCellRenders, listDataRenders: counts.usePage });
 
 type Options = {
   readonly rows?: readonly Row[];
@@ -396,7 +450,10 @@ afterAll(() => {
 const assetRead = (text: string | Promise<string>): PromiseLike<string> & { cancel(): Promise<void> } => Object.assign(Promise.resolve(text), { cancel: async () => undefined });
 beforeEach(() => {
   network.mockClear();
-  nativeActions.GetActions.mockReset().mockResolvedValue([]);
+  nativeCatalog.encoded = '[]';
+  vi.mocked(Call.ByName).mockClear();
+  vi.mocked(Call.ByID).mockClear();
+  vi.mocked(Call.Call).mockClear();
   nativeActions.callHostAction.mockReset().mockResolvedValue({ kind: 'null' });
   nativeActions.confirmExtensionCommand.mockReset();
   nativeActions.startResourceAction.mockReset();
@@ -424,6 +481,7 @@ const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr
 const drawn = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
 const told = (store: NoticesStore) => store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity]);
 const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
+const dismissMenu = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 const openCard = (name: string) => fireEvent.contextMenu(screen.getByRole('button', { name }), { button: 2 });
 const more = (title: string) => screen.getByRole('button', { name: `More actions for ${title}` });
 
@@ -448,7 +506,7 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
 });
 
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? rowActions : []);
+  serveRowActions(rowActions);
   const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), actionRecord: row => row.record, filterList: true });
   await act(async () => undefined);
 
@@ -475,7 +533,7 @@ it('combines local and contributed items with ordered row actions, and keeps des
 });
 
 it('does not offer actions for address-only or foreign-connection row evidence', async () => {
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? rowActions : []);
+  serveRowActions(rowActions);
   const rows = [observedRow(ROWS[0], ''), observedRow(ROWS[1], 'birth-b', 'east')];
   await mount('list', { rows, actionRecord: row => row.record });
   await act(async () => undefined);
@@ -487,7 +545,7 @@ it('does not offer actions for address-only or foreign-connection row evidence',
 });
 
 it('does not show actions outside the page type target’s selected dimensions', async () => {
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? rowActions : []);
+  serveRowActions(rowActions);
   const rows = [
     observedRow(ROWS[0], undefined, undefined, undefined, [{ dimension: 'bay', value: 'other' }]),
     observedRow(ROWS[1], undefined, undefined, undefined, [{ dimension: 'bay', value: '2' }]),
@@ -508,7 +566,7 @@ it('does not show actions outside the page type target’s selected dimensions',
 });
 
 it('dismisses an open row-only menu when its enabled evidence is replaced', async () => {
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? rowActions : []);
+  serveRowActions(rowActions);
   const initial = observedRow(ROWS[0]);
   const { set } = await mount('list', { rows: [initial], actionRecord: row => row.record, menu: false, outlet: false });
   await act(async () => undefined);
@@ -524,7 +582,7 @@ it('dismisses an open row-only menu when its enabled evidence is replaced', asyn
 it.each([false, true])('admits the first tracked row action on cold readiness and cancels stale pending consent (%s)', async stale => {
   const restart = { ...actionBase, id: 'restart', label: 'Restart item', effect: 'write',
     confirmation: { title: 'Restart item?', label: 'Restart' } } satisfies ActionDescriptor;
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? [restart] : []);
+  serveRowActions([restart]);
   vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
   nativeActions.withHostActionConnectionReady.mockImplementation(async (plugin, route, run) => {
     await requireConnectionReady(plugin, route.connection);
@@ -563,7 +621,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
 
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
   const report = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? [report] : []);
+  serveRowActions([report]);
   await mount('list', { rows: [observedRow(ROWS[0])], actionRecord: row => row.record, menu: false, outlet: false });
   await act(async () => undefined);
 
@@ -613,7 +671,7 @@ it.each(['replaced', 'revised in place', 'filtered out', 'on a retired visit'] a
   'does not submit an already opened action form when the displayed record is %s',
   async (change) => {
     const descriptor = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
-    nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? [descriptor] : []);
+    serveRowActions([descriptor]);
     const original = observedRow(ROWS[0]);
     const other = observedRow(ROWS[1]);
     let current = original.record;
@@ -656,7 +714,7 @@ it.each(['replaced', 'revised in place', 'filtered out', 'on a retired visit'] a
 );
 
 it('MNR-T6: opens one row popup and resolves no action targets on list render or scroll', async () => {
-  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? rowActions : []);
+  serveRowActions(rowActions);
   const rows = Array.from({ length: 5_000 }, (_, index) => observedRow(ROWS[index] ?? {
     key: `row-${index}`, name: `Item ${index}`, tag: 'on',
   }));
@@ -664,7 +722,7 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   await mount('list', { rows, actionRecord, menu: false, outlet: false });
   await act(async () => undefined);
   const renders = counts.usePage;
-  const calls = nativeActions.GetActions.mock.calls.length;
+  const calls = wailsCallCounts();
   const list = screen.getByRole('region', { name: 'Items' });
   const ids = new Set<string | null>();
   for (const top of [0, 12_000, 60_000, 5_000 * 24 - VIEWPORT.height]) {
@@ -688,67 +746,234 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   expect(screen.getAllByRole('menu')).toHaveLength(1);
   expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeVisible();
   expect(actionRecord.mock.calls.map(([row]) => row.key)).toEqual([rows[rows.length - 1].key]);
-  expect(nativeActions.GetActions).toHaveBeenCalledTimes(calls);
+  expect(wailsCallCounts()).toEqual(calls);
   expect(counts.usePage).toBe(renders);
 });
 
-// This isolates warm action lookup and menu projection from DOM, layout and transport.
-it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: warm row projection in a 5,000-row list', async () => {
+it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls or list renders', async (surface) => {
+  serveRowActions(rowActions);
+  const baseline = baselineCounts();
+  const actionRecord = vi.fn((row: Row) => row.record);
+  const { connectionReads } = await mount('list', { rows: ROWS.map(row => observedRow(row)), actionRecord, baseline });
+  await act(async () => undefined);
+
+  const header = more('Items');
+  fireEvent.click(header);
+  expect(drawn()).toEqual(HEADER_MENU_LABELS);
+  dismissMenu();
+  expectWarmRowCatalog();
+
+  const rows = [rowOf('alpha'), rowOf('beta')];
+  const labels = [ROW_MENU_LABELS.on, ROW_MENU_LABELS.off];
+  const beforeCalls = wailsCallCounts();
+  const beforeRenders = listRenders(baseline);
+  const beforeConnections = connectionReads();
+  const openings = 100;
+  for (let index = 0; index < openings; index += 1) {
+    const row = index % rows.length;
+    if (surface === 'row') {
+      fireEvent.contextMenu(rows[row], { button: 2, clientX: 40, clientY: 60 });
+    } else {
+      fireEvent.click(header);
+    }
+
+    expect(drawn()).toEqual(surface === 'row' ? labels[row] : HEADER_MENU_LABELS);
+    dismissMenu();
+    expect(screen.queryByRole('menu')).toBeNull();
+  }
+
+  await act(async () => undefined);
+  expect(wailsCallCounts(), 'Warm menus must not make Wails calls').toEqual(beforeCalls);
+  expect(readAsset).not.toHaveBeenCalled();
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+  expect(nativeActions.confirmExtensionCommand).not.toHaveBeenCalled();
+  expect(nativeActions.withHostActionConnectionReady).not.toHaveBeenCalled();
+  expect(connectionReads()).toBe(beforeConnections);
+  expect(listRenders(baseline)).toEqual(beforeRenders);
+  expect(rowOf('alpha')).toBe(rows[0]);
+  expect(rowOf('beta')).toBe(rows[1]);
+  const rowOpenings = surface === 'row' ? openings : 0;
+  expect(baseline.rowMenuCalls).toBe(rowOpenings);
+  expect(rowOutlet).toHaveBeenCalledTimes(rowOpenings);
+  expect(rowLabel).toHaveBeenCalledTimes(rowOpenings);
+  expect(actionRecord).toHaveBeenCalledTimes(rowOpenings);
+});
+
+const PROGRESS_UPDATES = 100;
+
+function performanceRows(observe?: (row: Row) => Row): Row[] {
+  return Array.from({ length: 1_000 }, (_, index) => {
+    const row = ROWS[index] ?? { key: `row-${index}`, name: `Item ${index}`, tag: index % 2 === 0 ? 'on' : 'off' };
+    return observe?.(row) ?? row;
+  });
+}
+
+function progressFixture() {
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  return {
+    feed: activity.feed,
+    report(current: number) {
+      const record = task('restart', {
+        title: 'Restart', source: { pluginID: 'owner', connectionID: 'west' },
+        progress: units(String(current), String(PROGRESS_UPDATES), 'items'),
+      });
+      act(() => {
+        activity.push([record]);
+      });
+    },
+  };
+}
+
+async function showOperations(report: (current: number) => void) {
+  report(0);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(screen.getByRole('tab', { name: 'Operations' }));
+  const progress = screen.getByRole('progressbar', { name: 'Restart' });
+  expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
+  return progress;
+}
+
+it('shows all 100 activity progress messages without rendering list cells or data', async () => {
+  serveRowActions(rowActions);
+  const rows = performanceRows();
+  rows[0] = observedRow(rows[0]);
+  const actionRecord = vi.fn((row: Row) => row.record);
+  const baseline = baselineCounts();
+  const { feed, report } = progressFixture();
+  const { connectionReads } = await mount('list', { rows, actionRecord, baseline, activity: feed });
+  await act(async () => undefined);
+  expectWarmRowCatalog();
+
+  openRow('alpha');
+  expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeVisible();
+  dismissMenu();
+  const progress = await showOperations(report);
+  const row = rowOf('alpha');
+
+  const rendered = listRenders(baseline);
+  expect(rendered.listCellRenders).toBeGreaterThan(0);
+  expect(rendered.listDataRenders).toBeGreaterThan(0);
+  const rowReads = actionRecord.mock.calls.length;
+  expect(rowReads).toBeGreaterThan(0);
+  const beforeCalls = wailsCallCounts();
+  const beforeConnections = connectionReads();
+  const beforeMenus = baseline.rowMenuCalls;
+  for (let current = 1; current <= PROGRESS_UPDATES; current += 1) {
+    report(current);
+    expect(progress).toHaveAttribute('aria-valuetext', `${String(current)} of 100 items`);
+  }
+
+  await act(async () => undefined);
+  expect(progress).toBeVisible();
+  expect(rowOf('alpha')).toBe(row);
+  expect(listRenders(baseline), 'Activity progress must not render list cells or data').toEqual(rendered);
+  expect(wailsCallCounts()).toEqual(beforeCalls);
+  expect(connectionReads()).toBe(beforeConnections);
+  expect(baseline.rowMenuCalls).toBe(beforeMenus);
+  expect(actionRecord).toHaveBeenCalledTimes(rowReads);
+});
+
+function p95(samplesMs: readonly number[]): number {
+  const ranked = samplesMs.slice().sort((a, b) => a - b);
+  return ranked[Math.ceil(ranked.length * 0.95) - 1];
+}
+
+// Gate the host store lookup and projection, not the kit's portal or jsdom rendering.
+it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: warm row and header projection from a retained catalog', async () => {
   const descriptors = Array.from({ length: 30 }, (_, index): ActionDescriptor => ({
     id: `inspect-${index}`, label: `Inspect ${index}`, description: '', icon: '', scope: 'instance', streaming: false,
     effect: index >= 28 ? 'destructive' : 'read', group: index % 2 === 0 ? 'inspect' : 'maintenance', order: 30 - index,
     ...(index >= 28 ? { confirmation: { title: 'Remove item?', label: 'Remove' } } : {}),
   }));
+  const headerDescriptors = descriptors.map(descriptor => ({ ...descriptor, id: `type-${descriptor.id}`, scope: 'type' as const }));
+  serveRowActions([...descriptors, ...headerDescriptors]);
+  const pluginID = 'owner';
+  const route = { connection: 'west' };
+  const { provider, authority, type } = actionTypeTarget;
+  const headerTarget: ActionTargetV1 = { pluginID, route, typeTarget: actionTypeTarget };
   const targets = Array.from({ length: 5_000 }, (_, index): ActionTargetV1 => ({
-    pluginID: 'fixture', route: { connection: 'west' },
-    reference: { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: `item-${index}` }, incarnation: `birth-${index}` },
+    pluginID, route,
+    reference: { address: { provider, authority, type, scope: [], id: `item-${index}` }, incarnation: `birth-${index}` },
   }));
-  const load = vi.fn(async () => descriptors);
+  const load = vi.fn(GetActions);
   const store = createActionStore(load);
-  const stop = store.retain(targets[0]);
+
+  const discovery = Promise.withResolvers<number>();
+  const unwatch = store.subscribe(() => {
+    discovery.resolve(performance.now() - discoveryStart);
+  });
+  const discoveryStart = performance.now();
+  const stop = store.retain(headerTarget);
   try {
-    await Promise.resolve();
+    const elapsedMs = await discovery.promise;
+    expectWarmRowCatalog();
+    console.log(`ACTION_BASELINE ${JSON.stringify({
+      scenario: 'menu-catalog-first-discovery', elapsedMs, actions: descriptors.length + headerDescriptors.length,
+      transport: 'Wails fixture reply', catalogLoads: load.mock.calls.length,
+    })}`);
+
     const select = () => undefined;
-    const open = (target: ActionTargetV1) => {
+    const rowMenu = (target: ActionTargetV1) => {
       const sections = projectRowMenu(store.items(target), select);
       return sections === undefined ? [] : joinRowMenu([], sections);
     };
 
+    const own = { menu: [{ id: 'export', label: 'Export items', onSelect: select }] };
+    const headerMenu = () => projectHeader(own, store.items(headerTarget), 'type', select)?.menu;
+
     const warmup = 20;
     for (let index = 0; index < warmup; index += 1) {
-      open(targets[index]);
+      rowMenu(targets[index]);
+      headerMenu();
     }
 
-    const samplesMs = Array.from({ length: 100 }, (_, index) => {
+    const rowSamplesMs = Array.from({ length: 100 }, (_, index) => {
       const start = performance.now();
-      const menu = open(targets[targets.length - 1 - index]);
+      const menu = rowMenu(targets[targets.length - 1 - index]);
       const elapsed = performance.now() - start;
       expect(menu.filter(item => item.kind === 'action')).toHaveLength(descriptors.length);
       return elapsed;
     });
-    const ranked = samplesMs.slice().sort((a, b) => a - b);
-    const p95Ms = ranked[Math.ceil(ranked.length * 0.95) - 1];
+    const headerSamplesMs = Array.from({ length: 100 }, () => {
+      const start = performance.now();
+      const menu = headerMenu();
+      const elapsed = performance.now() - start;
+      expect(menu).toHaveLength(headerDescriptors.length + own.menu.length);
+      return elapsed;
+    });
+
     const budgetMs = 16;
-    console.log(`ACTION_BASELINE ${JSON.stringify({
-      scenario: 'warm-row-menu-projection', rows: targets.length, actions: descriptors.length, warmup,
-      samplesMs, p95Ms, budgetMs, catalogLoads: load.mock.calls.length,
-    })}`);
-    expect(p95Ms).toBeLessThan(budgetMs);
+    for (const projection of [
+      { scenario: 'warm-row-menu-projection', rows: targets.length, actions: descriptors.length, samplesMs: rowSamplesMs },
+      { scenario: 'warm-header-menu-projection', actions: headerDescriptors.length, samplesMs: headerSamplesMs },
+    ]) {
+      const p95Ms = p95(projection.samplesMs);
+      console.log(`ACTION_BASELINE ${JSON.stringify({
+        ...projection, warmup, p95Ms, budgetMs, catalogLoads: load.mock.calls.length,
+      })}`);
+      expect(p95Ms, projection.scenario).toBeLessThan(budgetMs);
+    }
+
     expect(load).toHaveBeenCalledOnce();
   } finally {
+    unwatch();
     stop();
     store.dispose();
   }
 }, 30_000);
 
-// Opt in to collect raw timings. jsdom measures JS and React work, not layout, paint, or a native round trip.
+// DOM-inclusive observations, not a latency gate. jsdom measures JS and React work, not layout, paint, or a native round trip.
 it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy row menus, scroll and activity progress', async () => {
-  const rows = Array.from({ length: 1_000 }, (_, index): Row => ROWS[index] ?? {
-    key: `row-${index}`, name: `Item ${index}`, tag: index % 2 === 0 ? 'on' : 'off',
-  });
-  const baseline: BaselineCounts = { windowCommits: 0, listCellRenders: 0, rowMenuCalls: 0 };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
-  const { connectionReads } = await mount('list', { rows, activity: activity.feed, baseline });
+  serveRowActions(rowActions);
+  const rows = performanceRows(observedRow);
+  const actionRecord = vi.fn((row: Row) => row.record);
+  const baseline = baselineCounts();
+  const { feed, report } = progressFixture();
+  const { connectionReads } = await mount('list', { rows, actionRecord, activity: feed, baseline });
+  await act(async () => undefined);
+  expectWarmRowCatalog();
   const list = screen.getByRole('region', { name: 'Items' });
   const rowIndex = (row: HTMLTableRowElement) => Number(row.getAttribute('aria-rowindex')) - 2;
   const popups = () => document.querySelectorAll('[role="menu"]');
@@ -757,7 +982,9 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy ro
     listDataRenders: counts.usePage,
     rowOutletCalls: rowOutlet.mock.calls.length,
     rowLabelCalls: rowLabel.mock.calls.length,
+    actionRecordReads: actionRecord.mock.calls.length,
     connectionStateReads: connectionReads(),
+    ...wailsCallCounts(),
     extensionAssetReads: readAsset.mock.calls.length,
     fetchCalls: network.mock.calls.length,
   });
@@ -799,57 +1026,59 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy ro
   expect(popups()).toHaveLength(0);
   expect(baseline.rowMenuCalls).toBe(0);
   expect(rowOutlet).not.toHaveBeenCalled();
+  expect(actionRecord).not.toHaveBeenCalled();
   const scrollCounts = delta(initial.counts);
 
   // Use the bottom viewport, where the row lookup traverses almost the entire list. Time openings only.
   const targets = mounted.filter(row => rowIndex(row) >= rows.length - VIEWPORT.height / rowHeight);
   expect(screen.getByRole('button', { name: rows[rows.length - 1].name })).toBeVisible();
-  const beforeMenus = readCounts();
-  const menuSamples: Array<{ rowIndex: number; ms: number; popups: number }> = [];
-  for (let index = 0; index < 100; index += 1) {
-    const target = targets[index % targets.length];
-    const position = rowIndex(target);
-    const start = performance.now();
-    fireEvent.contextMenu(target, { button: 2, clientX: 40, clientY: 60 });
-    const ms = performance.now() - start;
-    const menus = popups();
-    expect(menus).toHaveLength(1);
-    expect(menus[0].parentElement).toHaveAttribute('data-ov-menu-portal');
-    const labels = Array.from(menus[0].querySelectorAll('[role="menuitem"]'), item => item.getAttribute('aria-label'));
-    expect(labels).toEqual(['Copy name', 'Always item', ...(rows[position].tag === 'on' ? ['Gated item'] : [])]);
-    menuSamples.push({ rowIndex: position, ms, popups: menus.length });
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(popups()).toHaveLength(0);
-  }
+  const header = more('Items');
+  const timeOpenings = (surface: 'row' | 'header') => {
+    const before = readCounts();
+    const [firstOpen, ...laterOpens] = Array.from({ length: 100 }, (_, index) => {
+      const target = surface === 'row' ? targets[index % targets.length] : undefined;
+      const position = target === undefined ? undefined : rowIndex(target);
+      const start = performance.now();
+      if (target === undefined) {
+        fireEvent.click(header);
+      } else {
+        fireEvent.contextMenu(target, { button: 2, clientX: 40, clientY: 60 });
+      }
 
-  const menuCounts = delta(beforeMenus);
-  const updates = 100;
-  const report = (current: number) => {
-    const record = task('restart', { title: 'Restart', source: { pluginID: 'owner', connectionID: 'west' }, progress: units(String(current), String(updates), 'items') });
-    act(() => {
-      activity.push([record]);
+      const ms = performance.now() - start;
+      const menus = popups();
+      expect(menus).toHaveLength(1);
+      expect(menus[0].parentElement).toHaveAttribute('data-ov-menu-portal');
+      const labels = Array.from(menus[0].querySelectorAll('[role="menuitem"]'), item => item.getAttribute('aria-label'));
+      expect(labels).toEqual(position === undefined ? HEADER_MENU_LABELS : ROW_MENU_LABELS[rows[position].tag === 'on' ? 'on' : 'off']);
+      dismissMenu();
+      expect(popups()).toHaveLength(0);
+      return { rowIndex: position, ms, popups: menus.length };
     });
+    return { countsIncludingDismissals: delta(before), firstOpen, laterOpens, warmP95Ms: p95(laterOpens.map(sample => sample.ms)) };
   };
 
-  report(0);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
-  await user.click(screen.getByRole('tab', { name: 'Operations' }));
-  expect(screen.getByRole('progressbar', { name: 'Restart' })).toHaveAttribute('aria-valuetext', '0 of 100 items');
+  const menus = timeOpenings('row');
+  const headerMenus = timeOpenings('header');
+  const progress = await showOperations(report);
   const beforeProgress = readCounts();
-  for (let current = 1; current <= updates; current += 1) {
+  const progressStart = performance.now();
+  for (let current = 1; current <= PROGRESS_UPDATES; current += 1) {
     report(current);
   }
 
-  expect(screen.getByRole('progressbar', { name: 'Restart' })).toHaveAttribute('aria-valuetext', '100 of 100 items');
+  const progressElapsedMs = performance.now() - progressStart;
+  expect(progress).toBeVisible();
+  expect(progress).toHaveAttribute('aria-valuetext', '100 of 100 items');
   expect(screen.getByRole('button', { name: rows[rows.length - 1].name })).toBeVisible();
   console.log(`ACTION_BASELINE ${JSON.stringify({
     scenario: 'jsdom-host-page-menus',
-    fixture: { rows: rows.length, viewportPx: VIEWPORT, rowHeightPx: rowHeight, columns: 1 },
+    fixture: { rows: rows.length, viewportPx: VIEWPORT, rowHeightPx: rowHeight, columns: 1, actions: rowActions.length },
     initial,
     scroll: { counts: scrollCounts, samples: scrollSamples, visitedRows: visited.size, triggerOwners: ownerIds.size },
-    menus: { countsIncludingDismissals: menuCounts, firstOpen: menuSamples[0], laterOpens: menuSamples.slice(1) },
-    progress: { source: 'window activity feed', tasks: 1, updates, counts: delta(beforeProgress) },
+    menus,
+    headerMenus,
+    progress: { source: 'window activity feed', tasks: 1, updates: PROGRESS_UPDATES, elapsedMs: progressElapsedMs, counts: delta(beforeProgress) },
   })}`);
 }, 30_000);
 

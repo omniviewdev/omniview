@@ -12,12 +12,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// ActionSnapshot is the transport model for an attached action stream.
-type ActionSnapshot = actions.ActionSnapshot
-
-// ActionEventDTO is the transport model for an observed action event.
-type ActionEventDTO = actions.ActionEventDTO
-
 // ConnectionReader is the native connection lookup required by resource utilities.
 type ConnectionReader interface {
 	GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
@@ -89,6 +83,6 @@ type Service interface {
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
-	AttachStreamAction(ctx context.Context, handleID string) (ActionSnapshot, error)
+	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -37,8 +39,9 @@ func makeActionBaselineCatalog() sdkresource.Catalog {
 }
 
 type actionBaselineCatalogFixture struct {
-	Catalog sdkresource.Catalog               `json:"catalog"`
-	Actions map[string][]sdkaction.Descriptor `json:"actions"`
+	Catalog           sdkresource.Catalog               `json:"catalog"`
+	Actions           map[string][]sdkaction.Descriptor `json:"actions"`
+	ConnectionActions []sdkaction.Descriptor            `json:"connectionActions"`
 }
 
 func loadActionBaselineCatalog(tb testing.TB) actionBaselineCatalogFixture {
@@ -56,7 +59,70 @@ func loadActionBaselineCatalog(tb testing.TB) actionBaselineCatalogFixture {
 	for typ, descriptors := range fixture.Actions {
 		require.NoError(tb, sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), typ, descriptors))
 	}
+	require.NoError(tb, sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), "", fixture.ConnectionActions))
 	return fixture
+}
+
+func TestActionBaselineColdCatalogP95(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: cold catalog wall timing runs only on demand")
+	}
+	fixture := loadActionBaselineCatalog(t)
+	require.NotEmpty(t, fixture.ConnectionActions, "export the Kubernetes catalog with its connection actions")
+	ctrl, wire := newActionBaselineController(t, &mockProvider{
+		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
+			return fixture.Catalog, nil
+		},
+		GetActionsFunc: func(_ context.Context, _ sdkresource.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+			if typ == "" {
+				return fixture.ConnectionActions, nil
+			}
+			return fixture.Actions[typ], nil
+		},
+	})
+	ctx := invocation.HostContext(t.Context())
+
+	// Reuse only the negotiated transport. Each sample includes the first
+	// host catalog and descriptor admission for a previously unseen route.
+	var loads [40]time.Duration
+	for i := range loads {
+		route := actionBaselineRoute()
+		route.Connection += "-" + strconv.Itoa(i+1)
+		discover := func(typ string, want int) {
+			descriptors, err := ctrl.GetActions(ctx, actionBaselinePlugin, route, typ)
+			if err != nil {
+				t.Fatalf("load %d: discover actions for type %q: %v", i+1, typ, err)
+			}
+			if len(descriptors) != want {
+				t.Fatalf("load %d: discovered %d descriptors for type %q, want %d", i+1, len(descriptors), typ, want)
+			}
+		}
+		mark := wire.since(actionBaselineCounts{})
+		start := time.Now()
+		for _, typ := range fixture.Catalog.Types {
+			if actions, advertised := fixture.Actions[typ.Type]; advertised {
+				discover(typ.Type, len(actions))
+			}
+		}
+		discover("", len(fixture.ConnectionActions))
+		loads[i] = time.Since(start)
+		calls := wire.since(mark)
+		require.Positive(t, calls[actionBaselineCatalog], "load %d must fetch a cold catalog", i+1)
+		require.EqualValues(t, len(fixture.Actions)+1, calls[actionBaselineActions], "load %d must fetch each type and the connection action list", i+1)
+	}
+
+	t.Logf("cold catalog fixture: %d resource types, %d action types, %d connection actions", len(fixture.Catalog.Types), len(fixture.Actions), len(fixture.ConnectionActions))
+	requireActionBaselineP95(t, "cold catalog", loads[:], 150*time.Millisecond)
+}
+
+func requireActionBaselineP95(t *testing.T, label string, samples []time.Duration, budget time.Duration) {
+	t.Helper()
+	slices.Sort(samples)
+	p95 := samples[(95*len(samples)+99)/100-1] // nearest rank
+	t.Logf("%s: %d samples, p95=%s", label, len(samples), p95)
+	if p95 > budget {
+		t.Fatalf("%s p95 %s exceeds %s", label, p95, budget)
+	}
 }
 
 func actionBaselineReportCatalog(b *testing.B, catalog sdkresource.Catalog) {

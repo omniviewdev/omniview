@@ -1,0 +1,35 @@
+# Author a resource action
+
+Use [Plugin SDK v0.40.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.40.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
+
+## 1. Declare what the action does
+
+In [`NodeResourcer.GetActions`][node], `cordon` uses `action.ScopeInstance` and `action.EffectWrite`. Give the action a stable ID and a user-facing label. Declare the actual effect: use `EffectRead` for inspection and `EffectDestructive` for actions such as drain that evict workloads. Destructive actions require a confirmation title, message, and button label. Cordon does not request descriptor confirmation.
+
+Declare inputs with `ParamsSchema`. Cordon uses a closed object with no properties (`AdditionalProperties: new(false)`), so callers pass `{}`. A nil schema is undeclared, not an empty object. Its `Availability` uses the `kubernetes.object.v1/v1` representation: if `spec.unschedulable` is true, the host disables Cordon and explains why. Availability is not authorization.
+
+## 2. Register the descriptor and handler
+
+Advertise `OperationAction` on the resource type for the scope it serves. Bind the same descriptors to `resourcev2.Registration.Actions` and the unary handler to `Registration.Action`. Bind `StreamAction` too if any registered action streams. The Kubernetes [catalog assembly][catalog] gets the descriptors from the Node resourcer and registers them for `k8s:/nodes`. Its handler delegates to `NodeResourcer.ExecuteAction`.
+
+Discover by route and type. Dispatch with the exact discovered `ExpectedDescriptor`, the observed catalog revision, and the original instance `Reference`. The route selects a connection; the reference names the node and carries its observed Kubernetes UID in `Incarnation`. Cordon includes that UID in the same patch that changes `spec.unschedulable`. Kubernetes rejects the patch if the name now identifies a different node. Do not replace the observed UID with a fresh lookup before writing. Return the action's typed `resourcev2.Value` or a provider error; do not replay a mutation automatically.
+
+## 3. Let the host present and record the action
+
+Supply the selected resource reference and its current record to the host's action surfaces. Use the descriptor's presentation fields, not a second action list in TypeScript. Before replacing a dedicated control, check [which actions the host offers](README.md#find-and-run-actions). Hidden actions, `open-ui` actions, and reads requiring confirmation are not offered automatically.
+
+The host owns required confirmation and records writes such as Cordon in Activity before dispatch. Quiet reads do not create Activity entries. Never bypass confirmation with a plugin dialog or treat a lost response as proof that nothing changed.
+
+## Run the example
+
+From the Kubernetes plugin checkout containing the [runnable cordon example][sample], run:
+
+```sh
+GOWORK=off go test ./pkg/plugin/resource/resourcers -run '^TestNodeCordonExample$' -count=1 -v
+```
+
+The example registers the real Node resourcer on an SDK controller, discovers Cordon, and dispatches it against a fake Kubernetes client. It checks the success result and reads back `spec.unschedulable=true`. It then recreates the node with the same name and a new UID, checks that the stale request fails, and reads back that the replacement remains schedulable. It needs no cluster or host process.
+
+[node]: https://github.com/omniviewdev/omniview-plugin-kubernetes/blob/feature/ui-next/pkg/plugin/resource/resourcers/node_resourcer.go
+[catalog]: https://github.com/omniviewdev/omniview-plugin-kubernetes/blob/feature/ui-next/pkg/plugin/resource/native_catalog_assembly.go
+[sample]: https://github.com/omniviewdev/omniview-plugin-kubernetes/blob/feature/ui-next/pkg/plugin/resource/resourcers/node_cordon_example_test.go

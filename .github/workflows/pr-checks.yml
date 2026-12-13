@@ -153,6 +153,7 @@ jobs:
       # The stream is kept for the next step: a failed test is named in the job summary, so that a flake that passes on re-run leaves its name behind.
       # `-short` is the tier of a pull request: the slow tests skip themselves with a reason that starts `slow:` (rule 40 of docs/ui-next/AGENTS.md) and the summary counts the skips by reason.
       # The nightly (pr.yml, `Go build cache primer`) runs every test, uncached.
+      # The action RPC and persistence counts run here; their elapsed-time budgets run at night.
       - name: Test
         run: |
           set -o pipefail
@@ -415,7 +416,15 @@ jobs:
       # classifier is a path the classifier does not know, so no UI job is skipped for it.
       - name: Test the CI scripts
         if: ${{ !cancelled() }}
-        run: node --test scripts/ci/*.test.mjs
+        run: |
+          # A glob alone would silently pass if either required action gate suite went missing.
+          for required in scripts/ci/action-{benchmarks,budgets}.test.mjs; do
+            if [[ ! -f "$required" ]]; then
+              echo "::error::Missing required CI script suite: $required"
+              exit 1
+            fi
+          done
+          node --test scripts/ci/*.test.mjs
 
       # The typed lint, the typecheck and the API reports resolve the workspace packages through their built output (task check:ui-build runs this step inside the build step above; the component tests need them too).
       # `task check:ui-build` runs `task packages` first: when that step succeeded the packages are built and this one has nothing to do (N32: it repeated four package builds, 33 s).
@@ -507,6 +516,9 @@ jobs:
       - name: Component tests
         if: ${{ !cancelled() }}
         run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json"
+        env:
+          # Run deterministic action counts without the nightly timing probes.
+          OMNIVIEW_ACTION_BASELINE: "0"
 
       - name: Name the failed vitest tests in the job summary
         if: always()

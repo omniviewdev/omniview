@@ -153,6 +153,35 @@ describe('fixes offered by firing alerts', () => {
     panel.stop();
   });
 
+  it('keeps the firing alert’s fix without projecting its target again during task progress', async () => {
+    const panel = setup();
+    const readItems = vi.spyOn(panel.catalog, 'items');
+    try {
+      const firing = reported(propose());
+      panel.control.push([firing]);
+      await vi.waitFor(() => {
+        expect(panel.fix()?.label).toBe('Restart device');
+      });
+      const fix = panel.fix();
+      const reads = readItems.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+
+      const running = task('t-1');
+      panel.control.push([firing, running]);
+      expect(panel.ops()[0]?.progress?.text).toBe('1 of 4 items');
+      panel.control.push([firing, { ...running, presentation: {
+        ...running.presentation, progress: { kind: 'units', current: '2', total: '4', unit: 'items' },
+      } }]);
+      expect(panel.ops()[0]?.progress?.text).toBe('2 of 4 items');
+      expect(panel.fix()).toBe(fix);
+      expect(readItems).toHaveBeenCalledTimes(reads);
+      expect(panel.load).toHaveBeenCalledExactlyOnceWith('alpha', route, reference.address.type);
+    } finally {
+      panel.stop();
+      panel.catalog.dispose();
+    }
+  });
+
   it.each([
     { name: 'before inventory', entries: [] },
     { name: 'during generationless loading', entries: [{ id: 'alpha', name: 'Alpha Cloud', phase: 'loading' }] },

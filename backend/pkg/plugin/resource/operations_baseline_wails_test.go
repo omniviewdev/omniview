@@ -111,18 +111,28 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 	})
 	require.NoError(t, err)
 	catalogRoute := actions.CatalogRoute(resolved.Route)
-	menu, err := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
+	menu, err := f.actions.ListPinned(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 	require.NoError(t, err)
-	var options []sdkaction.Descriptor
+	var options []struct {
+		Descriptor sdkaction.Descriptor `json:"descriptor"`
+		Digest     string               `json:"digest"`
+	}
 	require.NoError(t, json.Unmarshal([]byte(menu), &options))
-	require.Equal(t, []sdkaction.Descriptor{descriptor}, options)
+	require.Len(t, options, 1)
+	require.Equal(t, descriptor, options[0].Descriptor)
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	require.Equal(t, digest, options[0].Digest)
 
 	mark := f.wire.since(actionBaselineCounts{})
-	for range 3 {
-		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
+	for range actionBaselineWarmMenuResolutions {
+		warm, menuErr := f.actions.ListPinned(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 		require.NoError(t, menuErr)
 		require.Equal(t, menu, warm)
 	}
+	plain, err := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
+	require.NoError(t, err)
+	require.JSONEq(t, encodeActionBaselineWails(t, []sdkaction.Descriptor{descriptor}), plain)
 	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType, descriptor.ID)
 	require.NoError(t, err)
 	require.Equal(t, encodeActionBaselineWails(t, descriptor), selected)
@@ -130,7 +140,7 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
 	require.Zero(t, f.wire.since(mark), "warm Wails discovery must not renegotiate features or rediscover actions")
 	return resolved, sdkresource.ActionRequest{
-		Route: resolved.Route, Reference: resolved.Reference, Action: options[0].ID, ExpectedDescriptor: &options[0],
+		Route: resolved.Route, Reference: resolved.Reference, Action: options[0].Descriptor.ID, ExpectedDescriptor: &options[0].Descriptor,
 		Input: sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"reason": {Kind: "string", String: actionBaselineReason}}},
 	}
 }
