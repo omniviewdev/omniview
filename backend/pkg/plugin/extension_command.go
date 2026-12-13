@@ -9,12 +9,17 @@ import (
 	"math"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
 const (
 	commandManifestFieldLimit = 64
+	commandMenuLabelLimit     = 256
+	commandQuestionTitleLimit = 120
+	commandQuestionBodyLimit  = 1024
+	commandQuestionVerbLimit  = 32
 	commandFactStringLimit    = 4096
 	commandFactListLimit      = 64
 	commandFactItemLimit      = 256
@@ -131,18 +136,18 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 }
 
 func (pm *pluginManager) extensionCommandManifest(install *extensionInstall) (extensionCommandManifest, [sha256.Size]byte, bool) {
-	var manifest extensionCommandManifest
+	var denied, manifest extensionCommandManifest
 	var zero [sha256.Size]byte
 	published := install.manifestDigest.Load()
 	if published == nil {
-		return manifest, zero, false
+		return denied, zero, false
 	}
 	data, err := pm.readInstallAsset(install, extensionManifestFile, extensionManifestLimit)
 	if err != nil || len(data) > extensionManifestLimit || sha256.Sum256(data) != *published ||
 		jsonv2.Unmarshal(data, &manifest, jsonv2.RejectUnknownMembers(true)) != nil ||
 		manifest.Version != 1 || manifest.ID != install.id || manifest.Points == nil || manifest.Offers == nil || manifest.Bindings == nil ||
 		len(manifest.Points) > extensionListLimit || len(manifest.Offers) > extensionListLimit || len(manifest.Bindings) > extensionListLimit {
-		return extensionCommandManifest{}, zero, false
+		return denied, zero, false
 	}
 	return manifest, *published, true
 }
@@ -188,7 +193,7 @@ func extensionCommandProtocol(protocol, owner string) bool {
 }
 
 func (d *extensionCommandDeclaration) menuOptional() (map[string]bool, bool) {
-	if d.Kind != commandMenuKind || !extensionCommandText(d.Label, 256) || d.Fields == nil || len(d.Fields) > commandManifestFieldLimit ||
+	if d.Kind != commandMenuKind || !extensionCommandText(d.Label, commandMenuLabelLimit) || d.Fields == nil || len(d.Fields) > commandManifestFieldLimit ||
 		len(d.Schema) != 0 || len(d.Read) != 0 || len(d.RequestRead) != 0 {
 		return nil, false
 	}
@@ -223,7 +228,7 @@ func (d *extensionCommandDeclaration) question() *extensionCommandQuestion {
 		return nil
 	}
 	q := action.Confirm
-	if !extensionCommandText(q.Title, 120) || !extensionCommandText(q.Body, 1024) || !extensionCommandText(q.Verb, 32) ||
+	if !extensionCommandText(q.Title, commandQuestionTitleLimit) || !extensionCommandText(q.Body, commandQuestionBodyLimit) || !extensionCommandText(q.Verb, commandQuestionVerbLimit) ||
 		len(q.Destructive) != 0 && string(q.Destructive) != "true" {
 		return nil
 	}
@@ -236,10 +241,7 @@ func extensionCommandText(value string, limit int) bool {
 
 func extensionCommandWithinUnits(text string, remaining int) bool {
 	for _, r := range text {
-		remaining--
-		if r > 0xffff {
-			remaining--
-		}
+		remaining -= utf16.RuneLen(r)
 		if remaining < 0 {
 			return false
 		}
@@ -288,8 +290,8 @@ func extensionCommandFact(kind string, value any) bool {
 			return false
 		}
 		for _, item := range list {
-			text, ok := item.(string)
-			if !ok || !extensionCommandWithinUnits(text, commandFactItemLimit) {
+			text, isString := item.(string)
+			if !isString || !extensionCommandWithinUnits(text, commandFactItemLimit) {
 				return false
 			}
 		}
@@ -326,8 +328,8 @@ func (c extensionCommandComparison) matches(fact any) bool {
 		if len(c.Equals) != 0 || jsonv2.Unmarshal(c.Includes, &value) != nil {
 			return false
 		}
-		wanted, ok := value.(string)
-		if !ok || !extensionCommandWithinUnits(wanted, commandFactItemLimit) {
+		wanted, isString := value.(string)
+		if !isString || !extensionCommandWithinUnits(wanted, commandFactItemLimit) {
 			return false
 		}
 		for _, item := range list {

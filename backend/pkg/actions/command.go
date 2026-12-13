@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -78,7 +79,7 @@ func (c CommandContract) sameQuestion(other CommandContract) bool {
 // window. It dispatches nothing and returns no authority the host can redeem.
 func (h *Hub) ConfirmExtensionCommand(
 	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, pluginID string, input CommandRequest,
-) (approved bool, retErr error) {
+) (bool, error) {
 	target := invocation.Target{
 		Provider: pluginID, Connection: input.Target.Connection, ResourceType: "", Object: "", Action: input.Offer, Scope: nil,
 	}
@@ -86,18 +87,20 @@ func (h *Hub) ConfirmExtensionCommand(
 	if err != nil {
 		return false, err
 	}
-	defer func() {
-		h.host.Finish(ctx, &retErr)
-		if retErr != nil {
-			approved = false
-		}
-	}()
+	approved, err := h.confirmAdmittedCommand(ctx, windows, resolver, target, input)
+	h.host.Finish(ctx, &err)
+	return approved && err == nil, err
+}
+
+func (h *Hub) confirmAdmittedCommand(
+	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, target invocation.Target, input CommandRequest,
+) (bool, error) {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
 	if principal.Origin() != invocation.TrustedUI || !request.OwnedBy(ctx) || windows.WindowRealm == nil || !windows.CallerCurrent(ctx, principal) {
-		return false, resourcev2.NewError("FORBIDDEN", "Extension commands require their authenticated window.")
+		return false, resourcev2.NewError(actionForbiddenCode, "Extension commands require their authenticated window.")
 	}
-	if !input.own(pluginID) {
+	if !input.own(target.Provider) {
 		return false, resourcev2.NewError("INVALID_REQUEST", "Invalid extension command choice.")
 	}
 	if resolver == nil {
@@ -112,7 +115,7 @@ func (h *Hub) ConfirmExtensionCommand(
 		return false, err
 	}
 	if !resolved || !contract.live() {
-		return false, resourcev2.NewError("FORBIDDEN", "The declared extension command is not available for this choice.")
+		return false, resourcev2.NewError(actionForbiddenCode, "The declared extension command is not available for this choice.")
 	}
 	// Pending consent already watches the caller, hub and contributor. The
 	// owner is independent of the contributor and must also revoke a question.
@@ -128,34 +131,42 @@ func (h *Hub) ConfirmExtensionCommand(
 	if err != nil {
 		return false, err
 	}
-	if err := h.askHumanConsent(pending.ctx, confirmation); err != nil {
+	if err = h.askHumanConsent(pending.ctx, confirmation); err != nil {
 		var refusal *resourcev2.ResourceOperationError
-		if errors.As(err, &refusal) && refusal.Code == "FORBIDDEN" {
+		if errors.As(err, &refusal) && refusal.Code == actionForbiddenCode {
 			return false, nil
 		}
 		return false, err
 	}
 
-	if err := pending.ctx.Err(); err != nil {
+	if err = recheckCommandReply(pending.ctx, windows, resolver, input, contract, deadline); err != nil {
 		return false, err
+	}
+	err = pending.commit()
+	return err == nil, err
+}
+
+func recheckCommandReply(
+	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, input CommandRequest, contract CommandContract, deadline time.Time,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	current, resolved := resolver.ResolveExtensionCommand(input)
 	if !resolved || !contract.live() || !current.live() || !contract.sameQuestion(current) {
-		return false, context.Canceled
+		return context.Canceled
 	}
-	if err := invocation.Recheck(pending.ctx); err != nil {
-		return false, err
+	if err := invocation.Recheck(ctx); err != nil {
+		return err
 	}
-	if !windows.CallerCurrent(ctx, principal) || !contract.live() || !current.live() {
-		return false, context.Canceled
+	request, _ := invocation.FromContext(ctx)
+	if !windows.CallerCurrent(ctx, request.Principal()) || !contract.live() || !current.live() {
+		return context.Canceled
 	}
 	if !time.Now().Before(deadline) {
-		return false, context.DeadlineExceeded
+		return context.DeadlineExceeded
 	}
-	if err := pending.commit(); err != nil {
-		return false, err
-	}
-	return true, nil
+	return nil
 }
 
 // own validates the host request envelope and takes its own copy of the facts
@@ -174,12 +185,13 @@ func (r *CommandRequest) own(pluginID string) bool {
 	}
 	// Compact JSON has braces, a separator between fields, and three bytes
 	// of quoting and colon per field. Declared field names are ASCII IDs.
+	const fieldOverhead = len(`"":,`)
 	remaining := commandInputLimit - 1
 	for key, value := range r.Input {
 		if !boundedCommandString(key, commandGenerationLimit, true) || len(value) == 0 || len(value) > remaining {
 			return false
 		}
-		remaining -= len(key) + len(value) + 4
+		remaining -= len(key) + len(value) + fieldOverhead
 		if remaining < 0 {
 			return false
 		}
@@ -192,8 +204,8 @@ func (r *CommandRequest) own(pluginID string) bool {
 	return true
 }
 
-func boundedCommandString(value string, max int, required bool) bool {
-	return (!required || value != "") && len(value) <= max && utf8.ValidString(value)
+func boundedCommandString(value string, limit int, required bool) bool {
+	return (!required || value != "") && len(value) <= limit && utf8.ValidString(value)
 }
 
 type commandConsentArguments struct {
@@ -216,7 +228,9 @@ func commandConfirmation(input CommandRequest, target invocation.Target, contrac
 	digest := sha256.New()
 	_, _ = digest.Write(contract.ManifestDigest[0][:])
 	_, _ = digest.Write(contract.ManifestDigest[1][:])
-	_, _ = digest.Write([]byte{byte(len(input.OwnerGeneration)), byte(len(input.ContributorGeneration))})
+	var generationLength [binary.MaxVarintLen64]byte
+	_, _ = digest.Write(binary.AppendVarint(generationLength[:0], int64(len(input.OwnerGeneration))))
+	_, _ = digest.Write(binary.AppendVarint(generationLength[:0], int64(len(input.ContributorGeneration))))
 	_, _ = digest.Write([]byte(input.OwnerGeneration))
 	_, _ = digest.Write([]byte(input.ContributorGeneration))
 	_, _ = digest.Write(arguments)
