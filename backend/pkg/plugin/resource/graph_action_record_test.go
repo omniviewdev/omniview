@@ -241,7 +241,7 @@ func TestGraphActionRunRecordsCallerCancellationWithCurrentNativeProof(t *testin
 	runs, _ := rig.sink.actions()
 	require.Len(t, runs, 1)
 	assert.Equal(t, "cancelled", runs[0].Outcome)
-	assert.True(t, runs[0].Incomplete, "cancellation without proof of predispatch may be missing receipts")
+	assert.False(t, runs[0].Incomplete, "cancellation alone does not prove missing receipts")
 	require.Len(t, runs[0].Links, 1)
 	assert.Equal(t, "worker-uid", runs[0].Links[0].Incarnation)
 }
@@ -262,13 +262,37 @@ func TestGraphActionRunNeedsAnExactObservedIdentityAndFinalWatermark(t *testing.
 
 	complete := rig.ingest.BindActionRun(t.Context(), start)
 	require.NotNil(t, complete)
+	receipts := []sdkaction.AffectedResource{{
+		Type: "pods", ID: "retained-pod", Incarnation: "retained-uid", Disposition: sdkaction.DispositionAccepted,
+		Scope: []sdkaction.AffectedScope{{Dimension: "namespace", Value: "north"}, {Dimension: "zone", Value: "zone"}},
+	}}
 	var seq sdkaction.AffectedSequence
-	actionGraphFrame(t, &seq, complete, sdkaction.AffectedFrame{Sequence: 1, Final: true})
+	actionGraphFrame(t, &seq, complete, sdkaction.AffectedFrame{Sequence: 1, Resources: receipts})
+	actionGraphFrame(t, &seq, complete, sdkaction.AffectedFrame{Sequence: 2, Final: true})
 	complete.Finish(sdkaction.OutcomeSucceeded)
+
+	for _, mode := range []struct {
+		runID     string
+		streaming bool
+	}{
+		{runID: "target-only", streaming: false},
+		{runID: "nonreporting-stream", streaming: true},
+	} {
+		start.RunID = mode.runID
+		start.Request.ExpectedDescriptor = &sdkaction.Descriptor{
+			ID: start.Request.Action, Label: "Drain", Scope: sdkaction.ScopeInstance,
+			Effect: sdkaction.EffectWrite, Streaming: mode.streaming,
+		}
+		observer := rig.ingest.BindActionRun(t.Context(), start)
+		require.NotNil(t, observer)
+		observer.Finish(sdkaction.OutcomeSucceeded)
+	}
 
 	start.RunID = "no-watermark"
 	missing := rig.ingest.BindActionRun(t.Context(), start)
 	require.NotNil(t, missing)
+	seq = sdkaction.AffectedSequence{}
+	actionGraphFrame(t, &seq, missing, sdkaction.AffectedFrame{Sequence: 1, Resources: receipts})
 	missing.Finish(sdkaction.OutcomeSucceeded)
 
 	start.RunID = "scope-loss"
@@ -286,12 +310,19 @@ func TestGraphActionRunNeedsAnExactObservedIdentityAndFinalWatermark(t *testing.
 	shutdownActionGraph(t, rig.ingest)
 
 	runs, _ := rig.sink.actions()
-	require.Len(t, runs, 3)
-	assert.False(t, runs[0].Incomplete)
-	assert.True(t, runs[1].Incomplete)
-	assert.True(t, runs[2].Incomplete)
-	for _, run := range runs {
+	require.Len(t, runs, 5)
+	assert.False(t, runs[0].Incomplete, "the receipt sequence reached its watermark")
+	require.Len(t, runs[0].Links, 2)
+	for _, run := range runs[1:3] {
+		assert.False(t, run.Incomplete, run.RunID)
 		require.Len(t, run.Links, 1, run.RunID)
+	}
+	assert.True(t, runs[3].Incomplete, "a started sequence did not send its watermark")
+	require.Len(t, runs[3].Links, 2)
+	assert.Equal(t, "retained-uid", runs[3].Links[1].Incarnation)
+	assert.True(t, runs[4].Incomplete, "a watermark cannot undo rejected receipt evidence")
+	require.Len(t, runs[4].Links, 1)
+	for _, run := range runs {
 		assert.Equal(t, "namespace=north&zone=zone", run.Links[0].Node.Scope)
 		assert.Equal(t, graphhistory.ActionRoleTarget, run.Links[0].Role)
 		assert.Empty(t, run.Links[0].Disposition, "success does not imply target acceptance")

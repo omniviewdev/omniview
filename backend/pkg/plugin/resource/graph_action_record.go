@@ -164,7 +164,7 @@ func (g *GraphIngest) BindActionRun(ctx context.Context, start actions.RunStart)
 	observer := &graphActionRun{
 		ingest: g, key: bound.held.key, environment: bound.environment, proof: bound.proof, connection: bound.held.ctx,
 		allowed: bound.allowed, resultTarget: resultTarget, affected: nil, run: run, bytes: bytes,
-		final: false, reserved: "", revokedOutcome: start.RevokedOutcome, discarded: false,
+		awaitingFinal: false, reserved: "", revokedOutcome: start.RevokedOutcome, discarded: false,
 	}
 	if !g.trackActionRun(observer, &bind) {
 		return nil
@@ -410,7 +410,7 @@ type graphActionRun struct {
 	affected       map[graphActionIdentity]int
 	run            graphhistory.ActionRun
 	bytes          int
-	final          bool
+	awaitingFinal  bool // Data started a receipt sequence that has not reached a watermark.
 	reserved       sdkaction.Outcome
 	revokedOutcome func() sdkaction.Outcome
 	discarded      bool
@@ -467,10 +467,7 @@ func (a *graphActionRun) Affected(frame *sdkaction.AffectedFrame) {
 		a.run.Incomplete = true
 		return
 	}
-	if frame.Final {
-		a.final = true
-		return
-	}
+	a.awaitingFinal = !frame.Final
 	for _, resource := range frame.Resources {
 		a.addAffected(resource)
 	}

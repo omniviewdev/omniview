@@ -117,23 +117,22 @@ func (g *GraphIngest) finishActionRunLocked(a *graphActionRun, outcome sdkaction
 		r.discardLocked(a)
 		return
 	}
-	var revoked sdkaction.Outcome
-	if a.revokedOutcome != nil {
-		// This reads only the native owner's dispatch fence. A revoked
-		// attempt that never dispatched cannot be missing provider receipts.
-		revoked = a.revokedOutcome()
+	if shutdown && a.reserved == "" && a.revokedOutcome != nil {
+		// The native owner's dispatch fence can establish predispatch
+		// revocation even while provider validation is blocked.
+		if revoked := a.revokedOutcome(); revoked != "" {
+			outcome = revoked
+		}
 	}
 	if a.reserved != "" {
 		outcome = a.reserved
 	} else {
-		if shutdown && revoked != "" {
-			outcome = revoked
-		}
 		a.setFinishedTime()
 	}
 	a.run.Outcome = string(outcome)
-	a.run.Incomplete = a.run.Incomplete || outcome == sdkaction.OutcomeUnknown ||
-		(!a.final && revoked == "" && outcome != sdkaction.OutcomeDenied && outcome != "skipped")
+	// No frames make no coverage claim. Only an observed sequence needs
+	// a watermark; an independent loss or unknown outcome still counts.
+	a.run.Incomplete = a.run.Incomplete || a.awaitingFinal || outcome == sdkaction.OutcomeUnknown
 	a.releaseBinding()
 	r.queue <- a // Each queued run already owns one slot in tracked.
 }
