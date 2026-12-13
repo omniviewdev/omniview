@@ -92,6 +92,42 @@ describe('revisioned activity read model', () => {
     expect(store.getSnapshot().records).toEqual([projected]);
   });
 
+  it.each(['available', 'unsupported'] as const)(
+    'keeps the rebound caller’s %s cancellation projection after late frames',
+    (cancellation) => {
+      const store = new ActivityStore();
+      const available: ActivityRecord = {
+        ...record('batch', 2),
+        batchSize: 3,
+        task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+      };
+      const unsupported: ActivityRecord = {
+        ...available,
+        task: { state: 'running', cancellation: 'unsupported' },
+      };
+      const before = cancellation === 'available' ? unsupported : available;
+      const after = cancellation === 'available' ? available : unsupported;
+      const oldSnapshot = store.captureSnapshot();
+      store.applyChange({ revision: 3, records: [before] });
+      expect(store.getSnapshot().records).toEqual([before]);
+
+      const reboundSnapshot = store.captureSnapshot();
+      reboundSnapshot({ revision: 3, records: [after] });
+      expect(store.getSnapshot().records).toEqual([after]);
+
+      oldSnapshot({ revision: 3, records: [before] });
+      store.applyChange({ revision: 3, records: [before] });
+      store.applyRecord(before);
+      expect(store.getSnapshot().records).toEqual([after]);
+
+      const finished: ActivityRecord = {
+        ...after, revision: 4, task: { state: 'succeeded', cancellation: 'unsupported' },
+      };
+      store.applyChange({ revision: 4, records: [finished] });
+      expect(store.getSnapshot().records).toEqual([finished]);
+    },
+  );
+
   it('merges hydration without rolling back newer records or removals', () => {
     const store = new ActivityStore();
     store.applyChange({

@@ -493,14 +493,26 @@ func TestNativeActionBatchCancellationProjectionFencesReplacedSocket(t *testing.
 		newCaller, ok := invocation.FromContext(newCall)
 		require.True(t, ok)
 		require.NotEqual(t, caller.Principal(), newCaller.Principal())
-		view, err := frontend.Snapshot(reopened)
-		require.NoError(t, err)
-		require.Equal(t, cancellationUnsupported, nativeActionView(t, view, parent.ID).Task.Cancellation)
-		require.NoError(t, frontend.Heartbeat(ctx, sub.ID), "a stale socket can renew its document lease but not rebind the view")
 		newParent, _, err := s.BeginUserActionBatchForCaller(nativeAttemptOwner, newCaller, taskSpec("New batch"),
 			[]sdk.Spec{taskSpec("First")}, func() error { return nil })
 		require.NoError(t, err)
-		require.Equal(t, newParent.ID, latest.Records[0].ID)
+		before := latest.Records[0]
+		require.Equal(t, newParent.ID, before.ID)
+		require.Equal(t, cancellationUnsupported, before.Task.Cancellation, "the batch can commit before the subscription rebinds")
+
+		view, err := frontend.Snapshot(reopened)
+		require.NoError(t, err)
+		require.Equal(t, cancellationUnsupported, nativeActionView(t, view, parent.ID).Task.Cancellation)
+		nowOwned := nativeActionView(t, view, newParent.ID)
+		require.Equal(t, before.Revision, nowOwned.Revision)
+		require.Equal(t, cancellationAvailable, nowOwned.Task.Cancellation, "rebind changes view authority, not durable history")
+		require.Equal(t, cancelEffectStop, nowOwned.Task.CancelEffect)
+
+		require.NoError(t, frontend.Heartbeat(ctx, sub.ID), "a stale socket can renew its document lease but not rebind the view")
+		_, err = s.ReportOwnedTask(nativeAttemptOwner, sdk.ReportTaskRequest{
+			ID: newParent.ID, Presentation: newParent.Presentation, State: stateRunning, ObservedAt: "", Data: nil,
+		})
+		require.NoError(t, err)
 		require.Equal(t, cancellationAvailable, latest.Records[0].Task.Cancellation, "the existing subscription follows its document")
 		_, err = frontend.RequestCancellation(reopened, parent.ID)
 		require.Error(t, err, "rebind does not transfer an earlier batch's cancellation capability")
