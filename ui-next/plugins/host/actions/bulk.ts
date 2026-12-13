@@ -1,7 +1,5 @@
 import { resourceKeyOf, type ActionDescriptor, type HostRecord, type ResourceRecord, type TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { getConnectionReadinessGeneration } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import { useNotices } from '../../../shell';
 import type { ActivityFeed } from '../../../shell/panel/activity';
@@ -11,6 +9,7 @@ import { placeNow, type PlaceHost } from '../detailScope';
 import { actionDisabledReason } from './availability';
 import { useActionHost } from './context';
 import { MAX_BULK_TARGETS, projectBulk } from './project/bulk';
+import { pinActionReadiness } from './readiness';
 import { addressInActionType } from './target';
 import type { ActionItemV1 } from './types';
 
@@ -57,7 +56,6 @@ function clearOnSuccess(
   id: string,
   current: () => boolean,
   watch: (notify: () => void) => () => void,
-  retainReadiness: (invalidate: () => void) => () => void,
   clear: () => void,
 ): void {
   if (!current()) {
@@ -65,7 +63,7 @@ function clearOnSuccess(
   }
 
   let stopped = false;
-  let stopReadiness: (() => void) | undefined;
+  let stopSelection: (() => void) | undefined;
   const stop = () => {
     if (stopped) {
       return;
@@ -73,8 +71,7 @@ function clearOnSuccess(
 
     stopped = true;
     stopActivity();
-    stopSelection();
-    stopReadiness?.();
+    stopSelection?.();
   };
 
   const checkResult = () => {
@@ -95,15 +92,13 @@ function clearOnSuccess(
   };
 
   const stopActivity = activity.subscribe(checkResult);
-  const stopSelection = watch(() => {
+  stopSelection = watch(() => {
     if (!current()) {
       stop();
     }
   });
-  // Admission releases the runner's watch; keep this generation from idling out while the parent runs.
-  stopReadiness = retainReadiness(stop);
   if (stopped) {
-    stopReadiness();
+    stopSelection();
   } else {
     checkResult();
   }
@@ -176,7 +171,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       return;
     }
 
-    let generation = getConnectionReadinessGeneration(entry.id, connection);
+    const readiness = pinActionReadiness(entry.id, access);
     const location = tabs.getSnapshot().tabs[tabId]?.location;
     const unavailable = (detail: string) => notices.forSource(entry.id).notify({ title: 'Bulk action unavailable', detail, severity: 'warning' });
     const addresses = new Set<string>();
@@ -220,10 +215,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
         return false;
       }
 
-      // Fenced dispatch may initialize a previously unobserved connection.
-      const observedGeneration = getConnectionReadinessGeneration(entry.id, connection);
-      generation ??= observedGeneration;
-      if (observedGeneration !== generation) {
+      if (!readiness.current()) {
         return false;
       }
 
@@ -251,18 +243,19 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       const stopRows = watchRows(notify);
       const stopPlace = place.watch(notify);
       const stopPlugins = plugins.subscribe(notify);
+      const stopReadiness = readiness.watch(notify);
       return () => {
         stopBinding();
         stopRows();
         stopPlace();
         stopPlugins();
+        stopReadiness();
       };
     };
 
     void runner.runBulk(items, { current: () => sameSelection(true), watch }).then(
       receipt => {
         clearOnSuccess(activity, receipt.id, () => sameSelection(false), watch,
-          invalidate => watchHostActionReadiness(entry.id, access, invalidate),
           () => {
             clear(new Set(rowKeys), undefined, { sameIntent: true });
           });
