@@ -68,6 +68,10 @@ async function heartbeat(): Promise<void> {
   }
 }
 
+export const startResourceAction = (request: StartResourceActionRequest) =>
+  runAction(request.pluginID, 'tracked', encodeActivityRequestJSON(request, [request.pluginID, 'tracked']))
+    .then(({ record }) => projectActivityRecord(record));
+
 export const activityClient = {
   heartbeat,
   subscribe,
@@ -106,8 +110,6 @@ export const activityClient = {
   clearHistory: () => invoke<void>('ClearHistory'),
   requestCancellation: (id: string) =>
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
-  startResourceAction: (request: StartResourceActionRequest) =>
-    runAction(request.pluginID, 'tracked', encodeActivityRequestJSON(request, [request.pluginID, 'tracked']))
-      .then(({ record }) => projectActivityRecord(record)),
+  startResourceAction,
 };
 export type ActivityClient = typeof activityClient;

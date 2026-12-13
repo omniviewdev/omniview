@@ -5,10 +5,10 @@ import type { ActionEvent } from '../../action/types';
 import { projectActivityPresentation } from '../../activity/proposals';
 import type {
   AccessRoute,
-  ActionRequest,
   Catalog as CatalogResult,
   CatalogRequest,
   GetRequest,
+  HostActionRequest,
   MutationRequest,
   Record,
   SchemaBinding,
@@ -79,7 +79,7 @@ function observeResourceCall<T>(
   if (resourceType) attrs.resource_type = resourceType;
   return observeFrontendOperation('frontend.resource.call', attrs, call);
 }
-function actionResourceType(request: ActionRequest): string | undefined {
+function actionResourceType(request: HostActionRequest): string | undefined {
   return request.reference?.address.type ?? request.typeTarget?.type;
 }
 
@@ -122,7 +122,7 @@ export const Mutate = (pluginID: string, request: MutationRequest) =>
     invoke<Record>('Mutate', pluginID, encodeRequestJSON(request, [pluginID])),
     request.reference.address.type,
   );
-export const Action = (pluginID: string, request: ActionRequest) =>
+export const Action = (pluginID: string, request: HostActionRequest) =>
   observeResourceCall(
     'action',
     pluginID,
@@ -185,11 +185,12 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
   );
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
+/** An empty type discovers connection actions, or plugin actions if the route is also empty. */
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
   invokeAction<string>('List', pluginID, route, type).then(decodeActionCatalog);
 export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
   invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
-export const StreamAction = (pluginID: string, request: ActionRequest) =>
+export const StreamAction = (pluginID: string, request: HostActionRequest) =>
   observeResourceCall(
     'stream_action',
     pluginID,

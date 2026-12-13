@@ -2,7 +2,7 @@
 import { actionNumberToken } from '../../action/catalogJSON.ts';
 import { assertActivityProposals } from '../../activity/proposals.ts';
 import type { ActivityPresentation } from '../../activity/types';
-import type { ActionRequest } from './domain';
+import type { HostActionRequest } from './domain';
 
 type Position = 'request' | 'activity' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count';
 
@@ -33,7 +33,7 @@ export function encodeRequestJSON(input: unknown, routing: readonly string[] = [
   return encodeJSON(input, routing);
 }
 
-export function encodeActionRequestJSON(input: ActionRequest, routing: readonly string[] = []): string {
+export function encodeActionRequestJSON(input: HostActionRequest, routing: readonly string[] = []): string {
   return encodeJSON(input, routing, 'request');
 }
 

@@ -1,5 +1,5 @@
 import type { ActionCancellation, ActionEffect, ActionOutcome, ActionScope } from '../action/types';
-import type { AccessRoute, ActionRequest, ResourceReference, Value } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, HostActionRequest, ResourceReference, Value } from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 export type ActivityProgress =
@@ -119,7 +119,7 @@ export type SetPresentationRequest = {
 };
 export type StartResourceActionRequest = {
   pluginID: string;
-  request: ActionRequest;
+  request: HostActionRequest;
   presentation: ActivityPresentation;
   parentId?: string;
 };

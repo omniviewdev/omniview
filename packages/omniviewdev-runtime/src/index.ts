@@ -22,6 +22,12 @@ export { sameGraphNode } from './resource/v2/graph';
 export { useResolvedResourceTarget } from './hooks/resource/useResolvedResourceTarget';
 // Host-only: the host mounts reads ahead of a page under it. Not on `ui/v2`: a plugin never scopes its own reads.
 export { ResourcePrefetchScope } from './hooks/resource/prefetchScope';
+// Native action discovery and dispatch for the host. `ui/v2` exposes only the plugin-bound caller.
+export { AttachStreamAction, CancelStreamAction, GetActions, ListenStreamAction, StreamAction } from './resource/v2/client';
+export type { ActionSnapshot } from './resource/v2/client';
+export { callHostAction, withHostActionConnectionReady } from './ui/callAction';
+export type { CallHostActionOptions } from './ui/callAction';
+export { startResourceAction } from './activity/client';
 // For suites that mount connection readiness through this package: the store outlives a test by its linger.
 export { resetConnectionReadinessForTests } from './connection/connectionReadiness';
 export * from './activity';

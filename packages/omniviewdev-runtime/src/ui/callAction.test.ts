@@ -225,20 +225,44 @@ describe('callAction', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
+  it('rechecks a host action selection after readiness and refuses stale dispatch', async () => {
+    const checking = Promise.withResolvers<void>();
+    transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
+    let current = true;
+    const pending = callHostAction({ pluginID, request, current: () => current });
+
+    current = false;
+    checking.resolve();
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED', title: 'Action target changed' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
   it('still drops a connection action answer when the connection changes', async () => {
     const running = inFlight();
-    transport.call.mockReturnValueOnce(running.call);
+    const sent = Promise.withResolvers<void>();
+    transport.call.mockImplementationOnce(() => {
+      sent.resolve();
+      return running.call;
+    });
 
     const pending = callHostAction({
       pluginID, request: { route: request.route, action: request.action, input: request.input },
     });
-    await settle();
+    await sent.promise;
     emitConnectionStatus('DISCONNECTED');
     running.resolve(answer);
 
     const error = await failureOf(pending);
     expect(error).toMatchObject({ code: 'RESET_REQUIRED' });
     expect(everythingOf(error)).not.toContain(ANSWERED);
+  });
+
+  it('does not dispatch a targetless request passed from untyped plugin code', async () => {
+    const untyped = { route: { connection: '' }, action: request.action, input: request.input } as ActionRequest;
+
+    expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
   });
 
   it('stops a plugin action before dispatch without waiting for a connection', async () => {
