@@ -110,7 +110,8 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 		Scope: []sdkresource.ScopeEntry{{Dimension: "namespace", Value: "baseline"}}, Representation: representation,
 	})
 	require.NoError(t, err)
-	menu, err := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+	catalogRoute := actions.CatalogRoute(resolved.Route)
+	menu, err := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 	require.NoError(t, err)
 	var options []sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(menu), &options))
@@ -118,14 +119,14 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 
 	mark := f.wire.since(actionBaselineCounts{})
 	for range 3 {
-		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 		require.NoError(t, menuErr)
 		require.Equal(t, menu, warm)
 	}
-	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, descriptor.ID)
+	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType, descriptor.ID)
 	require.NoError(t, err)
 	require.Equal(t, encodeActionBaselineWails(t, descriptor), selected)
-	_, err = f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, "not-advertised")
+	_, err = f.actions.Get(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType, "not-advertised")
 	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
 	require.Zero(t, f.wire.since(mark), "warm Wails discovery must not renegotiate features or rediscover actions")
 	return resolved, sdkresource.ActionRequest{

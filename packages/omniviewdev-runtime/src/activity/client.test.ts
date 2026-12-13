@@ -127,7 +127,8 @@ describe('activity host bridge', () => {
       'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run',
       request.pluginID, 'tracked', encoded,
     );
-    expect(JSON.parse(encoded)).toEqual(request);
+    const { route, ...targetless } = request.request;
+    expect(JSON.parse(encoded)).toEqual({ ...request, request: connection ? { route, ...targetless } : targetless });
   });
 
   it('cancels the host call while waiting for a tracked run', async () => {

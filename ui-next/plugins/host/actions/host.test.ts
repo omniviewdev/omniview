@@ -36,9 +36,7 @@ function windowHost() {
     tabs.open({ route: route(connection) }, { how: 'new' });
     const { active, tabs: byId } = tabs.getSnapshot();
     if (active === null) throw new Error('Expected an active tab');
-    const opened = byId[active]?.location.route;
-    if (opened === undefined || opened.kind === 'extension-view') throw new Error('Expected a list route');
-    return { entry: owner, route: opened, tabId: active, connection };
+    return { entry: owner, location: byId[active].location, tabId: active, connection };
   }
   const stop = actions.attach();
   stops.push(stop);

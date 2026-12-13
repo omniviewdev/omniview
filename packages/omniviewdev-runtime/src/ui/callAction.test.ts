@@ -220,7 +220,7 @@ describe('callAction', () => {
     expect(await callHostAction({ pluginID, request: targetless })).toBe(answer);
 
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
-    expect(sentAt()).toEqual(targetless);
+    expect(sentAt()).toEqual(connection ? targetless : { action: targetless.action, input: targetless.input });
     expect(transport.check.mock.calls).toEqual(connection ? [[pluginID, connection]] : []);
     expect(transport.start).not.toHaveBeenCalled();
   });
@@ -335,7 +335,7 @@ describe('callAction', () => {
       };
       return reference;
     }],
-    ['shadows its type using a Go JSON alias', () => ({ address: { type: 'widgets/v2', Type: '' } })],
+    ['includes a noncanonical type alias', () => ({ address: { type: 'widgets/v2', Type: '' } })],
   ] as const)('does not send a plugin resource action whose target %s', async (_description, reference) => {
     const untyped = { ...request, reference: reference() } as ActionRequest;
 

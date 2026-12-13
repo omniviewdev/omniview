@@ -57,7 +57,7 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 			synctest.Wait()
 		}()
 		service := NewService(&wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, command: nil}, invocation.NewAuthenticatedWindows(realm), nil)
-		route := resourcev2.AccessRoute{Connection: "conn-1"}
+		route := CatalogRoute{Connection: "conn-1"}
 		pageCall := func(page *wailsTestPage) context.Context {
 			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, page), page.client)
 		}
@@ -92,6 +92,24 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, encoded, selected)
 	})
+}
+
+func TestWailsCatalogRouteRejectsAmbiguousJSON(t *testing.T) {
+	for _, encoded := range []string{
+		`null`,
+		`{}`,
+		`{"connection":null}`,
+		`{"connection":0}`,
+		`{"Connection":""}`,
+		`{"connection":"","connection":"conn-1"}`,
+		`{"connection":"","Connection":"conn-1"}`,
+		`{"connection":"","authority":"spoofed"}`,
+	} {
+		t.Run(encoded, func(t *testing.T) {
+			var route CatalogRoute
+			require.Error(t, json.Unmarshal([]byte(encoded), &route))
+		})
+	}
 }
 
 type wailsTestNativePage struct {

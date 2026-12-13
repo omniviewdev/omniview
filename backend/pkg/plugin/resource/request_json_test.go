@@ -114,7 +114,7 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	})
 	binding, ctx := actionJSONBinding(t, ctrl)
 	getActions := func(connection string) (string, error) {
-		return binding.List(ctx, "p1", resource.AccessRoute{Connection: connection}, "pods")
+		return binding.List(ctx, "p1", actions.CatalogRoute{Connection: connection}, "pods")
 	}
 	encoded, err := getActions("undeclared")
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	require.NotNil(t, bound)
 	require.Equal(t, minimum, bound.String())
 
-	selected, err := binding.Get(ctx, "p1", resource.AccessRoute{Connection: "declared"}, "pods", "inspect")
+	selected, err := binding.Get(ctx, "p1", actions.CatalogRoute{Connection: "declared"}, "pods", "inspect")
 	require.NoError(t, err)
 	require.Contains(t, selected, `"minimum":`+minimum)
 	var descriptor sdkaction.Descriptor
@@ -165,10 +165,11 @@ func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
 	_, err := ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
-	encoded, err := binding.List(ctx, "p1", route, "pods")
+	catalogRoute := actions.CatalogRoute(route)
+	encoded, err := binding.List(ctx, "p1", catalogRoute, "pods")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
-	encoded, err = binding.Get(ctx, "p1", route, "pods", "inspect")
+	encoded, err = binding.Get(ctx, "p1", catalogRoute, "pods", "inspect")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 }

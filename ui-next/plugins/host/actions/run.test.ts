@@ -61,6 +61,21 @@ beforeEach(() => {
 });
 
 describe('window action runner', () => {
+  it('reports busy while dispatch is pending, but not while its finished result is visible', async () => {
+    const { runner } = setup();
+    const answer = Promise.withResolvers<Value>();
+    native.callHostAction.mockReturnValue(answer.promise);
+    const run = runner.runAction(item());
+    expect(runner.busy()).toBe(true);
+    await expect(runner.runAction(item())).rejects.toThrow('Another action is already running in this window.');
+    answer.resolve(empty);
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result' });
+    expect(runner.busy()).toBe(false);
+    expect(native.callHostAction).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
   it('never opens a form for a disabled item or stale context', async () => {
     const { runner } = setup();
     const action = item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });

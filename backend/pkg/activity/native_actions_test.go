@@ -218,6 +218,25 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 }
 
+func TestNativeActionRetryWriteFailureLeavesPredecessorEligible(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, first, stateFailed)
+
+	before := s.Snapshot()
+	restore := obstructActionProgressStore(t, root)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	restore()
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrActionRetryUnavailable)
+	require.Equal(t, before, s.Snapshot())
+	require.Equal(t, before, readActionBaselineSnapshot(t, root))
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.NoError(t, err)
+}
+
 func TestNativeActionBatchCommitsOnceAndRejectsRelinking(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	var emitted []Change
@@ -273,6 +292,10 @@ func TestNativeActionBatchFailureLeavesNoPartialAdmission(t *testing.T) {
 		require.Empty(t, recorded)
 	}
 	children := []sdk.Spec{taskSpec("First")}
+	children[0].ParentID = strings.Repeat("a", 32)
+	_, _, err := s.BeginUserActionBatch(nativeAttemptOwner, spec, children, cancel)
+	require.Error(t, err)
+	children[0].ParentID = ""
 	restore := obstructActionProgressStore(t, root)
 	parent, recorded, err := s.BeginUserActionBatch(nativeAttemptOwner, spec, children, cancel)
 	restore()
@@ -283,6 +306,30 @@ func TestNativeActionBatchFailureLeavesNoPartialAdmission(t *testing.T) {
 	require.Equal(t, before, s.Snapshot())
 	require.Equal(t, before, readActionBaselineSnapshot(t, root))
 	require.Empty(t, changes)
+}
+
+func TestNativeActionBatchRetainsChildrenWhenHistoryIsCleared(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	children := make([]sdk.Spec, 50)
+	for i := range children {
+		children[i] = taskSpec(fmt.Sprint("Child ", i+1))
+	}
+	parent, started, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), children, nil)
+	require.NoError(t, err)
+	require.Len(t, started, len(children))
+	finishNativeAttempt(t, s, parent, stateCancelled)
+	require.NoError(t, s.ClearHistory())
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reopened.LoadFailure())
+	retained := reopened.Snapshot().Records
+	require.Len(t, retained, len(children))
+	for _, member := range retained {
+		require.True(t, member.BatchChild)
+		require.Equal(t, parent.ID, member.ParentID)
+		require.Equal(t, stateUnknown, member.Task.State)
+	}
 }
 
 func TestNativeActionBatchCountsEveryActivityAgainstCapacity(t *testing.T) {
@@ -311,15 +358,15 @@ func (batchTestWindow) OnWindowEvent(events.WindowEventType, func(*application.W
 }
 
 func batchTestCaller(id uint) context.Context {
-	ctx := context.WithValue(context.Background(), application.WindowKey, batchTestWindow{activityTestWindow: activityTestWindow{id: id}})
-	return invocation.WithNativeWindowID(ctx, id)
+	return context.WithValue(context.Background(), application.WindowKey, batchTestWindow{activityTestWindow: activityTestWindow{id: id}})
 }
 
 func TestNativeActionBatchCancellationRequiresItsAuthenticatedWindow(t *testing.T) {
 	s, _ := newActionBaselineService(t)
 	realm := invocation.NewWindowRealm(nil)
 	frontend := &FrontendService{Service: s, Realm: realm}
-	first := batchTestCaller(1)
+	fallback := batchTestCaller(1)
+	first := invocation.WithNativeWindowID(fallback, 1)
 	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewAuthenticatedWindows(realm).Context(first), "actions.bulk", invocation.Target{})
 	require.NoError(t, err)
 	caller, ok := invocation.FromContext(ctx)
@@ -328,10 +375,12 @@ func TestNativeActionBatchCancellationRequiresItsAuthenticatedWindow(t *testing.
 	parent, children, err := s.BeginUserActionBatchForCaller(nativeAttemptOwner, caller, taskSpec("Batch"),
 		[]sdk.Spec{taskSpec("First")}, func() error { calls++; return nil })
 	require.NoError(t, err)
-	_, err = frontend.RequestCancellation(batchTestCaller(2), parent.ID)
+	_, err = frontend.RequestCancellation(invocation.WithNativeWindowID(batchTestCaller(2), 2), parent.ID)
 	require.Error(t, err)
-	_, err = frontend.RequestCancellation(frontendCaller(1), parent.ID)
+	_, err = frontend.RequestCancellation(fallback, parent.ID)
 	require.Error(t, err, "Wails fallback is not an authenticated window")
+	_, err = s.RequestCancellation(parent.ID)
+	require.Error(t, err, "Go cancellation without the admitting caller is not authorized")
 	_, err = frontend.RequestCancellation(first, children[0].ID)
 	require.Error(t, err)
 	require.Zero(t, calls)
@@ -375,6 +424,11 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 		},
 		"unconsumed predecessor": func(d *diskState) {
 			d.Records[first.ID].NativeAction.Superseded = false
+		},
+		"typed payload": func(d *diskState) {
+			entry := d.Records[second.ID]
+			entry.Record.Data = &resourcev2.Value{Kind: "string", String: "not safe replay metadata"}
+			d.Records[second.ID] = entry
 		},
 		"forged batch child": func(d *diskState) {
 			entry := d.Records[children[0].ID]

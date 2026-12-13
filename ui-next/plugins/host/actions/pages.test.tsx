@@ -33,15 +33,14 @@ it('warms the type without reading a row and fences a focused row on live filter
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: connectionID } } });
   const tabId = tabs.getSnapshot().active;
   if (tabId === null) throw new Error('Expected an active tab');
-  const route = tabs.getSnapshot().tabs[tabId]?.location.route;
-  if (route === undefined || route.kind === 'extension-view') throw new Error('Expected a list route');
+  const location = tabs.getSnapshot().tabs[tabId].location;
   let shown = record('1');
   let filterOK = true;
   const actionRecord = vi.fn(() => shown);
   const stop = actions.attach();
   try {
     const { result } = renderHook(() => useListActionPage({
-      actions, entry: owner, route, tabId, connection: connectionID, selection: undefined, chosen: undefined,
+      actions, entry: owner, location, tabId, connection: connectionID, selection: undefined, chosen: undefined,
       getRowKey: (value: typeof row) => value.id,
       view: { actionRecord, actionTypeTarget: type },
     }));

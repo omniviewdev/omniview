@@ -81,7 +81,11 @@ describe('exact Wails request text', () => {
     const decoded = JSON.parse(encoded);
 
     expect(encoded).toContain('"maximum":18446744073709551615');
-    expect(decoded.route).toEqual({ connection });
+    if (connection === '') {
+      expect(decoded).not.toHaveProperty('route');
+    } else {
+      expect(decoded.route).toEqual({ connection });
+    }
     expect(decoded.expectedDescriptor.scope).toBe(scope);
     expect(decoded).not.toHaveProperty('reference');
     expect(decoded).not.toHaveProperty('typeTarget');

@@ -97,18 +97,24 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			}
 			registerMockPlugin(ctrl, plugin, provider)
 
-			encoded, err := service.List(owner, plugin, tc.route, "")
+			var catalogRoute actions.CatalogRoute
+			require.NoError(t, json.Unmarshal([]byte(encodeActionBaselineWails(t, tc.route)), &catalogRoute))
+			encoded, err := service.List(owner, plugin, catalogRoute, "")
 			require.NoError(t, err)
 			var list []sdkaction.Descriptor
 			require.NoError(t, json.Unmarshal([]byte(encoded), &list))
 			require.Equal(t, []sdkaction.Descriptor{descriptor}, list)
-			_, err = service.List(invocation.WithNativeWindowID(owner, 2), plugin, tc.route, "")
+			encoded, err = service.Get(owner, plugin, catalogRoute, "", descriptor.ID)
+			require.NoError(t, err)
+			require.JSONEq(t, encodeActionBaselineWails(t, descriptor), encoded)
+
+			_, err = service.List(invocation.WithNativeWindowID(owner, 2), plugin, catalogRoute, "")
 			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
-			_, err = service.List(owner, plugin, resourcev2.AccessRoute{}, "objects")
+			_, err = service.List(owner, plugin, actions.CatalogRoute{}, "objects")
 			require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
-			_, err = service.List(owner, plugin, resourcev2.AccessRoute{Connection: "unknown"}, "")
+			_, err = service.List(owner, plugin, actions.CatalogRoute{Connection: "unknown"}, "")
 			require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
-			_, err = service.List(owner, "unknown", tc.route, "")
+			_, err = service.List(owner, "unknown", catalogRoute, "")
 			require.Equal(t, apperror.TypePluginNotFound, requireAppError(t, err).Type)
 
 			request := resourcev2.ActionRequest{Route: tc.route, Action: descriptor.ID, ExpectedDescriptor: &list[0], Input: resourcev2.Value{Kind: "null"}}
