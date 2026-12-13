@@ -80,6 +80,7 @@ import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/side
 import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
+import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
@@ -1035,6 +1036,7 @@ type ListProps = {
   readonly tabId: TabId;
   readonly location: PageTab['location'];
   readonly actions: WindowActionHost;
+  readonly activity: ActivityFeed;
   readonly connections: HostConnections | undefined;
   readonly entries: readonly PluginEntry[];
   /** What the person chose in each connection (SC1): the page's hook is told what was chosen in the connection it is read in, and is drawn again when that changes. Absent: the window keeps no choice. */
@@ -1125,7 +1127,7 @@ function ListContribution(props: ListProps) {
 type ListDataProps<TRow> = ListProps & { readonly list: ListPageV1<TRow> | FilterListPageV1<TRow> };
 
 /** The plugin's one list hook and frame publication. List commands and outlets are read below the authority gate. */
-function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelHost, historyHosts, memory, tabs, tabId, location, actions, connections, entries, selection, readIn, deletes, plugins }: ListDataProps<TRow>) {
+function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelHost, historyHosts, memory, tabs, tabId, location, actions, activity, connections, entries, selection, readIn, deletes, plugins }: ListDataProps<TRow>) {
   const connection = connectionOf(route);
   // What the person chose in the connection the page is read in (SC1): the same list until that choice changes, which is the one change of it that draws this page again.
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
@@ -1159,13 +1161,20 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     bind(null);
   }, [bind]);
   const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
+  const bulk = useBulkActions({ host, plugins, readIn, scope: chosen, typeTarget: view.actionTypeTarget, recordOf: view.actionRecord, activity });
   const deletion = useMemo(() => deleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
     deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
   }), [deletes, entry, readIn, ask, deleteTarget, ready]);
-  const selectable = commands !== undefined || deletion !== undefined;
+  const selectable = commands !== undefined || bulk !== undefined || deletion !== undefined;
   const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
   const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
-    const actions = deletion === undefined ? commands : commands === undefined ? [deletion.action] : [...commands, deletion.action];
+    let actions = commands ?? bulk;
+    if (commands !== undefined && bulk !== undefined) {
+      actions = deletion === undefined ? [...commands, ...bulk] : [...commands, ...bulk, deletion.action];
+    } else if (deletion !== undefined) {
+      actions = actions === undefined ? [deletion.action] : [...actions, deletion.action];
+    }
+
     if (actions === undefined) {
       return undefined;
     }
@@ -1178,7 +1187,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rowItems: deletion?.rowItems,
       subscribe: deletion?.subscribe,
     };
-  }, [commands, deletion, selectionIdentity, selectionScope]);
+  }, [commands, bulk, deletion, selectionIdentity, selectionScope]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
   useLayoutEffect(() => {
@@ -1690,6 +1699,7 @@ type HostPageProps = {
   readonly selection: ScopeSelectionStore | undefined;
   readonly deletes: ResourceDeletes;
   readonly actions: WindowActionHost;
+  readonly activity: ActivityFeed;
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
 };
@@ -1820,7 +1830,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, intent }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, actions, activity, intent }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1867,7 +1877,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
           // A page read in no connection has no connection-bound panel handle.
           <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={panelHosts(entry.id, readsNoConnection(found) ? undefined : panelConnection)} historyHosts={historyHosts} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
         ) : (
-          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+          <ListContribution entry={entry} route={route} page={page} frames={frames} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} tabs={tabs} tabId={tabId} location={location} actions={actions} activity={activity} connections={connections} entries={entries} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         )}
       </ContributionBoundary>
     </LinkProvider>
@@ -2763,6 +2773,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               selection={host.scopes?.selection}
               deletes={host.deletes}
               actions={host.actions}
+              activity={host.feed}
               intent={host.warmup.intent}
             />
           )}
