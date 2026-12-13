@@ -232,11 +232,17 @@ function batchTarget(index: number) {
       },
       incarnation: `incarnation-${index}`,
     },
-    expectedRevision: `revision-${index}`,
   };
 }
 
-const batchTargets = Array.from({ length: 50 }, (_, index) => batchTarget(index + 1));
+function deleteTarget(index: number) {
+  return { ...batchTarget(index), expectedRevision: `revision-${index}` };
+}
+
+const batchTargets = [
+  { reference: { address: batchTarget(1).reference.address } },
+  ...Array.from({ length: 49 }, (_, index) => batchTarget(index + 2)),
+];
 const batchInput = '{"kind":"double","value":-0}';
 const nativeBatch = {
   ...request,
@@ -264,11 +270,12 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
   const targets = within(dialog.getByRole('list', { name: 'Affected targets' })).getAllByRole('listitem');
   expect(targets).toHaveLength(50);
   expect(targets[0]).toHaveTextContent('object-1');
+  expect(within(targets[0]!).getByText('Not pinned')).toBeVisible();
   expect(targets[49]).toHaveTextContent('object-50');
   expect(targets[49]).toHaveTextContent('host-resource-authority');
   expect(targets[49]).toHaveTextContent('⟦U+202E⟧remote');
   expect(targets[49]).toHaveTextContent('incarnation-50');
-  expect(targets[49]).toHaveTextContent('revision-50');
+  expect(dialog.queryByText('Expected revision')).toBeNull();
   expect(dialog.getByLabelText('Parameters')).toHaveTextContent(batchInput);
   await userEvent.setup().click(dialog.getByRole('button', { name: 'Allow' }));
   await screen.findByText('Decision sent.');
@@ -279,6 +286,8 @@ it.each([
   { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
   { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
   { problem: 'duplicate targets', overrides: { argumentsJSON: batchArguments([batchTarget(1), batchTarget(1)]) } },
+  { problem: 'an unsupported revision', overrides: { argumentsJSON: batchArguments([deleteTarget(1)]) } },
+  { problem: 'conflicting IDs inside one address', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"id":', '"id":"different-id","id":') } },
   { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
   { problem: 'unknown input tag', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"double"', '"unknown"') } },
   { problem: 'missing object identity', overrides: { argumentsJSON: batchArguments([{ reference: { address: { id: 'impostor' } } }]) } },
@@ -293,28 +302,30 @@ it.each([
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
 });
 
+const nativeDelete = {
+  ...nativeBatch,
+  stage: 'resource-delete',
+  providerDeclared: false,
+  target: { ...nativeBatch.target, Action: '@host/delete' },
+};
+
+function deleteArguments(targets: readonly unknown[]) {
+  return JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets });
+}
+
 it('shows native deletion warnings and exact dependents without implying missing evidence is safe', async () => {
   const warning = `${inert}\u202E`;
   const boundDependent = batchTarget(3).reference;
   const affected = [
-    { ...batchTarget(1), evidence: {
+    { ...deleteTarget(1), evidence: {
       propagation: 'Foreground',
       finalizers: ['pending-finalizer'],
       dependents: [boundDependent],
       warnings: [warning],
     } },
-    batchTarget(2),
+    deleteTarget(2),
   ];
-  privateChannel(Response.json({
-    challenge,
-    request: {
-      ...nativeBatch,
-      stage: 'resource-delete',
-      providerDeclared: false,
-      target: { ...nativeBatch.target, Action: '@host/delete' },
-      argumentsJSON: JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets: affected }),
-    },
-  }));
+  privateChannel(Response.json({ challenge, request: { ...nativeDelete, argumentsJSON: deleteArguments(affected) } }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
 
   const dialog = within(await findDialog());
@@ -322,6 +333,8 @@ it('shows native deletion warnings and exact dependents without implying missing
   expect(dialog.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
   const targets = dialog.getByRole('list', { name: 'Affected targets' }).children;
   expect(targets).toHaveLength(2);
+  expect(targets[0]).toHaveTextContent('revision-1');
+  expect(targets[0]).toHaveTextContent('incarnation-1');
   expect(targets[0]).toHaveTextContent('Foreground');
   expect(targets[0]).toHaveTextContent('pending-finalizer');
   expect(targets[0]).toHaveTextContent('object-3');
@@ -331,21 +344,55 @@ it('shows native deletion warnings and exact dependents without implying missing
   expect(dialog.queryByRole('img')).toBeNull();
 });
 
-it('does not offer native deletion approval when evidence cannot be displayed', async () => {
-  const fetch = privateChannel(Response.json({
+const singleNativeDelete = {
+  ...nativeDelete,
+  target: {
+    ...nativeDelete.target,
+    Object: 'object-1',
+    Scope: { authority: 'host-resource-authority', 'resource-scope': '[{"dimension":"scope","value":"test-scope"}]' },
+  },
+  incarnation: 'incarnation-1',
+};
+
+it('supports a single deletion when its exact pins match the native summary', async () => {
+  privateChannel(Response.json({
     challenge,
-    request: {
-      ...nativeBatch,
-      stage: 'resource-delete',
-      providerDeclared: false,
-      target: { ...nativeBatch.target, Action: '@host/delete' },
-      argumentsJSON: JSON.stringify({
-        route: { connection: 'connection-42' },
-        input: { kind: 'null' },
-        targets: [{ ...batchTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }],
-      }),
-    },
+    request: { ...singleNativeDelete, argumentsJSON: deleteArguments([deleteTarget(1)]) },
   }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  const target = dialog.getByRole('listitem');
+  expect(target).toHaveTextContent('object-1');
+  expect(target).toHaveTextContent('incarnation-1');
+  expect(target).toHaveTextContent('revision-1');
+});
+
+it('preserves legacy exact deletion requests with an explicitly unpinned incarnation', async () => {
+  privateChannel(Response.json({
+    challenge,
+    request: { ...request, target: { ...request.target, Action: 'delete' }, incarnation: '' },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Exact action')).toBeVisible();
+  expect(dialog.getByText('Incarnation').nextElementSibling).toHaveTextContent('Not pinned');
+});
+
+it.each([
+  { problem: 'an invalid warning list', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }]) },
+  { problem: 'duplicate warning fields', argumentsJSON: deleteArguments([{ ...deleteTarget(1), evidence: { warnings: ['visible'] } }]).replace('"warnings":', '"warnings":["hidden"],"warn\\u0069ngs":') },
+  { problem: 'a missing revision', argumentsJSON: deleteArguments([batchTarget(1)]) },
+  { problem: 'a missing incarnation', argumentsJSON: deleteArguments([{ ...deleteTarget(1), reference: { address: batchTarget(1).reference.address } }]) },
+  { problem: 'a different incarnation in its summary', argumentsJSON: deleteArguments([deleteTarget(1)]), incarnation: 'different' },
+])('does not offer native deletion approval with $problem', async ({ argumentsJSON, incarnation }) => {
+  const request = {
+    ...singleNativeDelete,
+    incarnation: incarnation ?? singleNativeDelete.incarnation,
+    argumentsJSON,
+  };
+  const fetch = privateChannel(Response.json({ challenge, request }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
@@ -359,6 +406,7 @@ const nativeCommand = {
   pluginID: 'sample-plugin',
   providerDeclared: true,
   effect: 'write',
+  label: `Purge ${inert}\u202E`,
   target: {
     Provider: 'sample-plugin', Action: 'sample-plugin/run-editor', Connection: 'connection-42',
     ResourceType: '', Object: '', Scope: null,
@@ -376,6 +424,8 @@ it('shows the native command identity and exact parameters without disclosing op
   expect(dialog.getByText('owner-plugin/focus')).toBeVisible();
   expect(dialog.getByText('Action ID').nextElementSibling).toHaveTextContent('sample-plugin/run-editor');
   expect(dialog.getByText('Run editor command')).toBeVisible();
+  expect(dialog.getByText(`Purge ${inert}⟦U+202E⟧`)).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Allow' })).toBeVisible();
   expect(dialog.getByText('Visible target')).toBeVisible();
   expect(dialog.getByLabelText('Parameters').textContent).toBe(commandParameters);
   expect(prompt).not.toHaveTextContent(/opaque-subject|opaque-scope/);

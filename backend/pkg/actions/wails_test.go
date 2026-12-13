@@ -29,12 +29,13 @@ type wailsTestPage struct {
 func (p *wailsTestPage) ID() uint         { return p.id }
 func (p *wailsTestPage) ClientID() string { return p.client }
 
-func requireActionBindingCode(t *testing.T, err error, code string) {
+func requireActionBindingCode(t *testing.T, err error, code string) *apperror.AppError {
 	t.Helper()
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
 	require.Equal(t, code, app.Code)
 	require.NotEmpty(t, app.RequestID)
+	return app
 }
 
 func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
@@ -182,9 +183,11 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		{"retry caller parent", laneRetry, `{"request":` + action + `,"retryOf":"prior","parentId":"spoofed"}`},
 		{"retry duplicate field", laneRetry, `{"request":` + action + `,"retryOf":"before","retryOf":"after"}`},
 		{"retry missing source", laneRetry, `{"request":` + action + `}`},
+		{"delete malformed JSON", laneDelete, `{"route":`},
 		{"delete caller approval", laneDelete, `{"route":{"connection":"c"},"targets":[],"approved":true}`},
 		{"delete caller options", laneDelete, `{"route":{"connection":"c"},"targets":[],"options":{"force":true}}`},
 		{"delete duplicate route", laneDelete, `{"route":{"connection":"c"},"route":{"connection":"other"},"targets":[]}`},
+		{"delete duplicate scope dimension", laneDelete, `{"route":{"connection":"c"},"targets":[{"reference":{"address":{"provider":"native","authority":"bound","type":"objects","scope":[{"dimension":"namespace","value":"a"},{"dimension":"namespace","value":"b"}],"id":"opaque"}}}]}`},
 		{"delete missing targets", laneDelete, `{"route":{"connection":"c"}}`},
 		{"delete null route", laneDelete, `{"route":null,"targets":[]}`},
 		{"delete ambiguous revision", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":` + wailsTestDeleteReferenceJSON + `,"expectedRevision":"v1","ExpectedRevision":"v2"}]}`},
@@ -198,7 +201,10 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := service.Run(ctx, "p1", test.lane, test.encoded)
-			requireActionBindingCode(t, err, "INVALID_REQUEST")
+			app := requireActionBindingCode(t, err, "INVALID_REQUEST")
+			if test.lane == laneDelete {
+				require.True(t, app.NotDispatched)
+			}
 			require.Empty(t, result)
 		})
 	}
@@ -311,20 +317,44 @@ func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {
 	require.Empty(t, approval)
 }
 
+func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
+	refusal := apperror.ForResource(resourcev2.NewError("INVALID_REQUEST", "Select resources first."), "")
+	controller := &wailsLaneController{
+		Hub: nil, retry: nil, command: nil,
+		bulk: func(context.Context, string, BulkRequest) (sdkactivity.Record, error) {
+			return sdkactivity.Record{}, refusal
+		},
+		delete: func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error) {
+			undispatched := *refusal
+			undispatched.NotDispatched = true
+			return DeleteBatchResult{}, &undispatched
+		},
+	}
+	service, ctx, _ := newWailsLaneFixture(t, controller)
+	_, err := service.Run(ctx, "p1", laneBulk, `{"requests":[]}`)
+	bulk := requireActionBindingCode(t, err, "INVALID_REQUEST")
+
+	_, err = service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[]}`)
+	deletion := requireActionBindingCode(t, err, "INVALID_REQUEST")
+	require.True(t, deletion.NotDispatched)
+	require.NotEqual(t, bulk.RequestID, deletion.RequestID)
+	require.Empty(t, refusal.RequestID, "classification must not mutate native errors")
+}
+
 func TestWailsRunAdmitsCallerBeforeDecodingNewLanes(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
 	for _, lane := range []string{laneBulk, laneRetry, laneDelete, laneCommand} {
 		t.Run(lane, func(t *testing.T) {
 			page := ctx.Value(application.WindowKey)
 			fallback := context.WithValue(invocation.HostContext(t.Context()), application.WindowKey, page)
-			result, err := service.Run(fallback, "p1", lane, `malformed JSON`)
-			requireActionBindingCode(t, err, "FORBIDDEN")
-			require.Empty(t, result)
-
-			wrong := invocation.WithNativeWindowID(ctx, 17)
-			result, err = service.Run(wrong, "p1", lane, `malformed JSON`)
-			requireActionBindingCode(t, err, "FORBIDDEN")
-			require.Empty(t, result)
+			for _, caller := range []context.Context{fallback, invocation.WithNativeWindowID(ctx, 17)} {
+				result, err := service.Run(caller, "p1", lane, `malformed JSON`)
+				app := requireActionBindingCode(t, err, "FORBIDDEN")
+				if lane == laneDelete {
+					require.True(t, app.NotDispatched)
+				}
+				require.Empty(t, result)
+			}
 		})
 	}
 }
