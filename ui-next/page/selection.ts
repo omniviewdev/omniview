@@ -7,10 +7,12 @@ export type ListSelectionBatch<TRow> = {
   readonly rowKeys: readonly string[];
   /** Revalidate against the committed list, in the original batch order, for a later attempt. */
   readonly current: () => readonly TRow[] | undefined;
+  /** Recheck current evidence after the list, filter, or membership commits or unmounts. */
+  readonly watch: (notify: () => void) => () => void;
   readonly witnessFor: (rowKey: string) => unknown;
   readonly capturedFor: (rowKey: string) => string | undefined;
   /** Forget only accepted keys whose selected identity still agrees with this batch. */
-  readonly clear: (acceptedRowKeys: ReadonlySet<string>, rowWitness?: string) => void;
+  readonly clear: (acceptedRowKeys: ReadonlySet<string>, rowWitness?: string, options?: { readonly sameIntent: true }) => void;
 };
 
 export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'busy' | 'disabledReason'> & {
@@ -75,7 +77,11 @@ type Snapshot<TRow> = Scope & {
   readonly matched: number;
 };
 
-type CommittedSelection<TRow> = { readonly live: LiveRows<TRow>; readonly selection: Snapshot<TRow> | undefined };
+type CommittedSelection<TRow> = {
+  readonly live: LiveRows<TRow>;
+  readonly selection: Snapshot<TRow> | undefined;
+  readonly verifyFilter: (() => boolean) | undefined;
+};
 
 // Position hints track the last committed view and never keep a superseded view alive.
 const committedRows = new WeakMap<Snapshot<unknown>, readonly unknown[]>();
@@ -243,7 +249,7 @@ function rowsFor<TRow>(saved: Snapshot<TRow>, live: LiveRows<TRow>, keys: readon
 function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>, intent: symbol, keys: readonly string[]) {
   return () => {
     const committed = latest.current;
-    if (committed?.selection?.intent !== intent || !committed.live.ready) {
+    if (committed?.selection?.intent !== intent || !committed.live.ready || committed.verifyFilter?.() === false) {
       return undefined;
     }
 
@@ -258,7 +264,7 @@ function bulkRetry<TRow>(latest: RefObject<CommittedSelection<TRow> | undefined>
  * missing from a settled view unchecks and fences the whole batch until the user chooses again; a partial read can restore an
  * already pinned identity. The header replaces the selection with exactly the present match set, or clears it when checked.
  */
-export function useListSelection<TRow>(live: LiveRows<TRow> | undefined): ListSelectionState<TRow> {
+export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyFilter?: () => boolean): ListSelectionState<TRow> {
   const [saved, setSaved] = useState<Snapshot<TRow>>();
   const aligned = useMemo(() => saved === undefined || live?.enabled !== true || !sameScope(saved, live) ? undefined : align(saved, live), [saved, live]);
   // Remember structural changes once. An unrelated patch with the same selected positions returns the original snapshot.
@@ -267,20 +273,27 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined): ListSe
   }
 
   const latest = useRef<CommittedSelection<TRow> | undefined>(undefined);
+  const watchers = useRef<Set<() => void> | undefined>(undefined);
   useLayoutEffect(() => {
     if (live !== undefined && aligned !== undefined) {
       committedRows.set(aligned, live.rows);
     }
 
-    latest.current = live === undefined ? undefined : { live, selection: aligned };
+    latest.current = live === undefined ? undefined : { live, selection: aligned, verifyFilter };
     return () => {
       if (aligned !== undefined) {
         committedRows.delete(aligned);
       }
 
       latest.current = undefined;
+      if (watchers.current?.size) {
+        // Sibling layout effects publish current filter and action evidence in the same commit.
+        queueMicrotask(() => {
+          for (const notify of watchers.current ?? []) notify();
+        });
+      }
     };
-  }, [live, aligned]);
+  }, [live, aligned, verifyFilter]);
 
   const checked = useMemo(() => aligned === undefined || aligned.matched === 0 ? NO_KEYS : new CheckedKeys(aligned), [aligned]);
   const count = aligned?.pins.size ?? 0;
@@ -369,11 +382,16 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined): ListSe
       rows,
       rowKeys,
       current,
+      watch(notify) {
+        const listeners = watchers.current ??= new Set();
+        listeners.add(notify);
+        return () => { listeners.delete(notify); };
+      },
       witnessFor: key => activated.pins.get(key)?.identity,
       capturedFor: key => activated.pins.get(key)?.captured,
-      clear: (accepted, rowWitness) => {
+      clear: (accepted, rowWitness, options) => {
         setSaved(before => {
-          if (before === undefined || !sameScope(activated, before)) {
+          if (before === undefined || !sameScope(activated, before) || (options?.sameIntent && before.intent !== activated.intent)) {
             return before;
           }
 
@@ -396,7 +414,7 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined): ListSe
 
   function batch(): ListSelectionBatch<TRow> | undefined {
     const committed = latest.current;
-    if (aligned === undefined || committed?.selection !== aligned || !committed.live.ready) {
+    if (aligned === undefined || committed?.selection !== aligned || !committed.live.ready || committed.verifyFilter?.() === false) {
       return undefined;
     }
 
@@ -432,8 +450,9 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined): ListSe
     const rows = [row];
     const rowKeys = [key];
     return makeBatch(activated, rows, rowKeys, () => {
-      const current = latest.current?.live;
-      if (current === undefined || !current.ready || !sameScope(activated, current)) {
+      const committed = latest.current;
+      const current = committed?.live;
+      if (current === undefined || !current.ready || !sameScope(activated, current) || committed?.verifyFilter?.() === false) {
         return undefined;
       }
 

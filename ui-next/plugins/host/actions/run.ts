@@ -1,5 +1,5 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { ErrorTypes, parseAppError, type AccessRoute, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, parseAppError, type AccessRoute, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, retryAction, runBulkAction, startResourceAction,
@@ -9,7 +9,7 @@ import {
 import { resourceDeleteAddressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionStore } from './store';
-import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
+import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
 
 type Watch = (changed: () => void) => () => void;
 type LiveOptions = {
@@ -112,11 +112,7 @@ function singleEnvelope(
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
 }
 
-type InstanceItem = ActionItemV1 & {
-  readonly ref: { readonly target: ActionTargetV1 & { readonly reference: ResourceReference } };
-};
-
-function assertBulk(items: readonly ActionItemV1[]): asserts items is readonly [InstanceItem, ...InstanceItem[]] {
+function assertBulk(items: readonly ActionItemV1[]): void {
   const first = items[0];
   const anchor = first?.ref.target.reference?.address;
   const descriptor = first?.descriptor;
@@ -470,9 +466,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const { descriptor } = first;
       const { id, signal, check, sent } = intent;
       const request = (input: Value) => ({
-        requests: selected.map(({ ref }) => ({
-          route, reference: ref.target.reference, action: ref.action, expectedDescriptor: descriptor, input,
-        })),
+        requests: selected.map(({ ref }) => {
+          const { reference } = ref.target;
+          if (reference === undefined) throw new RunIssue(invalidBatch);
+          return { route, reference, action: ref.action, expectedDescriptor: descriptor, input };
+        }),
       });
       const supplied = options?.input;
       const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)

@@ -135,7 +135,7 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       if (type === undefined) return noop;
       const { pluginID, route: { connection } } = target;
       const key = catalogKey(pluginID, connection, type);
-      const entry = catalogs.get(key) ?? { pluginID, route: Object.freeze({ connection }), type, users: 0, observation: { key } };
+      const entry: Catalog = catalogs.get(key) ?? { pluginID, route: Object.freeze({ connection }), type, users: 0, observation: { key } };
       if (entry.users++ === 0) {
         catalogs.set(key, entry);
         void refresh(entry, entry.observation);
