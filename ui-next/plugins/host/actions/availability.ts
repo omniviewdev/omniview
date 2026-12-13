@@ -3,7 +3,7 @@ import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
 
-function sameReference(a: ResourceReference, b: ResourceReference): boolean {
+export function sameReference(a: ResourceReference, b: ResourceReference): boolean {
   if (a === b) return true;
   const left = a.address, right = b.address;
   return a.incarnation === b.incarnation && left.provider === right.provider && left.authority === right.authority &&

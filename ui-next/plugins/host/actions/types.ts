@@ -1,5 +1,7 @@
 import type { AccessRoute, ActionDescriptor, ResourceRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
+export const BUILTIN_DELETE_ACTION = '@host/delete';
+
 export interface ActionTargetV1 {
   readonly pluginID: string;
   readonly route: AccessRoute;

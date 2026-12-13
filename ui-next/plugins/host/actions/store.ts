@@ -1,6 +1,6 @@
 import type { AccessRoute, ActionDescriptor, ActionScope } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason } from './availability';
-import type { ActionItemV1, ActionTargetV1 } from './types';
+import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export interface ActionStore {
   retain(target: ActionTargetV1): () => void;
@@ -9,8 +9,17 @@ export interface ActionStore {
   subscribe(listener: () => void): () => void;
   snapshot(): number;
   items(target: ActionTargetV1): readonly ActionItemV1[];
+  /** Discover instance declarations from a retained type without inventing a reference or evaluating availability. */
+  instanceDescriptors(target: ActionTargetV1): readonly ActionDescriptor[];
+  /** Only the host's verified delete path may register one. It never enters plugin discovery. */
+  registerBuiltinDelete(target: ActionTargetV1, descriptor: ActionDescriptor): BuiltinDeleteRegistration | undefined;
   current(item: ActionItemV1): boolean;
   dispose(): void;
+}
+
+export interface BuiltinDeleteRegistration {
+  readonly item: ActionItemV1;
+  release(): void;
 }
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
@@ -24,7 +33,7 @@ type Catalog = {
   actions?: Partial<Record<ActionScope, ActionDescriptor[]>>;
 };
 
-const NO_ACTIONS: readonly ActionItemV1[] = Object.freeze([]);
+const EMPTY: readonly never[] = Object.freeze([]);
 const noop = () => {};
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
@@ -56,6 +65,11 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
   return Object.freeze({ pluginID, route });
 }
 
+function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string): ActionItemV1 {
+  const ref = Object.freeze({ action: descriptor.id, target });
+  return Object.freeze(disabledReason === undefined ? { ref, descriptor } : { ref, descriptor, disabledReason });
+}
+
 function freezeDescriptorTree(value: unknown): void {
   if (!value || typeof value !== 'object') return;
   const members = value as Record<string, unknown>;
@@ -69,6 +83,7 @@ function freezeDescriptorTree(value: unknown): void {
 export function createActionStore(load: LoadCatalog): ActionStore {
   const catalogs = new Map<string, Catalog>();
   const origins = new WeakMap<ActionItemV1, Observation>();
+  const builtinDeletes = new Set<ActionItemV1>();
   const subscriptions = new Set<{ readonly listener: () => void }>();
   let version = 0;
   let disposed = false;
@@ -99,12 +114,13 @@ export function createActionStore(load: LoadCatalog): ActionStore {
 
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
-      if (descriptor.hidden || (descriptor.effect === 'read' && descriptor.confirmation)) continue;
+      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden || (descriptor.effect === 'read' && descriptor.confirmation)) continue;
       freezeDescriptorTree(descriptor);
       actions ??= {};
       (actions[descriptor.scope] ??= []).push(descriptor);
     }
     if (actions) {
+      if (actions.instance) Object.freeze(actions.instance);
       entry.actions = actions;
       publish();
     }
@@ -145,6 +161,13 @@ export function createActionStore(load: LoadCatalog): ActionStore {
         entry.observation = observation;
         retired.push({ entry, observation });
       }
+      for (const item of builtinDeletes) {
+        const target = item.ref.target;
+        if (target.pluginID === pluginID && (connection === undefined || target.route.connection === connection)) {
+          builtinDeletes.delete(item);
+          visible = true;
+        }
+      }
       if (visible) publish();
       for (const { entry, observation } of retired) void refresh(entry, observation);
     },
@@ -155,31 +178,52 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       return () => { subscriptions.delete(subscription); };
     },
     snapshot: () => version,
+    instanceDescriptors(target) {
+      if (!target.typeTarget) return EMPTY;
+      const type = catalogType(target);
+      if (type === undefined) return EMPTY;
+      const key = catalogKey(target.pluginID, target.route.connection, type);
+      return catalogs.get(key)?.actions?.instance ?? EMPTY;
+    },
     items(target) {
       const type = catalogType(target);
-      if (type === undefined) return NO_ACTIONS;
+      if (type === undefined) return EMPTY;
       const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
       const scope = target.reference ? 'instance' : target.typeTarget ? 'type' : target.route.connection ? 'connection' : 'plugin';
       const descriptors = entry?.actions?.[scope];
-      if (!entry || !descriptors) return NO_ACTIONS;
+      if (!entry || !descriptors) return EMPTY;
 
       const owned = ownTarget(target, entry.route);
       return descriptors.map((descriptor) => {
-        const disabledReason = actionDisabledReason(descriptor.availability, target);
-        const ref = Object.freeze({ action: descriptor.id, target: owned });
-        const item: ActionItemV1 = Object.freeze({ ref, descriptor, ...(disabledReason === undefined ? {} : { disabledReason }) });
+        const item = projectItem(owned, descriptor, actionDisabledReason(descriptor.availability, target));
         origins.set(item, entry.observation);
         return item;
       });
     },
+    registerBuiltinDelete(target, descriptor) {
+      if (disposed || descriptor.id !== BUILTIN_DELETE_ACTION || descriptor.scope !== 'instance' ||
+          descriptor.effect !== 'destructive' || descriptor.streaming || !target.reference?.incarnation ||
+          target.typeTarget || !target.pluginID || !target.route.connection) return undefined;
+
+      freezeDescriptorTree(descriptor);
+      const route = Object.freeze({ connection: target.route.connection });
+      const item = projectItem(ownTarget(target, route), descriptor);
+      builtinDeletes.add(item);
+      return {
+        item,
+        release() { if (builtinDeletes.delete(item)) publish(); },
+      };
+    },
     current(item) {
+      if (builtinDeletes.has(item)) return true;
       const observation = origins.get(item);
       return observation !== undefined && catalogs.get(observation.key)?.observation === observation;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      let visible = false;
+      let visible = builtinDeletes.size > 0;
+      builtinDeletes.clear();
       for (const entry of catalogs.values()) {
         visible ||= entry.actions !== undefined;
         entry.actions = undefined;
