@@ -80,6 +80,8 @@ func TestWailsActionsFenceBrowserReconnect(t *testing.T) {
 		stale := invocation.HostContext(exact)
 		_, err = service.List(stale, "p1", route, "opaque")
 		requireActionBindingCode(t, err, "UNAVAILABLE")
+		_, err = service.ListPinned(stale, "p1", route, "opaque")
+		requireActionBindingCode(t, err, "UNAVAILABLE")
 		requireActionBindingCode(t, get(stale), "UNAVAILABLE")
 		for _, lane := range []string{laneUnary, laneBulk, laneRetry, laneDelete, laneCommand} {
 			_, err = service.Run(stale, "p1", lane, `{"invalid":"not dispatched"}`)

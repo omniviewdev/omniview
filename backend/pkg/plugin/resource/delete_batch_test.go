@@ -3,12 +3,14 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -189,4 +191,248 @@ func TestNativeDeleteBatchRejectsStaleRevisionBeforePrompt(t *testing.T) {
 	require.Zero(t, prompted.Load())
 	require.Zero(t, sent.Load())
 	require.Empty(t, activity.Snapshot().Records)
+}
+
+func TestNativeDeleteBatchRefusesChangedRevisionAfterApproval(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	activity := newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	var changed atomic.Bool
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		record := batchDeleteRecord(req)
+		if changed.Load() && req.Reference.Address.ID == "stale" {
+			record.SourceRevision = new("superseding-revision")
+		}
+		return record, nil
+	}
+	var sent atomic.Int32
+	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		return resourcev2.Record{}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "first", "stale")
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		changed.Store(true)
+		return true, nil
+	})))
+
+	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	problem := requireAppError(t, err)
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Zero(t, sent.Load())
+	require.NotEmpty(t, result.Record.ID)
+	require.Equal(t, string(sdkaction.OutcomeFailed), result.Record.Task.State)
+	for _, record := range activity.Snapshot().Records {
+		if record.ParentID == result.Record.ID {
+			require.Equal(t, string(sdkaction.OutcomeCancelled), record.Task.State)
+		}
+	}
+}
+
+func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	activity := newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	running := make(chan context.Context, 3)
+	provider.MutateFunc = func(ctx context.Context, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
+		running <- ctx
+		<-ctx.Done()
+		return resourcev2.Record{}, ctx.Err()
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		return true, nil
+	})))
+	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
+	window := open(1)
+	transport, cancel := context.WithCancel(window)
+	defer cancel()
+	type reply struct {
+		result actions.DeleteBatchResult
+		err    error
+	}
+	done := make(chan reply, 1)
+	go func() {
+		result, err := ctrl.RunDeleteBatch(windows.Context(transport), "p1", input)
+		done <- reply{result: result, err: err}
+	}()
+
+	execution := waitForDeleteConsent(t, running)
+	_, bounded := execution.Deadline()
+	require.True(t, bounded, "detached execution must retain a deadline")
+	cancel()
+	require.NoError(t, execution.Err(), "closing a completed approval request must not cancel native work")
+	var parentID string
+	for _, record := range activity.Snapshot().Records {
+		if record.ParentID == "" {
+			parentID = record.ID
+			break
+		}
+	}
+	require.NotEmpty(t, parentID)
+	frontend := &hostactivity.FrontendService{Service: activity, Realm: windows.WindowRealm}
+	_, err := frontend.RequestCancellation(window, parentID)
+	require.NoError(t, err)
+
+	out := waitForDeleteConsent(t, done)
+	require.NoError(t, out.err)
+	require.Len(t, out.result.Outcomes, 3)
+	require.Equal(t, "uncertain", out.result.Outcomes[0].Status)
+	require.Equal(t, "skipped", out.result.Outcomes[1].Status)
+	require.Equal(t, "skipped", out.result.Outcomes[2].Status)
+	require.Empty(t, running)
+}
+
+func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	var sent atomic.Int32
+	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		return resourcev2.Record{}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one")
+	var approved atomic.Bool
+	var refinedAfterApproval atomic.Int32
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, op string, target invocation.Target) error {
+		if approved.Load() && principal.Origin() == invocation.TrustedUI && op == "resource.Mutate" &&
+			target.Object == "one" && target.Scope["query-scope"] != "" && refinedAfterApproval.Add(1) == 3 {
+			// Retire the epoch during the last scoped policy check, after
+			// post-consent validation and the individual child's catalog read.
+			ctrl.pluginsMu.Lock()
+			generation := ctrl.plugins["p1"]
+			if generation.sourceEpoch == nil {
+				generation.sourceEpoch = make(map[string]uint64)
+			}
+			generation.sourceEpoch[input.Route.Connection]++
+			ctrl.pluginsMu.Unlock()
+		}
+		return nil
+	}))
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	})))
+
+	result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	require.NoError(t, err)
+	require.Zero(t, sent.Load())
+	require.Len(t, result.Outcomes, 1)
+	require.Equal(t, "failed", result.Outcomes[0].Status)
+	require.Equal(t, "RESET_REQUIRED", result.Outcomes[0].Error.Code)
+	require.True(t, result.Outcomes[0].Error.NotDispatched)
+}
+
+func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	catalog := canonicalTestCatalog("native", "pods")
+	catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings}}
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	var revoked atomic.Bool
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		record := batchDeleteRecord(req)
+		record.Derived = &resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{
+			"delete.finalizers": resourcev2.StringsFact([]string{"example.org/revoked-read"}),
+		}}
+		revoked.Store(true)
+		return record, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one")
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
+		if revoked.Load() && op == "resource.Get" && target.Object == "one" && target.Scope["query-scope"] != "" {
+			return resourcev2.NewError("FORBIDDEN", "Get permission was revoked.")
+		}
+		return nil
+	}))
+	presented := make(chan actions.Confirmation, 1)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(_ context.Context, confirmation actions.Confirmation) (bool, error) {
+		presented <- confirmation
+		return false, nil
+	})))
+
+	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.True(t, revoked.Load())
+	confirmation := waitForDeleteConsent(t, presented)
+	require.NotContains(t, confirmation.ArgumentsJSON, "example.org/revoked-read")
+	require.NotContains(t, confirmation.ArgumentsJSON, `"evidence"`)
+}
+
+func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
+	for _, kind := range []string{"finalizers", "warnings"} {
+		t.Run(kind, func(t *testing.T) {
+			ctrl, _ := newTestControllerWithEmitter(t)
+			newTestActionRecorder(t, ctrl)
+			provider := finiteTestProvider("native")
+			catalog := canonicalTestCatalog("native", "pods")
+			representation := resourcev2.Representation{ID: "kubernetes.object.v1/v1", Revision: "r1"}
+			catalog.Types[0].Representations = []resourcev2.Representation{representation}
+			catalog.Types[0].Facts = []resourcev2.FactField{{Name: "delete.warnings", Kind: resourcev2.FactKindStrings}}
+			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				return catalog, nil
+			}
+			provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+				record := batchDeleteRecord(req)
+				record.Representation = representation
+				values := make([]string, 17)
+				for i := range values {
+					values[i] = fmt.Sprintf("example.org/cleanup-%d", i)
+				}
+				if kind == "finalizers" {
+					items := make([]resourcev2.Value, len(values))
+					for i, value := range values {
+						items[i] = resourcev2.Value{Kind: "string", String: value}
+					}
+					record.Body.Map["metadata"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+						"finalizers": {Kind: "list", List: items},
+					}}
+				} else {
+					record.Derived = &resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{
+						"delete.warnings": resourcev2.StringsFact(values),
+					}}
+				}
+				return record, nil
+			}
+			provider.ResolveRelationshipsFunc = func(context.Context, resourcev2.RelationshipResolutionRequest) ([]resourcev2.ResolvedRelationship, error) {
+				return nil, resourcev2.NewError("UNSUPPORTED", "No relationship evidence.")
+			}
+			registerMockPlugin(ctrl, "p1", provider)
+			input := nativeDeleteBatchRequest(t, ctrl, "one")
+			presented := make(chan actions.Confirmation, 1)
+			ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(_ context.Context, confirmation actions.Confirmation) (bool, error) {
+				presented <- confirmation
+				return false, nil
+			})))
+
+			_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+			confirmation := waitForDeleteConsent(t, presented)
+			var display struct {
+				Targets []struct {
+					Evidence actions.DeleteEvidence `json:"evidence"`
+				} `json:"targets"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(confirmation.ArgumentsJSON), &display))
+			require.Len(t, display.Targets, 1)
+			evidence := display.Targets[0].Evidence
+			require.NotEmpty(t, evidence.Warnings)
+			require.Equal(t, "Some provider deletion evidence could not be shown.", evidence.Warnings[len(evidence.Warnings)-1])
+			if kind == "finalizers" {
+				require.Len(t, evidence.Finalizers, 16)
+				require.Len(t, evidence.Warnings, 1)
+			} else {
+				require.Len(t, evidence.Warnings, 17, "includes sixteen provider observations and the host truncation notice")
+			}
+		})
+	}
 }
