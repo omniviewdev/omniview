@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BRAND_KIND_ALLOWANCE, BRAND_MARK_ALLOWANCE, formatFailures, isAllowed, RATCHET, ratchetFailures, scanText, scanTrees } from './vocabulary.mjs';
+import { BRAND_KIND_ALLOWANCE, BRAND_MARK_ALLOWANCE, CATALOG_ALLOWANCE, formatFailures, isAllowed, RATCHET, ratchetFailures, scanText, scanTrees } from './vocabulary.mjs';
 
 describe('the real trees', () => {
   it('hold no plugin vocabulary beyond the ratchet in the host, kit or page declarations', () => {
@@ -172,5 +172,47 @@ describe('scanTrees on a temporary tree', () => {
 
   it('a missing tree is skipped', () => {
     expect(scanTrees(path.join(root, 'nothing-here'))).toEqual([]);
+  });
+});
+
+describe('the catalog of credential kinds', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'vocabulary-catalog-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const put = (file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+
+  const WORDS = 'A Kubernetes bearer token, made with kubectl, from a kubeconfig.\n';
+  for (const file of CATALOG_ALLOWANCE.files) put(file, WORDS);
+  // The same words anywhere else are refused: beside the catalog, under another name or extension, in another page, in the kit.
+  const REFUSED = [
+    'ui-next/shell/credentials-page/core/words.ts',
+    'ui-next/shell/credentials-page/core/kinds.tsx',
+    'ui-next/shell/credentials-page/core/gallery.ts',
+    'ui-next/shell/credentials-page/Gallery.tsx',
+    'ui-next/shell/other-page/core/kinds.ts',
+    'packages/kit/src/kinds.ts',
+  ];
+  for (const file of REFUSED) put(file, WORDS);
+
+  it('lets the files of the catalog name the products, and refuses the same words in every other file', () => {
+    const files = new Set(scanTrees(root).map((hit) => hit.file));
+    expect([...files].sort()).toEqual([...REFUSED].sort());
+    for (const file of CATALOG_ALLOWANCE.files) expect(files.has(file), file).toBe(false);
+  });
+
+  it('lets only the words of those products stand in the catalog, and no other plugin word', () => {
+    const hit = (file, word) => ({ file, line: 1, word });
+    for (const file of CATALOG_ALLOWANCE.files) {
+      for (const word of ['Kubernetes', 'k8s', 'kubectl', 'kubeconfig']) expect(isAllowed(hit(file, word)), `${file} ${word}`).toBe(true);
+      for (const word of ['pods', 'namespace', 'kube', 'kubernetesPods', 'k8sNamespace']) expect(isAllowed(hit(file, word)), `${file} ${word}`).toBe(false);
+    }
+  });
+
+  it('names exact files of the credentials page, never a directory or a pattern', () => {
+    for (const file of CATALOG_ALLOWANCE.files) {
+      expect(file, file).toMatch(/^ui-next\/shell\/credentials-page\/core\/kinds(?:\.test)?\.ts$/);
+    }
   });
 });

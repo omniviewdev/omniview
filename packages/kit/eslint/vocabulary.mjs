@@ -8,7 +8,7 @@
  *
  * A plugin's code lives in the plugin's repository. Nothing in this one is marked, exempt or temporary: there is no escape comment.
  *
- * One kind of allowance exists: the name of a brand where a brand's mark is the subject (`ALLOWANCES`, below), each for named files and named words only.
+ * One kind of allowance exists: the name of a product where a brand's mark, or a built-in kind of credential, is the subject (`ALLOWANCES`, below), each for named files and named words only.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -52,9 +52,20 @@ export const BRAND_KIND_ALLOWANCE = Object.freeze({
   words: ['kubernetes', 'k8s'],
 });
 
+/**
+ * The Credentials page's catalog of kinds (`core/kinds.ts` and its test): the same decision of the owner's (2026-12-13), for the kinds themselves. A built-in kind of credential names the product it is for ("Kubernetes bearer token"),
+ * its help says where the credential comes from (a service account token from `kubectl`, a client certificate from a `kubeconfig`) and its id says it again (`k8s.token`): a person looks for the kind by that name, and the catalog is
+ * the one place the page says so, as data. The page's other files read the catalog like any plugin's declarations and stay neutral. The words of those products only: a pod or a namespace is not one.
+ */
+export const CATALOG_ALLOWANCE = Object.freeze({
+  files: ['ui-next/shell/credentials-page/core/kinds.ts', 'ui-next/shell/credentials-page/core/kinds.test.ts'],
+  words: ['kubernetes', 'k8s', 'kubectl', 'kubeconfig'],
+});
+
 const ALLOWANCES = [
   BRAND_MARK_ALLOWANCE,
   BRAND_KIND_ALLOWANCE,
+  CATALOG_ALLOWANCE,
 ];
 
 /** `usePods` -> `use Pods`, `KubernetesClient` -> `Kubernetes Client`, `HTMLPod` -> `HTML Pod`: so `\b` sees the words inside identifiers. */

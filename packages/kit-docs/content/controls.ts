@@ -187,6 +187,17 @@ export const entries = {
       'A swatch with disabledReason stays reachable and explains itself in its tooltip and description. Offer the command that returns to the default color beside the picker.',
     ],
   },
+  ChoiceCards: {
+    category,
+    summary: 'Choose one thing among many from a gallery of cards in titled groups, each card a tile, a title and one line.',
+    guidance: [
+      'Use it where the choice is the whole of a step and a plain list would lose what tells the options apart: a kind to make, a template to start from. For a few options that are only words use SegmentedControl or Select; for a choice inside a form with a mark on each option use RichSelect.',
+      'Name the group with label. Own value (an empty text is none) and apply onValueChange. Group the cards by what they are, give each a stable value, a plain-text title and one line that says what the choice is, and a visual: a registered glyph in a tone, or an image on the window’s own origin. A mark of your own, such as a brand mark, goes in lead.',
+      'The group is one Tab stop: the chosen card, else the first that can be chosen. The arrows, Home and End move through all the cards in the order of the page and choose the card they reach; Space or a click chooses; Enter or a double click chooses and calls onActivate, for the step that goes on with the choice.',
+      'The chosen card has a ring and a check mark, so color is never the only cue. A card with disabledReason stays in its group, reachable by the arrows, and says why in place of its description and in its tooltip; it is never chosen.',
+      'Search belongs to the caller: pass the groups that match, and show an empty state when none does. A group with no card draws nothing, and no card at all draws nothing.',
+    ],
+  },
   Checkbox: {
     category,
     summary: 'A native checkbox for a choice that is kept with a form’s other values.',
