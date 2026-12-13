@@ -168,15 +168,66 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
-  it('runs a targetless open-ui action once using closed empty parameters', async () => {
+  it('preserves a settled admission when readiness invalidates in the same turn', async () => {
     const { runner } = setup();
-    const descriptor = item({ scope: 'plugin', effect: 'open-ui', paramsSchema: { type: 'object', additionalProperties: false } }).descriptor;
+    const nativeReceipt = Promise.withResolvers<object>();
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    let invalidate: (() => void) | undefined;
+    native.watchHostActionReadiness.mockImplementation((_plugin, _route, changed) => {
+      invalidate = changed;
+      return () => undefined;
+    });
+    native.startResourceAction.mockImplementation(() => {
+      started.resolve();
+      return Object.assign(nativeReceipt.promise, { cancel });
+    });
+    const run = runner.runAction(item({ effect: 'write' }));
+    await started.promise;
+    nativeReceipt.resolve({ task: { state: 'running' } });
+    invalidate?.();
+    await expect(run).resolves.toBeUndefined();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('runs a targetless read once using closed empty parameters', async () => {
+    const { runner } = setup();
+    const descriptor = item({ scope: 'plugin', paramsSchema: { type: 'object', additionalProperties: false } }).descriptor;
     const pluginRoute = { connection: '' };
     await runner.runAction({ ref: { target: { pluginID: 'fixture', route: pluginRoute }, action: descriptor.id }, descriptor });
     expect(native.callHostAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       pluginID: 'fixture', request: { route: pluginRoute, action: descriptor.id, input: { kind: 'map', value: {} }, expectedDescriptor: descriptor },
     }));
     expect(runner.getSnapshot()).toMatchObject({ kind: 'result', text: undefined });
+    runner.dispose();
+  });
+
+  it('refuses provider open-ui commands before showing inputs or dispatching', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'open-ui', paramsSchema: { type: 'object' } });
+    await expect(runner.runAction(action)).rejects.toThrow('This action requires a local UI handler.');
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
+    expect(native.callHostAction).not.toHaveBeenCalled();
+    expect(native.StreamAction).not.toHaveBeenCalled();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it.each([
+    { id: 'inspect', label: '', title: 'inspect' },
+    { id: 'inspect', label: 'é'.repeat(256), title: 'é'.repeat(256) },
+    { id: 'inspect', label: `${'é'.repeat(256)}x`, title: 'inspect' },
+    { id: 'x'.repeat(513), label: '', title: 'Resource action' },
+  ])('keeps a valid UTF-8 activity title for a tracked connection action', async ({ id, label, title }) => {
+    const { runner } = setup();
+    const descriptor = item({ id, label, scope: 'connection', effect: 'write' }).descriptor;
+    await runner.runAction({ ref: { target: { pluginID: 'fixture', route }, action: id }, descriptor });
+    expect(native.startResourceAction).toHaveBeenCalledExactlyOnceWith({
+      pluginID: 'fixture', request: { route, action: id, input: empty, expectedDescriptor: descriptor },
+      presentation: { title },
+    });
     runner.dispose();
   });
 
@@ -344,9 +395,10 @@ describe('bound action joins', () => {
     },
   };
 
-  it('collects one common input and dispatches one immutable batch', async () => {
+  it('collects one common input, then releases the runner on an immutable batch admission', async () => {
     const { runner } = setup();
-    native.runBulkAction.mockResolvedValue({ task: { state: 'running' } });
+    const receipt = { id: 'activity-parent', task: { state: 'running' } };
+    native.runBulkAction.mockResolvedValue(receipt);
     const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
     const batch = [{ ...first, descriptor }, { ...second, descriptor }];
     const run = runner.runBulk(batch);
@@ -354,7 +406,8 @@ describe('bound action joins', () => {
     if (form?.kind !== 'parameters') throw new Error('Missing batch form');
     batch.pop();
     form.submit(input);
-    await run;
+    await expect(run).resolves.toBe(receipt);
+    expect(runner.busy()).toBe(false);
     expect(native.runBulkAction).toHaveBeenCalledExactlyOnceWith('fixture', { requests: [
       { route, reference, input, action: descriptor.id, expectedDescriptor: descriptor },
       { route, reference: second.ref.target.reference, input, action: descriptor.id, expectedDescriptor: descriptor },
@@ -443,6 +496,101 @@ describe('bound action joins', () => {
       retryOf: 'prior', request: { route, reference, input, action: action.descriptor.id, expectedDescriptor: action.descriptor },
     });
     expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('keeps a retry in native consent when its own successor supersedes the predecessor', async () => {
+    const { runner, changed } = setup();
+    const nativeReceipt = Promise.withResolvers<object>();
+    const nativeStarted = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    native.retryAction.mockImplementation(() => {
+      nativeStarted.resolve();
+      return Object.assign(nativeReceipt.promise, { cancel });
+    });
+    let eligible = true;
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => eligible });
+    await nativeStarted.promise;
+    eligible = false;
+    changed();
+    expect(cancel).not.toHaveBeenCalled();
+    nativeReceipt.resolve({ task: { state: 'running' } });
+    await run;
+    runner.dispose();
+  });
+
+  it('checks predecessor eligibility again after waiting for retry readiness', async () => {
+    const { runner } = setup();
+    const ready = Promise.withResolvers<void>();
+    native.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
+      await ready.promise;
+      return run();
+    });
+    let eligible = true;
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => eligible });
+    eligible = false;
+    ready.resolve();
+    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    expect(native.retryAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('keeps item authority armed after dispatching a retry', async () => {
+    const { runner, current, changed } = setup();
+    const nativeReceipt = Promise.withResolvers<object>();
+    const nativeStarted = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    native.retryAction.mockImplementation(() => {
+      nativeStarted.resolve();
+      return Object.assign(nativeReceipt.promise, { cancel });
+    });
+    const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => true });
+    await nativeStarted.promise;
+    current.mockReturnValue(false);
+    changed();
+    await expect(run).rejects.toThrow('This action is no longer available for the current target.');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    nativeReceipt.resolve({ task: { state: 'running' } });
+    runner.dispose();
+  });
+
+  it('withdraws an extension demand while native consent is pending', async () => {
+    const { runner } = setup();
+    const demand = new AbortController();
+    const pending = Promise.withResolvers<object>();
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    const release = vi.fn();
+    native.startResourceAction.mockImplementation(() => {
+      started.resolve();
+      return Object.assign(pending.promise, { cancel });
+    });
+    const run = runner.runAction(first, { signal: demand.signal, release });
+    await started.promise;
+    demand.abort();
+    await expect(run).rejects.toThrow('The action was cancelled.');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    pending.resolve({ task: { state: 'running' } });
+    runner.dispose();
+  });
+
+  it.each(['dismiss', 'withdraw'] as const)('preserves caller demand for a visible read until %s', async close => {
+    const { runner, changed } = setup();
+    const demand = new AbortController();
+    const release = vi.fn(() => demand.abort());
+    native.callHostAction.mockResolvedValue(output);
+    await runner.runAction(item({ outputSchema: { type: 'object' } }), {
+      current: () => !demand.signal.aborted, signal: demand.signal, release,
+    });
+    changed();
+    const result = runner.getSnapshot();
+    expect(result).toMatchObject({ kind: 'result', text: '{"count":18446744073709551615}' });
+    expect(release).not.toHaveBeenCalled();
+    if (close === 'withdraw') demand.abort();
+    else if (result?.kind === 'result') result.dismiss();
+    expect(runner.getSnapshot()).toBeNull();
+    expect(release).toHaveBeenCalledTimes(1);
     runner.dispose();
   });
 
