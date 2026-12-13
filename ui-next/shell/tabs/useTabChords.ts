@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
-import { chordOf, platformOf } from '../core/chords';
-import { isNativeWindow } from '../core/native';
+import { useChordRoute } from '../chords/router';
+import { chordOf } from '../core/chords';
 import type { TabsStore } from '../core/tabs';
 
 /**
@@ -12,32 +11,23 @@ import type { TabsStore } from '../core/tabs';
  * chord must not hide the only window the user has (docs/ui-next/status/S2a.md, Backend catalog).
  */
 export function useTabChords(store: TabsStore, onCloseWindow: (() => void) | undefined): void {
-  useEffect(() => {
-    const platform = platformOf(navigator);
-    const native = isNativeWindow();
-    const listener = (event: KeyboardEvent) => {
-      const chord = chordOf(event, platform, native);
-      if (chord === undefined) {
-        return;
-      }
+  useChordRoute('tabs', (event, { platform, nativeWindow }) => {
+    const chord = chordOf(event, platform, nativeWindow);
+    if (chord === undefined) {
+      return;
+    }
 
-      event.preventDefault();
-      if (chord.action === 'close') {
-        if (store.getSnapshot().active !== null) {
-          store.close();
-        } else if (platform === 'mac') {
-          onCloseWindow?.();
-        }
-      } else if (chord.action === 'jump') {
-        store.goto(chord.n);
-      } else {
-        store[chord.action]();
+    event.preventDefault();
+    if (chord.action === 'close') {
+      if (store.getSnapshot().active !== null) {
+        store.close();
+      } else if (platform === 'mac') {
+        onCloseWindow?.();
       }
-    };
-
-    document.addEventListener('keydown', listener);
-    return () => {
-      document.removeEventListener('keydown', listener);
-    };
-  }, [store, onCloseWindow]);
+    } else if (chord.action === 'jump') {
+      store.goto(chord.n);
+    } else {
+      store[chord.action]();
+    }
+  });
 }

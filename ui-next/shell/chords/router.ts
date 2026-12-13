@@ -1,0 +1,225 @@
+import { useEffectEvent, useLayoutEffect } from 'react';
+import { ignoresChord, platformOf, type Platform } from '../core/chords';
+import { isNativeWindow } from '../core/native';
+import { blocksUnderModal, paletteChordOf } from '../palette/chords';
+
+// Keep the DOM phase as well as the priority. Terminal clear must beat the palette,
+// a panel session owns Close before the tab strip, and widgets get the last word
+// before the shell's bubbling commands. Registration order has no meaning.
+const PHASE = {
+  'terminal-clear': 'window-capture',
+  settings: 'window-capture',
+  palette: 'window-capture',
+  slots: 'window-capture',
+  panel: 'document-capture',
+  regions: 'document-bubble',
+  tabs: 'document-bubble',
+  'settings-window': 'document-bubble',
+  'slots-escape': 'window-bubble',
+  actions: 'window-bubble',
+} as const;
+type Route = keyof typeof PHASE;
+type Phase = typeof PHASE[Route];
+const ORDER = Object.keys(PHASE) as Route[];
+
+export type ChordContext = {
+  readonly platform: Platform;
+  readonly nativeWindow: boolean;
+  readonly target: Element | null;
+};
+type Handler = (event: KeyboardEvent, context: ChordContext) => void;
+type Registration = { readonly handle: Handler; readonly open: (() => boolean) | undefined };
+type Register = (name: Route, handle: Handler, open?: () => boolean) => () => void;
+type Modal = 'settings' | 'palette' | 'other';
+
+const RECORDER = '[data-shell-chord-capture]';
+const MODAL_LAYER = 'dialog[open], [aria-modal="true"]';
+const SETTINGS_LAYER = '[data-settings-part="sheet"]';
+const PALETTE_LAYER = '[data-palette-part="scrim"]';
+const INACTIVE_LAYER = '[hidden], [inert]';
+const WIDGET = [
+  'input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]', '[role="menu"]', '[role="listbox"]', '[popover]',
+  '[data-ov-editor-input]', '[data-ov-editor-diff]', '.monaco-editor', '.cm-editor', '.xterm',
+  '[data-shell-part="terminalBody"]', '[data-shell-part="terminalScreen"]', '[hidden]', '[inert]',
+].join(', ');
+
+/** The event originates inside this widget, possibly below a shadow boundary. */
+export function withinChordTarget(target: Element | null, selector: string): boolean {
+  for (let element = target; element !== null;) {
+    if (element.closest(selector) !== null) {
+      return true;
+    }
+
+    const root = element.getRootNode();
+    element = root instanceof ShadowRoot ? root.host : null;
+  }
+
+  return false;
+}
+
+function focusOf(doc: Document): Element | null {
+  let focus = doc.activeElement;
+  for (;;) {
+    const inner = focus?.shadowRoot?.activeElement;
+    if (inner === undefined || inner === null) {
+      return focus;
+    }
+
+    focus = inner;
+  }
+}
+
+function modalOf(doc: Document, routes: ReadonlyMap<Route, Registration>, path: readonly EventTarget[]): Modal | undefined {
+  // Document selectors do not enter shadow roots. The composed path includes
+  // shadow dialogs even when their focused control is slotted light DOM.
+  if (path.some(node => node instanceof ShadowRoot)) {
+    for (const node of path) {
+      if (node instanceof Element && node.matches(MODAL_LAYER) &&
+          node.getRootNode() instanceof ShadowRoot && !withinChordTarget(node, INACTIVE_LAYER)) {
+        return 'other';
+      }
+    }
+  }
+
+  let modal: Modal | undefined = routes.get('settings')?.open?.() === true ? 'settings'
+    : routes.get('palette')?.open?.() === true ? 'palette' : undefined;
+  for (const layer of doc.querySelectorAll(MODAL_LAYER)) {
+    if (layer.closest(INACTIVE_LAYER) !== null) {
+      continue;
+    }
+
+    if (layer.matches(SETTINGS_LAYER)) {
+      modal = 'settings';
+    } else if (layer.matches(PALETTE_LAYER)) {
+      modal ??= 'palette';
+    } else {
+      return 'other';
+    }
+  }
+
+  return modal;
+}
+
+function createRouter(scope: Window): Register {
+  const routes = new Map<Route, Registration>();
+  const watchers = new Map<Phase, () => void>();
+  const doc = scope.document;
+
+  const watch = (phase: Phase): (() => void) => {
+    const ordered = ORDER.filter(route => PHASE[route] === phase);
+    const capture = phase.endsWith('capture');
+    const source: Window | Document = phase.startsWith('window') ? scope : doc;
+    const keydown = (event: KeyboardEvent): void => {
+      if (ignoresChord(event)) {
+        return;
+      }
+
+      // Only the late window routes handle application-defined unmodified keys.
+      if (phase !== 'window-bubble' && !event.ctrlKey && !event.metaKey &&
+          (capture || (event.key !== 'F6' && event.key !== 'Escape'))) {
+        return;
+      }
+
+      const path = event.composedPath();
+      const origin = path[0];
+      const target = origin instanceof Element ? origin : focusOf(doc);
+      if (withinChordTarget(target, RECORDER)) {
+        return;
+      }
+
+      if (phase === 'window-bubble') {
+        if (event.key === 'Escape') {
+          if (!routes.has('slots-escape')) {
+            return;
+          }
+        } else if (!routes.has('actions') || event.repeat || target !== focusOf(doc) || withinChordTarget(target, WIDGET)) {
+          // A widget that moved the focus during this press must not invoke an
+          // action on the newly focused target.
+          return;
+        }
+      }
+
+      const modal = modalOf(doc, routes, path);
+      if (modal !== undefined && phase !== 'window-capture') {
+        return;
+      }
+
+      const platform = platformOf(scope.navigator);
+      const nativeWindow = isNativeWindow(scope);
+      const context = { target, platform, nativeWindow };
+      for (const name of ordered) {
+        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape')) {
+          continue;
+        }
+
+        routes.get(name)?.handle(event, context);
+        if (event.defaultPrevented) {
+          return;
+        }
+      }
+
+      // Settings and Search claim the browser default for their old tab/panel
+      // chords. The native New Terminal accelerator and dialog-local keys stay free.
+      if ((modal === 'settings' || modal === 'palette') &&
+          (blocksUnderModal(event, platform, nativeWindow) || (modal === 'settings' && paletteChordOf(event, platform) !== undefined))) {
+        event.preventDefault();
+      }
+    };
+
+    source.addEventListener('keydown', keydown as EventListener, capture);
+    return () => {
+      source.removeEventListener('keydown', keydown as EventListener, capture); 
+    };
+  };
+
+  return (name: Route, handle: Handler, open?: () => boolean): (() => void) => {
+    const entry = { handle, open };
+    const phase = PHASE[name];
+    routes.set(name, entry);
+    if (!watchers.has(phase)) {
+      watchers.set(phase, watch(phase));
+    }
+
+    return () => {
+      if (routes.get(name) !== entry) {
+        return;
+      }
+
+      routes.delete(name);
+      if (ORDER.some(route => PHASE[route] === phase && routes.has(route))) {
+        return;
+      }
+
+      watchers.get(phase)?.();
+      watchers.delete(phase);
+    };
+  };
+}
+
+const routers = new WeakMap<Window, Register>();
+
+/** Register one host route in this window; the last route in each phase releases its listener. */
+export function registerChordRoute(scope: Window, name: Route, handle: Handler, open?: () => boolean): () => void {
+  let router = routers.get(scope);
+  if (router === undefined) {
+    router = createRouter(scope);
+    routers.set(scope, router);
+  }
+
+  return router(name, handle, open);
+}
+
+export function useChordRoute(name: Route, handle: Handler, { open, enabled = true }: { readonly open?: () => boolean; readonly enabled?: boolean } = {}): void {
+  const dispatch = useEffectEvent(handle);
+  const isOpen = useEffectEvent(() => open?.() === true);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+
+    return registerChordRoute(window, name, (event, context) => {
+      dispatch(event, context); 
+    }, () => isOpen());
+  }, [name, enabled]);
+}

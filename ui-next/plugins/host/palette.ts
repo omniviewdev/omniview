@@ -38,12 +38,15 @@ import {
   WEB_SETTINGS_CHORD,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { formatChord } from '../../shell/core/chords';
 import type { TabRoute } from '../../shell/core/tabs';
+import { ACTION_SHORTCUTS_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
 import { readTarget } from '../contract/sidebarTargets';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import type { ActionHost } from './actions/host';
+import { projectChords, type ActionChordBinding, type ActionChordBindings } from './actions/project/chords';
 import { findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
 import { triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
@@ -115,7 +118,7 @@ export type HostPaletteDeps = {
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
-  readonly openSettings?: (() => void) | undefined;
+  readonly openSettings?: ((target?: string) => void) | undefined;
   /** The window's temporary theme paint and its committed theme selection. */
   readonly themePreview?: ThemePreview | undefined;
   /** The Add filter control of the active, readable and visible list. */
@@ -154,6 +157,7 @@ export type HostPaletteDeps = {
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
   readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
+  readonly actionBindings?: Pick<ActionChordBindings, 'snapshot' | 'subscribe'> | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -471,7 +475,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, actionBindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -619,6 +623,18 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return true;
       },
     });
+    if (actionBindings !== undefined) {
+      commands.push({
+        id: 'host.settings.actionShortcuts',
+        title: 'Action Shortcuts',
+        context: 'Window',
+        icon: 'settings',
+        run: () => {
+          setTimeout(openSettings, 0, ACTION_SHORTCUTS_SETTINGS_TARGET);
+          return true;
+        },
+      });
+    }
   }
 
   if (changeTheme !== undefined) {
@@ -733,7 +749,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions, actionBindings } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
@@ -907,6 +923,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   let actionRows: {
     revision: number;
     readonly items: readonly ActionItemV1[];
+    readonly bindings: readonly ActionChordBinding[] | undefined;
+    readonly shortcuts: ReadonlyMap<ActionItemV1, string> | undefined;
     readonly scope: PaletteScope;
     readonly rows: readonly PaletteCandidate[];
   } | undefined;
@@ -928,8 +946,10 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         const revision = actions.snapshot();
         const previous = actionRows;
         const items = previous?.revision === revision ? previous.items : actions.active();
+        const bindings = actionBindings?.snapshot();
+        const bindingsChanged = previous?.items !== items || previous?.bindings !== bindings;
         let currentRows: readonly PaletteCandidate[];
-        if (previous?.items !== items || previous.scope.kind !== scope.kind ||
+        if (previous === undefined || bindingsChanged || previous.scope.kind !== scope.kind ||
             previous.scope.plugin !== scope.plugin || previous.scope.chips.length !== scope.chips.length ||
             scope.chips.some((chip, index) => chip.kind !== previous.scope.chips[index]?.kind || chip.id !== previous.scope.chips[index]?.id)) {
           for (const item of items) {
@@ -938,8 +958,16 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
             }
           }
 
-          currentRows = projectPalette(items, scope, actionReceipts);
-          actionRows = { revision, items, scope, rows: currentRows };
+          let shortcuts = previous?.shortcuts;
+          if (bindingsChanged) {
+            const accepted = bindings === undefined ? undefined : projectChords(items, bindings, platform);
+            shortcuts = accepted?.length
+              ? new Map(accepted.map(({ item, chord }) => [item, formatChord(chord, platform)] as const))
+              : undefined;
+          }
+
+          currentRows = projectPalette(items, scope, actionReceipts, shortcuts);
+          actionRows = { revision, items, bindings, shortcuts, scope, rows: currentRows };
         } else {
           previous.revision = revision;
           currentRows = previous.rows;
@@ -1118,6 +1146,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       }),
       nodes.subscribe(refresh),
       ...(actions === undefined ? [] : [actions.subscribe(refresh)]),
+      ...(actionBindings === undefined ? [] : [actionBindings.subscribe(refresh)]),
       ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
         refresh(); 
       })]),

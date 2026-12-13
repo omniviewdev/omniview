@@ -1,5 +1,5 @@
 import { createElement, Fragment, type ReactElement } from 'react';
-import { platformOf } from '../../core/chords';
+import { registerChordRoute } from '../../chords/router';
 import type { NoticesStore } from '../../core/notices';
 import { copyToClipboard } from '../logs/clipboard';
 import { createOpenFile, type OpenFile } from './openFile';
@@ -143,7 +143,7 @@ export type Terminals = {
    * away (`pagehide`) and for the page coming back from the back-forward cache (`pageshow` with `persisted`: the terminals it left are attached again). Returns what stops it (the window is going): a terminal that can be left is left to live out its lease, and the others are closed. A terminal whose tab the person closes is closed.
    */
   readonly attach: () => () => void;
-  /** Takes the keys of a terminal that has the focus from the window: Command K clears it, and is also the palette's chord. Returns what stops listening. It must be called before the window's own listeners are added: a key goes to them in that order. */
+  /** Registers focused terminal clear ahead of the palette's Command K. Returns what removes the route. */
   readonly takeKeys: () => () => void;
   /** What the `+` of the tool and the button of its empty state start. */
   readonly newSession: PanelNewSession;
@@ -417,20 +417,12 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         stop();
       };
     },
-    takeKeys: () => {
-      const platform = platformOf(navigator);
-      const listener = (event: KeyboardEvent) => {
-        if (keyOf(event, platform, false) === 'clear' && clearScreenIn(event.target)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-      };
-
-      window.addEventListener('keydown', listener, true);
-      return () => {
-        window.removeEventListener('keydown', listener, true);
-      };
-    },
+    takeKeys: () => registerChordRoute(window, 'terminal-clear', (event, { platform, target }) => {
+      if (keyOf(event, platform, false) === 'clear' && clearScreenIn(target)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }),
     newSession: {
       label: NEW_TERMINAL,
       start: () => {

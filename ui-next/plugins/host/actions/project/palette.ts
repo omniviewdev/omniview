@@ -53,7 +53,10 @@ function qualifiedId({ ref: { action, target }, descriptor: { scope } }: ActionI
 }
 
 /** Project only currently eligible host items. Descriptor keybinding suggestions are not active shortcuts. */
-export function projectPalette(items: readonly ActionItemV1[], scope: PaletteScope, receipts: Pick<WeakMap<ActionItemV1, number>, 'get'>): PaletteCandidate[] {
+export function projectPalette(
+  items: readonly ActionItemV1[], scope: PaletteScope, receipts: Pick<WeakMap<ActionItemV1, number>, 'get'>,
+  shortcuts?: ReadonlyMap<ActionItemV1, string>,
+): PaletteCandidate[] {
   const rows: PaletteCandidate[] = [];
   for (const item of items) {
     if (!offered(item, scope)) {
@@ -69,7 +72,7 @@ export function projectPalette(items: readonly ActionItemV1[], scope: PaletteSco
     const { label, scope: level, description, icon, effect, order } = item.descriptor;
     rows.push({
       id, kind: 'command', noun: 'Action', title: label, context: contexts[level], keywords: description,
-      icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, order,
+      icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, order, shortcut: shortcuts?.get(item),
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
     });
   }

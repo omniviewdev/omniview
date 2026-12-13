@@ -80,11 +80,13 @@ import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/side
 import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
+import { ActionShortcutSettingsProvider } from './actions/actionShortcutSettingsProvider';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
 import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
+import { useActionChordBindings, useActionChords, type ActionChordBindings } from './actions/project/chords';
 import { createOperationRetry } from './actions/project/operations';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -638,7 +640,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, actionBindings: ActionChordBindings): Host {
   const frames = new Published<FrameV1>();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -786,7 +788,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, actionBindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -2169,7 +2171,7 @@ function WindowProviders({ actions, navigation, children }: {
   return (
     <ActionHostContext value={actions}>
       <ExtensionMenuNavigationContext.Provider value={navigation}>
-        {children}
+        <ActionShortcutSettingsProvider>{children}</ActionShortcutSettingsProvider>
       </ExtensionMenuNavigationContext.Provider>
     </ActionHostContext>
   );
@@ -2180,7 +2182,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview));
+  const actionBindings = useActionChordBindings();
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, actionBindings));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2603,12 +2606,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => logs.attach(), [logs]);
   // The terminals are the host's too: each process is released with its session, with its plugin, and with the window.
   useEffect(() => terminals.attach(), [terminals]);
-  // The items of the native menu (`backend/menus`) arrive as the app event `menu/command`, with a host command id, at every window: the one that has the focus runs the command as the palette runs a chosen row, unless the palette or the question a close of a running terminal asks is open (a modal keeps
-  // the window's chords from what is behind it: the same condition that holds the toasts' timers), and says why when it cannot. A browser tab has no window service and listens to nothing.
+  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open()) {
+        if (typeof id !== 'string' || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() ||
+            host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
 
@@ -2648,7 +2651,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
   useSlotsChord(host.slots, slotGuards);
-  // Command K clears a terminal that has the focus (VS Code and JetBrains agree) and is also the palette's chord: a layout effect runs before every passive one, so this listener is the window's first and sees the key first.
+  useActionChords(host.actions);
+  // The chord router gives focused terminal clearing priority over the palette.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(
     () => ({

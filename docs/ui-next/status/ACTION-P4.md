@@ -12,17 +12,17 @@ The foundation (`action-model/p4-foundation`) is the first PR. Row menus, page h
 ## Progress
 
 - 2026-12-12 — Recorded the integration branch, baseline and PR plan.
-- 2026-12-12 — Foundation and surface implementations under Astra review; not shipped. Kit verification passed. Focused store and page-evidence tests passed (37); consent renderer tests passed (50); the native window provenance and close package and ordinary notice tests also passed. Next: fix the delete-batch test fixture compile error and record real-host and CI results.
-- 2026-12-12 — Fixed the delete-batch test fixture compile error. The real browser server-mode proof passed all 11 checkpoints at both 1440×900 and 1280×800, including selection, shortcut opt-in, and refusal without a native consent presenter. Operations reported three skipped and zero changes. Next: native live approval and CI.
-- 2026-12-12 — 100 feed updates caused zero list cell or data renders and zero reads. Warm 1,000-row jsdom p95 was 3.49 ms; the slowest query on the 10,000-item palette had a p95 of 1.79 ms. The 5,000-row 16 ms gate and popup gates passed. Kit (6,372 tests), providers (630 tests), and targeted gRPC transport tests passed.
-
-- 2026-12-12 — Real native WKWebView proof passed through scoped accessibility controls on `checkout/cart-api`, `checkout/payment-gateway`, and `monitoring/alertmanager`. Canceling the native approval left all three Deployments at generation 1 and recorded three skipped. A new run opened one native consent window listing exactly those three targets. Allowing once produced one parent operation labeled “3 targets · 3 succeeded” and three successful child operations. All three Deployments reached generation 2, all rollouts succeeded, and the selection checkboxes cleared. Denying native `@host/delete` for `checkout/cart-api` deleted nothing. Next: record CI and remaining phase exit evidence.
+- 2026-12-12 — Focused store and page-evidence tests passed (37); consent renderer tests passed (50); the native window provenance and close package and ordinary notice tests also passed.
+- 2026-12-12 — Fixed the delete-batch test fixture compile error. The real browser server-mode proof passed all 12 checkpoints at both 1440×900 and 1280×800, including selection, shortcut opt-in, and refusal without a native consent presenter. It also dispatched a palette action from a clicked plain cell at one size and from a focused name link at the other. The refused batch reported three skipped and zero changes.
+- 2026-12-12 — 100 feed updates caused zero list cell or data renders and zero reads. Warm 1,000-row jsdom p95 was 3.49 ms; the slowest query on the 10,000-item palette had a p95 of 1.79 ms. The 5,000-row 16 ms gate and popup gates passed. Kit (6,375 tests), providers (630 tests), and targeted gRPC transport tests passed.
+- 2026-12-12 — Real native WKWebView proof passed through scoped accessibility controls on `checkout/cart-api`, `checkout/payment-gateway`, and `monitoring/alertmanager`. Canceling the native approval left all three Deployments at generation 1 and recorded three skipped. A new run opened one native consent window listing exactly those three targets. Allowing once produced one parent operation labeled “3 targets · 3 succeeded” and three successful child operations. All three Deployments reached generation 2, all rollouts succeeded, and the selection checkboxes cleared. Denying native `@host/delete` for `checkout/cart-api` deleted nothing.
+- 2026-12-12 — All P4 surfaces have cut over to the shared action path; the five old `ui-next` confirmation paths are gone. Palette and MNR-T6 exit checks passed. Next: remaining landing gates and host pin.
 
 ## Exit evidence
 
 - PR URLs: not recorded.
 - Real-host bulk restart exit test: passed in native WKWebView. Browser server mode verified refusal without a native presenter, not mutation.
-- Phase exit: pending. Complete palette, MNR-T6 and render-count exit results, full surface cutover, removal of the five old `ui-next` confirmation paths, and CI results are not recorded.
+- Pending: landing gates and host pin.
 
 ## Dev tools
 

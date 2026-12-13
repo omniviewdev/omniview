@@ -1,9 +1,8 @@
 import { IconButton } from '@omniviewdev/kit';
-import { useEffect } from 'react';
-import { platformOf } from '../../core/chords';
 import { SettingsWindowShown } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsSession } from '../model/session';
+import { useSettingsWindowChord } from '../useSettingsChords';
 import { Body } from './Body';
 import styles from './WindowSurface.module.css';
 
@@ -24,26 +23,7 @@ export type WindowSurfaceProps = {
  * already used (an open picker, a field) is not taken from it. Closing hides the window and keeps this page (its drafts too, as the original did).
  */
 export function WindowSurface({ session, page, onClose, request, visible }: WindowSurfaceProps) {
-  useEffect(() => {
-    // The shell's one place that tells a Mac from the rest: `navigator.platform` first. A WebKit that is not on a Mac can name a Macintosh in its user agent, and a chord that followed that one would be a key nobody presses.
-    const mac = platformOf(navigator) === 'mac';
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) {
-        return;
-      }
-
-      const chord = (mac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'w';
-      if (chord || (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
+  useSettingsWindowChord(onClose, visible);
 
   return (
     <div className={styles.window} data-visible={visible} data-settings-part="window">
