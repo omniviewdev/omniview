@@ -33,6 +33,7 @@ function history() {
   const neighbourhoods: Array<{ readonly request: GraphHistoryNeighbourhoodRequest; readonly answer: Deferred<GraphHistoryNeighbourhood> }> = [];
   const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryVersions> }> = [];
   const info = vi.fn(() => deferred<GraphHistoryInfo>());
+  const actionRuns = vi.fn<HistoryPort['actionRuns']>(() => deferred());
   const port: HistoryPort = {
     info,
     neighbourhood: (request) => {
@@ -47,6 +48,7 @@ function history() {
       versionReads.push({ request, answer });
       return answer;
     },
+    actionRuns,
     find: (request) => {
       finds.push(request);
       return deferred<GraphHistoryMatches>();
@@ -54,7 +56,7 @@ function history() {
     statement: () => deferred(),
     catalog: () => deferred(),
   };
-  return { port, info, neighbourhoods, versionReads, finds };
+  return { port, info, neighbourhoods, versionReads, actionRuns, finds };
 }
 
 const named = (type: string, id: string): GraphHistoryNeighbourhoodRequest => ({
@@ -100,6 +102,8 @@ describe('reading with the authority that is current', () => {
     const port = withCurrentAuthority(reads.port, host.client);
     void port.neighbourhood(named('widgets', 'w1'));
     void port.history({ target: named('widgets', 'w1').target, limit: 1 });
+    const target = { pluginID: PLUGIN, route: { connection: CONNECTION }, reference: { address: address('widgets', 'w1'), incarnation: 'uid-1' } };
+    void port.actionRuns({ target, limit: 50, cursor: 'page-2' });
     void port.neighbourhood(named('widgets', 'w2'));
     void port.neighbourhood(named('sprockets', 's1'));
     await flush();
@@ -109,6 +113,7 @@ describe('reading with the authority that is current', () => {
     await flush();
     expect(reads.neighbourhoods.map((read) => read.request.target.reference?.address.authority)).toEqual(['a1', 'a1', 'a2']);
     expect(reads.versionReads[0]?.request.target.reference?.address.authority).toBe('a1');
+    expect(reads.actionRuns.mock.calls).toEqual([[{ target: { ...target, reference: { ...target.reference, address: { ...target.reference.address, authority: 'a1' } } }, limit: 50, cursor: 'page-2' }]]);
     void port.neighbourhood(named('widgets', 'w3'));
     await flush();
     expect(host.asked).toHaveLength(2);

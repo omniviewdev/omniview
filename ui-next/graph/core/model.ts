@@ -15,7 +15,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
 import { readJoins, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
-import { mayBeClosed, problemOf, type Problem } from './problem';
+import { invalidatesHistoryAccess, mayBeClosed, problemOf, type Problem } from './problem';
 import { entriesOf, joinTail, joinVersions, membersOf, sameNeighbourhood } from './refresh';
 import { ghostOf, sceneOf, withGhost, type Ghost, type Scene } from './scene';
 import { answerOf, failureOf, LIST_ROWS, moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementView } from './statement';
@@ -25,6 +25,7 @@ import { NO_SCHEMA, sameSchema, schemaOf, type Read, type SchemaMap, type Schema
 import type { WindowMemory } from './windowMemory';
 import type {
   Access,
+  ActionsView,
   QueryState,
   AxisView,
   CatalogView,
@@ -82,6 +83,8 @@ export const FIND_MOST = 500;
 export const FIND_ROUND_PAGES = 8;
 /** The versions of a resource the History view reads in a page. */
 export const HISTORY_PAGE = 50;
+/** The terminal action runs for one resource incarnation read in a page. */
+const ACTION_RUNS_PAGE = 50;
 /** The most resources a neighbourhood holds: the history's own bound. */
 export const MAX_NODES = 250;
 /** The page size of the changes read, and how many pages the density reads: at most this many changes are looked through. */
@@ -179,6 +182,10 @@ export type GraphModel = {
   readonly selectVersion: (id: string | undefined) => void;
   /** Asks for the next page of versions, which is added to the list. */
   readonly loadMoreVersions: () => void;
+  /** Asks for the next page of action runs, which is added to the list. */
+  readonly loadMoreActionRuns: () => void;
+  /** Returns to the newest action runs when older pages are shown. */
+  readonly refreshActionRuns: () => void;
   /** Shows the graph as of an instant the History view names: when a version began, the last instant before a removal, or the start of a gap. */
   readonly showGraphAt: (at: string) => void;
   /** Turns the comparison of the graph at two times on or off. On, it compares the earliest time of the range with the time the page shows (now when it follows it); off, the later time stays. */
@@ -212,8 +219,8 @@ export type GraphModel = {
   readonly runStatement: () => void;
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
-  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, the versions the History view reads (`history`) and the gaps among them (`gaps`), and what the Query view lists (`catalog`). */
-  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps' | 'catalog') => void;
+  /** Asks again for what failed, including an action run page. */
+  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps' | 'actions' | 'catalog') => void;
   /** Turns recording on for the connection the page is about, and reads again. */
   readonly turnOn: () => Promise<void>;
 };
@@ -368,6 +375,8 @@ const wholeChanges = ({ pages, cut }: ChangesRead, range: string, read: string, 
 /** What the axis holds of what was observed: the state of the read, the bands, whether the units in view were cut, and what it is a read of (`base`). */
 type CoverageHeld = { readonly state: AxisView['coverage']; readonly bands: AxisView['bands']; readonly unitsCut: boolean; readonly base: string };
 const IDLE_COVERAGE: CoverageHeld = { state: 'idle', bands: undefined, unitsCut: false, base: '' };
+const IDLE_ACTIONS: ActionsView = { kind: 'idle' };
+const UNAVAILABLE_ACTIONS: ActionsView = { kind: 'unavailable' };
 
 /** An instant in milliseconds: nothing for text that is none. */
 const millisOf = (instant: string): number | undefined => {
@@ -411,6 +420,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let historyNext = '';
   /** The row of the list of versions that the person chose: `null` when they closed it, and `undefined` while they chose none, which leaves it to the page. */
   let historySelected: string | null | undefined;
+  let actions: ActionsView = IDLE_ACTIONS;
+  /** A different resource, incarnation or recording epoch cannot draw runs of the last read. */
+  let actionsBase = '';
+  let actionsEpoch = 0;
+  /** The signals that had come when the last first-page read began. */
+  let actionsSeen = 0;
+  let actionsNext = '';
+  /** A request for more can wait for a first-page read, then use its cursor before another refresh. */
+  let actionsRequested: 'next' | 'refresh' | undefined;
   let finderText = '';
   let finderQuery = '';
   let finderResults: FinderResults = { kind: 'idle' };
@@ -557,6 +575,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
   const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
+  const actionsLane = createLane((asked: GraphHistoryRequest) => history.actionRuns(asked));
   const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
   const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
   const statementLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
@@ -564,7 +583,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const joinsLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
   const carriersLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
-  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, compareLane, compareDetailLane, statementLane, catalogLane, joinsLane, carriersLane];
+  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, actionsLane, compareLane, compareDetailLane, statementLane, catalogLane, joinsLane, carriersLane];
   let findRest: (() => void) | undefined;
 
   // ---- Derived ----
@@ -704,13 +723,25 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return listCache.value;
   };
 
+  const selectedEntryOf = (list: HistoryRows | undefined): Entry | undefined => {
+    if (list === undefined || historySelected === null || versions.kind !== 'ready') {
+      return undefined;
+    }
+
+    const chosen = historySelected === undefined ? undefined : list.entries.get(historySelected);
+    if (chosen !== undefined) {
+      return chosen;
+    }
+
+    const id = defaultSelection(list, versions.versions, request.at);
+    return id === undefined ? undefined : list.entries.get(id);
+  };
+
   const historyOf = (access: Access): HistoryView => {
     const list = rowsNow(access);
     const subject = request.resource;
     const kind = access.kind === 'ready' && subject !== undefined ? access.recording.types.find((type) => type.type === subject.type)?.details : undefined;
-    const chosen = list !== undefined && typeof historySelected === 'string' && list.entries.has(historySelected) ? historySelected : undefined;
-    const selectedId = list === undefined || historySelected === null ? undefined : (chosen ?? defaultSelection(list, versions.kind === 'ready' ? versions.versions : [], request.at));
-    const entry = selectedId === undefined ? undefined : list?.entries.get(selectedId);
+    const entry = selectedEntryOf(list);
     let selected: VersionDetail | undefined;
     if (entry !== undefined) {
       if (detailCache?.entry !== entry || detailCache.details !== kind) {
@@ -720,7 +751,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       selected = detailCache.value;
     }
 
-    return { versions, gaps, list, selectedId, selected };
+    return { versions, gaps, list, selectedId: entry?.id, selected, actions };
   };
 
   let compareCache: { readonly data: CompareData; readonly names: ReadonlyMap<string, string>; readonly bands: AxisView['bands']; readonly to: string; readonly gaps: readonly TimeSpan[] | undefined; readonly rows: ChangeRows } | undefined;
@@ -1711,6 +1742,104 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
   };
 
+  const clearActions = (next = IDLE_ACTIONS): void => {
+    actionsLane.stop();
+    actions = next;
+    actionsBase = '';
+    actionsNext = '';
+    actionsRequested = undefined;
+  };
+
+  /** The action history follows the incarnation, not a version's lifetime or the graph's time. A removal can precede the finish of an action linked to the resource. */
+  const syncActions = (access: Access): void => {
+    const address = request.resource;
+    const entry = selectedEntryOf(rowsNow(access));
+    const incarnation = entry === undefined ? undefined : (entry.kind === 'removal' ? entry.last : entry.version).incarnation;
+    if (address === undefined || incarnation === undefined || incarnation === '') {
+      clearActions(incarnation === '' ? UNAVAILABLE_ACTIONS : IDLE_ACTIONS);
+      return;
+    }
+
+    const base = JSON.stringify([historyBase, incarnation]);
+    const recordingChanged = base === actionsBase && actionsEpoch !== epoch;
+    if (base !== actionsBase || recordingChanged) {
+      // A recording signal can change what the connection may read. Drop its pages and cursors, even while browsing older runs.
+      // A completed empty list can stay visible until the new answer: it holds no runs from that recording epoch.
+      clearActions(recordingChanged && actions.kind === 'ready' && actions.runs.length === 0 ? actions : IDLE_ACTIONS);
+      actionsBase = base;
+      actionsEpoch = epoch;
+    } else if (actionsLane.busy()) {
+      return;
+    }
+
+    const wanted = actionsRequested;
+    const before = actions.kind === 'ready' ? actions : undefined;
+    const unfinished = actions.kind === 'idle' || actions.kind === 'loading';
+    // While reading older pages, ordinary data signals leave the list and its cursor in place. Only an explicit refresh replaces that list.
+    if (wanted === undefined && !unfinished && !recordingChanged && (!told || actionsSeen === signals || before?.browsing === true)) {
+      return;
+    }
+
+    const append = wanted === 'next';
+    actionsRequested = undefined;
+    if (append) {
+      if (before !== undefined && before.more !== 'reading') {
+        actions = { ...before, more: 'reading' };
+      }
+    } else {
+      actionsSeen = signals;
+      actions = before === undefined ? { kind: 'loading' } : { ...before, more: before.more === 'reading' ? 'available' : before.more, refresh: 'reading' };
+    }
+
+    actionsLane.start(base, {
+      target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address, incarnation } },
+      limit: ACTION_RUNS_PAGE,
+      cursor: append ? actionsNext : '',
+    }, (outcome) => {
+      if (outcome.ok) {
+        const { runs, next } = outcome.answer;
+        if (next === '') {
+          actionsRequested = undefined;
+        }
+
+        actionsNext = next;
+        actions = {
+          kind: 'ready',
+          runs: append && before !== undefined ? [...before.runs, ...runs] : runs,
+          more: next === '' ? 'end' : 'available',
+          browsing: append,
+          refresh: append ? (before?.refresh ?? 'idle') : 'idle',
+        };
+      } else if (before !== undefined && !invalidatesHistoryAccess(outcome.error)) {
+        actions = append
+          ? { ...before, more: 'failed' }
+          : { ...before, more: before.more === 'reading' ? 'available' : before.more, refresh: 'failed' };
+      } else {
+        // A refusal may mean the earlier pages are no longer readable. Do not show them or disclose the refusal's details.
+        actionsRequested = undefined;
+        actionsNext = '';
+        actions = { kind: 'failed' };
+      }
+
+      sync();
+      emit();
+    });
+  };
+
+  const queueActionPage = (before: Extract<ActionsView, { readonly kind: 'ready' }>): void => {
+    actionsRequested = 'next';
+    actions = { ...before, more: 'reading' };
+    sync();
+    emit();
+  };
+
+  const refreshActions = (): void => {
+    actionsLane.stop();
+    actionsRequested = 'refresh';
+    sync();
+    emit();
+  };
+
   /** A window with one connection that records and is connected opens the page on it, as if the route had named it. */
   const adopt = (view: ConnectionsView): void => {
     if (request.connection !== '' || view.kind !== 'ready') {
@@ -1743,6 +1872,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncDetails(access);
     syncGone(access);
     syncHistory(access);
+    syncActions(access);
     syncCompareDetail(access);
     syncFinder(access);
     syncCatalog(access);
@@ -1793,6 +1923,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     historyCursor = '';
     historyNext = '';
     historySelected = undefined;
+    clearActions();
     compareView = { kind: 'off' };
     compareBase = '';
     compareDetail = { kind: 'idle' };
@@ -1983,6 +2114,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           lane.stop();
         }
 
+        actionsRequested = undefined;
+        if (actions.kind === 'ready' && (actions.more === 'reading' || actions.refresh === 'reading')) {
+          actions = { ...actions, more: actions.more === 'reading' ? 'available' : actions.more, refresh: actions.refresh === 'reading' ? 'idle' : actions.refresh };
+        }
+
         quieten();
 
         // A statement that was running is ended with the page, and says so when the page comes back.
@@ -2068,6 +2204,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     },
     selectVersion: (id) => {
       historySelected = id ?? null;
+      sync();
       emit();
     },
     loadMoreVersions: () => {
@@ -2078,6 +2215,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       historyCursor = historyNext;
       sync();
       emit();
+    },
+    loadMoreActionRuns: () => {
+      if (actions.kind === 'ready' && actions.more === 'available') {
+        queueActionPage(actions);
+      }
+    },
+    refreshActionRuns: () => {
+      if (actions.kind === 'ready' && actions.browsing && actions.refresh !== 'reading') {
+        refreshActions();
+      }
     },
     showGraphAt: (at) => {
       nowMs = clock.now();
@@ -2237,6 +2384,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       emit();
     },
     retry: (what) => {
+      if (what === 'actions') {
+        if (actions.kind === 'ready' && actions.more === 'failed') {
+          queueActionPage(actions);
+        } else if (!actionsLane.busy() && (actions.kind === 'failed' || (actions.kind === 'ready' && actions.refresh === 'failed'))) {
+          refreshActions();
+        }
+
+        return;
+      }
+
       retries[what] += 1;
       sync();
       emit();

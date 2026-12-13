@@ -68,6 +68,11 @@ type ingestSink struct {
 	stamp   graphhistory.Instant
 	levels  []graphhistory.Promptness
 	paceErr error
+
+	actionRows   []graphhistory.ActionRun
+	actionWrites int
+	beforeAction func(context.Context, graphhistory.ActionRun) error
+
 	// live is what the sink says the history holds as the live version of each resource it was given, and opened how many
 	// versions it opened for it: the history opens one when the content it is given differs from the live version's, as
 	// [graphhistory.Upsert] says.
@@ -166,6 +171,31 @@ func (s *ingestSink) EnsureEnvironment(_ context.Context, spec graphhistory.Envi
 		s.broken = append(s.broken, "environment: "+err.Error())
 	}
 	return "env-1", nil
+}
+
+func (s *ingestSink) RecordActionRun(ctx context.Context, run graphhistory.ActionRun) error {
+	s.mu.Lock()
+	s.actionWrites++
+	before := s.beforeAction
+	s.mu.Unlock()
+	if before != nil {
+		if err := before(ctx, run); err != nil {
+			return err
+		}
+	}
+	if err := run.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.actionRows = append(s.actionRows, run)
+	return nil
+}
+
+func (s *ingestSink) actions() ([]graphhistory.ActionRun, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.actionRows), s.actionWrites
 }
 
 func (s *ingestSink) BeginSnapshot(population graphhistory.Population) error {

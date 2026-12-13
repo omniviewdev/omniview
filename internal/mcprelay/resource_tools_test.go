@@ -44,6 +44,7 @@ type generatedNativeSource struct {
 	displayName               string
 	onActions                 func()
 	onMutation                func()
+	mutationIncarnation       *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 }
@@ -156,7 +157,9 @@ func (source *generatedNativeSource) Mutate(_ context.Context, request resourcev
 	if source.onMutation != nil {
 		source.onMutation()
 	}
-	return generatedRecord(resourcev2.ReadTarget{Route: request.Route, Provider: request.Reference.Address.Provider, Authority: request.Reference.Address.Authority, Type: request.Reference.Address.Type}, request.Reference.Address.ID), nil
+	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
+	record.Reference.Incarnation = source.mutationIncarnation
+	return record, nil
 }
 func generatedController(t *testing.T) (resource.Controller, *generatedNativeSource) {
 	t.Helper()

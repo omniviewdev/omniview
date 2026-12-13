@@ -251,6 +251,33 @@
     min-block-size: 0;
   }
 
+  .versions:has(+ .historyActions) {
+    min-block-size: 0;
+  }
+
+  .historyActions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    min-block-size: 0;
+    max-block-size: 40%;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .actionRows {
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .actionFacts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+
   /* The comparison in the pane of a version takes the height its rows need: the pane's body scrolls, and the part (which scrolls inside the box it is given) must not be squeezed to fit into it. */
   .diff {
     flex: none;

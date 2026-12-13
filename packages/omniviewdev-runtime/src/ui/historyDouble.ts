@@ -11,7 +11,7 @@ import type {
   HistoryShowResultV1,
   HistoryVersionsRequestV1,
 } from './history';
-import type { GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryVersions } from '../resource/v2/graph-history';
+import type { GraphActionRunsResult, GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryVersions } from '../resource/v2/graph-history';
 
 // A stand-in for the history handle (`ContextV1.history`), for a plugin's tests of the views it draws from the history. Every read it is asked waits for the test to answer it, so a test chooses the order of the answers, and sees what each read asked
 // and whether the view ended it. It holds nothing of a host: no history, no connection, no authority.
@@ -26,6 +26,7 @@ import type { GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryMatch
 export type HistoryOperations = {
   readonly info: { readonly request: undefined; readonly answer: HistoryInfoV1 };
   readonly versions: { readonly request: HistoryVersionsRequestV1; readonly answer: GraphHistoryVersions };
+  readonly actionRuns: { readonly request: HistoryVersionsRequestV1; readonly answer: GraphActionRunsResult };
   readonly neighbourhood: { readonly request: HistoryNeighbourhoodRequestV1; readonly answer: GraphHistoryNeighbourhood };
   readonly changes: { readonly request: HistoryChangesRequestV1; readonly answer: GraphHistoryChanges };
   readonly coverage: { readonly request: HistoryCoverageRequestV1; readonly answer: GraphHistoryCoverageResult };
@@ -125,6 +126,7 @@ export function createHistoryDouble(show: (request: HistoryShowRequestV1) => His
   const host: HistoryHostV1 = Object.freeze({
     info: async (options) => read('info', undefined, options),
     versions: async (request, options) => read('versions', request, options),
+    actionRuns: async (request, options) => read('actionRuns', request, options),
     neighbourhood: async (request, options) => read('neighbourhood', request, options),
     changes: async (request, options) => read('changes', request, options),
     coverage: async (request, options) => read('coverage', request, options),

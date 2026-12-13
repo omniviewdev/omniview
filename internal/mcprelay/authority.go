@@ -251,19 +251,20 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 // resolveResourceGroup binds the operation a grouped resource call resolved
 // to to the already admitted call. The catalog observation on the resource
 // binding fences provider generations.
-func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, args []byte) (bool, error) {
+func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw []byte) (resourceInvocation, bool, error) {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok || tool.Resource == nil {
-		return false, errAuthority
+		return resourceInvocation{}, false, errAuthority
 	}
-	target, err := tool.Resource.InvocationTarget(args)
+	args, readTarget, err := tool.Resource.arguments(raw)
 	if err != nil {
-		return false, err
+		return resourceInvocation{}, false, err
 	}
+	target := tool.Resource.invocationTarget(args, readTarget)
 	if descriptor := tool.Resource.ActionDescriptor; descriptor != nil {
 		tool.descriptorDigest, err = sdkaction.DescriptorDigest(*descriptor)
 		if err != nil {
-			return false, err
+			return resourceInvocation{}, false, err
 		}
 	}
 	_, lifetime := tool.Resource.Observation.Generation()
@@ -273,17 +274,16 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, arg
 		ctx.Err() != nil || !a.allowedLocked(c) || retiredLifetime(lifetime) ||
 		tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
 		target.Provider != c.tool.PluginID || target.Connection != c.connection {
-		return false, errAuthority
+		return resourceInvocation{}, false, errAuthority
 	}
 	c.resolved = &tool
 	c.operation = tool.Resource.Operation
 	c.target = target
-	c.target.Scope = maps.Clone(target.Scope)
-	c.arguments = append([]byte(nil), args...)
+	c.arguments = append([]byte(nil), raw...)
 	c.confirm = a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
-	return c.confirm, nil
+	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil
 }
 
 func (a *Authority) approveResolvedResource(ctx context.Context) error {

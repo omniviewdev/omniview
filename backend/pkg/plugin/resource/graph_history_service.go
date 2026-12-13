@@ -101,6 +101,7 @@ type GraphHistorySettings interface {
 // whether it reaches before the history starts, and which bound cut it.
 type GraphHistoryService struct {
 	realm             invocation.ContextScope
+	actionWindows     invocation.AuthenticatedWindows
 	boundary          *invocation.Boundary
 	backend           graphhistory.Backend
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error
@@ -116,6 +117,14 @@ type GraphHistoryService struct {
 	redactTimeout     time.Duration
 	slots             chan struct{}
 	diskFree          func() (uint64, error)
+}
+
+// WithAuthenticatedActionHistory requires transport-authenticated windows for action history.
+// Without this option ActionRuns is unavailable, and the other history calls retain their own realm.
+func WithAuthenticatedActionHistory(windows invocation.AuthenticatedWindows) GraphHistoryOption {
+	return func(s *GraphHistoryService) {
+		s.actionWindows = windows
+	}
 }
 
 // NewGraphHistoryService returns the service over a backend. The validate function checks a reference against the catalog
@@ -135,7 +144,8 @@ func NewGraphHistoryService(
 	options ...GraphHistoryOption,
 ) *GraphHistoryService {
 	service := &GraphHistoryService{
-		realm: realm, boundary: boundary, backend: backend, validateReference: validateReference, settings: settings, ingest: ingest,
+		realm: realm, actionWindows: invocation.AuthenticatedWindows{WindowRealm: nil}, boundary: boundary, backend: backend,
+		validateReference: validateReference, settings: settings, ingest: ingest,
 		activity: activity, clock: graphHistorySystemClock{}, maintenance: graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil, wake: make(chan struct{}, 1)},
 		reach: func(ctx context.Context, target GraphHistoryTarget) (graphHistoryReach, error) {
 			return ingest.reach(ctx, boundary, target)
@@ -153,9 +163,8 @@ func NewGraphHistoryService(
 	return service
 }
 
-// ServiceShutdown ends the work of the history in the order that loses nothing: the loop that trims it, then what the
-// ingest follows, which resets every unit it wrote, then the history itself, which writes what it holds and releases its
-// files. The service is registered after the resource service, so it shuts down before the sources do.
+// ServiceShutdown stops maintenance and drains ingest before flushing and closing the backend.
+// The relay and resource controller shut down first to publish terminal action observations.
 func (s *GraphHistoryService) ServiceShutdown() error {
 	s.stopMaintenance()
 	ctx, cancel := context.WithTimeout(context.Background(), graphHistoryCloseTimeout)
@@ -178,7 +187,7 @@ type graphHistoryCall struct {
 // serve runs one call: it takes a slot, admits the target and runs the call under a deadline. A call that reads checks
 // first that the history can serve the connection it names. Whatever serve returns is in the host's words.
 func (s *GraphHistoryService) serve(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads bool, run func(context.Context, *graphHistoryCall) error) error {
-	return s.serveWith(ctx, operation, target, timeout, reads, true, run)
+	return s.serveWith(ctx, s.realm, operation, target, timeout, reads, true, run)
 }
 
 // serveFree runs a call that answers from what the host holds in memory and waits for no plugin and no backend: it is admitted as every call is
@@ -186,26 +195,29 @@ func (s *GraphHistoryService) serve(ctx context.Context, operation string, targe
 // an interest must not queue behind a read that is slow: a window that cannot ask to be told, or cannot let go of what it asked, has no other
 // way to learn that the history changed, and a refusal for want of a slot says nothing of the history.
 func (s *GraphHistoryService) serveFree(ctx context.Context, operation string, target GraphHistoryTarget, run func(context.Context, *graphHistoryCall) error) error {
-	return s.serveWith(ctx, operation, target, s.readTimeout, false, false, run)
+	return s.serveWith(ctx, s.realm, operation, target, s.readTimeout, false, false, run)
 }
 
-func (s *GraphHistoryService) serveWith(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
+func (s *GraphHistoryService) serveWith(ctx context.Context, realm invocation.ContextScope, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
-	err := s.serveAdmitted(ctx, operation, target, timeout, reads, slotted, run)
+	err := s.serveAdmitted(ctx, realm, operation, target, timeout, reads, slotted, run)
 	end(&err)
 	return err
 }
 
-func (s *GraphHistoryService) serveAdmitted(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
+func (s *GraphHistoryService) serveAdmitted(ctx context.Context, realm invocation.ContextScope, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
 	if slotted {
 		release, err := s.takeSlot(ctx, timeout)
 		if err != nil {
 			return err
 		}
 		defer release()
+	}
+	if realm != nil {
+		ctx = realm.Context(ctx)
 	}
 	ctx, err := s.admitTarget(ctx, operation, target)
 	if err != nil {
@@ -274,9 +286,6 @@ func (s *GraphHistoryService) available(ctx context.Context, target GraphHistory
 // checked against its route's catalog and authority, and a connection, or nothing at all, is admitted as a target
 // without an object. Only a window of the host may ask.
 func (s *GraphHistoryService) admitTarget(ctx context.Context, operation string, target GraphHistoryTarget) (context.Context, error) {
-	if s.realm != nil {
-		ctx = s.realm.Context(ctx)
-	}
 	if target.Reference != nil {
 		return s.admitReference(ctx, operation, target.PluginID, target.Route, *target.Reference)
 	}

@@ -14,7 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '../../testing/prose';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
-import { address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, neighbourhood, node, PLUGIN, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -147,6 +147,19 @@ async function explored(params: Record<string, string> = paramsOf(REQUEST), read
   return made;
 }
 
+/** The History view pinned to a version, with its first action page in flight. */
+async function pinnedActions(): Promise<Mounted> {
+  const made = mount({ ...paramsOf(REQUEST), view: 'history', at: instant(-1_000) });
+  await act(async () => {
+    made.history.calls.info[0]?.resolve(info());
+    await settle();
+    made.history.calls.history[0]?.resolve(versions([version(instant(-10_000), '', { incarnation: 'uid-1' })]));
+    made.history.calls.coverage[0]?.resolve(coverageResult([]));
+    await settle();
+  });
+  return made;
+}
+
 describe('the Graph page, told nothing', () => {
   it('makes no call to the history in ten minutes of Explore, with a resource selected', async () => {
     const made = await explored();
@@ -182,6 +195,208 @@ describe('the Graph page, told nothing', () => {
     expect(counts(made)).toEqual(before);
     await tells(made);
     expect(counts(made).history).toBe(before.history + 1);
+  });
+
+  it('invalidates a pinned action cursor on a recording change and drops reads from before a clear', async () => {
+    const made = await pinnedActions();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      await settle();
+    });
+
+    const before = counts(made);
+    await pass(TEN_MINUTES);
+    expect(counts(made)).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more actions' }));
+    const stale = made.history.calls.actionRuns[1];
+    expect(stale?.request.cursor).toBe('old-cursor');
+
+    await tells(made, { recording: true });
+    expect(stale?.cancelled()).toBe(true);
+    const fresh = made.history.calls.actionRuns[2];
+    expect(fresh?.request).toMatchObject({ cursor: '', target: { reference: { incarnation: 'uid-1' } } });
+    expect(screen.queryByText('widget.create')).toBeNull();
+
+    await act(async () => {
+      made.history.calls.info[1]?.resolve(info({ recording: recording({ clearing: true, environment: false, cleared: instant(100) }) }));
+      await settle();
+    });
+    expect(fresh?.cancelled()).toBe(true);
+    await act(async () => {
+      fresh?.resolve({ runs: [actionRun('widget.repair')], next: 'replacement-cursor' });
+      stale?.resolve({ runs: [actionRun('widget.stale')], next: '' });
+      await settle();
+    });
+
+    expect(screen.queryByText('widget.repair')).toBeNull();
+    expect(screen.queryByText('widget.stale')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Actions' })).toBeNull();
+    expect(made.history.calls.actionRuns).toHaveLength(3);
+  });
+
+  it('lets an action first page finish and refreshes once for the signals that came during it', async () => {
+    const made = await pinnedActions();
+    const first = made.history.calls.actionRuns[0];
+    for (let signal = 0; signal < 3; signal += 1) {
+      await tells(made);
+    }
+
+    expect(first?.cancelled()).toBe(false);
+    expect(made.history.calls.actionRuns).toHaveLength(1);
+    await act(async () => {
+      first?.resolve({ runs: [actionRun('widget.create')], next: '' });
+      await settle();
+    });
+    expect(made.history.calls.actionRuns).toHaveLength(2);
+    expect(screen.getByText('widget.create')).toBeDefined();
+
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      await settle();
+    });
+    expect(made.history.calls.actionRuns).toHaveLength(2);
+    expect(screen.getByText('widget.repair')).toBeDefined();
+  });
+
+  it('reaches page three under repeated data signals and refreshes the newest actions on request', async () => {
+    const made = await pinnedActions();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      await settle();
+    });
+
+    await tells(made);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more actions' }));
+    await tells(made);
+    await tells(made);
+    expect(made.history.calls.actionRuns).toHaveLength(2);
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: 'new-cursor' });
+      await settle();
+    });
+
+    const second = made.history.calls.actionRuns[2];
+    expect(second?.request.cursor).toBe('new-cursor');
+    await tells(made);
+    expect(second?.cancelled()).toBe(false);
+    expect(made.history.calls.actionRuns).toHaveLength(3);
+    await act(async () => {
+      second?.resolve({ runs: [actionRun('widget.create', { started: '1699999998000000', finished: '1699999999000000' })], next: 'page-three' });
+      await settle();
+    });
+
+    await tells(made);
+    expect(made.history.calls.actionRuns).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more actions' }));
+    const third = made.history.calls.actionRuns[3];
+    expect(third?.request.cursor).toBe('page-three');
+    await tells(made);
+    expect(third?.cancelled()).toBe(false);
+    await act(async () => {
+      third?.resolve({ runs: [actionRun('widget.inspect', { started: '1699999996000000', finished: '1699999997000000' })], next: '' });
+      await settle();
+    });
+
+    expect(made.history.calls.actionRuns).toHaveLength(4);
+    expect(screen.getByText('widget.repair')).toBeDefined();
+    expect(screen.getByText('widget.create')).toBeDefined();
+    expect(screen.getByText('widget.inspect')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh actions' }));
+    const refreshed = made.history.calls.actionRuns[4];
+    expect(refreshed?.request.cursor).toBe('');
+    expect(screen.getByText('widget.inspect')).toBeDefined();
+    await act(async () => {
+      refreshed?.resolve({ runs: [actionRun('widget.update')], next: '' });
+      await settle();
+    });
+    expect(screen.getByText('widget.update')).toBeDefined();
+    expect(screen.queryByText('widget.inspect')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh actions' })).toBeNull();
+  });
+
+  it('restarts a cancelled initial action read on show even before a live grant', async () => {
+    const made = await pinnedActions();
+    const stopped = made.history.calls.actionRuns[0];
+    await act(async () => {
+      made.show('hidden');
+      await settle();
+    });
+    expect(stopped?.cancelled()).toBe(true);
+    await act(async () => {
+      made.follower.live(false);
+      made.show('visible');
+      await settle();
+    });
+
+    const read = made.history.calls.actionRuns[1];
+    expect(read?.request.cursor).toBe('');
+    await act(async () => {
+      read?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      stopped?.resolve({ runs: [actionRun('widget.stale')], next: '' });
+      await settle();
+    });
+    expect(screen.getByText('widget.repair')).toBeDefined();
+    expect(screen.queryByText('widget.stale')).toBeNull();
+  });
+
+  it('keeps rows on a transient refresh failure and offers a fresh first-page retry', async () => {
+    const made = await pinnedActions();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      await settle();
+    });
+    await tells(made);
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.reject(new Error('History service busy'));
+      await settle();
+    });
+
+    expect(screen.getByText('widget.create')).toBeDefined();
+    expect(screen.getByText('Actions not refreshed')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry actions' }));
+    const retried = made.history.calls.actionRuns[2];
+    expect(retried?.request.cursor).toBe('');
+    await act(async () => {
+      retried?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      await settle();
+    });
+    expect(screen.getByText('widget.repair')).toBeDefined();
+    expect(screen.queryByText('Actions not refreshed')).toBeNull();
+  });
+
+  it('keeps a completed empty action list while waiting for the live grant and while refreshing', async () => {
+    const made = await pinnedActions();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [], next: '' });
+      await settle();
+    });
+    await act(async () => {
+      made.show('hidden');
+      await settle();
+    });
+    await act(async () => {
+      made.follower.live(false);
+      made.show('visible');
+      await settle();
+    });
+
+    expect(made.history.calls.actionRuns).toHaveLength(1);
+    expect(screen.getByText('No action runs')).toBeDefined();
+    await act(async () => {
+      made.follower.live(true);
+      await settle();
+    });
+
+    expect(made.history.calls.actionRuns).toHaveLength(2);
+    expect(screen.getByText('No action runs')).toBeDefined();
+    expect(screen.queryByText('Reading actions')).toBeNull();
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      await settle();
+    });
+    expect(screen.getByText('widget.repair')).toBeDefined();
+    expect(screen.queryByText('No action runs')).toBeNull();
   });
 
   it('makes no call in ten minutes of the Query view', async () => {

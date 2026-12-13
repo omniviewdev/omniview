@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -243,6 +244,111 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 		return nil
 	})
 	return result, err
+}
+
+// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first.
+func (s *GraphHistoryService) ActionRuns(ctx context.Context, request GraphHistoryRequest) (GraphActionRunsResult, error) {
+	if err := validateGraphHistoryTarget(request.Target, targetResource); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	if uid := request.Target.Reference.Incarnation; uid == nil || *uid == "" || !graphHistoryText(*uid) {
+		return GraphActionRunsResult{}, invalidGraphHistory("Action history requires a valid resource incarnation.")
+	}
+	if err := validateGraphHistoryWindow(request.From, request.To); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	if err := validateGraphHistoryPage(request.Limit, graphhistory.MaxActionRuns, request.Cursor); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	if s.actionWindows.WindowRealm == nil {
+		return GraphActionRunsResult{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Action history requires an authenticated window."), "")
+	}
+	var result GraphActionRunsResult
+	err := s.serveWith(ctx, s.actionWindows, "graphhistory.ActionRuns", request.Target, s.readTimeout, true, true, func(ctx context.Context, call *graphHistoryCall) error {
+		page, readErr := s.readActionRuns(ctx, call, request)
+		result = page
+		return readErr
+	})
+	if err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	return result, nil
+}
+
+func (s *GraphHistoryService) readActionRuns(ctx context.Context, call *graphHistoryCall, request GraphHistoryRequest) (GraphActionRunsResult, error) {
+	if err := s.reachOf(ctx, call); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	reference := *call.target.Reference
+	query := graphhistory.ActionRunsQuery{
+		Node: subject(call.reach, reference), Incarnation: *reference.Incarnation, Allow: call.reach.Allow,
+		From: request.From, To: request.To, Limit: request.Limit, Cursor: request.Cursor,
+	}
+	if err := query.Validate(); err != nil {
+		return GraphActionRunsResult{}, s.backendError(ctx, call.operation, err)
+	}
+	details := s.details()
+	environment := query.Node.Environment
+	environments := []graphhistory.Environment{environment}
+	cleared := details.clearedIn(environments)
+	if details.clearingIn(environment) {
+		return GraphActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history is being cleared.")
+	}
+	out, err := s.backend.ActionRuns(ctx, query)
+	if err != nil {
+		return GraphActionRunsResult{}, s.backendError(ctx, call.operation, err)
+	}
+	result, err := projectGraphActionRuns(out, query, call.target.PluginID)
+	if err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	// The same incarnation must still be reachable when the read finishes.
+	if err = s.checkReference(ctx, call.target.PluginID, call.target.Route, reference); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	if err = s.reachOf(ctx, call); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	if call.reach.Environment != environment {
+		return GraphActionRunsResult{}, resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+	}
+	if !s.settings.Active() || !s.settings.Enabled(call.target.PluginID, call.target.Route.Connection) {
+		return GraphActionRunsResult{}, s.backendError(ctx, call.operation, graphhistory.Unavailable(graphhistory.ReasonOff))
+	}
+	// A clear can start and finish while the backend read is in flight.
+	if details.clearedIn(environments) != cleared || details.clearingIn(environment) {
+		return GraphActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history changed while it was read.")
+	}
+	if err = invocation.Recheck(ctx); err != nil {
+		return GraphActionRunsResult{}, err
+	}
+	return result, nil
+}
+
+func projectGraphActionRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, pluginID string) (GraphActionRunsResult, error) {
+	if err := out.Validate(query); err != nil {
+		return GraphActionRunsResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+	}
+	runs := make([]GraphActionRun, len(out.Runs))
+	for i := range out.Runs {
+		run := &out.Runs[i]
+		if run.PluginID != pluginID {
+			return GraphActionRunsResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+		}
+		link := &run.Links[0]
+		// When both roles match, prefer the explicit receipt over the requested target.
+		for j := 1; j < len(run.Links); j++ {
+			if run.Links[j].Role == graphhistory.ActionRoleAffected {
+				link = &run.Links[j]
+			}
+		}
+		runs[i] = GraphActionRun{
+			RunID: run.RunID, ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: run.SessionLabel,
+			Started: run.Started, Finished: run.Finished, Outcome: run.Outcome, Role: link.Role,
+			Disposition: link.Disposition, Incomplete: run.Incomplete,
+		}
+	}
+	return GraphActionRunsResult{Runs: runs, Next: out.Next}, nil
 }
 
 // Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The

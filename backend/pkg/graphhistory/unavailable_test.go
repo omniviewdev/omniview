@@ -27,6 +27,9 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 	population := graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}
 	allow := []graphhistory.Population{population}
 	failing := map[string]error{
+		"ActionRuns":      second(backend.ActionRuns(ctx, graphhistory.ActionRunsQuery{Allow: allow})),
+		"RecordActionRun": backend.RecordActionRun(ctx, graphhistory.ActionRun{}),
+
 		"History":       second(backend.History(ctx, graphhistory.HistoryQuery{Allow: allow})),
 		"Neighbourhood": second(backend.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{Allow: allow})),
 		"Find":          second(backend.Find(ctx, graphhistory.FindQuery{Environment: "env-1", Type: "pods", Prefix: "web", Allow: allow})),

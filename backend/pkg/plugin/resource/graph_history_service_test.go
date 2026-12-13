@@ -29,6 +29,7 @@ type historyBackend struct {
 	mu            sync.Mutex
 	info          func() (graphhistory.Info, error)
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
+	actionRuns    func(graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
 	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
@@ -84,6 +85,14 @@ func (b *historyBackend) History(ctx context.Context, query graphhistory.History
 		return b.Backend.History(context.Background(), query)
 	}
 	return b.history(query)
+}
+
+func (b *historyBackend) ActionRuns(ctx context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+	b.count()
+	if b.actionRuns == nil {
+		return b.Backend.ActionRuns(ctx, query)
+	}
+	return b.actionRuns(query)
 }
 
 func (b *historyBackend) Neighbourhood(_ context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {

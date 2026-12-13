@@ -719,7 +719,7 @@ func installTestActionRecorder(t testing.TB, ctrl *controller, root *appstate.Sc
 	t.Helper()
 	service, err := hostactivity.NewService(root, emit)
 	require.NoError(t, err)
-	ctrl.SetRecorder(actions.NewRecorder(service, nil))
+	ctrl.SetRecorder(actions.NewRecorder(service, nil, nil))
 	t.Cleanup(func() {
 		ctrl.Hub.Runs().StopAll()
 		require.NoError(t, service.Shutdown())

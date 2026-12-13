@@ -38,3 +38,9 @@ const CLOSED: ReadonlySet<string> = new Set([ErrorTypes.RESOURCE_NOT_FOUND, Erro
 
 /** Whether a refusal may be the host saying "not now", which it says too in what it records of the connection (`Info`): the page asks that before it draws such a refusal as a failure. */
 export const mayBeClosed = (error: unknown): boolean => CLOSED.has(parseAppError(error).type);
+
+/** A failure that no longer lets the page draw an earlier page of the same history. */
+export function invalidatesHistoryAccess(error: unknown): boolean {
+  const { type, status } = parseAppError(error);
+  return status === 401 || status === 403 || type === ErrorTypes.RESOURCE_UNAUTHORIZED || type === ErrorTypes.RESOURCE_FORBIDDEN || CLOSED.has(type);
+}

@@ -328,17 +328,19 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 	return nil
 }
 
+const actionDrainTimeout = 5 * time.Second
+
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
-	c.StopConsent()
 	c.estateInventory.Load().Close()
-	c.Runs().StopAll()
-	c.WaitForActionBatches()
+	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
+	err := c.ShutdownActions(ctx)
+	cancel()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
 	c.visualDemand.stop()
-	return nil
+	return err
 }
 
 // dispenseProvider admits only the canonical resource boundary. The shared

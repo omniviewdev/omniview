@@ -278,7 +278,7 @@ func newTrackedStopFixture(t *testing.T, mode sdkaction.Cancellation, negotiated
 		f.changes <- change
 	})
 	require.NoError(t, err)
-	f.hub.SetRecorder(NewRecorder(service, nil))
+	f.hub.SetRecorder(NewRecorder(service, nil, nil))
 	t.Cleanup(func() {
 		f.hub.Runs().StopAll()
 		require.NoError(t, service.Shutdown())

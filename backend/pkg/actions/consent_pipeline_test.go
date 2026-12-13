@@ -486,7 +486,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	host.source.Provider = consentOperationIDProvider{pipelineGuardProvider: provider, operationIDs: ids}
 	hub.host = host
 	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
-	ctx, run, err := NewAgentRecorder(service).Begin(ctx, Confirmation{
+	ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, Effect: string(sdkaction.EffectDestructive),
 		SessionID: "05095e14-58ed-47ae-8174-d13de64b69f2", Target: target,
 	})

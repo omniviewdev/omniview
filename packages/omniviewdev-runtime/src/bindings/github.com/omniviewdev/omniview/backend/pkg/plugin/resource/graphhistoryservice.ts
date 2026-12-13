@@ -39,12 +39,21 @@ import * as graphhistory$0 from "../../graphhistory/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first.
+ */
+export function ActionRuns(request: $models.GraphHistoryRequest): $CancellablePromise<$models.GraphActionRunsResult> {
+    return $Call.ByID(1410543608, request).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
  * Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts,
  * for completion and filters. A type the connection does not observe is not listed, and nothing of it is counted.
  */
 export function Catalog(request: $models.GraphHistoryCatalogRequest): $CancellablePromise<graphhistory$0.CatalogResult> {
     return $Call.ByID(2856312479, request).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -56,7 +65,7 @@ export function Catalog(request: $models.GraphHistoryCatalogRequest): $Cancellab
  */
 export function Changes(request: $models.GraphHistoryChangesRequest): $CancellablePromise<$models.GraphHistoryChanges> {
     return $Call.ByID(2482236465, request).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -77,7 +86,7 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
  */
 export function ClearHistory(request: $models.GraphHistoryClearRequest): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(3994382711, request).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -97,7 +106,7 @@ export function Compact(): $CancellablePromise<void> {
  */
 export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompactionCost> {
     return $Call.ByID(32128208).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -109,7 +118,7 @@ export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompac
  */
 export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
     return $Call.ByID(3072490714, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -124,7 +133,7 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
  */
 export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
     return $Call.ByID(547288827, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -135,7 +144,7 @@ export function Find(request: $models.GraphHistoryFindRequest): $CancellableProm
  */
 export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
     return $Call.ByID(183067576, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -149,7 +158,7 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -161,7 +170,7 @@ export function Info(request: $models.GraphHistoryInfoRequest): $CancellableProm
  */
 export function KeepOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
     return $Call.ByID(3490915685, request).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -175,7 +184,7 @@ export function KeepOlderDetails(request: $models.GraphHistoryOlderDetailsDecisi
  */
 export function ListClearable(): $CancellablePromise<$models.GraphHistoryConnectionClear[]> {
     return $Call.ByID(3925880069).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -187,7 +196,7 @@ export function ListClearable(): $CancellablePromise<$models.GraphHistoryConnect
  */
 export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails[]> {
     return $Call.ByID(49112148).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -200,7 +209,7 @@ export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConn
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -210,7 +219,7 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
  */
 export function RecordLoss(): $CancellablePromise<$models.GraphHistoryRecordLoss> {
     return $Call.ByID(1155343546).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
@@ -224,7 +233,7 @@ export function RecordLoss(): $CancellablePromise<$models.GraphHistoryRecordLoss
  */
 export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
     return $Call.ByID(4176311956, request).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -236,7 +245,7 @@ export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDeci
  */
 export function RetryClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(2193005549, target).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -251,7 +260,7 @@ export function RetryClearing(target: $models.GraphHistoryTarget): $CancellableP
  */
 export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
@@ -266,7 +275,7 @@ export function Statement(request: $models.GraphHistoryStatementRequest): $Cance
  */
 export function StopClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(4008518267, target).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -293,17 +302,18 @@ export function Unsubscribe(id: string): $CancellablePromise<void> {
 }
 
 // Private type creation functions
-const $$createType0 = graphhistory$0.CatalogResult.createFrom;
-const $$createType1 = $models.GraphHistoryChanges.createFrom;
-const $$createType2 = $models.GraphHistoryConnectionClear.createFrom;
-const $$createType3 = $models.GraphHistoryCompactionCost.createFrom;
-const $$createType4 = graphhistory$0.CoverageResult.createFrom;
-const $$createType5 = $models.GraphHistoryMatches.createFrom;
-const $$createType6 = graphhistory$0.HistoryResult.createFrom;
-const $$createType7 = $models.GraphHistoryInfo.createFrom;
-const $$createType8 = $models.GraphHistoryConnectionOlderDetails.createFrom;
-const $$createType9 = $Create.Array($$createType2);
-const $$createType10 = $Create.Array($$createType8);
-const $$createType11 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType12 = $models.GraphHistoryRecordLoss.createFrom;
-const $$createType13 = $models.GraphHistoryStatementResult.createFrom;
+const $$createType0 = $models.GraphActionRunsResult.createFrom;
+const $$createType1 = graphhistory$0.CatalogResult.createFrom;
+const $$createType2 = $models.GraphHistoryChanges.createFrom;
+const $$createType3 = $models.GraphHistoryConnectionClear.createFrom;
+const $$createType4 = $models.GraphHistoryCompactionCost.createFrom;
+const $$createType5 = graphhistory$0.CoverageResult.createFrom;
+const $$createType6 = $models.GraphHistoryMatches.createFrom;
+const $$createType7 = graphhistory$0.HistoryResult.createFrom;
+const $$createType8 = $models.GraphHistoryInfo.createFrom;
+const $$createType9 = $models.GraphHistoryConnectionOlderDetails.createFrom;
+const $$createType10 = $Create.Array($$createType3);
+const $$createType11 = $Create.Array($$createType9);
+const $$createType12 = $models.GraphHistoryNeighbourhood.createFrom;
+const $$createType13 = $models.GraphHistoryRecordLoss.createFrom;
+const $$createType14 = $models.GraphHistoryStatementResult.createFrom;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,163 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+type mutationHistoryProbe struct {
+	starts chan RunStart
+	ends   chan mutationRunEnd
+}
+
+type mutationRunEnd struct {
+	id      string
+	outcome sdkaction.Outcome
+}
+
+type mutationHistoryObserver struct {
+	id   string
+	ends chan<- mutationRunEnd
+}
+
+func newMutationHistoryProbe() *mutationHistoryProbe {
+	return &mutationHistoryProbe{starts: make(chan RunStart, 8), ends: make(chan mutationRunEnd, 8)}
+}
+
+func (p *mutationHistoryProbe) BindActionRun(_ context.Context, start RunStart) RunObserver {
+	p.starts <- start
+	return mutationHistoryObserver{id: start.RunID, ends: p.ends}
+}
+
+func (mutationHistoryObserver) Affected(*sdkaction.AffectedFrame) {}
+
+func (o mutationHistoryObserver) Finish(outcome sdkaction.Outcome) {
+	o.ends <- mutationRunEnd{id: o.id, outcome: outcome}
+}
+
+func (p *mutationHistoryProbe) requireChildren(t *testing.T, parentID, actionID string, expected map[string]sdkaction.Outcome) {
+	t.Helper()
+	starts := make(map[string]string, len(expected))
+	for range expected {
+		start := receiveConsentTest(t, p.starts)
+		require.Equal(t, parentID, start.ParentID)
+		require.Equal(t, actionID, start.Request.Action)
+		require.NotNil(t, start.Request.Reference.Incarnation)
+		require.Contains(t, expected, start.Request.Reference.Address.ID)
+		starts[start.RunID] = start.Request.Reference.Address.ID
+	}
+	outcomes := make(map[string]sdkaction.Outcome, len(expected))
+	for range expected {
+		end := receiveConsentTest(t, p.ends)
+		require.Contains(t, starts, end.id)
+		outcomes[starts[end.id]] = end.outcome
+	}
+	require.Equal(t, expected, outcomes)
+	require.Empty(t, p.starts, "aggregate batches do not invent a target")
+	require.Empty(t, p.ends, "each child has one outcome")
+}
+
+func TestShutdownSkipsOnlyUndispatchedBatchChildren(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		streaming bool
+		deletion  bool
+	}{
+		{name: "unary", streaming: false, deletion: false},
+		{name: "stream", streaming: true, deletion: false},
+		{name: "delete", streaming: false, deletion: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			publishing, release := make(chan string, 2), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			f := newBulkTestFixtureWithChanges(t, 2, tt.streaming, nil, func(change hostactivity.Change) {
+				for _, record := range change.Records {
+					if record.ParentID != "" && record.Task != nil && record.Task.State == string(sdkaction.OutcomeSucceeded) {
+						publishing <- record.ID
+						<-release
+					}
+				}
+			})
+			f.approve()
+			history := newMutationHistoryProbe()
+			f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+			dispatches := make(chan string, 2)
+			f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+				dispatches <- request.Reference.Address.ID
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			f.provider.stream = func(_ context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+				dispatches <- request.Reference.Address.ID
+				out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+				out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+				return nil
+			}
+			done := make(chan error, 1)
+			go func() {
+				if tt.deletion {
+					done <- runShutdownDeleteBatch(f, dispatches)
+					return
+				}
+				_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+				done <- err
+			}()
+
+			first := receiveConsentTest(t, history.starts)
+			later := receiveConsentTest(t, history.starts)
+			require.Equal(t, first.RunID, receiveConsentTest(t, publishing))
+			require.Equal(t, first.Request.Reference.Address.ID, receiveConsentTest(t, dispatches))
+			require.NotNil(t, first.RevokedOutcome)
+			require.NotNil(t, later.RevokedOutcome)
+			require.Empty(t, later.RevokedOutcome())
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			drained := make(chan error, 1)
+			go func() { drained <- f.hub.ShutdownActions(ctx) }()
+			receiveConsentTest(t, f.hub.consentLifetime.Done())
+			cancel()
+			require.ErrorIs(t, receiveConsentTest(t, drained), context.Canceled)
+			require.Empty(t, history.ends, "the first activity publication is still blocked")
+			require.Empty(t, first.RevokedOutcome(), "the first child actually crossed its gate")
+			require.Equal(t, runOutcomeSkipped, later.RevokedOutcome(), "history may close before the next child is observed")
+
+			unblock()
+			require.NoError(t, receiveConsentTest(t, done))
+			require.Equal(t, mutationRunEnd{id: first.RunID, outcome: sdkaction.OutcomeSucceeded}, receiveConsentTest(t, history.ends))
+			require.Equal(t, mutationRunEnd{id: later.RunID, outcome: runOutcomeSkipped}, receiveConsentTest(t, history.ends))
+			require.Empty(t, dispatches, "shutdown did not send the later child")
+		})
+	}
+}
+
+func runShutdownDeleteBatch(f bulkTestFixture, dispatches chan<- string) error {
+	input := DeleteBatchRequest{
+		Route: f.input.Requests[0].Route, Targets: make([]DeleteBatchTarget, len(f.input.Requests)),
+		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
+	}
+	for i, request := range f.input.Requests {
+		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: new("revision")}
+	}
+	_, err := f.hub.RunNativeDeleteBatch(f.ctx, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+		lifetime, release := context.WithCancel(f.ctx)
+		return NativeDeletePlan{
+			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
+				target := referenceTarget(pipelineGuardPlugin, request.Route, request.Reference)
+				target.Action = request.Operation
+				child, err := f.hub.host.Admit(ctx, "resource.Mutate", target)
+				if err != nil {
+					return resourcev2.ResourceReference{}, err
+				}
+				if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
+					return resourcev2.ResourceReference{}, err
+				}
+				dispatches <- request.Reference.Address.ID
+				return request.Reference, nil
+			},
+		}, nil
+	})
+	return err
+}
+
 func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	const plugin = "p1"
 	const secret = "private-delete-credential"
@@ -28,8 +186,11 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, activity.Shutdown()) })
 	host := diagnosticHost{boundary: invocation.NewBoundary(nil)}
 	hub := New(host, nil)
-	hub.SetRecorder(NewRecorder(activity, nil))
+	history := newMutationHistoryProbe()
+	hub.SetRecorder(NewRecorder(activity, nil, history))
+	boundBeforeConsent := make(chan int, 1)
 	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+		boundBeforeConsent <- len(history.starts)
 		return true, nil
 	})))
 	t.Cleanup(func() { stopBulkTestHub(hub) })
@@ -57,7 +218,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		batchID = batch.ID()
 		lifetime, release := context.WithCancel(t.Context())
 		return NativeDeletePlan{
-			Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
+			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 				target := referenceTarget(plugin, request.Route, request.Reference)
@@ -92,6 +253,10 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	require.Equal(t, "accepted", result.Outcomes[0].Status)
 	require.Equal(t, "skipped", result.Outcomes[1].Status)
 	require.Equal(t, "uncertain", result.Outcomes[2].Status)
+	require.Equal(t, len(ids), receiveConsentTest(t, boundBeforeConsent))
+	history.requireChildren(t, result.Record.ID, DeleteActionID, map[string]sdkaction.Outcome{
+		ids[0]: sdkaction.OutcomeSucceeded, ids[1]: runOutcomeSkipped, ids[2]: sdkaction.OutcomeUnknown,
+	})
 
 	// Reopen the store so these assertions read durable Operations records, not recorder memory.
 	reopened, err := hostactivity.NewService(root, nil)

@@ -840,6 +840,13 @@ export enum Feature {
      * A host may skip client discovery only after its peer states this trait.
      */
     FeaturePreparedActions = "preparedActions",
+
+    /**
+     * FeatureActionReceipts enables affected-resource evidence on action streams.
+     * A plugin states it and sends affected events only to a host that announces it.
+     * It does not guarantee that a provider reports evidence for any given action.
+     */
+    FeatureActionReceipts = "actionReceipts",
 };
 
 /**

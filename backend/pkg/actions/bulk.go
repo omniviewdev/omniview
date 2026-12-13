@@ -51,10 +51,12 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 	}()
 
 	var pin ActionObservation
-	admitted, pin, err = h.checkBulkSet(ctx, pluginID, requests, pin)
+	var release func()
+	admitted, pin, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
+	defer release()
 	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, requests)
 	if err != nil {
 		return sdkactivity.Record{}, err
@@ -69,7 +71,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 
 	// The original window owns the entire question until every target passes
 	// post-consent validation. No transport detachment is possible before this gate.
-	_, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
+	_, _, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
@@ -211,16 +213,19 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	return ctx, nil
 }
 
-func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (context.Context, ActionObservation, error) {
+func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (_ context.Context, _ ActionObservation, _ func(), retErr error) {
 	first := ctx
+	var release func()
+	defer func() {
+		if retErr != nil && release != nil {
+			release()
+		}
+	}()
 	approved := pin.registry != nil
 	for i, request := range requests {
 		admitted, err := h.admitBulkChild(ctx, pluginID, request)
 		if err != nil {
-			return admitted, ActionObservation{}, err
-		}
-		if i == 0 {
-			first = admitted
+			return admitted, ActionObservation{}, nil, err
 		}
 		action, cleanup, err := h.prepareBulkAction(admitted, pluginID, request, pin, func(action preparedAction) error {
 			if approved {
@@ -230,18 +235,24 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 			return h.checkStart(action.Context, pluginID, action)
 		})
 		if err != nil {
-			return admitted, ActionObservation{}, err
+			return admitted, ActionObservation{}, nil, err
 		}
 		if pin.registry == nil {
 			pin = action.observation
 		}
 		if pin.key.stamp.Generation == nil || action.source.Lifetime != pin.key.stamp.Generation {
 			cleanup()
-			return admitted, ActionObservation{}, errRegistryChanged
+			return admitted, ActionObservation{}, nil, errRegistryChanged
 		}
-		cleanup()
+		if i == 0 && !approved {
+			// The initial acquisition pins the source for all child recordings
+			// without detaching consent from the original caller.
+			first, release = action.Context, cleanup
+		} else {
+			cleanup()
+		}
 	}
-	return first, pin, nil
+	return first, pin, release, nil
 }
 
 type bulkPreparation struct {
@@ -312,6 +323,7 @@ func (h *Hub) prepareBulkAction(ctx context.Context, pluginID string, input reso
 // request. No context value or serialized argument confers this authority.
 type bulkChildProof struct {
 	approval     *batchApproval
+	runFence     *consentDispatchFence
 	invocationID string
 	expected     resourcev2.ActionRequest
 	mu           sync.Mutex
@@ -332,6 +344,9 @@ func (p *bulkChildProof) consume(executionCtx, admissionCtx context.Context, inp
 		!reflect.DeepEqual(input.Reference, p.expected.Reference) || p.used {
 		return resourcev2.NewError(actionForbiddenCode, "The batch child admission does not match this invocation.")
 	}
+	if err := p.approval.commitChild(p.runFence); err != nil {
+		return err
+	}
 	p.used = true
 	return nil
 }
@@ -348,7 +363,7 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 	stop := false
 	for i, request := range requests {
 		child := children[i]
-		if stop || ctx.Err() != nil {
+		if stop || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -395,7 +410,10 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 	}
 	defer cleanup()
 	request, _ := invocation.FromContext(admitted)
-	proof := &bulkChildProof{approval: approval, invocationID: request.ID(), expected: input, mu: sync.Mutex{}, used: false}
+	proof := &bulkChildProof{
+		approval: approval, runFence: approval.childFence(recording.ID()),
+		invocationID: request.ID(), expected: input, mu: sync.Mutex{}, used: false,
+	}
 	if action.ActionCancellation {
 		action.Request.OperationID = recording.ID()
 	}
@@ -583,6 +601,7 @@ func markBatchSkipped(child Recording) {
 }
 
 func finishBatchRefusal(ctx context.Context, parent Recording, children []Recording, err error) {
+	// The refusal belongs to the aggregate gate. No child reached its own gate.
 	for _, child := range children {
 		markBatchSkipped(child)
 	}

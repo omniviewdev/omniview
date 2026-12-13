@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -40,7 +41,68 @@ type pendingConsent struct {
 	lifetime context.Context
 	ctx      context.Context
 	unlink   func()
+	fence    *consentDispatchFence
 	done     sync.Once
+}
+
+type consentDispatchKey struct{}
+
+// The history may outlive the caller. This proof holds no request, context
+// or activity row, and shutdown can read it without waiting on a provider.
+type consentDispatchFence struct {
+	shutdown  <-chan struct{}
+	committed atomic.Bool
+	outcome   sdkaction.Outcome
+}
+
+func (f *consentDispatchFence) revokedOutcome() sdkaction.Outcome {
+	select {
+	case <-f.shutdown:
+		if !f.committed.Load() {
+			return f.outcome
+		}
+	default:
+	}
+	return ""
+}
+
+func (f *consentDispatchFence) commit() {
+	if f != nil {
+		f.committed.Store(true)
+	}
+}
+
+// Membership is installed during synchronous batch recording, before any
+// child can dispatch. History only retains the fence for its own child.
+type batchDispatchFences struct {
+	shutdown <-chan struct{}
+	children map[string]*consentDispatchFence
+}
+
+func revokedRunOutcome(ctx context.Context, runID string) func() sdkaction.Outcome {
+	switch fences := ctx.Value(consentDispatchKey{}).(type) {
+	case *consentDispatchFence:
+		return fences.revokedOutcome
+	case *batchDispatchFences:
+		fence := &consentDispatchFence{shutdown: fences.shutdown, committed: atomic.Bool{}, outcome: runOutcomeSkipped}
+		fences.children[runID] = fence
+		return fence.revokedOutcome
+	default:
+		return nil
+	}
+}
+
+func (h *Hub) hasRunHistory() bool {
+	recorder, ok := h.recorder.(*nativeRecorder)
+	return ok && recorder.history != nil
+}
+
+func (p *pendingConsent) recordingContext(ctx context.Context, outcome sdkaction.Outcome) context.Context {
+	if !p.hub.hasRunHistory() {
+		return ctx
+	}
+	p.fence = &consentDispatchFence{shutdown: p.hub.consentLifetime.Done(), committed: atomic.Bool{}, outcome: outcome}
+	return context.WithValue(ctx, consentDispatchKey{}, p.fence)
 }
 
 func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, error) {
@@ -53,7 +115,7 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.consentMu.Unlock()
 
 	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, done: sync.Once{}}, nil
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}}, nil
 }
 
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
@@ -111,6 +173,9 @@ func (p *pendingConsent) commit() error {
 	if err := p.ctx.Err(); err != nil {
 		return err
 	}
+	// Shutdown holds the same lock when it revokes consent. A committed
+	// gate cannot be reported as undispatched even if observation stops.
+	p.fence.commit()
 	p.end()
 	return nil
 }
@@ -203,7 +268,11 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	var recording Recording
 	if action.writes() {
-		recording, err = h.beginRecording(ctx, plugin, action, presentation, parentID, pending)
+		recordCtx := ctx
+		if action.consent != nil {
+			recordCtx = action.consent.recordingContext(ctx, sdkaction.OutcomeCancelled)
+		}
+		recording, err = h.beginRecording(recordCtx, plugin, action, presentation, parentID, pending)
 		if err != nil {
 			action.consent.end()
 			return nil, err
@@ -263,6 +332,7 @@ type batchApproval struct {
 	runCtx    context.Context
 	principal invocation.Principal
 	target    invocation.Target
+	fences    *batchDispatchFences
 	cleanup   func()
 	release   func()
 	done      sync.Once
@@ -306,7 +376,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
 	approval := &batchApproval{
 		hub: h, lifetime: lifetime, pending: pending, ctx: wait, runCtx: runCtx,
-		principal: request.Principal(), target: target,
+		principal: request.Principal(), target: target, fences: nil,
 		cleanup: func() {
 			pending.end()
 			stopWait()
@@ -324,7 +394,14 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 	if !validActionRecordTitle(confirmation.Title) {
 		confirmation.Title = actionRecordTitle(&requests[0])
 	}
-	parent, children, err := recorder.beginBatch(wait, target.Provider, confirmation.Title, requests, requestCancel)
+	recordCtx := wait
+	if h.hasRunHistory() {
+		approval.fences = &batchDispatchFences{
+			shutdown: h.consentLifetime.Done(), children: make(map[string]*consentDispatchFence, len(requests)),
+		}
+		recordCtx = context.WithValue(wait, consentDispatchKey{}, approval.fences)
+	}
+	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, confirmation.Title, requests, requestCancel)
 	if err != nil {
 		approval.end()
 		return nil, nil, nil, err
@@ -386,6 +463,26 @@ func (a *batchApproval) commit() (context.Context, error) {
 	a.release = a.hub.activeBatches.Done
 	a.pending.end()
 	return a.runCtx, nil
+}
+
+func (a *batchApproval) childFence(runID string) *consentDispatchFence {
+	if a.fences == nil {
+		return nil
+	}
+	return a.fences.children[runID]
+}
+
+// Opening the batch does not commit any child's dispatch. Only the child's
+// final native gate may consume its fence, under the lock that revokes it.
+func (a *batchApproval) commitChild(fence *consentDispatchFence) error {
+	h := a.hub
+	h.consentMu.Lock()
+	defer h.consentMu.Unlock()
+	if err := h.consentLifetime.Err(); err != nil {
+		return err
+	}
+	fence.commit()
+	return nil
 }
 
 func (a *batchApproval) end() {
@@ -456,15 +553,14 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest st
 	if err != nil {
 		return input, nil, err
 	}
-	var activity resourcev2.ActionRequest
-	activity.Route, activity.Action = input.Route, "Delete resource"
-	recording, err := h.recorder.Begin(pending.ctx, target.Provider, activity, nil, "")
+	input = ownDelete(input)
+	recordCtx := pending.recordingContext(pending.ctx, sdkaction.OutcomeCancelled)
+	recording, err := h.recorder.Begin(recordCtx, target.Provider, deleteRunRequest(input), nil, "")
 	if err != nil {
 		pending.end()
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	input = ownDelete(input)
 	if err = h.askDelete(pending.ctx, input, target, generation, digest, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
@@ -489,7 +585,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
 	}
-	text := sdkaction.Confirmation{Title: "Delete resource", Message: "This deletes the selected resource.", Label: "Delete"}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	return h.askHumanConsent(ctx, confirmation)
 }

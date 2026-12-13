@@ -102,7 +102,7 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, a.Approve(bound))
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
-		confirm, resolveErr := a.resolveResourceGroup(callCtx, real, []byte(`{"dimension":"namespace"}`))
+		_, confirm, resolveErr := a.resolveResourceGroup(callCtx, real, []byte(`{"dimension":"namespace"}`))
 		require.NoError(t, resolveErr, "group policy must not consult the resolved tool override")
 		require.False(t, confirm)
 		target := invocation.Target{Provider: "alpha", Connection: "cluster-a", Scope: map[string]string{"dimension": "namespace"}}
@@ -167,7 +167,7 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 			require.False(t, confirm, "the group may start without consent under its override")
 			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
 				args := []byte(`{"input":{"kind":"map","value":{}}}`)
-				required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)
+				_, required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)
 				require.NoError(t, resolveErr)
 				require.Equal(t, test.required, required)
 				target, targetErr := binding.InvocationTarget(args)

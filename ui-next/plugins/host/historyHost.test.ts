@@ -1,6 +1,7 @@
 import type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from '@omniviewdev/runtime/api';
 import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import type {
+  GraphActionRunsResult,
   GraphHistoryChanges,
   GraphHistoryCoverageResult,
   GraphHistoryMatches,
@@ -71,6 +72,7 @@ function window(provider: string | undefined = PLUGIN) {
     changes: (request) => call<GraphHistoryChanges>('changes', request),
     coverage: (request) => call<GraphHistoryCoverageResult>('coverage', request),
     history: (request) => call<GraphHistoryVersions>('history', request),
+    actionRuns: (request) => call<GraphActionRunsResult>('actionRuns', request),
     find: (request) => call<GraphHistoryMatches>('find', request),
   };
   const current = (): Cancellable<ResolvedAuthority> => Object.assign(Promise.resolve({ target: { authority: 'current-authority', ...(provider === undefined ? {} : { provider }) } }), { cancel: () => undefined });
@@ -178,7 +180,7 @@ describe('when the window has a history handle for a page', () => {
   });
 
   it('holds the typed reads, `show` and the two ways to listen to the connection, and nothing else: no statement, no catalog, no maintenance', () => {
-    expect(Object.keys(must(made().handle())).sort()).toEqual(['changes', 'coverage', 'find', 'info', 'neighbourhood', 'onChange', 'onLive', 'show', 'versions']);
+    expect(Object.keys(must(made().handle())).sort()).toEqual(['actionRuns', 'changes', 'coverage', 'find', 'info', 'neighbourhood', 'onChange', 'onLive', 'show', 'versions']);
   });
 
   it('appears and goes as the person turns recording on and off, for the page that reads it as an external store', () => {
@@ -219,6 +221,7 @@ describe('a read is about the plugin and the connection the handle was made for'
     const sneaky = <Request>(request: Request): Request => ({ ...request, ...foreign });
 
     void handle.versions(sneaky({ reference: reference(), limit: 5 }));
+    void handle.actionRuns?.(sneaky({ reference: { ...reference(), incarnation: 'uid' }, limit: 5 }));
     void handle.neighbourhood(sneaky({ reference: reference(), up: 1, down: 2 }));
     void handle.changes(sneaky({ reference: reference(), from: '1' }));
     void handle.coverage(sneaky({ units: [{ type: 'widgets' }] }));
@@ -226,7 +229,7 @@ describe('a read is about the plugin and the connection the handle was made for'
     void handle.info();
     await flush();
 
-    expect(window.asked.map((read) => read.operation).sort()).toEqual(['changes', 'coverage', 'find', 'history', 'info', 'neighbourhood']);
+    expect(window.asked.map((read) => read.operation).sort()).toEqual(['actionRuns', 'changes', 'coverage', 'find', 'history', 'info', 'neighbourhood']);
     for (const read of window.asked) {
       const { request } = read;
       const target = read.operation === 'info' ? request : request.target;
@@ -241,6 +244,8 @@ describe('a read is about the plugin and the connection the handle was made for'
     const window = made();
     const handle = must(window.handle());
     void handle.versions({ reference: reference(), from: '10', to: '20', limit: 7, cursor: 'c', ...{ extra: true } });
+    const selected = { ...reference(), incarnation: 'removed-uid' };
+    void handle.actionRuns?.({ reference: selected, from: '10', to: '20', limit: 7, cursor: 'opaque', ...{ extra: true } });
     void handle.neighbourhood({ reference: reference(), at: '30', up: 1, down: 2, relationships: ['owns'], maxNodes: 9 });
     void handle.changes({ reference: reference(), up: 1, down: 1, relationships: ['owns'], from: '1', to: '2', limit: 3, cursor: 'd' });
     void handle.coverage({ units: [{ type: 'widgets', scope: [{ dimension: 'bay', value: 'one' }] }], from: '5', to: '6' });
@@ -249,6 +254,10 @@ describe('a read is about the plugin and the connection the handle was made for'
 
     const requests = Object.fromEntries(window.asked.map((read) => [read.operation, read.request]));
     expect(Object.keys(requests.history as Record<string, unknown>).sort()).toEqual(['cursor', 'from', 'limit', 'target', 'to']);
+    expect(requests.actionRuns).toEqual({
+      target: { pluginID: PLUGIN, route: { connection: NORTH }, reference: { ...selected, address: { ...selected.address, authority: 'current-authority' } } },
+      from: '10', to: '20', limit: 7, cursor: 'opaque',
+    });
     expect(requests.neighbourhood).toMatchObject({ at: '30', up: 1, down: 2, relationships: ['owns'], maxNodes: 9 });
     expect(requests.changes).toMatchObject({ up: 1, down: 1, relationships: ['owns'], from: '1', to: '2', limit: 3, cursor: 'd' });
     expect(requests.coverage).toMatchObject({ units: [{ type: 'widgets', scope: [{ dimension: 'bay', value: 'one' }] }], from: '5', to: '6' });
@@ -264,7 +273,11 @@ describe('a read is about the plugin and the connection the handle was made for'
     expect(window.asked).toHaveLength(0);
     expect(parseAppError(failed)).toMatchObject({ code: 'INVALID_REQUEST', recovery: 'correctRequest' });
     // The same refusal for every read that names a resource.
-    for (const read of [handle.neighbourhood({ reference: reference('another-plugin') }), handle.changes({ reference: reference('another-plugin') })]) {
+    for (const read of [
+      handle.neighbourhood({ reference: reference('another-plugin') }),
+      handle.changes({ reference: reference('another-plugin') }),
+      handle.actionRuns?.({ reference: { ...reference('another-plugin'), incarnation: 'uid' } }),
+    ]) {
       await expect(read).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     }
 
@@ -279,6 +292,15 @@ describe('a read is about the plugin and the connection the handle was made for'
     await expect(handle.changes({ reference: null } as never)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     await expect(handle.find({} as never)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
 
+    expect(window.asked).toHaveLength(0);
+  });
+
+  it('refuses address-only action reads before resolving authority or reading history', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    await expect(handle.actionRuns?.({ reference: reference() })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(handle.actionRuns?.({ reference: { ...reference(), incarnation: '' } })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(window.resolved).toHaveLength(0);
     expect(window.asked).toHaveLength(0);
   });
 
@@ -326,6 +348,18 @@ describe('a read of a resource', () => {
     window.asked[0]?.answer.resolve({ versions: [], next: '', coverage: NOTHING, truncation: COMPLETE } as never);
     await flush();
     expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels an action run continuation when the page leaves its selected incarnation', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    const controller = new AbortController();
+    const read = handle.actionRuns?.({ reference: { ...reference(), incarnation: 'old-uid' }, cursor: 'opaque' }, { signal: controller.signal });
+    await flush();
+
+    controller.abort();
+    await expect(read).rejects.toSatisfy(isCancelledError);
+    expect(window.asked[0]?.answer.cancelled()).toBe(true);
   });
 
   it('makes no call when the signal is aborted already, and listens to a signal no longer once the call has answered', async () => {

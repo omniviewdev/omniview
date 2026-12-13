@@ -8,6 +8,8 @@ vi.mock('@wailsio/runtime', () => ({
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
 import type {
+  GraphActionRun as GeneratedActionRun,
+  GraphActionRunsResult as GeneratedActionRunsResult,
   GraphHistoryClearRequest as GeneratedClearRequest,
   GraphHistoryCompactionCost as GeneratedCompactionCost,
   GraphHistoryConnectionClear as GeneratedConnectionClear,
@@ -28,6 +30,8 @@ import type {
 import type { Version as GeneratedVersion } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphhistory/models';
 import type { ResourceReference } from './domain';
 import type {
+  GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryChangesRequest,
   GraphHistoryClearRequest,
   GraphHistoryCompactionCost,
@@ -83,13 +87,16 @@ afterEach(() => vi.clearAllMocks());
 
 describe('graph history client', () => {
   it('offers exactly the methods the host binds, so a method added to the service cannot be missed here', () => {
-    expect(Object.keys(client).sort()).toEqual(Object.keys(generated).sort());
+    expect(Object.keys(client).map((method) => method === 'actionRuns' ? 'ActionRuns' : method).sort()).toEqual(Object.keys(generated).sort());
   });
 
   it('names every field of the versions, the changes, the resources, the finds and the recorded types that the host generates, so that a field added to one cannot be missed here', () => {
     // A version carries the keys of the labels whose values are withheld apart from its labels, so that a label with an empty value is told from one that is withheld.
     // A version and a change carry the start of the gap they were found in, and a resource the host's key of its address, which the window draws its visual from.
     expectTypeOf<keyof GraphHistoryVersion>().toEqualTypeOf<keyof GeneratedVersion>();
+    expectTypeOf<keyof GraphActionRun>().toEqualTypeOf<keyof GeneratedActionRun>();
+    expectTypeOf<keyof GraphActionRunsResult>().toEqualTypeOf<keyof GeneratedActionRunsResult>();
+    expectTypeOf<GraphActionRun['finished']>().toEqualTypeOf<GeneratedActionRun['finished']>();
     expectTypeOf<keyof GraphHistoryNodeChange>().toEqualTypeOf<keyof GeneratedNodeChange>();
     expectTypeOf<keyof GraphHistoryEdgeChange>().toEqualTypeOf<keyof GeneratedEdgeChange>();
     expectTypeOf<keyof GraphHistoryResource>().toEqualTypeOf<keyof GeneratedResource>();
@@ -121,6 +128,15 @@ describe('graph history client', () => {
 
     expect(returned).toBe(pending);
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.${method}`, request);
+  });
+
+  it('reads the selected incarnation with its continuation cursor and returns the cancellable call', () => {
+    const pending = Object.assign(Promise.resolve({ runs: [], next: '' }), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+    const request = { target, from: '1700000000000000', cursor: 'opaque-cursor', limit: 10 };
+
+    expect(client.actionRuns(request)).toBe(pending);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.ActionRuns`, request);
   });
 
   it('compacts by its own name, with no request, and returns the call unchanged', () => {

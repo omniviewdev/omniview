@@ -2,6 +2,7 @@ import { parseAppError } from '../../errors/parseAppError';
 import { ErrorTypes } from '../../errors/types';
 import type { ResourceReference } from './domain';
 import type {
+  GraphActionRunsResult,
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
   GraphHistoryCoverageRequest,
@@ -49,6 +50,7 @@ export type GraphHistoryReads = {
   readonly changes: (request: GraphHistoryChangesRequest) => Cancellable<GraphHistoryChanges>;
   readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
   readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
+  readonly actionRuns: (request: GraphHistoryRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
 };
@@ -146,5 +148,6 @@ export function withCurrentAuthority<Port extends GraphHistoryReads>(history: Po
     changes: through(history.changes),
     coverage: through(history.coverage),
     history: through(history.history),
+    actionRuns: through(history.actionRuns),
   };
 }

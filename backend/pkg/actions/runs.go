@@ -48,6 +48,10 @@ type ActionSnapshot struct {
 
 type actionTimer interface{ Stop() bool }
 
+type actionAffectedObserver interface {
+	observeAffected(*sdkaction.AffectedFrame)
+}
+
 type actionReservation struct {
 	request       invocation.Request
 	provider      string
@@ -59,6 +63,7 @@ type actionReservation struct {
 	detachOnly    bool
 	observer      func(ActionSnapshot)
 	record        func(ActionSnapshot)
+	affected      actionAffectedObserver
 	ready         *resourcev2.ActivityPresentation
 }
 
@@ -81,6 +86,7 @@ type actionHandle struct {
 	terminalTimer   actionTimer
 	observer        func(ActionSnapshot)
 	record          func(ActionSnapshot)
+	affected        actionAffectedObserver
 	observationDone chan struct{}
 }
 
@@ -229,6 +235,7 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		terminalTimer:   nil,
 		observer:        reservation.observer,
 		record:          reservation.record,
+		affected:        reservation.affected,
 		observationDone: make(chan struct{}),
 	}
 	r.entries[handle.id] = handle
@@ -330,6 +337,25 @@ func (r *Runs) observeReady(handle *actionHandle) {
 	snapshot := handle.snapshot
 	r.mu.Unlock()
 	handle.observe(snapshot)
+}
+
+// observeAffected shares the terminal delivery fence without changing the public snapshot.
+func (r *Runs) observeAffected(ctx context.Context, handle *actionHandle, frame *sdkaction.AffectedFrame, verify func(context.Context) error) error {
+	if handle.affected == nil {
+		return verify(ctx)
+	}
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	if err := verify(ctx); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	active := r.entries[handle.id] == handle && !handle.closing && !handle.snapshot.Terminal
+	r.mu.Unlock()
+	if active {
+		handle.affected.observeAffected(frame)
+	}
+	return nil
 }
 
 func (r *Runs) update(handle *actionHandle, event ActionEventDTO, terminal bool) {

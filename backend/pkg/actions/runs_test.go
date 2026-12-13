@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"runtime"
 	"sync"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -465,6 +468,120 @@ func TestRecordedStreamCancellationRetainsAuthoritativeOutcome(t *testing.T) {
 		})
 	}
 }
+
+func TestActionAffectedSurvivesLiveCancellation(t *testing.T) {
+	for _, lane := range []string{"ordinary", "prepared"} {
+		t.Run(lane, func(t *testing.T) {
+			catalog := newRegistryFixture(t, 1, 1)
+			descriptor := &catalog.list[0]
+			descriptor.Streaming, descriptor.Effect, descriptor.Cancellation = true, sdkaction.EffectWrite, sdkaction.CancellationStop
+			ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+			first := actionTestAffectedFrame(1, "private-first-pod")
+			second := actionTestAffectedFrame(2, "private-second-pod")
+			final := &sdkaction.AffectedFrame{Sequence: 3, Final: true, Resources: []sdkaction.AffectedResource{}}
+			progress := &resource.Value{Kind: "string", String: "Waiting for pods"}
+			start, finish := make(chan struct{}), make(chan struct{})
+			stopped := make(chan string, 1)
+			provider := &bulkTestProvider{registryTestProvider: &catalog.p}
+			provider.stop = func(_ context.Context, operationID string) (bool, error) {
+				stopped <- operationID
+				return true, nil
+			}
+			provider.stream = func(ctx context.Context, _ resource.ActionRequest, out chan<- actionStreamEvent) error {
+				out <- actionStreamEvent{Type: sdkaction.EventReady}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-start:
+				}
+				out <- actionStreamEvent{Type: sdkaction.EventAffected, Affected: first}
+				out <- actionStreamEvent{Type: sdkaction.EventProgress, Data: progress}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-finish:
+				}
+				out <- actionStreamEvent{Type: sdkaction.EventAffected, Affected: second}
+				out <- actionStreamEvent{Type: sdkaction.EventAffected, Affected: final}
+				out <- actionStreamEvent{Type: sdkaction.EventCancelled}
+				return nil
+			}
+
+			source := catalog.source(ctx)
+			source.Provider = provider
+			if lane == "prepared" {
+				source.Provider = preparedAffectedTestProvider{provider}
+			}
+			public := make(chan ActionSnapshot, 8)
+			hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, func(_ string, snapshot ActionSnapshot) {
+				public <- snapshot
+			})
+			activity, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				hub.Runs().StopAll()
+				require.NoError(t, activity.Shutdown())
+			})
+			history := &actionAffectedTestHistory{
+				frames:   make(chan *sdkaction.AffectedFrame, 4),
+				outcomes: make(chan sdkaction.Outcome, 2),
+			}
+			hub.SetRecorder(NewRecorder(activity, nil, history))
+
+			id, err := hub.StreamAction(ctx, pipelineGuardPlugin, pipelineGuardRequest(catalog))
+			require.NoError(t, err)
+			ready, err := hub.AttachStreamAction(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady}}, ready)
+			close(start)
+			require.Equal(t, first, receiveConsentTest(t, history.frames))
+			require.Equal(t, ActionSnapshot{Sequence: 2, Event: ActionEventDTO{Type: sdkaction.EventProgress, Data: progress}}, receiveConsentTest(t, public))
+
+			require.NoError(t, hub.CancelStreamAction(ctx, id))
+			operationID := receiveConsentTest(t, stopped)
+			require.Empty(t, history.outcomes, "stop acknowledgement is not a terminal outcome")
+			close(finish)
+
+			require.Equal(t, second, receiveConsentTest(t, history.frames))
+			require.Equal(t, final, receiveConsentTest(t, history.frames))
+			require.Equal(t, sdkaction.OutcomeCancelled, receiveConsentTest(t, history.outcomes))
+			require.Empty(t, public)
+
+			record, err := activity.CurrentOwnedTask(nativeActionOwnerPrefix+pipelineGuardPlugin, operationID)
+			require.NoError(t, err)
+			require.Equal(t, string(sdkaction.OutcomeCancelled), record.Task.State)
+			encoded, err := json.Marshal(record)
+			require.NoError(t, err)
+			require.NotContains(t, string(encoded), first.Resources[0].ID)
+			require.NotContains(t, string(encoded), second.Resources[0].ID)
+		})
+	}
+}
+
+type preparedAffectedTestProvider struct{ *bulkTestProvider }
+
+func (p preparedAffectedTestProvider) Features(ctx context.Context) (resource.FeatureSet, error) {
+	features, err := p.bulkTestProvider.Features(ctx)
+	features.Traits = append(features.Traits, resource.FeaturePreparedActions)
+	return features, err
+}
+
+func (preparedAffectedTestProvider) StreamAction(context.Context, resource.ActionRequest, chan<- actionStreamEvent) error {
+	return errors.New("prepared action dispatched through the ordinary stream")
+}
+
+func (p preparedAffectedTestProvider) StreamActionPrepared(ctx context.Context, request resource.ActionRequest, _ resource.ResourceType, out chan<- actionStreamEvent) error {
+	return p.bulkTestProvider.StreamAction(ctx, request, out)
+}
+
+type actionAffectedTestHistory struct {
+	frames   chan *sdkaction.AffectedFrame
+	outcomes chan sdkaction.Outcome
+}
+
+func (h *actionAffectedTestHistory) BindActionRun(context.Context, RunStart) RunObserver { return h }
+func (h *actionAffectedTestHistory) Affected(frame *sdkaction.AffectedFrame)             { h.frames <- frame }
+func (h *actionAffectedTestHistory) Finish(outcome sdkaction.Outcome)                    { h.outcomes <- outcome }
 
 func TestRecordedRetirementDeliveryFencesOverlappingShutdown(t *testing.T) {
 	registry := newRuns(nil)

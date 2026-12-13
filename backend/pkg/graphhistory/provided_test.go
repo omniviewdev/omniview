@@ -53,6 +53,12 @@ func TestOpenWithoutAProviderIsTheBackendThatIsNotInThisBuild(t *testing.T) {
 	assert.True(t, said)
 	assert.Equal(t, ReasonNotInBuild, reason)
 	require.ErrorIs(t, backend.Update(Population{Environment: "e", Type: "t", Scope: ""}, nil, nil), ErrUnavailable, "the sink discards and says so")
+
+	page, err := backend.ActionRuns(ctx, ActionRunsQuery{Node: Ref{Environment: "e", Type: "t", Name: "n"}, Allow: []Population{{Environment: "e", Type: "t"}}})
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.Empty(t, page.Runs)
+	assert.Empty(t, page.Next)
+	require.ErrorIs(t, backend.RecordActionRun(ctx, ActionRun{Environment: "e"}), ErrUnavailable)
 }
 
 // graph-history: remove at publication

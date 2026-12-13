@@ -182,6 +182,7 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	reservation.detachOnly = mode == sdkaction.CancellationDetach
 	if recording != nil {
 		reservation.record = func(snapshot ActionSnapshot) { recordActionSnapshot(recording, snapshot) }
+		reservation.affected, _ = recording.(actionAffectedObserver)
 	}
 	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
 	if ok && action.ActionCancellation && action.Request.OperationID != "" && mode == sdkaction.CancellationStop {
@@ -598,6 +599,9 @@ func actionEvent(event actionStreamEvent, validators actionEventValidators, requ
 }
 
 func actionEventValidator(event actionStreamEvent, validators actionEventValidators) (*sdkaction.Validator, error) {
+	if event.Affected != nil {
+		return nil, actionProtocolError("The provider mixed affected-resource evidence with another event.")
+	}
 	var validator *sdkaction.Validator
 	switch event.Type {
 	case sdkaction.EventReady, sdkaction.EventCancelled:
@@ -639,6 +643,7 @@ func (h *Hub) runActionStream(ctx context.Context, handle *actionHandle, events 
 	if diagnostic != nil && diagnostic.observationDone != nil {
 		defer close(diagnostic.observationDone)
 	}
+	var affected sdkaction.AffectedSequence
 	for {
 		if completed && len(events) == 0 {
 			// EOF or an RPC error without a validated terminal event does
@@ -661,7 +666,7 @@ func (h *Hub) runActionStream(ctx context.Context, handle *actionHandle, events 
 				events = nil
 				continue
 			}
-			if h.observeActionStreamEvent(ctx, handle, diagnostic, event, validators, fence) {
+			if h.observeActionStreamEvent(ctx, handle, diagnostic, event, validators, fence, &affected) {
 				return
 			}
 		}
@@ -674,7 +679,18 @@ func (h *Hub) loseStreamObservation(ctx context.Context, handle *actionHandle, d
 }
 
 // observeActionStreamEvent reports whether the stream observation has ended.
-func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle, diagnostic *actionDiagnostic, event actionStreamEvent, validators actionEventValidators, fence actionStreamFence) bool {
+func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle, diagnostic *actionDiagnostic, event actionStreamEvent, validators actionEventValidators, fence actionStreamFence, affected *sdkaction.AffectedSequence) bool {
+	if event.Type == sdkaction.EventAffected {
+		if event.Data != nil || event.Error != nil || event.Activity != nil || affected.Accept(event.Affected) != nil {
+			h.loseStreamObservation(ctx, handle, diagnostic, actionProtocolError("The provider sent invalid affected-resource evidence."))
+			return true
+		}
+		if err := h.runs.observeAffected(ctx, handle, event.Affected, fence.verify); err != nil {
+			h.loseStreamObservation(ctx, handle, diagnostic, err)
+			return true
+		}
+		return false
+	}
 	if event.Type == sdkaction.EventReady {
 		h.loseStreamObservation(ctx, handle, diagnostic, actionProtocolError("The provider repeated action readiness."))
 		return true

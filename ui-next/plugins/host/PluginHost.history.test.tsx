@@ -101,7 +101,7 @@ const recording = (...connections: readonly string[]): RecordedState => recorded
 function sourceOf(recorded: HistorySource['recorded']): HistorySource {
   const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
   return {
-    reads: { info: () => answered(INFO), neighbourhood: never, changes: never, coverage: never, history: never, find: never },
+    reads: { info: () => answered(INFO), neighbourhood: never, changes: never, coverage: never, history: never, actionRuns: never, find: never },
     changes: createFollowerDouble().follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     recorded,

@@ -248,7 +248,7 @@ func newDiagnosticHub(t *testing.T, stream diagnosticStream) *Hub {
 	}, nil)
 	service, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
 	require.NoError(t, err)
-	hub.SetRecorder(NewRecorder(service, nil))
+	hub.SetRecorder(NewRecorder(service, nil, nil))
 	t.Cleanup(func() {
 		hub.Runs().StopAll()
 		require.NoError(t, service.Shutdown())

@@ -1,5 +1,6 @@
 import { Call, type CancellablePromise } from '@wailsio/runtime';
 import type {
+  GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
@@ -40,6 +41,10 @@ export function Info(request: GraphHistoryInfoRequest): CancellablePromise<Graph
 /** The versions of one resource, newest first. */
 export function History(request: GraphHistoryRequest): CancellablePromise<GraphHistoryVersions> {
   return Call.ByName(`${service}.History`, request);
+}
+/** Terminal action runs linked to one exact resource incarnation, newest first. */
+export function actionRuns(request: GraphHistoryRequest): CancellablePromise<GraphActionRunsResult> {
+  return Call.ByName(`${service}.ActionRuns`, request);
 }
 /** The resources around one resource at an instant. */
 export function Neighbourhood(request: GraphHistoryNeighbourhoodRequest): CancellablePromise<GraphHistoryNeighbourhood> {

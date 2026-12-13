@@ -30,6 +30,7 @@ export const graphPage = createGraphPage({
       changes: (request) => GraphHistoryClient.Changes(request),
       coverage: (request) => GraphHistoryClient.Coverage(request),
       history: (request) => GraphHistoryClient.History(request),
+      actionRuns: (request) => GraphHistoryClient.actionRuns(request),
       find: (request) => GraphHistoryClient.Find(request),
       statement: (request) => GraphHistoryClient.Statement(request),
       catalog: (request) => GraphHistoryClient.Catalog(request),

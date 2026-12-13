@@ -17,9 +17,14 @@ import (
 type recorder struct {
 	mu       sync.Mutex
 	failures []string
+	cleanups []func()
 }
 
 func (r *recorder) Helper() {}
+
+func (r *recorder) Cleanup(cleanup func()) {
+	r.cleanups = append(r.cleanups, cleanup)
+}
 
 func (r *recorder) Errorf(format string, args ...any) {
 	r.mu.Lock()
@@ -38,6 +43,11 @@ func attempt(sentence graphhistorytest.Sentence, harness graphhistorytest.Harnes
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer func() {
+			for i := len(recorded.cleanups) - 1; i >= 0; i-- {
+				recorded.cleanups[i]()
+			}
+		}()
 		sentence.Run(recorded, harness)
 	}()
 	<-done
@@ -85,6 +95,15 @@ func TestEverySentenceFailsForTheWayOfBreakingItThatItIsAbout(t *testing.T) {
 		{"a live sink that waits for a flush", mutLiveNeedsFlush, "promptness: live commits"},
 		{"a reset and a snapshot that name nothing when no resource changed", mutObservationNotNamed, "committed: a reset and a complete snapshot"},
 		{"a sink that drops the commits that come past a bound", mutDropsPastBound, "committed: a handler that does not return"},
+		{"a sink that drops denied attempts", mutActionSkipDenied, "action runs: a denied attempt"},
+		{"a reader that leaks other action links", mutActionLeakyLinks, "action runs: only the exact"},
+		{"a sink that loses action runs at reconnect", mutActionForgetOnReconnect, "action runs: evidence is kept"},
+		{"a reader that reverses the tie break", mutActionPageTiesReverse, "action runs: pages are ordered"},
+		{"a reader that ignores the byte budget", mutActionIgnoresPageBytes, "action runs: projected page bytes"},
+		{"a backend that does not expire actions", mutActionKeepsExpired, "action runs: expiry removes"},
+		{"a reader that exposes a partially cleared environment", mutActionClearExposesPartial, "action runs: a clear hides"},
+		{"a sink that accepts a clear fence at a prior action stamp", mutActionClearAcceptsOldFence, "action runs: a new clear fence"},
+		{"a sink that gates admission with wall-clock time", mutActionUsesWallStart, "action runs: admission, not wall-clock start"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

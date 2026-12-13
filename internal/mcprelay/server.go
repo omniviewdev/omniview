@@ -1047,7 +1047,7 @@ func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *ag
 // dispatchResolvedResource passes the exact, separately approved binding to
 // native admission, where the retained observation and descriptor are checked.
 func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
-	confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
+	exact, confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
 	if err != nil {
 		return nil, err
 	}
@@ -1056,7 +1056,9 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, errAuthority
 	}
 	attempt.unresolved = false
-	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, confirm, r.authority.approveResolvedResource)
+	// Both recording and dispatch use the catalog observed before exact consent.
+	ctx = resource.WithObservation(ctx, tool.Resource.Observation)
+	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err
 	}
@@ -1064,7 +1066,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		return nil, err
 	}
 
-	value, err := DispatchResource(ctx, r.connections, tool, args)
+	value, err := dispatchBoundResource(ctx, r.connections, tool, &exact)
 	// Keep native admission evidence even if retirement fences the reply.
 	attempt.dispatched = err == nil || !attestedNotDispatched(err)
 	if err != nil {

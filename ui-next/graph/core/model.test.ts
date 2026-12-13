@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
+import { actionRun, address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { recordedState } from '../../shell/settings/model/testing';
@@ -1060,6 +1060,47 @@ describe('the History view', () => {
     expect(made.host.calls.coverage).toHaveLength(1);
     expect(made.host.calls.coverage[0]?.request).toMatchObject({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, from: '', to: '' });
     expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'loading' }, gaps: { kind: 'loading' }, list: undefined, selected: undefined });
+  });
+
+  it('reads the exact last incarnation of a removed resource, even for runs that finished after its removal', async () => {
+    const made = await opened({ params: { ...ROUTE, at: '1699950000000000' } });
+    expect(made.host.calls.actionRuns).toHaveLength(0);
+    const last = version('1699800000000000', '1699900000000000', { incarnation: 'removed-uid', endReason: 'removed' });
+    made.host.calls.history[0]?.resolve(versions([last]));
+    await settle();
+
+    const read = made.host.calls.actionRuns[0];
+    expect(made.model.getSnapshot().history.selected?.entry).toMatchObject({ kind: 'removal', last });
+    expect(read?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE, incarnation: 'removed-uid' } }, limit: 50, cursor: '' });
+    const run = actionRun('widget.remove');
+    read?.resolve({ runs: [run], next: '' });
+    await settle();
+
+    expect(made.model.getSnapshot().history.actions).toMatchObject({ kind: 'ready', runs: [run] });
+    expect(made.host.calls.neighbourhood).toHaveLength(0);
+  });
+
+  it('drops a late answer when the selection switches incarnations at the same address', async () => {
+    const made = await opened({ params: ROUTE });
+    const old = version('1699800000000000', '1699900000000000', { incarnation: 'old-uid', endReason: 'removed' });
+    made.host.calls.history[0]?.resolve(versions([version('1699950000000000', '', { incarnation: 'new-uid' }), old]));
+    await settle();
+
+    const stale = made.host.calls.actionRuns[0];
+    expect(stale?.request.target.reference?.incarnation).toBe('new-uid');
+    made.model.selectVersion(`r:${old.to}`);
+    expect(stale?.cancelled()).toBe(true);
+    const newest = made.host.calls.actionRuns[1];
+    expect(newest?.request.target.reference?.incarnation).toBe('old-uid');
+    const run = actionRun('widget.remove');
+    newest?.resolve({ runs: [run], next: '' });
+    await settle();
+    stale?.resolve({ runs: [actionRun('widget.update')], next: '' });
+    await settle();
+
+    made.model.selectVersion(`v:${old.from}`);
+    expect(made.host.calls.actionRuns).toHaveLength(2);
+    expect(made.model.getSnapshot().history.actions).toMatchObject({ kind: 'ready', runs: [run] });
   });
 
   it('lists the versions with the gaps in line, and selects the version that is current', async () => {

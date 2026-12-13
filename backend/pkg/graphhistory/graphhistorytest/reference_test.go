@@ -35,6 +35,15 @@ const (
 	mutNoFrameBeforeSettled
 	mutDropsPastBound
 	mutObservationNotNamed
+	mutActionSkipDenied
+	mutActionLeakyLinks
+	mutActionForgetOnReconnect
+	mutActionPageTiesReverse
+	mutActionKeepsExpired
+	mutActionClearExposesPartial
+	mutActionClearAcceptsOldFence
+	mutActionUsesWallStart
+	mutActionIgnoresPageBytes
 )
 
 const referenceStart = 1_700_000_000_000_000
@@ -52,6 +61,7 @@ type reference struct {
 	holding  map[graphhistory.Population]bool
 	staged   map[graphhistory.Population][]graphhistory.Upsert
 	versions map[graphhistory.Ref][]refVersion
+	actions  referenceActionHistory
 	handler  func(graphhistory.Event)
 	queue    chan graphhistory.Event
 	done     chan struct{}
@@ -83,7 +93,8 @@ func newReference(mutation mutation) *reference {
 	r := &reference{
 		Backend: graphhistory.NewUnavailable(graphhistory.ReasonFile), mutation: mutation, level: graphhistory.PromptnessLive, now: referenceStart,
 		last: make(map[graphhistory.Population]int64), holding: make(map[graphhistory.Population]bool), staged: make(map[graphhistory.Population][]graphhistory.Upsert),
-		versions: make(map[graphhistory.Ref][]refVersion), queue: make(chan graphhistory.Event, capacity), done: make(chan struct{}),
+		versions: make(map[graphhistory.Ref][]refVersion), actions: newReferenceActionHistory(),
+		queue: make(chan graphhistory.Event, capacity), done: make(chan struct{}),
 	}
 	go r.deliver()
 	return r
@@ -125,10 +136,6 @@ func (r *reference) Clock() graphhistory.Instant {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return instant(r.now)
-}
-
-func (r *reference) EnsureEnvironment(context.Context, graphhistory.EnvironmentSpec) (graphhistory.Environment, error) {
-	return "env-ref", nil
 }
 
 func (r *reference) BeginSnapshot(population graphhistory.Population) error {
@@ -378,7 +385,9 @@ func (r *reference) settledLocked(allow []graphhistory.Population) graphhistory.
 	case mutSettledAfterClock:
 		return instant(r.now + 5000)
 	case mutNone, mutNoEvent, mutEventBeforeCommit, mutMissesPopulation, mutNamesNoChange, mutNoOverflow, mutSettledGoesBack, mutSettledOverAll,
-		mutPromptnessIgnored, mutInvalidAccepted, mutDropsHeldOnSwitch, mutLiveNeedsFlush, mutNoFrameBeforeSettled, mutDropsPastBound, mutObservationNotNamed:
+		mutPromptnessIgnored, mutInvalidAccepted, mutDropsHeldOnSwitch, mutLiveNeedsFlush, mutNoFrameBeforeSettled, mutDropsPastBound, mutObservationNotNamed,
+		mutActionSkipDenied, mutActionLeakyLinks, mutActionForgetOnReconnect, mutActionPageTiesReverse, mutActionKeepsExpired, mutActionClearExposesPartial,
+		mutActionClearAcceptsOldFence, mutActionUsesWallStart, mutActionIgnoresPageBytes:
 	}
 	settled := r.now
 	oldest := int64(0)
@@ -462,9 +471,16 @@ func (r *reference) Catalog(_ context.Context, query graphhistory.CatalogQuery) 
 func harness(mutation mutation) graphhistorytest.Harness {
 	var opened *reference
 	return graphhistorytest.Harness{
-		Open: func(_ graphhistorytest.T) graphhistory.Backend {
-			opened = newReference(mutation)
-			return opened
+		Open: func(t graphhistorytest.T) graphhistory.Backend {
+			ref := newReference(mutation)
+			opened = ref
+			if test, ok := t.(interface{ Cleanup(func()) }); ok {
+				test.Cleanup(func() {
+					_ = ref.Close(context.Background())
+					<-ref.done
+				})
+			}
+			return ref
 		},
 		Pass: func() { opened.pass() },
 		Hold: func(_ graphhistorytest.T, _ graphhistory.Backend, populations ...graphhistory.Population) func() {

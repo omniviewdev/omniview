@@ -591,7 +591,12 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	sent = true
-	return c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	result, err := c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
+		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
+		actions.BindDeleteResultReference(ctx, consent, result.Reference)
+	}
+	return result, err
 }
 
 func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {

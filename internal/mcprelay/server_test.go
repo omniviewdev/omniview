@@ -250,7 +250,7 @@ func newHarness(t *testing.T) *harness {
 	activity := newRelayActivity(t)
 	relay := New(Options{
 		Log: logging.NewNop(), Store: store, Tools: fakeTools, Connections: connections, Version: "test",
-		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
 	})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
@@ -487,7 +487,7 @@ func (p *lazyCatalogProvider) completedActions() int {
 	return p.actionCalls
 }
 
-func newNativeRelayHarness(t *testing.T, source *generatedNativeSource) (*harness, *lazyCatalogProvider, func()) {
+func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history actions.RunHistory) (*harness, *lazyCatalogProvider, func()) {
 	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
@@ -509,7 +509,7 @@ func newNativeRelayHarness(t *testing.T, source *generatedNativeSource) (*harnes
 	activity := newRelayActivity(t)
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: toolController, Connections: ctrl, Authority: authority,
-		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, history),
 	})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
@@ -521,7 +521,7 @@ func newNativeRelayHarness(t *testing.T, source *generatedNativeSource) (*harnes
 }
 
 func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
-	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true})
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true}, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_read", ToolOverride{Confirm: new(true)}))
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_discover", ToolOverride{Confirm: new(true)}))
 	presenter := h.presenter

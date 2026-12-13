@@ -39,7 +39,7 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 			provider.replyErr = tc.reply
 			input := pipelineGuardRequest(fixture)
 			ctx = invocation.NewScope(invocation.ExternalAgent).Context(ctx)
-			ctx, run, err := NewAgentRecorder(service).Begin(ctx, Confirmation{
+			ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
 				PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
 				SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
 			})
@@ -76,11 +76,15 @@ func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
 	service := usePipelineGuardRecorder(t, hub)
 	input := pipelineGuardRequest(fixture)
 	ctx = invocation.NewScope(invocation.ExternalAgent).Context(ctx)
-	ctx, run, err := NewAgentRecorder(service).Begin(ctx, Confirmation{
+	history := newTestRunHistory()
+	ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
 		SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
 	})
 	require.NoError(t, err)
+	exact := input
+	exact.ExpectedDescriptor = &fixture.list[0]
+	run.BindEvidence(ctx, pipelineGuardPlugin, exact)
 	_, err = hub.Action(ctx, pipelineGuardPlugin, input)
 	requirePipelineCode(t, err, "FORBIDDEN")
 	require.Zero(t, provider.dispatches.Load())
@@ -92,13 +96,16 @@ func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, "denied", records[0].Task.State)
+	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
+	history.requireEnd(t, run.ID(), sdkaction.OutcomeDenied)
+	require.Empty(t, history.ends)
 }
 
 func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	service, err := hostactivity.NewService(root, nil)
 	require.NoError(t, err)
-	ctx, run, err := NewAgentRecorder(service).Begin(t.Context(), Confirmation{
+	ctx, run, err := NewAgentRecorder(service, nil).Begin(t.Context(), Confirmation{
 		MCPName: "alpha_resource_action", PluginID: "alpha", ConnectionID: "cluster",
 		SessionID: agentTestSession, CredentialID: "credential-proof", InvocationID: "private-invocation",
 		ArgumentsJSON: `{"token":"arg-secret"}`, Title: "consent-title", Message: "consent-message", Label: "consent-label",
@@ -106,7 +113,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 		Target: invocation.Target{Action: "restart", Object: "private-object", Scope: map[string]string{"scope": "private-scope"}},
 	})
 	require.NoError(t, err)
-	_, exactRun, err := NewAgentRecorder(service).Begin(ctx, Confirmation{
+	_, exactRun, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
 		PluginID: "alpha", ConnectionID: "cluster", SessionID: agentTestSession, Effect: string(sdkaction.EffectDestructive),
 	})
 	require.NoError(t, err)
@@ -143,7 +150,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 
 func TestAgentActivityRecordsUnresolvedGroupOutcomesButNotRead(t *testing.T) {
 	service := newRecorderTestService(t)
-	recorder := NewAgentRecorder(service)
+	recorder := NewAgentRecorder(service, nil)
 	_, run, err := recorder.Begin(t.Context(), Confirmation{Effect: string(sdkaction.EffectRead)})
 	require.NoError(t, err)
 	require.Nil(t, run)
@@ -173,10 +180,17 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	service, err := hostactivity.NewService(root, nil)
 	require.NoError(t, err)
-	_, run, err := NewAgentRecorder(service).Begin(t.Context(), Confirmation{
-		PluginID: "alpha", SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
+	history := newTestRunHistory()
+	ctx, run, err := NewAgentRecorder(service, history).Begin(t.Context(), Confirmation{
+		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
 	})
 	require.NoError(t, err)
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	exact := pipelineGuardRequest(fixture)
+	exact.ExpectedDescriptor = &fixture.list[0]
+	run.BindEvidence(ctx, pipelineGuardPlugin, exact)
+	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
 	lastDurable := run.Current()
 	require.NoError(t, root.Remove("activities.json"))
 	require.NoError(t, root.MkdirAll("activities.json", 0700))
@@ -191,6 +205,7 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	run.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	commitErr := run.Finish(sdkaction.OutcomeFailed)
 	require.Error(t, commitErr)
+	history.requireEnd(t, run.ID(), sdkaction.OutcomeSucceeded)
 	outcome, observed := run.Outcome()
 	require.True(t, observed)
 	require.Equal(t, sdkaction.OutcomeSucceeded, outcome)
@@ -200,6 +215,7 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	// replace it even if the durable store becomes available again.
 	require.ErrorIs(t, run.Finish(sdkaction.OutcomeUnknown), commitErr)
 	require.Equal(t, lastDurable, run.Current())
+	require.Empty(t, history.ends)
 }
 
 func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
@@ -208,7 +224,7 @@ func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
 	ctx, err := invocation.NewBoundary(nil).Admit(ctx, "resource.Action", invocation.Target{Provider: "alpha"})
 	require.NoError(t, err)
-	run, err := NewRecorder(service, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
+	run, err := NewRecorder(service, nil, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
 	require.NoError(t, err)
 	denyRecording(run, nil)
 	run.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})

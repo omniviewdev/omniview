@@ -44,7 +44,7 @@ describe('what the first open reads', () => {
     const made = await opened({ params: MAP });
 
     expect(made.model.getSnapshot().schema.shown).toBe(true);
-    expect(counts(made)).toEqual({ info: 1, neighbourhood: 0, changes: 0, coverage: 0, history: 0, find: 0, statement: 0, joins: 1, carriers: 0, catalog: 1 });
+    expect(counts(made)).toEqual({ info: 1, neighbourhood: 0, changes: 0, coverage: 0, history: 0, actionRuns: 0, find: 0, statement: 0, joins: 1, carriers: 0, catalog: 1 });
     expect(made.host.calls.joins[0]?.request).toMatchObject({ text: JOINS_STATEMENT });
     expect(made.host.calls.joins[0]?.request.maxRows).toBeGreaterThan(0);
     expect(made.host.calls.joins[0]?.request.maxRows).toBeLessThanOrEqual(LIST_ROWS);
@@ -53,7 +53,7 @@ describe('what the first open reads', () => {
   it('reads no more when the answers are in: the sense of each relationship came with the joins', async () => {
     const made = await first();
 
-    expect(counts(made)).toEqual({ info: 1, neighbourhood: 0, changes: 0, coverage: 0, history: 0, find: 0, statement: 0, joins: 1, carriers: 0, catalog: 1 });
+    expect(counts(made)).toEqual({ info: 1, neighbourhood: 0, changes: 0, coverage: 0, history: 0, actionRuns: 0, find: 0, statement: 0, joins: 1, carriers: 0, catalog: 1 });
   });
 
   it('is not the first open with a resource centred or a time chosen: none of it is read', async () => {

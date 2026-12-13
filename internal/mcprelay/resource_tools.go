@@ -770,13 +770,17 @@ func (binding *ResourceBinding) InvocationTarget(raw []byte) (invocation.Target,
 	if err != nil {
 		return invocation.Target{}, err
 	}
+	return binding.invocationTarget(args, target), nil
+}
+
+func (binding *ResourceBinding) invocationTarget(args resourceArguments, target resourcev2.ReadTarget) invocation.Target {
 	out := invocation.Target{Provider: binding.PluginID, Connection: binding.Route.Connection, ResourceType: binding.Type}
 	if binding.Types != nil {
 		out.ResourceType = args.Reference.Address.Type
 	}
 	if binding.Operation == "resource.ScopeValues" {
 		out.Scope = map[string]string{resourceDimensionField: args.Dimension}
-		return out, nil
+		return out
 	}
 	if args.Reference != nil {
 		encoded, _ := json.Marshal(args.Reference.Address.Scope)
@@ -792,7 +796,29 @@ func (binding *ResourceBinding) InvocationTarget(raw []byte) (invocation.Target,
 	if binding.Action != "" {
 		out.Action = binding.Action
 	}
-	return out, nil
+	return out
+}
+
+// resourceInvocation carries the decoded arguments used by the authority and
+// native dispatch. Consent JSON is never a source of run evidence.
+type resourceInvocation struct {
+	args   resourceArguments
+	target resourcev2.ReadTarget
+}
+
+func (binding *ResourceBinding) runEvidence(exact *resourceInvocation) (resourcev2.ActionRequest, bool) {
+	switch {
+	case binding.Operation == opResourceAction:
+		return binding.actionRequest(exact.args, exact.target), true
+	case binding.Operation == opResourceMutate && binding.Verb == string(resourcev2.OperationDelete):
+		return resourcev2.ActionRequest{
+			Route: binding.Route, Reference: *exact.args.Reference, Action: actions.DeleteActionID, Input: exact.args.Input,
+			TypeTarget: nil, ExpectedDescriptor: nil, OperationID: "",
+		}, true
+	default:
+		var noEvidence resourcev2.ActionRequest
+		return noEvidence, false
+	}
 }
 
 func DispatchResource(ctx context.Context, service resource.Service, tool ToolInfo, raw json.RawMessage) (any, error) {
@@ -804,9 +830,12 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 	if err != nil {
 		return nil, actions.MCPPreflightError(err)
 	}
-	// Native admission checks the original observation, including its catalog
-	// stamp. A fresh observation here could bless a change after exact consent.
 	ctx = resource.WithObservation(ctx, binding.Observation)
+	return dispatchBoundResource(ctx, service, tool, &resourceInvocation{args: args, target: target})
+}
+
+func dispatchBoundResource(ctx context.Context, service resource.Service, tool ToolInfo, exact *resourceInvocation) (any, error) {
+	binding, args, target := tool.Resource, exact.args, exact.target
 	switch binding.Operation {
 	case "resource.ScopeValues":
 		values, err := service.ScopeValues(ctx, binding.PluginID, binding.Route, args.Dimension)
@@ -855,7 +884,7 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 	return nil, actions.MCPPreflightError(resourcev2.NewError(codeUnsupported, "unsupported resource tool lane"))
 }
 
-func dispatchResourceAction(ctx context.Context, service resource.Service, binding *ResourceBinding, args resourceArguments, target resourcev2.ReadTarget) (any, error) {
+func (binding *ResourceBinding) actionRequest(args resourceArguments, target resourcev2.ReadTarget) resourcev2.ActionRequest {
 	var request resourcev2.ActionRequest
 	request.Route, request.Action, request.Input = binding.Route, binding.Action, args.Input
 	request.ExpectedDescriptor = binding.ActionDescriptor
@@ -864,6 +893,11 @@ func dispatchResourceAction(ctx context.Context, service resource.Service, bindi
 	} else {
 		request.Reference = *args.Reference // Checked by binding.arguments.
 	}
+	return request
+}
+
+func dispatchResourceAction(ctx context.Context, service resource.Service, binding *ResourceBinding, args resourceArguments, target resourcev2.ReadTarget) (any, error) {
+	request := binding.actionRequest(args, target)
 	ctx = actions.WithActionObservation(ctx, binding.actionObservation)
 	value, err := actions.DispatchMCPResourceAction(ctx, service, binding.PluginID, request)
 	if err != nil {

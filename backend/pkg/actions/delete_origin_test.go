@@ -56,7 +56,7 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 		require.NoError(t, activity.Shutdown())
 	})
 	f := &wailsDeleteOriginFixture{prompt: make(chan struct{}, 1), decision: make(chan bool)}
-	hub.SetRecorder(NewRecorder(activity, nil))
+	hub.SetRecorder(NewRecorder(activity, nil, nil))
 	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(ctx context.Context, _ Confirmation) (bool, error) {
 		f.prompt <- struct{}{}
 		select {
@@ -69,10 +69,10 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	controller := &wailsLaneController{
 		Hub: hub, withdrawDelete: hub.WithdrawDelete,
 		delete: func(ctx context.Context, plugin string, input DeleteBatchRequest) (DeleteBatchResult, error) {
-			return hub.RunNativeDeleteBatch(ctx, plugin, input, func(_ context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
+			return hub.RunNativeDeleteBatch(ctx, plugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 				lifetime, release := context.WithCancel(t.Context())
 				return NativeDeletePlan{
-					Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
+					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
 					Evidence: make([]*DeleteEvidence, len(requests)), Release: release,
 					Recheck: func(ctx context.Context) error {
 						f.rechecks.Add(1)

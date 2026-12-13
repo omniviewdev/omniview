@@ -26,6 +26,10 @@ func (u unavailable) History(context.Context, HistoryQuery) (HistoryResult, erro
 	return HistoryResult{}, u.err()
 }
 
+func (u unavailable) ActionRuns(context.Context, ActionRunsQuery) (ActionRunsResult, error) {
+	return ActionRunsResult{}, u.err()
+}
+
 func (u unavailable) Neighbourhood(context.Context, NeighbourhoodQuery) (NeighbourhoodResult, error) {
 	return NeighbourhoodResult{}, u.err()
 }
@@ -53,6 +57,9 @@ func (u unavailable) Catalog(context.Context, CatalogQuery) (CatalogResult, erro
 func (u unavailable) EnsureEnvironment(context.Context, EnvironmentSpec) (Environment, error) {
 	return "", u.err()
 }
+
+func (u unavailable) RecordActionRun(context.Context, ActionRun) error { return u.err() }
+
 func (u unavailable) BeginSnapshot(Population) error              { return u.err() }
 func (u unavailable) SnapshotPart(Population, []Upsert) error     { return u.err() }
 func (u unavailable) EndSnapshot(Population, bool) error          { return u.err() }
