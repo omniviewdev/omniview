@@ -392,6 +392,72 @@ describe('Tabs', () => {
     expect(root.getAttribute('style')).toBe(before);
     expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
+
+  describe('the segmented variant', () => {
+    // jsdom lays nothing out: every box is 0 by 0. A layout is given here as the faces' offsets, 80 px each, the first 2 px in from the
+    // strip's padding edge (its inset), so the thumb has a face to follow.
+    const layOut = () => {
+      const faceIndex = (element: HTMLElement) => (element.getAttribute('role') === 'tab' ? [...(element.parentElement?.querySelectorAll('[role="tab"]') ?? [])].indexOf(element) : -1);
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return faceIndex(this) >= 0 ? 80 : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+        const at = faceIndex(this);
+        return at >= 0 ? 2 + at * 80 : 0;
+      });
+    };
+
+    function Segmented({ initial = 'overview' }: { readonly initial?: string }) {
+      const [selected, setSelected] = useState(initial);
+      return <Tabs id="seg" label="Item sections" variant="segmented" tabs={TABS} selected={selected} onSelect={setSelected} />;
+    }
+
+    const thumb = () => screen.getByRole('tablist').querySelector<HTMLElement>('[data-ov-part="tab-thumb"]');
+
+    it('names its variant on the strip, and the plain strip names none', () => {
+      const { unmount } = render(<Segmented />);
+      expect(screen.getByRole('tablist').getAttribute('data-ov-variant')).toBe('segmented');
+      unmount();
+      render(<Harness />);
+      expect(screen.getByRole('tablist').hasAttribute('data-ov-variant')).toBe(false);
+    });
+
+    it('draws a decorative thumb under the selected face, at its offset and of its width', () => {
+      layOut();
+      render(<Segmented initial="items" />);
+      const drawn = thumb();
+      expect(drawn).not.toBeNull();
+      expect(drawn?.getAttribute('aria-hidden')).toBe('true');
+      expect(drawn?.style.getPropertyValue('--_thumb-x')).toBe('82px');
+      expect(drawn?.style.getPropertyValue('--_thumb-w')).toBe('80px');
+      expect(screen.getByRole('tablist').getAttribute('data-ov-thumb')).toBe('true');
+      // the thumb is no tab: the strip still holds one tab per item
+      expect(screen.getAllByRole('tab')).toHaveLength(4);
+    });
+
+    it('moves the thumb with the selection, by the pointer and by the arrows', () => {
+      layOut();
+      render(<Segmented />);
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('2px');
+      fireEvent.click(tab('YAML'));
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('242px');
+      tab('YAML').focus();
+      press(tab('YAML'), 'ArrowRight');
+      expect(thumb()?.style.getPropertyValue('--_thumb-x')).toBe('2px');
+    });
+
+    it('draws no thumb before there is a layout: the selected face paints itself then', () => {
+      render(<Segmented />);
+      expect(thumb()).toBeNull();
+      expect(screen.getByRole('tablist').hasAttribute('data-ov-thumb')).toBe(false);
+    });
+
+    it('draws no thumb on the plain strip, laid out or not', () => {
+      layOut();
+      render(<Harness />);
+      expect(thumb()).toBeNull();
+    });
+  });
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a strip is shown in.
@@ -412,6 +478,8 @@ const MATRIX: Readonly<Record<string, Row>> = {
   ManyTabsInNarrowBox: { names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'], selected: 'Overview', id: 'tabs-narrow' },
   WithPanel: { names: COUNTED, selected: 'Overview', id: 'tabs-panel' },
   OneTab: { names: ['Overview'], selected: 'Overview', id: 'tabs-one' },
+  Segmented: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Items 3', id: 'tabs-segmented' },
+  SegmentedBesideControls: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-segmented-row' },
 };
 
 describe('Tabs examples: the a11y matrix', () => {
@@ -577,5 +645,41 @@ describe('the Tabs stylesheet', () => {
   });
   it('draws the focus of the panel inside it, as the face and the page region do', () => {
     expect(rule('.panel:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
+  });
+
+  it('draws the segmented strip as one control: the control height outside, a 2 px inset, the inactive tab well and edge, the tab radius', () => {
+    expect(rule('.root[data-ov-variant=\'segmented\']')).toMatchObject({
+      position: 'relative',
+      display: 'inline-flex',
+      gap: '0',
+      'min-height': 'var(--ov-control-height)',
+      padding: 'var(--ov-spacing-2)',
+      border: '1px solid var(--ov-tab-inactive-border)',
+      'border-radius': 'var(--ov-radius-tab)',
+      'background-color': 'var(--ov-tab-inactive-bg)',
+    });
+  });
+
+  it('fits a segmented face inside the control height: a 2 px inset and a 1 px edge on each side, the control radius nested in the tab radius', () => {
+    expect(rule('[data-ov-variant=\'segmented\'] > .tab')).toMatchObject({
+      'min-height': 'calc(var(--ov-control-height) - 6px)',
+      padding: '0 var(--ov-spacing-8)',
+      'border-radius': 'var(--ov-radius-control)',
+    });
+  });
+
+  it('paints the selection on the thumb once there is one, with the tab fill and edge, and moves it with the motion tokens', () => {
+    expect(rule('[data-ov-thumb=\'true\'] > .tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'transparent', 'background-color': 'transparent' });
+    expect(rule('.thumb')).toMatchObject({
+      position: 'absolute',
+      'border-color': 'var(--ov-tab-border)',
+      'background-color': 'var(--ov-tab-bg)',
+      'border-radius': 'var(--ov-radius-control)',
+      width: 'var(--_thumb-w)',
+      transform: 'translateX(var(--_thumb-x))',
+      'transition-property': 'transform, width',
+      'transition-duration': 'var(--ov-duration-short)',
+      'transition-timing-function': 'var(--ov-easing-standard)',
+    });
   });
 });
