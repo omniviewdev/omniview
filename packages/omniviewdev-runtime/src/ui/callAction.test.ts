@@ -266,6 +266,29 @@ describe('callAction', () => {
     expect(transport.call).not.toHaveBeenCalled();
   });
 
+  it('checks current once at send, after authorization and exact encoding', async () => {
+    const steps: string[] = [];
+    transport.call.mockImplementationOnce(async () => {
+      steps.push('send');
+      return answerReply;
+    });
+    const input: Value = {
+      kind: 'string',
+      get value() {
+        steps.push('encode');
+        return SENT;
+      },
+    };
+
+    await expect(callHostAction({
+      pluginID, request: { ...request, input },
+      authorize: async () => { steps.push('authorize'); return true; },
+      current: () => { steps.push('current'); return true; },
+    })).resolves.toBe(answer);
+
+    expect(steps).toEqual(['authorize', 'encode', 'current', 'send']);
+  });
+
   it('does not dispatch after authorization refuses the action', async () => {
     const pending = callHostAction({ pluginID, request, authorize: async () => false });
 
@@ -295,6 +318,26 @@ describe('callAction', () => {
 
   it('does not dispatch a targetless request passed from untyped plugin code', async () => {
     const untyped = { route: { connection: '' }, action: request.action, input: request.input } as ActionRequest;
+
+    expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['inherits its address', () => Object.create({ address: request.reference!.address })],
+    ['drops its address during serialization', () => {
+      const reference = {
+        get incarnation() {
+          Reflect.deleteProperty(reference, 'address');
+          return undefined;
+        },
+        address: request.reference!.address,
+      };
+      return reference;
+    }],
+    ['shadows its type using a Go JSON alias', () => ({ address: { type: 'widgets/v2', Type: '' } })],
+  ] as const)('does not send a plugin resource action whose target %s', async (_description, reference) => {
+    const untyped = { ...request, reference: reference() } as ActionRequest;
 
     expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
     expect(transport.call).not.toHaveBeenCalled();

@@ -1,0 +1,367 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+type bulkTestProvider struct {
+	*registryTestProvider
+	unary  func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error)
+	stream func(context.Context, resourcev2.ActionRequest, chan<- actionStreamEvent) error
+}
+
+func (p *bulkTestProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return p.unary(ctx, request)
+}
+
+func (p *bulkTestProvider) StreamAction(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+	return p.stream(ctx, request, out)
+}
+
+type bulkTestFixture struct {
+	hub      *Hub
+	catalog  *registryFixture
+	provider *bulkTestProvider
+	activity *hostactivity.Service
+	ctx      context.Context
+	input    BulkRequest
+}
+
+func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.Authorizer) bulkTestFixture {
+	t.Helper()
+	catalog := newRegistryFixture(t, 1, 1)
+	catalog.catalog.Stamp.Generation = WithProviderGeneration(catalog.catalog.Stamp.Generation, "test-generation")
+	descriptor := &catalog.list[0]
+	descriptor.Scope, descriptor.Effect, descriptor.Bulk, descriptor.Streaming = sdkaction.ScopeInstance, sdkaction.EffectWrite, true, stream
+	descriptor.Label, descriptor.ParamsSchema = "Restart deployments", nil
+	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	provider := &bulkTestProvider{registryTestProvider: &catalog.p, unary: nil, stream: nil}
+	source := catalog.source(ctx)
+	source.Provider = provider
+	hub := New(diagnosticHost{boundary: invocation.NewBoundary(policy), source: source}, nil)
+	activity := usePipelineGuardRecorder(t, hub)
+	base := pipelineGuardRequest(catalog)
+	requests := make([]resourcev2.ActionRequest, count)
+	for i := range requests {
+		requests[i] = resourcev2.ActionRequest{
+			Route: base.Route,
+			Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+				Provider: base.TypeTarget.Provider, Type: base.TypeTarget.Type, Authority: base.TypeTarget.Authority,
+				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}, ID: fmt.Sprintf("deployment-%d", i),
+			}, Incarnation: new(fmt.Sprintf("instance-%d", i))},
+			TypeTarget: nil, Action: base.Action, ExpectedDescriptor: new(descriptor.Clone()), OperationID: "",
+			Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"replicas": {Kind: "uint64", Uint: "18446744073709551615"}}},
+		}
+	}
+	return bulkTestFixture{hub: hub, catalog: catalog, provider: provider, activity: activity, ctx: ctx, input: BulkRequest{Requests: requests}}
+}
+
+func (f bulkTestFixture) approve() {
+	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return true, nil })))
+}
+
+func (f bulkTestFixture) childStates(parent string) map[string]string {
+	states := make(map[string]string)
+	for _, record := range f.activity.Snapshot().Records {
+		if record.ParentID == parent && record.Source != nil && record.Source.Resource != nil {
+			states[record.Source.Resource.ID] = record.Task.State
+		}
+	}
+	return states
+}
+
+func TestBulkBoundsAndAtomicAdmission(t *testing.T) {
+	for _, count := range []int{0, 1, 3, 50, 51} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			stream := count == 50
+			f := newBulkTestFixture(t, count, stream, nil)
+			confirmations := make(chan Confirmation, count+1)
+			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, request Confirmation) (bool, error) {
+				confirmations <- request
+				return true, nil
+			})))
+			var sends atomic.Int32
+			var recordsAtFirstSend atomic.Int32
+			observeSend := func() {
+				if sends.Add(1) == 1 {
+					recordsAtFirstSend.Store(int32(len(f.activity.Snapshot().Records)))
+				}
+			}
+			f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				observeSend()
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+				observeSend()
+				out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+				out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+				return nil
+			}
+			parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			if count == 0 || count == 51 {
+				requirePipelineCode(t, err, "INVALID_REQUEST")
+				require.Zero(t, f.catalog.loads.Load())
+				require.Empty(t, confirmations)
+				require.Empty(t, f.activity.Snapshot().Records)
+				require.Zero(t, sends.Load())
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, count, sends.Load())
+			require.EqualValues(t, count+1, recordsAtFirstSend.Load())
+			require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State)
+			require.Len(t, f.childStates(parent.ID), count)
+			require.Zero(t, f.hub.Runs().Count())
+			confirmation := receiveConsentTest(t, confirmations)
+			require.Empty(t, confirmations)
+			require.Equal(t, "action-batch", confirmation.Stage)
+			require.Equal(t, "test-generation", confirmation.Generation)
+			require.Equal(t, string(invocation.TrustedUI), confirmation.Origin)
+			require.Empty(t, confirmation.Target.Object)
+			var arguments batchConsentArguments
+			require.NoError(t, json.Unmarshal([]byte(confirmation.ArgumentsJSON), &arguments))
+			require.Equal(t, f.input.Requests[0].Route, arguments.Route)
+			require.Equal(t, f.input.Requests[0].Input, arguments.Input)
+			require.Len(t, arguments.Targets, count)
+			for i, request := range f.input.Requests {
+				require.Equal(t, request.Reference, arguments.Targets[i].Reference)
+			}
+		})
+	}
+}
+
+func TestBulkRejectsDifferentPinsInputsAndDuplicateAddresses(t *testing.T) {
+	for _, change := range []string{"address", "descriptor", "input", "route"} {
+		t.Run(change, func(t *testing.T) {
+			f := newBulkTestFixture(t, 2, false, nil)
+			first, second := &f.input.Requests[0], &f.input.Requests[1]
+			switch change {
+			case "address":
+				first.Reference.Address.Scope = append(first.Reference.Address.Scope, resourcev2.ScopeEntry{Dimension: "project", Value: "a"})
+				second.Reference.Address = first.Reference.Address
+				second.Reference.Address.Scope = []resourcev2.ScopeEntry{first.Reference.Address.Scope[1], first.Reference.Address.Scope[0]}
+			case "descriptor":
+				second.ExpectedDescriptor.Label = "Different restart"
+			case "input":
+				first.Input.Map["delta"] = resourcev2.Value{Kind: "double", Double: math.Copysign(0, -1)}
+				second.Input.Map["delta"] = resourcev2.Value{Kind: "double", Double: 0}
+			case "route":
+				second.Route.Connection = "other-route"
+			}
+			_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			require.Zero(t, f.catalog.loads.Load())
+			require.Empty(t, f.activity.Snapshot().Records)
+		})
+	}
+}
+
+func TestBulkDispatchKeepsExactApprovedInputAndInvocation(t *testing.T) {
+	f := newBulkTestFixture(t, 2, false, nil)
+	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+		f.input.Requests[1].Reference.Address.ID = "substituted"
+		*f.input.Requests[1].Reference.Incarnation = "replacement"
+		f.input.Requests[0].Input.Map["replicas"] = resourcev2.Value{Kind: "uint64", Uint: "0"}
+		return true, nil
+	})))
+	type observed struct {
+		request resourcev2.ActionRequest
+		native  invocation.Request
+		session resourcev2.Session
+	}
+	sends := make(chan observed, 2)
+	f.provider.unary = func(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+		native, _ := invocation.FromContext(ctx)
+		session, _ := resourcev2.SessionFromContext(ctx)
+		sends <- observed{request: request, native: native, session: session}
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), parent.Task.State)
+	for i := range 2 {
+		send := receiveConsentTest(t, sends)
+		id := fmt.Sprintf("deployment-%d", i)
+		require.Equal(t, id, send.request.Reference.Address.ID)
+		require.Equal(t, fmt.Sprintf("instance-%d", i), *send.request.Reference.Incarnation)
+		require.Equal(t, "18446744073709551615", send.request.Input.Map["replicas"].Uint)
+		require.Equal(t, id, send.native.Target().Object)
+		require.Equal(t, invocation.TrustedUI, send.native.Principal().Origin())
+		require.NotEmpty(t, send.session.RequestID)
+		require.Equal(t, send.native.ID(), send.session.RequestID)
+		require.Equal(t, "conn-1", send.session.Connection.ID)
+	}
+}
+
+func TestBulkStopsAfterLossAndReportsKnownFailure(t *testing.T) {
+	f := newBulkTestFixture(t, 4, false, nil)
+	f.approve()
+	f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+		switch request.Reference.Address.ID {
+		case "deployment-0":
+			return resourcev2.Value{Kind: "null"}, nil
+		case "deployment-1":
+			return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "The deployment changed.")
+		case "deployment-2":
+			return resourcev2.Value{}, errors.New("reply lost")
+		default:
+			return resourcev2.Value{Kind: "null"}, nil
+		}
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+	require.Contains(t, parent.Presentation.Message, "1 succeeded")
+	require.Contains(t, parent.Presentation.Message, "1 failed")
+	require.Contains(t, parent.Presentation.Message, "1 unknown")
+	require.Contains(t, parent.Presentation.Message, "1 skipped")
+	require.Equal(t, map[string]string{
+		"deployment-0": "succeeded", "deployment-1": "failed", "deployment-2": "unknown", "deployment-3": "cancelled",
+	}, f.childStates(parent.ID))
+}
+
+func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
+	var revoked atomic.Bool
+	f := newBulkTestFixture(t, 3, false, invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if revoked.Load() && target.Object == "deployment-1" {
+			return errors.New("target write revoked")
+		}
+		return nil
+	}))
+	f.approve()
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		revoked.Store(true)
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "denied", "deployment-2": "succeeded"}, f.childStates(parent.ID))
+}
+
+func TestBulkDoesNotDispatchChangedDescriptorAfterApproval(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+		f.catalog.list[0].Label = "New description of the effect"
+		return true, nil
+	})))
+	var sends atomic.Int32
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		sends.Add(1)
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	require.Zero(t, sends.Load())
+	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
+	require.Equal(t, map[string]string{"deployment-0": "failed", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+}
+
+func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return false, nil })))
+	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
+	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+}
+
+type bulkTestResult struct {
+	record sdkactivity.Record
+	err    error
+}
+
+func startBulkTest(f bulkTestFixture, ctx context.Context) <-chan bulkTestResult {
+	done := make(chan bulkTestResult, 1)
+	go func() {
+		parent, err := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
+		done <- bulkTestResult{record: parent, err: err}
+	}()
+	return done
+}
+
+func TestBulkCancellationSkipsQueuedChildrenAndDoesNotAssumeStop(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.approve()
+	entered := make(chan string, 3)
+	release := make(chan struct{})
+	defer close(release)
+	f.provider.unary = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+		entered <- request.Reference.Address.ID
+		<-release
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := startBulkTest(f, ctx)
+	require.Equal(t, "deployment-0", receiveConsentTest(t, entered))
+	cancel()
+	result := receiveConsentTest(t, done)
+	require.NoError(t, result.err)
+	require.Empty(t, entered)
+	require.Equal(t, string(sdkaction.OutcomeUnknown), result.record.Task.State)
+	require.Equal(t, map[string]string{"deployment-0": "unknown", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(result.record.ID))
+}
+
+func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {
+	f := newBulkTestFixture(t, 3, true, nil)
+	f.approve()
+	firstReady, finishFirst := make(chan struct{}), make(chan struct{})
+	f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+		out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+		switch request.Reference.Address.ID {
+		case "deployment-0":
+			close(firstReady)
+			select {
+			case <-finishFirst:
+				out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		case "deployment-1":
+			// Readiness followed by EOF cannot establish success.
+		default:
+			out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := startBulkTest(f, ctx)
+	receiveConsentTest(t, firstReady)
+	select {
+	case <-done:
+		t.Fatal("batch returned on stream readiness")
+	default:
+	}
+	close(finishFirst)
+	result := receiveConsentTest(t, done)
+	require.NoError(t, result.err)
+	require.Equal(t, string(sdkaction.OutcomeFailed), result.record.Task.State)
+	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "unknown", "deployment-2": "cancelled"}, f.childStates(result.record.ID))
+}
+
+func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
+	f := newBulkTestFixture(t, 1, false, nil)
+	_, err := f.hub.StartResourceAction(f.ctx, sdkactivity.StartResourceActionRequest{
+		PluginID: pipelineGuardPlugin, Request: f.input.Requests[0],
+		Presentation: sdkactivity.Presentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		ParentID: "caller-supplied-parent",
+	})
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	require.Empty(t, f.activity.Snapshot().Records)
+}

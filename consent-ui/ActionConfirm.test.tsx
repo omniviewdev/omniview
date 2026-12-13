@@ -278,9 +278,12 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
 it.each([
   { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
   { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
+  { problem: 'duplicate targets', overrides: { argumentsJSON: batchArguments([batchTarget(1), batchTarget(1)]) } },
   { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
+  { problem: 'unknown input tag', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('"double"', '"unknown"') } },
   { problem: 'missing object identity', overrides: { argumentsJSON: batchArguments([{ reference: { address: { id: 'impostor' } } }]) } },
   { problem: 'wrong access route', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('connection-42', 'foreign') } },
+  { problem: 'foreign provider', overrides: { pluginID: 'foreign', argumentsJSON: batchArguments([batchTarget(1)]) } },
   { problem: 'foreign origin', overrides: { origin: 'external-agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
 ])('fails closed on a batch with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
@@ -367,15 +370,34 @@ it('shows the native command identity and exact parameters without disclosing op
   privateChannel(Response.json({ request: nativeCommand, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
 
-  const dialog = within(await findDialog());
+  const prompt = await findDialog();
+  const dialog = within(prompt);
   expect(dialog.getByText('Extension command')).toBeVisible();
   expect(dialog.getByText('owner-plugin/focus')).toBeVisible();
   expect(dialog.getByText('Action ID').nextElementSibling).toHaveTextContent('sample-plugin/run-editor');
   expect(dialog.getByText('Run editor command')).toBeVisible();
   expect(dialog.getByText('Visible target')).toBeVisible();
   expect(dialog.getByLabelText('Parameters').textContent).toBe(commandParameters);
-  expect(await findDialog()).not.toHaveTextContent(/opaque-subject|opaque-scope/);
+  expect(prompt).not.toHaveTextContent(/opaque-subject|opaque-scope/);
   expect(dialog.queryByRole('img')).toBeNull();
+});
+
+it('can approve an exact command from a context without a connection or display label', async () => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeCommand,
+      target: { ...nativeCommand.target, Connection: '' },
+      argumentsJSON: nativeCommand.argumentsJSON.replace(',"connection":"connection-42","label":"Visible target"', ''),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.queryByText('Context label')).toBeNull();
+  await userEvent.setup().click(dialog.getByRole('button', { name: 'Allow' }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
 });
 
 it.each([

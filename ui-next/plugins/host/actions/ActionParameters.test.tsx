@@ -59,7 +59,7 @@ it('submits nested tagged input with exact signed and unsigned bounds, false and
   text('low', '-9223372036854775808');
   text('high', '18446744073709551614');
   select(dialog, 'enabled', 'False');
-  select(dialog, 'mode', '(empty string)');
+  select(dialog, 'mode', '""');
   click('Continue');
   expect(onSubmit).not.toHaveBeenCalled();
   expect(screen.getByRole('textbox', { name: 'high' })).toHaveAccessibleDescription(/minimum/);
@@ -102,13 +102,24 @@ it('allows explicit integral doubles in an integer schema without rounding plain
   text('count', '18446744073709551616');
   click('Continue');
   expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/64-bit range/);
-  text('count', '1.5');
-  click('Continue');
-  expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/whole number/);
-  expect(onSubmit).not.toHaveBeenCalled();
+  for (const fractional of ['1.5', '1.0000000000000001', '1e-400', '1000e-4', '1.00010e2']) {
+    text('count', fractional);
+    click('Continue');
+    expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/whole number/);
+    expect(onSubmit).not.toHaveBeenCalled();
+  }
   text('count', '1e24');
   click('Continue');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { count: { kind: 'double', value: 1e24 } } });
+});
+
+it.each([['""', ''], ['"(empty string)"', '(empty string)']])('distinguishes the enum literal %s from other options', (option, value) => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['mode'], properties: { mode: { type: 'string', enum: ['', '(empty string)'] } },
+  });
+  select(screen.getByRole('dialog'), 'mode', option);
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { mode: { kind: 'string', value } } });
 });
 
 it('keeps array values in order and distinguishes removing an optional field from supplying an empty value', () => {

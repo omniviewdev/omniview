@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeActionCatalog } from '../../action/catalogJSON';
-import { encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
+import { assertHostActionRequestBudget, encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import type { ActionRequest, HostActionRequest } from './domain';
 
 describe('exact Wails request text', () => {
@@ -85,6 +85,23 @@ describe('exact Wails request text', () => {
     expect(decoded.expectedDescriptor.scope).toBe(scope);
     expect(decoded).not.toHaveProperty('reference');
     expect(decoded).not.toHaveProperty('typeTarget');
+  });
+
+  it('checks the actual nested action descriptor and routing budgets before submitting a batch', () => {
+    const request: ActionRequest = {
+      route: { connection: 'route' },
+      reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'host' } },
+      action: 'resize',
+      expectedDescriptor: {
+        id: 'resize', label: 'Resize', description: '', icon: '', effect: 'write', scope: 'instance', streaming: false,
+        paramsSchema: { type: 'object', properties: { size: { type: 'integer', maximum: '018' } } },
+      },
+      input: { kind: 'null' },
+    };
+    const batch = { lane: 'bulk', request: { requests: [request] } } as const;
+
+    expect(() => assertHostActionRequestBudget('plugin', batch)).toThrow('Invalid action schema number');
+    expect(() => assertHostActionRequestBudget('p'.repeat(64 << 10), batch)).toThrow('Request routing byte limit');
   });
 
   it.each(['01', '1e4097', '1\n', '1,"effect":"read"'])(

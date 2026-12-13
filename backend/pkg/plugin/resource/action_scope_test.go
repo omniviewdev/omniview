@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -30,8 +31,20 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
 			owner := open(1)
-			service := actions.NewService(ctrl, windows)
-			descriptor := sdkaction.Descriptor{ID: "inspect", Scope: tc.scope, Effect: sdkaction.EffectRead}
+			service := actions.NewService(ctrl, windows, nil)
+			descriptor := sdkaction.Descriptor{
+				ID: "inspect", Scope: tc.scope, Effect: sdkaction.EffectRead,
+				Confirmation: &sdkaction.Confirmation{Title: "Inspect", Message: "Inspect the selected scope?", Label: "Continue"},
+			}
+			presented := make(chan actions.Confirmation, 1)
+			ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(ctx context.Context, confirmation actions.Confirmation) (bool, error) {
+				select {
+				case presented <- confirmation:
+					return true, nil
+				case <-ctx.Done():
+					return false, ctx.Err()
+				}
+			})))
 			result := resourcev2.Value{Kind: "int64", Int: "9007199254740993"}
 			checkScope := func(ctx context.Context, route resourcev2.AccessRoute, action string) {
 				t.Helper()
@@ -67,7 +80,11 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 						return nil, nil
 					}
 					request, _ := invocation.FromContext(ctx)
-					checkScope(ctx, route, request.Target().Action)
+					var action string
+					if request.Operation() == "resource.Action" {
+						action = descriptor.ID
+					}
+					checkScope(ctx, route, action)
 					require.Empty(t, typ)
 					return []sdkaction.Descriptor{descriptor}, nil
 				},
@@ -111,12 +128,17 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			forged.OperationID = "renderer-chosen"
 			_, err = run(owner, forged)
 			require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+			_, err = service.Run(owner, plugin, "unary", `{"route":{"connection":""},"action":"inspect","input":{"kind":"null"}}`)
+			require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 			require.Zero(t, dispatches)
+			require.Empty(t, presented)
 
 			out, err := run(owner, request)
 			require.NoError(t, err)
 			require.Equal(t, actions.RunResult{Value: &result}, out)
 			require.Equal(t, 1, dispatches)
+			require.Len(t, presented, 1)
+			require.Equal(t, invocation.Target{Provider: plugin, Connection: tc.route.Connection, Action: descriptor.ID}, (<-presented).Target)
 		})
 	}
 }
@@ -152,6 +174,15 @@ func TestNativeScopedActionObservationsFenceRetirement(t *testing.T) {
 			if scope == sdkaction.ScopePlugin {
 				registerMockPlugin(ctrl, plugin, provider)
 			} else {
+				_, catalogObservation, observeErr := ctrl.ObserveCatalog(ctx, plugin, route)
+				require.NoError(t, observeErr)
+				discovery := catalogObservation.DiscoveryContext(ctx)
+				retained, discoveryErr := ctrl.GetActions(discovery, plugin, route, "")
+				require.NoError(t, discoveryErr)
+				require.Equal(t, list, retained)
+				_, discoveryErr = ctrl.Action(discovery, plugin, request)
+				require.Equal(t, "RESET_REQUIRED", requireAppError(t, discoveryErr).Code)
+
 				ctrl.pluginsMu.Lock()
 				retireErr := ctrl.invalidateStoppedSourceRoutesLocked(plugin, route.Connection)
 				ctrl.pluginsMu.Unlock()
@@ -176,14 +207,35 @@ func TestTargetlessActionsRejectExternalInvocations(t *testing.T) {
 	}
 }
 
+func TestScopedActionDiscoveryRechecksAuthorityBeforePublication(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	allowed := true
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+		if !allowed {
+			return errors.New("native access revoked")
+		}
+		return nil
+	}))
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			allowed = false
+			return []sdkaction.Descriptor{{ID: "inspect", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead}}, nil
+		},
+	})
+	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	list, err := ctrl.GetActions(ctx, "p1", resourcev2.AccessRoute{}, "")
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Nil(t, list)
+}
+
 func TestPluginScopeActionStreamKeepsProviderLifetime(t *testing.T) {
 	const plugin = "p1"
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	windows, open := newActionTestWindows(ctx, t, ctrl.RetireSourceOwner)
 	owner, foreign := open(1), open(2)
-	service := actions.NewService(ctrl, windows)
+	service := actions.NewService(ctrl, windows, nil)
 	descriptor := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Streaming: true}
 	ended := make(chan error, 1)
 	type event = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]
@@ -201,7 +253,7 @@ func TestPluginScopeActionStreamKeepsProviderLifetime(t *testing.T) {
 			return ctx.Err()
 		},
 	}
-	registerMockPlugin(ctrl, plugin, provider)
+	registerMockPlugin(ctrl, plugin, setupGRPCProviderWith(t, provider))
 	request := resourcev2.ActionRequest{Action: descriptor.ID, ExpectedDescriptor: &descriptor, Input: resourcev2.Value{Kind: "null"}}
 	opening, abort := context.WithCancel(owner)
 	defer abort()

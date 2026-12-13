@@ -458,6 +458,38 @@ describe('row focus', () => {
     fireEvent.mouseDown(screen.getByRole('columnheader', { name: 'Name' }));
     expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
   });
+
+  it('reports a different row that a press handler focuses in the same task', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    let target: HTMLElement | undefined;
+    const withControl: Array<DataTableColumn<Item>> = [...columns, {
+      id: 'go', header: 'Go', fit: 'fixed', width: 60,
+      cell: (row) => <button type="button" onMouseDown={row.key === 'k0' ? () => target?.focus() : undefined}>{`Go ${row.name}`}</button>,
+    }];
+    render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={withControl} onRowFocus={onRowFocus} />);
+    target = screen.getByRole('button', { name: 'Go item-1' });
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Go item-0' }));
+    expect(target).toHaveFocus();
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [rows[1], 'k1']]);
+  });
+
+  it('does not keep the pressed row when it unmounts before the region takes focus', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    const draw = (shown: readonly Item[]) => (
+      <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+    );
+    const { rerender } = render(draw(rows));
+    fireEvent.mouseDown(screen.getByText('item-0'));
+    rerender(draw(rows.slice(1)));
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
+
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [undefined, undefined]]);
+  });
 });
 
 describe('rowMenu', () => {
