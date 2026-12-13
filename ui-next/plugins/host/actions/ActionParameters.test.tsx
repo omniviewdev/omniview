@@ -33,7 +33,7 @@ const select = (root: HTMLElement, name: string, option: string) => {
   const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
   fireEvent.change(field, { target: { value: choice.value } });
 };
-const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name, exact: true }));
+const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name }));
 
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {
   expect(needsParameters(descriptor)).toBe(false);
