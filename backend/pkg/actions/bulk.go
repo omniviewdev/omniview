@@ -370,9 +370,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 	tally.finish(parent, title)
 }
 
-func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin ActionObservation, approval *batchApproval) (terminalSnapshot ActionSnapshot, sent bool) {
+func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin ActionObservation, approval *batchApproval) (ActionSnapshot, bool) {
 	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
 	admitted, err := h.admitBulkChild(ctx, pluginID, input)
+	var terminalSnapshot ActionSnapshot
 	defer func() {
 		if err == nil {
 			if terminalSnapshot.Event.Error != nil {
@@ -400,11 +401,13 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 	}
 	streaming := action.Request.ExpectedDescriptor.Streaming
 	observe, terminal := bulkTerminalObserver(recording, proof, streaming)
+	var sent bool
 	if streaming {
 		terminalSnapshot, sent, err = h.observeBulkStream(pluginID, action, recording, proof, observe, terminal)
-		return terminalSnapshot, sent
+	} else {
+		terminalSnapshot, sent = h.observeBulkUnary(pluginID, action, recording, request, proof, observe, terminal)
 	}
-	return h.observeBulkUnary(pluginID, action, recording, request, proof, observe, terminal)
+	return terminalSnapshot, sent
 }
 
 func bulkTerminalObserver(recording Recording, proof *bulkChildProof, streaming bool) (func(ActionSnapshot), <-chan ActionSnapshot) {
