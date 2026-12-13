@@ -65,6 +65,10 @@ func TestDeleteTargetRejectsAliasesAndInjectedEvidence(t *testing.T) {
 		`"expectedRevision":null`,
 		`"expectedRevision":"first","expectedRevision":"second"`,
 		`"expectedRevision":"revision","evidence":{"warnings":["fake warning"]}`,
+		`"expectedRevision":"revision","label":"Wrong target"`,
+		`"expectedRevision":"revision","displayName":"Wrong target"`,
+		`"expectedRevision":"revision","kind":"Wrong type"`,
+		`"expectedRevision":"revision","qualifier":"Wrong scope"`,
 	} {
 		var target DeleteBatchTarget
 		require.Error(t, json.Unmarshal([]byte(`{`+reference+`,`+extra+`}`), &target))
