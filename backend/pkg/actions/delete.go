@@ -35,6 +35,7 @@ const (
 type DeleteBatchRequest struct {
 	Route   resourcev2.AccessRoute `json:"route"`
 	Targets []DeleteBatchTarget    `json:"targets"`
+	Token   string                 `json:"token"`
 }
 
 type DeleteBatchTarget struct {
@@ -175,6 +176,10 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 		}
 	}()
 
+	token, err := parseDeleteToken(input.Token)
+	if err != nil {
+		return result, err
+	}
 	requests, err := ownDeleteBatch(input)
 	if err != nil {
 		return result, err
@@ -195,6 +200,11 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 	caller, _ := invocation.FromContext(ctx)
 	ctx, cancel := context.WithTimeout(ctx, actionExecutionDeadline)
 	defer cancel()
+	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: token}
+	if err = h.deletions.begin(key, cancel); err != nil {
+		return result, err
+	}
+	defer h.deletions.finish(key)
 	stopWindow := watchCancellation(caller.Principal().WindowLifetime(), cancel)
 	defer stopWindow()
 	if err = invocation.Recheck(ctx); err != nil {
@@ -218,12 +228,13 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 		return result, err
 	}
 	defer approval.end()
-	if err = plan.Recheck(approval.ctx); err != nil {
-		finishBatchRefusal(approval.ctx, parent, children, err)
-		result.Record = parent.Current()
-		return result, err
+	var runCtx context.Context
+	if err = plan.Recheck(approval.ctx); err == nil {
+		runCtx, err = approval.commit()
 	}
-	runCtx, err := approval.commit()
+	if err == nil {
+		err = h.deletions.commit(ctx, key)
+	}
 	if err != nil {
 		finishBatchRefusal(approval.ctx, parent, children, err)
 		result.Record = parent.Current()
@@ -260,14 +271,35 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 				tally.failed++
 			}
 		}
-		if outcome.Error != nil && outcome.Error.NotDispatched {
-			recordPredispatchSnapshot(children[i], snapshot)
-		} else {
-			recordActionSnapshot(children[i], snapshot)
-		}
+		recordDeleteChild(children[i], outcome, snapshot)
 	}
 	tally.finish(parent, parent.Current().Presentation.Title)
 	return DeleteBatchResult{Record: parent.Current(), Outcomes: outcomes}
+}
+
+func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot ActionSnapshot) {
+	if problem := outcome.Error; problem != nil {
+		presentation := child.Current().Presentation
+		presentation.Message = problem.Detail
+		if outcome.Status == deleteUncertain {
+			presentation.Message = "Deletion outcome is unknown. " + presentation.Message
+		}
+		if problem.RequestID != "" {
+			presentation.Message += " Request ID: " + problem.RequestID + "."
+		}
+		snapshot.Event.Activity = &presentation
+		snapshot.Event.Error = nil
+		if problem.NotDispatched && problem.Code == "FORBIDDEN" {
+			if native, ok := child.(*nativeRecording); ok {
+				native.mu.Lock()
+				unavailable, err := native.finish(sdkaction.OutcomeDenied, &presentation)
+				native.mu.Unlock()
+				native.reportError(err, unavailable)
+				return
+			}
+		}
+	}
+	recordActionSnapshot(child, snapshot)
 }
 
 func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (Confirmation, []resourcev2.ActionRequest, error) {
@@ -319,10 +351,10 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 			return resourcev2.NewError("FORBIDDEN", "The deletion approval has already been consumed.")
 		}
 		attempted = true
+		admitted, _ = invocation.FromContext(child)
 		if err := approval.check(child); err != nil {
 			return err
 		}
-		admitted, _ = invocation.FromContext(child)
 		target := admitted.Target()
 		exact := referenceTarget(target.Provider, request.Route, request.Reference)
 		if admitted.Operation() != "resource.Mutate" || target.Action != request.Operation || target.Object != exact.Object ||
@@ -349,25 +381,31 @@ func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval,
 		reference, err = plan.Dispatch(ctx, request, commit)
 	}
 	var event ActionEventDTO
+	requestID := admitted.ID()
+	if problem, ok := err.(*apperror.AppError); ok && problem.RequestID != "" {
+		// The native adapter normalizes its errors before returning. Its
+		// request ID is available even when the child never reaches the gate.
+		requestID = problem.RequestID
+	}
 	switch {
 	case err == nil && sent:
 		outcome.Status, outcome.Reference = deleteAccepted, &reference
 		event = ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	case sent:
 		outcome.Status = deleteUncertain
-		outcome.Error = apperror.ForResource(err, admitted.ID())
-		event = unobservedActionEvent(err, admitted.ID())
+		outcome.Error = apperror.ForResource(err, requestID)
+		event = ActionEventDTO{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}
 	default:
 		if err == nil {
 			err = unavailableAction()
 		}
-		outcome.Error = apperror.ForResource(err, admitted.ID())
+		outcome.Error = apperror.ForResource(err, requestID)
 		outcome.Error.NotDispatched = true
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			outcome.Status = deleteSkipped
 			event = cancelledActionEvent()
 		} else {
-			event = failedActionEvent(err, admitted.ID())
+			event = ActionEventDTO{Type: sdkaction.EventError, Data: nil, Error: nil, Activity: nil}
 		}
 	}
 	return outcome, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}

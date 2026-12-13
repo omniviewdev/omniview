@@ -3,13 +3,18 @@ package activity
 import (
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func cloneRecord(record sdk.Record) sdk.Record {
+	return cloneProjectedRecord(record, false)
+}
+
+func cloneProjectedRecord(record sdk.Record, omitProposals bool) sdk.Record {
 	record.Source = cloneSource(record.Source)
-	record.Presentation = clonePresentation(record.Presentation)
+	record.Presentation = cloneProjectedPresentation(record.Presentation, omitProposals)
 	if record.Task != nil {
 		task := *record.Task
 		record.Task = &task
@@ -48,10 +53,12 @@ func cloneTypeTarget(target *resourcev2.TypeActionTarget) *resourcev2.TypeAction
 	return &out
 }
 
-func viewRecord(stored storedRecord) Record {
+func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Principal) Record {
+	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
-		Record: cloneRecord(stored.Record), Actor: nil, RetryRootID: "", Attempt: 0, RetryEligible: false,
-		TypeTarget: nil, BatchSize: 0, BatchChild: false,
+		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil,
+		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
+		BatchSize: 0, BatchChild: false, BatchSkipped: false,
 	}
 	if actor := stored.Actor; actor != nil {
 		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
@@ -61,31 +68,48 @@ func viewRecord(stored storedRecord) Record {
 	}
 	if meta := stored.NativeAction; meta != nil {
 		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
-		out.RetryEligible = retryEligible(stored)
+		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
 		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
-		out.BatchSize, out.BatchChild = meta.BatchSize, meta.BatchChild
+		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
+		if meta.BatchSize != 0 && active(stored.Record) && !s.cancellations[out.ID].batchAllowed(principal, true) {
+			out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+		}
 	}
 	return out
 }
 
-func viewChange(revision uint64, records []*storedRecord, removed []string) Change {
-	out := Change{Revision: revision, Records: nil, RemovedIDs: slices.Clone(removed)}
+func (s *Service) viewChangeLocked(principal invocation.Principal, records []*storedRecord, removed []string) Change {
+	out := Change{Revision: s.state.Revision, Records: nil, RemovedIDs: slices.Clone(removed)}
 	if len(records) != 0 {
 		out.Records = make([]Record, len(records))
 		for i, stored := range records {
-			out.Records[i] = viewRecord(*stored)
+			out.Records[i] = s.viewRecordLocked(*stored, principal)
 		}
 	}
 	return out
 }
 
 func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
+	return cloneProjectedPresentation(presentation, false)
+}
+
+func cloneProjectedPresentation(presentation sdk.Presentation, omitProposals bool) sdk.Presentation {
 	if presentation.Progress != nil {
 		progress := *presentation.Progress
 		presentation.Progress = &progress
 	}
 	presentation.Metrics = slices.Clone(presentation.Metrics)
-	presentation.Actions = slices.Clone(presentation.Actions)
+	if omitProposals {
+		actions := presentation.Actions
+		presentation.Actions = nil
+		for _, action := range actions {
+			if !isResourceProposal(action) {
+				presentation.Actions = append(presentation.Actions, action)
+			}
+		}
+	} else {
+		presentation.Actions = slices.Clone(presentation.Actions)
+	}
 	for i := range presentation.Actions {
 		action := &presentation.Actions[i]
 		if action.Target != nil {
@@ -101,17 +125,22 @@ func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
 	return presentation
 }
 
+func isResourceProposal(action resourcev2.ActivityAction) bool {
+	return action.Kind == "resource-action"
+}
+
 func cloneNavigationIntent(intent resourcev2.ResourceNavigationIntent) resourcev2.ResourceNavigationIntent {
 	intent.Reference = cloneReference(intent.Reference)
-	// Match ResourceAddress's persisted empty-array shape for unscoped targets.
-	if intent.Reference.Address.Scope == nil {
-		intent.Reference.Address.Scope = []resourcev2.ScopeEntry{}
-	}
 	return intent
 }
 
 func cloneReference(reference resourcev2.ResourceReference) resourcev2.ResourceReference {
-	reference.Address.Scope = slices.Clone(reference.Address.Scope)
+	// Match ResourceAddress's persisted empty-array shape for unscoped targets.
+	if reference.Address.Scope == nil {
+		reference.Address.Scope = []resourcev2.ScopeEntry{}
+	} else {
+		reference.Address.Scope = slices.Clone(reference.Address.Scope)
+	}
 	if reference.Incarnation != nil {
 		incarnation := *reference.Incarnation
 		reference.Incarnation = &incarnation

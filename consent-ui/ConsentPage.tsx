@@ -65,6 +65,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
     return { challenge, request: { ...request, stage } };
   }
+
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
     || request.origin !== 'trusted-ui' || !request.target.Provider || data.pluginID !== request.target.Provider
     || (request.effect !== 'write' && request.effect !== 'destructive')
@@ -72,6 +73,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     || (stage === 'resource-delete' && request.effect !== 'destructive')) {
     return undefined;
   }
+
   const details = readNativeDetails(stage, request);
   return details === undefined ? undefined : { challenge, request: { ...request, stage, details } };
 }

@@ -19,12 +19,13 @@ const maxActionBatchChildren = 50
 var ErrActionRetryUnavailable = errors.New("action retry unavailable")
 
 type storedNativeAction struct {
-	RetryRootID string                       `json:"retryRootId,omitempty"`
-	Attempt     uint32                       `json:"attempt,omitempty"`
-	Superseded  bool                         `json:"superseded,omitempty"`
-	TypeTarget  *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
-	BatchSize   int                          `json:"batchSize,omitempty"`
-	BatchChild  bool                         `json:"batchChild,omitempty"`
+	RetryRootID  string                       `json:"retryRootId,omitempty"`
+	Attempt      uint32                       `json:"attempt,omitempty"`
+	Superseded   bool                         `json:"superseded,omitempty"`
+	TypeTarget   *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
+	BatchSize    int                          `json:"batchSize,omitempty"`
+	BatchChild   bool                         `json:"batchChild,omitempty"`
+	BatchSkipped bool                        `json:"batchSkipped,omitempty"`
 }
 
 func (m *storedNativeAction) isBatch() bool {
@@ -77,7 +78,7 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 	current := storedRecord{
 		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""},
 		NativeAction: &storedNativeAction{
-			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false,
+			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		},
 	}
 	if retryOf == "" {
@@ -169,7 +170,7 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 // BeginUserActionBatch commits a native user's parent and all of its children
 // together. If supplied, cancel is callable only by native Go code.
 func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Request{}})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}})
 }
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
@@ -179,7 +180,7 @@ func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.
 	if caller.ID() == "" || principal.Origin() != invocation.TrustedUI || principal.WindowLifetime().Err() != nil {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: caller})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal})
 }
 
 func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {
@@ -209,11 +210,11 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 	staged[0] = storedRecord{
 		Record: root, Owner: owner, Actor: actor,
 		NativeAction: &storedNativeAction{
-			RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: len(children), BatchChild: false,
+			RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: len(children), BatchChild: false, BatchSkipped: false,
 		},
 	}
 	childMetadata := &storedNativeAction{
-		RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: 0, BatchChild: true,
+		RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: 0, BatchChild: true, BatchSkipped: false,
 	}
 	for i, child := range children {
 		if child.ParentID != "" {
@@ -237,11 +238,14 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 		}
 		pending[i] = entry
 	}
-	if err = s.commitPreparedLocked("", pending[:count]...); err != nil {
-		return sdk.Record{}, nil, err
-	}
+	// The owner-specific view is projected during publication, after the
+	// durable commit. Stage its callback under this same lock.
 	if cancel.run != nil {
 		s.cancellations[root.ID] = cancel
+	}
+	if err = s.commitPreparedLocked("", pending[:count]...); err != nil {
+		delete(s.cancellations, root.ID)
+		return sdk.Record{}, nil, err
 	}
 	result := make([]sdk.Record, len(children))
 	for i := range result {

@@ -160,12 +160,16 @@ func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCa
 	return c.boundary.Reauthorize(ctx, target)
 }
 
-func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, stamp actions.Stamp, digest string, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-	var reference resourcev2.ResourceReference
+func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, stamp actions.Stamp, digest string, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (reference resourcev2.ResourceReference, retErr error) {
 	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
 	if err != nil {
 		return reference, err
 	}
+	defer func() {
+		if retErr != nil {
+			finishResource(ctx, &retErr)
+		}
+	}()
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
 	ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
 	descriptor, err := recheckDelete(ctx, source, stamp, digest, request)

@@ -24,6 +24,52 @@ export type ActivityView = {
   pinnedIds: ReadonlySet<string>;
 };
 
+// These fields are native view metadata, not part of the SDK record some
+// activities return as their immediate receipt. Once observed they remain
+// true for this ID (skip and supersession only ever change from absent to set).
+const hostFields = [
+  'actor', 'retryRootId', 'attempt', 'retrySuperseded', 'typeTarget',
+  'batchSize', 'batchChild', 'batchSkipped',
+] as const;
+
+function fillHostFields(record: ActivityRecord, view: ActivityRecord): ActivityRecord {
+  let next = record;
+  for (const field of hostFields) {
+    const value = view[field];
+    if (record[field] !== undefined || value === undefined) continue;
+    if (next === record) next = { ...record };
+    Object.assign(next, { [field]: value });
+  }
+  return next;
+}
+
+function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): ActivityRecord {
+  let next = fillHostFields(current, view);
+  if (current.retryEligible === undefined && view.retryEligible !== undefined) {
+    next = { ...next, retryEligible: view.retryEligible };
+  }
+
+  // Retirement can withdraw a plugin's proposal at the same durable revision.
+  // Never accept new proposals from an equal-revision frame: it could be a
+  // snapshot or event from immediately before the producer was retired.
+  const actions = current.presentation.actions;
+  if (current.kind === 'alert' && actions?.some((action) => action.kind === 'resource-action') &&
+      !view.presentation.actions?.some((action) => action.kind === 'resource-action')) {
+    next = {
+      ...next,
+      presentation: { ...current.presentation, actions: actions.filter((action) => action.kind !== 'resource-action') },
+    };
+  }
+
+  if (view.batchSize !== undefined && view.task?.cancellation === 'unsupported' &&
+      current.task !== undefined && current.task.cancellation !== 'unsupported') {
+    const task: NonNullable<ActivityRecord['task']> = { ...current.task, cancellation: 'unsupported' };
+    delete task.cancelEffect;
+    next = { ...next, task };
+  }
+  return next;
+}
+
 /** One read model; presentation surfaces never own a second history. */
 export class ActivityStore {
   private records = new Map<string, ActivityRecord>();
@@ -65,9 +111,9 @@ export class ActivityStore {
     for (const listener of this.listeners) listener();
   }
   applyChange = ({ revision, records, removedIds }: ActivityChange) => {
-    if (revision <= this.snapshotRevision) return;
+    if (revision < this.snapshotRevision) return;
     let changed = false;
-    if (removedIds) {
+    if (removedIds && revision > this.snapshotRevision) {
       for (const id of removedIds) {
         if (revision <= (this.tombstones.get(id) ?? -1)) continue;
         if ((this.records.get(id)?.revision ?? -1) > revision) continue;
@@ -80,24 +126,35 @@ export class ActivityStore {
     if (records) {
       for (const record of records) {
         // An authoritative snapshot can split the revision range of a batch.
-        if (record.revision > this.snapshotRevision && this.put(record)) changed = true;
+        // An equal-revision frame may still narrow an existing record's
+        // projection, but cannot reinsert anything absent from the snapshot.
+        if ((record.revision > this.snapshotRevision || this.records.get(record.id)?.revision === record.revision) &&
+            this.put(record, true)) changed = true;
       }
     }
     if (changed) this.emit();
   };
-  private put(record: ActivityRecord) {
+  private put(record: ActivityRecord, fromHost = false) {
     if (record.revision <= (this.tombstones.get(record.id) ?? -1)) return false;
     const current = this.records.get(record.id);
-    // A tracked receipt carries the SDK record, without the host's immutable actor.
-    // Reconcile that field independently without replaying an older record's state.
-    if (current && record.revision <= current.revision) {
-      if (current.actor !== undefined || record.actor === undefined) return false;
-      this.records.set(record.id, { ...current, actor: record.actor });
-    } else {
-      this.records.set(record.id, record.actor === undefined && current?.actor !== undefined
-        ? { ...record, actor: current.actor }
-        : record);
+    if (!current) {
+      this.records.set(record.id, record);
+      return true;
     }
+    if (record.revision <= current.revision) {
+      const next = fromHost && record.revision === current.revision
+        ? mergeSameRevisionView(current, record)
+        : current.actor === undefined && record.actor !== undefined
+          ? { ...current, actor: record.actor }
+          : current;
+      if (next === current) return false;
+      this.records.set(record.id, next);
+      return true;
+    }
+    const next = fromHost ? record : fillHostFields(record, current);
+    this.records.set(record.id, next.actor === undefined && current.actor !== undefined
+      ? { ...next, actor: current.actor }
+      : next);
     return true;
   }
   applyRecord = (record: ActivityRecord) => {
@@ -113,7 +170,7 @@ export class ActivityStore {
         this.diagnostics.delete(id);
       }
     }
-    for (const record of snapshot.records) this.put(record);
+    for (const record of snapshot.records) this.put(record, true);
     this.snapshotRevision = snapshot.revision;
     this.emit();
   };

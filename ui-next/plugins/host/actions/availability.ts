@@ -4,7 +4,10 @@ import type { ActionTargetV1 } from './types';
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
 
 export function sameReference(a: ResourceReference, b: ResourceReference): boolean {
-  if (a === b) return true;
+  if (a === b) {
+    return true;
+  }
+
   const left = a.address, right = b.address;
   return a.incarnation === b.incarnation && left.provider === right.provider && left.authority === right.authority &&
     left.type === right.type && left.id === right.id && left.scope.length === right.scope.length &&
@@ -18,27 +21,44 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
 function fieldValue(body: Value, field: readonly string[]): Value | undefined {
   let value = body;
   for (const segment of field) {
-    if (value.kind !== 'map' || !Object.hasOwn(value.value, segment)) return undefined;
+    if (value.kind !== 'map' || !Object.hasOwn(value.value, segment)) {
+      return undefined;
+    }
+
     value = value.value[segment];
   }
+
   return value;
 }
 
 function equals(value: Value | undefined, expected: ActionScalar): boolean {
-  if (value?.kind !== expected.kind) return false;
-  if (value.kind === 'null' || expected.kind === 'null') return true;
+  if (value?.kind !== expected.kind) {
+    return false;
+  }
+
+  if (value.kind === 'null' || expected.kind === 'null') {
+    return true;
+  }
+
   return Object.is(value.value, expected.value);
 }
 
 /** Evaluate SDK conditions on matching evidence, never on a JSON presentation of the body. */
 export function actionDisabledReason(availability: ActionAvailability | undefined, target: ActionTargetV1): string | undefined {
-  if (!availability) return undefined;
+  if (!availability) {
+    return undefined;
+  }
+
   const { reference, record } = target;
-  if (!reference || !record || record.representation.id !== availability.representation ||
-      record.body.kind !== 'map' || !sameReference(reference, record.reference)) return EVIDENCE_UNAVAILABLE;
+  if (!reference || record?.representation.id !== availability.representation ||
+      record.body.kind !== 'map' || !sameReference(reference, record.reference)) {
+    return EVIDENCE_UNAVAILABLE;
+  }
 
   const { kind, paths } = record.coverage;
-  if (kind !== 'complete' && paths.length === 0) return EVIDENCE_UNAVAILABLE;
+  if (kind !== 'complete' && paths.length === 0) {
+    return EVIDENCE_UNAVAILABLE;
+  }
 
   let incomplete = false;
   for (const condition of availability.when) {
@@ -52,13 +72,31 @@ export function actionDisabledReason(availability: ActionAvailability | undefine
         continue;
       }
     }
+
     const present = value !== undefined && value.kind !== 'null';
     switch (condition.op) {
-      case 'equals': if (!equals(value, condition.value)) return availability.reason; break;
-      case 'notEquals': if (equals(value, condition.value)) return availability.reason; break;
-      case 'present': if (!present) return availability.reason; break;
-      case 'absent': if (present) return availability.reason; break;
+      case 'equals': if (!equals(value, condition.value)) {
+        return availability.reason;
+      }
+
+        break;
+      case 'notEquals': if (equals(value, condition.value)) {
+        return availability.reason;
+      }
+
+        break;
+      case 'present': if (!present) {
+        return availability.reason;
+      }
+
+        break;
+      case 'absent': if (present) {
+        return availability.reason;
+      }
+
+        break;
     }
   }
+
   return incomplete ? EVIDENCE_UNAVAILABLE : undefined;
 }

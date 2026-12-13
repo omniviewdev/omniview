@@ -10,7 +10,7 @@ import { createActionRunner, type ActionRunner } from './run';
 import { createActionStore, type ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
-export interface ActionHost {
+export type ActionHost = {
   readonly store: ActionStore;
   readonly runner: ActionRunner;
   subscribe(listener: () => void): () => void;
@@ -18,7 +18,7 @@ export interface ActionHost {
   active(): readonly ActionItemV1[];
   /** Whether this exact foreground projection can still be invoked. */
   current(item: ActionItemV1): boolean;
-}
+};
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
 
@@ -40,13 +40,13 @@ export type ActionPageEvidence = {
   readonly verify?: ((item: ActionItemV1) => boolean) | undefined;
 };
 
-export interface WindowActionHost extends ActionHost {
+export type WindowActionHost = {
   attach(): () => void;
   /** Stable identity of a live, foreground page visit. Reading it never acquires data. */
-  visit(place: ActionPagePlace): object | undefined;
-  publish(slot: object, place: ActionPagePlace, evidence: ActionPageEvidence): void;
-  clear(slot: object): void;
-}
+  visit(place: ActionPagePlace): Record<string, unknown> | undefined;
+  publish(slot: Record<string, unknown>, place: ActionPagePlace, evidence: ActionPageEvidence): void;
+  clear(slot: Record<string, unknown>): void;
+} & ActionHost;
 
 type HostDeps = {
   readonly plugins: PluginSource;
@@ -70,7 +70,7 @@ type Foreground = {
 };
 
 type Publication = {
-  readonly slot: object;
+  readonly slot: Record<string, unknown>;
   readonly foreground: Foreground;
   readonly type: ActionTargetV1 | undefined;
   readonly instance: ActionTargetV1 | undefined;
@@ -93,17 +93,26 @@ async function loadActions(...args: Parameters<typeof GetActions>) {
 }
 
 function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.pluginID !== b.pluginID || a.route.connection !== b.route.connection) return false;
-  if (a.reference || b.reference) return a.reference === b.reference && a.record === b.record;
+  if (a === b) {
+    return true;
+  }
+
+  if (!a || a.pluginID !== b?.pluginID || a.route.connection !== b.route.connection) {
+    return false;
+  }
+
+  if (a.reference ?? b.reference) {
+    return a.reference === b.reference && a.record === b.record;
+  }
+
   const left = a.typeTarget;
   const right = b.typeTarget;
-  return left !== undefined && right !== undefined && left.provider === right.provider && left.authority === right.authority && left.type === right.type &&
+  return left !== undefined && left.provider === right?.provider && left.authority === right.authority && left.type === right.type &&
     left.scope.length === right.scope.length && left.scope.every((entry, i) => {
-      const other = right.scope[i];
-      return entry.dimension === other.dimension && (entry.match === 'any' ? other.match === 'any' :
-        other.match === 'oneOf' && entry.values.length === other.values.length && entry.values.every((value, j) => value === other.values[j]));
-    });
+    const other = right.scope[i];
+    return entry.dimension === other.dimension && (entry.match === 'any' ? other.match === 'any' :
+      other.match === 'oneOf' && entry.values.length === other.values.length && entry.values.every((value, j) => value === other.values[j]));
+  });
 }
 
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
@@ -127,12 +136,14 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   let publication: Publication | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
-  let projected: (Projection | undefined)[] = [];
+  let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
   function subscribe(listener: () => void) {
     listeners.add(listener);
-    return () => { listeners.delete(listener); };
+    return () => {
+      listeners.delete(listener); 
+    };
   }
 
   function services() {
@@ -141,6 +152,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };
   }
+
   let runtime = services();
 
   function changed() {
@@ -148,16 +160,24 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
       dirty = true;
       return;
     }
+
     const published = ++version;
     for (const listener of [...listeners]) {
-      if (published !== version) break;
-      if (listeners.has(listener)) listener();
+      if (published !== version) {
+        break;
+      }
+
+      if (listeners.has(listener)) {
+        listener();
+      }
     }
   }
 
   function update(apply: () => void) {
     depth++;
-    try { apply(); } finally {
+    try {
+      apply(); 
+    } finally {
       if (--depth === 0 && dirty) {
         dirty = false;
         changed();
@@ -166,7 +186,10 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   }
 
   function discardProjection(index: 2 | 3) {
-    if (projected[index] === undefined) return;
+    if (projected[index] === undefined) {
+      return;
+    }
+
     projected[index] = undefined;
     items = undefined;
   }
@@ -177,18 +200,33 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     instanceEvidence++;
     discardProjection(2);
     discardProjection(3);
-    for (const release of pageLeases.values()) release();
+    for (const release of pageLeases.values()) {
+      release();
+    }
+
     pageLeases.clear();
   }
 
   function readForeground() {
-    if (!attached || eventsDown || document.hidden) return undefined;
+    if (!attached || eventsDown || document.hidden) {
+      return undefined;
+    }
+
     const { active, activeVisit, tabs: allTabs } = tabs.getSnapshot();
-    if (active === null) return undefined;
+    if (active === null) {
+      return undefined;
+    }
+
     const location = allTabs[active]?.location;
-    if (location === undefined) return undefined;
+    if (location === undefined) {
+      return undefined;
+    }
+
     const plugin = pluginLeases.get(location.route.plugin);
-    if (!plugin || !sameLoad(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) return undefined;
+    if (!plugin || !sameLoad(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
+      return undefined;
+    }
+
     const key = waitingForConnections ? undefined : sidebarScope(plugin.owner, location.route, connections?.getSnapshot());
     const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
     return foreground?.tabId === active && foreground.visit === activeVisit && foreground.location === location &&
@@ -197,7 +235,10 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
 
   function syncForeground() {
     const next = readForeground();
-    if (next === foreground) return;
+    if (next === foreground) {
+      return;
+    }
+
     foreground = next;
     projected = [];
     items = EMPTY;
@@ -207,7 +248,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
 
   function livePage(place: ActionPagePlace): Foreground | undefined {
     const current = foreground;
-    return current !== undefined && current.tabId === place.tabId && current.location === place.location &&
+    return current?.tabId === place.tabId && current.location === place.location &&
       current.connection?.target.route.connection === place.connection && sameLoad(current.plugin.owner, place.entry) &&
       readForeground() === current ? current : undefined;
   }
@@ -219,7 +260,10 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
 
   function retireConnection(key: string, lease: Lease) {
     connectionLeases.delete(key);
-    if (foreground?.connection === lease) syncForeground();
+    if (foreground?.connection === lease) {
+      syncForeground();
+    }
+
     lease.release();
     runtime.store.invalidate(lease.owner.id, lease.target.route.connection);
   }
@@ -228,34 +272,53 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     const owners = new Map<string, Ready>();
     if (!eventsDown) {
       for (const entry of plugins.getSnapshot()) {
-        if (entry.phase === 'ready') owners.set(entry.id, entry);
+        if (entry.phase === 'ready') {
+          owners.set(entry.id, entry);
+        }
       }
     }
+
     const wanted = new Map<string, { owner: Ready; connection: string }>();
     const known = connections?.getSnapshot();
     if (!eventsDown && !waitingForConnections && known?.loaded && !known.failed) {
       for (const { plugin, key, state, busy } of known.connections) {
         const owner = owners.get(plugin);
         const id = connectionKey(plugin, key);
-        if (owner && state === 'connected' && busy === undefined && !blocked.has(id)) wanted.set(id, { owner, connection: key });
+        if (owner && state === 'connected' && busy === undefined && !blocked.has(id)) {
+          wanted.set(id, { owner, connection: key });
+        }
       }
     }
+
     for (const [key, lease] of connectionLeases) {
-      if (!sameLoad(wanted.get(key)?.owner, lease.owner)) retireConnection(key, lease);
+      if (!sameLoad(wanted.get(key)?.owner, lease.owner)) {
+        retireConnection(key, lease);
+      }
     }
+
     for (const [id, lease] of pluginLeases) {
-      if (sameLoad(owners.get(id), lease.owner)) continue;
+      if (sameLoad(owners.get(id), lease.owner)) {
+        continue;
+      }
+
       pluginLeases.delete(id);
       syncForeground();
       lease.release();
       runtime.store.invalidate(id);
     }
+
     for (const [id, owner] of owners) {
-      if (!pluginLeases.has(id)) pluginLeases.set(id, retain(owner, ''));
+      if (!pluginLeases.has(id)) {
+        pluginLeases.set(id, retain(owner, ''));
+      }
     }
+
     for (const [key, { owner, connection }] of wanted) {
-      if (!connectionLeases.has(key)) connectionLeases.set(key, retain(owner, connection));
+      if (!connectionLeases.has(key)) {
+        connectionLeases.set(key, retain(owner, connection));
+      }
     }
+
     syncForeground();
   }
 
@@ -268,23 +331,38 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
         release();
       }
     }
-    if (typeKey !== undefined && type !== undefined && !pageLeases.has(typeKey)) pageLeases.set(typeKey, runtime.store.retain(type));
-    if (instanceKey !== undefined && instance !== undefined && !pageLeases.has(instanceKey)) pageLeases.set(instanceKey, runtime.store.retain(instance));
+
+    if (typeKey !== undefined && type !== undefined && !pageLeases.has(typeKey)) {
+      pageLeases.set(typeKey, runtime.store.retain(type));
+    }
+
+    if (instanceKey !== undefined && instance !== undefined && !pageLeases.has(instanceKey)) {
+      pageLeases.set(instanceKey, runtime.store.retain(instance));
+    }
   }
 
   function active(): readonly ActionItemV1[] {
     const current = foreground;
-    if (current === undefined || current !== readForeground()) return EMPTY;
+    if (current === undefined || current !== readForeground()) {
+      return EMPTY;
+    }
+
     const page = publication?.foreground === current && publication.evidence.current() ? publication : undefined;
     const targets = [current.plugin.target, current.connection?.target, page?.type, page?.instance];
     const store = runtime.store;
     const revision = store.snapshot();
     const next = targets.map((target, index): Projection | undefined => {
-      if (target === undefined) return undefined;
+      if (target === undefined) {
+        return undefined;
+      }
+
       const previous = projected[index];
       const evidence = index === 2 ? typeEvidence : index === 3 ? instanceEvidence : 0;
       if (previous?.target === target && previous.evidence === evidence &&
-        (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) return previous;
+        (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) {
+        return previous;
+      }
+
       try {
         return { target, version: revision, evidence, items: store.items(target) };
       } catch {
@@ -296,18 +374,26 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
       projected = next;
       items = next.flatMap(entry => entry?.items ?? EMPTY);
     }
+
     return items;
   }
 
   return {
-    get store() { return runtime.store; },
-    get runner() { return runtime.runner; },
+    get store() {
+      return runtime.store; 
+    },
+    get runner() {
+      return runtime.runner; 
+    },
     snapshot: () => version,
     subscribe,
     active,
     current(item) {
-      if (!runtime.store.current(item) || !active().includes(item)) return false;
-      if (item.ref.target.reference || item.ref.target.typeTarget) {
+      if (!runtime.store.current(item) || !active().includes(item)) {
+        return false;
+      }
+
+      if (item.ref.target.reference ?? item.ref.target.typeTarget) {
         const page = publication;
         try {
           return page !== undefined && page.evidence.verify?.(item) !== false && publication === page && active().includes(item);
@@ -315,15 +401,22 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
           return false;
         }
       }
+
       return true;
     },
     visit: livePage,
     publish(slot, place, evidence) {
       const visit = livePage(place);
-      if (visit === undefined) return;
+      if (visit === undefined) {
+        return;
+      }
+
       update(() => {
         const previous = publication?.slot === slot ? publication : undefined;
-        if (!previous) releasePage();
+        if (!previous) {
+          releasePage();
+        }
+
         const exact = (target: ActionTargetV1 | undefined) => target?.pluginID === place.entry.id && target.route.connection === place.connection ? target : undefined;
         const nextType = exact(evidence.type);
         const nextInstance = exact(evidence.instance);
@@ -338,46 +431,81 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
           typeEvidence++;
           discardProjection(2);
         }
+
         if (changedInstance) {
           instanceEvidence++;
           discardProjection(3);
         }
+
         syncPageLeases(type, instance);
-        if (changedType || changedInstance) changed();
+        if (changedType || changedInstance) {
+          changed();
+        }
       });
     },
     clear(slot) {
-      if (publication?.slot !== slot) return;
+      if (publication?.slot !== slot) {
+        return;
+      }
+
       update(() => {
         releasePage();
         changed();
       });
     },
     attach() {
-      if (attached) return NOOP;
-      if (retired) runtime = services();
+      if (attached) {
+        return NOOP;
+      }
+
+      if (retired) {
+        runtime = services();
+      }
+
       attached = true;
       const lifecycle = runtime;
-      const catalogsChanged = () => update(syncCatalogs);
-      const placeChanged = () => update(syncForeground);
+      const catalogsChanged = () => {
+        update(syncCatalogs); 
+      };
+
+      const placeChanged = () => {
+        update(syncForeground); 
+      };
+
       const stops = [lifecycle.store.subscribe(changed), tabs.subscribe(placeChanged), plugins.subscribe(catalogsChanged), connections?.subscribe(catalogsChanged)];
       document.addEventListener('visibilitychange', placeChanged);
-      stops.push(() => document.removeEventListener('visibilitychange', placeChanged));
+      stops.push(() => {
+        document.removeEventListener('visibilitychange', placeChanged); 
+      });
       if (connections !== undefined) {
         stops.push(Events.On('connection/status', ({ data, sender }) => {
-          if (sender || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') return;
+          if (Boolean(sender) || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') {
+            return;
+          }
+
           const key = connectionKey(data.pluginID, data.connectionID);
           update(() => {
-            if (data.status === 'CONNECTED') blocked.delete(key);
-            else blocked.add(key);
+            if (data.status === 'CONNECTED') {
+              blocked.delete(key);
+            } else {
+              blocked.add(key);
+            }
+
             const lease = connectionLeases.get(key);
-            if (lease) retireConnection(key, lease);
+            if (lease) {
+              retireConnection(key, lease);
+            }
+
             syncCatalogs();
           });
         }));
       }
+
       stops.push(observeEventsLink(link => {
-        if (!attached || runtime !== lifecycle || (link === 'down') === eventsDown) return;
+        if (!attached || runtime !== lifecycle || (link === 'down') === eventsDown) {
+          return;
+        }
+
         eventsDown = link === 'down';
         const epoch = ++eventsEpoch;
         waitingForConnections = connections !== undefined;
@@ -390,17 +518,26 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
             }
           });
         }
+
         catalogsChanged();
       }));
       update(() => {
         syncCatalogs();
-        if (retired) changed();
+        if (retired) {
+          changed();
+        }
       });
       return () => {
-        if (!attached || runtime !== lifecycle) return;
+        if (!attached || runtime !== lifecycle) {
+          return;
+        }
+
         attached = false;
         retired = true;
-        for (const stop of stops) stop?.();
+        for (const stop of stops) {
+          stop?.();
+        }
+
         update(() => {
           syncForeground();
           pluginLeases.clear();

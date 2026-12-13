@@ -21,6 +21,9 @@ func validateStoredNativeAction(v storedRecord) error {
 	if !strings.HasPrefix(v.Owner, "native:") || v.Actor == nil || v.Actor.Kind != actorYou || r.Task == nil || r.Data != nil {
 		return errors.New("native action metadata requires a host-owned user task without typed data")
 	}
+	if m.BatchSkipped && (!m.BatchChild || r.Task.State != stateCancelled || r.FinishedAt == "") {
+		return errors.New("only an unstarted, cancelled batch child can be marked skipped")
+	}
 	if m.isBatch() {
 		if m.RetryRootID != "" || m.Attempt != 0 || m.TypeTarget != nil || m.Superseded || r.Action != nil {
 			return errors.New("batch activity cannot carry retry metadata")

@@ -289,7 +289,9 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       if (watchers.current?.size) {
         // Sibling layout effects publish current filter and action evidence in the same commit.
         queueMicrotask(() => {
-          for (const notify of watchers.current ?? []) notify();
+          for (const notify of watchers.current ?? []) {
+            notify();
+          }
         });
       }
     };
@@ -385,7 +387,9 @@ export function useListSelection<TRow>(live: LiveRows<TRow> | undefined, verifyF
       watch(notify) {
         const listeners = watchers.current ??= new Set();
         listeners.add(notify);
-        return () => { listeners.delete(notify); };
+        return () => {
+          listeners.delete(notify); 
+        };
       },
       witnessFor: key => activated.pins.get(key)?.identity,
       capturedFor: key => activated.pins.get(key)?.captured,

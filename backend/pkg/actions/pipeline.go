@@ -27,6 +27,7 @@ type Host interface {
 type Hub struct {
 	host            Host
 	runs            *Runs
+	deletions       deleteFlights
 	registry        *Registry
 	recorder        Recorder
 	tracer          trace.Tracer
@@ -35,13 +36,15 @@ type Hub struct {
 	stopConsent     context.CancelFunc
 	consentMu       sync.Mutex
 	pendingConsent  sync.WaitGroup
+	activeBatches   sync.WaitGroup
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Hub{
-		host: host, runs: newRuns(emit), registry: NewRegistry(), recorder: nil, tracer: resourceTracer(),
-		broker: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{}, pendingConsent: sync.WaitGroup{},
+		host: host, runs: newRuns(emit), deletions: deleteFlights{}, registry: NewRegistry(), recorder: nil, tracer: resourceTracer(),
+		broker: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
+		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
 	}
 }
 
@@ -61,6 +64,13 @@ func (h *Hub) StopConsent() {
 	h.stopConsent()
 	h.consentMu.Unlock()
 	h.pendingConsent.Wait()
+}
+
+// WaitForActionBatches drains durable parent and child outcomes after StopConsent
+// closes admission and Runs.StopAll ends native observation.
+func (h *Hub) WaitForActionBatches() {
+	<-h.consentLifetime.Done()
+	h.activeBatches.Wait()
 }
 
 type preparedActioner interface {
@@ -222,7 +232,18 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	prepared, hasPrepared := action.source.Provider.(preparedActioner)
 	usePrepared := hasPrepared && action.PreparedActions
-	admissionErr := h.validateActionDispatch(ctx, pluginID, action, usePrepared && proof == nil)
+	var admissionErr error
+	if proof == nil {
+		admissionErr = h.validateActionDispatch(ctx, pluginID, action, usePrepared)
+	} else {
+		// Cancellation can revoke admission, but must not discard observation
+		// of an invocation that already reached the native dispatch gate.
+		gateCtx, cancel := context.WithCancel(ctx)
+		stop := watchCancellation(action.Context, cancel)
+		admissionErr = h.validateActionDispatch(gateCtx, pluginID, action, false)
+		stop()
+		cancel()
+	}
 	if admissionErr == nil {
 		admissionErr = action.consent.commit()
 	}

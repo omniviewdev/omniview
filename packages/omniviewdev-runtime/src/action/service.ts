@@ -1,4 +1,5 @@
 import { Call, type CancellablePromise } from '@wailsio/runtime';
+import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
 import type { Value } from '../resource/v2/domain';
 import type { DeleteBatchResult } from './hostTypes';
@@ -30,4 +31,17 @@ export function runAction<Lane extends keyof RunResults>(
   encoded: string,
 ): CancellablePromise<RunResults[Lane]> {
   return invokeAction('Run', pluginID, lane, encoded);
+}
+
+export type ActionReceiptObserver = (record: ActivityRecord) => void;
+
+/** Observe admission in the raw Wails reaction, before the projected promise settles. */
+export function runRecordedAction(
+  pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver,
+): CancellablePromise<ActivityRecord> {
+  return runAction(pluginID, lane, encoded).then(({ record }) => {
+    const receipt = projectActivityRecord(record);
+    observe?.(receipt);
+    return receipt;
+  });
 }

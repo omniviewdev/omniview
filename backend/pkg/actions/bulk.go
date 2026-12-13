@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -243,19 +242,29 @@ type bulkChildProof struct {
 	approval     *batchApproval
 	invocationID string
 	expected     resourcev2.ActionRequest
-	used         atomic.Bool
+	mu           sync.Mutex
+	used         bool
 }
 
 func (p *bulkChildProof) consume(ctx context.Context, input resourcev2.ActionRequest) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if err := p.approval.checkOwner(ctx); err != nil {
 		return err
 	}
 	request, _ := invocation.FromContext(ctx)
 	if request.ID() != p.invocationID || input.Route != p.expected.Route || input.Action != p.expected.Action ||
-		!reflect.DeepEqual(input.Reference, p.expected.Reference) || !p.used.CompareAndSwap(false, true) {
+		!reflect.DeepEqual(input.Reference, p.expected.Reference) || p.used {
 		return resourcev2.NewError("FORBIDDEN", "The batch child admission does not match this invocation.")
 	}
+	p.used = true
 	return nil
+}
+
+func (p *bulkChildProof) dispatched() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.used
 }
 
 func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation, approval *batchApproval, parent Recording, children []Recording, title string) {
@@ -309,17 +318,27 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 	}
 	defer cleanup()
 	request, _ := invocation.FromContext(admitted)
-	proof := &bulkChildProof{approval: approval, invocationID: request.ID(), expected: input, used: atomic.Bool{}}
+	proof := &bulkChildProof{approval: approval, invocationID: request.ID(), expected: input, mu: sync.Mutex{}, used: false}
 	if action.ActionCancellation {
 		action.Request.OperationID = recording.ID()
 	}
 	terminal := make(chan ActionSnapshot, 1)
 	var delivered sync.Once
 	observe := func(snapshot ActionSnapshot) {
-		if snapshot.Terminal {
-			snapshot.Event.Data = nil
-			delivered.Do(func() { terminal <- snapshot })
+		if !snapshot.Terminal {
+			return
 		}
+		snapshot.Event.Data = nil
+		delivered.Do(func() {
+			if !streaming {
+				if proof.dispatched() {
+					recordActionSnapshot(recording, snapshot)
+				} else {
+					recordBulkPredispatchSnapshot(recording, snapshot)
+				}
+			}
+			terminal <- snapshot
+		})
 	}
 	if streaming {
 		settled := make(chan struct{})
@@ -329,7 +348,7 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 		if err != nil {
 			select {
 			case snapshot := <-terminal:
-				return snapshot, proof.used.Load()
+				return snapshot, proof.dispatched()
 			default:
 				return finishBulkChildPredispatch(admitted, recording, err), false
 			}
@@ -342,30 +361,65 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 		defer stopCancel()
 		snapshot := <-terminal
 		<-settled // Allow the next reservation only after the private handle is gone.
-		return snapshot, proof.used.Load()
+		return snapshot, proof.dispatched()
 	}
+	return h.observeBulkUnary(pluginID, action, recording, request, proof, observe, terminal)
+}
 
-	executionCtx, cancel := context.WithTimeout(action.Context, action.deadline())
+func (h *Hub) observeBulkUnary(pluginID string, action preparedAction, recording Recording, request invocation.Request, proof *bulkChildProof, observe func(ActionSnapshot), terminal <-chan ActionSnapshot) (ActionSnapshot, bool) {
+	executionCtx, cancel := action.detachedContext()
 	defer cancel()
 	reservation, err := h.runs.reserve(request, cancel)
 	if err != nil {
-		return finishBulkChildPredispatch(admitted, recording, err), false
+		return finishBulkChildPredispatch(action.Context, recording, err), false
 	}
 	defer h.runs.release(reservation)
 	if err = h.runs.beginRecord(reservation); err != nil {
-		return finishBulkChildPredispatch(admitted, recording, err), false
+		return finishBulkChildPredispatch(action.Context, recording, err), false
 	}
-	// Use the terminal observation, not the provider's result or return time.
-	// The callback can record loss even if the cancelled provider never returns.
-	go func() { _, _, _ = h.executePreparedAction(executionCtx, pluginID, action, recording, observe, proof) }()
-	return <-terminal, proof.used.Load()
+
+	if canceller, ok := action.source.Provider.(resourcev2.ActionCanceller); ok &&
+		action.Request.OperationID != "" && action.Request.ExpectedDescriptor.Cancellation == sdkaction.CancellationStop {
+		stopNative := requestNativeCancellation(executionCtx, action.source.Lifetime, canceller, action.Request.OperationID, request.ID())
+		stop := context.AfterFunc(action.Context, func() {
+			if proof.dispatched() {
+				if err := stopNative(); err != nil {
+					actionDiagnosticFromContext(executionCtx).record(executionCtx, "cancel", resourceOutcomeError, err)
+				}
+			}
+		})
+		defer stop()
+	}
+
+	// Native cancellation requests a stop without cancelling observation.
+	// The hard execution deadline or provider retirement still fences a lost reply.
+	go func() { _, _, _ = h.executePreparedAction(executionCtx, pluginID, action, nil, observe, proof) }()
+	select {
+	case snapshot := <-terminal:
+		return snapshot, proof.dispatched()
+	case <-executionCtx.Done():
+		snapshot := predispatchSnapshot(executionCtx.Err(), request.ID())
+		if proof.dispatched() {
+			snapshot.Event = actionObservationLostEvent(request.ID())
+		}
+		observe(snapshot)
+		return <-terminal, proof.dispatched()
+	}
 }
 
 func finishBulkChildPredispatch(ctx context.Context, recording Recording, err error) ActionSnapshot {
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())
-	recordPredispatchSnapshot(recording, snapshot)
+	recordBulkPredispatchSnapshot(recording, snapshot)
 	return snapshot
+}
+
+func recordBulkPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
+	if snapshot.Event.Type == sdkaction.EventCancelled {
+		markBatchSkipped(recording)
+	} else {
+		recordPredispatchSnapshot(recording, snapshot)
+	}
 }
 
 type batchTally struct {
@@ -422,9 +476,7 @@ func (t batchTally) finish(parent Recording, title string) {
 func markBatchSkipped(child Recording) {
 	presentation := child.Current().Presentation
 	presentation.Message = "Skipped before dispatch."
-	event := cancelledActionEvent()
-	event.Activity = &presentation
-	recordActionSnapshot(child, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
+	skipBatchRecording(child, presentation)
 }
 
 func finishBatchRefusal(ctx context.Context, parent Recording, children []Recording, err error) {

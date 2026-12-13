@@ -333,6 +333,7 @@ func (c *controller) ServiceShutdown() error {
 	c.StopConsent()
 	c.estateInventory.Load().Close()
 	c.Runs().StopAll()
+	c.WaitForActionBatches()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()

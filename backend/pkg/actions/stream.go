@@ -110,7 +110,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	defer func() {
 		if !transferred {
 			sent := opening.abort(cancel)
-			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, dispatch.legacyRemote, action.consent)
+			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, dispatch.legacyRemote, action.consent, batch != nil)
 		}
 	}()
 
@@ -183,12 +183,14 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	}
 }
 
-func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply, legacyRemote bool, consent *pendingConsent) {
+func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply, legacyRemote bool, consent *pendingConsent, batch bool) {
 	var snapshot ActionSnapshot
 	if reservation.record != nil {
 		snapshot = streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply, legacyRemote)
 		if sent {
 			reservation.record(snapshot)
+		} else if batch {
+			recordBulkPredispatchSnapshot(recording, snapshot)
 		} else {
 			recordPredispatchSnapshot(recording, snapshot)
 		}

@@ -4,15 +4,13 @@ import { encodeActionEnvelopeJSON, encodeRequestJSON } from '../resource/v2/requ
 import type {
   BulkActionRequest, ConfirmExtensionCommandRequest, DeleteBatchRequest, DeleteBatchWithdrawRequest, RetryActionRequest,
 } from './hostTypes';
-import { runAction } from './service';
+import { runAction, runRecordedAction, type ActionReceiptObserver } from './service';
 
-export const runBulkAction = (pluginID: string, request: BulkActionRequest) =>
-  runAction(pluginID, 'bulk', encodeActionEnvelopeJSON(request, [pluginID, 'bulk']))
-    .then(({ record }) => projectActivityRecord(record));
+export const runBulkAction = (pluginID: string, request: BulkActionRequest, observe?: ActionReceiptObserver) =>
+  runRecordedAction(pluginID, 'bulk', encodeActionEnvelopeJSON(request, [pluginID, 'bulk']), observe);
 
-export const retryAction = (pluginID: string, request: RetryActionRequest) =>
-  runAction(pluginID, 'retry', encodeActionEnvelopeJSON(request, [pluginID, 'retry']))
-    .then(({ record }) => projectActivityRecord(record));
+export const retryAction = (pluginID: string, request: RetryActionRequest, observe?: ActionReceiptObserver) =>
+  runRecordedAction(pluginID, 'retry', encodeActionEnvelopeJSON(request, [pluginID, 'retry']), observe);
 
 export const runDeleteBatch = (pluginID: string, { route, targets }: DeleteBatchRequest, token: string) =>
   runAction(pluginID, 'delete', encodeRequestJSON({ route, targets, token }, [pluginID, 'delete']))

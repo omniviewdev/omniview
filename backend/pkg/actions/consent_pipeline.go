@@ -263,12 +263,17 @@ type batchApproval struct {
 	runCtx    context.Context
 	principal invocation.Principal
 	target    invocation.Target
-	end       func()
+	cleanup   func()
+	release   func()
+	done      sync.Once
 }
 
 // confirmBatch atomically records the parent and its immutable membership
 // before presenting one private native confirmation shared by action and delete.
 func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmation, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, *batchApproval, error) {
+	if len(requests) == 0 {
+		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must name at least one resource.")
+	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
@@ -302,11 +307,12 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 	approval := &batchApproval{
 		hub: h, lifetime: lifetime, pending: pending, ctx: wait, runCtx: runCtx,
 		principal: request.Principal(), target: target,
-		end: func() {
+		cleanup: func() {
 			pending.end()
 			stopWait()
 			stopRun()
 		},
+		release: nil, done: sync.Once{},
 	}
 	requestCancel := func() error {
 		stopRun()
@@ -315,11 +321,10 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 		}
 		return nil
 	}
-	title := confirmation.Title
-	if title == "" || len(title) > 512 {
-		title = "Batch resource action"
+	if !validActionRecordTitle(confirmation.Title) {
+		confirmation.Title = actionRecordTitle(&requests[0])
 	}
-	parent, children, err := recorder.beginBatch(wait, target.Provider, title, requests, requestCancel)
+	parent, children, err := recorder.beginBatch(wait, target.Provider, confirmation.Title, requests, requestCancel)
 	if err != nil {
 		approval.end()
 		return nil, nil, nil, err
@@ -377,8 +382,19 @@ func (a *batchApproval) commit() (context.Context, error) {
 	if err := a.checkOwner(a.ctx); err != nil {
 		return nil, err
 	}
+	a.hub.activeBatches.Add(1)
+	a.release = a.hub.activeBatches.Done
 	a.pending.end()
 	return a.runCtx, nil
+}
+
+func (a *batchApproval) end() {
+	a.done.Do(func() {
+		a.cleanup()
+		if a.release != nil {
+			a.release()
+		}
+	})
 }
 
 func recordPredispatchFailure(ctx context.Context, recording Recording, err error) {
@@ -399,7 +415,7 @@ func predispatchSnapshot(err error, requestID string) ActionSnapshot {
 
 func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 	if snapshot.Event.Error != nil && snapshot.Event.Error.Code == "FORBIDDEN" {
-		denyRecording(recording)
+		denyRecording(recording, snapshot.Event.Activity)
 		return
 	}
 	recordActionSnapshot(recording, snapshot)

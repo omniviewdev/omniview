@@ -23,7 +23,7 @@ type BindList<TRow> = (rows: readonly TRow[] | undefined, scope: string | undefi
 
 type ListBinding<TRow> = {
   readonly place: ActionPagePlace;
-  readonly visit: object;
+  readonly visit: Record<string, unknown>;
   readonly type: ActionTargetV1 | undefined;
   readonly chosen: PageOptions['chosen'];
   readonly rows: readonly TRow[] | undefined;
@@ -41,7 +41,10 @@ const idle = () => noop;
 const nonempty = (text: unknown): text is string => typeof text === 'string' && text.length > 0;
 
 function typeTargetAt(place: ActionPagePlace | undefined, input: unknown): ActionTargetV1 | undefined {
-  if (place === undefined || input === undefined) return undefined;
+  if (place === undefined || input === undefined) {
+    return undefined;
+  }
+
   try {
     const typeTarget = input as NonNullable<ActionTargetV1['typeTarget']>;
     const { provider, authority, type, scope } = typeTarget;
@@ -49,6 +52,7 @@ function typeTargetAt(place: ActionPagePlace | undefined, input: unknown): Actio
       nonempty(entry.dimension) && (entry.match === 'any' || (entry.match === 'oneOf' && Array.isArray(entry.values) && entry.values.length > 0 && entry.values.every(nonempty))))) {
       return undefined;
     }
+
     return { pluginID: place.entry.id, route: { connection: place.connection }, typeTarget };
   } catch {
     return undefined;
@@ -57,10 +61,16 @@ function typeTargetAt(place: ActionPagePlace | undefined, input: unknown): Actio
 
 /** Read only the already displayed record supplied by the page. Never resolve a locator or fetch its body. */
 function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefined) | undefined, type?: ActionTargetV1['typeTarget'], expected?: ResourceReference): Witness | undefined {
-  if (resolve === undefined) return undefined;
+  if (resolve === undefined) {
+    return undefined;
+  }
+
   try {
     const displayed = resolve();
-    if (displayed === undefined || displayed.route.connection !== place.connection) return undefined;
+    if (displayed?.route.connection !== place.connection) {
+      return undefined;
+    }
+
     const { key, addressKey, targetId, record } = displayed;
     const { reference, sourceRevision, representation, body, coverage } = record;
     const { provider, authority, type: kind, id, scope } = reference.address;
@@ -68,8 +78,14 @@ function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefin
         !Array.isArray(scope) || !scope.every(entry => nonempty(entry.dimension) && nonempty(entry.value)) ||
         (reference.incarnation !== undefined && !nonempty(reference.incarnation)) ||
         !nonempty(representation.id) || !nonempty(representation.revision) || !nonempty(body.kind) || !Array.isArray(coverage.paths) ||
-        (expected !== undefined && !sameReference(expected, reference))) return undefined;
-    if (type !== undefined && !addressInActionType(reference.address, type)) return undefined;
+        (expected !== undefined && !sameReference(expected, reference))) {
+      return undefined;
+    }
+
+    if (type !== undefined && !addressInActionType(reference.address, type)) {
+      return undefined;
+    }
+
     return {
       target: { pluginID: place.entry.id, route: { connection: place.connection }, reference, record },
       version: JSON.stringify([key, addressKey, targetId, sourceRevision, representation.id, representation.revision]),
@@ -81,14 +97,14 @@ function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefin
 }
 
 function matchesWitness(held: Witness, latest: Witness | undefined, reference: ResourceReference): boolean {
-  return latest !== undefined && held.version === latest.version && held.target.record === latest.target.record && sameReference(reference, latest.target.reference);
+  return held.version === latest?.version && held.target.record === latest.target.record && sameReference(reference, latest.target.reference);
 }
 
 function usePageVisit({ actions, tabId, location, entry, connection }: PageOptions, enabled: boolean) {
   const place = useMemo<ActionPagePlace | undefined>(() => enabled && connection !== undefined ? { entry, location, tabId, connection } : undefined,
     [enabled, entry, location, tabId, connection]);
   const visit = useSyncExternalStore(place === undefined ? idle : actions.subscribe, () => place === undefined ? undefined : actions.visit(place));
-  const [slot] = useState<object>(() => ({}));
+  const [slot] = useState<Record<string, unknown>>(() => ({}));
   return { place, visit, slot };
 }
 
@@ -136,13 +152,19 @@ export function useListActionPage<TRow>(options: PageOptions & {
       instanceRevision: focused?.witness.version,
       current: binding.current,
       verify: (item) => {
-        if (binding.verifyFilter?.() === false) return false;
+        if (binding.verifyFilter?.() === false) {
+          return false;
+        }
+
         const reference = item.ref.target.reference;
-        if (reference === undefined) return true;
+        if (reference === undefined) {
+          return true;
+        }
+
         const resolve = binding.recordOf;
         return focused !== undefined && resolve !== undefined && binding.rows?.includes(focused.row) === true &&
           binding.getRowKey(focused.row) === focused.key && matchesWitness(focused.witness,
-            instanceAt(binding.place, () => resolve(focused.row), binding.type?.typeTarget), reference);
+          instanceAt(binding.place, () => resolve(focused.row), binding.type?.typeTarget), reference);
       },
     });
   }, [actions, slot]);
@@ -152,6 +174,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
       clear();
       return;
     }
+
     const previous = latest.current;
     const sameReadiness = pinReadiness(place);
     const current = () => rows !== undefined && scopeMatches(place, selection, chosen) && sameReadiness();
@@ -163,12 +186,16 @@ export function useListActionPage<TRow>(options: PageOptions & {
       !matchesWitness(focused.witness, instanceAt(place, () => recordOf(focused.row), type.typeTarget), focused.witness.target.reference))) {
       focus.current = undefined;
     }
+
     publish(binding);
   }, [actions, place, visit, clear, chosen, selection, type, recordOf, getRowKey, publish]);
 
   const onRowFocus = useCallback((row: TRow | undefined, key: string | undefined) => {
     const binding = latest.current;
-    if (binding === undefined || actions.visit(binding.place) !== binding.visit) return;
+    if (binding === undefined || actions.visit(binding.place) !== binding.visit) {
+      return;
+    }
+
     const resolve = binding.recordOf;
     const before = focus.current;
     let witness: Witness | undefined;
@@ -180,13 +207,21 @@ export function useListActionPage<TRow>(options: PageOptions & {
     } catch {
       // A stale or malformed view cannot supply new focus evidence.
     }
+
     if (witness !== undefined && row !== undefined && key !== undefined) {
-      if (before?.row === row && before.key === key && matchesWitness(before.witness, witness, witness.target.reference)) return;
+      if (before?.row === row && before.key === key && matchesWitness(before.witness, witness, witness.target.reference)) {
+        return;
+      }
+
       focus.current = { row, key, witness };
     } else {
-      if (before === undefined) return;
+      if (before === undefined) {
+        return;
+      }
+
       focus.current = undefined;
     }
+
     publish(binding);
   }, [actions, publish]);
 
@@ -202,7 +237,9 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
   readonly verifyFilter: (() => boolean) | undefined;
 }): null {
   useLayoutEffect(() => clear, [clear]);
-  useLayoutEffect(() => { bind(rows, scope, verifyFilter); }, [bind, rows, scope, verifyFilter]);
+  useLayoutEffect(() => {
+    bind(rows, scope, verifyFilter); 
+  }, [bind, rows, scope, verifyFilter]);
   return null;
 }
 
@@ -215,12 +252,15 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
   const source = view.source;
   const expected = view.resourceReference;
 
-  useLayoutEffect(() => () => { actions.clear(slot); }, [actions, slot]);
+  useLayoutEffect(() => () => {
+    actions.clear(slot); 
+  }, [actions, slot]);
   useLayoutEffect(() => {
     if (place === undefined || visit === undefined || source.state.kind !== 'ready' || source.view === undefined || source.refreshing || actions.visit(place) !== visit) {
       actions.clear(slot);
       return;
     }
+
     const sameReadiness = pinReadiness(place);
     const current = () => scopeMatches(place, selection, chosen) && sameReadiness();
     const witness = current() ? instanceAt(place, resolve, undefined, expected) : undefined;
@@ -228,6 +268,7 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       actions.clear(slot);
       return;
     }
+
     actions.publish(slot, place, {
       instance: witness.target,
       instanceRevision: witness.version,

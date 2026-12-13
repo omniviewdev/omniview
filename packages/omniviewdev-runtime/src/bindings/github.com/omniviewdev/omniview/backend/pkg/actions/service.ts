@@ -45,6 +45,14 @@ export function List(pluginID: string, route: $models.CatalogRoute, typ: string)
 }
 
 /**
+ * ListPinned carries admitted descriptors and the native digest of each as JSON
+ * text, so retry selectors can compare pins without rounding schema numbers.
+ */
+export function ListPinned(pluginID: string, route: $models.CatalogRoute, typ: string): $CancellablePromise<string> {
+    return $Call.ByID(3748431235, pluginID, route, typ);
+}
+
+/**
  * Run decodes the existing request envelope for the selected lane.
  */
 export function Run(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {

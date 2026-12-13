@@ -1,12 +1,12 @@
 export type NativeStage = 'action-batch' | 'resource-delete' | 'command';
 
-type JSONObject = Readonly<Record<string, unknown>>;
+type JsonObject = Readonly<Record<string, unknown>>;
 
 type Address = {
   readonly provider: string;
   readonly authority: string;
   readonly type: string;
-  readonly scope: readonly { readonly dimension: string; readonly value: string }[];
+  readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
   readonly id: string;
 };
 
@@ -38,7 +38,7 @@ type TargetBinding = {
   readonly Scope: Readonly<Record<string, string>> | null;
 };
 
-function isObject(value: unknown): value is JSONObject {
+function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -50,7 +50,7 @@ function optionalText(value: unknown): value is string | undefined {
   return value === undefined || text(value);
 }
 
-function onlyFields(value: JSONObject, fields: readonly string[]): boolean {
+function onlyFields(value: JsonObject, fields: readonly string[]): boolean {
   return Object.keys(value).every(key => fields.includes(key));
 }
 
@@ -58,7 +58,7 @@ function onlyFields(value: JSONObject, fields: readonly string[]): boolean {
 // numbers. Scan the valid text to detect duplicates at every object and retain
 // the raw input token for display when the root object supplies one.
 function scanJSON(raw: string): { readonly input: string | undefined } | undefined {
-  const containers: (Set<string> | null)[] = [];
+  const containers: Array<Set<string> | null> = [];
   let expectingKey = false;
   let atInput = false;
   let start = 0;
@@ -70,6 +70,7 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
       while (raw[index] !== '"') {
         index += raw[index] === '\\' ? 2 : 1;
       }
+
       if (expectingKey) {
         const key: string = JSON.parse(raw.slice(quote, index + 1));
         // Valid grammar ensures a key is in an object, never in an array.
@@ -77,6 +78,7 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
         if (keys.has(key)) {
           return undefined;
         }
+
         keys.add(key);
         atInput = containers.length === 1 ? key === 'input' : atInput;
         expectingKey = false;
@@ -91,6 +93,7 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
         input = raw.slice(start, index).trim();
         atInput = false;
       }
+
       if (character === ',') {
         expectingKey = containers[containers.length - 1] !== null;
       } else {
@@ -99,6 +102,7 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
       }
     }
   }
+
   return { input };
 }
 
@@ -111,13 +115,16 @@ function isIdentityScope(value: unknown): value is Address['scope'] {
   if (!Array.isArray(value)) {
     return false;
   }
+
   const dimensions = new Set<string>();
   for (const entry of value) {
     if (!isScopeEntry(entry) || dimensions.has(entry.dimension)) {
       return false;
     }
+
     dimensions.add(entry.dimension);
   }
+
   return true;
 }
 
@@ -144,6 +151,7 @@ function isBatchTarget(value: unknown, deleting: boolean): value is BatchTarget 
   if (!isObject(value) || !isReference(value.reference)) {
     return false;
   }
+
   // Bulk actions bind the reference but do not carry mutation revision
   // preconditions. The native delete lane requires both pins.
   return deleting
@@ -153,7 +161,7 @@ function isBatchTarget(value: unknown, deleting: boolean): value is BatchTarget 
     : onlyFields(value, ['reference']);
 }
 
-function isActionInput(value: unknown): value is JSONObject & { readonly kind: string } {
+function isActionInput(value: unknown): value is JsonObject & { readonly kind: string } {
   if (!isObject(value) || !onlyFields(value, ['kind', 'value'])) {
     return false;
   }
@@ -178,10 +186,12 @@ function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): bo
   if (scope === null || !onlyFields(scope, ['authority', 'resource-scope']) || scope.authority !== address.authority) {
     return false;
   }
+
   const raw = scope['resource-scope'];
   if (typeof raw !== 'string') {
     return false;
   }
+
   let mirrored: unknown;
   try {
     mirrored = JSON.parse(raw);
@@ -194,17 +204,20 @@ function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): bo
   if (mirrored === null) {
     return address.scope.length === 0;
   }
+
   if (!isIdentityScope(mirrored) || mirrored.length !== address.scope.length || !scanJSON(raw)) {
     return false;
   }
+
   const values = new Map<string, string>();
   for (const { dimension, value } of address.scope) {
     values.set(dimension, value);
   }
+
   return mirrored.every(({ dimension, value }) => values.get(dimension) === value);
 }
 
-function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, target: TargetBinding, incarnation: string): NativeDetails | undefined {
+function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, target: TargetBinding, incarnation: string): NativeDetails | undefined {
   const { route, input, targets } = body;
   const deleting = stage === 'resource-delete';
   if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
@@ -214,7 +227,8 @@ function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, targ
     || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting))) {
     return undefined;
   }
-  const firstReference = targets[0]!.reference;
+
+  const firstReference = targets[0].reference;
   const first = firstReference.address;
   if (deleting && targets.length === 1) {
     if (target.Object !== first.id || incarnation !== firstReference.incarnation || !matchesDeleteScope(target.Scope, first)) {
@@ -229,18 +243,21 @@ function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, targ
     if (address.type !== target.ResourceType || address.provider !== first.provider || address.authority !== first.authority) {
       return undefined;
     }
+
     // Scope order does not distinguish otherwise identical addresses.
     const scope = address.scope.map(({ dimension, value }) => JSON.stringify([dimension, value]));
     const identity = JSON.stringify([address.id, scope.sort()]);
     if (identities.has(identity)) {
       return undefined;
     }
+
     identities.add(identity);
   }
+
   return { kind: 'batch', targets, inputJSON };
 }
 
-function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding, verb: unknown): NativeDetails | undefined {
+function readCommand(body: JsonObject, inputJSON: string, target: TargetBinding, verb: unknown): NativeDetails | undefined {
   const { point, offer, label, target: context, input } = body;
   if (!onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) || !text(point)
     || offer !== target.Action || !text(label) || !text(verb) || !isObject(context) || !isObject(input)
@@ -250,6 +267,7 @@ function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding,
     || !optionalText(context.label) || target.Object !== '' || target.Scope !== null) {
     return undefined;
   }
+
   // Subject and scopeKey bind the operation. They are opaque, not display labels.
   return { kind: 'command', point, label, verb, targetLabel: context.label, inputJSON };
 }
@@ -268,13 +286,16 @@ export function readNativeDetails(stage: NativeStage, {
   } catch {
     return undefined;
   }
+
   if (!isObject(body)) {
     return undefined;
   }
+
   const inputJSON = scanJSON(raw)?.input;
   if (!inputJSON) {
     return undefined;
   }
+
   return stage === 'command'
     ? readCommand(body, inputJSON, target, label)
     : readBatch(stage, body, inputJSON, target, incarnation);

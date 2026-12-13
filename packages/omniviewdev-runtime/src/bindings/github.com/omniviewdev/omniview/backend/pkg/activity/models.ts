@@ -62,9 +62,11 @@ export class Record {
     "retryRootId"?: string;
     "attempt"?: number;
     "retryEligible"?: boolean;
+    "retrySuperseded"?: boolean;
     "typeTarget"?: resourcev2$0.TypeActionTarget | null;
     "batchSize"?: number;
     "batchChild"?: boolean;
+    "batchSkipped"?: boolean;
 
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
@@ -110,7 +112,7 @@ export class Record {
         const $$createField13_0 = $$createType7;
         const $$createField15_0 = $$createType8;
         const $$createField16_0 = $$createType10;
-        const $$createField20_0 = $$createType12;
+        const $$createField21_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -134,7 +136,7 @@ export class Record {
             $$parsedSource["actor"] = $$createField16_0($$parsedSource["actor"]);
         }
         if ("typeTarget" in $$parsedSource) {
-            $$parsedSource["typeTarget"] = $$createField20_0($$parsedSource["typeTarget"]);
+            $$parsedSource["typeTarget"] = $$createField21_0($$parsedSource["typeTarget"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }

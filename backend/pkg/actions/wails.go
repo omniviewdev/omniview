@@ -19,17 +19,21 @@ import (
 )
 
 const (
-	laneUnary   = "unary"
-	laneStream  = "stream"
-	laneTracked = "tracked"
-	laneBulk    = "bulk"
-	laneRetry   = "retry"
-	laneDelete  = "delete"
-	laneCommand = "command"
+	laneUnary          = "unary"
+	laneStream         = "stream"
+	laneTracked        = "tracked"
+	laneBulk           = "bulk"
+	laneRetry          = "retry"
+	laneDelete         = "delete"
+	laneDeleteWithdraw = "delete-withdraw"
+	laneCommand        = "command"
 )
 
 // Leave room for JSON escaping without using the general resource message limit.
 const maxEncodedCommandBytes = 128 << 10
+
+// A withdrawal carries just one token.
+const maxEncodedDeleteWithdrawBytes = 512
 
 type wailsController interface {
 	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
@@ -39,6 +43,7 @@ type wailsController interface {
 	RunBulk(context.Context, string, BulkRequest) (sdkactivity.Record, error)
 	RetryAction(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
+	WithdrawDelete(context.Context, string, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
@@ -183,6 +188,8 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runRetry(ctx, pluginID, encoded)
 	case laneDelete:
 		return s.runDelete(ctx, pluginID, encoded)
+	case laneDeleteWithdraw:
+		return s.runDeleteWithdraw(ctx, pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
 	default:
@@ -255,6 +262,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	if err := decodeRunObject(ctx, "resource.DeleteBatch", pluginID, laneDelete, encoded, runObject{
 		{name: "route", destination: &input.Route, optional: false},
 		{name: "targets", destination: &input.Targets, optional: false},
+		{name: "token", destination: &input.Token, optional: false},
 	}); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
@@ -264,6 +272,25 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 		return RunResult{}, err
 	}
 	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result}, err
+}
+
+func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+	const operation = "resource.DeleteBatch.Withdraw"
+	if len(encoded) > maxEncodedDeleteWithdrawBytes {
+		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded delete withdrawal JSON exceeds byte limit."), uuid.NewString())
+		return RunResult{}, finishRunDecode(ctx, operation, pluginID, err)
+	}
+	var token string
+	if err := decodeRunObject(ctx, operation, pluginID, laneDeleteWithdraw, encoded, runObject{
+		{name: "token", destination: &token, optional: false},
+	}); err != nil {
+		return RunResult{}, err
+	}
+	matched, err := s.controller.WithdrawDelete(ctx, pluginID, token)
+	if err != nil {
+		return RunResult{}, classifyRunError(err, false)
+	}
+	return boolRunResult(matched), nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -292,10 +319,14 @@ func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (Run
 	if err != nil {
 		return RunResult{}, classifyRunError(err, false)
 	}
+	return boolRunResult(allowed), nil
+}
+
+func boolRunResult(flag bool) RunResult {
 	value := resourcev2.Value{
-		Kind: "bool", Bool: allowed, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
+		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {

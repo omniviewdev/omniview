@@ -7,7 +7,10 @@ import styles from './ActionDialogs.module.css';
 export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
   const dialog = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const messageId = useId();
-  if (dialog === null) return null;
+  if (dialog === null) {
+    return null;
+  }
+
   if (dialog.kind === 'parameters') {
     return (
       <ActionParameters
@@ -19,6 +22,7 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
       />
     );
   }
+
   if (dialog.kind === 'running') {
     const { dismiss } = dialog;
     return (
@@ -36,6 +40,7 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
       </Sheet>
     );
   }
+
   return (
     <Sheet
       key={dialog.id}

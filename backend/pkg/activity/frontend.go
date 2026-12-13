@@ -30,13 +30,15 @@ type Actor struct {
 // Record is the activity view. Producers only report and receive SDK records.
 type Record struct {
 	sdk.Record
-	Actor         *Actor                       `json:"actor,omitempty"`
-	RetryRootID   string                       `json:"retryRootId,omitempty"`
-	Attempt       uint32                       `json:"attempt,omitempty"`
-	RetryEligible bool                         `json:"retryEligible,omitempty"`
-	TypeTarget    *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
-	BatchSize     int                          `json:"batchSize,omitempty"`
-	BatchChild    bool                         `json:"batchChild,omitempty"`
+	Actor           *Actor                       `json:"actor,omitempty"`
+	RetryRootID     string                       `json:"retryRootId,omitempty"`
+	Attempt         uint32                       `json:"attempt,omitempty"`
+	RetryEligible   bool                         `json:"retryEligible,omitempty"`
+	RetrySuperseded bool                         `json:"retrySuperseded,omitempty"`
+	TypeTarget      *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
+	BatchSize       int                          `json:"batchSize,omitempty"`
+	BatchChild      bool                         `json:"batchChild,omitempty"`
+	BatchSkipped    bool                         `json:"batchSkipped,omitempty"`
 }
 
 type Snapshot struct {
@@ -132,6 +134,27 @@ func (f *FrontendService) caller(ctx context.Context) (application.Window, error
 	return window, nil
 }
 
+// A report-only session survives an events reconnect; permission to cancel an
+// aggregate does not. Bind view controls to the actual current window scope.
+func (f *FrontendService) viewPrincipal(ctx context.Context) invocation.Principal {
+	var windows invocation.AuthenticatedWindows
+	switch realm := f.Realm.(type) {
+	case *invocation.WindowRealm:
+		windows = invocation.NewAuthenticatedWindows(realm)
+	case invocation.AuthenticatedWindows:
+		windows = realm
+	case *invocation.AuthenticatedWindows:
+		windows = *realm
+	default:
+		return invocation.Principal{}
+	}
+	_, scope, err := windows.AdmitCaller(ctx)
+	if err != nil {
+		return invocation.Principal{}
+	}
+	return scope.Principal()
+}
+
 func (f *FrontendService) session(ctx context.Context, id string, renew bool) (frontendSession, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
@@ -163,7 +186,7 @@ func (f *FrontendService) Snapshot(ctx context.Context) (Snapshot, error) {
 	if _, err := f.caller(ctx); err != nil {
 		return Snapshot{}, err
 	}
-	return f.Service.Snapshot(), nil
+	return f.Service.snapshotFor(f.viewPrincipal(ctx)), nil
 }
 
 func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
@@ -177,7 +200,7 @@ func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
 		return Subscription{}, errors.New("activity session limit reached")
 	}
 	owner := "view:" + newID()
-	subscription, err := f.Service.Subscribe(owner)
+	subscription, err := f.Service.subscribeFor(owner, f.viewPrincipal(ctx))
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -206,7 +229,7 @@ func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, erro
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return f.Service.Attach(session.viewOwner, id)
+	return f.Service.attachFor(session.viewOwner, id, f.viewPrincipal(ctx))
 }
 
 // Unsubscribe removes a view, never cancels work or immediately retires producers.
@@ -309,7 +332,7 @@ func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPr
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
 	}
-	return f.Service.SetPresentation(request)
+	return f.Service.setPresentationFor(request, f.viewPrincipal(ctx))
 }
 
 func (f *FrontendService) ClearHistory(ctx context.Context) error {
@@ -323,16 +346,5 @@ func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (R
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
 	}
-	// Unlike legacy report-only controls, a batch callback belongs to the
-	// exact initiating principal. Never authenticate a Wails fallback window.
-	var authenticated context.Context
-	switch realm := f.Realm.(type) {
-	case *invocation.WindowRealm:
-		authenticated = invocation.NewAuthenticatedWindows(realm).Context(ctx)
-	case invocation.AuthenticatedWindows:
-		authenticated = realm.Context(ctx)
-	case *invocation.AuthenticatedWindows:
-		authenticated = realm.Context(ctx)
-	}
-	return f.Service.requestCancellation(id, authenticated, true)
+	return f.Service.requestCancellation(id, f.viewPrincipal(ctx), true)
 }

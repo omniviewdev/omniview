@@ -384,14 +384,20 @@ export async function requireConnectionReady(pluginID: string, connectionID: str
   } finally { release(); }
 }
 
+type ReadinessWaitOptions = {
+  readonly pinGeneration?: boolean;
+  /** Withdraw this waiter before dispatch without cancelling the shared connection check. */
+  readonly signal?: AbortSignal;
+};
+
 /** Keep lifecycle events observed until I/O completes. Pinned operations also fence the readiness check and carry structured refusals. */
 export function withConnectionReady<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
-  options?: { pinGeneration?: boolean },
+  options?: ReadinessWaitOptions,
 ): Promise<T> {
-  return withReadyConnection(pluginID, connectionID, operation, options?.pinGeneration ?? false);
+  return withReadyConnection(pluginID, connectionID, operation, options);
 }
 
 /** Internal to callAction: a fresh, event-tracked connected snapshot can replace its readiness check. */
@@ -401,7 +407,7 @@ export function withActionConnectionReady<T>(
   operation: () => Promise<T>,
   beforeDispatch?: () => Promise<void>,
 ): Promise<T> {
-  return withReadyConnection(pluginID, connectionID, operation, true, true, beforeDispatch);
+  return withReadyConnection(pluginID, connectionID, operation, { pinGeneration: true, reuseFreshSnapshot: true, beforeDispatch });
 }
 
 function freshConnected(entry: Entry): boolean {
@@ -450,14 +456,31 @@ export function watchActionConnectionReadiness(pluginID: string, connectionID: s
   return stop;
 }
 
+function waitForProbe(probe: Promise<ConnectionStatus>, signal: AbortSignal): Promise<ConnectionStatus> {
+  return new Promise((resolve, reject) => {
+    const abort = () => { reject(signal.reason); };
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    void probe.then(value => {
+      signal.removeEventListener('abort', abort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener('abort', abort);
+      reject(error);
+    });
+  });
+}
+
 async function withReadyConnection<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
-  pinGeneration: boolean,
-  reuseFreshSnapshot = false,
-  beforeDispatch?: () => Promise<void>,
+  { pinGeneration = false, reuseFreshSnapshot = false, beforeDispatch, signal }: ReadinessWaitOptions & {
+    readonly reuseFreshSnapshot?: boolean;
+    readonly beforeDispatch?: (() => Promise<void>) | undefined;
+  } = {},
 ): Promise<T> {
+  signal?.throwIfAborted();
   const entry = getEntry(pluginID, connectionID);
   const initialGeneration = entry.generation;
   // Linger also keeps lifecycle events observed. Retaining a cold entry is not itself an observation.
@@ -471,8 +494,10 @@ async function withReadyConnection<T>(
     const checkVersion = entry.version;
     let checkFailure: unknown;
     if (check) {
-      try { await check; } catch (cause) { checkFailure = cause; }
+      try { await (signal === undefined ? check : waitForProbe(check, signal)); }
+      catch (cause) { checkFailure = cause; }
     }
+    signal?.throwIfAborted();
     const { phase, message } = entry.snapshot;
     if (phase !== 'connected') {
       const detail = message || `Connection ${connectionID} is ${phase}. Connect before continuing.`;

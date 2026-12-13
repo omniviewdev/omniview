@@ -2,7 +2,7 @@ import type { AccessRoute, ActionDescriptor, ActionScope } from '@omniviewdev/ru
 import { actionDisabledReason } from './availability';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
 
-export interface ActionStore {
+export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
   /** Retire retained catalogs for one connection, or all catalogs of a plugin. */
   invalidate(pluginID: string, connection?: string): void;
@@ -15,12 +15,12 @@ export interface ActionStore {
   registerBuiltinDelete(target: ActionTargetV1, descriptor: ActionDescriptor): BuiltinDeleteRegistration | undefined;
   current(item: ActionItemV1): boolean;
   dispose(): void;
-}
+};
 
-export interface BuiltinDeleteRegistration {
+export type BuiltinDeleteRegistration = {
   readonly item: ActionItemV1;
   release(): void;
-}
+};
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
 type Observation = { readonly key: string };
@@ -34,10 +34,15 @@ type Catalog = {
 };
 
 const EMPTY: readonly never[] = Object.freeze([]);
-const noop = () => {};
+const noop = () => undefined;
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
-  if ((reference && typeTarget) || (!route.connection && (reference || typeTarget))) return undefined;
+  const instance = reference !== undefined;
+  const type = typeTarget !== undefined;
+  if ((instance && type) || (route.connection === '' && (instance || type))) {
+    return undefined;
+  }
+
   return reference?.address.type ?? typeTarget?.type ?? '';
 }
 
@@ -54,6 +59,7 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
     });
     return Object.freeze({ pluginID, route, reference: Object.freeze(incarnation === undefined ? { address } : { address, incarnation }) });
   }
+
   if (typeTarget) {
     const { provider, authority, type, scope } = typeTarget;
     return Object.freeze({ pluginID, route, typeTarget: Object.freeze({ provider, authority, type,
@@ -62,6 +68,7 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
         : Object.freeze({ dimension: entry.dimension, match: entry.match, values: Object.freeze([...entry.values]) }))),
     }) });
   }
+
   return Object.freeze({ pluginID, route });
 }
 
@@ -71,11 +78,17 @@ function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disab
 }
 
 function freezeDescriptorTree(value: unknown): void {
-  if (!value || typeof value !== 'object') return;
+  if (!value || typeof value !== 'object') {
+    return;
+  }
+
   const members = value as Record<string, unknown>;
   for (const key in members) {
-    if (Object.hasOwn(members, key)) freezeDescriptorTree(members[key]);
+    if (Object.hasOwn(members, key)) {
+      freezeDescriptorTree(members[key]);
+    }
   }
+
   Object.freeze(value);
 }
 
@@ -92,8 +105,13 @@ export function createActionStore(load: LoadCatalog): ActionStore {
     const published = ++version;
     for (const subscription of [...subscriptions]) {
       // Reentrant writes already published the newer snapshot to live subscribers.
-      if (published !== version) break;
-      if (subscriptions.has(subscription)) subscription.listener();
+      if (published !== version) {
+        break;
+      }
+
+      if (subscriptions.has(subscription)) {
+        subscription.listener();
+      }
     }
   }
 
@@ -102,7 +120,10 @@ export function createActionStore(load: LoadCatalog): ActionStore {
   }
 
   async function refresh(entry: Catalog, observation: Observation): Promise<void> {
-    if (!isLive(entry, observation)) return;
+    if (!isLive(entry, observation)) {
+      return;
+    }
+
     let descriptors: readonly ActionDescriptor[];
     try {
       descriptors = await load(entry.pluginID, entry.route, entry.type);
@@ -110,19 +131,29 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       // A failed read leaves no catalog. A lifecycle invalidation can try again.
       return;
     }
-    if (!isLive(entry, observation)) return;
+
+    if (!isLive(entry, observation)) {
+      return;
+    }
 
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
       // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
-      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden || descriptor.effect === 'open-ui' ||
-          (descriptor.effect === 'read' && descriptor.confirmation)) continue;
+      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden === true || descriptor.effect === 'open-ui' ||
+          (descriptor.effect === 'read' && descriptor.confirmation)) {
+        continue;
+      }
+
       freezeDescriptorTree(descriptor);
       actions ??= {};
       (actions[descriptor.scope] ??= []).push(descriptor);
     }
+
     if (actions) {
-      if (actions.instance) Object.freeze(actions.instance);
+      if (actions.instance) {
+        Object.freeze(actions.instance);
+      }
+
       entry.actions = actions;
       publish();
     }
@@ -130,9 +161,15 @@ export function createActionStore(load: LoadCatalog): ActionStore {
 
   return {
     retain(target) {
-      if (disposed) return noop;
+      if (disposed) {
+        return noop;
+      }
+
       const type = catalogType(target);
-      if (type === undefined) return noop;
+      if (type === undefined) {
+        return noop;
+      }
+
       const { pluginID, route: { connection } } = target;
       const key = catalogKey(pluginID, connection, type);
       const entry: Catalog = catalogs.get(key) ?? { pluginID, route: Object.freeze({ connection }), type, users: 0, observation: { key } };
@@ -140,11 +177,18 @@ export function createActionStore(load: LoadCatalog): ActionStore {
         catalogs.set(key, entry);
         void refresh(entry, entry.observation);
       }
+
       let retained = true;
       return () => {
-        if (!retained) return;
+        if (!retained) {
+          return;
+        }
+
         retained = false;
-        if (--entry.users !== 0 || catalogs.get(key) !== entry) return;
+        if (--entry.users !== 0 || catalogs.get(key) !== entry) {
+          return;
+        }
+
         catalogs.delete(key);
         if (entry.actions) {
           entry.actions = undefined;
@@ -153,16 +197,20 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       };
     },
     invalidate(pluginID, connection) {
-      const retired: { entry: Catalog; observation: Observation }[] = [];
+      const retired: Array<{ entry: Catalog; observation: Observation }> = [];
       let visible = false;
       for (const [key, entry] of catalogs) {
-        if (entry.pluginID !== pluginID || (connection !== undefined && entry.route.connection !== connection)) continue;
+        if (entry.pluginID !== pluginID || (connection !== undefined && entry.route.connection !== connection)) {
+          continue;
+        }
+
         visible ||= entry.actions !== undefined;
         entry.actions = undefined;
         const observation = { key };
         entry.observation = observation;
         retired.push({ entry, observation });
       }
+
       for (const item of builtinDeletes) {
         const target = item.ref.target;
         if (target.pluginID === pluginID && (connection === undefined || target.route.connection === connection)) {
@@ -170,30 +218,52 @@ export function createActionStore(load: LoadCatalog): ActionStore {
           visible = true;
         }
       }
-      if (visible) publish();
-      for (const { entry, observation } of retired) void refresh(entry, observation);
+
+      if (visible) {
+        publish();
+      }
+
+      for (const { entry, observation } of retired) {
+        void refresh(entry, observation);
+      }
     },
     subscribe(listener) {
-      if (disposed) return noop;
+      if (disposed) {
+        return noop;
+      }
+
       const subscription = { listener };
       subscriptions.add(subscription);
-      return () => { subscriptions.delete(subscription); };
+      return () => {
+        subscriptions.delete(subscription); 
+      };
     },
     snapshot: () => version,
     instanceDescriptors(target) {
-      if (!target.typeTarget) return EMPTY;
+      if (!target.typeTarget) {
+        return EMPTY;
+      }
+
       const type = catalogType(target);
-      if (type === undefined) return EMPTY;
+      if (type === undefined) {
+        return EMPTY;
+      }
+
       const key = catalogKey(target.pluginID, target.route.connection, type);
       return catalogs.get(key)?.actions?.instance ?? EMPTY;
     },
     items(target) {
       const type = catalogType(target);
-      if (type === undefined) return EMPTY;
+      if (type === undefined) {
+        return EMPTY;
+      }
+
       const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
       const scope = target.reference ? 'instance' : target.typeTarget ? 'type' : target.route.connection ? 'connection' : 'plugin';
       const descriptors = entry?.actions?.[scope];
-      if (!entry || !descriptors) return EMPTY;
+      if (!entry || !descriptors) {
+        return EMPTY;
+      }
 
       const owned = ownTarget(target, entry.route);
       return descriptors.map((descriptor) => {
@@ -205,7 +275,9 @@ export function createActionStore(load: LoadCatalog): ActionStore {
     registerBuiltinDelete(target, descriptor) {
       if (disposed || descriptor.id !== BUILTIN_DELETE_ACTION || descriptor.scope !== 'instance' ||
           descriptor.effect !== 'destructive' || descriptor.streaming || !target.reference?.incarnation ||
-          target.typeTarget || !target.pluginID || !target.route.connection) return undefined;
+          target.typeTarget !== undefined || !target.pluginID || !target.route.connection) {
+        return undefined;
+      }
 
       freezeDescriptorTree(descriptor);
       const route = Object.freeze({ connection: target.route.connection });
@@ -213,16 +285,26 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       builtinDeletes.add(item);
       return {
         item,
-        release() { if (builtinDeletes.delete(item)) publish(); },
+        release() {
+          if (builtinDeletes.delete(item)) {
+            publish();
+          } 
+        },
       };
     },
     current(item) {
-      if (builtinDeletes.has(item)) return true;
+      if (builtinDeletes.has(item)) {
+        return true;
+      }
+
       const observation = origins.get(item);
       return observation !== undefined && catalogs.get(observation.key)?.observation === observation;
     },
     dispose() {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
+
       disposed = true;
       let visible = builtinDeletes.size > 0;
       builtinDeletes.clear();
@@ -230,8 +312,12 @@ export function createActionStore(load: LoadCatalog): ActionStore {
         visible ||= entry.actions !== undefined;
         entry.actions = undefined;
       }
+
       catalogs.clear();
-      if (visible) publish();
+      if (visible) {
+        publish();
+      }
+
       subscriptions.clear();
     },
   };

@@ -23,7 +23,7 @@ type EditorProps<Draft> = {
 
 const BOOLEANS = [{ value: 'true', label: 'True' }, { value: 'false', label: 'False' }];
 const NESTING_LIMIT = <Text variant="caption" tone="muted">Maximum nesting depth reached.</Text>;
-const VALUE_TYPES: readonly { readonly value: string; readonly label: string; readonly schema?: SchemaProperty }[] = [
+const VALUE_TYPES: ReadonlyArray<{ readonly value: string; readonly label: string; readonly schema?: SchemaProperty }> = [
   { value: 'string', label: 'String', schema: { type: 'string' } },
   { value: 'integer', label: 'Integer', schema: { type: 'integer' } },
   { value: 'number', label: 'Number', schema: { type: 'number' } },
@@ -85,16 +85,22 @@ function ObjectFields({ draft, onChange, path, context }: {
   return (
     <Stack gap={12} align="stretch">
       {draft.fields.map(({ name, schema, required, value }) => {
-        const change = (next: ParameterDraft | undefined) => onChange({
-          ...draft, fields: draft.fields.map((field) => field.name === name ? { ...field, value: next } : field),
-        });
+        const change = (next: ParameterDraft | undefined) => {
+          onChange({
+            ...draft, fields: draft.fields.map((field) => field.name === name ? { ...field, value: next } : field),
+          }); 
+        };
+
         if (value === undefined && required) {
           return <Notice key={name} tone="error">{`${name}: ${issueText({ code: 'closed', path })}`}</Notice>;
         }
+
         return (
           <Stack key={name} gap={4} align="stretch">
             {!required && (
-              <div><Button variant="ghost" onClick={() => change(value === undefined ? parameterDraft(schema) : undefined)}>
+              <div><Button variant="ghost" onClick={() => {
+                change(value === undefined ? parameterDraft(schema) : undefined); 
+              }}>
                 {`${value === undefined ? 'Add' : 'Remove'} ${name}`}
               </Button></div>
             )}
@@ -110,23 +116,31 @@ function ObjectFields({ draft, onChange, path, context }: {
         return (
           <Group key={id} label={label}>
             <Field label={`${label} name`} required layout="stacked" message={fieldMessage(context, [...valuePath, 'name'])}>
-              <TextArea rows={1} value={name ?? ''} onValueChange={(next) => onChange({
-                ...draft, extras: draft.extras.map((extra) => extra.id === id ? { ...extra, name: next } : extra),
-              })} onCommit={context.submit} />
+              <TextArea rows={1} value={name ?? ''} onValueChange={(next) => {
+                onChange({
+                  ...draft, extras: draft.extras.map((extra) => extra.id === id ? { ...extra, name: next } : extra),
+                }); 
+              }} onCommit={context.submit} />
             </Field>
-            <ChoiceEditor draft={value} onChange={(next) => onChange({
-              ...draft, extras: draft.extras.map((extra) => extra.id === id ? { ...extra, value: next } : extra),
-            })} path={valuePath} label={`${label} value`} required context={context} />
-            <div><Button variant="ghost" onClick={() => onChange({ ...draft, extras: draft.extras.filter((extra) => extra.id !== id) })}>{`Remove property ${index + 1}`}</Button></div>
+            <ChoiceEditor draft={value} onChange={(next) => {
+              onChange({
+                ...draft, extras: draft.extras.map((extra) => extra.id === id ? { ...extra, value: next } : extra),
+              }); 
+            }} path={valuePath} label={`${label} value`} required context={context} />
+            <div><Button variant="ghost" onClick={() => {
+              onChange({ ...draft, extras: draft.extras.filter((extra) => extra.id !== id) }); 
+            }}>{`Remove property ${index + 1}`}</Button></div>
           </Group>
         );
       })}
       {!draft.open ? null : path.length >= MAX_PARAMETER_DEPTH ? NESTING_LIMIT : (
-        <div><Button variant="ghost" onClick={() => onChange({
-          ...draft,
-          nextID: draft.nextID + 1,
-          extras: [...draft.extras, { id: draft.nextID, name: undefined, value: parameterDraft(undefined) }],
-        })}>Add property</Button></div>
+        <div><Button variant="ghost" onClick={() => {
+          onChange({
+            ...draft,
+            nextID: draft.nextID + 1,
+            extras: [...draft.extras, { id: draft.nextID, name: undefined, value: parameterDraft(undefined) }],
+          }); 
+        }}>Add property</Button></div>
       )}
     </Stack>
   );
@@ -137,18 +151,24 @@ function ArrayFields({ draft, onChange, path, context }: EditorProps<Extract<Typ
     <>
       {draft.rows.map(({ id, value }, index) => (
         <Stack key={id} gap={4} align="stretch">
-          <ParameterEditor draft={value} onChange={(next) => onChange({
-            ...draft, rows: draft.rows.map((row) => row.id === id ? { ...row, value: next } : row),
-          })} path={[...path, id]} label={`Item ${index + 1}`} required description={draft.schema.items?.description} context={context} />
-          <div><Button variant="ghost" onClick={() => onChange({ ...draft, rows: draft.rows.filter((row) => row.id !== id) })}>{`Remove item ${index + 1}`}</Button></div>
+          <ParameterEditor draft={value} onChange={(next) => {
+            onChange({
+              ...draft, rows: draft.rows.map((row) => row.id === id ? { ...row, value: next } : row),
+            }); 
+          }} path={[...path, id]} label={`Item ${index + 1}`} required description={draft.schema.items?.description} context={context} />
+          <div><Button variant="ghost" onClick={() => {
+            onChange({ ...draft, rows: draft.rows.filter((row) => row.id !== id) }); 
+          }}>{`Remove item ${index + 1}`}</Button></div>
         </Stack>
       ))}
       {path.length >= MAX_PARAMETER_DEPTH ? NESTING_LIMIT : (
-        <div><Button variant="ghost" onClick={() => onChange({
-          ...draft,
-          nextID: draft.nextID + 1,
-          rows: [...draft.rows, { id: draft.nextID, value: parameterDraft(draft.schema.items) }],
-        })}>Add item</Button></div>
+        <div><Button variant="ghost" onClick={() => {
+          onChange({
+            ...draft,
+            nextID: draft.nextID + 1,
+            rows: [...draft.rows, { id: draft.nextID, value: parameterDraft(draft.schema.items) }],
+          }); 
+        }}>Add item</Button></div>
       )}
     </>
   );
@@ -161,43 +181,62 @@ function ChoiceEditor({ draft, onChange, path, label, required, description, con
       <Field label={`${label} type`} required={required} layout="stacked" help={description} message={value === undefined ? fieldMessage(context, path) : undefined}>
         <Select value={value?.kind === 'numeric' ? value.schema.type : value?.kind ?? ''} placeholder="Choose a type" options={VALUE_TYPES} onValueChange={(next) => {
           const choice = VALUE_TYPES.find((type) => type.value === next);
-          if (choice !== undefined) onChange({ ...draft, value: choice.schema === undefined ? { kind: 'null' } : parameterDraft(choice.schema) });
+          if (choice !== undefined) {
+            onChange({ ...draft, value: choice.schema === undefined ? { kind: 'null' } : parameterDraft(choice.schema) });
+          }
         }} />
       </Field>
       {value === undefined || value.kind === 'null' ? null : (
-        <TypedEditor draft={value} onChange={(next) => onChange({ ...draft, value: next })} path={path} label={label} required={required} context={context} />
+        <TypedEditor draft={value} onChange={(next) => {
+          onChange({ ...draft, value: next }); 
+        }} path={path} label={label} required={required} context={context} />
       )}
     </Stack>
   );
 }
 
 function TypedEditor({ draft, onChange, path, label, required, description, context }: EditorProps<TypedDraft>) {
-  if (draft.kind === 'object' || draft.kind === 'array') return (
-    <Group label={label} required={required} description={description}>
-      {draft.kind === 'object'
-        ? <ObjectFields draft={draft} onChange={onChange} path={path} context={context} />
-        : <ArrayFields draft={draft} onChange={onChange} path={path} label={label} context={context} />}
-    </Group>
-  );
-  if (draft.kind === 'null') return null;
+  if (draft.kind === 'object' || draft.kind === 'array') {
+    return (
+      <Group label={label} required={required} description={description}>
+        {draft.kind === 'object'
+          ? <ObjectFields draft={draft} onChange={onChange} path={path} context={context} />
+          : <ArrayFields draft={draft} onChange={onChange} path={path} label={label} context={context} />}
+      </Group>
+    );
+  }
+
+  if (draft.kind === 'null') {
+    return null;
+  }
+
   const message = fieldMessage(context, path);
   const help = description ?? (draft.kind === 'numeric' && draft.schema.type === 'number' ? 'Use a decimal point or exponent for a floating-point value.' : undefined);
   let control: ReactNode;
   if (draft.kind === 'boolean') {
-    control = <Select value={draft.value === undefined ? '' : String(draft.value)} placeholder="Choose true or false" options={BOOLEANS} onValueChange={(next) => onChange({ ...draft, value: next === 'true' })} />;
+    control = <Select value={draft.value === undefined ? '' : String(draft.value)} placeholder="Choose true or false" options={BOOLEANS} onValueChange={(next) => {
+      onChange({ ...draft, value: next === 'true' }); 
+    }} />;
   } else if (draft.kind === 'numeric') {
-    control = <TextInput mono value={draft.text} onValueChange={(text) => onChange({ ...draft, text })} onCommit={context.submit} />;
+    control = <TextInput mono value={draft.text} onValueChange={(text) => {
+      onChange({ ...draft, text }); 
+    }} onCommit={context.submit} />;
   } else {
     const choices = draft.schema.enum;
     control = choices === undefined
-      ? <TextArea rows={2} value={draft.text ?? ''} onValueChange={(text) => onChange({ ...draft, text })} onCommit={context.submit} />
+      ? <TextArea rows={2} value={draft.text ?? ''} onValueChange={(text) => {
+        onChange({ ...draft, text }); 
+      }} onCommit={context.submit} />
       : <Select
-          value={draft.text === undefined ? '' : String(choices.indexOf(draft.text))}
-          options={choices.map((text, index) => ({ label: JSON.stringify(text), value: String(index) }))}
-          placeholder="Choose a value"
-          onValueChange={(next) => onChange({ ...draft, text: choices[Number(next)] })}
-        />;
+        value={draft.text === undefined ? '' : String(choices.indexOf(draft.text))}
+        options={choices.map((text, index) => ({ label: JSON.stringify(text), value: String(index) }))}
+        placeholder="Choose a value"
+        onValueChange={(next) => {
+          onChange({ ...draft, text: choices[Number(next)] }); 
+        }}
+      />;
   }
+
   return <Field label={label} required={required} layout="stacked" help={help} message={message}>{control}</Field>;
 }
 
@@ -221,7 +260,9 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
   const descriptionId = useId();
 
   useLayoutEffect(() => {
-    if (issues !== undefined) root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (issues !== undefined) {
+      root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
   }, [issues]);
 
   const submit = () => {
@@ -230,15 +271,21 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
       setProblem({ kind: 'fields', issues: new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])) });
       return;
     }
+
     try {
       validateInput?.(result.input);
     } catch (error) {
-      if (!(error instanceof RangeError || error instanceof TypeError)) throw error;
+      if (!(error instanceof RangeError || error instanceof TypeError)) {
+        throw error;
+      }
+
       setProblem({ kind: 'envelope' });
       return;
     }
+
     onSubmit(result.input);
   };
+
   const change = (next: ObjectDraft) => {
     setDraft(next);
     setProblem(undefined);

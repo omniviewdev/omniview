@@ -178,6 +178,8 @@ func (entry *savedActivityRecord) decodeNativeAction(decoder *json.Decoder) erro
 			return decoder.Decode(&m.BatchSize)
 		case "batchChild":
 			return decoder.Decode(&m.BatchChild)
+		case "batchSkipped":
+			return decoder.Decode(&m.BatchSkipped)
 		default:
 			return errors.New("unknown native action field")
 		}
