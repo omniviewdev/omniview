@@ -314,6 +314,85 @@ function deleteArguments(targets: readonly unknown[]) {
   return JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets });
 }
 
+it('shows readable exact identities for deletions with the same ID in different scopes', async () => {
+  const id = `same-${inert}\u202E`;
+  const type = 'objects/v1\u200D';
+  const dimension = `region${'x'.repeat(120)}`;
+  const affected = ['west\u200B', 'east'].map((region, index) => {
+    const target = deleteTarget(index + 1);
+    return {
+      ...target,
+      reference: {
+        ...target.reference,
+        address: {
+          ...target.reference.address, id, type,
+          scope: [
+            { dimension: `${dimension}\u2067`, value: region },
+            { dimension: 'partition', value: index === 0 ? '' : inert },
+          ],
+        },
+      },
+    };
+  });
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeDelete,
+      target: { ...nativeDelete.target, ResourceType: type },
+      argumentsJSON: deleteArguments(affected),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  const entries = dialog.getByRole('list', { name: 'Affected targets' }).children;
+  expect(entries).toHaveLength(2);
+  for (const [index, { reference, expectedRevision }] of affected.entries()) {
+    const entry = within(entries[index] as HTMLElement);
+    const expectedID = `same-${inert}⟦U+202E⟧`;
+    const expectedType = 'objects/v1⟦U+200D⟧';
+    const expectedDimension = `${dimension}⟦U+2067⟧`;
+    const expectedRegion = index === 0 ? 'west⟦U+200B⟧' : 'east';
+
+    expect(entry.getByText('Resource ID').nextElementSibling?.querySelector('bdi')).toBeVisible();
+    expect(entry.getByText('Resource ID').nextElementSibling?.querySelector('bdi')?.textContent).toBe(expectedID);
+    expect(entry.getByText('Resource type').nextElementSibling?.querySelector('bdi')).toBeVisible();
+    expect(entry.getByText('Resource type').nextElementSibling?.querySelector('bdi')?.textContent).toBe(expectedType);
+
+    const region = entry.getByText(expectedDimension, { selector: 'dt > bdi' });
+    expect(region).toBeVisible();
+    const regionValue = region.parentElement?.nextElementSibling?.querySelector('bdi');
+    expect(regionValue).toBeVisible();
+    expect(regionValue?.textContent).toBe(expectedRegion);
+    const partition = entry.getByText('partition', { selector: 'dt > bdi' });
+    expect(partition).toBeVisible();
+    const partitionValue = partition.parentElement?.nextElementSibling;
+    if (index === 0) {
+      expect(partitionValue).toHaveTextContent(/^Empty value$/);
+    } else {
+      expect(partitionValue?.querySelector('bdi')?.textContent).toBe(inert);
+    }
+
+    expect(partitionValue).toBeVisible();
+
+    const exactAddress = entries[index].querySelector('pre');
+    expect(exactAddress).toBeVisible();
+    expect(exactAddress?.textContent).toBe(JSON.stringify({
+      ...reference.address,
+      id: expectedID,
+      type: expectedType,
+      scope: [
+        { dimension: expectedDimension, value: expectedRegion },
+        reference.address.scope[1],
+      ],
+    }, null, 2));
+    expect(entry.getByText('Incarnation').nextElementSibling?.textContent).toBe(reference.incarnation);
+    expect(entry.getByText('Expected revision').nextElementSibling?.textContent).toBe(expectedRevision);
+  }
+
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
 it('shows native deletion warnings and exact dependents without implying missing evidence is safe', async () => {
   const warning = `${inert}\u202E`;
   const boundDependent = batchTarget(3).reference;
@@ -406,6 +485,9 @@ it('matches a nil Go routing scope to the SDK’s empty canonical address scope'
   render(<ConsentPage Confirm={NextActionConfirm} />);
 
   const entry = within(await findDialog()).getByRole('listitem');
+  const scope = within(entry).getByText('Scope').nextElementSibling;
+  expect(scope).toBeVisible();
+  expect(scope).toHaveTextContent(/^No scope dimensions$/);
   expect(entry).toHaveTextContent('"scope": []');
 });
 
@@ -446,6 +528,11 @@ it.each([
   { problem: 'a missing revision', argumentsJSON: deleteArguments([batchTarget(1)]) },
   { problem: 'a missing incarnation', argumentsJSON: deleteArguments([{ ...deleteTarget(1), reference: { address: batchTarget(1).reference.address } }]) },
   { problem: 'a different incarnation in its summary', argumentsJSON: deleteArguments([deleteTarget(1)]), incarnation: 'different' },
+  ...['label', 'displayName', 'kind', 'qualifier'].map(field => ({
+    problem: `an injected ${field}`,
+    argumentsJSON: deleteArguments([{ ...deleteTarget(1), [field]: `Wrong target ${inert}` }]),
+    incarnation: undefined,
+  })),
 ])('does not offer native deletion approval with $problem', async ({ argumentsJSON, incarnation }) => {
   const request = {
     ...singleNativeDelete,

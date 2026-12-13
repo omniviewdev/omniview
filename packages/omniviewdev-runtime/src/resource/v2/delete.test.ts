@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectionReadinessStore, requireConnectionReady } from '../../connection/connectionReadiness';
+import { CancellablePromise } from '@wailsio/runtime';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeleteBatchResult, DeleteBatchTarget } from '../../action/hostTypes';
+import { resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
 import { ErrorTypes } from '../../errors/types';
-import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, type ResourceDeleteTarget } from './delete';
+import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS } from './delete';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn(),
@@ -9,9 +11,9 @@ const transport = vi.hoisted(() => ({
   start: vi.fn(),
   listeners: new Map<string, (event: { data: unknown }) => void>(),
 }));
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async original => ({
+  ...await original<object>(),
   Call: { ByName: transport.call },
-  Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
   Events: {
     On: (name: string, listener: (event: { data: unknown }) => void) => {
       transport.listeners.set(name, listener);
@@ -26,12 +28,19 @@ vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resou
 
 const pluginID = 'inventory/plugin';
 const route = { connection: 'east/β' };
-const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run';
+const fresh = () => true;
+const record: DeleteBatchResult['record'] = {
+  id: 'native-delete-1', revision: 8, kind: 'task', severity: 'warning', source: { pluginID, connectionID: route.connection },
+  createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', presentation: { title: 'Delete resources' },
+  visibility: { collapsed: false, toastDismissed: false, read: false },
+};
+
 function emitConnectionStatus(status: string) {
   transport.listeners.get('connection/status')?.({ data: { pluginID, connectionID: route.connection, status } });
 }
 
-function target(scope: string, revision?: string): ResourceDeleteTarget {
+function target(scope: string, expectedRevision = 'native:92'): DeleteBatchTarget {
   return {
     reference: {
       address: {
@@ -40,13 +49,28 @@ function target(scope: string, revision?: string): ResourceDeleteTarget {
       },
       incarnation: `current/uid/${scope}`,
     },
-    ...(revision === undefined ? {} : { expectedRevision: revision }),
+    expectedRevision,
   };
 }
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => { resolve = complete; });
-  return { promise, resolve };
+
+function pendingDeletion(targets = [target('one')], cancel?: () => void | Promise<void>) {
+  const sent = Promise.withResolvers<string>();
+  const receipt = Promise.withResolvers<{ delete: DeleteBatchResult }>();
+  const result: DeleteBatchResult = {
+    record, outcomes: targets.map(target => ({ target, status: 'accepted', reference: target.reference })),
+  };
+  transport.call.mockImplementationOnce((_method, _plugin, _lane, encoded: string) => {
+    const { token } = JSON.parse(encoded) as { token: string };
+    sent.resolve(token);
+    return new CancellablePromise(resolve => { resolve(receipt.promise); }, cancel);
+  });
+  return { targets, token: sent.promise, receipt, result };
+}
+
+type OriginReply = { value: { kind: 'string'; value: string } };
+
+function originReply(challenge: string): OriginReply {
+  return { value: { kind: 'string', value: challenge } };
 }
 
 beforeEach(() => {
@@ -54,165 +78,364 @@ beforeEach(() => {
   transport.check.mockReset().mockResolvedValue({ status: 'CONNECTED' });
   transport.start.mockReset();
 });
+afterEach(() => {
+  resetConnectionReadinessForTests();
+  vi.useRealTimers();
+});
 
 describe('executeResourceDelete', () => {
-  it('retains acknowledged identity and structured errors without dropping other accepted requests', async () => {
-    const observed = target('one', '9007199254740993');
-    const selected = { ...observed, reference: { address: observed.reference.address } };
-    const targets = [selected, target('two'), target('three'), target('four')];
+  it('mints the deletion token after readiness and sends one batch with exact revisions', async () => {
+    vi.useFakeTimers();
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const targets = [target('one', '9007199254740993'), target('two'), target('three')];
     const denied = {
       type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
       code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none', requestId: 'delete-refusal-123',
+    } as const;
+    const reference = { ...targets[0].reference, address: { ...targets[0].reference.address, scope: [...targets[0].reference.address.scope].reverse() } };
+    const result: DeleteBatchResult = {
+      record,
+      outcomes: [
+        { target: targets[0], status: 'accepted', reference },
+        { target: targets[1], status: 'uncertain', error: denied },
+        { target: targets[2], status: 'skipped', error: { ...denied, notDispatched: true } },
+      ],
     };
-    const unsupported = {
-      type: ErrorTypes.NOT_IMPLEMENTED, title: 'Unsupported operation', status: 501,
-      code: 'UNSUPPORTED', detail: 'Operation is not declared for this type and scope.', recovery: 'refreshContract',
-    };
-    transport.call.mockResolvedValueOnce({ reference: observed.reference })
-      .mockRejectedValueOnce(new Error(JSON.stringify(denied)))
-      .mockRejectedValueOnce(new Error(JSON.stringify(unsupported)))
-      .mockResolvedValueOnce({ reference: targets[3].reference });
+    transport.call.mockReturnValueOnce(CancellablePromise.resolve({ delete: result }));
 
-    expect(await executeResourceDelete({ pluginID, route, targets })).toEqual([
-      { target: targets[0], status: 'accepted', reference: observed.reference },
-      { target: targets[1], status: 'uncertain', error: denied },
-      { target: targets[2], status: 'uncertain', error: unsupported },
-      { target: targets[3], status: 'accepted', reference: targets[3].reference },
-    ]);
-    expect(transport.call.mock.calls.map(([name, plugin, payload]) => [name, plugin, JSON.parse(payload)])).toEqual(
-      targets.map((selected) => [`${service}.Mutate`, pluginID, {
-        route, ...selected, operation: 'delete', input: { kind: 'null' },
-      }]),
-    );
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const readyAt = Date.now() + 31_000;
+    vi.setSystemTime(readyAt);
+    checked.resolve({ status: 'CONNECTED' });
+
+    expect(await execution).toEqual(result);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(transport.call).toHaveBeenCalledOnce();
+    const [method, plugin, lane, encoded] = transport.call.mock.calls[0];
+    const token = new RegExp(`^${readyAt}\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`);
+    expect([method, plugin, lane, JSON.parse(encoded)]).toEqual([run, pluginID, 'delete', {
+      route, targets, token: expect.stringMatching(token),
+    }]);
   });
 
-  it('reports a host refusal as unsent without mistaking a provider refusal for it', async () => {
-    const targets = [target('not approved'), target('provider refusal')];
+  it.each([true, false])('preserves a native refusal and its dispatch knowledge (%s) without replay', async notDispatched => {
     const denied = {
-      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
-      code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none',
-      notDispatched: true,
+      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
+      detail: 'The operation is not permitted.', requestId: 'delete-refusal-123',
+      ...(notDispatched ? { notDispatched: true } : {}),
     };
-    transport.call.mockRejectedValueOnce(new Error(JSON.stringify(denied)))
-      .mockRejectedValueOnce(new Error(JSON.stringify({
-        code: 'FORBIDDEN', title: 'Provider refusal', message: 'The provider denied the request.', notDispatched: true,
-      })));
+    transport.call.mockImplementationOnce(() => CancellablePromise.reject(new Error(JSON.stringify(denied))));
 
-    expect(await executeResourceDelete({ pluginID, route, targets })).toEqual([
-      { target: targets[0], status: 'failed', error: denied },
-      { target: targets[1], status: 'uncertain', error: expect.objectContaining({ code: 'FORBIDDEN' }) },
-    ]);
-    expect(transport.call).toHaveBeenCalledTimes(2);
+    const error = await executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh }).catch((cause: unknown) => cause);
+    expect(error).toMatchObject(denied);
+    if (!notDispatched) expect(error).not.toHaveProperty('notDispatched');
+    expect(transport.call).toHaveBeenCalledOnce();
   });
 
-  it.each(['TIMEOUT', 'CANCELLED', 'RESET_REQUIRED', 'INVALID_REQUEST', 'NOT_FOUND', 'transport'])('reports %s after dispatch as uncertain without replay', async (code) => {
-    const targets = [target('unknown'), target('next')];
-    const cause = code === 'transport'
-      ? new Error('lost reply with private diagnostic')
-      : new Error(JSON.stringify({ code, title: 'Mutation failed', message: 'Mutation result could not be confirmed.' }));
-    transport.call.mockRejectedValueOnce(cause).mockResolvedValueOnce({ reference: targets[1].reference });
-
-    const outcomes = await executeResourceDelete({ pluginID, route, targets });
-    expect(outcomes).toEqual([
-      { target: targets[0], status: 'uncertain', error: expect.objectContaining(
-        code === 'transport' ? { type: ErrorTypes.INTERNAL, detail: 'The operation could not be completed.' } : { code },
-      ) },
-      { target: targets[1], status: 'accepted', reference: targets[1].reference },
-    ]);
-    expect(transport.call.mock.calls.map(([, , payload]) => JSON.parse(payload).reference)).toEqual(
-      targets.map((selected) => selected.reference),
-    );
-  });
-
-  it('preserves acknowledgments and leaves later targets unsent when the ready generation changes', async () => {
-    const targets = [target('first'), target('in flight'), target('not sent')];
-    const started = deferred();
-    const finish = deferred();
-    transport.call.mockResolvedValueOnce({ reference: targets[0].reference }).mockImplementationOnce(() => {
-      started.resolve();
-      return finish.promise.then(() => ({ reference: targets[1].reference }));
+  it('latches evidence withdrawal while waiting for readiness; later restoration does not send the batch', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    let current = true;
+    let changed!: () => void;
+    const cleanup = vi.fn();
+    const execution = executeResourceDelete({
+      pluginID, route, targets: [target('one')], current: () => current,
+      watch(notify) { changed = notify; return cleanup; },
     });
-    const execution = executeResourceDelete({ pluginID, route, targets });
-    await started.promise;
+    current = false;
+    changed();
+    current = true;
+    changed();
+
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(cleanup).toHaveBeenCalledOnce();
+    checked.resolve({ status: 'CONNECTED' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the observed target after readiness even without a change notification', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    let current = true;
+    const execution = executeResourceDelete({ pluginID, route, targets: [target('one')], current: () => current });
+    current = false;
+    checked.resolve({ status: 'CONNECTED' });
+
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new readiness generation before the native request', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const execution = executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh });
     emitConnectionStatus('DISCONNECTED');
     emitConnectionStatus('CONNECTED');
-    finish.resolve();
+    checked.resolve({ status: 'CONNECTED' });
 
-    expect(await execution).toEqual([
-      { target: targets[0], status: 'accepted', reference: targets[0].reference },
-      { target: targets[1], status: 'accepted', reference: targets[1].reference },
-      { target: targets[2], status: 'failed', error: expect.objectContaining({ code: 'RESET_REQUIRED' }) },
-    ]);
-    expect(transport.call).toHaveBeenCalledTimes(2);
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(transport.call).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])('does not send any target after a reset during readiness (already observed: %s)', async (observed) => {
-    const unsubscribe = observed ? connectionReadinessStore(pluginID, route.connection).subscribe(() => {}) : undefined;
-    try {
-      if (observed) await requireConnectionReady(pluginID, route.connection);
-      const checking = deferred();
-      const checked = deferred();
-      transport.check.mockImplementationOnce(() => {
-        checking.resolve();
-        return checked.promise.then(() => ({ status: 'CONNECTED' }));
-      });
-      const selected = target('original');
-      const execution = executeResourceDelete({ pluginID, route, targets: [selected] });
-      await checking.promise;
-      emitConnectionStatus('DISCONNECTED');
-      emitConnectionStatus('CONNECTED');
-      checked.resolve();
+  it('stops withdrawal after native acknowledgment but retains the original receipt across readiness changes', async () => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const { targets, token, receipt, result } = pendingDeletion([target('one'), target('two')], cancel);
+    transport.call.mockReturnValueOnce(CancellablePromise.resolve({ value: { kind: 'bool', value: true } }));
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const submitted = await token;
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED');
 
-      expect(await execution).toEqual([
-        { target: selected, status: 'failed', error: expect.objectContaining({ code: 'RESET_REQUIRED' }) },
-      ]);
-      expect(transport.call).not.toHaveBeenCalled();
-    } finally {
-      unsubscribe?.();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.call).toHaveBeenLastCalledWith(run, pluginID, 'delete-withdraw', JSON.stringify({ token: submitted }));
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    receipt.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it.each(['unacknowledged', 'rejected', 'unanswered'] as const)('bounds %s same-token withdrawals without losing the original receipt', async reply => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    const { targets, token, receipt, result } = pendingDeletion(undefined, cancel);
+    const stalledCleanup = Promise.withResolvers<void>();
+    transport.call.mockImplementation(() => {
+      switch (reply) {
+        case 'unacknowledged': return CancellablePromise.resolve({ value: { kind: 'bool', value: false } });
+        case 'rejected': return CancellablePromise.reject(new Error('lost withdrawal reply'));
+        case 'unanswered': return new CancellablePromise(() => undefined, () => stalledCleanup.promise);
+      }
+    });
+    let current = true;
+    let changed!: () => void;
+    const cleanup = vi.fn();
+    const execution = executeResourceDelete({
+      pluginID, route, targets, current: () => current,
+      watch(notify) { changed = notify; return cleanup; },
+    });
+    const settled = vi.fn();
+    void execution.then(settled, settled);
+    const submitted = await token;
+    current = false;
+    changed();
+    changed();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(settled).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(transport.call).toHaveBeenCalledTimes(4);
+    for (const nth of [2, 3, 4]) {
+      expect(transport.call).toHaveBeenNthCalledWith(nth, run, pluginID, 'delete-withdraw', JSON.stringify({ token: submitted }));
+    }
+
+    receipt.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+    expect(cleanup).toHaveBeenCalledOnce();
+    stalledCleanup.resolve();
+  });
+
+  it('returns the original receipt without waiting for a pending withdrawal or its cleanup', async () => {
+    vi.useFakeTimers();
+    const { targets, token, receipt, result } = pendingDeletion();
+    const withdrawal = Promise.withResolvers<{ value: { kind: 'bool'; value: boolean } }>();
+    const stalledCleanup = Promise.withResolvers<void>();
+    transport.call.mockReturnValueOnce(new CancellablePromise(resolve => { resolve(withdrawal.promise); }, () => stalledCleanup.promise));
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const submitted = await token;
+    emitConnectionStatus('DISCONNECTED');
+
+    const fulfilled = vi.fn();
+    void execution.then(fulfilled, () => undefined);
+    receipt.resolve({ delete: result });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fulfilled).toHaveBeenCalledExactlyOnceWith(result);
+
+    withdrawal.resolve({ value: { kind: 'bool', value: false } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    expect(transport.call).toHaveBeenLastCalledWith(run, pluginID, 'delete-withdraw', JSON.stringify({ token: submitted }));
+    stalledCleanup.resolve();
+  });
+
+  it('reports an unknown outcome 1240 seconds after submission when the original receipt is missing', async () => {
+    vi.useFakeTimers();
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const stalledCleanup = Promise.withResolvers<void>();
+    const { targets, token } = pendingDeletion(undefined, () => stalledCleanup.promise);
+    transport.call.mockReturnValueOnce(new CancellablePromise(() => undefined))
+      .mockReturnValueOnce(CancellablePromise.resolve({ value: { kind: 'bool', value: true } }));
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const settled = vi.fn();
+    void execution.then(settled, settled);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.call).not.toHaveBeenCalled();
+    checked.resolve({ status: 'CONNECTED' });
+    await token;
+    await vi.advanceTimersByTimeAsync(1_000);
+    emitConnectionStatus('DISCONNECTED');
+
+    await vi.advanceTimersByTimeAsync(1_238_999);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'TIMEOUT' }));
+    expect(settled.mock.calls[0][0]).not.toHaveProperty('notDispatched');
+    expect(transport.call).toHaveBeenCalledTimes(3);
+    stalledCleanup.resolve();
+  });
+
+  it.each(['rejected', 'unanswered'] as const)('polls every 500ms with one probe in flight and stops after a %s echo', async reply => {
+    vi.useFakeTimers();
+    const { targets, token, receipt, result } = pendingDeletion();
+    const probe = CancellablePromise.withResolvers<OriginReply>();
+    const echo = CancellablePromise.withResolvers<OriginReply>();
+    const cancel = vi.fn();
+    echo.oncancelled = cancel;
+    const nonce = 'opaque-native-challenge';
+    transport.call.mockReturnValueOnce(probe.promise)
+      .mockReturnValueOnce(CancellablePromise.resolve(originReply(nonce)))
+      .mockReturnValueOnce(echo.promise);
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const settled = vi.fn();
+    void execution.then(settled, settled);
+    const submitted = await token;
+    const query = JSON.stringify({ token: submitted, challenge: '' });
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(transport.call).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(transport.call).toHaveBeenNthCalledWith(2, run, pluginID, 'delete-current', query);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    probe.resolve(originReply(''));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(transport.call).toHaveBeenNthCalledWith(3, run, pluginID, 'delete-current', query);
+    expect(transport.call).toHaveBeenNthCalledWith(4, run, pluginID, 'delete-current', JSON.stringify({ token: submitted, challenge: nonce }));
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    if (reply === 'rejected') echo.reject(new Error('lost echo reply'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(transport.call).toHaveBeenCalledTimes(4);
+    expect(cancel).toHaveBeenCalledTimes(reply === 'unanswered' ? 1 : 0);
+    expect(settled).not.toHaveBeenCalled();
+    receipt.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+  });
+
+  it('retires a hung probe before polling again without waiting for transport cleanup', async () => {
+    vi.useFakeTimers();
+    const { targets, token, receipt, result } = pendingDeletion();
+    const probe = Promise.withResolvers<OriginReply>();
+    const stalledCleanup = Promise.withResolvers<void>();
+    const cancel = vi.fn(() => stalledCleanup.promise);
+    transport.call.mockReturnValueOnce(new CancellablePromise(resolve => { resolve(probe.promise); }, cancel))
+      .mockReturnValueOnce(CancellablePromise.resolve(originReply('')));
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const submitted = await token;
+    const query = JSON.stringify({ token: submitted, challenge: '' });
+
+    await vi.advanceTimersByTimeAsync(3_499 + 500);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(transport.call).toHaveBeenNthCalledWith(3, run, pluginID, 'delete-current', query);
+
+    probe.resolve(originReply('too-late'));
+    receipt.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(transport.call).toHaveBeenCalledTimes(3);
+    stalledCleanup.resolve();
+  });
+
+  it('rechecks evidence before echoing an in-flight challenge even without a watch notification', async () => {
+    vi.useFakeTimers();
+    const { targets, token, receipt, result } = pendingDeletion();
+    const probe = CancellablePromise.withResolvers<OriginReply>();
+    transport.call.mockReturnValueOnce(probe.promise)
+      .mockReturnValueOnce(CancellablePromise.resolve({ value: { kind: 'bool', value: true } }));
+    let current = true;
+    const execution = executeResourceDelete({ pluginID, route, targets, current: () => current });
+    const submitted = await token;
+    await vi.advanceTimersByTimeAsync(500);
+    current = false;
+    probe.resolve(originReply('too-late'));
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    current = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(transport.call).toHaveBeenCalledTimes(3);
+    expect(transport.call).toHaveBeenNthCalledWith(2, run, pluginID, 'delete-current', JSON.stringify({ token: submitted, challenge: '' }));
+    expect(transport.call).toHaveBeenNthCalledWith(3, run, pluginID, 'delete-withdraw', JSON.stringify({ token: submitted }));
+    receipt.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+  });
+
+  it.each(['origin loss', 'receipt'] as const)('ignores a late challenge after %s stops polling', async stop => {
+    vi.useFakeTimers();
+    const { targets, token, receipt, result } = pendingDeletion();
+    const probe = CancellablePromise.withResolvers<OriginReply>();
+    transport.call.mockReturnValueOnce(probe.promise)
+      .mockReturnValueOnce(CancellablePromise.resolve({ value: { kind: 'bool', value: true } }));
+    let current = true;
+    let changed!: () => void;
+    const execution = executeResourceDelete({
+      pluginID, route, targets, current: () => current,
+      watch(notify) { changed = notify; return () => undefined; },
+    });
+    const submitted = await token;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(transport.call).toHaveBeenNthCalledWith(2, run, pluginID, 'delete-current', JSON.stringify({ token: submitted, challenge: '' }));
+    if (stop === 'origin loss') {
+      current = false;
+      changed();
+      current = true;
+      changed();
+      expect(transport.call).toHaveBeenNthCalledWith(3, run, pluginID, 'delete-withdraw', JSON.stringify({ token: submitted }));
+    } else {
+      receipt.resolve({ delete: result });
+      await expect(execution).resolves.toEqual(result);
+    }
+
+    probe.resolve(originReply('too-late'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.call).toHaveBeenCalledTimes(stop === 'origin loss' ? 3 : 2);
+    if (stop === 'origin loss') {
+      receipt.resolve({ delete: result });
+      await expect(execution).resolves.toEqual(result);
     }
   });
 
-  it('reports targets as unsent when readiness refuses, without auto-connecting', async () => {
+  it('refuses disconnected readiness without auto-connecting', async () => {
     transport.check.mockResolvedValue({ status: 'DISCONNECTED' });
-    const selected = target('one');
-    expect(await executeResourceDelete({ pluginID, route, targets: [selected] })).toEqual([
-      { target: selected, status: 'failed', error: expect.objectContaining({
-        code: 'CONNECTION_ERROR', detail: 'Connection east/β is disconnected. Connect before continuing.',
-      }) },
-    ]);
-    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, route.connection);
+    await expect(executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh })).rejects.toMatchObject({
+      code: 'CONNECTION_ERROR', notDispatched: true,
+    });
     expect(transport.start).not.toHaveBeenCalled();
     expect(transport.call).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      type: ErrorTypes.CONNECTION_NOT_FOUND, title: 'Not found', status: 404, code: 'NOT_FOUND',
-      detail: 'The connection was not found.', recovery: 'none', requestId: 'check-404',
-    },
-    {
-      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
-      detail: 'The operation is not permitted.', recovery: 'none', requestId: 'check-403',
-    },
-  ])('preserves readiness refusal $code without dispatching', async (error) => {
-    transport.check.mockRejectedValue(new Error(JSON.stringify(error)));
-    const selected = target('one');
-    expect(await executeResourceDelete({ pluginID, route, targets: [selected] })).toEqual([
-      { target: selected, status: 'failed', error },
-    ]);
-    expect(transport.call).not.toHaveBeenCalled();
-  });
-
-  it('rejects oversized and repeated addresses before any write', async () => {
+  it('refuses oversized, duplicate, mixed-collection and unpinned batches before native admission', async () => {
     const oversized = Array.from({ length: MAX_RESOURCE_DELETE_TARGETS + 1 }, (_, index) => target(String(index)));
-    await expect(executeResourceDelete({ pluginID, route, targets: oversized })).rejects.toMatchObject({ code: 'RESOURCE_LIMIT' });
-
+    await expect(executeResourceDelete({ pluginID, route, targets: oversized, current: fresh })).rejects.toMatchObject({
+      code: 'RESOURCE_LIMIT', notDispatched: true,
+    });
     const first = target('one');
-    const duplicate: ResourceDeleteTarget = { reference: {
-      address: { ...first.reference.address, scope: [...first.reference.address.scope].reverse() },
-      incarnation: 'another-observation',
-    } };
-    await expect(executeResourceDelete({ pluginID, route, targets: [first, duplicate] })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    const { address } = first.reference;
+    const duplicate = { ...first, reference: { address: { ...address, scope: [...address.scope].reverse() }, incarnation: 'replacement' } };
+    const mixed = { ...first, reference: { ...first.reference, address: { ...address, authority: 'other-authority' } } };
+    for (const targets of [[], [first, duplicate], [first, mixed], [{ ...first, reference: { address } }], [{ reference: first.reference }]]) {
+      await expect(executeResourceDelete({ pluginID, route, targets, current: fresh })).rejects.toMatchObject({
+        code: 'INVALID_REQUEST', notDispatched: true,
+      });
+    }
+    expect(transport.check).not.toHaveBeenCalled();
     expect(transport.call).not.toHaveBeenCalled();
   });
 });

@@ -37,7 +37,7 @@
 
 .details dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 0.25rem 0.5rem;
 }
 
@@ -48,10 +48,11 @@
 }
 
 .details dt {
+  min-inline-size: 0;
   font-weight: 600;
 }
 
-.details :where(p, dd, pre) {
+.details :where(p, dt, dd, pre) {
   white-space: pre-wrap;
 }
 

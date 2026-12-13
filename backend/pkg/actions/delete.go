@@ -244,10 +244,15 @@ func (h *Hub) confirmNativeDeleteBatch(ctx context.Context, plan NativeDeletePla
 		return result, err
 	}
 	defer approval.end()
-	var runCtx context.Context
 	_, err = observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (struct{}, error) {
 		return struct{}{}, plan.Recheck(approval.ctx)
 	}, nil)
+	// Provider reads may outlive the displayed evidence. Ask for the echo only
+	// after they finish; the native commit still reauthorizes the operation.
+	if err == nil && approval.ctx.Value(wailsDeleteOriginKey{}) != nil {
+		err = h.deletions.awaitOrigin(approval.ctx, key)
+	}
+	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
 	}
@@ -281,8 +286,6 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 			tally.unknown++
 		case deleteSkipped:
 			tally.skipped++
-			markBatchSkipped(children[i])
-			continue
 		case deleteFailed:
 			if outcome.Error.Code == actionForbiddenCode {
 				tally.denied++
@@ -304,11 +307,18 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	}
 	presentation := child.Current().Presentation
 	presentation.Message = problem.Detail
-	if outcome.Status == deleteUncertain {
+	switch outcome.Status {
+	case deleteUncertain:
 		presentation.Message = "Deletion outcome is unknown. " + presentation.Message
+	case deleteSkipped:
+		presentation.Message = "Skipped before dispatch. " + presentation.Message
 	}
 	if problem.RequestID != "" {
 		presentation.Message += " Request ID: " + problem.RequestID + "."
+	}
+	if outcome.Status == deleteSkipped {
+		skipBatchRecording(child, presentation)
+		return
 	}
 	if problem.NotDispatched && problem.Code == actionForbiddenCode {
 		denyRecording(child, &presentation)

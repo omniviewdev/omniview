@@ -26,6 +26,16 @@ function nativeDecision({ value }: { value: Value }): boolean {
   return value.value;
 }
 
+/** Exchange a native liveness challenge, not a consent decision. Host only. */
+export const checkDeleteOrigin = (pluginID: string, { token, challenge }: { token: string; challenge: string }) =>
+  runAction(pluginID, 'delete-current', encodeRequestJSON({ token, challenge }, [pluginID, 'delete-current']))
+    .then(({ value }) => {
+      if (value.kind !== 'string' || typeof value.value !== 'string') {
+        throw new TypeError('Invalid native delete origin challenge.');
+      }
+      return value.value;
+    });
+
 /** Withdraw a pending approval without cancelling observation of the original deletion. */
 export const withdrawDeleteBatch = (pluginID: string, request: DeleteBatchWithdrawRequest) =>
   runAction(pluginID, 'delete-withdraw', encodeRequestJSON(request, [pluginID, 'delete-withdraw']))

@@ -1,6 +1,7 @@
 import type { ActionDescriptor, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { CollectionRootSource } from '../../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import { createTabsStore } from '../../../shell';
 import type { DetailPageViewV1 } from '../../contract/v1';
 import { acme } from '../../testing';
@@ -51,10 +52,16 @@ function record(sourceRevision: string): HostRecord {
   };
 }
 
-function windowHost() {
+function windowHost(connectionAction?: ActionDescriptor) {
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   const connections = connectionStore([connection(owner.id, connectionID, 'North')]);
-  const load = vi.fn<NonNullable<Parameters<typeof createActionHost>[0]['load']>>(async (_id, _route, key) => key === type.type ? [restart] : []);
+  const load = vi.fn<NonNullable<Parameters<typeof createActionHost>[0]['load']>>(async (_id, route, key) => {
+    if (key === type.type) {
+      return [restart];
+    }
+
+    return key === '' && route.connection === connectionID && connectionAction !== undefined ? [connectionAction] : [];
+  });
   const actions = createActionHost({ plugins: pluginSource([owner]), connections, tabs, load });
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: connectionID } } });
   const tabId = tabs.getSnapshot().active;
@@ -133,66 +140,225 @@ it('does not start discovery on a mixed-list row press', async () => {
   }
 });
 
-it('retains first readiness on live detail until the publication retires', async () => {
+it('does not retire a detail when only a connection action observed an idle generation', async () => {
+  const inspect: ActionDescriptor = { id: 'inspect', label: 'Inspect', description: '', icon: '', streaming: false, scope: 'connection', effect: 'read' };
+  const { actions, options, stop } = windowHost(inspect);
+  const shown = record('1');
+  const view: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    actionRecord: () => shown,
+  };
+  try {
+    await act(async () => {
+      renderHook(() => useDetailActionPage(options, view));
+    });
+    const [connectionItem, detailItem] = actions.active();
+    expect(connectionItem?.ref.action).toBe('inspect');
+    expect(detailItem?.ref.action).toBe('restart');
+
+    readiness.generation = 19;
+    expect(actions.current(connectionItem)).toBe(true);
+    expect(readiness.watch).not.toHaveBeenCalled();
+    readiness.generation = undefined;
+
+    expect(actions.current(detailItem)).toBe(true);
+  } finally {
+    stop();
+  }
+});
+
+it('rechecks committed detail evidence when its reader withdraws or revises without rendering', async () => {
+  const { options, stop } = windowHost();
+  const shown = record('7');
+  let read = (): HostRecord | undefined => shown;
+  const detail: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    actionRecord: () => read(),
+  };
+  try {
+    const { result } = renderHook(() => useDetailActionPage(options, detail));
+    const { readDisplayed } = result.current;
+    expect(readDisplayed()).toMatchObject({ revision: '7', reference: shown.record.reference });
+    read = () => record('8');
+    expect(readDisplayed()).toBeUndefined();
+    read = () => {
+      throw new Error('Source closed');
+    };
+
+    expect(readDisplayed()).toBeUndefined();
+    read = () => undefined;
+    expect(readDisplayed()).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
+it('restores detail evidence only after a fresh native publication, even at the same revision', async () => {
   const { actions, options, stop } = windowHost();
-  const releaseFirst = vi.fn();
-  const releaseNext = vi.fn();
-  readiness.watch.mockReturnValueOnce(releaseFirst).mockReturnValueOnce(releaseNext);
-  let shown = record('1');
+  const release = vi.fn();
+  readiness.watch.mockReturnValue(release);
+  const shown = record('7');
+  const native = new CollectionRootSource(owner.id, connectionID, 'view', shown.targetId, type.provider, type.authority, type.type);
+  const rows = new Map([[shown.key, shown]]);
+  native.remember(shown, '1');
+  native.publish('first', rows);
   const resolve = vi.fn(() => shown);
   const detail: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
     actionRecord: resolve,
   };
   try {
-    const { rerender } = renderHook(({ refreshing }) => {
-      useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing } });
-    }, { initialProps: { refreshing: true } });
+    const initialProps: { refreshing: boolean; actionRecord: DetailPageViewV1['actionRecord'] } = { refreshing: true, actionRecord: resolve };
+    const { result, rerender } = renderHook(({ refreshing, actionRecord }) =>
+      useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing }, actionRecord }), { initialProps });
     expect(resolve).not.toHaveBeenCalled();
     await act(async () => {
-      rerender({ refreshing: false }); 
+      rerender({ refreshing: false, actionRecord: resolve });
     });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
+    const pinned = result.current.readDisplayed();
+    expect(pinned).toMatchObject({ revision: '7' });
     expect(readiness.watch).not.toHaveBeenCalled();
+
     readiness.generation = 1;
     expect(actions.current(item)).toBe(true);
     expect(readiness.watch).toHaveBeenCalledExactlyOnceWith(owner.id, { connection: connectionID }, expect.any(Function));
-    expect(releaseFirst).not.toHaveBeenCalled();
     readiness.generation = 2;
     expect(actions.current(item)).toBe(false);
     act(() => {
       readiness.watch.mock.calls[0][2]();
     });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
-    expect(actions.active()).toEqual([]);
-    expect(readiness.watch).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(result.current.readDisplayed()).toBeUndefined();
+
     act(() => {
-      rerender({ refreshing: true });
+      rerender({ refreshing: true, actionRecord: undefined });
     });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
-
-    await act(async () => {
-      rerender({ refreshing: false });
+    act(() => {
+      rerender({ refreshing: false, actionRecord: () => shown });
     });
+    expect(result.current.readDisplayed()).toBeUndefined();
     expect(actions.active()).toEqual([]);
-    expect(readiness.watch).toHaveBeenCalledTimes(1);
-
-    shown = record('2');
-    await act(async () => {
-      rerender({ refreshing: false });
+    act(() => {
+      rerender({ refreshing: false, actionRecord: () => record('8') });
     });
-    const [fresh] = actions.active();
-    expect(fresh?.ref.action).toBe('restart');
-    expect(actions.current(fresh)).toBe(true);
+    expect(result.current.readDisplayed()).toBeUndefined();
+
+    const read = result.current.readDisplayed;
+    act(() => {
+      rerender({ refreshing: false, actionRecord: resolve });
+    });
+    expect(read()).toBeUndefined();
+    native.publish('fresh', rows);
+    expect(read(pinned)).toBeUndefined();
+    await act(async () => {
+      expect(read()).toMatchObject({ revision: '7', reference: shown.record.reference });
+    });
+    expect(read(pinned)).toBeUndefined();
+    expect(actions.active()[0]?.ref.action).toBe('restart');
     expect(actions.current(item)).toBe(false);
-    expect(readiness.watch).toHaveBeenCalledTimes(2);
-    expect(releaseNext).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
+});
+
+it.each(['following', 'finished'] as const)('restores %s detail evidence after a temporary refresh and hide', mode => {
+  const { options, stop } = windowHost();
+  const shown = record('7');
+  if (mode === 'following') {
+    const native = new CollectionRootSource(owner.id, connectionID, 'view', shown.targetId, type.provider, type.authority, type.type);
+    native.remember(shown, '1');
+    native.publish('first', new Map([[shown.key, shown]]));
+  }
+
+  const observation: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    resourceReference: shown.record.reference,
+    ...(mode === 'following' ? { actionRecord: () => shown } : {
+      deleteTarget: () => ({ name: 'a', kind: 'Widget', reference: shown.record.reference, expectedRevision: '7' }),
+    }),
+  };
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    const { result, rerender } = renderHook(({ refreshing }) =>
+      useDetailActionPage(options, { ...observation, source: { ...observation.source, refreshing } }),
+    { initialProps: { refreshing: false } });
+    const read = result.current.readDisplayed;
+    expect(read()).toMatchObject({ revision: '7' });
+    rerender({ refreshing: true });
+    expect(read()).toBeUndefined();
+    rerender({ refreshing: false });
+    expect(read()).toMatchObject({ revision: '7' });
+
     act(() => {
-      rerender({ refreshing: true });
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
-    expect(releaseNext).toHaveBeenCalledExactlyOnceWith();
+    expect(read()).toBeUndefined();
+    act(() => {
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(read()).toMatchObject({ revision: '7' });
+  } finally {
+    hidden.mockRestore();
+    stop();
+  }
+});
+
+it.each(['new read generation', 'new provider revision'] as const)('recovers a retired Delete snapshot only with a %s', freshness => {
+  const { actions, options, stop } = windowHost();
+  const { record: { reference } } = record('7');
+  const source: DetailPageViewV1['source'] = {
+    state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined,
+  };
+  const target = (revision: string) => () => ({ name: 'a', kind: 'Widget', reference, expectedRevision: revision });
+  const initial = { deleteGeneration: 'snapshot-1', deleteTarget: target('7') };
+  readiness.generation = 1;
+  readiness.watch.mockReturnValue(() => undefined);
+  try {
+    const { result, rerender } = renderHook((evidence) =>
+      useDetailActionPage(options, { ...evidence, resourceReference: reference, source }), { initialProps: initial });
+    const read = result.current.readDisplayed;
+    const retired = read();
+    expect(retired).toMatchObject({ revision: '7' });
+    act(() => {
+      readiness.generation = 2;
+      readiness.watch.mock.calls[0][2]();
+    });
+    rerender({ ...initial, deleteTarget: target('7') });
+    expect(read()).toBeUndefined();
+
+    const nextRevision = freshness === 'new provider revision' ? '8' : '7';
+    rerender({ deleteGeneration: freshness === 'new read generation' ? 'snapshot-2' : 'snapshot-1', deleteTarget: target(nextRevision) });
+    expect(read()).toMatchObject({ revision: nextRevision });
+    expect(read(retired)).toBeUndefined();
+    expect(actions.active()).toEqual([]);
+
+    rerender(initial);
+    expect(read()).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
+it('uses a current delete-only snapshot without discovering instance actions', async () => {
+  const { actions, load, options, stop } = windowHost();
+  const shown = record('7');
+  let live = true;
+  const detail: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    resourceReference: shown.record.reference,
+    deleteTarget: () => live ? { reference: shown.record.reference, expectedRevision: '7', name: 'a', kind: 'Widget' } : undefined,
+  };
+  try {
+    const { result } = renderHook(() => useDetailActionPage(options, detail));
+    expect(result.current.readDisplayed()).toMatchObject({ revision: '7', reference: shown.record.reference });
+    expect(actions.active()).toEqual([]);
+    expect(load.mock.calls.map(([, , key]) => key)).toEqual(['', '']);
+    live = false;
+    expect(result.current.readDisplayed()).toBeUndefined();
   } finally {
     stop();
   }

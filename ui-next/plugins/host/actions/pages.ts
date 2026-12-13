@@ -1,9 +1,11 @@
-import type { HostRecord, ResourceRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
+import { extensionRootOf, type ExtensionRootV1, type HostRecord, type ResourceRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { DetailPageViewV1, ListPageViewV1, ScopeSelectionV1 } from '../../contract/v1';
 import { ownData } from '../detailScope';
+import { nativeWitness, type DisplayedDeleteTarget } from '../resourceDelete';
 import type { ScopeSelectionStore } from '../scopes';
 import { sameReference } from './availability';
 import type { ActionPagePlace, PageActionBinding, WindowActionHost } from './host';
@@ -18,7 +20,7 @@ type PageOptions = Omit<ActionPagePlace, 'connection'> & {
 };
 
 type Instance = ActionTargetV1 & { readonly reference: ResourceReference; readonly record: ResourceRecord };
-type Witness = { readonly target: Instance; readonly version: string };
+type Witness = { readonly target: Instance; readonly version: string; readonly hostRecord: HostRecord };
 
 type BindList<TRow> = (rows: readonly TRow[] | undefined, scope: string | undefined, verifyFilter: (() => boolean) | undefined) => void;
 
@@ -91,6 +93,7 @@ function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefin
     return {
       target: { pluginID: place.entry.id, route: { connection: place.connection }, reference, record },
       version: JSON.stringify([key, addressKey, targetId, sourceRevision, representation.id, representation.revision]),
+      hostRecord: displayed,
     };
   } catch {
     // A malformed or withdrawn contribution never gives permission to act.
@@ -124,14 +127,11 @@ type ReadinessPin = {
 
 /** Keep an observed generation live without checking or starting the connection on mount. */
 function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () => void): ReadinessPin {
-  let pinned = getConnectionReadinessGeneration(entry.id, connection);
+  let pinned: number | undefined;
   let retired = false;
   let stop: (() => void) | undefined;
-  const current = () => {
-    const observed = getConnectionReadinessGeneration(entry.id, connection);
-    pinned ??= observed;
-    return !retired && observed === pinned;
-  };
+  // Discovery must not adopt an idle generation that belongs to another action.
+  const current = () => !retired && (pinned === undefined || getConnectionReadinessGeneration(entry.id, connection) === pinned);
 
   return {
     current,
@@ -140,13 +140,16 @@ function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () =>
         return false;
       }
 
-      // A cold static page has no runtime entry until its first invocation.
-      if (stop === undefined && isConnectionReadinessCurrent(entry.id, connection, pinned)) {
-        const release = watchHostActionReadiness(entry.id, { connection }, invalidated);
-        if (retired) {
-          release();
-        } else {
-          stop = release;
+      if (stop === undefined) {
+        const observed = getConnectionReadinessGeneration(entry.id, connection);
+        if (observed !== undefined && isConnectionReadinessCurrent(entry.id, connection, observed)) {
+          const release = watchHostActionReadiness(entry.id, { connection }, invalidated);
+          if (retired) {
+            release();
+          } else {
+            pinned = observed;
+            stop = release;
+          }
         }
       }
 
@@ -302,82 +305,279 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
   return null;
 }
 
-/** The detail page's single existing reader supplies its live record. Retained content is not evidence. */
-export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): PageActionBinding | undefined {
-  const { actions, chosen, selection } = options;
-  const candidate = ownData(view, 'actionRecord');
-  const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['actionRecord']> : undefined;
-  const { place, visit, slot } = usePageVisit(options, resolve !== undefined);
-  const { source, resourceReference: expected } = view;
-  const ready = visit !== undefined && source.state.kind === 'ready' && source.view !== undefined && !source.refreshing;
-  const header = useSyncExternalStore(ready ? actions.subscribe : idle, () => ready ? actions.binding(slot, 'instance') : undefined);
-  const held = useRef<{ readonly visit: Record<string, unknown>; readonly version: string; readonly readiness: ReadinessPin } | undefined>(undefined);
-  const revoked = useRef<{ readonly visit: Record<string, unknown>; readonly version: string } | undefined>(undefined);
-  const clear = useCallback(() => {
-    held.current?.readiness.release();
-    held.current = undefined;
-    actions.clear(slot);
-  }, [actions, slot]);
-  const revoke = useCallback(() => {
-    const observation = held.current;
-    if (observation !== undefined) {
-      revoked.current = { visit: observation.visit, version: observation.version };
+type DetailActionPage = {
+  readonly header: PageActionBinding | undefined;
+  readonly readDisplayed: (pinned?: DisplayedDeleteTarget) => DisplayedDeleteTarget | undefined;
+};
+
+type Retirement = 'root retired' | 'readiness retired';
+
+type DetailBinding = {
+  readonly place: ActionPagePlace;
+  readonly visit: Record<string, unknown>;
+  readonly chosen: PageOptions['chosen'];
+  readonly readiness: ReadinessPin;
+  readonly root: ExtensionRootV1 | undefined;
+  readonly offRoot: () => void;
+  readonly record: Witness | undefined;
+  readonly displayed: DisplayedDeleteTarget | undefined;
+  readonly deleteGeneration: string | undefined;
+  readonly readDisplayed: () => DisplayedDeleteTarget | undefined;
+  state: 'current' | 'suspended' | Retirement;
+};
+
+type RevokedDetail = Pick<PageOptions, 'location' | 'connection'> & {
+  roots?: WeakSet<ExtensionRootV1>;
+  snapshots?: Map<string, Set<string | undefined>>;
+  needsReady?: true;
+};
+
+const snapshotKey = ({ witness, revision }: DisplayedDeleteTarget) => JSON.stringify([witness, revision]);
+
+function detailReady(source: DetailPageViewV1['source']): boolean {
+  return source.state.kind === 'ready' && source.view !== undefined && !source.refreshing;
+}
+
+/** A delete-only reader does not supply an action record. When both are declared, neither can replace the other. */
+function displayedDeleteAt(
+  record: Witness | undefined, resolve: DetailPageViewV1['deleteTarget'], expected: ResourceReference | undefined,
+  previous?: DisplayedDeleteTarget,
+): DisplayedDeleteTarget | undefined {
+  try {
+    const target = resolve?.();
+    if (resolve !== undefined && target === undefined) {
+      return undefined;
     }
 
-    clear();
-  }, [clear]);
+    const reference = record?.target.reference ?? target?.reference;
+    const revision = record === undefined ? target?.expectedRevision : record.target.record.sourceRevision;
+    if (reference === undefined || !nonempty(revision) || (expected !== undefined && !sameReference(expected, reference))) {
+      return undefined;
+    }
+
+    const witness = nativeWitness(reference);
+    if (witness === undefined || (target !== undefined && (target.expectedRevision !== revision ||
+      (target.reference !== reference && nativeWitness(target.reference) !== witness)))) {
+      return undefined;
+    }
+
+    return previous?.revision === revision && previous.witness === witness ? previous : { reference, revision, witness };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Recheck the committed witness, without resolving a locator or accepting retained content as a new observation. */
+export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): DetailActionPage {
+  const { actions, chosen, selection, location, connection } = options;
+  const candidate = ownData(view, 'actionRecord');
+  const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['actionRecord']> : undefined;
+  const deleteCandidate = ownData(view, 'deleteTarget');
+  const resolveDelete = typeof deleteCandidate === 'function' ? deleteCandidate as NonNullable<DetailPageViewV1['deleteTarget']> : undefined;
+  const { place, visit, slot } = usePageVisit(options, resolve !== undefined || resolveDelete !== undefined);
+  const { source, resourceReference: expected } = view;
+  const deleteGeneration = resolveDelete !== undefined && nonempty(view.deleteGeneration) ? view.deleteGeneration : undefined;
+  const discover = visit !== undefined && detailReady(source) && resolve !== undefined;
+  const header = useSyncExternalStore(discover ? actions.subscribe : idle, () => discover ? actions.binding(slot, 'instance') : undefined);
+  const held = useRef<DetailBinding | undefined>(undefined);
+  const revoked = useRef<RevokedDetail | undefined>(undefined);
+  const reacquire = useRef<(() => void) | undefined>(undefined);
+  const clear = useCallback(() => {
+    const previous = held.current;
+    held.current = undefined;
+    reacquire.current = undefined;
+    previous?.readiness.release();
+    previous?.offRoot();
+    actions.clear(slot);
+  }, [actions, slot]);
+  const suspend = useCallback(() => {
+    if (held.current?.state === 'current') {
+      held.current.state = 'suspended';
+      actions.clear(slot);
+    }
+  }, [actions, slot]);
+  const revoke = useCallback((cause: Retirement) => {
+    const previous = held.current;
+    if (previous === undefined || previous.state === cause || previous.state === 'readiness retired') {
+      return;
+    }
+
+    previous.state = cause;
+    const { location, connection } = previous.place;
+    const fence = revoked.current ??= { location, connection };
+    if (cause === 'readiness retired') {
+      previous.readiness.release();
+      fence.needsReady = true;
+    }
+
+    if (previous.root !== undefined) {
+      (fence.roots ??= new WeakSet()).add(previous.root);
+    } else if (previous.displayed !== undefined) {
+      const snapshots = (fence.snapshots ??= new Map());
+      const key = snapshotKey(previous.displayed);
+      let generations = snapshots.get(key);
+      if (generations === undefined) {
+        snapshots.set(key, generations = new Set());
+      }
+
+      generations.add(previous.deleteGeneration);
+    }
+
+    previous.offRoot();
+    // Clearing the action publication wakes any pending Delete's existing action-store watch.
+    actions.clear(slot);
+  }, [actions, slot]);
+  const readDisplayed = useCallback<DetailActionPage['readDisplayed']>((pinned) => {
+    // Only a new invocation may rearm. An in-flight request can verify its original observation only.
+    if (pinned === undefined && held.current?.state !== 'current') {
+      reacquire.current?.();
+    }
+
+    const current = held.current;
+    return current?.state === 'current' && (pinned === undefined || current.displayed === pinned) ? current.readDisplayed() : undefined;
+  }, []);
 
   useLayoutEffect(() => clear, [clear]);
   useLayoutEffect(() => {
-    const previous = held.current;
-    if (previous !== undefined && !previous.readiness.current()) {
-      revoke();
-    }
-
-    if (place === undefined || visit === undefined || !ready || actions.visit(place) !== visit) {
-      clear();
-      return;
-    }
-
-    if (revoked.current?.visit !== visit) {
+    if (revoked.current !== undefined && (revoked.current.location !== location || revoked.current.connection !== connection)) {
       revoked.current = undefined;
     }
 
-    const witness = scopeMatches(place, selection, chosen) ? instanceAt(place, resolve, undefined, expected) : undefined;
-    // Header snapshot changes can render again without a new displayed observation.
-    if (witness === undefined || revoked.current?.version === witness.version) {
+    if (held.current !== undefined && (held.current.place.location !== location || held.current.place.connection !== connection)) {
       clear();
+    }
+
+    reacquire.current = undefined;
+    if (place === undefined || visit === undefined || !detailReady(source)) {
+      suspend();
       return;
     }
 
-    const live = held.current;
-    const readiness = live?.visit === visit ? live.readiness : pinReadiness(place, () => {
-      if (held.current?.readiness === readiness) {
-        revoke();
+    const inScope = () => actions.visit(place) === visit && scopeMatches(place, selection, chosen) && detailReady(source);
+    const publish = (rearming: boolean) => {
+      if (!inScope()) {
+        suspend();
+        return;
       }
-    });
-    if (live?.readiness !== readiness) {
-      live?.readiness.release();
-    }
 
-    if (live?.readiness !== readiness || live.version !== witness.version) {
-      held.current = { visit, version: witness.version, readiness };
-    }
+      const previous = held.current;
+      if (previous !== undefined && !previous.readiness.current()) {
+        revoke('readiness retired');
+      }
 
-    if (!readiness.hold()) {
-      clear();
-      return;
-    }
+      const anchor = rearming ? previous : undefined;
+      if (rearming && (anchor?.root === undefined || anchor.visit !== visit || anchor.chosen !== chosen ||
+        (anchor.state !== 'root retired' && anchor.state !== 'readiness retired'))) {
+        return;
+      }
 
-    const current = () => scopeMatches(place, selection, chosen) && readiness.current();
+      const fence = revoked.current;
+      if (fence?.needsReady === true && !isConnectionReadinessCurrent(place.entry.id, place.connection,
+        getConnectionReadinessGeneration(place.entry.id, place.connection))) {
+        suspend();
+        return;
+      }
 
-    actions.publish(slot, place, {
-      instance: witness.target,
-      instanceRevision: witness.version,
-      current,
-      verify: (reference) => reference !== undefined && readiness.hold() &&
-        matchesWitness(witness, instanceAt(place, resolve, undefined, expected), reference),
-    });
-  }, [actions, place, visit, slot, ready, source, resolve, expected, chosen, selection, clear, revoke]);
-  return header;
+      const record = instanceAt(place, resolve, undefined, expected);
+      const root = record === undefined ? undefined : extensionRootOf(record.hostRecord);
+      const proof = root === undefined ? undefined : extensionRootProof(root);
+      if (root !== undefined && (proof?.owner !== place.entry.id || proof.connection !== place.connection)) {
+        suspend();
+        return;
+      }
+
+      // Without another commit, a fresh root can renew only the exact record already shown.
+      if (anchor !== undefined && (root === undefined || root === anchor.root || record === undefined || anchor.record === undefined ||
+        !matchesWitness(anchor.record, record, record.target.reference))) {
+        return;
+      }
+
+      if (root === undefined ? previous?.root !== undefined || fence?.roots !== undefined : fence?.roots?.has(root) === true) {
+        suspend();
+        return;
+      }
+
+      const sameRecord = previous?.record === undefined ? record === undefined :
+        record !== undefined && matchesWitness(previous.record, record, record.target.reference);
+      const before = previous?.state === 'current' && previous.visit === visit && previous.root === root &&
+        previous.chosen === chosen && (root !== undefined || previous.deleteGeneration === deleteGeneration) && sameRecord
+        ? previous.displayed : undefined;
+      const displayed = (candidate !== undefined && record === undefined) || (deleteCandidate !== undefined && resolveDelete === undefined)
+        ? undefined : displayedDeleteAt(record, resolveDelete, expected, before);
+      if (anchor !== undefined && (displayed === undefined ||
+        displayed.witness !== anchor.displayed?.witness || displayed.revision !== anchor.displayed.revision)) {
+        return;
+      }
+
+      const retired = displayed === undefined || root !== undefined ? undefined : fence?.snapshots?.get(snapshotKey(displayed));
+      if ((record === undefined && displayed === undefined) || (retired !== undefined && (deleteGeneration === undefined || retired.has(deleteGeneration)))) {
+        suspend();
+        return;
+      }
+
+      const readiness = previous?.visit === visit && previous.readiness.current() ? previous.readiness : pinReadiness(place, () => {
+        if (held.current?.readiness === readiness) {
+          revoke('readiness retired');
+        }
+      });
+      if (previous?.readiness !== readiness) {
+        previous?.readiness.release();
+      }
+
+      if (previous?.root !== root) {
+        previous?.offRoot();
+      }
+
+      const offRoot = root === undefined ? noop : previous?.root === root ? previous.offRoot : subscribeExtensionRoot(root, () => {
+        if (held.current?.root === root) {
+          revoke('root retired');
+        }
+      });
+      const current = () => held.current === binding && binding.state === 'current' && inScope() &&
+        readiness.current() && (root === undefined || extensionRootProof(root) === proof);
+      const recheckRecord = (reference: ResourceReference) => {
+        const latest = instanceAt(place, resolve, undefined, expected);
+        return record !== undefined && latest !== undefined && matchesWitness(record, latest, reference) &&
+          extensionRootOf(latest.hostRecord) === root ? latest : undefined;
+      };
+
+      const binding: DetailBinding = {
+        place, visit, chosen, readiness, root, offRoot, record, displayed, deleteGeneration, state: 'current',
+        readDisplayed: () => {
+          if (displayed === undefined || !current() || !readiness.hold()) {
+            return undefined;
+          }
+
+          const latest = record === undefined ? undefined : recheckRecord(displayed.reference);
+          return (record === undefined || latest !== undefined) &&
+            displayedDeleteAt(latest, resolveDelete, expected, displayed) === displayed && current() ? displayed : undefined;
+        },
+      };
+
+      held.current = binding;
+      if (!readiness.hold()) {
+        revoke('readiness retired');
+        return;
+      }
+
+      if (record === undefined) {
+        actions.clear(slot);
+      } else {
+        actions.publish(slot, place, {
+          instance: record.target,
+          instanceRevision: record.version,
+          current,
+          verify: (reference) => reference !== undefined && readiness.hold() && recheckRecord(reference) !== undefined,
+        });
+      }
+    };
+
+    reacquire.current = () => {
+      publish(true);
+    };
+
+    publish(false);
+  }, [actions, place, visit, slot, source, candidate, resolve, deleteCandidate, resolveDelete, expected, deleteGeneration,
+    chosen, selection, connection, location, clear, suspend, revoke]);
+  return { header, readDisplayed };
 }

@@ -21,6 +21,7 @@ type RunResults = {
   bulk: { record: ActivityRecord };
   retry: { record: ActivityRecord };
   delete: { delete: DeleteBatchResult };
+  'delete-current': { value: Value };
   'delete-withdraw': { value: Value };
   command: { value: Value };
 };

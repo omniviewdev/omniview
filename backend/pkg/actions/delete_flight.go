@@ -35,6 +35,7 @@ type deleteFlightKey struct {
 type deleteFlight struct {
 	pending context.CancelFunc // nil after commit or withdrawal
 	expires time.Time          // nonzero only for a replay refusal marker
+	origin  *deleteOriginChallenge
 }
 
 // deleteFlights stores no action arguments or results. Markers cover both
@@ -123,7 +124,7 @@ func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel c
 	if err := d.reserveLocked(key); err != nil {
 		return err
 	}
-	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}}
+	d.entries[key] = deleteFlight{pending: cancel, expires: time.Time{}, origin: nil}
 	return nil
 }
 
@@ -140,6 +141,7 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 	cancel := entry.pending
 	if cancel != nil {
 		entry.pending = nil
+		entry.origin = nil
 		d.entries[key] = entry
 	}
 	d.mu.Unlock()
@@ -161,7 +163,7 @@ func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.T
 	}
 	// The token is not from the future, so this covers its entire admission
 	// lifetime. Active and finished requests are acknowledged independently.
-	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention)}
+	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention), origin: nil}
 	return nil
 }
 
@@ -182,7 +184,7 @@ func (d *deleteFlights) commit(ctx context.Context, key deleteFlightKey) error {
 
 func (d *deleteFlights) finish(key deleteFlightKey) {
 	d.mu.Lock()
-	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention)}
+	d.entries[key] = deleteFlight{pending: nil, expires: time.Now().Add(deleteTokenRetention), origin: nil}
 	d.mu.Unlock()
 }
 

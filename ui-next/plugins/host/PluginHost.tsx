@@ -113,7 +113,7 @@ import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { contextResolver } from './tabContext';
-import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -794,7 +794,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     connectionsHosts,
     warmup,
     verbs,
-    deletes: createResourceDeletes(notices.store),
+    deletes: createResourceDeletes(notices.store, actions),
     actions,
     problems,
     operations,
@@ -1150,7 +1150,6 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const actionPage = useListActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen, view, getRowKey });
   const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
-      ready: rows !== undefined,
       scope,
       verifySelection: rows === undefined ? undefined : (confirmed, rowKeys) =>
         verifyFilter?.() !== false && matchesDeleteSelection(rows, getRowKey, deleteTarget, confirmed, rowKeys),
@@ -1358,12 +1357,12 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
-  const { refresh, refreshing, state, view } = source;
+  const { refresh, state, view } = source;
   useReportSettled(detailSettled(source));
-  const actionHeader = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
+  const { header: actionHeader, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
   useLayoutEffect(() => {
-    bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
-  }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
+    bind(state.kind === 'ready' && view !== undefined ? { scope: chosen, key, refresh, readDisplayed } : null);
+  }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
   const ownCommands = useGuardedHeader(view?.commands, entry.id);
   const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
@@ -2798,7 +2797,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
       {authority === null ? null : <ExtensionCommandQuestion authority={authority} />}
-      <ResourceDeleteQuestion deletes={host.deletes} />
       <WindowActionDialogs actions={host.actions} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </WindowProviders>
