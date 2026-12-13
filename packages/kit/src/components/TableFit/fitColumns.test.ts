@@ -52,6 +52,57 @@ describe('the identity column', () => {
   });
 });
 
+describe('a width the person gave', () => {
+  const group: FitColumnDeclaration = { id: 'group', kind: 'flex', header: 'Team', sortable: true };
+
+  it('is the column\'s width in every floor, whatever its kind, and the planner is told: it counts with the fixed columns', () => {
+    const [, identity, text] = fitInputs([select, name({ user: 320 }), { ...group, user: 240 }], samples({}), measure);
+    expect(identity).toEqual({ id: 'name', kind: 'id', natural: 320, min: 320, read: 320, full: 320, user: true });
+    expect(text).toMatchObject({ id: 'group', kind: 'flex', natural: 240, min: 240, read: 240, full: 240, user: true });
+  });
+
+  it('is not read from the sample: a column that has a width has no text to measure', () => {
+    const [, identity] = fitInputs([select, name({ user: 320 }), age], samples({ name: { textWidth: 900, tailWidth: 300 } }), measure);
+    expect(identity?.natural).toBe(320);
+  });
+
+  it('is never under the floor of the column\'s kind: 160 px for the identity column, 72 for the others (the mock\'s)', () => {
+    const [, identity, text] = fitInputs([select, name({ user: 50, sortable: false, header: 'N' }), { ...group, user: 20, sortable: false, header: 'T' }], samples({}), measure);
+    expect(identity?.natural).toBe(160);
+    expect(text?.natural).toBe(72);
+  });
+
+  it('is never under what the header needs: its text, the sort affordance and the two insets', () => {
+    const long: FitColumnDeclaration = { id: 'nominated', kind: 'flex', header: 'Nominated node', sortable: true, user: 30 };
+    const [, , column] = fitInputs([select, name(), long, age], samples({}), measure);
+    expect(column?.natural).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + CELL_INSET);
+    // At the edge of the table the inset is the edge's.
+    const [, , atEnd] = fitInputs([select, name(), long], samples({}), measure);
+    expect(atEnd?.natural).toBe('Nominated node'.length * 7 + SORT_AFFORDANCE + CELL_INSET + EDGE_INSET);
+  });
+
+  it('is never under the width a fixed column declares: a fixed cell does not clip, so it only grows', () => {
+    const status: FitColumnDeclaration = { id: 'status', kind: 'fixed', header: 'Status', sortable: true, width: 157 };
+    const [, , narrower, wider] = fitInputs([select, name(), { ...status, user: 100 }, { ...status, id: 'other', user: 200 }], samples({}), measure);
+    expect(narrower?.natural).toBe(157);
+    expect(wider?.natural).toBe(200);
+  });
+
+  it('has no floor of its kind for a fixed column: what it declares and what its header needs are its floor', () => {
+    // `age` declares 59, and its header (the word, the sort affordance, the insets) needs 59.
+    const [, , small] = fitInputs([select, name(), { ...age, user: 10 }], samples({}), measure);
+    expect(small?.natural).toBe(59);
+    // A header wider than what the column declares is the floor.
+    const [, , wordy] = fitInputs([select, name(), { id: 'nominated', kind: 'fixed', header: 'Nominated node', sortable: false, width: 90, user: 10 }, age], samples({}), measure);
+    expect(wordy?.natural).toBe('Nominated node'.length * 7 + CELL_INSET + CELL_INSET);
+  });
+
+  it('is a whole number of pixels', () => {
+    const [, identity] = fitInputs([select, name({ user: 320.6 }), age], samples({}), measure);
+    expect(identity?.natural).toBe(321);
+  });
+});
+
 describe('text columns', () => {
   const group: FitColumnDeclaration = { id: 'group', kind: 'flex', header: 'Team', sortable: true };
 

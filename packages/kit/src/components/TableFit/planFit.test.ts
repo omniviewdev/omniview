@@ -135,6 +135,43 @@ describe('the commands that end a row (LH7)', () => {
   });
 });
 
+// A width the person gave is the mock's `col.user`: it is counted with the fixed columns (`fitSolve`), whatever the column's kind. The kind stays,
+// because the pins are planned from it: an identity that the person made wider is still the identity.
+describe('a width the person gave', () => {
+  const sized = (id: string, kind: 'id' | 'flex', width: number): FitInput => ({ id, kind, natural: width, min: width, read: width, full: width, user: true });
+
+  it('is counted with the fixed columns: extra room is shared by the others, and the column is not stretched', () => {
+    const plan = planFit([sized('name', 'id', 300), text('group', 200, 72, 100), fixed('age', 59)], 1000);
+    expect(plan.widths).toEqual([300, 641, 59]);
+    expect(plan.total).toBe(1000);
+  });
+
+  it('does not give up room when the table is short of it: the other text columns give first, down to their floors', () => {
+    const plan = planFit([sized('name', 'id', 300), text('group', 400, 72, 100), fixed('age', 59)], 600);
+    expect(plan.widths).toEqual([300, 241, 59]);
+  });
+
+  it('may take the table past its container: the table then scrolls, as it does for any columns that do not fit', () => {
+    const plan = planFit([sized('name', 'id', 700), text('group', 400, 72, 100), fixed('age', 59)], 600);
+    expect(plan.scroll).toBe(true);
+    expect(plan.widths[0]).toBe(700);
+    expect(plan.widths[2]).toBe(59);
+  });
+
+  it('leaves the identity the identity: it is still pinned, at the offset of the columns before it', () => {
+    const plan = planFit([fixed('select', 46, true), sized('name', 'id', 300), fixed('age', 59)], 1000);
+    expect(plan.pinned).toEqual([true, true, false]);
+    expect(plan.offsets).toEqual([0, 46, 0]);
+  });
+
+  it('leaves a text column a text column: with a width of its own it is not pinned and does not take the identity\'s place', () => {
+    const plan = planFit([fixed('select', 46, true), identity(), sized('group', 'flex', 150), fixed('age', 59)], 1000);
+    expect(plan.pinned).toEqual([true, true, false, false]);
+    expect(plan.widths[2]).toBe(150);
+    expect(plan.widths[1]).toBe(1000 - 46 - 150 - 59);
+  });
+});
+
 describe('no room to measure yet', () => {
   it('an unknown or empty container gives the natural widths and does not scroll', () => {
     const plan = planFit(narrow, 0);
