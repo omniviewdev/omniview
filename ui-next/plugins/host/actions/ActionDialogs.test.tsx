@@ -8,7 +8,7 @@ import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
 
 const native = vi.hoisted(() => ({ callHostAction: vi.fn(), startResourceAction: vi.fn() }));
-vi.mock('@omniviewdev/runtime', async (original) => ({ ...await original<object>(), ...native }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<object>(), ...native }));
 
 beforeAll(installDialog);
 beforeEach(() => vi.resetAllMocks());

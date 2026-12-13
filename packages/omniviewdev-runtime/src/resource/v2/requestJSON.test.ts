@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeActionCatalog } from '../../action/catalogJSON';
+import type { HostActionRequest } from '../../action/hostTypes';
 import { assertHostActionRequestBudget, encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
-import type { ActionRequest, HostActionRequest } from './domain';
+import type { ActionRequest } from './domain';
 
 describe('exact Wails request text', () => {
   it('preserves negative zero through ordinary outer JSON.stringify', () => {

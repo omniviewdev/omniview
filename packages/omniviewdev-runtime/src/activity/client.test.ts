@@ -1,5 +1,7 @@
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HostStartResourceActionRequest } from '../action/hostTypes';
+import { startResourceAction } from '../action/native';
 import type { ActivityClient } from './client';
 import type {
   ActivityChange,
@@ -108,8 +110,8 @@ describe('activity host bridge', () => {
   it.each([
     ['plugin', ''],
     ['connection', 'connection'],
-  ] as const)('starts a tracked %s action with no resource target', async (scope, connection) => {
-    const request: StartResourceActionRequest = {
+  ] as const)('restricts a tracked %s action to the private host caller', async (scope, connection) => {
+    const request: HostStartResourceActionRequest = {
       pluginID: 'opaque-provider',
       request: {
         route: { connection }, action: 'run', input: { kind: 'null' },
@@ -121,7 +123,10 @@ describe('activity host bridge', () => {
     };
     native.invoke.mockResolvedValueOnce({ record: cleanRecord });
 
-    await expect(activityClient.startResourceAction(request)).resolves.toEqual(cleanRecord);
+    expect(() => activityClient.startResourceAction(request as StartResourceActionRequest)).toThrow('The action requires a resource target.');
+    expect(native.invoke).not.toHaveBeenCalled();
+
+    await expect(startResourceAction(request)).resolves.toEqual(cleanRecord);
     const [, , , encoded] = native.invoke.mock.calls[0];
     expect(native.invoke).toHaveBeenCalledExactlyOnceWith(
       'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run',

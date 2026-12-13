@@ -11,9 +11,10 @@ import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
 import { useExecuteAction } from '../hooks/resource/useResourceActions';
-import type { ActionRequest, HostActionRequest, Value } from '../resource/v2/domain';
+import type { HostActionRequest } from '../action/hostTypes';
+import type { ActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
-import { callAction, callHostAction } from './callAction';
+import { callAction, callHostAction, watchHostActionReadiness } from './callAction';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn<(method: string, plugin: string, lane: 'unary', payload: string) => unknown>(),
@@ -294,6 +295,27 @@ describe('callAction', () => {
 
     expect(await failureOf(pending)).toMatchObject({ code: 'FORBIDDEN' });
     expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['connection generation', 'event link'])('invalidates a retained action result once when the %s changes', async change => {
+    await warmConnection();
+    const invalidated = vi.fn();
+    const disposed = vi.fn();
+    watchHostActionReadiness(pluginID, request.route, disposed)();
+    const stop = watchHostActionReadiness(pluginID, request.route, invalidated);
+    try {
+      if (change === 'connection generation') {
+        emitConnectionStatus('DISCONNECTED');
+        emitConnectionStatus('CONNECTED');
+      } else {
+        emitEventsLink('down');
+        emitEventsLink('up');
+      }
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(disposed).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
   });
 
   it('still drops a connection action answer when the connection changes', async () => {

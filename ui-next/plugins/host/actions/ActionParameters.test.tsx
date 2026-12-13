@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { assertHostActionRequestBudget } from '@omniviewdev/runtime';
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ActionParameters } from './ActionParameters';
 import { emptyParameters, needsParameters } from './parameters';

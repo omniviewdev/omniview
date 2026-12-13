@@ -201,11 +201,12 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	for i := range historyLimit - 1 {
 		id := fmt.Sprintf("%032x", i)
 		s.state.Revision++
-		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
-			ID: id, Revision: s.state.Revision, Kind: kindMessage, Severity: "info",
-			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
-			Presentation: taskSpec("Retained history").Presentation,
-		}}
+		var message sdk.Record
+		message.ID, message.Revision = id, s.state.Revision
+		message.Kind, message.Severity = kindMessage, "info"
+		message.CreatedAt, message.UpdatedAt = "9999-01-01T00:00:00Z", "9999-01-01T00:00:00Z"
+		message.Presentation = taskSpec("Retained history").Presentation
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: message}
 	}
 	finishNativeAttempt(t, s, second, stateCancelled)
 	_, err = s.CurrentOwnedTask(nativeAttemptOwner, second.ID)
@@ -285,6 +286,7 @@ func TestNativeActionBatchFailureLeavesNoPartialAdmission(t *testing.T) {
 		nil,
 		make([]sdk.Spec, 51),
 		{taskSpec("First"), taskSpec("")},
+		{nativeAttemptSpec()},
 	} {
 		parent, recorded, err := s.BeginUserActionBatch(nativeAttemptOwner, spec, children, cancel)
 		require.Error(t, err)
@@ -358,13 +360,15 @@ func (batchTestWindow) OnWindowEvent(events.WindowEventType, func(*application.W
 }
 
 func batchTestCaller(id uint) context.Context {
-	return context.WithValue(context.Background(), application.WindowKey, batchTestWindow{activityTestWindow: activityTestWindow{id: id}})
+	window := batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: id}}
+	return context.WithValue(context.Background(), application.WindowKey, window)
 }
 
 func TestNativeActionBatchCancellationRequiresItsAuthenticatedWindow(t *testing.T) {
 	s, _ := newActionBaselineService(t)
 	realm := invocation.NewWindowRealm(nil)
-	frontend := &FrontendService{Service: s, Realm: realm}
+	var frontend FrontendService
+	frontend.Service, frontend.Realm = s, realm
 	fallback := batchTestCaller(1)
 	first := invocation.WithNativeWindowID(fallback, 1)
 	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewAuthenticatedWindows(realm).Context(first), "actions.bulk", invocation.Target{})
@@ -427,8 +431,15 @@ func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 		},
 		"typed payload": func(d *diskState) {
 			entry := d.Records[second.ID]
-			entry.Record.Data = &resourcev2.Value{Kind: "string", String: "not safe replay metadata"}
+			value := new(resourcev2.Value)
+			value.Kind, value.String = "string", "not safe replay metadata"
+			entry.Record.Data = value
 			d.Records[second.ID] = entry
+		},
+		"foreign batch route": func(d *diskState) {
+			entry := d.Records[children[0].ID]
+			entry.Record.Source.ConnectionID = "other"
+			d.Records[children[0].ID] = entry
 		},
 		"forged batch child": func(d *diskState) {
 			entry := d.Records[children[0].ID]

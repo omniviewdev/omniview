@@ -18,7 +18,8 @@ import { SHARED_PACKAGES } from '../../../../packages/omniviewdev-vite-plugin/sr
  * bearer credential on the clipboard. Pending approvals and their answers
  * must not appear in shared modules either; they stay in native consent.
  *
- * The palette's background inventory attachment is also a private host call.
+ * Background inventory attachment and unrestricted action orchestration are
+ * also private host calls. Legacy clients retain only their resource actions.
  */
 const HOST_ONLY_NAMES = [
   'McpRelayClient',
@@ -29,6 +30,14 @@ const HOST_ONLY_NAMES = [
   'CopyClientSetup',
   'EstateInventoryBinding',
   'AttachEstateInventory',
+  'assertHostActionRequestBudget',
+  'callHostAction',
+  'confirmExtensionCommand',
+  'retryAction',
+  'runBulkAction',
+  'runDeleteBatch',
+  'watchHostActionReadiness',
+  'withHostActionConnectionReady',
 ] as const;
 
 // The shared list itself cannot be imported here (its monaco entries do not
@@ -79,6 +88,13 @@ describe('plugin-shared surface', () => {
     const names = [...reachableNames(runtimeModules[specifier]), ...shimExports(specifier)];
 
     expect(HOST_ONLY_NAMES.filter(name => names.includes(name))).toEqual([]);
+  });
+
+  it('does not add raw action calls to the shared runtime root', () => {
+    const root = [...Object.keys(runtime), ...shimExports('@omniviewdev/runtime')];
+    expect(root.filter(name => [
+      'AttachStreamAction', 'CancelStreamAction', 'GetActions', 'ListenStreamAction', 'StreamAction', 'startResourceAction',
+    ].includes(name))).toEqual([]);
   });
 
   it('the generated @omniviewdev/runtime/api shim exports exactly the module\'s names', () => {

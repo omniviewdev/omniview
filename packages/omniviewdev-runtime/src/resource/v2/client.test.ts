@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GetActions as getHostActions } from '../../action/native';
 import type { ActionRequest, SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
@@ -131,7 +132,10 @@ describe('action service transport', () => {
     };
     transport.call.mockResolvedValueOnce(JSON.stringify([descriptor]));
 
-    await expect(GetActions('provider', route, '')).resolves.toEqual([descriptor]);
+    expect(() => GetActions('provider', route, '')).toThrow('The action requires a resource target.');
+    expect(transport.call).not.toHaveBeenCalled();
+
+    await expect(getHostActions('provider', route, '')).resolves.toEqual([descriptor]);
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.List`, 'provider', route, '');
   });
 

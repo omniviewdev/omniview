@@ -138,21 +138,21 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 	provider := finiteTestProvider("native")
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
 	var sent []string
+	var revoke atomic.Bool
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sent = append(sent, req.Reference.Address.ID)
+		revoke.Store(true)
 		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "first", "revoked", "last")
-	var approved atomic.Bool
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
-		if approved.Load() && op == "resource.Mutate" && target.Object == "revoked" {
+		if revoke.Load() && op == "resource.Mutate" && target.Object == "revoked" {
 			return resourcev2.NewError("FORBIDDEN", "Revoked.")
 		}
 		return nil
 	}))
 	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
-		approved.Store(true)
 		return true, nil
 	})))
 
