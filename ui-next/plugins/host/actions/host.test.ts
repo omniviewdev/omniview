@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, expect, it } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
@@ -56,7 +57,7 @@ it('warms the ready plugin and both live connections, but projects only the acti
   requests[0].resolve([descriptor('Plugin', 'plugin')]);
   requests[1].resolve([descriptor('North', 'connection')]);
   requests[2].resolve([descriptor('South', 'connection')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(ids()).toEqual([]);
   const first = open('north');
   expect(ids()).toEqual(['Plugin', 'North']);
@@ -82,12 +83,12 @@ it('does not reuse focus or an old type reply when another tab takes over', asyn
   expect(requests.slice(3).map(({ connection, type }) => [connection, type])).toEqual([['north', 'widgets']]);
   open('south');
   requests[3].resolve([descriptor('Stale', 'instance')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(ids()).toEqual([]);
   tabs.activate(place.tabId);
   actions.publish(slot, place, { type, current: () => true });
   requests[4].resolve([descriptor('Type', 'type'), descriptor('Row', 'instance')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(ids()).toEqual(['Type']);
 
   let filterCurrent = true;
@@ -106,7 +107,7 @@ it('does not restore a captured type action after the same target is withdrawn a
   const type = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
   actions.publish(slot, place, { type, current: () => true });
   requests[3].resolve([descriptor('Type', 'type')]);
-  await Promise.resolve();
+  await nextTurn();
   const [item] = actions.active();
   expect(actions.current(item)).toBe(true);
   actions.publish(slot, place, { type, current: () => false });
@@ -120,7 +121,7 @@ it('retires a changed load or connection before late replies can restore its act
   const { actions, open, requests, ids, plugins, connections } = windowHost();
   open('north');
   requests[1].resolve([descriptor('North', 'connection')]);
-  await Promise.resolve();
+  await nextTurn();
   const [item] = actions.active();
   connections.set({ connections: [connection(owner.id, 'north', 'North', 'disconnected'), south] });
   expect(ids()).toEqual([]);
@@ -129,10 +130,10 @@ it('retires a changed load or connection before late replies can restore its act
   plugins.set([{ ...owner, generation: 'second' }]);
   requests[0].resolve([descriptor('Stale plugin', 'plugin')]);
   requests[3].resolve([descriptor('Stale connection', 'connection')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(ids()).toEqual([]);
   requests[4].resolve([descriptor('Fresh plugin', 'plugin')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(ids()).toEqual(['Fresh plugin']);
 });
 
@@ -144,7 +145,7 @@ it('releases a window and can attach with new stores on StrictMode replay', asyn
   stops.push(detach);
   requests[0].resolve([descriptor('Old', 'plugin')]);
   requests[3].resolve([descriptor('New', 'plugin')]);
-  await Promise.resolve();
+  await nextTurn();
   expect(oldStore.items(pluginTarget)).toEqual([]);
   expect(actions.store.items(pluginTarget).map(item => item.ref.action)).toEqual(['New']);
 });
