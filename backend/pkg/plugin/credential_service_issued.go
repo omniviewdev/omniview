@@ -59,7 +59,11 @@ type CredentialIssuance struct {
 	// same until the credential is deleted, and none, never nil, for an issuer that declares none. They are IDs of credentials that
 	// ListCredentials lists for the issuer's plugin, and no material.
 	Inputs map[string]string `json:"inputs"`
-	Lease  IssuedLease       `json:"lease"`
+	// Lease is where the lease of the recipe stands as a whole: the one of the plugins that read it that needs a person most.
+	Lease IssuedLease `json:"lease"`
+	// Leases is where the lease stands for each plugin that reads the recipe, one each, and none while nothing has asked for one: the issuer
+	// makes each without being told whose it is.
+	Leases []IssuedConsumerLease `json:"leases"`
 }
 
 // IssuerReason says why the host does not serve an issuer that a plugin declares.
@@ -226,8 +230,9 @@ func (s *CredentialService) ListCredentialCandidates(ctx context.Context, issuer
 	return listed, nil
 }
 
-// CreateIssuedCredential keeps a recipe of a credential that the issuer makes, which is the host's, for the plugin's forms, and answers
-// what is known of it. The plugin must have a slot that takes the type that the issuer produces; the issuer must be one that
+// CreateIssuedCredential keeps a recipe of a credential that the issuer makes, which is the host's and is made for no plugin, and answers
+// what is known of it. The plugin whose page asks must be running with credential support (CREDENTIAL_PLUGIN_NOT_BOUND), and a slot of some
+// running plugin must take the type that the issuer produces, so that the credential has somewhere to be bound; the issuer must be one that
 // ListCredentialIssuers lists as serving, its plugin must be running, and it must offer the candidate (it is asked, as
 // ListCredentialCandidates asks, and its failures are told as that does); the label is 1 to 256 bytes of printable text, the cap of the
 // leases is 0 or from 2 to 86400 seconds, and the values of the typed parameters are those that the issuer declares: a refusal of one names
@@ -247,6 +252,9 @@ func (s *CredentialService) CreateIssuedCredential(
 	if err != nil {
 		return CredentialInfo{}, err
 	}
+	if s.manager.CredentialDeclarations(pluginID).Reason != DeclarationsKnown {
+		return CredentialInfo{}, s.failure(ErrCredentialPluginNotBound)
+	}
 	maxTTL, valid := leaseCap(request.Parameters.MaxLeaseSeconds)
 	if !valid {
 		return CredentialInfo{}, s.failure(invalidIssued(IssuedReasonMaxTTL))
@@ -255,13 +263,13 @@ func (s *CredentialService) CreateIssuedCredential(
 		IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate, Label: request.Label,
 		Parameters: request.IssuerParameters, Inputs: inputCredentials(request.Inputs), MaxTTL: maxTTL,
 	}
-	if err = issued.Check(ctx, pluginID, recipe); err != nil {
+	if err = issued.Check(ctx, recipe); err != nil {
 		return CredentialInfo{}, s.failure(err)
 	}
 	if err = s.grantedInputs(ctx, request.IssuerPlugin, request.Inputs); err != nil {
 		return CredentialInfo{}, s.failure(err)
 	}
-	id, err := issued.Create(ctx, pluginID, recipe)
+	id, err := issued.Create(ctx, recipe)
 	s.refreshStatus(ctx)
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)
@@ -281,9 +289,9 @@ func (s *CredentialService) CreateIssuedCredential(
 
 // ResetIssuedCredential makes the host ask the issuer again for a credential that it stopped asking for, which is one whose
 // state says that it needs attention: the issuer needed a person or refused what it was asked, or the target rejected a lease and then
-// its replacement. Whatever stopped it was dealt with elsewhere, by the user: this only tells the host to try again, and the credential is
-// parked again if the same thing happens. A credential that the host had not stopped asking for is left as it is. The credential must be
-// a recipe, and the plugin is the one whose lease is asked for again.
+// its replacement. Whatever stopped it was dealt with elsewhere, by the user: this only tells the host to try again, for every plugin that
+// reads it, and the credential is parked again if the same thing happens. A credential that the host had not stopped asking for is left as it
+// is. The credential must be a recipe.
 func (s *CredentialService) ResetIssuedCredential(ctx context.Context, pluginID, credentialID string) (IssuedCredentialReset, error) {
 	issued, err := s.issued()
 	if err != nil {
@@ -293,7 +301,7 @@ func (s *CredentialService) ResetIssuedCredential(ctx context.Context, pluginID,
 	if _, err = issued.Info(ctx, id); err != nil {
 		return IssuedCredentialReset{Reset: false}, s.failure(err)
 	}
-	return IssuedCredentialReset{Reset: issued.Reset(pluginID, id)}, nil
+	return IssuedCredentialReset{Reset: issued.ResetAll(id)}, nil
 }
 
 // issued is the manager's issued credentials, or the refusal of a host that has not wired its credential records, which no host the
@@ -353,10 +361,12 @@ func (s *CredentialService) hostCredentials(ctx context.Context, stored *StoredC
 	return infos, nil
 }
 
-// issuedInfo is what is known of a recipe as a credential is listed for the plugin, with where its lease stands for it. A credential that
-// needs attention is not served, as one that was entered and was rejected is not, and is told as the same status.
+// issuedInfo is what is known of a recipe as a credential is listed for the plugin: where its lease stands for each plugin that reads it, and as
+// a whole, which is the one that needs a person most. A credential that needs attention is not served, as one that was entered and was
+// rejected is not, and is told as the same status.
 func issuedInfo(issued *IssuedCredentials, pluginID string, info IssuedCredentialInfo) CredentialInfo {
-	lease := issued.LeaseOf(pluginID, info)
+	leases := issued.LeasesOf(info)
+	lease := issued.Standing(info, leases)
 	status := CredentialReady
 	if lease.State == IssuedLeaseNeedsAttention {
 		status = CredentialNeedsAttention
@@ -370,6 +380,7 @@ func issuedInfo(issued *IssuedCredentials, pluginID string, info IssuedCredentia
 			IssuerParameters: issuerParameterValues(info.Parameters),
 			Inputs:           issuerInputValues(info.Inputs),
 			Lease:            lease,
+			Leases:           leases,
 		},
 	}
 }

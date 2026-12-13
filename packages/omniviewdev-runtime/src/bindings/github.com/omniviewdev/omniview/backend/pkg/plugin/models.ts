@@ -936,7 +936,17 @@ export class CredentialIssuance {
      * ListCredentials lists for the issuer's plugin, and no material.
      */
     "inputs": { [_ in string]?: string };
+
+    /**
+     * Lease is where the lease of the recipe stands as a whole: the one of the plugins that read it that needs a person most.
+     */
     "lease": IssuedLease;
+
+    /**
+     * Leases is where the lease stands for each plugin that reads the recipe, one each, and none while nothing has asked for one: the issuer
+     * makes each without being told whose it is.
+     */
+    "leases": IssuedConsumerLease[];
 
     /** Creates a new CredentialIssuance instance. */
     constructor($$source: Partial<CredentialIssuance> = {}) {
@@ -958,6 +968,9 @@ export class CredentialIssuance {
         if (!("lease" in $$source)) {
             this["lease"] = (new IssuedLease());
         }
+        if (!("leases" in $$source)) {
+            this["leases"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -970,6 +983,7 @@ export class CredentialIssuance {
         const $$createField3_0 = $$createType1;
         const $$createField4_0 = $$createType1;
         const $$createField5_0 = $$createType17;
+        const $$createField6_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
@@ -982,6 +996,9 @@ export class CredentialIssuance {
         }
         if ("lease" in $$parsedSource) {
             $$parsedSource["lease"] = $$createField5_0($$parsedSource["lease"]);
+        }
+        if ("leases" in $$parsedSource) {
+            $$parsedSource["leases"] = $$createField6_0($$parsedSource["leases"]);
         }
         return new CredentialIssuance($$parsedSource as Partial<CredentialIssuance>);
     }
@@ -1081,8 +1098,8 @@ export class CredentialIssuer {
      * Creates a new CredentialIssuer instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialIssuer {
-        const $$createField9_0 = $$createType19;
-        const $$createField10_0 = $$createType21;
+        const $$createField9_0 = $$createType21;
+        const $$createField10_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField9_0($$parsedSource["parameters"]);
@@ -1605,8 +1622,8 @@ export class CredentialTypeDeclaration {
      * Creates a new CredentialTypeDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialTypeDeclaration {
-        const $$createField1_0 = $$createType23;
-        const $$createField8_0 = $$createType25;
+        const $$createField1_0 = $$createType25;
+        const $$createField8_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
@@ -1721,6 +1738,38 @@ export class InventoryChangedPayload {
     static createFrom($$source: any = {}): InventoryChangedPayload {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new InventoryChangedPayload($$parsedSource as Partial<InventoryChangedPayload>);
+    }
+}
+
+/**
+ * IssuedConsumerLease is where the lease of a recipe stands for one plugin that reads it.
+ */
+export class IssuedConsumerLease {
+    "plugin": string;
+    "lease": IssuedLease;
+
+    /** Creates a new IssuedConsumerLease instance. */
+    constructor($$source: Partial<IssuedConsumerLease> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("lease" in $$source)) {
+            this["lease"] = (new IssuedLease());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IssuedConsumerLease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IssuedConsumerLease {
+        const $$createField1_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lease" in $$parsedSource) {
+            $$parsedSource["lease"] = $$createField1_0($$parsedSource["lease"]);
+        }
+        return new IssuedConsumerLease($$parsedSource as Partial<IssuedConsumerLease>);
     }
 }
 
@@ -2121,7 +2170,7 @@ export class MarketplaceRegistryList {
      * Creates a new MarketplaceRegistryList instance from a string or object.
      */
     static createFrom($$source: any = {}): MarketplaceRegistryList {
-        const $$createField0_0 = $$createType27;
+        const $$createField0_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("registries" in $$parsedSource) {
             $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
@@ -2214,7 +2263,7 @@ export class MarketplaceReleaseHistory {
      * Creates a new MarketplaceReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): MarketplaceReleaseHistory {
-        const $$createField0_0 = $$createType29;
+        const $$createField0_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -2318,7 +2367,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType31;
+        const $$createField2_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -2597,8 +2646,8 @@ export class ThemeFamiliesSnapshot {
      * Creates a new ThemeFamiliesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
-        const $$createField1_0 = $$createType33;
-        const $$createField2_0 = $$createType35;
+        const $$createField1_0 = $$createType35;
+        const $$createField2_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("owners" in $$parsedSource) {
             $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
@@ -2651,9 +2700,9 @@ export class ThemeFamilyOwner {
      * Creates a new ThemeFamilyOwner instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamilyOwner {
-        const $$createField4_0 = $$createType36;
+        const $$createField4_0 = $$createType38;
         const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType38;
+        const $$createField6_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("families" in $$parsedSource) {
             $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
@@ -2745,7 +2794,7 @@ export class ThemeVariantRefusal {
      * Creates a new ThemeVariantRefusal instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariantRefusal {
-        const $$createField1_0 = $$createType40;
+        const $$createField1_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -2827,7 +2876,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType42;
+        const $$createField2_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -2944,28 +2993,30 @@ const $$createType14 = $Create.Array($$createType13);
 const $$createType15 = CredentialIssuance.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
 const $$createType17 = IssuedLease.createFrom;
-const $$createType18 = CredentialIssuerParameter.createFrom;
+const $$createType18 = IssuedConsumerLease.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = CredentialIssuerInput.createFrom;
+const $$createType20 = CredentialIssuerParameter.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = CredentialFieldDeclaration.createFrom;
+const $$createType22 = CredentialIssuerInput.createFrom;
 const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = CredentialFieldGroup.createFrom;
+const $$createType24 = CredentialFieldDeclaration.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = MarketplaceRegistry.createFrom;
+const $$createType26 = CredentialFieldGroup.createFrom;
 const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = registry$0.VersionInfo.createFrom;
+const $$createType28 = MarketplaceRegistry.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = registry$1.PluginChannel.createFrom;
+const $$createType30 = registry$0.VersionInfo.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = ThemeFamilyOwner.createFrom;
+const $$createType32 = registry$1.PluginChannel.createFrom;
 const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = ThemeLastSelected.createFrom;
-const $$createType35 = $Create.Nullable($$createType34);
-const $$createType36 = $Create.Array($Create.Any);
-const $$createType37 = AcceptedThemeFamily.createFrom;
-const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = ThemeVariantIssue.createFrom;
+const $$createType34 = ThemeFamilyOwner.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = ThemeLastSelected.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = $Create.Array($Create.Any);
+const $$createType39 = AcceptedThemeFamily.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = types$0.Incompatibility.createFrom;
-const $$createType42 = $Create.Nullable($$createType41);
+const $$createType41 = ThemeVariantIssue.createFrom;
+const $$createType42 = $Create.Array($$createType41);
+const $$createType43 = types$0.Incompatibility.createFrom;
+const $$createType44 = $Create.Nullable($$createType43);

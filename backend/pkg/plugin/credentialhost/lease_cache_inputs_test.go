@@ -409,3 +409,41 @@ func TestTheResetOfAParkedRecipeStartsItAtOnceAndTheWatcherIsToldOfTheNewLease(t
 	require.Equal(t, "tok-2", token(healed))
 	rig.cache.Release(healed)
 }
+
+// A recipe is the host's, so any number of plugins read it: each has a lease of its own, made by a call of the issuer that names no plugin
+// (IssueCall has no consumer, and the recipe is the same for all of them), and a person's reset of the recipe ends the parking of each.
+func TestOneRecipeReadByTwoPluginsHasALeaseForEachAndTheIssuerIsToldOfNeitherAndAResetEndsTheParkingOfBoth(t *testing.T) {
+	rig := newCacheRig(t)
+	other := Requester{Plugin: "another-plugin", Connection: "conn", Slot: "api"}
+	rig.recipes.add(other.Plugin, rig.id, testRecipe())
+
+	first := rig.lease()
+	second, err := rig.cache.Lease(t.Context(), other, rig.id)
+	require.NoError(t, err)
+
+	require.Equal(t, 2, rig.issuer.callCount(), "one lease for each plugin that reads the recipe")
+	require.NotEqual(t, first.Handle, second.Handle, "which are the plugins' own")
+	require.Equal(t, rig.issuer.calls[0].recipe, rig.issuer.calls[1].recipe, "and the issuer is asked the same of both, with no word of which plugin it is for")
+	require.NotEqual(t, rig.issuer.calls[0].operation, rig.issuer.calls[1].operation)
+	states := rig.cache.StatesOf(rig.id)
+	require.Len(t, states, 2)
+	require.Equal(t, []string{other.Plugin, rig.who.Plugin}, []string{states[0].Plugin, states[1].Plugin}, "in the order of the plugins' IDs")
+	require.True(t, states[0].State.Served)
+	require.True(t, states[1].State.Served)
+	rig.cache.Release(first)
+	rig.cache.Release(second)
+
+	rig.issuer.failWith(ErrSignInRequired)
+	rig.walk(100 * time.Second) // The renewals park both entries, and the leases that were served end.
+	for _, state := range rig.cache.StatesOf(rig.id) {
+		require.Equal(t, ParkSignIn, state.State.Parked, state.Plugin)
+	}
+	rig.issuer.failWith(nil)
+
+	require.True(t, rig.cache.ResetAll(rig.id), "a person acted on the recipe")
+
+	for _, state := range rig.cache.StatesOf(rig.id) {
+		require.Equal(t, ParkNone, state.State.Parked, state.Plugin)
+	}
+	require.False(t, rig.cache.ResetAll(rig.id), "and a recipe that is not parked is not reset")
+}
