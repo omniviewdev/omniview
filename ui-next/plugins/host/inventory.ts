@@ -67,6 +67,20 @@ export function declaredCapabilities(plugin: InstalledPlugin): readonly string[]
  */
 const withoutInterface = (plugin: InstalledPlugin): boolean => declaredCapabilities(plugin)?.includes('ui') === false;
 
+function resourceProviderOf(plugin: InstalledPlugin): boolean | undefined {
+  // Enabling a plugin can expose its page before the backend registers its providers.
+  if (plugin.phase !== 'Running') {
+    return false;
+  }
+
+  const declared = declaredCapabilities(plugin)?.includes('resource');
+  if (declared === false) {
+    return false;
+  }
+
+  return Array.isArray(plugin.capabilities) ? plugin.capabilities.includes('resource') : declared;
+}
+
 /**
  * The plugins whose interface the window should load, in the order the host lists them. A plugin with no interface has no entry, in any phase: it has nothing to open, and no bundle that could fail to load; the Plugins page, which reads the host's phase, says how
  * it runs.
@@ -78,9 +92,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
-        const declaredResource = declaredCapabilities(plugin)?.includes('resource');
-        const detectedResource = Array.isArray(plugin.capabilities) ? plugin.capabilities.includes('resource') : undefined;
-        const resourceProvider = declaredResource === false ? false : detectedResource ?? declaredResource;
+        const resourceProvider = resourceProviderOf(plugin);
         return {
           id: plugin.id,
           ...(resourceProvider === undefined ? {} : { resourceProvider }),

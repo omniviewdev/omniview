@@ -32,6 +32,7 @@ export type {
   RowDetail,
 } from '../../page';
 export type { ShellAccent, ShellScopeFace } from '../../shell';
+export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 
 // The first contribution contract, version 1: what a plugin's new-UI bundle hands the host, and nothing else. Types only; the module's run time
 // counterpart is `admit.ts`. Written to move to the surface plugins import (docs/ui-next/slices/n19-plugin-seam.md, 2.5): it imports the host's

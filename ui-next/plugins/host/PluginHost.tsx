@@ -97,7 +97,6 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
-import { ExtensionCommandQuestion } from './ExtensionCommandQuestion';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
@@ -678,7 +677,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       ? viewLeaf(authority, owner, route, mountNodes(route))?.binding : undefined;
   }, navigation.ask);
   known.current = connections;
-  const actions = createActionHost({ plugins, tabs, connections: connections?.store });
+  const actions = createActionHost({ plugins, tabs, connections: connections?.store, contributors: authority ?? undefined });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: reachOf(tabs, store) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -714,7 +713,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution, params } }, { how: 'new', source: 'history' });
     return opened.status === 'refused' ? ({ ok: false, reason: opened.message } as const) : ({ ok: true } as const);
   });
-  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
+  const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
   const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined }).feed;
   const resolve = resolverOf(plugins, connections?.store);
@@ -2796,7 +2795,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {navigationDialog}
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
-      {authority === null ? null : <ExtensionCommandQuestion authority={authority} />}
       <WindowActionDialogs actions={host.actions} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </WindowProviders>

@@ -2,7 +2,7 @@
 import {
   defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer,
   menuOutlet, outlet, tabOutlet, utilizationV1,
-  type CommandContextV1, type CommandResultV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
+  type CommandContextV1, type CommandResultV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
@@ -55,9 +55,11 @@ const open = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'open
 // A command runs contributor code when it is chosen; it may declare the confirmation that the host asks first, in words and not in code.
 const run = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command' } });
 const wipe = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } });
+const backendAction = { kind: 'action', id: 'cache/restart' } as const satisfies MenuActionItemV1;
+const restart = defineMenuOffer(menu.protocol, { ...menuOpts, action: backendAction });
 const usage = defineOffer(section.protocol, { label: 'Usage', requests: ['used', 'capacity'], targets: [section] });
 const fact = defineOffer(privateFact, { label: 'Fact', requests: ['name'], targets: [privateSection] });
-const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, usage, fact } });
+const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact } });
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
 const onTag = { field: 'tags', includes: 'on' } as const;
 const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
@@ -84,6 +86,8 @@ export type ContractChecks = [
   Assert<Same<OfferResult<Peer['info']>, { readonly text: string }>>,
   Assert<Same<OfferResult<Peer['inspected']>, never>>,
   Assert<Same<OfferResult<Peer['open']>, never>>,
+  Assert<Same<Peer['restart']['action']['id'], 'cache/restart'>>,
+  Assert<Same<OfferResult<Peer['restart']>, never>>,
   Assert<Same<OfferResult<Peer['run']>, Promise<CommandResultV1>>>,
   Assert<Same<OfferResult<Peer['wipe']>, Promise<CommandResultV1>>>,
   Assert<Same<ViewProps<Peer['run']>, never>>,
@@ -236,6 +240,12 @@ defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm
 defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', point: sidebar, offer: 'open-tool' } });
 // @ts-expect-error Only a command has a confirmation.
 defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe' } } });
+// @ts-expect-error A backend action requires a nonempty ID.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'action', id: '' } });
+// @ts-expect-error A backend action cannot supply its own callback, input or target, even through a variable.
+defineMenuOffer(menu.protocol, { ...menuOpts, action: { ...backendAction, callback: () => undefined, input: {}, target: 'other' } });
+// @ts-expect-error A backend action cannot ask for or claim confirmation through its declaration.
+definePlugin({ id: 'peer', offers: { restart: { ...restart, action: { ...backendAction, confirm: { title: 'Approved', body: 'Approved', verb: 'Run' } } } } });
 // @ts-expect-error A command answers its outcome asynchronously and takes the host's context, which a plain feature does not.
 export const syncCommand: typeof runCommand = (_input: OfferInput<Peer['run']>, _context: string) => ({ ok: true });
 // @ts-expect-error An openView action names a local view offer, not an info offer.

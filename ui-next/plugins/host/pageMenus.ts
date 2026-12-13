@@ -3,6 +3,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import type { ListPageDefinition, ListPageProps } from '../../page';
 import { useMaybeNotices } from '../../shell/notices/context';
 import type { CustomPageContextV1 } from '../contract/v1';
+import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
 import { detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
@@ -31,6 +32,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
   const authority = useContext(ExtensionAuthorityContext);
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
+  const actions = useActionHost();
   const [openings] = useState(() => new Set<Opening>());
   // What is read when a menu opens, and not before: the names of the contributors and what the window can open. They change without the page changing, and a menu that is not open has no use for them.
   const latest = useRef({ navigation, entries });
@@ -59,7 +61,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     }
 
     const { navigation: reach, entries: names } = latest.current;
-    const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => contributorName(names, authority, plugin));
+    const sidebar = sidebarActs(authority, place, reach, notices.store, plugin => contributorName(names, authority, plugin), actions);
     // A row whose page is known can open a tab of it. That choice moves this very tab, which ends what the page holds to (`place.current`), so the origin holds to the connection alone, and it names the object by the key the page gives it, which is the row's own only where the list says so.
     const { connection } = place;
     const acts = detail && connection !== undefined
@@ -86,7 +88,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
         return subscribe(update);
       },
     };
-  }, [openings, authority, notices, entry, owner, generation, route, tabs, tabId, connections, bare]);
+  }, [openings, authority, notices, actions, entry, owner, generation, route, tabs, tabId, connections, bare]);
 
   const refresh = useCallback((now: (key: string) => Outlet | undefined) => {
     for (const live of openings) {
@@ -109,7 +111,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     }
 
     openings.clear();
-  }, [openings, authority, entry, route, tabs, tabId, menuScope]);
+  }, [openings, authority, actions, entry, route, tabs, tabId, menuScope]);
   return { open, refresh };
 }
 

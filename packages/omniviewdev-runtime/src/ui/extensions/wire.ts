@@ -1,5 +1,5 @@
 import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
-import { utilizationV1 } from './v1.js';
+import { utilizationV1, type MenuActionItemV1 } from './v1.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
 export { extensionRootProof, subscribeExtensionRoot } from '../../resource/v2/extensionRoot.js';
@@ -27,7 +27,9 @@ type Point = Named & { readonly contract: Locator } & (
 );
 /** What the host asks a person before it runs a command: words the manifest declares, drawn by the host before any code of the contributor runs. */
 type Confirm = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
-type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string } | { readonly kind: 'command'; readonly confirm?: Confirm };
+type Action = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: string; readonly offer: string }
+  | { readonly kind: 'command'; readonly confirm?: Confirm }
+  | MenuActionItemV1;
 type Offer = Named & { readonly requests: readonly string[] } & (
   | Section
   | (Menu & { readonly action: Action })
@@ -49,6 +51,27 @@ type Manifest = {
 
 // The packager and host import the same decoded data contract from this internal subpath.
 export type { Manifest as ExtensionManifest, Point as ExtensionPoint, Offer as ExtensionOffer, Binding as ExtensionEdge, Confirm as ExtensionConfirm };
+
+/** Only these offers have executable exports. The packager and host use the same module classification. */
+export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefined {
+  switch (offer.kind) {
+    case 'section': return 'features';
+    case 'view': return 'views';
+    case 'menu': {
+      const { action } = offer;
+      switch (action.kind) {
+        case 'info':
+        case 'command':
+          return 'features';
+        case 'openView':
+        case 'action':
+          return undefined;
+      }
+      return action satisfies never;
+    }
+  }
+  return offer satisfies never;
+}
 
 type Obj = Record<string, unknown>;
 
@@ -234,17 +257,29 @@ function offer(value: unknown, at: string): asserts value is Offer {
   }
   if (value.kind === 'menu') {
     const action = value.action;
-    record(action, `${at}.action`, ['kind', 'offer', 'point', 'confirm']);
-    if (action.kind === 'info') omitted(action, `${at}.action`, ['offer', 'point', 'confirm']);
-    else if (action.kind === 'openView') {
-      omitted(action, `${at}.action`, ['confirm']);
-      scopedId(action.point, `${at}.action.point`, false);
-      segment(action.offer, `${at}.action.offer`);
-      return; // An openView offer has no executable export.
-    } else if (action.kind === 'command') {
-      omitted(action, `${at}.action`, ['offer', 'point']);
-      if (action.confirm !== undefined) confirmation(action.confirm, String(value.id));
-    } else fail(`${at}.action.kind`, 'info, openView or command');
+    const location = `${at}.action`;
+    record(action, location);
+    switch (action.kind) {
+      case 'info':
+        record(action, location, ['kind']);
+        break;
+      case 'openView':
+        record(action, location, ['kind', 'offer', 'point']);
+        scopedId(action.point, `${location}.point`, false);
+        segment(action.offer, `${location}.offer`);
+        return; // No executable export.
+      case 'command':
+        record(action, location, ['kind', 'confirm']);
+        if (action.confirm !== undefined) confirmation(action.confirm, String(value.id));
+        break;
+      case 'action':
+        record(action, location, ['kind', 'id']);
+        // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
+        if (typeof action.id !== 'string' || action.id.length === 0) fail(`${location}.id`, 'a nonempty SDK action ID');
+        return; // No executable export.
+      default:
+        fail(`${location}.kind`, 'info, openView, command or action');
+    }
   } else omitted(value, at, ['action']);
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
 }

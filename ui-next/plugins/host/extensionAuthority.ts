@@ -114,7 +114,7 @@ export type CatalogueEntry = {
   readonly offer: string;
   readonly label: string;
   readonly version?: string;
-  /** What a menu item does (`info`, `openView` or `command`), and for a command whether it asks first and whether that question is a destructive one; nothing for a card or a view. For the Extensions page and the Plugins page, which list the commands a plugin adds. */
+  /** What a menu item does (`info`, `openView`, `command` or `action`), including a command's declared confirmation or a named backend action. Nothing for a card or a view. */
   readonly action?: OfferAction;
   readonly state: ExtensionState;
   /** Why it is not active; empty when it is. */
@@ -153,6 +153,9 @@ export type ExtensionRefusals = {
   /** The offers built against another definition than their owner's, in the order of the catalogue. An offer that a person turned off is not a problem, and is not among them. */
   readonly refusedOffers: readonly CatalogueEntry[];
 };
+
+/** A decoded contributor's backend catalog lifetime, independent of ordinary page readiness. */
+export type ExtensionActionProvider = { readonly pluginID: string; readonly generation: string; readonly signal: AbortSignal };
 
 /** What the window knows of one plugin that publishes extensions, beside its points and its offers. */
 export type SourceInfo = {
@@ -222,7 +225,7 @@ function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): bo
   try {
     return screen(binding);
   } catch {
-    return false; // A failed destination lookup costs this offer, not a sibling or the owner's menu.
+    return false; // A failed host lookup costs this offer, not a sibling or the owner's menu.
   }
 }
 
@@ -430,6 +433,35 @@ export class ExtensionAuthority {
   contributorOf(binding: ExtensionBinding): RuntimeScope | undefined {
     const source = this.#sources.get(binding.offer.slice(0, binding.offer.indexOf('/')));
     return source?.prepared && source.row.generation === binding.contributorGeneration ? { signal: source.life.signal, backend: source.row.backend, calls: source.calls } : undefined;
+  }
+
+  /** Read with subscribeCatalogue. The host can retain catalogs before a contributor's menu is opened. */
+  actionProviders(): readonly ExtensionActionProvider[] {
+    const providers: ExtensionActionProvider[] = [];
+    for (const { row, life, prepared } of this.#sources.values()) {
+      if (row.backend !== false && !life.signal.aborted &&
+          prepared?.edges.some(({ offer }) => offer.kind === 'menu' && offer.action.kind === 'action')) {
+        providers.push({ pluginID: row.id, generation: row.generation, signal: life.signal });
+      }
+    }
+
+    return providers;
+  }
+
+  /** The named backend action comes from the installed contributor, never the owner placement. */
+  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string } | undefined {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    if (row?.binding !== binding) {
+      return undefined;
+    }
+
+    const { declaration } = binding;
+    if (declaration.kind !== 'menu' || declaration.action.kind !== 'action') {
+      return undefined;
+    }
+
+    const { row: source, life } = row.peer.source;
+    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, id: declaration.action.id };
   }
 
   /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): a live count that tells nobody when it moves, so the Extensions page shows it as of the last time it built its rows (it builds them again for every change it is told of), in the details of an extension's row. Nothing for a plugin that has no source. */
@@ -730,13 +762,18 @@ export class ExtensionAuthority {
     return shown?.length ? Object.freeze(shown.map(row => row.binding)) : NO_BINDINGS;
   }
 
-  /** A menu rechecks its host destination screen at dispatch and settlement. Only a previously withdrawn view may request a projection refresh. */
+  /** A menu rechecks its host destination and action screen at dispatch and settlement. Only a withdrawn view can refresh its projection. */
   beginDemand(token: ExtensionPlacement, binding: ExtensionBinding, qualification?: MenuScreen | ExtensionDemand): ExtensionDemand | undefined {
     const lease = this.#leases.get(token);
     const row = this.#cache.get(token.point)?.rows.get(binding.offer);
     const menuScreen = typeof qualification === 'function' ? qualification : undefined;
     const updatedView = typeof qualification === 'function' ? undefined : qualification;
     if (!lease || row?.binding !== binding || (menuScreen && lease.outlet.placement !== 'context-menu')) {
+      return undefined;
+    }
+
+    const kind = binding.declaration.kind === 'menu' ? binding.declaration.action.kind : undefined;
+    if (kind === 'action' && !menuScreen) {
       return undefined;
     }
 
@@ -755,9 +792,8 @@ export class ExtensionAuthority {
       this.#retire(previous, abort);
     }
 
-    // Refreshing an already committed Body uses its resident role. Do not displace an independent live menu choice. A command runs beside whatever the person does next: it takes no place on the foreground lane, so another choice neither ends it nor waits for it.
-    const command = binding.declaration.kind === 'menu' && binding.declaration.action.kind === 'command';
-    const foreground = binding.declaration.kind !== 'section' && !command && !update?.committed;
+    // A committed Body, command or backend action does not displace another foreground choice.
+    const foreground = binding.declaration.kind !== 'section' && kind !== 'command' && kind !== 'action' && !update?.committed;
     if (foreground && this.#foreground) {
       this.#retire(this.#foreground, abort);
     }
@@ -806,6 +842,20 @@ export class ExtensionAuthority {
     return this.#check(token, false);
   }
 
+  /** Native confirmation binds the command to the live menu lease, not a route supplied by the contributor. */
+  commandScope(token: ExtensionDemand): { readonly subject: string; readonly scopeKey: string; readonly connection?: string } | undefined {
+    const demand = this.#demands.get(token);
+    const outlet = demand?.lease.outlet;
+    const declaration = demand?.row.binding.declaration;
+    if (outlet?.placement !== 'context-menu' || declaration?.kind !== 'menu' ||
+        declaration.action.kind !== 'command' || !this.current(token)) {
+      return undefined;
+    }
+
+    const { subject, connection, scopeKey } = outlet;
+    return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
+  }
+
   /** Private native dispatch context. A root, subject string or contributor-provided route cannot stand in for this lease. */
   readScope(token: ExtensionDemand): { readonly subject: string; readonly connection: string; readonly scopeKey: string } | undefined {
     if (!this.current(token)) {
@@ -837,8 +887,13 @@ export class ExtensionAuthority {
    */
   beginRun(token: ExtensionDemand): ExtensionRun | undefined {
     const demand = this.#demands.get(token);
+    const declaration = demand?.row.binding.declaration;
+    if (!demand || declaration?.kind !== 'menu' || declaration.action.kind !== 'command') {
+      return undefined;
+    }
+
     const scope = this.contributorOf(token.binding);
-    if (!demand || !scope || scope.signal.aborted || !this.#check(token, false)) {
+    if (!scope || scope.signal.aborted || !this.#check(token, false)) {
       return undefined;
     }
 
@@ -1393,7 +1448,8 @@ export class ExtensionAuthority {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
           const limit = SOURCE_LIMIT[declaration.placement];
           const { offer } = peer.edge;
-          const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: peer.edge.edge.when, sure: offer.kind !== 'menu' || offer.action.kind !== 'openView' };
+          const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: peer.edge.edge.when,
+            sure: offer.kind !== 'menu' || (offer.action.kind !== 'openView' && offer.action.kind !== 'action') };
           let earlier = considered.get(peer.source);
           if (!earlier) {
             considered.set(peer.source, earlier = []);

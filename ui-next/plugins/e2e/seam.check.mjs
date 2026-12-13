@@ -204,7 +204,7 @@
 //      tool, the board's header menu and its cards' menus say the same through `context.extensions.menu`, and the contributor uninstalled while a row's menu is open closes that menu and leaves the owner's items alone. The list says where each row's page is (`rowDetail`, EX7c): the second thing's row also offers the contributor's `Show edges`, which opens the thing's own page in the same tab with the contributor's Edges tab selected. The list's rows are keyed by the thing's name and its page names a thing by its uid (as a plugin's detail page names an object by an identity of its own), so `rowDetail` states the uid in its `key`, and the page states the tab points it places.
 //      The person's two recovery switches (EX5a) are settings of the host, and the call that writes them is the one Settings and the Extensions page make: every extension turned off takes every contribution away within a moment and turned on brings them back in the same document, one offer turned off takes that one away and the others stay, and a window opened afterwards never draws it.
 //      The contributor's three COMMANDS (EX8) are in the menus of the owner's list of tasks, which hold nothing else of the contributor: a held command is offered disabled while it runs and is told, as the contributor's notice, the facts of the row or the header it was chosen in and what the contributor's own backend serves; the one that refuses is an error notice and an error of Problems;
-//      the destructive one asks in the host's dialog first (Cancel runs nothing and tells nothing, the verb runs it); a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire (SEAM_SHOTS=<dir> writes `extensions-command-busy`, `-result` and `-dialog` for the engine).
+//      the destructive one reaches native consent and is refused in a browser: no in-window prompt, execution, backend call or outcome. A command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire (SEAM_SHOTS=<dir> writes `extensions-command-busy` and `-result` for the engine).
 //      The owner's lobby, a custom page read in no connection, has the three open verbs of a page (LH1): "Settings" opens Settings on the owner's own page (its process declares one setting), "Open page" opens the owner's `note` page with its parameter in the tab on screen, and "New window" says the host's sentence in a browser, which has one window, and opens no tab. Server mode only: the native Settings window and a new window are not run.
 //      The owner's own SAVED DATA (LH2, step 9; the fixture's `LobbyPresses`): the owner's lobby counts its presses in a key of its own store through `pluginData` of the curated runtime entry. A press says 1, a page that is loaded again says 1 (the host holds the count, the page does not), and a second window, a second page of the host opened afterwards and
 //      never loaded again, says 2 after a press in the first: the host told every window `plugin/data/changed` and the second window read the key again. The contributor's copy of the entry has no such name (the unit test of `extensionRuntime.ts` holds it). Controls: `presses-saved`, `presses-kept`, `presses-follow`, each hiding the readout of the window it reads.
@@ -589,11 +589,10 @@ const EXTENSIONS_CONTROLS = {
   'command-flipped': /a command whose own offer stops being eligible while it runs, because the fact that gates it changed, still reports its result, and the row's menu no longer offers it/,
   'command-tab-switch': /a command that was running when the person switched to another tab and came back still reports its result, and its item says that it runs meanwhile/,
   'command-failure': /a command that refuses is told as an error with its reason and is an error of Problems/,
-  'command-dialog': /a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything/,
-  'command-danger': /the dialog of a destructive command has the focus on Cancel and its verb in the danger tone/,
-  'command-names-ask': /the question of a command chosen in the menu of a row says which row it is for by its name, and the key of the row is nowhere in it/,
-  'command-cancel': /Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog/,
-  'command-confirm': /its verb runs the command and its answer is told, after it asked the contributor's backend once/,
+  'command-web-context': /the browser command request separates the displayed row name from its opaque key and carries only the projected facts/,
+  'command-web-refusal': /the host refuses native consent in a browser with UNAVAILABLE/,
+  'command-web-no-prompt': /the browser never presents a local approval dialog for the refused command/,
+  'command-web-no-run': /refusing native consent starts no contributor code, makes no backend call, and tells no outcome/,
   'command-names-told': /the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it/,
   'command-withdrawn': /a command whose contributor is uninstalled while it runs tells nothing, and its call of the backend, once it is let go, never reaches the wire/,
   'command-gone': /after the uninstall the menu of a task's row and the header menu hold the owner's items alone/,
@@ -949,6 +948,7 @@ const WINDOW_SERVICE = 'github.com/omniviewdev/omniview/backend/window.Service';
 const PLUGIN_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper';
 const PROCESS_SERVICE = 'github.com/omniviewdev/omniview/internal/processinfo.Service';
 const SETTINGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/settings.Binding';
+const ACTIONS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 const RESOURCE_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 const ACTIVITY_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService';
 const NETWORKER_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/networker.ServiceWrapper';
@@ -1027,6 +1027,7 @@ const PAGE_LABELS = new WeakMap();
  * other call, which the phase never meant to cause, stays a failure.
  */
 const REFUSED_ON_PURPOSE = new Set();
+const VERIFIED_EXTENSION_COMMAND_REFUSALS = new WeakMap();
 const RUNTIME_ALLOW = [
   {
     phases: null,
@@ -1057,6 +1058,20 @@ const RUNTIME_ALLOW = [
     phases: [EXTENSIONS_GROUP],
     reason: "scenario x's Edges tab asks, naming the OWNER's plugin, whether the owner's connection (north) is ready (EX9): the host makes the call as the contributor, whose own backend does not have that connection, so it answers CheckConnection with a 422 whose cause is the 404 `Connection was not loaded` (`omniview:resource/not-found`), and the tab says `not-found`, which is what the scenario asserts. Only that method, only asked of the contributor and for the owner's connection: the same call asked of the owner, or any other refused call, stays a failure",
     test: (failure) => failure.status === 422 && failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'CheckConnection'))},`) && failure.asked.includes(`["${EXTENSION_PEER_ID}","${EXTENSION_OWNER_CONNECTION}"]`) && failure.answered.includes('omniview:resource/not-found'),
+  },
+  {
+    phases: [EXTENSIONS_GROUP],
+    reason: "the extension scenario chooses the fixture's Purge cache once. Browser mode has no native presenter, so Run command returns an UNAVAILABLE error (503 in the Wails 422 response). Only the call whose complete response the scenario verified is allowed.",
+    test: (failure) => {
+      const callId = VERIFIED_EXTENSION_COMMAND_REFUSALS.get(failure.page);
+      return callId !== undefined &&
+        failure.method === 'POST' &&
+        failure.path === '/wails/runtime' &&
+        failure.status === 422 &&
+        failure.asked.includes(`"call-id":${JSON.stringify(callId)}`) &&
+        failure.asked.includes(`"methodName":"${ACTIONS_SERVICE}.Run"`) &&
+        failure.asked.includes(`["${EXTENSION_PEER_ID}","command",`);
+    },
   },
   {
     phases: [SCOPE_GROUP],
@@ -16074,8 +16089,8 @@ async function checkExtensions(browser, engine, binary, work) {
 
     // 7b. THE COMMANDS (EX8): the contributor, uninstalled by the step before, is installed again (the build with a backend of its own), and the owner's list of tasks, whose facts say `Task` (none of the contributor's information or tool items is for one), holds its three commands in its header menu and in the
     // menu of each row, after the owner's items. The probe is held at a gate that the check opens (`window.__commandGate`), so it runs for as long as the check likes: chosen in the menu of the second task's row it is told that row's facts, and its message is what the contributor's own backend serves (`tarn`), told
-    // as the contributor's notice once the check lets it go; while it runs, the item is offered disabled and says so in a menu opened meanwhile, in that row's menu and in no other; chosen in the header's menu it is told the header's. The command that refuses tells an error and is an error of Problems. The destructive one asks first, in
-    // the host's dialog (the offer's words and the contributor's name, the focus on Cancel, the verb in the danger tone): Cancel runs nothing and tells nothing, the verb runs it. A command whose contributor is uninstalled while it runs tells nothing, and when the check lets it go its call of the backend is refused by the contributor's own copy of the runtime (nothing reaches the wire).
+    // as the contributor's notice once the check lets it go; while it runs, the item is offered disabled and says so in a menu opened meanwhile, in that row's menu and in no other; chosen in the header's menu it is told the header's. The command that refuses tells an error and is an error of Problems.
+    // The real browser host refuses the destructive command without a native presenter. A command whose contributor is uninstalled while it runs tells nothing; its backend call is refused by the contributor's own runtime copy.
     const LIST_CONNECTIONS = methodIdOf(RESOURCE_SERVICE, 'ListConnections');
     const askedOfPeer = [];
     page.on('request', (request) => {
@@ -16165,12 +16180,21 @@ async function checkExtensions(browser, engine, binary, work) {
     await probed.filter({ hasText: 'cluster' }).waitFor({ timeout: 30_000 });
     // The notice is in the page (waited for above); what a picture of it needs is `shoot`'s.
     await shoot('result');
-    const rowNotice = hiding(page.locator('[role="status"][aria-label^="Info: Probe backend"]'));
+    const firstRowNotice = page.locator('[role="status"][aria-label^="Info: Probe backend"]', { hasText: '#1:' });
+    const rowNotice = hiding(firstRowNotice);
     await asserting(
       'command-result',
       rowNotice.perturb,
       rowNotice.undo,
       async () => assert.deepEqual([await labelsOf(probed), await messages(probed), askedOfPeer.length - askedBefore], [['Info: Probe backend · deploy'], ['Probed cluster (one) #1: its own backend serves tarn'], 1], `${engine}: a command chosen in the menu of a row is told, as the contributor's notice, with the facts of that row and what the contributor's own backend serves, after it asked that backend once`),
+    );
+    const DEPLOY_KEY = 'row:99af82bc5dc6cb92d21a77fb3acba267c959f829eb2831deb7e2e0735e438774';
+    const opaqueTitle = marking(firstRowNotice, 'aria-label', `Info: Probe backend · ${DEPLOY_KEY}`);
+    await asserting(
+      'command-names-told',
+      opaqueTitle.perturb,
+      opaqueTitle.undo,
+      async () => assert.deepEqual(await labelsOf(firstRowNotice), ['Info: Probe backend · deploy'], `${engine}: the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it`),
     );
     const sayingBusy = saying(taskOpener('deploy'), 'busy');
     await asserting(
@@ -16266,76 +16290,79 @@ async function checkExtensions(browser, engine, binary, work) {
     );
     if (problemsWasShut) await page.getByRole('button', { name: 'Panel', exact: true }).click();
 
-    // The destructive command asks first.
+    // Browser mode must reach Go and fail closed. Prompt copy, focus, and the effect of Cancel/Allow belong to a native two-window test.
     const askedBeforePurge = askedOfPeer.length;
-    await inRow('deploy', 'Purge cache');
-    const dialog = page.getByRole('dialog', { name: 'Purge the cache' });
-    await dialog.waitFor({ timeout: 30_000 });
-    await shoot('dialog');
-    const dialogBox = hiding(page.locator('dialog[open]', { hasText: 'Purge the cache' }));
+    const beganBeforePurge = await purgeSeen();
+    const observedPrompt = await page.evaluateHandle(() => {
+      const openDialog = 'dialog[open], [role="dialog"]:not(dialog):not([hidden]), [role="alertdialog"]:not([hidden])';
+      let appeared = document.querySelector(openDialog) !== null;
+      const observer = new MutationObserver(() => {
+        appeared ||= document.querySelector(openDialog) !== null;
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'role', 'hidden'] });
+      return () => {
+        observer.disconnect();
+        return appeared;
+      };
+    });
+    const [commandRefusal] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request();
+        if (request.method() !== 'POST' || new URL(response.url()).pathname !== '/wails/runtime') return false;
+        const call = request.postDataJSON()?.args;
+        return call?.methodName === `${ACTIONS_SERVICE}.Run` && call.args?.[0] === PEER && call.args?.[1] === 'command';
+      }, { timeout: 30_000 }),
+      inRow('deploy', 'Purge cache'),
+    ]);
+    const call = commandRefusal.request().postDataJSON().args;
+    const request = JSON.parse(call.args[2]);
+    const displayLabel = request.target.label;
     await asserting(
-      'command-dialog',
-      dialogBox.perturb,
-      dialogBox.undo,
-      async () => assert.deepEqual([await dialog.getByText('Everything the peer cached is lost.').count(), await dialog.getByText('From Seam Extension Peer').count(), await dialog.getByRole('button', { name: 'Purge', exact: true }).count(), askedOfPeer.length - askedBeforePurge], [1, 1, 1, 0], `${engine}: a destructive command asks first in the host's dialog, in the offer's words and the contributor's name, before its code has asked anything`),
+      'command-web-context',
+      () => { request.target.label = DEPLOY_KEY; },
+      () => { request.target.label = displayLabel; },
+      async () => assert.deepEqual(
+        [request.point, request.offer, request.target.subject, request.target.scopeKey, request.target.connection, request.target.label, request.input],
+        [`${OWNER}/actions`, `${PEER}/purge`, OWNER, DEPLOY_KEY, SOUTH_KEY, 'deploy', { kind: 'Task', manager: 'cluster' }],
+        `${engine}: the browser command request separates the displayed row name from its opaque key and carries only the projected facts`,
+      ),
     );
-    // The control moves the focus off Cancel, and its undo gives it back to the element that had it when the control was made, never to the button that the assertion expects: a dialog that put the focus elsewhere must still fail the check that follows the undo.
-    const dialogFocus = { was: null };
+
+    const error = (await commandRefusal.json()).cause;
+    const wireStatus = commandRefusal.status();
+    let status = wireStatus;
     await asserting(
-      'command-danger',
-      async () => {
-        dialogFocus.was = await page.evaluateHandle(() => document.activeElement);
-        await page.evaluate(() => document.querySelector('dialog[open] button[aria-label="Close"]')?.focus());
-      },
-      async () => dialogFocus.was.evaluate((element) => element instanceof HTMLElement && element.focus()),
-      async () => assert.deepEqual(await page.evaluate(() => [document.activeElement?.textContent?.trim(), [...document.querySelectorAll('dialog[open] button')].find((button) => button.textContent?.trim() === 'Purge')?.getAttribute('data-ov-tone')]), ['Cancel', 'danger'], `${engine}: the dialog of a destructive command has the focus on Cancel and its verb in the danger tone`),
+      'command-web-refusal',
+      () => { status = 200; },
+      () => { status = wireStatus; },
+      async () => assert.deepEqual([status, error?.status, error?.code], [422, 503, 'UNAVAILABLE'], `${engine}: the host refuses native consent in a browser with UNAVAILABLE`),
     );
-    // The row is named by what its list calls it (`rowLabel`: `deploy`), and never by its key: the tasks' rows are keyed by a hash that no person reads (`row:` and 64 hex), as the rows of a list keyed by a read are.
-    const DEPLOY_KEY = 'row:99af82bc5dc6cb92d21a77fb3acba267c959f829eb2831deb7e2e0735e438774';
-    await asserting(
-      'command-names-ask',
-      async () => plant('dialog[open]', `<p data-decoy>From Seam Extension Peer · ${DEPLOY_KEY}</p>`),
-      unplant,
-      async () => assert.deepEqual([await dialog.getByText('From Seam Extension Peer · deploy', { exact: true }).count(), ((await dialog.textContent()) ?? '').includes('row:')], [1, false], `${engine}: the question of a command chosen in the menu of a row says which row it is for by its name, and the key of the row is nowhere in it`),
-    );
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await dialog.waitFor({ state: 'detached', timeout: 30_000 });
+    // The runtime summary truncates the body. Admit only this call, based on its
+    // complete structured response, even when a control removes the assertion.
+    const commandCallId = call['call-id'];
+    if (wireStatus === 422 && error?.status === 503 && error?.code === 'UNAVAILABLE' &&
+        typeof commandCallId === 'string' && commandCallId.length > 0 && commandCallId.length <= 128) {
+      VERIFIED_EXTENSION_COMMAND_REFUSALS.set(page, commandCallId);
+    }
+    await waitUntil('the command refused by native consent to be offered again', async () => JSON.stringify(await stateOf(taskOpener('deploy'), 'Purge cache')) === JSON.stringify([false, false]), 30_000);
     await quiet();
-    // A person who cancelled leaves nothing running: the item is offered again once the host has let the choice go, which a menu opened until it says so tells (the next choice is made after it, not after a time).
-    await waitUntil('the item of the question that was cancelled to be offered again', async () => JSON.stringify(await stateOf(taskOpener('deploy'), 'Purge cache')) === JSON.stringify([false, false]), 30_000);
-    const purged = page.getByRole('status', { name: /^Info: Purge cache/ });
+
+    const appeared = await observedPrompt.evaluate((stop) => stop());
+    await observedPrompt.dispose();
+    const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog'));
     await asserting(
-      'command-cancel',
+      'command-web-no-prompt',
+      async () => plant('main', '<div role="dialog" aria-label="Purge the cache" data-decoy></div>'),
+      unplant,
+      async () => assert.deepEqual([appeared, await dialogs.count()], [false, 0], `${engine}: the browser never presents a local approval dialog for the refused command`),
+    );
+
+    const purgeNotices = page.locator('[aria-label*=": Purge cache"]');
+    await asserting(
+      'command-web-no-run',
       async () => plant('main', '<div role="status" aria-label="Info: Purge cache" data-decoy>Purged</div>'),
       unplant,
-      async () => assert.deepEqual([await purged.count(), askedOfPeer.length - askedBeforePurge, await dialog.count(), await purgeSeen()], [0, 0, 0, 0], `${engine}: Cancel runs nothing and tells nothing: no notice, no call of the contributor's backend, no dialog, and none of its code began`),
-    );
-    await inRow('deploy', 'Purge cache');
-    await dialog.getByRole('button', { name: 'Purge', exact: true }).click();
-    await purged.waitFor({ timeout: 30_000 });
-    const purgedNotice = hiding(page.locator('[role="status"][aria-label^="Info: Purge cache"]'));
-    await asserting(
-      'command-confirm',
-      purgedNotice.perturb,
-      purgedNotice.undo,
-      async () => assert.deepEqual([await messages(purged), askedOfPeer.length - askedBeforePurge], [['Purged cluster: 1 connection stays with its own backend'], 1], `${engine}: its verb runs the command and its answer is told, after it asked the contributor's backend once`),
-    );
-    // The control puts the row's key in the title of the notice, and its undo gives back what the PRODUCT had put there (saved before the perturbation), never the title that the assertion expects: a notice that the host titled with the key must still fail the check that follows the undo.
-    const toldTitle = { was: null };
-    await asserting(
-      'command-names-told',
-      async () => {
-        toldTitle.was = await page.evaluate((key) => {
-          const notice = document.querySelector('[role="status"][aria-label^="Info: Purge cache"]');
-          const was = notice?.getAttribute('aria-label') ?? null;
-          notice?.setAttribute('aria-label', `Info: Purge cache · ${key}`);
-          return was;
-        }, DEPLOY_KEY);
-      },
-      async () => page.evaluate((was) => {
-        if (was !== null) document.querySelector('[role="status"][aria-label^="Info: Purge cache"]')?.setAttribute('aria-label', was);
-      }, toldTitle.was),
-      async () => assert.deepEqual((await labelsOf(purged)).map((label) => [label, label.includes('row:')]), [['Info: Purge cache · deploy', false]], `${engine}: the notice that tells what a command chosen in the menu of a row came to is titled with the item and the row's name, and the key of the row is nowhere in it`),
+      async () => assert.deepEqual([await purgeNotices.count(), askedOfPeer.length - askedBeforePurge, await purgeSeen() - beganBeforePurge], [0, 0, 0], `${engine}: refusing native consent starts no contributor code, makes no backend call, and tells no outcome`),
     );
 
     // The contributor uninstalled while a command runs: nothing is told, and the code, let go, is refused its call of the backend by its own copy of the runtime.

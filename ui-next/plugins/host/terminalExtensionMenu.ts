@@ -10,7 +10,7 @@ import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '../contract/v1'
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { carryOutCommand, commandsOf, type CommandChosen } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
-import { contributedMenu, withContributions, type Contributed, type MenuActs } from './extensionMenu';
+import { backendActionActs, contributedMenu, withContributions, type Contributed, type ExtensionActionHost, type MenuActs } from './extensionMenu';
 import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import type { ResourceShells } from './resourceShells';
 
@@ -35,11 +35,12 @@ type Dependencies = {
   readonly name: (plugin: string) => string;
   /** Where a command tells what it came to. Absent: no command is offered in this menu. */
   readonly notices?: NoticesStore;
+  readonly actions?: ExtensionActionHost | undefined;
   readonly evaluate?: typeof evaluateExtensionFeature;
 };
 
 /** The menu and its selected result own at most one adapter for this window. Opening native rows needs no I/O. What a terminal adds to the shared composition (`extensionMenu.ts`) is the proof that the session is the resource's own shell. */
-export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, notices, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
+export function createTerminalExtensionMenu({ shells, panel, sessions, authority, tabs, notices, actions, name, evaluate = evaluateExtensionFeature }: Dependencies): TerminalExtensionMenu {
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = null, retire: (() => void) | undefined, serial = 0;
   function show(next: Snapshot) {
@@ -220,7 +221,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
 
         window.removeEventListener('blur', close); // A person who looks away from the window does not drop the question that is showing.
         await carryOutCommand({
-          authority, commands: commandsOf(authority), notices: notify, current: () => phase === 'selected' && chosen === binding && current(),
+          authority, notices: notify, current: () => phase === 'selected' && chosen === binding && current(),
           host: { name, openPage: (contributor, page, params, on) => navigation?.openPage(contributor, page, params, on) === true },
           authorize: verifyFacts,
           ...held,
@@ -241,6 +242,17 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         ...(notices === undefined ? {} : { command: { commands: commandsOf(authority), run: (binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen) => {
           void run(binding, demand, held, notices);
         } } }),
+        ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current, {
+          claim(binding, demand) {
+            if (!begin(binding, demand)) {
+              return false;
+            }
+
+            window.removeEventListener('blur', close); // The native consent window may take focus.
+            return true;
+          },
+          verify: verifyFacts,
+        }) }),
       };
 
       const opening: TerminalMenuOpening = { key, title: panel.selectors.sessionItem(panel.getSnapshot(), id)?.name ?? session()?.title ?? '', origin, useOutlet,
