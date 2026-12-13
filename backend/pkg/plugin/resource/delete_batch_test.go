@@ -619,7 +619,7 @@ func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
 	})))
 
 	_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
-	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 	require.True(t, revoked.Load())
 	confirmation := waitForDeleteConsent(t, presented)
 	require.NotContains(t, confirmation.ArgumentsJSON, "example.org/revoked-read")
@@ -673,7 +673,7 @@ func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
 			})))
 
 			_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
-			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 			confirmation := waitForDeleteConsent(t, presented)
 			var display struct {
 				Targets []struct {

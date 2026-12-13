@@ -22,8 +22,15 @@ const (
 	maxBulkTargets        = 50
 	batchTerminalSequence = 2
 	actionForbiddenCode   = "FORBIDDEN"
+	actionDeclinedCode    = apperror.CodeDeclined
 	actionCancelledCode   = "CANCELLED"
 )
+
+// deniedBeforeDispatch reports whether a code is a host refusal that left the action undispatched: a refused permission, or the
+// person's decline in the confirmation window. Both end the run as denied.
+func deniedBeforeDispatch(code string) bool {
+	return code == actionForbiddenCode || code == actionDeclinedCode
+}
 
 // BulkRequest names one homogeneous set of advertised instance mutations.
 type BulkRequest struct {
@@ -375,7 +382,7 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		if err := snapshot.Event.Error; err != nil {
 			code = err.Code
 		}
-		if !sent && code == actionForbiddenCode {
+		if !sent && deniedBeforeDispatch(code) {
 			outcome = sdkaction.OutcomeDenied
 		}
 		if !sent && outcome == sdkaction.OutcomeCancelled {

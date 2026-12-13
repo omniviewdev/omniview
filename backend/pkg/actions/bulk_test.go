@@ -412,7 +412,7 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
 	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return false, nil })))
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
-	requirePipelineCode(t, err, "FORBIDDEN")
+	requirePipelineCode(t, err, "DECLINED")
 	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
 	require.Contains(t, parent.Presentation.Message, "3 skipped")
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))

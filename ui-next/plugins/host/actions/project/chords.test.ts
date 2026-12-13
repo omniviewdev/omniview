@@ -67,6 +67,8 @@ function observingRunner() {
     runDelete: vi.fn<ActionRunner['runDelete']>(),
     subscribe: () => () => undefined,
     getSnapshot: () => null,
+    getPending: () => undefined,
+    pending: () => false,
     busy: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;

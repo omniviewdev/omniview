@@ -65,7 +65,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			})))
 			request := pipelineGuardRequest(fixture)
 			activity, err := runConsentLane(ctx, hub, request, lane.streaming, lane.tracked)
-			requirePipelineCode(t, err, "FORBIDDEN")
+			requirePipelineCode(t, err, "DECLINED")
 			require.Zero(t, provider.dispatches.Load())
 			require.Zero(t, hub.Runs().Count())
 			confirmation := receiveConsentTest(t, presented)
@@ -130,7 +130,7 @@ func TestHumanActionConsentShowsExactReferenceAndIncarnation(t *testing.T) {
 			request.Reference.Incarnation = new(incarnation)
 		}
 		_, err := hub.Action(ctx, pipelineGuardPlugin, request)
-		requirePipelineCode(t, err, "FORBIDDEN")
+		requirePipelineCode(t, err, "DECLINED")
 		confirmation := receiveConsentTest(t, presented)
 		require.Equal(t, request.Action, confirmation.Target.Action)
 		require.Equal(t, request.Reference.Address.ID, confirmation.Target.Object)

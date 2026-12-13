@@ -84,6 +84,18 @@ describe('a cancellation is never a notice', () => {
   });
 });
 
+describe('a decline is never a notice', () => {
+  it('says nothing for the declined class, with or without its code', () => {
+    const declined = { type: 'omniview:action/declined', title: 'Declined', status: 499, detail: 'The request was not approved.' };
+    expect(noticeFromHostError(envelope({ ...declined, code: 'DECLINED' }))).toBeUndefined();
+    expect(noticeFromHostError(envelope(declined))).toBeUndefined();
+  });
+
+  it('still reports a refused permission', () => {
+    expect(noticeFromHostError(envelope({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.', code: 'FORBIDDEN' }))?.severity).toBe('error');
+  });
+});
+
 describe('severity', () => {
   it('is an error, and a warning for a partial result: what came is still useful', () => {
     expect(noticeFromHostError(read(NEW.TIMEOUT))?.severity).toBe('error');

@@ -153,7 +153,9 @@ it.each(['publication', 'commit'] as const)('cancels pending native consent afte
     label: 'Update item', confirmation: { title: 'Update item?', label: 'Update' },
   }, undefined, before);
   fireEvent.click(await screen.findByRole('button', { name: 'Update item' }));
-  expect(screen.getByRole('dialog', { name: 'Running action' })).toBeVisible();
+  // The wait shows on the pressed button, not in a dialog.
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Update item' })).toHaveAttribute('aria-busy', 'true');
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });

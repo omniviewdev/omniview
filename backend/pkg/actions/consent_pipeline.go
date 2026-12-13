@@ -196,7 +196,7 @@ func (h *Hub) askHumanConsent(ctx context.Context, confirmation Confirmation) er
 	}
 	switch reason {
 	case confirmationDenied:
-		return resourcev2.NewError("FORBIDDEN", "The request was not approved.")
+		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
@@ -512,7 +512,7 @@ func predispatchSnapshot(err error, requestID string) ActionSnapshot {
 }
 
 func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
-	if snapshot.Event.Error != nil && snapshot.Event.Error.Code == "FORBIDDEN" {
+	if snapshot.Event.Error != nil && deniedBeforeDispatch(snapshot.Event.Error.Code) {
 		denyRecording(recording, snapshot.Event.Activity)
 		return
 	}

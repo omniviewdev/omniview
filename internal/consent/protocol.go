@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
@@ -25,6 +28,38 @@ type prompt struct {
 	Request   actions.Confirmation `json:"request"`
 	Challenge string               `json:"challenge"`
 	Deadline  time.Time            `json:"deadline"`
+}
+
+// promptFrame is the one frame a child receives. Anchor is the host window the
+// child centers over, in Wails screen coordinates; it only places the window
+// and the page never sees it. Without one the child centers on the screen.
+type promptFrame struct {
+	prompt
+	Anchor *application.Rect `json:"anchor,omitempty"`
+}
+
+// valid rejects a frame the child must not show: nothing identifies or
+// authenticates it, or it is already out of time.
+func (f *promptFrame) valid() bool {
+	return f.Challenge != "" && f.Request.ID != "" && time.Now().Before(f.Deadline)
+}
+
+// pageSize is what the page says its content needs: the height, in CSS pixels,
+// at which it shows all of it. The host clamps it to what a window may be.
+type pageSize struct {
+	Height float64 `json:"height"`
+}
+
+// maxReportedHeight is far above any window the host makes. A taller report is
+// clamped like any other, and the cap keeps the conversion to pixels exact.
+const maxReportedHeight = 1 << 20
+
+// pixels is the reported height in whole pixels, or zero if the page named none.
+func (s pageSize) pixels() int {
+	if s.Height < 1 {
+		return 0
+	}
+	return int(math.Ceil(math.Min(s.Height, maxReportedHeight)))
 }
 
 type pageAnswer struct {

@@ -39,7 +39,6 @@ type ValidateInput = (input: Value) => void;
 type DialogBase = { readonly id: number };
 type ActionDialog = DialogBase & (
   | { readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput; readonly submit: (input: Value) => void; readonly dismiss: () => void }
-  | { readonly kind: 'running'; readonly label: string; readonly dismiss: (() => void) | undefined }
   | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
 );
@@ -51,6 +50,13 @@ export type ActionRunner = {
   readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
+  /**
+   * The actions whose run waits on the host (native confirmation or dispatch) and has not started streaming or ended.
+   * Stable between changes, so it is a store snapshot; `subscribe` notifies when it changes.
+   */
+  readonly getPending: () => ReadonlySet<string> | undefined;
+  /** Whether this exact action on this exact target waits on the host. */
+  readonly pending: (item: ActionItemV1) => boolean;
   readonly busy: () => boolean;
   readonly dispose: () => void;
 };
@@ -81,6 +87,29 @@ class BusyIssue extends RunIssue {
   constructor() {
     super('Another action is already running in this window.', false);
   }
+}
+
+/** The person declined in the native confirmation. That is their choice, not a failure to report. */
+class DeniedIssue extends RunIssue {
+  constructor() {
+    super('The request was not approved.', false);
+  }
+}
+
+/** Identifies one action on one target without its observed incarnation, so the key survives a refresh. */
+export function actionPendingKey({ ref: { action, target: { pluginID, route, reference, typeTarget } } }: ActionItemV1): string {
+  const place = reference !== undefined
+    ? ['instance', reference.address.provider, reference.address.authority, reference.address.type, reference.address.id,
+      reference.address.scope.map(({ dimension, value }) => [dimension, value])]
+    : typeTarget !== undefined
+      ? ['type', typeTarget.provider, typeTarget.authority, typeTarget.type, typeTarget.scope]
+      : ['route'];
+  return JSON.stringify([pluginID, route.connection, action, place]);
+}
+
+/** Identifies a batch command by its action across targets, for the control that offers it. */
+export function bulkPendingKey(pluginID: string, connection: string, action: string): string {
+  return JSON.stringify([pluginID, connection, action, 'bulk']);
 }
 
 /** For void event handlers. Direct callers receive the same fixed failure shown in the window. */
@@ -300,7 +329,8 @@ async function admitMutation(
   const record = await untilAbort(work, signal).catch((error: unknown) => {
     // A lost readiness fence cannot undo a durable admission the host acknowledged.
     if (receipt === undefined) {
-      throw error;
+      // Only the person's decline is DECLINED; a refused permission stays FORBIDDEN and is reported as the failure it is.
+      throw parseAppError(error).code === 'DECLINED' ? new DeniedIssue() : error;
     }
 
     return receipt;
@@ -406,9 +436,21 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
   let active: Active | undefined;
+  let pending: ReadonlySet<string> | undefined;
   let disposed = false;
   let nextID = 0;
   const listeners = new Set<() => void>();
+
+  const setPending = (next: ReadonlySet<string> | undefined) => {
+    if (next === pending) {
+      return;
+    }
+
+    pending = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
 
   const show = (next: ActionDialog | null) => {
     if (next === dialog) {
@@ -477,15 +519,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const id = ++nextID;
     // A second press cannot replace a draft or in-flight invocation.
     if (active !== undefined) {
-      const issue = new BusyIssue();
-      if (showErrors && dialog === null) {
-        show({ id, kind: 'failure', message: issue.message, dismiss: () => {
-          dismiss(id); 
-        } });
-      }
-
+      // The pending control already says why; a second press is dropped without a window.
       release?.();
-      throw issue;
+      throw new BusyIssue();
     }
 
     const abort = new AbortController();
@@ -511,7 +547,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     };
 
     const cancel = () => {
-      if (dialog?.id === id && (dialog.kind === 'parameters' || dialog.kind === 'running')) {
+      if (dialog?.id === id && dialog.kind === 'parameters') {
         retire();
       }
     };
@@ -574,6 +610,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       throw issue;
     } finally {
       active = undefined;
+      setPending(undefined);
       const clean = () => {
         demand?.removeEventListener('abort', retire);
         unwatch?.();
@@ -597,7 +634,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const hasEvidence = !needsRevision || (typeof revision === 'string' && revision.length > 0 && options?.current !== undefined);
     return invoke(() => hasEvidence && item.disabledReason === undefined && store.current(item), options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
-      const { id, signal, check, current, sent, cancel } = intent;
+      const { id, signal, check, current, sent } = intent;
       const { authorize, retryOf } = options ?? {};
       if (descriptor.effect === 'open-ui') {
         throw new RunIssue('This action requires a local UI handler.');
@@ -621,7 +658,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         : emptyParameters(descriptor);
       check();
       const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
-      show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
+      // Close the form; the triggering control shows the wait while the host confirms and dispatches.
+      show(null);
+      setPending(new Set([actionPendingKey(item)]));
       const beforeDispatch = authorize === undefined ? undefined : async () => {
         check();
         if (!await authorize()) {
@@ -677,7 +716,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const first = selected[0];
       const { pluginID, route } = first.ref.target;
       const { descriptor } = first;
-      const { id, signal, check, sent } = intent;
+      const { signal, check, sent } = intent;
       const catalogToken = store.catalogToken(first);
       const request = (input: Value) => ({
         ...(catalogToken === undefined ? undefined : { catalogToken }),
@@ -697,7 +736,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         })
         : emptyParameters(descriptor);
       check();
-      show({ id, kind: 'running', label: descriptor.label, dismiss: undefined });
+      show(null);
+      setPending(new Set([bulkPendingKey(pluginID, route.connection, first.ref.action), ...selected.map(actionPendingKey)]));
       const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
         sent(pluginID, route);
@@ -770,6 +810,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       };
     },
     getSnapshot: () => dialog,
+    getPending: () => pending,
+    pending: item => pending?.has(actionPendingKey(item)) === true,
     busy: () => active !== undefined,
     dispose: () => {
       if (disposed) {

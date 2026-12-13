@@ -68,7 +68,7 @@ func testNativeDeleteRefusal(t *testing.T, brokerAvailable bool) {
 	request := deleteConsentRequest(t, ctrl)
 	code, outcome := "UNAVAILABLE", sdkaction.OutcomeFailed
 	if brokerAvailable {
-		code, outcome = "FORBIDDEN", sdkaction.OutcomeDenied
+		code, outcome = "DECLINED", sdkaction.OutcomeDenied
 		ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
 			return false, nil
 		})))

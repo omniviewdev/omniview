@@ -39,7 +39,7 @@ const stageCopy = {
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
-function visibleText(value: string, preserveLineFeeds = false): string {
+export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped
   // character. Line feeds in a JSON block already have a visible line break.
   return value.replace(HIDDEN_OR_MARKER, character => {

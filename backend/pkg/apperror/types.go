@@ -42,6 +42,9 @@ const (
 	// Credential errors.
 	TypeCredentialStoreUnavailable = "omniview:credential/store-unavailable" //nolint:gosec // G101: the name of an error class, not a credential.
 
+	// Action errors.
+	TypeActionDeclined = "omniview:action/declined"
+
 	// General errors.
 	TypeCancelled      = "omniview:cancelled"
 	TypeInternal       = "omniview:internal"

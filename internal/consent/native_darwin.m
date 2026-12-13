@@ -26,6 +26,12 @@ static void decideConsentNavigation(id delegate, SEL sel, WKWebView *view, WKNav
     decisionHandler(allow ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
+void omniviewHideConsentFromDock(void) {
+    // Wails sets the policy again when launch finishes. Setting it before the
+    // run loop starts is what keeps the Dock from ever showing this process.
+    [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyAccessory];
+}
+
 bool omniviewIsolateConsentWebView(const char *document) {
     @autoreleasepool {
         // Wails does not expose WKWebView's data store or a navigation policy.
