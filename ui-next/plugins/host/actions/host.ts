@@ -1,4 +1,5 @@
 import { Events } from '@omniviewdev/runtime/runtime';
+import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { GetActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { Location, TabId, TabsStore } from '../../../shell';
@@ -37,13 +38,22 @@ export type ActionPageEvidence = {
   /** Pure check used for discovery. */
   readonly current: () => boolean;
   /** Recheck the exact current data and filter immediately before invocation. */
-  readonly verify?: ((item: ActionItemV1) => boolean) | undefined;
+  readonly verify?: ((reference: ResourceReference | undefined) => boolean) | undefined;
+};
+
+type PageScope = 'type' | 'instance';
+
+export type PageActionBinding = {
+  readonly target: ActionTargetV1;
+  readonly revision: string;
+  readonly capture: () => (() => boolean) | undefined;
 };
 
 export type WindowActionHost = {
   attach(): () => void;
   /** Stable identity of a live, foreground page visit. Reading it never acquires data. */
   visit(place: ActionPagePlace): Record<string, unknown> | undefined;
+  binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined;
   publish(slot: Record<string, unknown>, place: ActionPagePlace, evidence: ActionPageEvidence): void;
   clear(slot: Record<string, unknown>): void;
 } & ActionHost;
@@ -144,6 +154,8 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
   let publication: Publication | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
+  let bindingRevision = 0;
+  const bindings = new Map<PageScope, { readonly projection: Projection; readonly header: PageActionBinding }>();
   let projected: Array<Projection | undefined> = [];
   let items: readonly ActionItemV1[] | undefined = EMPTY;
 
@@ -194,6 +206,7 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
   }
 
   function discardProjection(index: 2 | 3) {
+    bindings.delete(index === 2 ? 'type' : 'instance');
     if (projected[index] === undefined) {
       return;
     }
@@ -386,6 +399,47 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
     return items;
   }
 
+  function verifyPage(page: Publication | undefined, reference: ResourceReference | undefined): boolean {
+    if (page === undefined) {
+      return false;
+    }
+
+    try {
+      return page.evidence.verify?.(reference) !== false && publication === page &&
+        readForeground() === page.foreground && page.evidence.current();
+    } catch {
+      return false;
+    }
+  }
+
+  function binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined {
+    if (publication?.slot !== slot || foreground === undefined || readForeground() !== foreground) {
+      return undefined;
+    }
+
+    active();
+    const projection = projected[scope === 'type' ? 2 : 3];
+    if (projection === undefined || projection.items.length === 0) {
+      bindings.delete(scope);
+      return undefined;
+    }
+
+    const before = bindings.get(scope);
+    if (before?.projection === projection) {
+      return before.header;
+    }
+
+    const reference = projection.items[0].ref.target.reference;
+    const header: PageActionBinding = {
+      target: projection.target,
+      revision: String(++bindingRevision),
+      capture: () => binding(slot, scope) !== header ? undefined : () =>
+        binding(slot, scope) === header && verifyPage(publication, reference) && binding(slot, scope) === header,
+    };
+    bindings.set(scope, { projection, header });
+    return header;
+  }
+
   return {
     get store() {
       return runtime.store; 
@@ -402,17 +456,13 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
       }
 
       if (item.ref.target.reference ?? item.ref.target.typeTarget) {
-        const page = publication;
-        try {
-          return page !== undefined && page.evidence.verify?.(item) !== false && publication === page && active().includes(item);
-        } catch {
-          return false;
-        }
+        return verifyPage(publication, item.ref.target.reference) && active().includes(item);
       }
 
       return true;
     },
     visit: livePage,
+    binding,
     publish(slot, place, evidence) {
       const visit = livePage(place);
       if (visit === undefined) {

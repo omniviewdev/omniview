@@ -81,6 +81,7 @@ import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { ActionHostContext } from './actions/context';
+import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
 import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
 import { ContributionBoundary } from './ContributionBoundary';
@@ -1195,7 +1196,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       )}
       <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view}
         plugins={plugins} context={context} verifyFilter={verifyFilter}>
-        {draw}
+        {menus => (
+          <ListActionHeader own={menus.commands} target={actionPage.header?.target} capture={actionPage.header?.capture ?? ABSENT.getSnapshot}>
+            {commands => draw({ ...menus, commands, menuRevision: actionPage.header?.revision })}
+          </ListActionHeader>
+        )}
       </ListWithMenus>
     </>
   );
@@ -1346,11 +1351,12 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   ));
   const { refresh, refreshing, state, view } = source;
   useReportSettled(detailSettled(source));
-  useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
+  const actionHeader = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
-  const guardedCommands = useGuardedHeader(view?.commands, entry.id);
+  const ownCommands = useGuardedHeader(view?.commands, entry.id);
+  const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
   const gone = requested && state.kind === 'not-found';
@@ -1399,6 +1405,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
       memory={memory}
       guardedCommands={guardedCommands}
+      menuRevision={actionHeader?.revision}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
     />

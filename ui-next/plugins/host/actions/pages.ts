@@ -1,11 +1,12 @@
 import type { HostRecord, ResourceRecord, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { getConnectionReadinessGeneration } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { DetailPageViewV1, ListPageViewV1, ScopeSelectionV1 } from '../../contract/v1';
 import { ownData } from '../detailScope';
 import type { ScopeSelectionStore } from '../scopes';
 import { sameReference } from './availability';
-import type { ActionPagePlace, WindowActionHost } from './host';
+import type { ActionPagePlace, PageActionBinding, WindowActionHost } from './host';
 import { addressInActionType } from './target';
 import type { ActionTargetV1 } from './types';
 
@@ -30,6 +31,7 @@ type ListBinding<TRow> = {
   readonly scope: string | undefined;
   readonly recordOf: ListPageViewV1<TRow>['actionRecord'];
   readonly getRowKey: (row: TRow) => string;
+  readonly readiness: ReadinessPin | undefined;
   readonly current: () => boolean;
   readonly verifyFilter: (() => boolean) | undefined;
 };
@@ -114,13 +116,50 @@ function scopeMatches({ entry, connection }: ActionPagePlace, selection: PageOpt
     selection.get(entry.id, connection, dimensions) === chosen;
 }
 
-/** A page can already be connected before the runtime observes readiness. Pin the first generation it sees. */
-function pinReadiness({ entry, connection }: ActionPagePlace) {
+type ReadinessPin = {
+  readonly current: () => boolean;
+  readonly hold: () => boolean;
+  readonly release: () => void;
+};
+
+/** Keep an observed generation live without checking or starting the connection on mount. */
+function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () => void): ReadinessPin {
   let pinned = getConnectionReadinessGeneration(entry.id, connection);
-  return () => {
+  let retired = false;
+  let stop: (() => void) | undefined;
+  const current = () => {
     const observed = getConnectionReadinessGeneration(entry.id, connection);
     pinned ??= observed;
-    return observed === pinned;
+    return !retired && observed === pinned;
+  };
+
+  return {
+    current,
+    hold() {
+      if (!current()) {
+        return false;
+      }
+
+      // A cold static page has no runtime entry until its first invocation.
+      if (stop === undefined && isConnectionReadinessCurrent(entry.id, connection, pinned)) {
+        const release = watchHostActionReadiness(entry.id, { connection }, invalidated);
+        if (retired) {
+          release();
+        } else {
+          stop = release;
+        }
+      }
+
+      return !retired;
+    },
+    release() {
+      if (retired) {
+        return;
+      }
+
+      retired = true;
+      stop?.();
+    },
   };
 }
 
@@ -128,17 +167,24 @@ function pinReadiness({ entry, connection }: ActionPagePlace) {
 export function useListActionPage<TRow>(options: PageOptions & {
   readonly view: Pick<ListPageViewV1<TRow>, 'actionRecord' | 'actionTypeTarget'>;
   readonly getRowKey: (row: TRow) => string;
-}): { readonly bind?: BindList<TRow> | undefined; readonly clear: () => void; readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined } {
+}): {
+  readonly bind?: BindList<TRow> | undefined;
+  readonly clear: () => void;
+  readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+  readonly header: PageActionBinding | undefined;
+} {
   const { actions, view, getRowKey, chosen, selection } = options;
   const candidate = ownData(view, 'actionRecord');
   const recordOf = typeof candidate === 'function' ? candidate as ListPageViewV1<TRow>['actionRecord'] : undefined;
   const rawType = ownData(view, 'actionTypeTarget');
   const { place, visit, slot } = usePageVisit(options, rawType !== undefined);
   const type = useMemo(() => typeTargetAt(place, rawType), [place, rawType]);
+  const header = useSyncExternalStore(type === undefined ? idle : actions.subscribe, () => type === undefined ? undefined : actions.binding(slot, 'type'));
   const latest = useRef<ListBinding<TRow> | undefined>(undefined);
   const focus = useRef<Focus<TRow> | undefined>(undefined);
 
   const clear = useCallback(() => {
+    latest.current?.readiness?.release();
     latest.current = undefined;
     focus.current = undefined;
     actions.clear(slot);
@@ -151,12 +197,11 @@ export function useListActionPage<TRow>(options: PageOptions & {
       instance: focused?.witness.target,
       instanceRevision: focused?.witness.version,
       current: binding.current,
-      verify: (item) => {
-        if (binding.verifyFilter?.() === false) {
+      verify: (reference) => {
+        if (binding.verifyFilter?.() === false || binding.readiness?.hold() !== true) {
           return false;
         }
 
-        const reference = item.ref.target.reference;
         if (reference === undefined) {
           return true;
         }
@@ -176,10 +221,24 @@ export function useListActionPage<TRow>(options: PageOptions & {
     }
 
     const previous = latest.current;
-    const sameReadiness = pinReadiness(place);
-    const current = () => rows !== undefined && scopeMatches(place, selection, chosen) && sameReadiness();
-    const binding = { place, visit, type, chosen, rows, scope, recordOf, getRowKey, current, verifyFilter };
+    const retained = previous?.visit === visit && previous.readiness?.current() ? previous.readiness : undefined;
+    const readiness = rows === undefined ? undefined : retained ?? pinReadiness(place, () => {
+      if (latest.current?.readiness === readiness) {
+        clear();
+      }
+    });
+    if (previous?.readiness !== readiness) {
+      previous?.readiness?.release();
+    }
+
+    const current = () => readiness?.current() === true && scopeMatches(place, selection, chosen);
+    const binding = { place, visit, type, chosen, rows, scope, recordOf, getRowKey, readiness, current, verifyFilter };
     latest.current = binding;
+    if (readiness?.hold() === false) {
+      clear();
+      return;
+    }
+
     const focused = focus.current;
     if (focused !== undefined && (!current() || previous?.visit !== visit || !previous.current() || previous.chosen !== chosen || previous.scope !== scope ||
       rows?.includes(focused.row) !== true || recordOf === undefined ||
@@ -225,7 +284,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
     publish(binding);
   }, [actions, publish]);
 
-  return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus };
+  return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus, header };
 }
 
 /** Bind what the list layout can actually act on, not the complete source or its retained rows. */
@@ -244,37 +303,81 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
 }
 
 /** The detail page's single existing reader supplies its live record. Retained content is not evidence. */
-export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): void {
+export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): PageActionBinding | undefined {
   const { actions, chosen, selection } = options;
   const candidate = ownData(view, 'actionRecord');
   const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['actionRecord']> : undefined;
   const { place, visit, slot } = usePageVisit(options, resolve !== undefined);
-  const source = view.source;
-  const expected = view.resourceReference;
-
-  useLayoutEffect(() => () => {
-    actions.clear(slot); 
+  const { source, resourceReference: expected } = view;
+  const ready = visit !== undefined && source.state.kind === 'ready' && source.view !== undefined && !source.refreshing;
+  const header = useSyncExternalStore(ready ? actions.subscribe : idle, () => ready ? actions.binding(slot, 'instance') : undefined);
+  const held = useRef<{ readonly visit: Record<string, unknown>; readonly version: string; readonly readiness: ReadinessPin } | undefined>(undefined);
+  const revoked = useRef<{ readonly visit: Record<string, unknown>; readonly version: string } | undefined>(undefined);
+  const clear = useCallback(() => {
+    held.current?.readiness.release();
+    held.current = undefined;
+    actions.clear(slot);
   }, [actions, slot]);
+  const revoke = useCallback(() => {
+    const observation = held.current;
+    if (observation !== undefined) {
+      revoked.current = { visit: observation.visit, version: observation.version };
+    }
+
+    clear();
+  }, [clear]);
+
+  useLayoutEffect(() => clear, [clear]);
   useLayoutEffect(() => {
-    if (place === undefined || visit === undefined || source.state.kind !== 'ready' || source.view === undefined || source.refreshing || actions.visit(place) !== visit) {
-      actions.clear(slot);
+    const previous = held.current;
+    if (previous !== undefined && !previous.readiness.current()) {
+      revoke();
+    }
+
+    if (place === undefined || visit === undefined || !ready || actions.visit(place) !== visit) {
+      clear();
       return;
     }
 
-    const sameReadiness = pinReadiness(place);
-    const current = () => scopeMatches(place, selection, chosen) && sameReadiness();
-    const witness = current() ? instanceAt(place, resolve, undefined, expected) : undefined;
-    if (witness === undefined) {
-      actions.clear(slot);
+    if (revoked.current?.visit !== visit) {
+      revoked.current = undefined;
+    }
+
+    const witness = scopeMatches(place, selection, chosen) ? instanceAt(place, resolve, undefined, expected) : undefined;
+    // Header snapshot changes can render again without a new displayed observation.
+    if (witness === undefined || revoked.current?.version === witness.version) {
+      clear();
       return;
     }
+
+    const live = held.current;
+    const readiness = live?.visit === visit ? live.readiness : pinReadiness(place, () => {
+      if (held.current?.readiness === readiness) {
+        revoke();
+      }
+    });
+    if (live?.readiness !== readiness) {
+      live?.readiness.release();
+    }
+
+    if (live?.readiness !== readiness || live.version !== witness.version) {
+      held.current = { visit, version: witness.version, readiness };
+    }
+
+    if (!readiness.hold()) {
+      clear();
+      return;
+    }
+
+    const current = () => scopeMatches(place, selection, chosen) && readiness.current();
 
     actions.publish(slot, place, {
       instance: witness.target,
       instanceRevision: witness.version,
       current,
-      verify: (item) => item.ref.target.reference !== undefined &&
-        matchesWitness(witness, instanceAt(place, resolve, undefined, expected), item.ref.target.reference),
+      verify: (reference) => reference !== undefined && readiness.hold() &&
+        matchesWitness(witness, instanceAt(place, resolve, undefined, expected), reference),
     });
-  }, [actions, place, visit, slot, source, resolve, expected, chosen, selection]);
+  }, [actions, place, visit, slot, ready, source, resolve, expected, chosen, selection, clear, revoke]);
+  return header;
 }
