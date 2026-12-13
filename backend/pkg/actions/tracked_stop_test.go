@@ -2,7 +2,9 @@ package actions
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -20,7 +22,7 @@ func TestTrackedStreamStopBelongsToInitiatingWindow(t *testing.T) {
 	started := f.start(f.owner)
 	dispatch := receiveConsentTest(t, f.dispatched)
 
-	beforeReady := f.view(t, f.owner)
+	beforeReady := f.view(f.owner, t)
 	require.Equal(t, "starting", beforeReady.Task.State)
 	require.Equal(t, "unsupported", beforeReady.Task.Cancellation)
 	_, err := f.frontend.RequestCancellation(f.owner, beforeReady.ID)
@@ -37,7 +39,7 @@ func TestTrackedStreamStopBelongsToInitiatingWindow(t *testing.T) {
 	require.Equal(t, result.record.ID, running.ID)
 	require.Equal(t, "available", running.Task.Cancellation, "ready publication must include the stop control")
 	require.Equal(t, "stop", running.Task.CancelEffect)
-	require.Equal(t, "unsupported", f.view(t, f.other).Task.Cancellation)
+	require.Equal(t, "unsupported", f.view(f.other, t).Task.Cancellation)
 	_, err = f.frontend.RequestCancellation(f.other, running.ID)
 	require.Error(t, err)
 	_, err = f.frontend.RequestCancellation(f.fallback, running.ID)
@@ -58,7 +60,7 @@ func TestTrackedStreamStopBelongsToInitiatingWindow(t *testing.T) {
 	require.NoError(t, dispatch.ctx.Err(), "requesting a stop must keep observing the provider")
 	requested := f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.Cancellation == "requested" })
 	require.Equal(t, running.ID, requested.ID)
-	other := f.view(t, f.other)
+	other := f.view(f.other, t)
 	require.Equal(t, "unsupported", other.Task.Cancellation)
 	require.Empty(t, other.Task.CancelEffect)
 	require.Empty(t, other.FinishedAt)
@@ -72,6 +74,96 @@ func TestTrackedStreamStopBelongsToInitiatingWindow(t *testing.T) {
 	_, err = f.frontend.RequestCancellation(f.owner, terminal.ID)
 	require.Error(t, err)
 	require.Empty(t, f.stopped)
+}
+
+func TestTrackedStreamFalseStopAcknowledgementLeavesOutcomeToProvider(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	f.stopAccepted = false
+	started := f.start(f.owner)
+	dispatch := receiveConsentTest(t, f.dispatched)
+	close(f.ready)
+	result := receiveConsentTest(t, started)
+	require.NoError(t, result.err)
+	f.awaitChange(t, func(record hostactivity.Record) bool { return record.Task.State == "running" })
+
+	for range 2 {
+		requested, err := f.frontend.RequestCancellation(f.owner, result.record.ID)
+		require.NoError(t, err)
+		require.Equal(t, "requested", requested.Task.Cancellation)
+		require.Empty(t, requested.FinishedAt)
+	}
+	require.Equal(t, dispatch.trackedStopCorrelation, receiveConsentTest(t, f.stopped))
+	require.Empty(t, f.stopped)
+	require.NoError(t, dispatch.ctx.Err())
+
+	close(f.finish)
+	terminal := f.awaitChange(t, func(record hostactivity.Record) bool { return record.FinishedAt != "" })
+	require.Equal(t, result.record.ID, terminal.ID)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), terminal.Task.State)
+}
+
+func TestRequestNativeCancellationSharesFailureAndRetriesOnlyOnRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const operationID = "tracked-attempt"
+		producer, stopProducer := context.WithCancel(t.Context())
+		defer stopProducer()
+		generation, retire := context.WithCancel(t.Context())
+		defer retire()
+		reply := make(chan struct{})
+		release := sync.OnceFunc(func() { close(reply) })
+		defer release()
+		calls := make(chan string, 4)
+		provider := &bulkTestProvider{stop: func(ctx context.Context, id string) (bool, error) {
+			calls <- id
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			select {
+			case <-reply:
+				return false, nil
+			default:
+				<-reply
+				return false, resourcev2.NewError("UNAVAILABLE", "Provider stop temporarily unavailable")
+			}
+		}}
+		stop := requestNativeCancellation(producer, generation, provider, operationID, "stream-invocation")
+		var first, concurrent error
+		go func() { first = stop() }()
+		synctest.Wait()
+		require.Len(t, calls, 1)
+
+		go func() { concurrent = stop() }()
+		synctest.Wait()
+		require.Len(t, calls, 1, "another stop must share the in-flight request")
+
+		release()
+		synctest.Wait()
+		requirePipelineCode(t, first, "UNAVAILABLE")
+		requirePipelineCode(t, concurrent, "UNAVAILABLE")
+		require.Equal(t, operationID, <-calls)
+		require.Empty(t, calls, "an RPC failure must not retry on its own")
+
+		stopProducer()
+		require.NoError(t, stop(), "an explicit retry belongs to the generation, not the producer context")
+		require.Equal(t, operationID, receiveConsentTest(t, calls))
+		require.NoError(t, stop())
+		require.Empty(t, calls, "a nil RPC error must be remembered even when no stop was accepted")
+	})
+}
+
+func TestRequestNativeCancellationRejectsRetryAfterGenerationRetirement(t *testing.T) {
+	generation, retire := context.WithCancel(t.Context())
+	defer retire()
+	calls := 0
+	provider := &bulkTestProvider{stop: func(context.Context, string) (bool, error) {
+		calls++
+		return false, resourcev2.NewError("UNAVAILABLE", "Provider stop temporarily unavailable")
+	}}
+	stop := requestNativeCancellation(t.Context(), generation, provider, "tracked-attempt", "stream-invocation")
+	requirePipelineCode(t, stop(), "UNAVAILABLE")
+	retire()
+	requirePipelineCode(t, stop(), "CANCELLED")
+	require.Equal(t, 1, calls)
 }
 
 func TestTrackedStreamStopRequiresNegotiatedNativeUserStop(t *testing.T) {
@@ -137,6 +229,7 @@ type trackedStopFixture struct {
 	dispatched             chan trackedStopDispatch
 	stopped                chan trackedStopCorrelation
 	changes                chan hostactivity.Change
+	stopAccepted           bool
 }
 
 func newTrackedStopFixture(t *testing.T, mode sdkaction.Cancellation, negotiated bool) *trackedStopFixture {
@@ -144,7 +237,7 @@ func newTrackedStopFixture(t *testing.T, mode sdkaction.Cancellation, negotiated
 	f := &trackedStopFixture{
 		ready: make(chan struct{}), finish: make(chan struct{}),
 		dispatched: make(chan trackedStopDispatch, 1), stopped: make(chan trackedStopCorrelation, 4),
-		changes: make(chan hostactivity.Change, 16),
+		changes: make(chan hostactivity.Change, 16), stopAccepted: true,
 	}
 	catalog := newRegistryFixture(t, 1, 1)
 	descriptor := &catalog.list[0]
@@ -170,7 +263,7 @@ func newTrackedStopFixture(t *testing.T, mode sdkaction.Cancellation, negotiated
 	provider.stop = func(ctx context.Context, operationID string) (bool, error) {
 		session, _ := resourcev2.SessionFromContext(ctx)
 		f.stopped <- trackedStopCorrelation{operationID, session.RequestID}
-		return true, nil
+		return f.stopAccepted, nil
 	}
 	source := catalog.source(t.Context())
 	source.Provider = provider
@@ -218,7 +311,7 @@ func (f *trackedStopFixture) start(ctx context.Context) <-chan trackedStopResult
 	return done
 }
 
-func (f *trackedStopFixture) view(t *testing.T, caller context.Context) hostactivity.Record {
+func (f *trackedStopFixture) view(caller context.Context, t *testing.T) hostactivity.Record {
 	t.Helper()
 	view, err := f.frontend.Snapshot(caller)
 	require.NoError(t, err)

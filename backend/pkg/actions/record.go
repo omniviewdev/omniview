@@ -70,7 +70,6 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	case user:
 		started, err = r.beginUserAttempt(owner, spec, &input, retryOf)
 	default:
-		// Only the owner-checked stream handle may cancel a single action.
 		started, err = r.service.BeginOwnedTask(owner, spec, nil)
 	}
 	if errors.Is(err, hostactivity.ErrActionRetryUnavailable) {

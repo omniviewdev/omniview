@@ -168,10 +168,39 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 	return slices.Equal(*a.Values, *b.Values)
 }
 
+// RegisterUserActionStop binds a negotiated stop to the initiating window after
+// the native stream commits and before its readiness is published. The grant
+// and its request state are projected from memory, never from durable history.
+func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Request, stop func() error) error {
+	principal := caller.Principal()
+	lifetime := principal.WindowLifetime()
+	if stop == nil || caller.ID() == "" || caller.Operation() != "resource.StreamAction" ||
+		principal.Origin() != invocation.TrustedUI || lifetime.Done() == nil {
+		return errCancellationUnavailable
+	}
+	target := caller.Target()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	_, tracked := s.cancellations[id]
+	if err != nil || s.stopping || lifetime.Err() != nil || !active(v.Record) || !v.isNativeStreamingAttempt() ||
+		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID ||
+		target.Action != v.Record.Action.ID || tracked {
+		return errCancellationUnavailable
+	}
+	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable}
+	return nil
+}
+
+func (v *storedRecord) isNativeStreamingAttempt() bool {
+	return v.NativeAction != nil && v.NativeAction.Attempt != 0 && v.Record.Action.Streaming
+}
+
 // BeginUserActionBatch commits a native user's parent and all of its children
 // together. If supplied, cancel is callable only by native Go code.
 func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""})
 }
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
@@ -181,7 +210,7 @@ func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.
 	if caller.ID() == "" || principal.Origin() != invocation.TrustedUI || principal.WindowLifetime().Err() != nil {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: ""})
 }
 
 func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {

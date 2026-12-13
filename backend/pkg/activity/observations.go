@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -311,38 +312,97 @@ func (s *Service) ClearHistory() error {
 	return nil
 }
 
+var errCancellationUnavailable = errors.New("cancellation unavailable")
+
 func (s *Service) RequestCancellation(id string) (Record, error) {
-	return s.requestCancellation(id, invocation.Principal{}, false)
+	return s.requestCancellation(id, invocation.Principal{}, nil)
 }
 
-func (s *Service) requestCancellation(id string, principal invocation.Principal, frontend bool) (Record, error) {
+func (s *Service) requestCancellation(id string, principal invocation.Principal, current func() bool) (Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel.run == nil || (v.NativeAction.isBatch() && !cancel.batchAllowed(principal, frontend)) {
+	if !ok || !active(v.Record) || cancel.run == nil || !cancel.allowed(v.NativeAction.isBatch(), principal, current) {
 		s.mu.Unlock()
-		return Record{}, errors.New("cancellation unavailable")
+		return Record{}, errCancellationUnavailable
 	}
-	if v.Record.Task.Cancellation == cancellationRequested {
+	state := v.Record.Task.Cancellation
+	if cancel.actionState != "" {
+		state = cancel.actionState
+	}
+	if state == cancellationRequested {
 		r := s.viewRecordLocked(v, principal)
 		s.mu.Unlock()
 		return r, nil
 	}
-	v = detach(v)
-	v.Record.Task.Cancellation = cancellationRequested
+
+	if cancel.actionState != "" {
+		// Commit the revision, not the grant or the requested state. Stage
+		// the projection so the matching subscriber sees it in this commit.
+		requested := cancel
+		requested.actionState = cancellationRequested
+		s.cancellations[id] = requested
+	} else {
+		v = detach(v)
+		v.Record.Task.Cancellation = cancellationRequested
+	}
 	r, err := s.commitViewLocked(v, principal)
+	if err != nil && cancel.actionState != "" {
+		s.cancellations[id] = cancel
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return r, err
 	}
-	return r, cancel.run()
+	// The provider may finish concurrently, including inside the callback.
+	// Only the producer's terminal observation acknowledges cancellation.
+	stopErr := cancel.run()
+	if stopErr != nil && cancel.actionState != "" {
+		if restoreErr := s.restoreFailedActionStop(id, principal); restoreErr != nil {
+			return r, errors.Join(stopErr, restoreErr)
+		}
+	}
+	return r, stopErr
 }
 
-func (c taskCancellation) batchAllowed(principal invocation.Principal, frontend bool) bool {
-	if c.caller.Owner() == "" {
-		return !frontend
+func (s *Service) restoreFailedActionStop(id string, principal invocation.Principal) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	v, ok := s.state.Records[id]
+	cancel := s.cancellations[id]
+	if !ok || !active(v.Record) || s.stopping || cancel.actionState != cancellationRequested || !cancel.matchesWindow(principal) {
+		return nil
 	}
-	return c.caller == principal && c.caller.WindowLifetime().Err() == nil
+	cancel.actionState = cancellationAvailable
+	s.cancellations[id] = cancel
+	if _, err := s.persistAndPublishLocked(v); err != nil {
+		s.withdrawActionStopLocked(&v)
+		return fmt.Errorf("restore action stop availability: %w", err)
+	}
+	return nil
+}
+
+// Fence a stop without retaining its callback or allowing rebinding. The
+// durable record may still describe active work after a failed commit.
+func (s *Service) withdrawActionStopLocked(v *storedRecord) {
+	id := v.Record.ID
+	cancel := s.cancellations[id]
+	s.cancellations[id] = taskCancellation{run: nil, caller: invocation.Principal{}, actionState: ""}
+	if cancel.actionState != "" {
+		s.publishWithdrawnLocked(v)
+	}
+}
+
+func (c taskCancellation) matchesWindow(principal invocation.Principal) bool {
+	return c.caller.Owner() != "" && c.caller == principal && c.caller.WindowLifetime().Err() == nil
+}
+
+func (c taskCancellation) allowed(batch bool, principal invocation.Principal, current func() bool) bool {
+	if c.caller.Owner() == "" {
+		return current == nil || !batch
+	}
+	return current != nil && c.matchesWindow(principal) && current()
 }
 
 // RetireProducer fences late reports and records lost observations as unknown.
@@ -398,6 +458,7 @@ func (s *Service) retire(owner string) error {
 		}
 		_, progressErr, err := s.commitObservationEndLocked(v, false)
 		if err != nil {
+			s.withdrawRetiredActionStopsLocked(owner)
 			return err
 		}
 		if progressErr != nil {
@@ -406,6 +467,26 @@ func (s *Service) retire(owner string) error {
 		delete(s.cancellations, id)
 	}
 	return nil
+}
+
+// Successfully retired tasks already published a terminal record. Withdraw
+// only the remaining local stops when retirement could not reach those tasks.
+func (s *Service) withdrawRetiredActionStopsLocked(owner string) {
+	var withdrawn []*storedRecord
+	for id, cancel := range s.cancellations {
+		if cancel.actionState == "" {
+			continue
+		}
+		v := s.state.Records[id]
+		if owner != "" && v.Owner != owner {
+			continue
+		}
+		delete(s.cancellations, id)
+		if s.emit != nil && active(v.Record) {
+			withdrawn = append(withdrawn, &v)
+		}
+	}
+	s.publishWithdrawnLocked(withdrawn...)
 }
 
 // Failure to record an observation loss cannot keep an executable proposal
@@ -423,12 +504,20 @@ func (s *Service) publishWithdrawnAlertActionsLocked(owner string, through uint6
 			withdrawn = append(withdrawn, &v)
 		}
 	}
-	if len(withdrawn) != 0 {
+	s.publishWithdrawnLocked(withdrawn...)
+}
+
+// Withdraw projected controls without inventing a durable revision.
+func (s *Service) publishWithdrawnLocked(withdrawn ...*storedRecord) {
+	if len(withdrawn) == 0 {
+		return
+	}
+	if len(withdrawn) > 1 {
 		slices.SortFunc(withdrawn, func(a, b *storedRecord) int {
 			return cmp.Compare(a.Record.Revision, b.Record.Revision)
 		})
-		s.publishLocked(nil, withdrawn...)
 	}
+	s.publishLocked(nil, withdrawn...)
 }
 
 func (s *Service) Shutdown() error {
