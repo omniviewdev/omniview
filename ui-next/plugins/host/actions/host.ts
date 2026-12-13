@@ -88,8 +88,8 @@ type Projection = {
 const EMPTY: readonly ActionItemV1[] = Object.freeze([]);
 const NOOP = () => undefined;
 
-async function loadActions(...args: Parameters<typeof GetActions>) {
-  return (await GetActions(...args)) ?? [];
+function sameCatalogOwner(now: PluginEntry | undefined, held: Ready): boolean {
+  return sameLoad(now, held) && now?.resourceProvider === held.resourceProvider;
 }
 
 function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined): boolean {
@@ -118,7 +118,15 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, connections, load = loadActions }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, connections, load }: HostDeps): WindowActionHost {
+  const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
+    // An explicit non-resource owner must never reach the native catalog endpoint.
+    if (plugins.getSnapshot().find(entry => entry.id === pluginID)?.resourceProvider === false) {
+      return [];
+    }
+
+    return (await GetActions(pluginID, route, type)) ?? [];
+  });
   const pluginLeases = new Map<string, Lease>();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
@@ -147,7 +155,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   }
 
   function services() {
-    const store = createActionStore(load);
+    const store = createActionStore(loadCatalog);
     // The window forwards catalog changes and also withdraws visits without
     // dropping their plugin and connection catalogs.
     return { store, runner: createActionRunner({ ...store, subscribe }) };
@@ -223,7 +231,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     }
 
     const plugin = pluginLeases.get(location.route.plugin);
-    if (!plugin || !sameLoad(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
+    if (!plugin || !sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) {
       return undefined;
     }
 
@@ -249,7 +257,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   function livePage(place: ActionPagePlace): Foreground | undefined {
     const current = foreground;
     return current?.tabId === place.tabId && current.location === place.location &&
-      current.connection?.target.route.connection === place.connection && sameLoad(current.plugin.owner, place.entry) &&
+      current.connection?.target.route.connection === place.connection && sameCatalogOwner(current.plugin.owner, place.entry) &&
       readForeground() === current ? current : undefined;
   }
 
@@ -291,13 +299,13 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     }
 
     for (const [key, lease] of connectionLeases) {
-      if (!sameLoad(wanted.get(key)?.owner, lease.owner)) {
+      if (!sameCatalogOwner(wanted.get(key)?.owner, lease.owner)) {
         retireConnection(key, lease);
       }
     }
 
     for (const [id, lease] of pluginLeases) {
-      if (sameLoad(owners.get(id), lease.owner)) {
+      if (sameCatalogOwner(owners.get(id), lease.owner)) {
         continue;
       }
 

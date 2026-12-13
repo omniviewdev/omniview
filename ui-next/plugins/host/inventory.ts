@@ -30,7 +30,7 @@ export type InstalledPlugin = {
   };
   /**
    * What the plugin's process DETECTED at its start (`PluginInfo.capabilities`, `loader.go`): the kinds the backend serves, `ui` never among them (a bundle is not a provider), and `null` until the process has started and again once it stopped.
-   * Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else: whether a plugin has an interface is the manifest's (`declaredCapabilities`).
+   * Used for backend contributions and action discovery. Whether a plugin has an interface still comes from its manifest (`declaredCapabilities`).
    */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
@@ -78,8 +78,12 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
+        const declaredResource = declaredCapabilities(plugin)?.includes('resource');
+        const detectedResource = Array.isArray(plugin.capabilities) ? plugin.capabilities.includes('resource') : undefined;
+        const resourceProvider = declaredResource === false ? false : detectedResource ?? declaredResource;
         return {
           id: plugin.id,
+          ...(resourceProvider === undefined ? {} : { resourceProvider }),
           ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
           ...(plugin.iconUrl === undefined || plugin.iconUrl === '' ? {} : { iconUrl: plugin.iconUrl }),

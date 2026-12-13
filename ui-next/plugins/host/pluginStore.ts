@@ -11,6 +11,8 @@ export type PluginDescriptor = {
   readonly id: string;
   /** The name the plugin's manifest gives it: how a frame is named before (or without) its contribution. */
   readonly name: string;
+  /** Whether the inventory says the plugin has a resource provider; absent for older inventory. */
+  readonly resourceProvider?: boolean | undefined;
   /**
    * Where the host serves the plugin's own icon, an address on the window's origin (`PluginInfo.iconUrl`, `inventory.ts`): the image the plugin's manifest names, whether or not the plugin runs. It stays on the plugin's entry in every phase, so a plugin
    * that did not load, or is starting again, is still found by its own mark. Absent: the plugin declares none, and the places that draw it draw a glyph.
@@ -41,7 +43,7 @@ export type PluginDescriptor = {
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl'>;
+type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'resourceProvider'>;
 
 /** The entry with its place: the same entry when it has that place already, so that what did not move is not replaced. */
 function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
@@ -61,9 +63,10 @@ export function sameLoad(now: PluginEntry | undefined, held: PluginEntry): boole
   return now?.phase === 'ready' && held.phase === 'ready' && now.contribution === held.contribution && now.generation === held.generation;
 }
 
-const named = ({ id, name, generation, dev, iconUrl }: PluginDescriptor): Named => ({
+const named = ({ id, name, generation, dev, iconUrl, resourceProvider }: PluginDescriptor): Named => ({
   id,
   name,
+  ...(resourceProvider === undefined ? {} : { resourceProvider }),
   ...(generation === undefined ? {} : { generation }),
   ...(dev === true ? { dev } : {}),
   ...(iconUrl === undefined ? {} : { iconUrl }),
@@ -215,9 +218,9 @@ export class PluginStore {
     if (held) {
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
       if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
-        // A plugin's icon can change with nothing else changing (a release that ships another mark, an edit of a linked plugin's file): the entry says what the host says now.
-        if (held.iconUrl !== descriptor.iconUrl) {
-          this.set({ ...held, iconUrl: descriptor.iconUrl });
+        // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
+        if (held.iconUrl !== descriptor.iconUrl || held.resourceProvider !== descriptor.resourceProvider) {
+          this.set({ ...held, iconUrl: descriptor.iconUrl, resourceProvider: descriptor.resourceProvider });
         }
 
         return;
@@ -378,7 +381,8 @@ export class PluginStore {
         return;
       }
 
-      this.set({ ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports, descriptor.id) });
+      const contribution = admitOrThrow(exports, descriptor.id);
+      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'ready', contribution });
     } catch (error) {
       if (life.signal.aborted) {
         return;
@@ -387,7 +391,7 @@ export class PluginStore {
       life.abort();
       const failure = classify(error);
       this.deps.log(`plugin "${descriptor.id}" did not load (${failure.kind})`, { failure, error });
-      this.set({ ...named(descriptor), phase: 'failed', failure });
+      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'failed', failure });
     } finally {
       this.release();
     }

@@ -1,11 +1,17 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
 import { acme } from '../../testing';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost, type ActionPagePlace } from './host';
 import type { ActionTargetV1 } from './types';
+
+const nativeList = vi.hoisted(() => vi.fn());
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(),
+  GetActions: nativeList,
+}));
 
 const owner = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: acme() } as const;
 const north = connection(owner.id, 'north', 'North');
@@ -50,6 +56,37 @@ function windowHost() {
   const ids = () => actions.active().map(action => action.ref.action);
   return { actions, requests, tabs, plugins, connections, ids, open, stop };
 }
+
+it('suppresses native discovery for explicit UI-only owners until their capability changes, without blocking legacy owners', async () => {
+  nativeList.mockClear().mockResolvedValue([]);
+  const uiOnly = { ...owner, resourceProvider: false };
+  const legacy = { ...owner, id: 'legacy', generation: undefined };
+  const plugins = pluginSource([uiOnly, legacy]);
+  const tabs = createTabsStore({ contributions: { describe: () => undefined } });
+  const actions = createActionHost({ plugins, tabs, connections: connectionStore([north]) });
+  stops.push(actions.attach());
+  tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } });
+  const { active, tabs: byId } = tabs.getSnapshot();
+  if (active === null) {
+    throw new Error('Expected an active tab');
+  }
+
+  const slot = {};
+  const place = { entry: uiOnly, location: byId[active].location, tabId: active, connection: 'north' };
+  const target = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type: target, current: () => true });
+  stops.push(actions.store.retain({ ...target, typeTarget: { ...widget, type: 'lazy' } }));
+  await nextTurn();
+  expect(nativeList).toHaveBeenCalledExactlyOnceWith(legacy.id, { connection: '' }, '');
+
+  const capable = { ...owner, resourceProvider: true };
+  plugins.set([capable, legacy]);
+  actions.publish(slot, { ...place, entry: capable }, { type: target, current: () => true });
+  await nextTurn();
+  expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: '' }, '');
+  expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: 'north' }, '');
+  expect(nativeList).toHaveBeenCalledWith(owner.id, { connection: 'north' }, widget.type);
+});
 
 it('warms the ready plugin and both live connections, but projects only the active tab', async () => {
   const { actions, open, ids, requests, tabs } = windowHost();
