@@ -28,7 +28,7 @@ export const units = [
     name: 'Probe that the Credentials page probe sees a page whose boxes and words are wrong',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden', 'delete-hidden', 'secret-shown', 'replace-stale', 'key-shown', 'key-narrow', 'now-silent', 'now-open', 'holds-silent', 'change-named', 'moved-silent', 'choose-hidden', 'key-drawn', 'unserved-open', 'candidates-hidden', 'invalid-silent', 'result-covers', 'toast-silent', 'ask-silent', 'used-connected', 'used-bare', 'used-invented'],
+    controls: ['new-hidden', 'detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden', 'delete-hidden', 'secret-shown', 'replace-stale', 'key-shown', 'key-narrow', 'now-silent', 'now-open', 'holds-silent', 'change-named', 'moved-silent', 'choose-hidden', 'key-drawn', 'unserved-open', 'candidates-hidden', 'invalid-silent', 'result-covers', 'toast-silent', 'ask-silent', 'used-connected', 'used-bare', 'used-invented'],
     plants: 'page',
     seconds: 120,
   },
@@ -109,5 +109,15 @@ export const units = [
     controls: ['format-silent'],
     plants: 'page',
     seconds: 30,
+  },
+  // The negative controls of the gallery of kinds (`entry.gallery`): a kind that no plugin takes says nothing of why, and the cards are not in categories.
+  {
+    id: 'credentials-controls-gallery',
+    name: 'Probe that the Credentials page probe sees a gallery whose unavailable kind says nothing of why, and whose cards are in no category',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['reason-hidden', 'groups-hidden', 'issued-misfiled', 'plugin-asked'],
+    plants: 'page',
+    seconds: 40,
   },
 ];

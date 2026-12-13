@@ -175,9 +175,8 @@ export const ENTRY = Object.freeze({
   unread: 'Couldn\'t read what this plugin lets you enter. Close this and try again.',
   nothing: 'This plugin declares no credential to enter, or it is not running.',
   noType: 'Choose a type.',
-  /** Why the form's one command is off, the first thing to do, in the order the form is drawn: the plugin, the type, the name, then each field. */
+  /** Why the form's one command is off, the first thing to do, in the order the form is drawn: the type, the name, then each field. */
   reason: {
-    plugin: 'Choose a plugin.',
     name: 'Name it.',
     nameLong: 'The name is too long.',
     field: (name: string): string => `Enter ${name}.`,
@@ -334,4 +333,27 @@ export const PAGE = Object.freeze({
   stopped: { title: 'Stopped waiting', hint: 'No credentials were read.' },
   failed: { title: 'Couldn\'t read credentials' },
   select: { title: 'Select a credential', hint: 'Its details appear here.' },
+});
+
+/** What the gallery of kinds says, the first step of a new credential: what is being chosen, why a card cannot be, and whose the cards are that a plugin declares. */
+export const GALLERY = Object.freeze({
+  label: 'Kind of credential',
+  search: 'Search the kinds of credential',
+  next: 'Next',
+  change: 'Change kind',
+  /** Why Next is off while no card is chosen. */
+  choose: 'Choose a kind of credential.',
+  none: { title: 'No kind of credential matches', hint: 'Try another word, or clear the search.' },
+  issued: 'Issued',
+  from: (name: string): string => `From ${name}`,
+  issuedBy: (name: string): string => `Issued by ${name}`,
+  /** Why a card cannot be chosen: nothing is read yet, no running plugin takes the type, or the host does not serve the issuer. */
+  reading: 'Reading what the plugins accept…',
+  nobody: 'No running plugin takes this.',
+  /** Why a card cannot be chosen when a plugin could not say what it accepts: that plugin may take it, so it is not said that none does. */
+  unread: 'Couldn\'t read what every plugin accepts.',
+  /** The line above the cards when a plugin could not say, and the command that asks again. */
+  unreadNote: 'Couldn\'t read what some plugins accept, so some kinds may be missing.',
+  retry: 'Try again',
+  unserved: (why: string): string => (why === '' ? 'The host does not serve this issuer yet.' : `The host does not serve this issuer yet: ${why}.`),
 });

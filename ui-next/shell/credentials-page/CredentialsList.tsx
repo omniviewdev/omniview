@@ -1,11 +1,11 @@
-import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
+import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn, type PageHeaderCommands } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
 import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
-import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
+import { PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
 import { PluginMarkIcon, useMark, useMarks } from './marks';
@@ -179,35 +179,16 @@ type ListProps = {
   readonly snapshot: CredentialsSnapshot;
   readonly store: CredentialsStore;
   readonly memory: PageMemory | undefined;
-  /** The header's command: a new credential. */
-  readonly onNew: () => void;
-  /** Why a new credential cannot be made now; absent when it can. */
-  readonly newReason: string | undefined;
-  /** The header's other commands: a new issued credential (which says why where it cannot be made, as a new credential does), and the same facts from the connections' side. */
-  readonly onIssued: () => void;
-  readonly onConnections: () => void;
+  /** The header's commands, which the page builds: a new credential (filled), a new issued one, and the connections' side. A panel that has no list keeps the same. */
+  readonly commands: Pick<PageHeaderCommands, 'primary' | 'secondary'>;
 };
 
-export function CredentialsList({ snapshot, store, memory, onNew, newReason, onIssued, onConnections }: ListProps) {
+export function CredentialsList({ snapshot, store, memory, commands }: ListProps) {
   const source = useMemo(() => sourceOf(snapshot, store), [snapshot, store]);
   const marks = useMarks();
   // The Plugin filter offers the plugins the rows are of, each with its mark: the catalog is made of them, and is the same one while they are the same.
   const filters = filtersOf(pluginChoicesOf(snapshot.rows, marks));
-  // The header's one filled command, which says why where it cannot be used now, and the one that shows the connections' side.
-  const definition = useMemo<ListFilterDefinition<Row>>(
-    () => ({
-      ...DEFINITION,
-      filters,
-      commands: {
-        primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: onNew, disabledReason: newReason },
-        secondary: [
-          { id: 'new-issued', label: ISSUED.open, icon: 'plus', onSelect: onIssued, disabledReason: newReason },
-          { id: 'connections', label: SLOTS.open, icon: 'plug', onSelect: onConnections },
-        ],
-      },
-    }),
-    [filters, onNew, newReason, onIssued, onConnections],
-  );
+  const definition = useMemo<ListFilterDefinition<Row>>(() => ({ ...DEFINITION, filters, commands }), [filters, commands]);
   const choice = useMemo<Choice>(() => ({ selected: snapshot.selected?.key, select: store.select, retry: store.retry }), [snapshot.selected?.key, store]);
   return (
     <ChoiceContext value={choice}>

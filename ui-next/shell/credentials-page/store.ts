@@ -103,6 +103,8 @@ export type CredentialsSnapshot = {
   readonly declared: (plugin: string) => Declared | undefined;
   /** Every plugin that runs has answered what it declares, so that one that has no slots is known to have none. A plugin that could not say is not one that declares nothing: it is asked again by the next read, and by `declareMissing`. */
   readonly declaredAll: boolean;
+  /** The issuers the plugins declare, as the page read them (none until it has): the cards of the gallery that make an issued credential. */
+  readonly issuers: readonly IssuerFacts[];
   /** What a type, a slot, an issuer and an input are called to a person: the words a plugin declares first, the page's own after. */
   readonly words: Presentation;
   /** Every row, in the order the list opens in: filtering and sorting are the list's. */
@@ -236,6 +238,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   const restarted = new Set<string>();
   // The issuers that were read, by key: the host lists the issuers of the plugins that run, so a read that omits one (its plugin stopped) does not take its words away, and a recipe of it is still told by its titles.
   let issuerWords: ReadonlyMap<string, IssuerFacts> = new Map();
+  // The issuers of the plugins that run, as the last read listed them: what can be chosen (the gallery's cards of issuers). Apart from the words above, which outlive them.
+  let issuerList: readonly IssuerFacts[] = [];
   let issuersRead = false;
   let presentation: Presentation = NO_WORDS;
   let resetting = false;
@@ -522,6 +526,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
     declaredBy = next;
     issuersRead = issuersRead || issued !== undefined;
+    issuerList = issued ?? issuerList;
     issuerWords = new Map([...issuerWords, ...(issued ?? []).map((issuer): [string, IssuerFacts] => [issuer.key, issuer])]);
     presentation = presentationOf(declaredBy, [...issuerWords.values()]);
     changed();
@@ -807,6 +812,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       connectionsOf: named.names.of,
       declared: (plugin) => declaredBy.get(plugin),
       declaredAll: plugins.every((plugin) => !plugin.running || declaredBy.has(plugin.id)),
+      issuers: issuerList,
       words: presentation,
       rows,
       selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],

@@ -25,6 +25,8 @@ type IssuedSheetProps = {
   /** What a type is called to a person. */
   readonly words: Presentation;
   readonly store: Pick<CredentialsStore, 'candidates' | 'createIssued' | 'issuers'>;
+  /** The issuer chosen in the gallery before the sheet was opened, by its key, or empty. */
+  readonly initialIssuer: string;
   readonly onClose: () => void;
 };
 
@@ -34,10 +36,10 @@ const NOTHING: ReadonlyMap<string, string> = new Map();
 /** The longest name, in bytes, the host keeps of a credential's label. */
 const LABEL_BYTES = 256;
 
-export function IssuedSheet({ offering, rows, declared, declaredAll, words, store, onClose }: IssuedSheetProps) {
+export function IssuedSheet({ offering, rows, declared, declaredAll, words, store, initialIssuer, onClose }: IssuedSheetProps) {
   // `null` while the host is read, `undefined` when it could not say.
   const [issuers, setIssuers] = useState<readonly IssuerFacts[] | undefined | null>(null);
-  const [issuerKey, setIssuerKey] = useState('');
+  const [issuerKey, setIssuerKey] = useState(initialIssuer);
   const [plugin, setPlugin] = useState('');
   const [candidate, setCandidate] = useState('');
   const [label, setLabel] = useState('');
