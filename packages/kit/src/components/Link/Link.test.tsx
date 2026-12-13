@@ -296,7 +296,9 @@ describe('Link intent', () => {
     fireEvent.pointerMove(link, { ...at, movementX: 0, movementY: 0 });
     expect(onIntent).not.toHaveBeenCalled();
 
-    fireEvent.pointerMove(link, { ...at, clientX: 11, movementX: 1 });
+    // Engines can omit movement deltas despite changing client coordinates.
+    fireEvent.pointerMove(link, { ...at, clientX: 10.5, movementX: 0, movementY: 0 });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer']]);
     fireEvent.pointerMove(link, { ...at, clientX: 12, movementX: 1 });
     expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer']]);
 

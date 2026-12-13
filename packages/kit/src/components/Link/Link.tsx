@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './Link.module.css';
 
@@ -21,14 +21,42 @@ export type LinkHandler = {
   /** The link was chosen: a click (the modifiers say how), a middle click, Enter on the focused link. */
   readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
   /**
-   * The person is about to open the target (`on`: the pointer rests on the link, or the keyboard focuses it, and `how` says which of the two) or no longer is (`off`: the pointer leaves, focus leaves, or the link goes away with either still on it: a link that is
-   * unmounted, or hidden with its tab, gets no leave and no blur, so it says `off` itself, for what it said `on` for and to the handler it said it to). A touch is not an intent: it never reports. The link keeps no timer for it, and no state
-   * but that memory: how long an intent must last before the host acts is the host's to say.
+   * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
+   * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
    */
   readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 const LinkContext = createContext<LinkHandler | null>(null);
+
+// Share a position across providers so the first move into a link can be recognized even when
+// the browser reports zero deltas and pointerenter has the same coordinates as pointermove.
+const lastPointer = { users: 0, id: null as number | null, x: 0, y: 0 };
+
+function rememberPointer({ pointerId, pointerType, clientX, clientY }: PointerEvent): void {
+  if (pointerType !== 'touch') {
+    lastPointer.id = pointerId;
+    lastPointer.x = clientX;
+    lastPointer.y = clientY;
+  }
+}
+
+function stopObservingPointer(): void {
+  lastPointer.users -= 1;
+  if (lastPointer.users === 0) {
+    document.removeEventListener('pointermove', rememberPointer, true);
+    lastPointer.id = null;
+  }
+}
+
+function observePointer(): () => void {
+  if (lastPointer.users === 0) {
+    document.addEventListener('pointermove', rememberPointer, { capture: true, passive: true });
+  }
+
+  lastPointer.users += 1;
+  return stopObservingPointer;
+}
 
 export type LinkProviderProps = {
   readonly handler: LinkHandler;
@@ -37,6 +65,8 @@ export type LinkProviderProps = {
 
 /** Says what a link's address is and what choosing it does. The kit knows no router and no shell: the host (or a test, or an example) is the handler. */
 export function LinkProvider({ handler, children }: LinkProviderProps): ReactElement {
+  const hasIntent = handler.onIntent !== undefined;
+  useEffect(() => (hasIntent ? observePointer() : undefined), [hasIntent]);
   return <LinkContext.Provider value={handler}>{children}</LinkContext.Provider>;
 }
 
@@ -61,12 +91,16 @@ function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
 type IntentHow = 'pointer' | 'focus';
 /** What a link told its handler it is about to open, and to which handler: the `off` that ends it names the same. */
 type Told = { readonly handler: LinkHandler; readonly to: LinkTarget };
-type ToldBy = Record<IntentHow, Told | null>;
+type ToldBy = Record<IntentHow, Told | null> & { pointerId: number | null; x: number; y: number };
 
 /** Says `off` for the intent that began in the way `how` (if one did and has not ended), to the handler it began with. */
 function endIntent(told: ToldBy, how: IntentHow): void {
   const held = told[how];
   told[how] = null;
+  if (how === 'pointer') {
+    told.pointerId = null;
+  }
+
   held?.handler.onIntent?.(held.to, 'off', how);
 }
 
@@ -79,7 +113,7 @@ function endIntent(told: ToldBy, how: IntentHow): void {
  */
 export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);
-  const told = useRef<ToldBy>({ pointer: null, focus: null });
+  const told = useRef<ToldBy>({ pointer: null, focus: null, pointerId: null, x: 0, y: 0 });
   // The link goes away with the pointer or the focus on it: it is unmounted, or hidden with its tab (`Activity` cleans the effects up and keeps the element). No leave and no blur comes, so what it has not ended ends now.
   useEffect(() => {
     const kept = told.current;
@@ -119,25 +153,46 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
   };
 
-  // What the person is about to open, for a host that prepares it (the kit keeps no timer: how long an intent lasts before the host acts is the host's). A touch has no hover to rest on.
   const { onIntent } = handler;
   const begin = (how: IntentHow) => {
-    if (onIntent !== undefined) {
+    if (onIntent !== undefined && told.current[how] === null) {
       told.current[how] = { handler, to };
       onIntent(to, 'on', how);
     }
   };
 
-  const onPointerEnter = (event: PointerEvent<HTMLAnchorElement>) => {
-    if (event.pointerType !== 'touch') {
+  const onPointerEnter = ({ pointerId, pointerType, clientX, clientY }: ReactPointerEvent<HTMLAnchorElement>) => {
+    if (pointerType === 'touch') {
+      return;
+    }
+
+    const previous = told.current;
+    previous.pointerId = pointerId;
+    previous.x = lastPointer.id === pointerId ? lastPointer.x : clientX;
+    previous.y = lastPointer.id === pointerId ? lastPointer.y : clientY;
+  };
+
+  const onPointerMove = ({ pointerId, pointerType, buttons, clientX, clientY, nativeEvent }: ReactPointerEvent<HTMLAnchorElement>) => {
+    const previous = told.current;
+    if (pointerType === 'touch' || previous.pointer !== null) {
+      return;
+    }
+
+    // Zero native deltas can mean either a stationary pointer or real motion the engine didn't report.
+    // Client coordinates don't change when the page scrolls under the pointer.
+    const moved = nativeEvent.movementX || nativeEvent.movementY ||
+      (previous.pointerId === pointerId && (clientX !== previous.x || clientY !== previous.y));
+    previous.pointerId = pointerId;
+    previous.x = clientX;
+    previous.y = clientY;
+
+    if (buttons === 0 && moved) {
       begin('pointer');
     }
   };
 
-  const onPointerLeave = (event: PointerEvent<HTMLAnchorElement>) => {
-    if (event.pointerType !== 'touch') {
-      endIntent(told.current, 'pointer');
-    }
+  const endPointerIntent = () => {
+    endIntent(told.current, 'pointer');
   };
 
   const onFocus = () => {
@@ -159,8 +214,11 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
       onClick={onClick}
       onAuxClick={onAuxClick}
       onMouseDown={onMouseDown}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
+      onPointerEnter={onIntent === undefined ? undefined : onPointerEnter}
+      onPointerMove={onIntent === undefined ? undefined : onPointerMove}
+      onPointerLeave={endPointerIntent}
+      onPointerDown={endPointerIntent}
+      onContextMenu={endPointerIntent}
       onFocus={onFocus}
       onBlur={onBlur}
     >

@@ -296,20 +296,24 @@ describe('pointer intent on a link', () => {
   it('does not warm a row link that appears beneath a stationary pointer', () => {
     mount();
     const link = screen.getByRole('link', { name: 'alpha' });
-    const stationary = { pointerType: 'mouse', buttons: 0, clientX: 10, clientY: 10 };
+    const stationary = { ...linkMove, movementX: 0, movementY: 0 };
 
+    fireEvent.pointerMove(document.body, stationary);
     fireEvent.pointerEnter(link, stationary);
-    fireEvent.pointerMove(link, { ...stationary, movementX: 0, movementY: 0 });
+    fireEvent.pointerMove(link, stationary);
     wait(INTENT_DWELL_MS);
 
     expect(warm.log).toEqual([]);
   });
 
-  it('warms the destination in the current connection after pointer movement without scrolling', () => {
+  it('warms the destination in the current connection on the first move onto the link even when native deltas are zero', () => {
     mount();
     const link = screen.getByRole('link', { name: 'alpha' });
+    const arrived = { ...linkMove, movementX: 0, movementY: 0 };
 
-    fireEvent.pointerMove(link, linkMove);
+    fireEvent.pointerMove(document.body, { ...arrived, clientX: 10 });
+    fireEvent.pointerEnter(link, arrived);
+    fireEvent.pointerMove(link, arrived);
     wait(INTENT_DWELL_MS - 1);
     expect(warm.log).toEqual([]);
     wait(1);
