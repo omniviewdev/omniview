@@ -1,9 +1,6 @@
 import type { Availability, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput } from '../tabs/types';
 
-// The model of notifications and operations: its data, and the seam it calls through (ch16 section E, S74 to S89a; ch05 OF1 to OF4, RC1; design lab `shell-notify.js`). Plain data only: no
-// React, no DOM, nothing a plugin owns. ONE record is rendered in four places (S75): a toast, a row of the notification centre, a row of the Operations tool and the status bar, and,
-// for work a page started, the page header's operation slot. This model holds the record and decides everything about it (its words, its actions, whether it has a toast and for how
-// long, whether it is unread, what is said to a screen reader); a view draws the snapshot and calls the operations.
+// The notification model's data and host seam (design chapter 16 section E), including legacy operation history.
 
 export const NOTICES_VERSION = 1;
 
@@ -102,20 +99,6 @@ export type ActionView = {
 
 export type Field = { readonly label: string; readonly value: string; readonly unit?: string | undefined };
 
-/** Progress as a producer says it (S74): none, indeterminate, a percent, `{ current, total, unit }`, or steps. A partial `{ current }` updates the progress the record has. Never invented. */
-export type ProgressInput =
-  | null
-  | 'indeterminate'
-  | number
-  | {
-    readonly kind?: 'determinate' | 'steps' | 'indeterminate' | undefined;
-    readonly current?: number | undefined;
-    readonly total?: number | undefined;
-    readonly unit?: string | undefined;
-    readonly label?: string | undefined;
-    readonly steps?: readonly string[] | undefined;
-  };
-
 export type Progress =
   | { readonly kind: 'indeterminate' }
   | { readonly kind: 'determinate'; readonly current: number; readonly total: number; readonly unit: string }
@@ -149,50 +132,6 @@ export type NoticeInput = {
   /** The host's own producers name their source here; a plugin's producer ignores it: the host stamps it (S74). Default `host`. */
   readonly source?: string | undefined;
 };
-
-/** Work as a producer starts it (S75 `Shell.ops.begin`). */
-export type OperationInput = {
-  /** Present participle while active ("Restarting api-gateway"), at most 80 characters. */
-  readonly title: string;
-  /** What it was, once done: the past tense and the object ("Restarted api-gateway", OF3). */
-  readonly doneTitle?: string | undefined;
-  readonly target?: TargetInput | undefined;
-  readonly initiator?: Initiator | undefined;
-  readonly origin?: Origin | undefined;
-  readonly state?: 'queued' | 'running' | undefined;
-  readonly progress?: ProgressInput | undefined;
-  readonly fields?: readonly Field[] | undefined;
-  /** One sentence of phase text, at most 120 characters. */
-  readonly message?: string | undefined;
-  readonly details?: string | undefined;
-  readonly actions?: readonly ActionInput[] | undefined;
-  readonly cancellation?: 'available' | 'unsupported' | undefined;
-  readonly severity?: Severity | undefined;
-  /** Cancel is offered when this is given (or `cancellation: 'available'`). Absent: the work cannot be cancelled and no Cancel is drawn (S84). */
-  readonly onCancel?: (() => unknown) | undefined;
-  readonly onRetry?: (() => unknown) | undefined;
-  /** The host's own producers name their source here; a plugin's producer ignores it. Default `host`. */
-  readonly source?: string | undefined;
-};
-
-/** What a producer may change of a record that is running; a finished record keeps its progress and its cancellation. */
-export type OperationPatch = {
-  readonly title?: string | undefined;
-  readonly doneTitle?: string | undefined;
-  readonly message?: string | undefined;
-  readonly details?: string | undefined;
-  readonly fields?: readonly Field[] | undefined;
-  readonly target?: TargetInput | undefined;
-  readonly actions?: readonly ActionInput[] | undefined;
-  readonly severity?: Severity | undefined;
-  readonly progress?: ProgressInput | undefined;
-  /** A step: its number, its label, or `{ current, total, label }`. */
-  readonly step?: number | string | { readonly current?: number | undefined; readonly total?: number | undefined; readonly label?: string | undefined } | undefined;
-  readonly cancellation?: 'available' | 'unsupported' | undefined;
-};
-
-/** What `finish` and its shorthands take: a sentence, an `Error` (its message and stack, as details) or a patch. */
-export type PatchInput = string | Error | OperationPatch;
 
 /** One record as every rendering reads it. A record that did not change is the same object in the next snapshot. */
 export type RecordView = {
@@ -370,30 +309,6 @@ export type NoticeHandle = {
   readonly dismiss: () => boolean;
 };
 
-/** What a producer holds of work it started (S75). Every method is a no-op that answers `false` once the record is gone, finished, or the plugin left. */
-export type OperationHandle = NoticeHandle & {
-  readonly state: State | 'removed';
-  readonly active: boolean;
-  readonly update: (patch: OperationPatch) => boolean;
-  readonly progress: (progress: ProgressInput) => boolean;
-  readonly step: (step: NonNullable<OperationPatch['step']>) => boolean;
-  readonly start: (patch?: PatchInput) => boolean;
-  readonly pause: (patch?: PatchInput) => boolean;
-  readonly resume: (patch?: PatchInput) => boolean;
-  readonly succeed: (patch?: PatchInput) => boolean;
-  readonly fail: (patch?: PatchInput) => boolean;
-  readonly cancel: (patch?: PatchInput) => boolean;
-  readonly unknown: (patch?: PatchInput) => boolean;
-  readonly finish: (state: Exclude<State, 'queued' | 'running' | 'paused'>, patch?: PatchInput) => boolean;
-  /** Retry on the SAME record (S74): `failed`, `unknown` or `cancelled` to `running`, attempt + 1, the history kept. */
-  readonly restart: (patch?: PatchInput) => boolean;
-  /** Declares cancellation: the model adds Cancel. The callback runs when the user asks; only the producer can then report `cancelled`. */
-  readonly onCancel: (callback: () => unknown) => OperationHandle;
-  readonly onRetry: (callback: () => unknown) => OperationHandle;
-  /** The producer saw the cancel request (S84): the button reads Canceling… and never claims a rollback. */
-  readonly acknowledgeCancel: () => boolean;
-};
-
 /** An error the host handed the page, as the TypeScript side receives it (`apperror.AppError` as JSON; docs/ui-next/status/E0-1.md). The runtime's `parseAppError` is the one parser. */
 export type HostError = {
   readonly type: string;
@@ -428,7 +343,6 @@ export type ErrorContext = {
 export type Producer = {
   readonly source: string;
   readonly notify: (spec: NoticeInput) => NoticeHandle;
-  readonly begin: (spec: OperationInput) => OperationHandle;
   /** `parseAppError(error)`, as a notice: title the class's, detail the sentence; nothing for a cancellation. */
   readonly fromError: (error: unknown, context?: ErrorContext) => NoticeHandle | undefined;
 };
@@ -475,7 +389,7 @@ export type NoticeStats = {
   readonly posted: number;
   /** Notices that folded into a record that was already there. */
   readonly folded: number;
-  /** Notices, and operations that would have been too many, that went to the row of a source that posts too much. */
+  /** Notices folded into the rate-limit row for their source. */
   readonly limited: number;
 };
 
@@ -495,15 +409,10 @@ export const LIMITS = Object.freeze({
   fields: 4,
   actions: 4,
   actionLabel: 24,
-  steps: 20,
-  stepLabel: 40,
   /** Records kept once finished: 500 (the lead's ruling of 2026-11-20 for the owner's decision B7; the mock and S74 say 200). */
   history: 500,
   /** How old a finished record may be (S74: seven days). */
   age: 7 * 86_400_000,
-  /** Operations that may run at once, per source and in all: a plugin that starts more is flooding. */
-  activePerSource: 200,
-  active: 1000,
   /** Notices a source may post in a second, and in a minute (S82: 20 a minute; the second bounds a burst); the rest go to its row. */
   perSecond: 5,
   perMinute: 20,
@@ -531,8 +440,6 @@ export const TIMING = Object.freeze({
   seen: 1000,
   /** The listeners are called at most once in this long: one snapshot per frame. */
   frame: 16,
-  /** What a screen reader is told about a bar changes at most this often (S86). */
-  a11y: 1000,
   /** Mute for an hour (S82). */
   hour: 3_600_000,
 });

@@ -1,4 +1,4 @@
-import type { ActivityFeed, SourceResolver, TaskState } from '../activity';
+import type { ActivityFeed, ActivityRecordLike, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
@@ -14,8 +14,20 @@ export type OperationState = TaskState;
  */
 export type ProgressFace = { readonly text: string; readonly fraction: number | undefined };
 
+export type BatchParent = {
+  readonly kind: 'parent';
+  readonly total: number;
+  readonly observed: number;
+  readonly states: Readonly<Record<OperationState | 'skipped', number>>;
+};
+
 export type Operation = {
+  /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
+  readonly attempt?: { readonly id: string; readonly number: number };
+  readonly batch?: BatchParent | { readonly kind: 'child'; readonly parentId: string; readonly resource?: string; readonly skipped: boolean };
+  /** Another attempt can be started explicitly. This never describes a request to cancel work. */
+  readonly retry?: 'available' | 'requested';
   readonly title: string;
   readonly actorLabel: string | undefined;
   readonly state: OperationState;
@@ -48,7 +60,7 @@ export type Operation = {
 export type OperationsSnapshot = {
   /** Active work first, each group newest first. */
   readonly rows: readonly Operation[];
-  /** How many rows have not finished. */
+  /** How many operations have not finished. Children of a listed batch do not count again. */
   readonly active: number;
   readonly unread: { readonly ids: readonly string[]; readonly errors: number; readonly warnings: number };
   /** S114: a dot while a failure (else a warning) is unread, never a count: the running work is counted by the status bar. */
@@ -75,9 +87,18 @@ export type CancelFailure = {
   readonly retry: () => void;
 };
 
+/** The host resolves current evidence and presents fresh arguments; the shell does not execute actions. */
+export type OperationRetry = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly available: (record: ActivityRecordLike) => boolean;
+  /** True on admission. Recheck `retryCurrent` before dispatch, not after native admission supersedes the attempt. */
+  readonly run: (record: ActivityRecordLike, retryCurrent: () => boolean, watchActivity: ActivityFeed['subscribe']) => Promise<boolean>;
+};
+
 export type OperationsDeps = {
   readonly feed: ActivityFeed;
   readonly resolve: SourceResolver;
+  readonly retry?: OperationRetry | undefined;
   /** Told once for each cancel that failed. */
   readonly fail?: ((failure: CancelFailure) => void) | undefined;
 };
@@ -90,8 +111,10 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
-  /** Asks the host to stop a task. Never rejects: a failure goes to `fail`, with a way to ask again. */
-  readonly cancel: (id: string) => Promise<void>;
+  /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
+  readonly cancel: (id: string, attemptId?: string) => Promise<void>;
+  /** Opens a fresh launch for the specified attempt, only while it remains the latest eligible attempt. */
+  readonly retry: (id: string, attemptId: string) => Promise<void>;
   /** Marks records read, each one on its own. Never rejects: a failure is logged and the row stays unread. */
   readonly markRead: (ids: readonly string[]) => Promise<void>;
 };

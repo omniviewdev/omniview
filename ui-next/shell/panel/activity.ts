@@ -1,8 +1,9 @@
+import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { Subject } from './subject';
 
 // What the Problems and Operations tools read of the host's activity service (`backend/pkg/activity`, observed in the window by the runtime's `ActivityProvider`): its records, the two calls the tools make (cancel a task, mark a
-// record read) and how a record's source names the thing a row is about. The records are the runtime's `ActivityRecord`, read structurally (only the members the tools use), so the tools import nothing of the runtime and a test
-// builds a record in a few lines. One feed serves both tools: the window's one subscription to the activity service (each is a producer lease) is the runtime provider's, and the feed is how the host hands its records over, and
+// record read) and how a record's source names the thing a row is about. The records are the runtime's `ActivityRecord`, read structurally (only the members the tools use), without a runtime client in the shell.
+// One feed serves both tools: the window's one subscription to the activity service (each is a producer lease) is the runtime provider's, and the feed is how the host hands its records over, and
 // what it says when it could not read them: a failed observation and an observation of no activity both hold no record, and the tools must not draw them alike.
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
@@ -21,14 +22,55 @@ export type ActivityRecordLike = {
   readonly severity: ActivitySeverity;
   /** RFC 3339: when the host first had the record. */
   readonly createdAt: string;
-  readonly source: { readonly pluginID?: string | undefined; readonly connectionID?: string | undefined };
+  readonly source: {
+    readonly pluginID?: string | undefined;
+    readonly connectionID?: string | undefined;
+    readonly resource?: { readonly route: AccessRoute; readonly reference: ResourceReference } | undefined;
+  };
   /** Immutable attribution from the host, not presentation supplied by a producer. */
   readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent'; readonly sessionLabel: string } | undefined;
-  readonly presentation: { readonly title: string; readonly message?: string | undefined; readonly progress?: ActivityProgress | undefined };
-  readonly task?: { readonly state: TaskState; readonly cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged'; readonly unknownReason?: string | undefined } | undefined;
+  /** Linked attempts share only a root, not an operation ID or a bulk parent. */
+  readonly retryRootId?: string | undefined;
+  readonly attempt?: number | undefined;
+  readonly retryEligible?: boolean | undefined;
+  /** The successor can expire first; this attempt may no longer stand for the operation. */
+  readonly retrySuperseded?: boolean | undefined;
+  readonly action?: {
+    readonly id: string;
+    readonly label: string;
+    readonly scope: ActionScope;
+    readonly effect: ActionEffect;
+    readonly streaming?: boolean | undefined;
+    readonly digest: string;
+  } | undefined;
+  readonly typeTarget?: TypeActionTarget | undefined;
+  readonly parentId?: string | undefined;
+  readonly batchSize?: number | undefined;
+  readonly batchChild?: boolean | undefined;
+  /** This child never dispatched; a generic cancelled state cannot prove that. */
+  readonly batchSkipped?: boolean | undefined;
+  readonly presentation: {
+    readonly title: string;
+    readonly message?: string | undefined;
+    readonly progress?: ActivityProgress | undefined;
+    readonly actions?: readonly unknown[] | undefined;
+  };
+  readonly task?: {
+    readonly state: TaskState;
+    /** The host's offer for this window, not a grant inferred from the actor or task state. */
+    readonly cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged';
+    readonly unknownReason?: string | undefined;
+  } | undefined;
   readonly alert?: { readonly key: string; readonly state: 'firing' | 'resolved' | 'unknown'; readonly occurrences: number } | undefined;
   readonly visibility: { readonly read: boolean };
 };
+
+/** Only a known terminal outcome on a native user attempt can be offered for explicit retry. */
+export function retryableActivity(record: ActivityRecordLike): boolean {
+  const state = record.task?.state;
+  return record.retryEligible === true && !record.retrySuperseded && record.actor?.kind === 'you' && !record.batchChild && record.batchSize === undefined &&
+    (state === 'failed' || state === 'denied' || state === 'cancelled');
+}
 
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {

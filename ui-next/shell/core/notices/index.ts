@@ -1,4 +1,4 @@
-// The notices and operations model (design chapter 16 section E): see the README. Nothing imports this folder yet.
+// The notification model and persisted history. See README.md.
 export { createNoticesStore } from './store';
 export type { NoticesOptions, NoticesStore, Restored, Selectors } from './store';
 export { createNoticesSaver } from './saver';

@@ -24,6 +24,10 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
 export const CANCELING = 'Canceling…';
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
+export const PARTIAL_FACE: StateFace = { role: 'error', word: 'Partially succeeded' };
+export const SKIPPED_FACE: StateFace = { role: 'stopped', word: 'Skipped' };
+export const OPENING_RETRY = 'Opening retry…';
+
 /** What a dash in a cell is named by what is missing (design 13 D7): its words are never drawn, they are the dash's accessible name. */
 export const NO_TARGET = 'No target';
 export const NO_PROGRESS = 'No progress reported';
