@@ -5,6 +5,7 @@ import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
 import type { PluginSource } from '../contributions';
+import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAuthority';
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { sidebarScope } from '../sidebarMount';
 import { createActionRunner, type ActionRunner } from './run';
@@ -62,6 +63,7 @@ type HostDeps = {
   readonly plugins: PluginSource;
   readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
+  readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
 };
 
@@ -69,6 +71,12 @@ type Lease = {
   readonly owner: Ready;
   readonly target: ActionTargetV1;
   readonly release: () => void;
+};
+
+type ContributorLease = {
+  readonly provider: ExtensionActionProvider;
+  readonly stop: () => void;
+  release?: () => void;
 };
 
 type Foreground = {
@@ -107,17 +115,25 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
     return true;
   }
 
-  if (!a || a.pluginID !== b?.pluginID || a.route.connection !== b.route.connection) {
+  if (a === undefined || b === undefined) {
     return false;
   }
 
-  if (a.reference ?? b.reference) {
+  if (a.pluginID !== b.pluginID || a.route.connection !== b.route.connection) {
+    return false;
+  }
+
+  if ((a.reference ?? b.reference) !== undefined) {
     return a.reference === b.reference && a.record === b.record;
   }
 
   const left = a.typeTarget;
   const right = b.typeTarget;
-  return left !== undefined && left.provider === right?.provider && left.authority === right.authority && left.type === right.type &&
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+
+  return left.provider === right.provider && left.authority === right.authority && left.type === right.type &&
     left.scope.length === right.scope.length && left.scope.every((entry, i) => {
     const other = right.scope[i];
     return entry.dimension === other.dimension && (entry.match === 'any' ? other.match === 'any' :
@@ -128,9 +144,10 @@ function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined
 const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
 
 /** Own action discovery, invocation and committed targets for exactly one window. */
-export function createActionHost({ plugins, tabs, connections, load }: HostDeps): WindowActionHost {
+export function createActionHost({ plugins, tabs, connections, contributors, load }: HostDeps): WindowActionHost {
   const loadCatalog: NonNullable<HostDeps['load']> = load ?? (async (pluginID, route, type) => {
     // An explicit non-resource owner must never reach the native catalog endpoint.
+    // No page entry is normal for a backend-only contributor.
     if (plugins.getSnapshot().find(entry => entry.id === pluginID)?.resourceProvider === false) {
       return [];
     }
@@ -138,6 +155,7 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
     return (await GetActions(pluginID, route, type)) ?? [];
   });
   const pluginLeases = new Map<string, Lease>();
+  const contributorLeases = new Map<string, ContributorLease>();
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
@@ -269,9 +287,12 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
 
   function livePage(place: ActionPagePlace): Foreground | undefined {
     const current = foreground;
-    return current?.tabId === place.tabId && current.location === place.location &&
-      current.connection?.target.route.connection === place.connection && sameCatalogOwner(current.plugin.owner, place.entry) &&
-      readForeground() === current ? current : undefined;
+    if (current?.tabId !== place.tabId || current.location !== place.location ||
+      current.connection?.target.route.connection !== place.connection || !sameCatalogOwner(current.plugin.owner, place.entry)) {
+      return undefined;
+    }
+
+    return readForeground() === current ? current : undefined;
   }
 
   function retain(owner: Ready, connection: string): Lease {
@@ -341,6 +362,68 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
     }
 
     syncForeground();
+  }
+
+  function retireContributor(lease: ContributorLease) {
+    const { pluginID } = lease.provider;
+    if (contributorLeases.get(pluginID) !== lease) {
+      return;
+    }
+
+    contributorLeases.delete(pluginID);
+    lease.stop();
+    lease.release?.();
+    if (attached) {
+      runtime.store.invalidate(pluginID, '');
+    }
+  }
+
+  // A backend-only contributor can offer actions without ever opening a page.
+  function syncContributors() {
+    if (contributors === undefined) {
+      return;
+    }
+
+    const wanted = new Map<string, ExtensionActionProvider>();
+    if (!eventsDown) {
+      for (const provider of contributors.actionProviders()) {
+        if (!provider.signal.aborted) {
+          wanted.set(provider.pluginID, provider);
+        }
+      }
+    }
+
+    for (const lease of contributorLeases.values()) {
+      const next = wanted.get(lease.provider.pluginID);
+      if (next?.signal !== lease.provider.signal || next.generation !== lease.provider.generation) {
+        retireContributor(lease);
+      }
+    }
+
+    for (const provider of wanted.values()) {
+      const { pluginID, signal } = provider;
+      if (signal.aborted || contributorLeases.has(pluginID)) {
+        continue;
+      }
+
+      const abort = () => {
+        update(() => {
+          retireContributor(lease); 
+        }); 
+      };
+
+      const lease: ContributorLease = { provider, stop: () => {
+        signal.removeEventListener('abort', abort); 
+      } };
+      contributorLeases.set(pluginID, lease);
+      signal.addEventListener('abort', abort, { once: true });
+      const release = runtime.store.retain({ pluginID, route: { connection: '' } });
+      if (contributorLeases.get(pluginID) === lease) {
+        lease.release = release;
+      } else {
+        release();
+      }
+    }
   }
 
   function syncPageLeases(type: ActionTargetV1 | undefined, instance: ActionTargetV1 | undefined) {
@@ -455,7 +538,7 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
         return false;
       }
 
-      if (item.ref.target.reference ?? item.ref.target.typeTarget) {
+      if ((item.ref.target.reference ?? item.ref.target.typeTarget) !== undefined) {
         return verifyPage(publication, item.ref.target.reference) && active().includes(item);
       }
 
@@ -530,14 +613,17 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
         update(syncForeground); 
       };
 
-      const stops = [lifecycle.store.subscribe(changed), tabs.subscribe(placeChanged), plugins.subscribe(catalogsChanged), connections?.subscribe(catalogsChanged)];
+      const stops = [lifecycle.store.subscribe(changed), tabs.subscribe(placeChanged), plugins.subscribe(catalogsChanged), connections?.subscribe(catalogsChanged),
+        contributors?.subscribeCatalogue(() => {
+          update(syncContributors); 
+        })];
       document.addEventListener('visibilitychange', placeChanged);
       stops.push(() => {
         document.removeEventListener('visibilitychange', placeChanged); 
       });
       if (connections !== undefined) {
         stops.push(Events.On('connection/status', ({ data, sender }) => {
-          if (Boolean(sender) || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') {
+          if ((sender ?? '') !== '' || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') {
             return;
           }
 
@@ -577,10 +663,14 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
           });
         }
 
-        catalogsChanged();
+        update(() => {
+          syncCatalogs();
+          syncContributors();
+        });
       }));
       update(() => {
         syncCatalogs();
+        syncContributors();
         if (retired) {
           changed();
         }
@@ -600,6 +690,10 @@ export function createActionHost({ plugins, tabs, connections, load }: HostDeps)
           syncForeground();
           pluginLeases.clear();
           connectionLeases.clear();
+          for (const lease of contributorLeases.values()) {
+            retireContributor(lease);
+          }
+
           blocked.clear();
           eventsDown = false;
           waitingForConnections = false;

@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest, extensionOfferRole, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 
 export type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
@@ -70,12 +70,12 @@ function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
 
 /** The offers whose code is the `features` module: sections, information menus and commands. */
 export function featureExports(manifest: ExtensionManifest): string[] {
-  return manifest.offers.filter(offer => offer.kind === 'section' || (offer.kind === 'menu' && (offer.action.kind === 'info' || offer.action.kind === 'command'))).map(offer => offer.id).sort();
+  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'features').map(offer => offer.id).sort();
 }
 
 /** The offers whose code is the `views` module. */
 export function viewExports(manifest: ExtensionManifest): string[] {
-  return manifest.offers.filter(offer => offer.kind === 'view').map(offer => offer.id).sort();
+  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'views').map(offer => offer.id).sort();
 }
 
 /** Never opens an asset. The role modules are read, and checked against these names, only when a binding is selected. */

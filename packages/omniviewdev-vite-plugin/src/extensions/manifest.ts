@@ -1,4 +1,4 @@
-import { decodeExtensionManifest } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest, extensionOfferRole } from '@omniviewdev/runtime/internal/extensions-v1';
 import { utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { closed, equal, fail, list, object, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
@@ -157,12 +157,9 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   const features: Role = { source: 'features.ts', asset: 'extensions.js', names: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', names: [] };
   for (const offer of manifest.offers) {
-    if (offer.kind === 'view') {
-      views.names.push(offer.id);
-    }
-
-    if (offer.kind === 'section' || offer.kind === 'menu' && (offer.action?.kind === 'info' || offer.action?.kind === 'command')) {
-      features.names.push(offer.id);
+    const role = extensionOfferRole(offer);
+    if (role !== undefined) {
+      (role === 'features' ? features : views).names.push(offer.id);
     }
   }
 

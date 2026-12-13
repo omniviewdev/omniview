@@ -5,8 +5,9 @@ import { makeNotices } from '../../shell/core/notices/testing';
 import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { carryOutCommand, COMMAND_DEADLINE_MS, commandsOf, noticeTitle, runExtensionCommand, type CommandHost } from './extensionCommand';
 
-// What the host does with a command a person chose, over the real authority, the real role loader and a module that the test reads: nothing runs until the choice; the question the offer declares comes first and is the host's; the code is given the facts the offer asked for and
-// three members; its outcome is judged, told in the contributor's name and recorded; and a run whose choice no longer stands says nothing, whatever it answers.
+// The real authority and role loader run over an asset supplied by the test. Only the native consent transport is stubbed; no renderer can answer a question.
+const confirmation = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), confirmExtensionCommand: confirmation }));
 
 const native = vi.fn();
 const clipboard = vi.hoisted(() => vi.fn<(text: string) => Promise<boolean>>());
@@ -66,11 +67,19 @@ async function host(contributor: ExtensionSource = peer) {
   const demand = (offer: string, plugin = 'peer') => a.beginDemand(placement, a.eligible(placement, screen).find(binding => binding.offer === `${plugin}/${offer}`)!, screen)!;
   const notices = makeNotices();
   const openPage = vi.fn<CommandHost['openPage']>(() => true);
-  const choice = (over: Partial<Parameters<typeof carryOutCommand>[0]> = {}) => ({ authority: a, commands: commandsOf(a), notices: notices.store, host: { name: (id: string) => `${id} plugin`, openPage },
+  const choice = (over: Partial<Parameters<typeof carryOutCommand>[0]> = {}) => ({ authority: a, notices: notices.store, host: { name: (id: string) => `${id} plugin`, openPage },
     current: () => page.standing, release: released, about: '', ...over });
   const told = () => notices.store.selectors.recent().map(record => [record.source, record.title, record.text, record.severity, record.initiator]);
   const failures = () => [...a.diagnostics.getSnapshot().records.values()].flatMap(record => record.failure ? [[record.offer, record.failure.stage, record.failure.sentence]] : []);
-  return { a, place, leave, released, page, demand, choice, told, failures, openPage, notices, question: () => commandsOf(a).question.getSnapshot(), d: undefined as ExtensionDemand | undefined };
+  return { a, place, leave, released, page, demand, choice, told, failures, openPage, notices, d: undefined as ExtensionDemand | undefined };
+}
+
+/** A native request held until the test supplies its reply, even if the transport missed cancellation. */
+function pendingConsent() {
+  const gate = Promise.withResolvers<boolean>();
+  const cancel = vi.fn(async () => undefined);
+  confirmation.mockReturnValueOnce(Object.assign(gate.promise, { cancel }));
+  return { resolve: gate.resolve, cancel };
 }
 
 /** The command's code holds at a gate the test opens: `started` is the context it was given once it has the facts. */
@@ -95,6 +104,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(native);
   native.mockReset().mockImplementation(() => response(code));
+  confirmation.mockReset().mockImplementation(async () => Object.assign(Promise.resolve(false), { cancel: async () => undefined }));
   invoke.mockReset().mockImplementation(() => ({ ok: true, message: 'Done' }));
   clipboard.mockReset().mockResolvedValue(true);
 });
@@ -293,11 +303,13 @@ describe('a command that was chosen', () => {
     const h = await host();
     await carryOutCommand(h.choice(), h.demand('run'));
     expect(h.released).toHaveBeenCalledTimes(1);
+    const consent = pendingConsent();
     const cancelled = carryOutCommand(h.choice(), h.demand('ask'));
-    expect(h.released).toHaveBeenCalledTimes(1); // The question is on screen: the item is still the choice's.
-    commandsOf(h.a).question.cancel();
+    expect(h.released).toHaveBeenCalledTimes(1);
+    consent.resolve(false);
     await cancelled;
     expect(h.released).toHaveBeenCalledTimes(2);
+    pendingConsent();
     const fenced = carryOutCommand(h.choice(), h.demand('ask'));
     h.a.retireSource('peer');
     await fenced;
@@ -614,76 +626,87 @@ const WHILE_ASKED: ReadonlyArray<readonly [string, (h: Harness) => Promise<void>
   }],
 ];
 
-describe('the question a command asks first', () => {
-  it('is the host\'s: the offer\'s own words and the contributor\'s name, shown before anything of the contributor runs, and the code runs only once the person confirms', async () => {
+describe('a command requiring native consent', () => {
+  it('binds approval to the live offer, generations, target and projected facts before reading contributor code', async () => {
     const h = await host();
-    const d = h.demand('ask');
-    const done = carryOutCommand(h.choice(), d);
-    expect(h.question()).toEqual({ id: expect.any(Number), title: 'Run it now', message: 'It takes a while.', verb: 'Run now', destructive: false, subject: { name: 'Ask first', kind: 'From peer plugin' } });
-    await Promise.resolve();
-    expect([native.mock.calls.length, invoke.mock.calls.length]).toEqual([0, 0]);
-    commandsOf(h.a).question.confirm();
+    const consent = pendingConsent();
+    const done = carryOutCommand(h.choice({ about: 'compile\u202e job' }), h.demand('ask'));
+    expect(confirmation).toHaveBeenCalledExactlyOnceWith('peer', {
+      point: 'owner/actions',
+      offer: 'peer/ask',
+      ownerGeneration: owner.generation,
+      contributorGeneration: peer.generation,
+      target: { subject: 'object', connection: 'private', scopeKey: 'opaque', label: 'compile job' },
+      input: { tag: 'a' },
+    });
+    expect(native).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    consent.resolve(true);
     await done;
-    expect(h.question()).toBeNull();
     expect(invoke).toHaveBeenCalledOnce();
+    expect(h.told()).toEqual([['peer', 'Ask first · compile job', 'Done', 'info', 'user']]);
+  });
+
+  it('does not spend the 60 s execution deadline waiting for native consent', async () => {
+    const h = await host();
+    vi.useFakeTimers();
+    const consent = pendingConsent();
+    const done = carryOutCommand(h.choice(), h.demand('ask'));
+    await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE_MS + 1);
+    expect(h.released).not.toHaveBeenCalled();
+    expect(native).not.toHaveBeenCalled();
+    consent.resolve(true);
+    await done;
     expect(h.told()).toEqual([['peer', 'Ask first', 'Done', 'info', 'user']]);
   });
 
-  it('runs nothing and tells nothing when the person cancels, and the demand ends', async () => {
+  it.each([
+    ['denies', async () => Promise.resolve(false)],
+    ['rejects', async () => Promise.reject(new Error('Native consent unavailable'))],
+    ['returns a truthy value other than true', async () => Promise.resolve({ approved: true })],
+  ] as const)('runs no code and releases the item when native consent %s', async (_what, reply) => {
     const h = await host();
     const d = h.demand('ask');
-    const done = carryOutCommand(h.choice(), d);
-    commandsOf(h.a).question.cancel();
-    await done;
-    expect([native.mock.calls.length, invoke.mock.calls.length, h.told(), h.failures(), h.question(), h.a.current(d)]).toEqual([0, 0, [], [], null, false]);
+    confirmation.mockImplementationOnce(async () => Object.assign(reply(), { cancel: async () => undefined }));
+    await carryOutCommand(h.choice(), d);
+    expect([native.mock.calls.length, invoke.mock.calls.length, h.told(), h.failures(), h.a.current(d)]).toEqual([0, 0, [], [], false]);
+    expect(h.released).toHaveBeenCalledOnce();
   });
 
-  it('is in the danger tone only when the offer declares that the command is destructive', async () => {
+  it('allows only one prompt pending in a window without blocking commands that need no consent', async () => {
     const h = await host();
-    const seen: boolean[] = [];
-    for (const offer of ['wipe', 'ask']) {
-      const done = carryOutCommand(h.choice(), h.demand(offer));
-      seen.push(h.question()!.destructive);
-      commandsOf(h.a).question.cancel();
-      await done;
-    }
-
-    expect(seen).toEqual([true, false]);
+    const consent = pendingConsent();
+    const waiting = carryOutCommand(h.choice(), h.demand('ask'));
+    await carryOutCommand(h.choice(), h.demand('wipe'));
+    await carryOutCommand(h.choice(), h.demand('run'));
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls.map(([name]) => name)).toEqual(['run']);
+    consent.resolve(false);
+    await waiting;
+    await carryOutCommand(h.choice(), h.demand('wipe'));
+    expect(confirmation).toHaveBeenCalledTimes(2);
   });
 
-  it('passes the declared words through the text gate, and falls back to the label and to Run for a title or a verb that is nothing once cleaned', async () => {
+  it.each(WHILE_ASKED)('cancels the request when the choice is fenced by %s and ignores a late approval', async (_what, fence) => {
     const h = await host();
-    let load = 0;
-    const ask = async (confirm: Record<string, unknown>) => {
-      const asking = offers.map(offer => offer.id === 'ask' ? { ...offer, action: { kind: 'command', confirm } } : offer);
-      await h.a.replaceSources([{ ...peer, generation: `peer-${String(++load)}`, manifest: JSON.stringify({ ...JSON.parse(peer.manifest), offers: asking }) }, owner]);
-    };
-
-    await ask({ title: 'Ask\u202e first\u001b[31m', body: 'Line one\nline  two\u0007', verb: 'Go\u200b' });
-    let done = carryOutCommand(h.choice({ host: { name: () => 'Peer\u202e plugin', openPage: h.openPage } }), h.demand('ask'));
-    expect(h.question()).toMatchObject({ title: 'Ask first', message: 'Line one line two', verb: 'Go', subject: { name: 'Ask first', kind: 'From Peer plugin' } });
-    commandsOf(h.a).question.cancel();
-    await done;
-    await ask({ title: '\u200b', body: '\u200b', verb: '\u200b\u200b' });
-    done = carryOutCommand(h.choice(), h.demand('ask'));
-    expect(h.question()).toMatchObject({ title: 'Ask first', verb: 'Run', message: 'The plugin did not say what this does.' });
-    commandsOf(h.a).question.cancel();
-    await done;
-  });
-
-  it.each(WHILE_ASKED)('is taken away without an answer when its choice is fenced by %s, and the code never runs', async (_what, fence) => {
-    const h = await host();
+    const consent = pendingConsent();
     const done = carryOutCommand(h.choice(), h.demand('ask'));
-    expect(h.question()).not.toBeNull();
     await fence(h);
     await done;
-    expect([h.question(), native.mock.calls.length, invoke.mock.calls.length, h.told()]).toEqual([null, 0, 0, []]);
+    expect(consent.cancel).toHaveBeenCalledOnce();
+    consent.resolve(true);
+    await Promise.resolve();
+    expect([native.mock.calls.length, invoke.mock.calls.length, h.told()]).toEqual([0, 0, []]);
   });
 
-  it('says that the page left while the person was answering as no answer at all: the surface is asked once the person confirms, and a question of a page that is not on screen runs nothing', async () => {
+  it('ignores approval after the page leaves, even before the authority has heard of the change', async () => {
     const h = await host();
-    const done = carryOutCommand(h.choice({ current: () => false }), h.demand('ask')); // The authority has not been told yet, so only the surface knows.
-    commandsOf(h.a).question.confirm();
+    const consent = pendingConsent();
+    let showing = true;
+    const done = carryOutCommand(h.choice({ current: () => showing }), h.demand('ask'));
+    expect(confirmation).toHaveBeenCalledOnce();
+    showing = false;
+    consent.resolve(true);
     await done;
     expect([native.mock.calls.length, invoke.mock.calls.length, h.told(), h.released.mock.calls.length]).toEqual([0, 0, [], 1]);
   });
@@ -738,22 +761,14 @@ describe('a run that has started', () => {
     expect(h.told().map(([, title, text]) => [title, text])).toEqual([['Run it · beta', 'Done'], ['Run it · alpha', 'Done']]);
   });
 
-  it('names the item, who it is from and what it was chosen for in the question, each through the text gate', async () => {
+  it.each([undefined, '\u200b \u202e'])('does not use an opaque key as a subject label in the request or notice when the surface label is %s', async (about) => {
     const h = await host();
-    const done = carryOutCommand(h.choice({ about: 'compile\u202e job', host: { name: () => 'Peer', openPage: h.openPage } }), h.demand('ask'));
-    expect(h.question()).toMatchObject({ subject: { name: 'Ask first', kind: 'From Peer', meta: 'compile job' } });
-    commandsOf(h.a).question.cancel();
+    const consent = pendingConsent();
+    const done = carryOutCommand(h.choice({ about }), h.demand('ask'));
+    expect(confirmation.mock.calls[0][1].target).not.toHaveProperty('label');
+    consent.resolve(true);
     await done;
-  });
-
-  it('says no subject, in the question and in the notice, when the surface has no words for what the command was chosen for, and when they are nothing once cleaned: a key is never put in their place', async () => {
-    const h = await host();
-    const done = carryOutCommand(h.choice({ about: undefined, host: { name: () => 'Peer', openPage: h.openPage } }), h.demand('ask'));
-    expect(h.question()?.subject).toEqual({ name: 'Ask first', kind: 'From Peer' });
-    commandsOf(h.a).question.confirm();
-    await done;
-    await carryOutCommand(h.choice({ about: '\u200b \u202e' }), h.demand('run'));
-    expect(h.told().map(([, title]) => title)).toEqual(['Run it', 'Ask first']);
+    expect(h.told().map(([, title]) => title)).toEqual(['Ask first']);
   });
 
   it('says in its own words, first, that the clipboard changed, in the result of a command that succeeded and of one that failed', async () => {
@@ -815,41 +830,6 @@ describe('what the window knows of the commands it runs', () => {
     stop();
     commands.begin('another');
     expect(heard).toHaveLength(4 + 1);
-  });
-
-  it('shows one question at a time, answers no to a second one and to one whose choice has ended, and answers each question once', async () => {
-    const { question, ask } = commandsOf(new ExtensionAuthority());
-    const words = { title: 'Wipe', message: 'Lost.', verb: 'Wipe', destructive: false, subject: { name: 'Wipe', kind: 'From Peer' } };
-    const live = new AbortController();
-    const first = ask(words, live.signal);
-    expect(question.getSnapshot()).toMatchObject({ title: 'Wipe' });
-    await expect(ask({ ...words, title: 'Second' }, live.signal)).resolves.toBe(false);
-    expect(question.getSnapshot()).toMatchObject({ title: 'Wipe' });
-    question.confirm();
-    question.cancel(); // The person answered once.
-    await expect(first).resolves.toBe(true);
-    expect(question.getSnapshot()).toBeNull();
-    const ended = new AbortController();
-    ended.abort();
-    await expect(ask(words, ended.signal)).resolves.toBe(false);
-    expect(question.getSnapshot()).toBeNull();
-  });
-
-  it('gives each question a new identity, so that a dialog shown again starts clean, and tells its listeners when one comes and goes', async () => {
-    const { question, ask } = commandsOf(new ExtensionAuthority());
-    const words = { title: 'Wipe', message: 'Lost.', verb: 'Wipe', destructive: true, subject: { name: 'Wipe', kind: 'From Peer' } };
-    const heard = vi.fn();
-    question.subscribe(heard);
-    const live = new AbortController();
-    void ask(words, live.signal);
-    const one = question.getSnapshot();
-    expect(question.getSnapshot()).toBe(one);
-    question.cancel();
-    void ask(words, live.signal);
-    expect(question.getSnapshot()?.id).toBe(one!.id + 1);
-    live.abort(); // The choice ended while the question was open.
-    expect(question.getSnapshot()).toBeNull();
-    expect(heard).toHaveBeenCalledTimes(4);
   });
 });
 

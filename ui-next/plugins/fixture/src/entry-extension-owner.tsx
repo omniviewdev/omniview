@@ -157,7 +157,7 @@ const TASKS: readonly Task[] = [
   { name: 'compile', manager: 'tools' },
   { name: 'deploy', manager: 'cluster' },
 ];
-/** The key of a task's row as a list that keys its rows by a read has it: a hash, opaque to a person (`row:` and 64 hex), and not the name the row says (`rowLabel`). A check holds that a command's question and its result name the task and show no part of this. */
+/** The row key is opaque (`row:` and 64 hex). The seam checks that the consent request carries the key separately from the display label, and the result names only the row. */
 const TASK_ROW_KEYS: Readonly<Record<string, string>> = {
   compile: 'row:3c9a1f0e5b7d4a28c6e19d02f84b5a7731e0c9d4b6a82f15e7d03c4a96b1f8e2',
   deploy: 'row:99af82bc5dc6cb92d21a77fb3acba267c959f829eb2831deb7e2e0735e438774',

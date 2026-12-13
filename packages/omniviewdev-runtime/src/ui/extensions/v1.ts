@@ -127,8 +127,11 @@ type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
  * tone and starts the focus on Cancel. The words are bounded: `title` at most 120 UTF-16 units, `body` 1,024 and `verb` 32, none blank.
  */
 export type CommandConfirmV1 = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
+/** Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs. */
+export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
-  | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 };
+  | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
+  | MenuActionItemV1;
 type Options<P extends Protocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
@@ -150,7 +153,9 @@ type CheckedAction<A> = A extends { readonly kind: 'openView'; readonly point: i
   ? Declaration<A, 'kind' | 'offer' | 'point'> & { readonly point: CheckedPoint<Ref> }
   : A extends { readonly kind: 'command'; readonly confirm: infer C }
     ? Declaration<A, 'kind' | 'confirm'> & { readonly confirm: Declaration<C, keyof CommandConfirmV1> }
-    : Declaration<A, 'kind'>;
+    : A extends MenuActionItemV1
+      ? Declaration<A, keyof MenuActionItemV1> & { readonly id: Exclude<A['id'], ''> }
+      : Declaration<A, 'kind'>;
 type RequestTargets = { readonly requests: readonly string[]; readonly targets: readonly unknown[] };
 type CheckedTargets<P extends Protocol, K extends Key<P['fields']>, Targets extends readonly unknown[]> = {
   readonly [I in keyof Targets]: Target<P, K> & CheckedTarget<P, Targets[I]>
@@ -193,7 +198,7 @@ export function definePlugin<const D extends Plugin>(descriptor: D & Declaration
 
 /** The host can grant any subset of the requested fields. A match does not make a prop required. */
 export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>;
-/** Only scalar features and commands return data. Views mount as components; openView has no executable export. */
+/** Only scalar features and commands return data. Views mount as components; openView and action have no executable export. */
 export type OfferResult<O extends Offer> = O extends { readonly protocol: { readonly kind: 'section' } } ? Values<FactSchema>
   : O extends { readonly protocol: { readonly kind: 'menu' }; readonly action: { readonly kind: 'info' } } ? { readonly text: string }
   : O extends { readonly protocol: { readonly kind: 'menu' }; readonly action: { readonly kind: 'command' } } ? Promise<CommandResultV1>

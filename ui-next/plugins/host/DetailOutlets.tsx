@@ -3,6 +3,7 @@ import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
+import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { OverviewOutlets } from './OverviewOutlets';
 import { ExtensionView } from './ExtensionView';
@@ -46,6 +47,7 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
 export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string, menuScope?: string): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
+  const actions = useActionHost();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const acts = useMemo<MenuActs | undefined>(() => {
@@ -54,7 +56,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     const { authority } = scope;
-    const sidebar = sidebarActs(authority, scope, navigation, notices.store, plugin => contributorName(entries, authority, plugin));
+    const sidebar = sidebarActs(authority, scope, navigation, notices.store, plugin => contributorName(entries, authority, plugin), actions);
     // The tab of the strip on screen that a view names, as the function that selects it.
     const selectTab = (view: ExtensionBinding) => view.placement === 'detail-tab' ? detailMenuTarget(authority, scope, view.point, view.offer) : undefined;
 
@@ -79,10 +81,17 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries]);
-  // What the screen reads of the strip on screen is outside the authority: the request says when it may have changed.
+  }, [scope, navigation, notices, entries, actions]);
+  // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
-    ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => subscribeDetailTarget(scope.authority, rescan) }] : [], [scope, outlet, acts]);
+    ? [{ ...outlet, accept: menuScreen(acts), watch: (rescan: () => void) => {
+      const stopTarget = subscribeDetailTarget(scope.authority, rescan);
+      const stopCatalog = acts.action?.subscribe(rescan);
+      return () => {
+        stopTarget();
+        stopCatalog?.();
+      };
+    } }] : [], [scope, outlet, acts]);
   const { displayed } = useDetailPoints(scope, requests);
   const items = useCallback((own: readonly MenuItem[]) => {
     supersedeOthers(openings);
@@ -107,7 +116,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope, menuScope]);
+  }, [openings, scope, menuScope, actions]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {

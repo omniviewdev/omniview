@@ -1,5 +1,6 @@
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { confirmExtensionCommand } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { copyToClipboard, type NoticesStore } from '../../shell';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand, ExtensionRun } from './extensionAuthority';
@@ -8,7 +9,7 @@ import { plainAnswer } from './extensionFeature';
 import { loadExtensionFeature, type Feature } from './extensionRoleLoader';
 import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 
-// A command is a contributor's code that runs because a person chose a menu item. The host asks first when the offer declares a question (in the manifest's words, in its own dialog), runs the code with the facts of the point and the few things the host offers
+// A command is a contributor's code that runs because a person chose a menu item. When the offer requires it, the native broker must approve the choice before the host loads contributor code. The command runs with the facts of the point and the few things the host offers
 // (`CommandContextV1`), gives up after a deadline, and tells what came of it. Until the run STARTS (the person answered, the surface verified what it must) it depends on the choice: its contributor, its offer, the facts it asked for and the page it was chosen in must stand, or nothing runs
 // and nothing is said. From then on it depends on none of that, and four things stop it (`ExtensionAuthority.beginRun`): its contributor's load ending, its offer being turned off, the window's connection to the host being lost, and the deadline, which alone is told.
 // What a command asks of its own plugin's backend it asks through its copy of the runtime (`extensionRuntime.ts`); the owner's page, credentials and connection are not here. Nothing in this file runs until an item is chosen.
@@ -37,9 +38,10 @@ class Fenced extends Error {
   }
 }
 
-/** The demands a person answered the offer's question for, which is the only way a command that declares one runs (`carryOutCommand`). */
+/** Native approval is consumed by the one live demand that requested it. */
 const confirmed = new WeakSet<ExtensionDemand>();
 const started = new WeakSet<ExtensionDemand>();
+const pendingConsent = new WeakSet<ExtensionAuthority>();
 const contributorOf = (binding: ExtensionBinding): string => binding.offer.slice(0, binding.offer.indexOf('/'));
 
 /**
@@ -103,7 +105,7 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   const { declaration } = binding;
   // A command whose offer declares a question runs only for a demand the person answered it for: whatever calls this, the question cannot be skipped.
   if (declaration.kind !== 'menu' || declaration.action.kind !== 'command' || binding.placement !== 'context-menu' || started.has(demand) ||
-      (declaration.action.confirm !== undefined && !confirmed.has(demand)) || !authority.current(demand)) {
+      !authority.current(demand) || (declaration.action.confirm !== undefined && !confirmed.delete(demand))) {
     throw new Fenced();
   }
 
@@ -275,24 +277,57 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   return result;
 }
 
-/** The question the host asks before a command runs: the offer's own words, and the plugin it is from. */
-export type CommandQuestion = {
-  readonly title: string;
-  readonly message: string;
-  /** The verb of the confirm command and only the verb. */
-  readonly verb: string;
-  /** The confirm command is drawn in the danger tone and the focus starts on Cancel. */
-  readonly destructive: boolean;
-  /** What it is about: the item, who it is from ("From <Contributor>") and, when the surface has words for what it was chosen for (a row, an object, a page, a terminal), those words, and nothing otherwise. */
-  readonly subject: { readonly name: string; readonly kind: string; readonly meta?: string | undefined };
-};
-/** The question on screen, new for each one, so that a dialog shown again starts clean. */
-export type OpenCommandQuestion = CommandQuestion & { readonly id: number };
+/** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. */
+async function askNativeConsent(authority: ExtensionAuthority, demand: ExtensionDemand, contributor: string, about: string | undefined): Promise<boolean> {
+  if (pendingConsent.has(authority)) {
+    return false;
+  }
 
-/**
- * What the window knows of the commands it runs, for every menu there is: which items run now (a second choice of one that does is ignored, from whichever menu it is made in, and an item that runs says so when its menu opens), and the one question that is open. Framework-free: React reads the
- * question through `useSyncExternalStore` (`ExtensionCommandQuestion.tsx`).
- */
+  const target = authority.commandScope(demand);
+  if (target === undefined) {
+    return false;
+  }
+
+  const { binding, input, signal } = demand;
+  const { point, offer, ownerGeneration, contributorGeneration } = binding;
+  const label = line(about, 80);
+  pendingConsent.add(authority);
+  try {
+    let leave!: (value: false) => void;
+    const left = new Promise<false>((resolve) => {
+      leave = resolve;
+    });
+    const call = confirmExtensionCommand(contributor, {
+      point, offer, ownerGeneration, contributorGeneration, input,
+      target: label === '' ? target : { ...target, label },
+    });
+
+    const cancel = () => {
+      leave(false);
+      void call.cancel().catch(() => { /* A lost transport cannot keep the choice alive. */ });
+    };
+
+    if (signal.aborted) {
+      cancel();
+    } else {
+      signal.addEventListener('abort', cancel, { once: true });
+    }
+
+    try {
+      const decision = await Promise.race<unknown>([call, left]);
+      return decision === true;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  } catch {
+    // No native presenter, a closed transport, or an invalid reply cannot approve execution.
+    return false;
+  } finally {
+    pendingConsent.delete(authority);
+  }
+}
+
+/** The items currently busy in this window, including commands waiting for native consent. */
 export type ExtensionCommands = {
   /** Whether the item runs now. A key names the item and what it was chosen for (`extensionMenu.ts`). */
   readonly running: (key: string) => boolean;
@@ -300,30 +335,11 @@ export type ExtensionCommands = {
   readonly begin: (key: string) => (() => void) | undefined;
   /** Called after each change of what runs. Answers the stop. */
   readonly subscribe: (listener: () => void) => () => void;
-  /** Puts the question on screen and answers whether the person confirmed. A person who leaves, a `signal` that ends and a question that is already open all answer no. */
-  readonly ask: (question: CommandQuestion, signal: AbortSignal) => Promise<boolean>;
-  readonly question: {
-    readonly getSnapshot: () => OpenCommandQuestion | null;
-    readonly subscribe: (listener: () => void) => () => void;
-    /** The person said yes. */
-    readonly confirm: () => void;
-    /** The person said no, or left (Cancel, Close, Escape). */
-    readonly cancel: () => void;
-  };
 };
 
 function createExtensionCommands(): ExtensionCommands {
   const running = new Set<string>();
   const runs = new Set<() => void>();
-  const asked = new Set<() => void>();
-  let open: { readonly shown: OpenCommandQuestion; readonly settle: (confirmed: boolean) => void } | null = null;
-  let count = 0;
-  const watch = (listeners: Set<() => void>) => (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
 
   return {
     running: key => running.has(key),
@@ -343,39 +359,11 @@ function createExtensionCommands(): ExtensionCommands {
         }
       };
     },
-    subscribe: watch(runs),
-    ask: async (question, signal) => new Promise<boolean>(resolve => {
-      if (open !== null || signal.aborted) {
-        resolve(false);
-        return;
-      }
-
-      count += 1;
-      const settle = (confirmed: boolean) => {
-        signal.removeEventListener('abort', leave);
-        open = null;
-        tell(asked);
-        resolve(confirmed);
+    subscribe: listener => {
+      runs.add(listener);
+      return () => {
+        runs.delete(listener);
       };
-
-      const leave = () => {
-        settle(false);
-      };
-
-      const entry = { shown: { ...question, id: count }, settle };
-      open = entry;
-      signal.addEventListener('abort', leave, { once: true });
-      tell(asked);
-    }),
-    question: {
-      getSnapshot: () => open?.shown ?? null,
-      subscribe: watch(asked),
-      confirm: () => {
-        open?.settle(true);
-      },
-      cancel: () => {
-        open?.settle(false);
-      },
     },
   };
 }
@@ -398,7 +386,6 @@ export type CommandChosen = { readonly release: () => void; readonly about: stri
 /** What a surface hands over with the choice of a command. */
 export type CommandChoice = CommandChosen & {
   readonly authority: ExtensionAuthority;
-  readonly commands: ExtensionCommands;
   readonly notices: NoticesStore;
   readonly host: CommandHost;
   /** Whether the surface the item was chosen in still stands: asked until the command starts, and not after. */
@@ -406,9 +393,6 @@ export type CommandChoice = CommandChosen & {
   /** Asked before the code is given the facts: a surface that must check them first says whether they may be given. */
   readonly authorize?: () => Promise<boolean>;
 };
-
-/** What the question says when the words the offer declared for it are nothing once the host's text gate has cleaned them. */
-const NO_WORDS = 'The plugin did not say what this does.';
 
 /** What a title of a notice holds at most (`LIMITS.title` of the notices model), and what joins the item to what it was chosen for. */
 const TITLE = 80;
@@ -433,28 +417,19 @@ export function noticeTitle(label: string, about: string | undefined): string {
 }
 
 /**
- * What a chosen command comes to: the host's question when the offer declares one (the words are the manifest's, and nothing of the contributor has run), then the command, then a notice in the contributor's name, titled with the item and what it was chosen for: its `message`, or "<label> finished.", as
+ * What a chosen command comes to: native consent when required, then the command, then a notice in the contributor's name, titled with the item and what it was chosen for: its `message`, or "<label> finished.", as
  * information; its `reason`, or the host's sentence, as an error; and the host's own words first when it put text on the clipboard. A choice that no longer stands says nothing while the question shows and the code loads. A command that has STARTED says what it came to wherever the person is by then.
  * The item is released and the demand ends with the choice, however it ends.
  */
 export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDemand): Promise<void> {
-  const { authority, commands, notices, host, current, release, about } = choice;
+  const { authority, notices, host, current, release, about } = choice;
   const { binding } = demand;
   const { declaration } = binding;
   const contributor = contributorOf(binding);
-  const stands = () => current() && authority.current(demand);
-  const where = line(about, 80);
   try {
-    const confirm = declaration.kind === 'menu' && declaration.action.kind === 'command' ? declaration.action.confirm : undefined;
-    if (confirm) {
-      const answered = await commands.ask({
-        title: line(confirm.title, 120) || line(declaration.label, 120),
-        message: line(confirm.body, 1024) || NO_WORDS,
-        verb: line(confirm.verb, 32) || 'Run',
-        destructive: confirm.destructive === true,
-        subject: { name: line(declaration.label, 80), kind: `From ${line(host.name(contributor), 80)}`, ...(where === '' ? {} : { meta: where }) },
-      }, demand.signal);
-      if (!answered || !stands()) {
+    if (declaration.kind === 'menu' && declaration.action.kind === 'command' && declaration.action.confirm !== undefined) {
+      if (started.has(demand) || !current() || !await askNativeConsent(authority, demand, contributor, about) ||
+          !current() || !authority.current(demand)) {
         return;
       }
 

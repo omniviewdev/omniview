@@ -16,14 +16,25 @@ export const pluginOf = (qualified: string): string => qualified.slice(0, qualif
 export const whenOf = (when: ExtensionEdge['when']): string =>
   line((when ?? []).map((test) => ('includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
 
-/** What a menu item does when it is chosen: shows information, opens a view or runs a command, which the host asks about first when the offer declares a confirmation, and says when that question is a destructive one. */
-export type OfferAction = { readonly kind: 'info' | 'openView' | 'command'; readonly confirm?: { readonly destructive: boolean } };
+type MenuKind = Extract<PreparedEdge['offer'], { readonly kind: 'menu' }>['action']['kind'];
+
+/** What a menu item does. Only local commands declare their own confirmation in the manifest. */
+export type OfferAction =
+  | { readonly kind: Exclude<MenuKind, 'command'> }
+  | { readonly kind: 'command'; readonly confirm?: { readonly destructive: boolean } };
 
 /** What an offer does when it is chosen. Nothing for what is not a menu item. */
 export function actionOf(offer: PreparedEdge['offer']): OfferAction | undefined {
-  return offer.kind === 'menu'
-    ? { kind: offer.action.kind, ...(offer.action.kind === 'command' && offer.action.confirm ? { confirm: { destructive: offer.action.confirm.destructive === true } } : {}) }
-    : undefined;
+  if (offer.kind !== 'menu') {
+    return undefined;
+  }
+
+  const { action } = offer;
+  if (action.kind !== 'command' || action.confirm === undefined) {
+    return { kind: action.kind };
+  }
+
+  return { kind: 'command', confirm: { destructive: action.confirm.destructive === true } };
 }
 
 /** One point a plugin declares: a place other plugins may add to. */

@@ -30,14 +30,14 @@ function descriptor(id: string, scope: ActionDescriptor['scope']): ActionDescrip
   return { id, scope, label: id, description: '', icon: '', streaming: false, effect: 'write' };
 }
 
-function windowHost() {
+function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contributors']) {
   const plugins = pluginSource([owner]);
   const connections = connectionStore([north, south]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
-  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
-  const actions = createActionHost({ plugins, connections, tabs, load: async (_plugin, route, type) => {
+  const requests: Array<{ pluginID: string; connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
+  const actions = createActionHost({ plugins, connections, tabs, contributors, load: async (pluginID, route, type) => {
     const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
-    requests.push({ connection: route.connection, type, resolve });
+    requests.push({ pluginID, connection: route.connection, type, resolve });
     return promise;
   } });
   const route = (connection: string): Route => ({ plugin: owner.id, contribution: 'widgets', params: { connection } });
@@ -57,13 +57,17 @@ function windowHost() {
   return { actions, requests, tabs, plugins, connections, ids, open, stop };
 }
 
-it('suppresses native discovery for explicit UI-only owners until their capability changes, without blocking legacy owners', async () => {
+it('suppresses native discovery for explicit UI-only owners, not legacy or route-less providers', async () => {
   nativeList.mockClear().mockResolvedValue([]);
   const uiOnly = { ...owner, resourceProvider: false };
   const legacy = { ...owner, id: 'legacy', generation: undefined };
   const plugins = pluginSource([uiOnly, legacy]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
-  const actions = createActionHost({ plugins, tabs, connections: connectionStore([north]) });
+  const peer = { pluginID: 'route-less', generation: 'one', signal: new AbortController().signal };
+  const actions = createActionHost({
+    plugins, tabs, connections: connectionStore([north]),
+    contributors: { actionProviders: () => [peer], subscribeCatalogue: () => () => undefined },
+  });
   stops.push(actions.attach());
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: 'north' } } });
   const { active, tabs: byId } = tabs.getSnapshot();
@@ -77,7 +81,10 @@ it('suppresses native discovery for explicit UI-only owners until their capabili
   actions.publish(slot, place, { type: target, current: () => true });
   stops.push(actions.store.retain({ ...target, typeTarget: { ...widget, type: 'lazy' } }));
   await nextTurn();
-  expect(nativeList).toHaveBeenCalledExactlyOnceWith(legacy.id, { connection: '' }, '');
+  expect(nativeList.mock.calls).toEqual([
+    [legacy.id, { connection: '' }, ''],
+    [peer.pluginID, { connection: '' }, ''],
+  ]);
 
   const capable = { ...owner, resourceProvider: true };
   plugins.set([capable, legacy]);
@@ -196,6 +203,43 @@ it('retires a changed load or connection before late replies can restore its act
   requests[4].resolve([descriptor('Fresh plugin', 'plugin')]);
   await nextTurn();
   expect(ids()).toEqual(['Fresh plugin']);
+});
+
+it('preloads a backend-only contributor and fences each generation before its menu can open', async () => {
+  const pluginID = 'route-less-peer';
+  const first = new AbortController();
+  const second = new AbortController();
+  let provider = { pluginID, signal: first.signal, generation: 'first' };
+  let changed: (() => void) | undefined;
+  const { actions, requests } = windowHost({
+    actionProviders: () => [provider],
+    subscribeCatalogue(listener) {
+      changed = listener;
+      return () => {
+        changed = undefined; 
+      };
+    },
+  });
+  const seen = () => requests.filter(request => request.pluginID === pluginID);
+  const target = { pluginID, route: { connection: '' } };
+  expect(seen().map(({ connection, type }) => [connection, type])).toEqual([['', '']]);
+
+  first.abort();
+  provider = { pluginID, signal: second.signal, generation: 'second' };
+  changed?.();
+  expect(seen().map(({ connection, type }) => [connection, type])).toEqual([['', ''], ['', '']]);
+  seen()[0].resolve([descriptor('Old', 'plugin')]);
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual([]);
+
+  seen()[1].resolve([descriptor('New', 'plugin')]);
+  await nextTurn();
+  const [item] = actions.store.items(target);
+  expect(item?.ref.action).toBe('New');
+  expect(actions.active()).toEqual([]);
+  second.abort();
+  expect(actions.store.current(item)).toBe(false);
+  expect(actions.store.items(target)).toEqual([]);
 });
 
 it('releases a window and can attach with new stores on StrictMode replay', async () => {
