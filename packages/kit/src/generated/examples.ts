@@ -35,6 +35,7 @@ import * as formActionsModule from '../components/FormActions/FormActions.exampl
 import * as gaugeModule from '../components/Gauge/Gauge.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
+import * as heatmapModule from '../components/Heatmap/Heatmap.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -114,6 +115,7 @@ import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples'
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
+import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
@@ -152,6 +154,7 @@ export const partExamples = {
   Gauge: gaugeModule,
   GraphCanvas: graphCanvasModule,
   Guide: guideModule,
+  Heatmap: heatmapModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,
@@ -231,5 +234,6 @@ export const partExamples = {
   TooltipHost: tooltipHostModule,
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
+  WizardSteps: wizardStepsModule,
   WorkspaceToolbar: workspaceToolbarModule,
 };

@@ -162,6 +162,25 @@ export const entries = {
       'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
     ],
   },
+  Heatmap: {
+    category: 'Primitives',
+    summary: 'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
+    guidance: [
+      'Name the heatmap with label, saying what the cells add up to; the name adds the shape of labelled rows and the range of the values. Give every cell a label with its value in words: it is the cell’s tip.',
+      'Give cells a value to shade them on the ramp from min (0 by default) to max (the largest value by default) in five steps of hue; a value at the bottom is the empty cell, and a missing value is an empty outline, never a zero. Give a cell a tone instead for a state, such as a run that failed.',
+      'Pass cells to let them flow, columns for lines of a fixed length, or rows for labelled rows on shared columns. Put labels under the columns with ticks, and the key of the ramp with legend and format.',
+      'Sizes are micro (8 px, for a table cell), standard (16 px) and tall (8 by 24 px, a history strip). Say the counts of a state strip in its label: colour is never the only cue.',
+    ],
+  },
+  WizardSteps: {
+    category: 'Primitives',
+    summary: 'The steps of a wizard in a row: the current step, the steps done with a check, and the steps to come.',
+    guidance: [
+      'Name the list with label, such as “Create cluster steps”. Give each step an id and a label, and current the id of the step on screen; the steps before it are done, those after it to come.',
+      'Pass onSelect to let a step be opened: by default only the steps done are buttons, since a wizard never skips a step it has not checked. Use reach all when every step is filled, as in an edit flow.',
+      'Put the wizard’s buttons in FormActions under the form: Cancel on every step, Back from the second, and a primary that names the operation on the last.',
+    ],
+  },
   Legend: {
     category: 'Primitives',
     summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',

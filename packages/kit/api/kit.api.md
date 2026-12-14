@@ -1841,6 +1841,52 @@ export type HandleLabelProps = {
 export type HandleLabelTone = 'neutral' | 'a' | 'b';
 
 // @public
+export function Heatmap(input: HeatmapProps): JSX.Element;
+
+// @public (undocumented)
+export type HeatmapCell = {
+    readonly label: string;
+    readonly value?: number | null | undefined;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public (undocumented)
+export type HeatmapProps = {
+    readonly label: string;
+    readonly hue?: DataColor | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly size?: HeatmapSize | undefined;
+    readonly ticks?: readonly HeatmapTick[] | undefined;
+    readonly legend?: boolean | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+} & ({
+    readonly cells: readonly HeatmapCell[];
+    readonly columns?: number | undefined;
+    readonly rows?: undefined;
+} | {
+    readonly rows: readonly HeatmapRow[];
+    readonly cells?: undefined;
+    readonly columns?: undefined;
+}) & DataAttributes;
+
+// @public (undocumented)
+export type HeatmapRow = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly cells: readonly HeatmapCell[];
+};
+
+// @public
+export type HeatmapSize = 'micro' | 'standard' | 'tall';
+
+// @public
+export type HeatmapTick = {
+    readonly at: number;
+    readonly label: string;
+};
+
+// @public
 export function highlightText(words: readonly string[], title: string, context: string, loose?: boolean): {
     readonly title: TextMatchRange[];
     readonly context: TextMatchRange[];
@@ -4819,6 +4865,24 @@ export type VisualSourceProviderProps = {
     readonly source: VisualSource;
     readonly children?: ReactNode;
 };
+
+// @public (undocumented)
+export type WizardStep = {
+    readonly id: string;
+    readonly label: string;
+};
+
+// @public
+export function WizardSteps(input: WizardStepsProps): JSX.Element;
+
+// @public (undocumented)
+export type WizardStepsProps = {
+    readonly label: string;
+    readonly steps: readonly WizardStep[];
+    readonly current: string;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly reach?: 'done' | 'all' | undefined;
+} & DataAttributes;
 
 // @public
 export function WorkspaceToolbar(input: WorkspaceToolbarProps): JSX.Element;
