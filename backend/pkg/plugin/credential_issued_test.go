@@ -341,8 +341,11 @@ func TestARecipeThatTheDeclarationsDoNotAdmitIsRefusedWithAFixedReasonAndNothing
 				Interaction: []credential.PromptKind{credential.KindDeviceCode},
 			})
 		}, reason: IssuedReasonIssuer},
-		"an issuer whose leases are revoked": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
-			declares(f, credential.IssuerDeclaration{ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.Explicit, Revokes: true})
+		"an issuer whose leases are revoked and verified, which the host does not ask for": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
+			declares(f, credential.IssuerDeclaration{ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.Verified, Revokes: true, Observes: true})
+		}, reason: IssuedReasonIssuer},
+		"an issuer that declares explicit revocation and does not implement it": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
+			declares(f, credential.IssuerDeclaration{ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.Explicit})
 		}, reason: IssuedReasonIssuer},
 		"a candidate that the issuer does not offer": {change: func(_ *issuedFixture, in *NewIssuedCredential) { in.Candidate = "absent" }, reason: IssuedReasonCandidate},
 		"a candidate offered for another type": {change: func(f *issuedFixture, _ *NewIssuedCredential) {

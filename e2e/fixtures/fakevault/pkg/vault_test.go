@@ -329,3 +329,57 @@ func TestTheValuesThatTheTypedIssuerWasGivenAreToldWithTheTokenByIDAndNeverTheTo
 		t.Fatalf("a token of the issuer that takes no parameter carries some: %+v", other)
 	}
 }
+
+// The explicit issuer makes the same tokens, none renewable, and its lease carries the token's ID as the state that a revocation names it by.
+// A revocation ends the token, once, and is told by ID and never by token; one of a token that the vault does not know is answered as revoked.
+func TestTheExplicitIssuerRevokesTheTokenItMadeOnceAndSaysSoByIDOnly(t *testing.T) {
+	v, moving, said := newTestVault()
+	result, err := v.issueExplicit(context.Background(), credential.IssueRequest{IssuerID: explicitIssuerID, CandidateKey: "renewable", MaxTTL: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, ok := result.(credential.IssuedLease)
+	if !ok || lease.Renewable || len(lease.IssuerPrivateState) == 0 {
+		t.Fatalf("a lease that cannot be renewed and that names its token by its state: %+v", result)
+	}
+	token := string(lease.Material["token"])
+	if told := v.verify([]byte(token), "/"); string(lease.IssuerPrivateState) != told.ID || !told.Issued || told.Revoked {
+		t.Fatalf("the state of the lease is the ID of the token, which was not revoked: %+v", told)
+	}
+
+	moving.advance(time.Second)
+	first, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState})
+	if err != nil || first.Outcome != credential.ObservationRevoked || !first.ObservedAt.Equal(moving.Now()) {
+		t.Fatalf("a revocation of a token that the vault made: %+v %v", first, err)
+	}
+	moving.advance(time.Second)
+	again, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState})
+	if err != nil || again.Outcome != credential.ObservationRevoked {
+		t.Fatalf("a second revocation: %+v %v", again, err)
+	}
+	unknown, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: []byte("tok-forgotten")})
+	if err != nil || unknown.Outcome != credential.ObservationRevoked {
+		t.Fatalf("a revocation of a token that is not known: %+v %v", unknown, err)
+	}
+
+	revoked := v.listRevoked()
+	if len(revoked) != 1 || revoked[0].ID != string(lease.IssuerPrivateState) || revoked[0].Candidate != "renewable" || !revoked[0].At.Equal(first.ObservedAt) {
+		t.Fatalf("the vault revoked one token, once, at the first revocation: %+v", revoked)
+	}
+	if told := v.verify([]byte(token), "/"); !told.Issued || !told.Revoked || told.ID != revoked[0].ID {
+		t.Fatalf("a token that was revoked is told as revoked: %+v", told)
+	}
+	rendered, _ := json.Marshal(revoked)
+	if strings.Contains(string(rendered), token) || strings.Contains(said.text(), token) {
+		t.Fatalf("nothing that the vault says holds the token")
+	}
+}
+
+// A token of an issuer that does not revoke is not made revocable: its state is its ID only when it can be renewed.
+func TestTheIssuersThatDoNotRevokeLeaveNoStateOnATokenThatCannotBeRenewed(t *testing.T) {
+	v, _, _ := newTestVault()
+	lease, _ := issued(t, v, "fixed", 0)
+	if len(lease.IssuerPrivateState) != 0 || lease.Renewable {
+		t.Fatalf("a token that cannot be renewed and is not revoked has no state: %+v", lease)
+	}
+}

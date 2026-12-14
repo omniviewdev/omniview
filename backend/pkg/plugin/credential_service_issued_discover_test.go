@@ -827,8 +827,8 @@ func TestAnIssuedCredentialWhoseIssuerPluginRunsButDoesNotOfferTheIssuerAnyMoreI
 			ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 			Requires: []credential.Slot{{Name: "input", Accepts: []string{credential.TypeBasic}}},
 		}}},
-		"it declares the issuer as one that revokes": {Issuers: []credential.IssuerDeclaration{{
-			ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.Explicit,
+		"it declares the issuer as one that revokes and verifies": {Issuers: []credential.IssuerDeclaration{{
+			ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.Verified, Revokes: true, Observes: true,
 		}}},
 	} {
 		t.Run(name, func(t *testing.T) {

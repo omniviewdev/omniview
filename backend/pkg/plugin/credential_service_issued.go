@@ -74,7 +74,9 @@ const (
 	IssuerReasonNone IssuerReason = ""
 	// IssuerReasonAsksAPerson: the issuer may ask the user to sign in or to answer, which this host has no surface for.
 	IssuerReasonAsksAPerson IssuerReason = "asks-a-person"
-	// IssuerReasonRevokes: the issuer makes leases that are revoked upstream rather than left to end, which this host does not do.
+	// IssuerReasonRevokes: the issuer makes leases that are revoked upstream, and this host cannot revoke them for it: it does not
+	// implement the revocation, it takes inputs that it did not agree to be given for a revocation, or it also verifies the revocation, which
+	// this host does not ask for.
 	IssuerReasonRevokes IssuerReason = "revokes"
 )
 

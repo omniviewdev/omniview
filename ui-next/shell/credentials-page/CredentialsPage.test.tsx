@@ -2926,7 +2926,7 @@ describe('making an issued credential, and asking an issuer again', () => {
       'Delta Vault \u00b7 tokens \u00b7 Bearer token',
       'Delta Vault \u00b7 certs \u00b7 X.509 certificate',
       'Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)',
-      'Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes)',
+      'Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes, in a way Omniview can\'t use yet)',
     ]);
     expect(options.map((option) => option.disabled)).toEqual([false, false, true, true]);
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');

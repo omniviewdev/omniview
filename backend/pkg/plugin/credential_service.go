@@ -224,8 +224,9 @@ func (s *CredentialService) RenameCredential(ctx context.Context, credentialID, 
 
 // DeleteCredential removes a credential, including one that the host cannot read. A connection that is bound to it, of any plugin, is
 // refused its next start until its slot is bound to another credential or cleared: ListCredentialBindings says which bindings are
-// dangling, and ListCredentialUses says which use it. Deleting it does not revoke it at the service that issued it. It deletes a
-// credential that a plugin issues as well: the host drops the lease that it holds of it, and the lease ends of itself.
+// dangling, and ListCredentialUses says which use it. Deleting a credential that was entered does not revoke it at the service that
+// issued it. It deletes a credential that a plugin issues as well: the host drops the lease that it holds of it, and the lease ends of itself,
+// or, for an issuer that revokes, is revoked by the host.
 func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID string) error {
 	stored, err := s.stored()
 	if err != nil {

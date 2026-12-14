@@ -452,16 +452,16 @@ func recipeServed(process credentialProcess, declared credential.IssuerDeclarati
 }
 
 // unservedReason is why this host does not serve the issuer that the declaration says on this bind, whatever it produces, and
-// IssuerReasonNone for one that it serves: an issuer whose leases end of themselves, and one that revokes its leases when it implements
-// the revocation and, where it takes inputs, agreed with the host to be given them for it.
+// IssuerReasonNone for one that it serves: an issuer whose leases end of themselves, and one that revokes its leases (explicit) when it
+// implements the revocation and, where it takes inputs, agreed with the host to be given them for it. One that also verifies the revocation
+// (verified) is not served: this host does not ask the issuer for what it observes.
 func (p credentialProcess) unservedReason(declared credential.IssuerDeclaration) IssuerReason {
 	switch {
 	case len(declared.Interaction) != 0:
 		return IssuerReasonAsksAPerson
 	case declared.Revocation == credential.TTLBound:
 		return IssuerReasonNone
-	case declared.Revocation == credential.Explicit && p.serveExplicit && declared.Revokes &&
-		(len(declared.Requires) == 0 || p.agreesLeaseInputs()):
+	case declared.Revocation == credential.Explicit && declared.Revokes && (len(declared.Requires) == 0 || p.agreesLeaseInputs()):
 		return IssuerReasonNone
 	}
 	return IssuerReasonRevokes
@@ -1006,8 +1006,8 @@ func issuedInfoOf(id credentialhost.CredentialID, meta issuedMeta, updated time.
 }
 
 // Delete removes the recipe. The cache forgets it (forgetRecord, which the door runs for every credential that is deleted, this one
-// included): its subscribers are told that it is unbound, and the lease that it served is withdrawn. Deleting does not revoke what the
-// issuer made, which ends of itself. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last steps: the
+// included): its subscribers are told that it is unbound, and the lease that it served is withdrawn. A lease of an issuer that
+// revokes is revoked by the host when it stops using it; one that ends of itself leaves nothing to revoke. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last steps: the
 // cache forgets it all the same.
 func (s *IssuedCredentials) Delete(ctx context.Context, id credentialhost.CredentialID) error {
 	view, err := s.records.HostView(ctx)

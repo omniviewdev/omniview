@@ -189,9 +189,6 @@ type credentialProcess struct {
 	attached     map[string]credentialAttachment
 	// agreed is the features that the plugin and the host agreed on when the bind was made (Negotiate).
 	agreed []protocol.Feature
-	// serveExplicit is the switch that makes this bind serve the issuers that revoke their leases, until the host serves them as of
-	// right. It is set by tests only.
-	serveExplicit bool
 }
 
 // credentialBinds holds the bind of every plugin process that has one. Its mutex guards the map and is never held
@@ -214,8 +211,6 @@ type credentialBinds struct {
 	// issued is the recipes of the credentials that plugins issue and the lease cache that serves them, once SetCredentialRecords
 	// has given the manager the host's credential records, and nil before.
 	issued *IssuedCredentials
-	// serveExplicit is copied to the bind of each plugin (credentialProcess.serveExplicit). It is set by tests only.
-	serveExplicit bool
 	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
 	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
@@ -435,7 +430,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	process := credentialProcess{
 		generation: uuid.NewString(), backend: backend, client: client, issuer: issuer, credentials: credentials, stop: stop,
 		slots: declaredCredentialSlots(inventory), declarations: inventory, attached: make(map[string]credentialAttachment),
-		agreed: agreed, serveExplicit: pm.credentialBinds.serveExplicit,
+		agreed: agreed,
 	}
 	pm.credentialBinds.mu.Lock()
 	if pm.credentialBinds.processes == nil {

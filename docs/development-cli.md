@@ -787,7 +787,7 @@ that token, as installing a plugin does.
 | `credentials create` | `--type TYPE --label LABEL --material-file FILE` | Store a credential |
 | `credentials replace` | `--credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
 | `credentials rename` | `--credential ID --label LABEL` | Give it another label |
-| `credentials delete` | `--credential ID` | Delete it; this does not revoke it at the service that issued it |
+| `credentials delete` | `--credential ID` | Delete it. A credential that was entered is not revoked at the service that issued it; the lease of a recipe whose issuer revokes is revoked by the host |
 | `credentials issuers` | none | The issuers that running plugins declare, the typed parameters and the inputs that each declares, and whether the host serves each, and why not |
 | `credentials candidates` | `--issuer-plugin ID --issuer NAME` | What an issuer offers to make a credential of; nothing is issued |
 | `credentials create-issued` | `--issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE] [--input NAME=ID]...` | Keep a recipe of a credential that an issuer makes |
@@ -831,8 +831,8 @@ lease that is served ends, and how the last attempt failed is shown beside the
 state; beside `needs-attention` it is why the host stopped asking: `sign-in` (the
 issuer needed a person), `refused` (the issuer refused what it was asked, or what
 it made, for good) or `rejected` (the target rejected a lease and then its
-replacement). `delete` deletes a recipe and does not revoke what the issuer made, which
-ends of itself; `replace` and `rename` answer `CREDENTIAL_NOT_FOUND` for one.
+replacement). `delete` deletes a recipe: what the issuer made ends of itself, or, for an issuer
+that revokes, the host asks the issuer to revoke it (`credentials revocations` says where it stands); `replace` and `rename` answer `CREDENTIAL_NOT_FOUND` for one.
 
 The parameters are one JSON object of text values, from the file named by
 `--parameters-file`, or from standard input when that is `-`. They are read as
@@ -1042,6 +1042,14 @@ choices, and the same for the issuers and the slots), so that the Credentials pa
 a type whose words are a plugin's own. The host offers a person only the types that a plugin that
 runs takes, so that a type that no slot takes could not be entered.
 
+**The explicit issuer.** Issuer `explicit` makes the same tokens, for the same candidates, none of
+which can be renewed, and declares that it revokes them (`credentials issuers` lists it as served).
+When the host stops using such a token it asks the issuer to revoke it, and the issuer ends it: the
+endpoint then tells the token as revoked (HTTP 401, `"revoked":true`), and `/fakevault/revoked` lists
+the tokens that were revoked, by ID and time. `credentials revocations` says where each lease stands
+on the host's side: `owed` until the fixture confirms, then `revoked`. A candidate that fails
+(`fail-unavailable`, say) is never made, so that nothing is owed for it.
+
 **The verification endpoint.** The fixture serves TLS on `127.0.0.1:18200` and
 nowhere else (`FAKEVAULT_PORT` sets another port, `0` any free one), with a
 certificate that it makes at each start: it is served at `/fakevault/ca.pem`, and
@@ -1049,7 +1057,8 @@ written to the file that `FAKEVAULT_CA_FILE` names when that is set. Any request
 that carries `Authorization: Bearer TOKEN` is answered with whether the fixture
 issued the token, whether it expired, and its ID, candidate, expiry and number of
 renewals (HTTP 200 for a token that is good, 401 for any other), and never with the
-token. `/fakevault/presented` lists what was presented, by ID. A consumer whose
+token. `/fakevault/presented` lists what was presented, by ID, and `/fakevault/revoked` the tokens that
+the explicit issuer revoked. A consumer whose
 cluster is this endpoint therefore shows which credential it presented. The
 Kubernetes plugin sends a token only over TLS and not to a cluster that skips
 verification, so its kubeconfig names the endpoint and its certificate file.
@@ -1201,7 +1210,7 @@ answers quoted below are as they were. Step 12 was run on the host-wide service.
     `CREDENTIAL_CANDIDATE_INVALID`.
 
 11. **Run.** Delete: `credentials delete` of each recipe answered `deleted credential
-    ... note: deleting it does not revoke it at the service that issued it`, and
+    ... note: a credential that was entered is not revoked at the service that issued it; a lease of an issuer that revokes is revoked by the host`, and
     `credentials list` then answered `no credentials, stored or issued, for plugin
     kubernetes`. Then `workspace down tryit --root "$COLLECTION"` and
     `workspace remove tryit --root "$COLLECTION" --delete-branches --delete-state`

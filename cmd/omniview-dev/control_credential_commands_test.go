@@ -354,7 +354,7 @@ func TestCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 		{[]string{"credentials", "replace", "--credential", "c1", "--material-file", "-"}, material,
 			[]string{"replaced the material of credential c1", "revision: 2"}},
 		{[]string{"credentials", "rename", "--credential", "c1", "--label", "renamed"}, "", []string{"renamed credential c1", "label:    renamed"}},
-		{[]string{"credentials", "delete", "--credential", "c1"}, "", []string{"deleted credential c1", "does not revoke"}},
+		{[]string{"credentials", "delete", "--credential", "c1"}, "", []string{"deleted credential c1", "is not revoked at the service that issued it", "revoked by the host"}},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "",
 			[]string{"kind-1", "ready", "dangling: the credential no longer exists", "damaged record"}},
 		{[]string{"credentials", "bind", "--plugin", "kubernetes", "--connection", "kind-1", "--slot", "access", "--credential", "c1", "--apply", "now"}, "",

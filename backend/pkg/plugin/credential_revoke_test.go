@@ -258,7 +258,6 @@ func (rig *revokeRig) bindExplicit(plugin string) {
 	declared := process.declarations.Issuers[0]
 	declared.ID, declared.Revocation, declared.Revokes = rig.issuer, credential.Explicit, true
 	process.declarations.Issuers = []credential.IssuerDeclaration{declared}
-	process.serveExplicit = true
 	process.agreed = []protocol.Feature{protocol.FeatureLeaseInputs}
 	rig.bindProcess(plugin, process)
 }
@@ -2022,4 +2021,29 @@ func TestAReloadAndADisableDoNotFenceTheIssuer(t *testing.T) {
 	held, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
 	require.NoError(t, err)
 	rig.issued.Cache().Release(held)
+}
+
+// An issuer is served by what it declares and by what its bind agreed to: one whose leases end of themselves; one that revokes, when it
+// implements the revocation and, where it takes inputs, agreed to be given them for it; and none that asks a person, or that also verifies.
+func TestAnIssuerIsServedByWhatItDeclaresAndByWhatItsBindAgreedTo(t *testing.T) {
+	slot := []credential.Slot{{Name: "session", Accepts: []string{credential.TypeBearer}}}
+	agreed := credentialProcess{agreed: []protocol.Feature{protocol.FeatureLeaseInputs}}
+	var bare credentialProcess
+	rows := []struct {
+		name     string
+		process  credentialProcess
+		declared credential.IssuerDeclaration
+		want     IssuerReason
+	}{
+		{"ends of itself", bare, credential.IssuerDeclaration{Revocation: credential.TTLBound}, IssuerReasonNone},
+		{"revokes", bare, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true}, IssuerReasonNone},
+		{"declares that it revokes and does not implement it", bare, credential.IssuerDeclaration{Revocation: credential.Explicit}, IssuerReasonRevokes},
+		{"revokes with an input, and the bind agreed", agreed, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true, Requires: slot}, IssuerReasonNone},
+		{"revokes with an input, and the bind did not agree", bare, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true, Requires: slot}, IssuerReasonRevokes},
+		{"also verifies", agreed, credential.IssuerDeclaration{Revocation: credential.Verified, Revokes: true, Observes: true}, IssuerReasonRevokes},
+		{"asks a person", agreed, credential.IssuerDeclaration{Revocation: credential.TTLBound, Interaction: []credential.PromptKind{credential.KindDeviceCode}}, IssuerReasonAsksAPerson},
+	}
+	for _, row := range rows {
+		require.Equal(t, row.want, row.process.unservedReason(row.declared), row.name)
+	}
 }
