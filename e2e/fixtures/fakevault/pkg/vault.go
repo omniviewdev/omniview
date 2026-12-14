@@ -28,6 +28,9 @@ const (
 	// typedIssuerID is the other issuer of the plugin: it makes the same tokens, and takes two typed parameters, as a secrets vault takes a
 	// role and a namespace.
 	typedIssuerID = "typed"
+	// explicitIssuerID is the third issuer of the plugin: it makes the same tokens, none of which is renewed, and ends one when the host asks it
+	// to (Revoke), as a secrets vault revokes a lease. The endpoint says of a token that was revoked that it was, and it no longer authenticates.
+	explicitIssuerID = "explicit"
 	// roleParameter is the parameter of the typed issuer that is required, and namespaceParameter the one that is not.
 	roleParameter      = "role"
 	namespaceParameter = "namespace"
@@ -139,6 +142,9 @@ type record struct {
 	expires   time.Time
 	renewable bool
 	renewals  int
+	// revocable says that the issuer that made the token revokes it, and revoked when it did, or the zero time.
+	revocable bool
+	revoked   time.Time
 }
 
 type vault struct {
@@ -154,12 +160,13 @@ type vault struct {
 	byID      map[string]*record
 	asked     map[string]int
 	presented []presentation
+	revoked   []revocation
 }
 
 func newVault(now func() time.Time, random io.Reader, logf func(message string, keyValues ...any)) *vault {
 	return &vault{
 		now: now, random: random, logf: logf, origin: "",
-		mu: sync.Mutex{}, byDigest: map[[sha256.Size]byte]*record{}, byID: map[string]*record{}, asked: map[string]int{}, presented: nil,
+		mu: sync.Mutex{}, byDigest: map[[sha256.Size]byte]*record{}, byID: map[string]*record{}, asked: map[string]int{}, presented: nil, revoked: nil,
 	}
 }
 
@@ -169,6 +176,18 @@ func (v *vault) issuer() credential.Issuer {
 		ID: issuerID, Produces: credential.TypeBearer, Requires: nil, Parameters: nil, Revocation: credential.TTLBound, Interaction: nil,
 		Discover: v.discover, Issue: v.issue, Renew: v.renew, Revoke: nil, Observe: nil,
 		Title: "Fake Vault token", Description: "A fake token that expires, and that can be renewed or not, by the candidate.",
+		Category: credential.CategoryToken, Icon: "key-round",
+	}
+}
+
+// explicitIssuer is the vault as an issuer that revokes: it makes the same tokens, none of which can be renewed, and ends the one that the host
+// names when it is asked to, as a secrets vault revokes a lease by its ID, which is the state that came back with the lease. A token that was
+// revoked no longer authenticates, and the endpoint lists it by ID (revokedPath).
+func (v *vault) explicitIssuer() credential.Issuer {
+	return credential.Issuer{
+		ID: explicitIssuerID, Produces: credential.TypeBearer, Requires: nil, Parameters: nil, Revocation: credential.Explicit, Interaction: nil,
+		Discover: v.discover, Issue: v.issueExplicit, Renew: nil, Revoke: v.revoke, Observe: nil,
+		Title: "Fake Vault token, revoked", Description: "The same token, which the vault ends when it is asked to.",
 		Category: credential.CategoryToken, Icon: "key-round",
 	}
 }
@@ -267,7 +286,7 @@ func (v *vault) discover(ctx context.Context) ([]credential.Candidate, error) {
 }
 
 func (v *vault) issue(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
-	return v.issueFor(ctx, in, "", "")
+	return v.issueFor(ctx, in, "", "", false)
 }
 
 // issueTyped is issue for the typed issuer: the values of its parameters come with the request, which the SDK has checked against the
@@ -278,11 +297,11 @@ func (v *vault) issueTyped(ctx context.Context, in credential.IssueRequest) (cre
 		v.logf("refused to issue", "candidate", in.CandidateKey, "role", role)
 		return nil, credential.ErrInvalidParameters
 	}
-	return v.issueFor(ctx, in, role, namespace)
+	return v.issueFor(ctx, in, role, namespace, false)
 }
 
 // issueFor makes the token of the candidate, for the role and the namespace when the issuer takes them.
-func (v *vault) issueFor(ctx context.Context, in credential.IssueRequest, role, namespace string) (credential.IssueResult, error) {
+func (v *vault) issueFor(ctx context.Context, in credential.IssueRequest, role, namespace string, revocable bool) (credential.IssueResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -304,8 +323,8 @@ func (v *vault) issueFor(ctx context.Context, in credential.IssueRequest, role, 
 	}
 	now := v.now()
 	made := &record{
-		id: id, candidate: p.key, role: role, namespace: namespace, token: token, issued: now, expires: now.Add(life), renewable: p.renewable,
-		renewals: 0,
+		id: id, candidate: p.key, role: role, namespace: namespace, token: token, issued: now, expires: now.Add(life),
+		renewable: p.renewable && !revocable, renewals: 0, revocable: revocable, revoked: time.Time{},
 	}
 	v.keep(made)
 	said := []any{"id", made.id, "candidate", made.candidate, "expires", made.expires, "renewable", made.renewable}
@@ -314,6 +333,46 @@ func (v *vault) issueFor(ctx context.Context, in credential.IssueRequest, role, 
 	}
 	v.logf("issued", said...)
 	return made.lease(), nil
+}
+
+// issueExplicit makes the token of the candidate for the issuer that revokes.
+func (v *vault) issueExplicit(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
+	return v.issueFor(ctx, in, "", "", true)
+}
+
+// revocation is a token that the vault revoked, by its ID, with no token in it.
+type revocation struct {
+	At        time.Time `json:"at"`
+	ID        string    `json:"id"`
+	Candidate string    `json:"candidate"`
+}
+
+// revoke ends the token that the lease is of, which the state that came back with the lease names. It does so once: a second revocation of the
+// same token answers as the first did and changes nothing, and a revocation of one that the vault does not know, as one that it forgot long
+// after it expired, answers that it is revoked: there is nothing left to end.
+func (v *vault) revoke(ctx context.Context, op credential.LeaseOperation) (credential.Observation, error) {
+	if err := ctx.Err(); err != nil {
+		return credential.Observation{}, err
+	}
+	now := v.now()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if held, known := v.byID[string(op.IssuerPrivateState)]; known && held.revoked.IsZero() {
+		held.revoked = now
+		v.revoked = append(v.revoked, revocation{At: now, ID: held.id, Candidate: held.candidate})
+		if len(v.revoked) > presentedKept {
+			v.revoked = append([]revocation(nil), v.revoked[len(v.revoked)-presentedKept:]...)
+		}
+		v.logf("revoked", "id", held.id, "candidate", held.candidate)
+	}
+	return credential.Observation{Outcome: credential.ObservationRevoked, ObservedAt: now}, nil
+}
+
+// listRevoked is the tokens that the vault revoked, oldest first.
+func (v *vault) listRevoked() []revocation {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return append([]revocation{}, v.revoked...)
 }
 
 // renew extends the token that the lease is of, in place, as a secrets vault does: the same token, the same ID, a later expiry. The state that
@@ -393,7 +452,7 @@ func (v *vault) keep(r *record) {
 func (r *record) lease() credential.IssueResult {
 	lease := credential.Issued(credential.Bearer(bytes.Clone(r.token)), credential.Until(r.expires))
 	lease.Renewable = r.renewable
-	if r.renewable {
+	if r.renewable || r.revocable {
 		lease.IssuerPrivateState = []byte(r.id)
 	}
 	return lease
@@ -404,6 +463,7 @@ func (r *record) lease() credential.IssueResult {
 type answer struct {
 	Issued    bool       `json:"issued"`
 	Expired   bool       `json:"expired,omitempty"`
+	Revoked   bool       `json:"revoked,omitempty"`
 	ID        string     `json:"id,omitempty"`
 	Candidate string     `json:"candidate,omitempty"`
 	Role      string     `json:"role,omitempty"`
@@ -420,6 +480,7 @@ type presentation struct {
 	Path      string    `json:"path"`
 	Issued    bool      `json:"issued"`
 	Expired   bool      `json:"expired,omitempty"`
+	Revoked   bool      `json:"revoked,omitempty"`
 	ID        string    `json:"id,omitempty"`
 	Role      string    `json:"role,omitempty"`
 	Namespace string    `json:"namespace,omitempty"`
@@ -435,17 +496,18 @@ func (v *vault) verify(token []byte, path string) answer {
 	if r, issued := v.byDigest[digest]; issued {
 		issuedAt, expires := r.issued, r.expires
 		told = answer{
-			Issued: true, Expired: !expires.After(now), ID: r.id, Candidate: r.candidate, Role: r.role, Namespace: r.namespace, IssuedAt: &issuedAt,
+			Issued: true, Expired: !expires.After(now), Revoked: !r.revoked.IsZero(), ID: r.id, Candidate: r.candidate, Role: r.role, Namespace: r.namespace, IssuedAt: &issuedAt,
 			Expires: &expires, Renewable: r.renewable, Renewals: r.renewals,
 		}
 	}
 	v.presented = append(v.presented, presentation{
-		At: now, Path: path[:min(len(path), pathKept)], Issued: told.Issued, Expired: told.Expired, ID: told.ID, Role: told.Role, Namespace: told.Namespace,
+		At: now, Path: path[:min(len(path), pathKept)], Issued: told.Issued, Expired: told.Expired, Revoked: told.Revoked, ID: told.ID, Role: told.Role,
+		Namespace: told.Namespace,
 	})
 	if len(v.presented) > presentedKept {
 		v.presented = append([]presentation(nil), v.presented[len(v.presented)-presentedKept:]...)
 	}
-	v.logf("token presented", "id", told.ID, "issued", told.Issued, "expired", told.Expired)
+	v.logf("token presented", "id", told.ID, "issued", told.Issued, "expired", told.Expired, "revoked", told.Revoked)
 	return told
 }
 

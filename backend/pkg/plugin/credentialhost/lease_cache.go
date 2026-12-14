@@ -167,7 +167,7 @@ import (
 // Recipes that revoke. An issuer that revokes what it makes (Recipe.Revocation is not ttl-bound) leaves a lease upstream that only
 // a revocation ends. An issue of such a recipe that is under way is therefore not ended by what ends the entry (Withdraw, Forget,
 // InputGone, Reset) but is left to land, as a lease that was made and is not wanted: it is retired at once, under the handle that
-// the call was given, which is how the backend learns that it exists. Only the attempt's own deadline and Close end it. A renewal
+// the call was given, which is how the backend learns that it exists. Only the attempt's own deadline ends it, and Close, which cancels it at once (CloseWithin gives it time to land). A renewal
 // is the lease that the entry serves, and is ended as for any recipe.
 //
 // A backend that panics does not end the host: the attempt fails as any other that the backend failed (ErrUnavailable, with a

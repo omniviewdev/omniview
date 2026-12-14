@@ -266,7 +266,7 @@ export const SLOTS = Object.freeze({
 });
 
 /** Why the host does not serve an issuer, in a few words after its name, by the host's word; a word of a newer host is `unknown`. */
-const ISSUER_REASONS: Readonly<Record<string, string>> = { 'asks-a-person': 'may ask you to sign in', revokes: 'revokes what it makes', unknown: 'not served' };
+const ISSUER_REASONS: Readonly<Record<string, string>> = { 'asks-a-person': 'may ask you to sign in', revokes: 'revokes what it makes, in a way Omniview can\'t use yet', unknown: 'not served' };
 
 /**
  * An issued credential: the recipe a person makes of an issuer's candidate, and what the window says when it is made or the issuer is asked again. The sheet names each section by what it asks (the plugin that will use it, the issuer, the candidate, the

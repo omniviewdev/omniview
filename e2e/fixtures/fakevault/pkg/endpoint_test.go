@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
 // startEndpoint serves the endpoint of a vault on a free port of the loopback interface, and returns a client that trusts the certificate that
@@ -215,4 +217,34 @@ func TestTheEndpointNamesTheSettingWhenItsPortIsTaken(t *testing.T) {
 	if _, err = serveEndpoint(v, 0, filepath.Join(t.TempDir(), "absent", "ca.pem")); err == nil || !strings.Contains(err.Error(), caFileEnvironment) {
 		t.Fatalf("%v", err)
 	}
+}
+
+// A token that was revoked is told as revoked, with its ID, and no longer authenticates; the path of the endpoint that lists them says which
+// were revoked, by ID and never by token.
+func TestTheEndpointTellsATokenThatWasRevokedAndListsWhatWasRevoked(t *testing.T) {
+	v, _, _, client := startEndpoint(t)
+	result, err := v.issueExplicit(t.Context(), credential.IssueRequest{IssuerID: explicitIssuerID, CandidateKey: "fixed", MaxTTL: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := result.(credential.IssuedLease)
+	token := string(lease.Material["token"])
+	if code, _ := present(t, client, v.origin, "/api", token); code != http.StatusOK {
+		t.Fatalf("a token that was not revoked authenticates: %d", code)
+	}
+	if _, err = v.revoke(t.Context(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := present(t, client, v.origin, "/api", token)
+	var told answer
+	if err = json.Unmarshal([]byte(body), &told); err != nil || code != http.StatusUnauthorized || !told.Issued || !told.Revoked || told.Expired {
+		t.Fatalf("a token that was revoked: %d %s %v", code, body, err)
+	}
+	echoesNone(t, body, token)
+	code, body = present(t, client, v.origin, revokedPath, "")
+	if code != http.StatusOK || !strings.Contains(body, `"id":"`+string(lease.IssuerPrivateState)+`"`) || !strings.Contains(body, `"candidate":"fixed"`) {
+		t.Fatalf("the list of what was revoked: %d %s", code, body)
+	}
+	echoesNone(t, body, token)
 }

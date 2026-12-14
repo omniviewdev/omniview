@@ -138,7 +138,8 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 	case credentialsDelete:
 		leaf.Short = "Delete a credential, stored or issued"
 		leaf.Long = leaf.Short + ".\n\nA connection bound to it is refused its next start until its slot is bound to another credential " +
-			"or cleared. Deleting it does not revoke it at the service that issued it."
+			"or cleared. Deleting a credential that was entered does not revoke it at the service that issued it; deleting a recipe of an issuer " +
+			"that revokes makes the host ask that issuer to revoke the lease that it made."
 	case credentialsBindings:
 		leaf.Short = "List the credential bindings of a plugin, or of one of its connections"
 	case credentialsBind:
@@ -653,7 +654,7 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 		})
 	case credentialsDelete:
 		if deleted, ok := params.(devcontrol.CredentialDeleteParams); ok {
-			fmt.Fprintf(out, "deleted credential %s\nnote: deleting it does not revoke it at the service that issued it\n", printable(deleted.CredentialID))
+			fmt.Fprintf(out, "deleted credential %s\nnote: a credential that was entered is not revoked at the service that issued it; a lease of an issuer that revokes is revoked by the host\n", printable(deleted.CredentialID))
 		}
 		return nil
 	}
@@ -957,7 +958,7 @@ func issuerReasonWords(reason string) string {
 	case "asks-a-person":
 		return "asks-a-person: it may ask the user to sign in or to answer, and the host has no surface for that"
 	case "revokes":
-		return "revokes: its leases are revoked upstream rather than left to end, which the host does not do"
+		return "revokes: its leases are revoked upstream, and the host cannot revoke them for it (it does not implement the revocation, it takes inputs that the host was not agreed to give, or it verifies the revocation)"
 	}
 	return dash(printable(reason))
 }

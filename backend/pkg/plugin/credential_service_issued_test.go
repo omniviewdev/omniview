@@ -224,7 +224,9 @@ func TestTheIssuersThatPluginsThatRunDeclareAreListedWithWhetherTheHostServesThe
 	f.install(issuerTwo, credential.Inventory{Issuers: []credential.IssuerDeclaration{
 		{ID: "chained", Produces: credential.TypeBearer, Requires: []credential.Slot{slot}, Revocation: credential.TTLBound},
 		{ID: "asking", Produces: credential.TypeBearer, Interaction: []credential.PromptKind{credential.KindDeviceCode}, Revocation: credential.TTLBound},
-		{ID: "revoking", Produces: credential.TypeBearer, Revocation: credential.Explicit},
+		{ID: "revoking", Produces: credential.TypeBearer, Revocation: credential.Verified, Revokes: true, Observes: true},
+		{ID: "revokable", Produces: credential.TypeBearer, Revocation: credential.Explicit, Revokes: true},
+		{ID: "unfinished", Produces: credential.TypeBearer, Revocation: credential.Explicit},
 		{ID: "plain", Produces: credential.TypeBasic, Revocation: credential.TTLBound},
 	}})
 
@@ -239,7 +241,9 @@ func TestTheIssuersThatPluginsThatRunDeclareAreListedWithWhetherTheHostServesThe
 			Inputs: []CredentialIssuerInput{{Name: "input", Accepts: []string{credential.TypeBasic}}},
 		},
 		{Plugin: issuerTwo, Issuer: "plain", Produces: credential.TypeBasic, Serving: true, Reason: IssuerReasonNone, Parameters: none, Inputs: noInputs},
+		{Plugin: issuerTwo, Issuer: "revokable", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: none, Inputs: noInputs},
 		{Plugin: issuerTwo, Issuer: "revoking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonRevokes, Parameters: none, Inputs: noInputs},
+		{Plugin: issuerTwo, Issuer: "unfinished", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonRevokes, Parameters: none, Inputs: noInputs},
 	}, listed, "by plugin and issuer, with the plugin that declares no issuer (the consumer) left out")
 
 	require.NoError(t, f.pm.UnloadPlugin(issuerTwo))

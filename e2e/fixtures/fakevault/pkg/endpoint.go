@@ -34,6 +34,8 @@ const (
 	caPath = "/fakevault/ca.pem"
 	// presentedPath lists the tokens that were presented, oldest first, by ID and never by token.
 	presentedPath = "/fakevault/presented"
+	// revokedPath lists the tokens that the vault revoked, oldest first, by ID and never by token.
+	revokedPath = "/fakevault/revoked"
 	// certificateLife is how long the certificate of the endpoint is valid.
 	certificateLife = 30 * 24 * time.Hour
 	serialBits      = 127
@@ -94,9 +96,9 @@ func (e *endpoint) Close() {
 	<-e.done
 }
 
-// handler is the endpoint: any path is a presentation of the bearer token of the request, which it answers and keeps, except the two paths that
-// serve the certificate and the list of what was presented. The status is 200 for a token that the vault issued and that has not expired, and
-// 401 for any other, with the same answer of what is known of it: it is the answer that a server that authenticates by token gives.
+// handler is the endpoint: any path is a presentation of the bearer token of the request, which it answers and keeps, except the three paths that
+// serve the certificate, the list of what was presented and the list of what was revoked. The status is 200 for a token that the vault issued
+// and that has not expired or been revoked, and 401 for any other, with the same answer of what is known of it: it is the answer that a server that authenticates by token gives.
 func (v *vault) handler(authority []byte) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -107,11 +109,13 @@ func (v *vault) handler(authority []byte) http.Handler {
 			_, _ = w.Write(authority)
 		case presentedPath:
 			respond(w, http.StatusOK, map[string][]presentation{"presented": v.listPresented()})
+		case revokedPath:
+			respond(w, http.StatusOK, map[string][]revocation{"revoked": v.listRevoked()})
 		default:
 			token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			told := v.verify([]byte(token), r.URL.Path)
 			code := http.StatusUnauthorized
-			if told.Issued && !told.Expired {
+			if told.Issued && !told.Expired && !told.Revoked {
 				code = http.StatusOK
 			}
 			respond(w, code, told)

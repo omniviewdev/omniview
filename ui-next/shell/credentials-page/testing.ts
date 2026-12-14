@@ -135,7 +135,7 @@ export const ENGINE_LOGIN: Declarations['types'][number] = {
 
 /**
  * The issuers the plugins declare, when the world says nothing: an issuer that makes a bearer token from a login the person entered, with a typed parameter it requires and one it does not; one that makes an X.509 certificate with none; and two the host does not
- * serve (it may ask a person, and it revokes what it makes). A plugin that is not running declares none.
+ * serve (it may ask a person, and it revokes what it makes in a way the host cannot use yet). A plugin that is not running declares none.
  */
 const ISSUERS: readonly WireIssuer[] = [
   { plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', parameters: [{ name: 'audience', required: true, format: 'url' }, { name: 'scope', required: false, format: '' }], inputs: [{ name: 'login', accepts: ['delta.login/v1'] }] },

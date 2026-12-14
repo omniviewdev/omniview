@@ -17,7 +17,7 @@ import (
 
 // The vault is tested behind the SDK's own transports, as the plugin that it is: the declarations that the host admits, the checks that the SDK
 // makes of each lease, and the classes that a failure reaches the host as. The host that is scripted offers only what the Omniview host offers
-// (the material, the callbacks, the slots, the issuers, the parameters of an issuer, the AWS type and the presentation of declarations), so
+// (the material, the callbacks, the slots, the issuers, the parameters of an issuer, the AWS type, the inputs of a revocation and the presentation of declarations), so
 // that nothing here needs an extension that the host does not negotiate.
 
 func mountVault(t *testing.T) (*credentialtest.Harness, *timeutil.FakeClock) {
@@ -25,9 +25,9 @@ func mountVault(t *testing.T) (*credentialtest.Harness, *timeutil.FakeClock) {
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
 	v.origin = "https://127.0.0.1:18200"
-	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
+	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer(), v.explicitIssuer()}, Slots: slots()},
 		credentialtest.WithClock(moving),
-		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs))
+		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience))
 	return h, moving
 }
 
@@ -66,9 +66,9 @@ func TestThePluginDescribesItselfWithItsWordsToAHostThatReadsThemAndWithoutThemT
 
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
-	old := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
+	old := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer(), v.explicitIssuer()}, Slots: slots()},
 		credentialtest.WithClock(moving),
-		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs, protocol.FeaturePresentation))
+		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeaturePresentation))
 	bare := old.Declarations()
 	if bare.Types[0].Title != "" || len(bare.Types[0].Groups) != 0 || bare.Types[0].Fields[0].Label != "" || bare.Slots[0].Title != "" ||
 		bare.Issuers[0].Title != "" || bare.Issuers[1].Parameters[0].Label != "" {
