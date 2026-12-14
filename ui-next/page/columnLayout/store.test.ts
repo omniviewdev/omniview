@@ -359,6 +359,79 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     expect(store.snapshot('b').layout).toEqual({ order: ['y', 'x'] });
   });
 
+  it('does not take the list out of the document when another window wrote the same choice first: what the host holds is not owed again', async () => {
+    const { backend, store } = ready();
+    backend.hold();
+    store.writer('a')({ order: ['name'], widths: { name: 180 } });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toHaveLength(1);
+    // Another window made the same choice and landed it while this one's write was out: the runtime reads the key again before it answers, and the host holds this window's list.
+    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.settle();
+    await settle();
+    await settle(SAVE_DELAY_MS * 2);
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b } });
+    expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 180 } });
+  });
+
+  it('does not take the list out of the document when a write fails after it landed: the retry finds the host holding the choice', async () => {
+    const { backend, page, store } = ready();
+    backend.hold();
+    store.writer('a')({ order: ['name'], widths: { name: 180 } });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toHaveLength(1);
+    // The write landed, and the answer to it never came.
+    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.settle('failed');
+    await settle();
+    page.hide();
+    await settle(SAVE_DELAY_MS * 2);
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b } });
+    expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 180 } });
+  });
+
+  it('still writes the choice of another list, with the lists it holds, after a write that landed and failed: only the list the host holds is let go', async () => {
+    const { backend, page, store } = ready();
+    backend.hold();
+    store.writer('a')({ order: ['name'], widths: { name: 180 } });
+    await settle(SAVE_DELAY_MS);
+    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.settle('failed');
+    await settle();
+    store.writer('b')({ order: ['x'] });
+    page.hide();
+    await settle();
+    backend.settle();
+    await settle();
+    expect(backend.swaps).toHaveLength(2);
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: { columns: [{ id: 'x' }] } } });
+  });
+
+  it('counts the lists the host holds when it checks a new choice against LAYOUT_LIMIT, not the ones that are owed no more', async () => {
+    const big = (count: number) => ({ columns: Array.from({ length: count }, (_, index) => ({ id: `${'c'.repeat(240)}${String(index)}` })) });
+    const choice = (count: number) => ({ order: big(count).columns.map((column) => column.id) });
+    // The host holds two lists of 512 columns: a little under the limit.
+    const { backend, report, store } = ready({ version: 1, lists: { one: big(512), a: big(1) } });
+    backend.hold();
+    store.writer('a')(choice(512));
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toHaveLength(1);
+    // The write landed and the answer failed: the host holds the choice, and nothing of it is owed.
+    backend.remote({ version: 1, lists: { one: big(512), a: big(512) } });
+    backend.settle('failed');
+    await settle();
+    expect(report).toHaveBeenCalledTimes(1);
+
+    // What the host holds with this choice is over the limit: it is refused, not shown, not written.
+    store.writer('c')(choice(40));
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(store.snapshot('c').layout).toBeUndefined();
+    await settle(SAVE_DELAY_MS * 2);
+    expect(backend.swaps).toHaveLength(1);
+  });
+
   it('gives a write up after five conflicts in a row, says so once, and keeps showing the choice', async () => {
     const { backend, report, store } = ready();
     backend.hold();
