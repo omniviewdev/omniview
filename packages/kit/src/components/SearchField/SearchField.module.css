@@ -1,12 +1,14 @@
 @layer ov.components {
   /* The field of a toolbar (the mock's `.search`): a box that takes what the lane gives it, 220 px to start with and never under 160 px, with its
-     glyph, its clear button and its count lane drawn inside it. The lane's width grows with the text size, so the widest result still fits. */
+     glyph, its clear button and its count lane drawn inside it. The lane's width grows with the text size, so the widest result still fits.
+     The flex basis is a width in a row. In a column lane the same basis would be a height, so the block size stops at the field's own height: the field is one row high in either lane. */
   .root {
     --_lane: calc(100px * var(--ov-text-scale));
 
     position: relative;
     flex: 1 1 220px;
     min-width: min(160px, 100%);
+    max-block-size: fit-content;
   }
 
   /* While the collection loads the field is in its place and takes text, in the unavailable colours. */
@@ -154,6 +156,7 @@
 
     flex: 0 1 200px;
     min-width: min(140px, 100%);
+    max-block-size: fit-content;
   }
 
   .root[data-ov-size='row'] .input {
