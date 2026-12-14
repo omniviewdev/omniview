@@ -4,6 +4,7 @@
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
+import * as barListModule from '../components/BarList/BarList.examples';
 import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
@@ -42,6 +43,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
 import * as lineModule from '../components/Line/Line.examples';
 import * as linkModule from '../components/Link/Link.examples';
@@ -89,7 +91,9 @@ import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sortableModule from '../components/Sortable/Sortable.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
 import * as sparklineModule from '../components/Sparkline/Sparkline.examples';
+import * as stackBarModule from '../components/StackBar/StackBar.examples';
 import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
+import * as statModule from '../components/Stat/Stat.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
@@ -114,6 +118,7 @@ export const partExamples = {
   AccessChip: accessChipModule,
   Avatar: avatarModule,
   Badge: badgeModule,
+  BarList: barListModule,
   BrandMark: brandMarkModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
@@ -152,6 +157,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  Legend: legendModule,
   LevelMeter: levelMeterModule,
   Line: lineModule,
   Link: linkModule,
@@ -199,7 +205,9 @@ export const partExamples = {
   Sortable: sortableModule,
   SourceChips: sourceChipsModule,
   Sparkline: sparklineModule,
+  StackBar: stackBarModule,
   StaleIndicator: staleIndicatorModule,
+  Stat: statModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,
   SwatchPicker: swatchPickerModule,

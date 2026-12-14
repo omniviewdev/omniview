@@ -1,0 +1,10 @@
+@layer ov.components {
+  /* The bar and its key: the bar as wide as its box, the legend 6 px under it (the mock's AZ spread and capacity cards). */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-6);
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+}

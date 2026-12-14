@@ -113,6 +113,27 @@ export type BadgeProps = {
 });
 
 // @public
+export function BarList(input: BarListProps): JSX.Element | null;
+
+// @public (undocumented)
+export type BarListProps = {
+    readonly label: string;
+    readonly rows: readonly BarListRow[];
+    readonly max?: number | undefined;
+    readonly mono?: boolean | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type BarListRow = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly value: number;
+    readonly valueText?: string | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly to?: LinkTarget | undefined;
+};
+
+// @public
 export const BRAND_MARK_IDS: readonly BrandMarkId[];
 
 // Warning: (ae-forgotten-export) The symbol "BrandMarkBox" needs to be exported by the entry point index.d.ts
@@ -2110,6 +2131,27 @@ export type KindTileSize = 16 | 20 | 24;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
+export function Legend(input: LegendProps): JSX.Element | null;
+
+// @public (undocumented)
+export type LegendItem = {
+    readonly label: string;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly value?: string | number | undefined;
+    readonly mark?: LegendMark | undefined;
+};
+
+// @public
+export type LegendMark = 'square' | 'circle' | 'line' | 'dashed' | 'ring';
+
+// @public (undocumented)
+export type LegendProps = {
+    readonly items: readonly LegendItem[];
+    readonly label?: string | undefined;
+    readonly layout?: 'row' | 'column' | undefined;
+} & DataAttributes;
+
+// @public
 export function LevelMeter(input: LevelMeterProps): JSX.Element;
 
 // @public (undocumented)
@@ -3748,6 +3790,26 @@ export function Stack(input: StackProps): JSX.Element;
 // @public (undocumented)
 export type StackAlign = 'start' | 'center' | 'end' | 'stretch' | 'baseline';
 
+// @public
+export function StackBar(input: StackBarProps): JSX.Element;
+
+// @public (undocumented)
+export type StackBarPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
+// @public (undocumented)
+export type StackBarProps = {
+    readonly label: string;
+    readonly parts: readonly StackBarPart[];
+    readonly max?: number | undefined;
+    readonly size?: 'standard' | 'micro' | undefined;
+    readonly legend?: 'row' | 'column' | undefined;
+} & DataAttributes;
+
 // @public (undocumented)
 export type StackDirection = 'column' | 'row';
 
@@ -3776,6 +3838,44 @@ export type StaleIndicatorProps = {
     readonly description?: string | undefined;
     readonly graceMs?: number | undefined;
 } & DataAttributes;
+
+// @public
+export function Stat(input: StatProps): JSX.Element;
+
+// @public (undocumented)
+export type StatItem = {
+    readonly label: string;
+    readonly value?: string | number | null | undefined;
+    readonly unit?: string | undefined;
+    readonly note?: string | undefined;
+    readonly tone?: StatTone | undefined;
+    readonly trend?: StatTrend | undefined;
+};
+
+// @public (undocumented)
+export type StatProps = StatItem & DataAttributes;
+
+// @public
+export function StatStrip(input: StatStripProps): JSX.Element | null;
+
+// @public (undocumented)
+export type StatStripProps = {
+    readonly label: string;
+    readonly items: readonly StatItem[];
+    readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+} & DataAttributes;
+
+// @public
+export type StatTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
+
+// @public
+export type StatTrend = {
+    readonly label: string;
+    readonly values: readonly number[];
+    readonly tone?: SparklineTone | undefined;
+    readonly scale?: SparklineScale | undefined;
+    readonly max?: number | undefined;
+};
 
 // @public
 export function Status(input: StatusProps): string | JSX.Element;
