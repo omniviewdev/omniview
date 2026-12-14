@@ -46,7 +46,9 @@
     background-color: var(--ov-hover-row);
   }
 
-  button.face:focus-visible {
+  /* The current step holds the focus after a person opened it from a button, and shows the ring the button had. */
+  button.face:focus-visible,
+  span.face:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }

@@ -234,7 +234,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
   // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
-  const focusId = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : model.centre?.id;
+  // Where the keyboard starts and Home goes: the centre, else (a flow that names none) the node read first.
+  const home = model.centre?.id ?? placed.nodes[0]?.id;
+  const focusId = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : home;
   const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
   const focusedEdge = edgesSelectable && focusEdge !== undefined && edgeIds.has(focusEdge) ? focusEdge : undefined;
   const [ring, setRing] = useState(false);
@@ -608,7 +610,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       const own = (rowsById.get(focusId)?.connections ?? []).map((connection) => connection.edge.id);
       moveFocusToEdge(stepThrough(own, focusedEdge, event.shiftKey ? -1 : 1));
     } else if (key === 'Home') {
-      moveFocus(model.centre?.id);
+      moveFocus(home);
     } else if (key === 'Enter' || key === ' ') {
       if (focusedEdge !== undefined) {
         selectEdge(focusedEdge);

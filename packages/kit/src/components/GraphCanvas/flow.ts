@@ -238,9 +238,8 @@ function measureFrame(frame: Frame, extents: ReadonlyMap<string, Extent>, pads: 
     }
 
     measureFrame(child, extents, pads);
-    const blocking = placed.filter((other) => meets(other.frame, child));
-    const candidates = [0, ...blocking.map((other) => other.offset + other.frame.size + FRAME_GAP)].sort((a, b) => a - b);
-    const offset = candidates.find((candidate) => blocking.every((other) => candidate + child.size + FRAME_GAP <= other.offset || candidate >= other.offset + other.frame.size + FRAME_GAP)) ?? 0;
+    // After every sibling before it whose ranks it meets, so that siblings keep their order in every rank they share; one whose ranks meet none of theirs reuses their room.
+    const offset = placed.filter((other) => meets(other.frame, child)).reduce((after, other) => Math.max(after, other.offset + other.frame.size + FRAME_GAP), 0);
     placed.push({ frame: child, offset });
   }
 

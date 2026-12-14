@@ -38,13 +38,15 @@ const list = {
 
 const stats = { id: 'totals', kind: 'stats', title: 'Totals', priority: 0, columns: 4, items: [{ label: 'Parts', value: 3, unit: 'pcs' }] } satisfies PagesV1.DetailStatsSection;
 const spread = { id: 'spread', kind: 'bar', title: 'Spread', placement: 'aside', parts: [{ label: 'north', value: 2, tone: 'blue' }], legend: 'row' } satisfies PagesV1.DetailBarSection;
-// A range result's points go into a chart as they are: the chart's points are the runtime's prepared metric points.
+// A range result's points go into a chart as they are: the chart's points are the runtime's prepared metric points. Its window is a duration (`windowMs`) that ends
+// when it was observed, and the chart's range is in epoch milliseconds, as the points' `timeMs` are.
 declare const measured: PreparedMetricResult;
+const observed = measured.observedAt ?? Date.now();
 const trend = {
   id: 'trend',
   kind: 'chart',
   title: 'Throughput',
-  range: { startMs: 0, endMs: measured.windowMs },
+  range: { startMs: observed - measured.windowMs, endMs: observed },
   format: (value: number) => `${String(value)}/s`,
   thresholds: [{ value: 80, label: 'Alarm 80/s', tone: 'error' }],
   series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: measured.points }],

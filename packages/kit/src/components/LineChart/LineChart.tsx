@@ -247,19 +247,25 @@ export function LineChart({ label, series, range, format = plain, min, max, thre
 
   const hasData = lowest <= highest;
   const marks = thresholds.map((threshold) => threshold.value).filter((value) => Number.isFinite(value));
-  const low = min ?? Math.min(0, hasData ? lowest : 0, ...marks);
-  const highEnd = max ?? Math.max(hasData ? highest : low, ...marks);
+  // A bound that is not a finite number is no bound: the axis is found from the values, and never from NaN or an infinity, which no round step reaches.
+  const bottom = min !== undefined && Number.isFinite(min) ? min : undefined;
+  const top = max !== undefined && Number.isFinite(max) ? max : undefined;
+  const low = bottom ?? Math.min(0, hasData ? lowest : 0, ...marks);
+  const highEnd = top ?? Math.max(hasData ? highest : low, ...marks);
   const high = highEnd > low ? highEnd : low + (low === 0 ? 1 : Math.abs(low));
-  const axis = valueAxis(low, high, min !== undefined, max !== undefined);
-  const start = range?.startMs ?? (first <= last ? first : 0);
-  const end = Math.max(range?.endMs ?? (first <= last ? last : 0), start + MINUTE);
+  const axis = Number.isFinite(high - low) ? valueAxis(low, high, bottom !== undefined, top !== undefined) : valueAxis(0, 1, false, false);
+  // An explicit window is kept as it is, however short; one that is not a forward window of finite instants, and the span of the samples, are at least a minute.
+  const rangeStart = range !== undefined && Number.isFinite(range.startMs) ? range.startMs : undefined;
+  const rangeEnd = range !== undefined && Number.isFinite(range.endMs) ? range.endMs : undefined;
+  const start = rangeStart ?? (first <= last ? first : 0);
+  const end = rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE);
   const xOf = (time: number) => ((time - start) / (end - start)) * SCALE;
   const yOf = (value: number) => ((axis.top - value) / (axis.top - axis.bottom)) * SCALE;
   const at = (value: number) => share((value - axis.bottom) / (axis.top - axis.bottom));
   const base = round(yOf(Math.min(Math.max(0, axis.bottom), axis.top)));
   const valueTexts = tickTexts(axis.ticks, format);
   const widest = valueTexts.reduce((longest, text) => (text.length > longest.length ? text : longest), '');
-  const name = `${label}: ${hasData ? [...series.map((one) => summaryOf(one, format)), ...thresholds.map((threshold) => threshold.label)].join('; ') : 'no data'}`;
+  const name = `${label}: ${[...(hasData ? series.map((one) => summaryOf(one, format)) : ['no data']), ...thresholds.map((threshold) => threshold.label)].join('; ')}`;
   const showLegend = legend ?? (series.length > 1 || thresholds.length > 0);
   const keyItems: LegendItem[] = [
     ...series.map((one): LegendItem => ({ label: one.label, tone: one.tone, mark: one.dashed === true ? 'dashed' : 'line' })),

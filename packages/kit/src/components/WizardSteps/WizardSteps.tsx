@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
 import styles from './WizardSteps.module.css';
@@ -30,6 +30,16 @@ export type WizardStepsProps = {
  */
 export function WizardSteps({ label, steps, current, onSelect, reach = 'done', ...rest }: WizardStepsProps) {
   const at = steps.findIndex((step) => step.id === current);
+  // The step a person opened here: once it is the current step its button is gone, so the focus goes to the step itself rather than to the document.
+  const opened = useRef<string | undefined>(undefined);
+  const currentFace = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (opened.current === current) {
+      currentFace.current?.focus();
+    }
+
+    opened.current = undefined;
+  }, [current]);
   return (
     <ol {...dataAttributes(rest)} className={styles.root} aria-label={label} data-ov-part="wizard-steps">
       {steps.map((step, index) => {
@@ -53,6 +63,7 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
                 type="button"
                 className={styles.face}
                 onClick={() => {
+                  opened.current = step.id;
                   onSelect(step.id);
                 }}
                 data-ov-action="step"
@@ -60,7 +71,9 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
                 {face}
               </button>
             ) : (
-              <span className={styles.face}>{face}</span>
+              <span ref={state === 'current' ? currentFace : undefined} className={styles.face} tabIndex={state === 'current' ? -1 : undefined}>
+                {face}
+              </span>
             )}
           </li>
         );

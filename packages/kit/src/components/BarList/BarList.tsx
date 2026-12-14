@@ -96,7 +96,9 @@ export function BarList({ label, rows, max, mono = false, ...rest }: BarListProp
       {rows.map((row) => {
         const figure = row.valueText ?? NUMBER.format(amountOf(row));
         const segments = row.parts === undefined ? undefined : segmentsOf(row.parts, percentOf);
-        const words = segments?.map((segment) => segment.words).join(', ');
+        // A row in parts is named by its parts; one whose parts are none, by its figure, so the bar and the link are never nameless.
+        const described = segments?.map((segment) => segment.words).join(', ');
+        const words = described === '' ? figure : described;
         const cells = (
           <>
             <span {...dataAttributes(tip(row.label))} className={styles.label} data-ov-part="label">

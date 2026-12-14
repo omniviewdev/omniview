@@ -62,12 +62,14 @@
     block-size: 200px;
   }
 
+  /* A stroke on the edge of the plot is drawn whole; a sample beyond the axis or the window is cut at the plot, so it never paints over the axes or the key. */
   .drawing {
     position: absolute;
     inset: 0;
     inline-size: 100%;
     block-size: 100%;
     overflow: visible;
+    clip-path: inset(calc(-1 * var(--ov-spacing-4)));
   }
 
   .grid {
