@@ -41,6 +41,8 @@ export type ColumnLayoutStore = {
   readonly snapshot: (scope: string) => ColumnLayoutSnapshot;
   /** The first read is out and has not run out of time: a list that has its choices to apply holds its drawing. */
   readonly waiting: () => boolean;
+  /** The choices cannot be read: the first read failed, or the host holds a document this build does not read. A store that has not been answered yet and has not failed is not unreadable, only late. */
+  readonly unreadable: () => boolean;
   /** The function a list calls with the layout the person chose: one for each scope, the same function every time. It does nothing while the scope is not writable. */
   readonly writer: (scope: string) => (next: DataTableLayout) => void;
   /** Starts reading and following the key. While it is active, another call does nothing; after `dispose` it starts again, and does not wait for what it has read already. */
@@ -330,6 +332,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     },
     snapshot: snapshotOf,
     waiting: () => waits,
+    unreadable: () => (loaded ? stored().document.foreign : stored().snapshot.phase === 'error'),
     writer: (name) => {
       let writer = writers.get(name);
       if (writer === undefined) {

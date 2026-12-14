@@ -26,6 +26,7 @@ const INERT: ColumnLayoutStore = {
   subscribe: () => () => undefined,
   snapshot: () => NO_SCOPE,
   waiting: () => false,
+  unreadable: () => false,
   writer: () => () => undefined,
   activate: () => undefined,
   flush: () => undefined,
@@ -48,6 +49,12 @@ export function useColumnLayout(binding: ColumnLayoutBinding | undefined): Colum
   const scope = binding?.scope ?? '';
   const state = useSyncExternalStore(store.subscribe, () => store.snapshot(scope));
   return { layout: state.layout, onLayoutChange: state.writable ? store.writer(scope) : undefined };
+}
+
+/** Whether the list's choices cannot be read (the owner's first read failed, or its document is another build's), as opposed to late: the list is drawn with the columns it declares and says which of the two it is. */
+export function useColumnLayoutUnreadable(binding: ColumnLayoutBinding | undefined): boolean {
+  const store = binding?.store ?? INERT;
+  return useSyncExternalStore(store.subscribe, store.unreadable);
 }
 
 /** Whether the owner's first read is still out and within its time: the page that applies the choices waits to be drawn until it answers, so its columns are the person's from the first frame. */

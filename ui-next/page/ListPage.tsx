@@ -1,10 +1,11 @@
 import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
-import { useColumnLayout, type ColumnLayoutBinding } from './columnLayout';
+import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
+import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
 import { useFieldColumns } from './fieldColumns';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
@@ -145,8 +146,8 @@ const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
 const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' }, withoutCount: true };
-/** The seat of the Columns command at the end of the toolbar lane: it is there in every state of the list (loading, a refusal, a failure included), so the lane does not move when the list does. The command takes it. */
-const COLUMNS_SLOT = <span data-ov-part="columns-slot" />;
+/** The seat of the Columns command at the end of the toolbar lane: it is there in every state of the list (loading, a refusal, a failure included), so the lane does not move when the list does. The command takes it (`ColumnsSeat.tsx`). */
+const COLUMNS_SLOT = <ColumnsSeat />;
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
@@ -541,6 +542,15 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
   // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
   const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
+  // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
+  const unreadable = useColumnLayoutUnreadable(columnLayout);
+  const listed = useMemo(() => chooserColumns(fields.columns, definition.columns, catalog), [fields.columns, definition.columns, catalog]);
+  const offered = fields.available;
+  const available = useCallback(() => offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), [offered]);
+  const seat = useMemo<ColumnsSeatState | undefined>(
+    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
+    [columnLayout, listed, layout, onLayoutChange, available, unreadable],
+  );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
   const kept = collection.stale !== undefined;
@@ -616,13 +626,15 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
     />
   );
   return (
-    <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-      {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
-      {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
-      <span className={styles.live} role="status">
-        {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
-      </span>
-    </div>
+    <ColumnsSeatContext.Provider value={seat}>
+      <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
+        {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
+        {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
+        <span className={styles.live} role="status">
+          {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
+        </span>
+      </div>
+    </ColumnsSeatContext.Provider>
   );
 }
 

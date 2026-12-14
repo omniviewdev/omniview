@@ -1,5 +1,5 @@
 import { ColumnChooser, DataTable, IconButton, Stack, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
 
@@ -60,6 +60,55 @@ export const Customised = () => <Jobs columns={JOB_COLUMNS} start={{ order: ['na
 
 /** An id the person chose that the table does not declare now (it is not offered any more) is listed as unavailable: it can be hidden, it cannot be shown again, and it comes back where it was when the table declares it again. */
 export const Unavailable = () => <Jobs columns={JOB_COLUMNS} start={{ order: ['name', 'retired', 'group', 'created', 'state', 'attempts'], hidden: ['created'] }} />;
+
+const LABEL_KEYS = ['team', 'tier', 'region'];
+const labelColumn = (key: string): DataTableColumn<Job> => ({
+  id: `label:${key}`,
+  header: key,
+  fit: 'flex',
+  defaultHidden: true,
+  sortKey: (row) => `${key}-${String(row.attempts)}`,
+  text: (row) => `${key}-${String(row.attempts)}`,
+  cell: (row) => `${key}-${String(row.attempts)}`,
+});
+// The page makes a column for a label only when the person shows it, and keeps it for as long as it is the same label: the table keeps what it measured for the same object.
+const LABEL_COLUMNS: ReadonlyArray<DataTableColumn<Job>> = LABEL_KEYS.map(labelColumn);
+// The chooser asks for these when it opens: a page whose columns come from its rows lists them then, and not for every render.
+const offeredLabels = (): readonly ColumnChooserColumn[] => LABEL_COLUMNS.map((column) => ({ id: column.id, header: column.header, group: 'Labels' }));
+
+/**
+ * Columns the table does not declare yet, found when the panel opens (`available`): the labels the rows hold are listed under their group, hidden, and showing one says a layout that names it, which the page answers by declaring the column.
+ * The ones the table draws already are listed once, with the others of their group.
+ */
+export const Offered = () => {
+  const [layout, setLayout] = useState<DataTableLayout>({});
+  const named = layout.order;
+  const columns = useMemo<ReadonlyArray<DataTableColumn<Job>>>(
+    () => [name, group, state, ...LABEL_COLUMNS.filter((column) => named?.includes(column.id) === true), actions],
+    [named],
+  );
+  return (
+    <Stack gap={8}>
+      <Stack direction="row" justify="end">
+        <ColumnChooser label="Columns" columns={columns} available={offeredLabels} layout={layout} onLayoutChange={setLayout} />
+      </Stack>
+      <DataTable label="Jobs" rows={JOBS} getRowKey={getJobKey} columns={columns} layout={layout} onLayoutChange={setLayout} maxHeight={260} />
+    </Stack>
+  );
+};
+
+/**
+ * Where the page cannot keep a choice (its store has not answered, or cannot be read): the button is still a Tab stop and opens, the columns are listed as the table draws them, and every box, move and Reset is unavailable with the reason as its
+ * description. The panel prints the reason, and nothing reaches the page.
+ */
+export const Locked = () => (
+  <Stack gap={8}>
+    <Stack direction="row" justify="end">
+      <ColumnChooser label="Columns" columns={JOB_COLUMNS} disabledReason="Column choices are loading" layout={{}} onLayoutChange={() => undefined} />
+    </Stack>
+    <DataTable label="Jobs" rows={JOBS} getRowKey={getJobKey} columns={JOB_COLUMNS} maxHeight={260} />
+  </Stack>
+);
 
 type Item = { readonly key: string; readonly name: string; readonly values: Readonly<Record<string, string>> };
 

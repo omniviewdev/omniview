@@ -57,6 +57,58 @@ function isCommands(column: ColumnChooserColumn): boolean {
   return column.fit === 'fixed' && column.hideHeader === true && column.sortKey === undefined;
 }
 
+/** The columns the table declares with the ones the caller offers, and the ids of the offered ones the table does not declare. */
+export type Offering = { readonly columns: readonly ColumnChooserColumn[]; readonly extra: ReadonlySet<string> };
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * The columns the table declares and the ones the caller offers that it does not declare (yet): the offered ones stand where the table would put a column it has not seen, before the trailing commands column, and are not drawn
+ * until the person shows them (a column that is not on the table has no default but hidden). An offered column the table declares already, or that is offered twice, is the table's own.
+ */
+export function withOffered(columns: readonly ColumnChooserColumn[], offered: readonly ColumnChooserColumn[] | undefined): Offering {
+  if (offered === undefined || offered.length === 0) {
+    return { columns, extra: NO_IDS };
+  }
+
+  const taken = new Set(columns.map((column) => column.id));
+  const extra: ColumnChooserColumn[] = [];
+  for (const column of offered) {
+    if (!taken.has(column.id)) {
+      taken.add(column.id);
+      extra.push({ ...column, defaultHidden: true });
+    }
+  }
+
+  if (extra.length === 0) {
+    return { columns, extra: NO_IDS };
+  }
+
+  const tail = columns.at(-1);
+  const end = tail !== undefined && isCommands(tail) ? columns.length - 1 : columns.length;
+  return { columns: [...columns.slice(0, end), ...extra, ...columns.slice(end)], extra: new Set(extra.map((column) => column.id)) };
+}
+
+/**
+ * The layout a change says, without the offered columns the person has not chosen: the whole choice names every column, and a list that offers hundreds of keys must not write every one of them as hidden. An offered column is
+ * kept when the layout named it before or when it is shown now. Nothing when what is left says what `layout` says already (a column that is not drawn was moved among others that are not).
+ */
+export function chosenOnly(next: DataTableLayout, extra: ReadonlySet<string>, layout: DataTableLayout | undefined): DataTableLayout | undefined {
+  if (extra.size === 0) {
+    return next;
+  }
+
+  const seen = new Set(layout?.order);
+  const unchosen = new Set(next.hidden?.filter((id) => extra.has(id) && !seen.has(id)));
+  const order = next.order?.filter((id) => !unchosen.has(id));
+  const hidden = next.hidden?.filter((id) => !unchosen.has(id));
+  if (order !== undefined && layout?.order !== undefined && sameIds(layout.order, order) && sameIds(layout.hidden ?? [], hidden ?? [])) {
+    return undefined;
+  }
+
+  return { ...next, ...(order === undefined ? {} : { order }), ...(hidden === undefined ? {} : { hidden }) };
+}
+
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }

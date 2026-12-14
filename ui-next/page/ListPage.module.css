@@ -6,6 +6,11 @@
     display: contents;
   }
 
+  /* The seat of the Columns command: the lane lays out the command it holds, not the seat. */
+  .seat {
+    display: contents;
+  }
+
   /* The page's polite announcements: in the page and read, never drawn. It takes no room and holds no focus. */
   .live {
     position: absolute;
