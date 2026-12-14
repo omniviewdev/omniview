@@ -1,6 +1,6 @@
 import type * as Kit from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Profiler } from 'react';
+import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../../page/columnLayout';
 import { hostWindow } from '../../../page/columnLayout/testing';
@@ -36,7 +36,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
         for (const column of props.table.columns as ReadonlyArray<Kit.DataTableColumn<never>>) {
           if (!vi.isMockFunction(column.cell)) {
             const cell = column.cell;
-            vi.spyOn(column, 'cell').mockImplementation((row) => {
+            vi.spyOn(column, 'cell').mockImplementation((row): ReactNode => {
               held.cells.set(column.id, (held.cells.get(column.id) ?? 0) + 1);
               return cell(row);
             });

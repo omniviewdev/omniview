@@ -1,7 +1,7 @@
 import type * as Kit from '@omniviewdev/kit';
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Profiler } from 'react';
+import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../../shell';
 import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../../page/columnLayout';
@@ -38,7 +38,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
         for (const column of props.table.columns as ReadonlyArray<Kit.DataTableColumn<never>>) {
           if (!vi.isMockFunction(column.cell)) {
             const cell = column.cell;
-            vi.spyOn(column, 'cell').mockImplementation((row) => {
+            vi.spyOn(column, 'cell').mockImplementation((row): ReactNode => {
               held.cells.set(column.id, (held.cells.get(column.id) ?? 0) + 1);
               return cell(row);
             });
@@ -51,6 +51,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
   };
 });
 const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
+const firstTable = () => held.tables[0] as NonNullable<Table> | undefined;
 
 const SCOPE = 'host:extensions';
 const OTHER = 'host:problems';
@@ -183,7 +184,8 @@ describe('the columns the host holds for the Extensions page', () => {
     const { authority } = await mount({ document: stored(HIDING) });
 
     expect(headers()).toEqual(['Extension', 'State', 'On']);
-    expect(held.tables).toHaveLength(1);
+    // The first table the page drew already held the person's choice: it was never drawn with the declared columns and then moved.
+    expect(firstTable()?.layout).toEqual({ order: ['name', 'state', 'why', 'switch'], hidden: ['why'] });
     expect(lastTable()?.layout).toEqual({ order: ['name', 'state', 'why', 'switch'], hidden: ['why'] });
     expect(held.cells.get('name')).toBeGreaterThan(0);
     expect(held.cells.get('why')).toBeUndefined();
@@ -294,7 +296,7 @@ describe('the choices persist', () => {
     // The next start: a new window, a new store, over what the host holds.
     const next = await mount({ document: kept });
     expect(headers()).toEqual(['Extension', 'State', 'Why', 'On']);
-    expect(held.tables).toHaveLength(1);
+    expect(firstTable()?.layout).toEqual({ order: ['name', 'state', 'why', 'switch'] });
 
     next.commits.length = 0;
     held.cells.clear();

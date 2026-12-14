@@ -1,7 +1,7 @@
 import type * as Kit from '@omniviewdev/kit';
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { Profiler, type ReactElement } from 'react';
+import { Profiler, type ReactElement, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../page/columnLayout';
 import { hostWindow, type HostWindow } from '../../page/columnLayout/testing';
@@ -41,7 +41,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
         for (const column of props.table.columns as ReadonlyArray<Kit.DataTableColumn<never>>) {
           if (!vi.isMockFunction(column.cell)) {
             const cell = column.cell;
-            vi.spyOn(column, 'cell').mockImplementation((row) => {
+            vi.spyOn(column, 'cell').mockImplementation((row): ReactNode => {
               held.cells.set(column.id, (held.cells.get(column.id) ?? 0) + 1);
               return cell(row);
             });
@@ -54,6 +54,7 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
   };
 });
 const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
+const firstTable = () => held.tables[0] as NonNullable<Table> | undefined;
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
 const CREDENTIALS = 'host:credentials';
@@ -217,11 +218,14 @@ describe('the columns the host holds for the Credentials list', () => {
     await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }) });
 
     expect(headers()).toEqual(['Name', 'Kind', 'State', 'Used by', 'Details']);
-    expect(document.querySelectorAll('[data-cu-part="plugin-mark"]')).toHaveLength(0);
+    // The Plugin filter in the lane draws marks of its own: the rows of the table draw none.
+    expect(within(screen.getByRole('region', { name: 'Credentials' })).queryAllByText('Atlas Deploy')).toHaveLength(0);
+    expect(screen.getByRole('region', { name: 'Credentials' }).querySelectorAll('[data-cu-part="plugin-mark"]')).toHaveLength(0);
     expect(held.cells.get('name')).toBeGreaterThan(0);
     expect(held.cells.get('plugin')).toBeUndefined();
     expect(held.cells.get('updated')).toBeUndefined();
-    expect(lastTable()?.layout).toEqual({ order: ['name', 'plugin', 'kind', 'state', 'used', 'updated'], hidden: ['plugin', 'updated'] });
+    // The first table the list drew already held the person's choice: it was never drawn with the declared columns and then moved.
+    expect(firstTable()?.layout).toEqual({ order: ['name', 'plugin', 'kind', 'state', 'used', 'updated'], hidden: ['plugin', 'updated'] });
   });
 
   it('holds the list while the first read of the host is out, and draws the declared columns, with no way to change them, when it does not answer in FIRST_READ_MS: the answer, when it comes, is applied once', async () => {
@@ -251,7 +255,7 @@ describe('what a choice costs the Credentials list', () => {
 
     expect(commits).toEqual(['update']);
     expect(headers()).toEqual(['Name', 'Plugin', 'Kind', 'State', 'Used by', 'Details']);
-    expect(document.querySelectorAll('[data-cu-part="plugin-mark"]').length).toBeGreaterThan(0);
+    expect(screen.getByRole('region', { name: 'Credentials' }).querySelectorAll('[data-cu-part="plugin-mark"]').length).toBeGreaterThan(0);
   });
 
   it('is no row at all to give a column a width by the keys of its handle', async () => {
@@ -338,6 +342,6 @@ describe('the choices persist, each for the scope of its own list', () => {
 
     await mount({ document: kept });
     expect(headers()).toEqual(['Name', 'Plugin', 'Kind', 'State', 'Used by', 'Details']);
-    expect(held.tables).toHaveLength(1);
+    expect(firstTable()?.layout?.hidden).toEqual(['updated']);
   });
 });

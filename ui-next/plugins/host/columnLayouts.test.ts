@@ -53,7 +53,7 @@ describe('activateColumnLayouts', () => {
     const activate = vi.fn();
     const { plugins, publish } = store([loading('one')]);
     activateColumnLayouts(plugins, { activate });
-    expect(activate).not.toHaveBeenCalled();
+    expect(activate.mock.calls).toEqual([[HOST_OWNER]]);
     publish([ready('one')]);
     expect(activate.mock.calls).toEqual([[HOST_OWNER], ['one']]);
   });

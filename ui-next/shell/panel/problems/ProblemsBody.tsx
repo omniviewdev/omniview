@@ -1,8 +1,10 @@
 import { DataView, IconButton, MissingValue, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useSyncExternalStore, type ReactElement } from 'react';
+import { createContext, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
+import { ToolColumn } from '../ToolColumn';
 import { sameFixes } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
@@ -13,8 +15,12 @@ import { NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, ROLE_OF }
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. While none is true, it shows the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
 // and for nothing else, and the model keeps every row's object while it says the same, so a row renders only when its own condition did (the kit's table renders a row when its object changes).
 //
-// First slice (docs/ui-next/status/PT1.md): no Since column (no producer says when a plugin's or a connection's condition began), no filters, no toolbar and no inspector. Each is a later slice, and no control stands in for
-// work that is not built. A row goes to its subject; the button in the row does the same as the row's click, because a row is not a Tab stop and every control is one (A14).
+// First slice (docs/ui-next/status/PT1.md): no Since column (no producer says when a plugin's or a connection's condition began), no filters and no inspector. Each is a later slice, and no control stands in for
+// work that is not built. A row goes to its subject; the button in the row does the same as the row's click, because a row is not a Tab stop and every control is one (A14). The tool's one command is Columns, in the column of tools at the left
+// of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter and Copy: not built): the columns a person chose are the host's own (`HOST_SCOPES.problems`), and the table is drawn with them from its first frame.
+
+/** Names the column of tools: what its commands are for. */
+const TOOLS_LABEL = 'Problems tools';
 
 /** The open command of the window, which the buttons of the rows reach without the stable column list having to know it: the list is made once, and a cell is a function of its row alone. */
 const OpenContext = createContext<OpenSubject | null>(null);
@@ -137,6 +143,7 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElement {
   const { rows } = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
+  const columns = useHostColumns(HOST_SCOPES.problems, COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
     const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
     const fixes = readFixes();
@@ -167,33 +174,47 @@ export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElemen
       },
     };
   }, problems);
+
+  // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
+  const frame = (content: ReactNode): ReactElement => (
+    <div className={styles.problems} data-shell-part="problemsBody">
+      {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
+      {content}
+    </div>
+  );
+
   if (rows.length === 0) {
-    return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
+    return frame(<PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />);
   }
 
+  // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
     <OpenContext value={open}>
       <FixMenuContext value={fixMenu}>
-        <div className={styles.problems} data-shell-part="problemsBody">
+        {frame(
           <div className={styles.view}>
-            <DataView<Condition>
-              label={PROBLEMS_LABEL}
-              table={{
-                rows,
-                getRowKey: keyOf,
-                columns: rows.some((row) => row.fixes?.length) ? FIX_COLUMNS : COLUMNS,
-                lines: 1,
-                rowsAreImmutable: true,
-                onRowActivate: (row, event) => {
-                  if (row.subject !== undefined) {
-                    open(row.subject, event);
-                  }
-                },
-              }}
-              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-            />
-          </div>
-        </div>
+            {columns.waiting ? null : (
+              <DataView<Condition>
+                label={PROBLEMS_LABEL}
+                table={{
+                  rows,
+                  getRowKey: keyOf,
+                  columns: rows.some((row) => row.fixes?.length) ? FIX_COLUMNS : COLUMNS,
+                  layout: columns.layout,
+                  onLayoutChange: columns.onLayoutChange,
+                  lines: 1,
+                  rowsAreImmutable: true,
+                  onRowActivate: (row, event) => {
+                    if (row.subject !== undefined) {
+                      open(row.subject, event);
+                    }
+                  },
+                }}
+                footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+              />
+            )}
+          </div>,
+        )}
       </FixMenuContext>
     </OpenContext>
   );

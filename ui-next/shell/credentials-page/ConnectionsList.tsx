@@ -2,6 +2,7 @@ import { IconButton, IdentityCell, KindTile, MissingValue, Status, type DataTabl
 import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
+import { HOST_SCOPES, useColumnLayoutWait, useHostColumnLayout } from '../../page/columnLayout';
 import { pluginChoicesOf, slotFiltersOf, slotSearchTextOf } from './catalog';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
@@ -93,9 +94,16 @@ export function ConnectionsList({ snapshot, store, memory, rows, declared, selec
   const filters = slotFiltersOf(pluginChoicesOf(rows, marks));
   const definition = useMemo<ListFilterDefinition<SlotRow>>(() => ({ ...DEFINITION, filters, commands: { secondary: [{ id: 'credentials', label: SLOTS.leave, icon: 'key-round', onSelect: onCredentials }] } }), [filters, onCredentials]);
   const choice = useMemo<Choice>(() => ({ selected, select: onSelect }), [selected, onSelect]);
+  // The columns the person chose are the host's own: its store, under this list's scope. The list is not drawn while the host's first read of them is out (at most `FIRST_READ_MS`), so that it is never drawn with the columns it declares and then moved.
+  const columnLayout = useHostColumnLayout(HOST_SCOPES.connections);
+  const choosing = useColumnLayoutWait(columnLayout);
+  if (choosing) {
+    return null;
+  }
+
   return (
     <ChoiceContext value={choice}>
-      <ListPage<SlotRow> kind="filter-list" definition={definition} source={source} memory={memory} ownerKey={OWNER} onRowActivate={(row) => {
+      <ListPage<SlotRow> kind="filter-list" definition={definition} source={source} memory={memory} ownerKey={OWNER} columnLayout={columnLayout} onRowActivate={(row) => {
         onSelect(row.key);
       }} />
     </ChoiceContext>

@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, type ColumnLayouts } from '../../page/columnLayout';
+import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, HOST_OWNER, type ColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend, type FakeBackend } from '../../page/columnLayout/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
@@ -77,7 +77,9 @@ function sessionOf(page: string): LoadedSession | undefined {
 /** The window as the screen builds it: the owner's stores, over a stand-in for the host's data, and the plugin store that tells them when a plugin is up. The plugin's interface is loading when the host is mounted, as it is in a window. */
 function mount(initial: readonly PluginEntry[], page: string) {
   const backend: FakeBackend = fakeBackend(DOCUMENT);
-  layouts = createColumnLayouts({ backend: () => backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  // The host's own tables keep their choices elsewhere (`windowColumnLayout.ts`): the window starts that store with itself, and it is not the plugin's.
+  const own = fakeBackend();
+  layouts = createColumnLayouts({ backend: (owner) => (owner === HOST_OWNER ? own : backend), lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
   let entries = initial;
   const listeners = new Set<() => void>();
   const plugins = {

@@ -1,19 +1,24 @@
 /* The Operations tool (ch16 S122; the mock's shell-panel.css, `.ptable--ops`). Host composition, so every rule sits in ov.shell, above the kit's parts, and uses the kit's tokens only. The kit's table clips the cells of its
    flexible columns and none of a fixed one (a fixed column has the width of its content), so the cells of the fixed columns that hold words clip themselves: the mock's Progress cell overflowed under the next cell. */
 @layer ov.shell {
-  /* The panel lays a tool's body out as an item of a row, which sizes an item that does not grow to its content (the Logs body had the same trouble, ./logs/LogsBody.module.css): this box is that item. It takes all the room
-     the panel gives the body, and the data view fills it. */
+  /* The panel lays a tool's body out as an item of a row, which sizes an item that does not grow to its content (the Logs body had the same trouble, ../logs/LogsBody.module.css): this box is that item. It takes all the room
+     the panel gives the body, and is the row that the column of tools (../ToolColumn.tsx) and the view share, as the mock's `.panel__view` is. */
   .operations {
-    display: grid;
+    display: flex;
     flex: 1 1 auto;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  /* What is beside the column of tools: the data view, or the notice that it could not be read, fills it. */
+  .view {
+    flex: 1 1 auto;
     min-inline-size: 0;
     min-block-size: 0;
   }
 
   /* The data view lays out three lanes, a header, the body and a footer, and this slice draws no header: the footer took the `1fr` track and stood under the rows, out of the panel with a full table (see ../problems/Problems.module.css). */
-  .operations > [data-ov-state] {
+  .view > [data-ov-state] {
     grid-template-rows: minmax(0, 1fr) auto;
   }
 

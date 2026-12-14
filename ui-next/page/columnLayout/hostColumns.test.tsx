@@ -18,11 +18,12 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
 
 const DOC = { version: 1, lists: { 'host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state', hidden: true }] }, 'host:others': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } } };
 
-/** What a table of the host reads of its choices, written where a test can see it. */
-let seen: HostColumns | undefined;
+/** What a table of the host read of its choices, each time it was drawn, written where a test can see it. */
+const drawn: HostColumns[] = [];
+const seen = (): HostColumns | undefined => drawn.at(-1);
 function Table({ scope, seat }: { readonly scope: string; readonly seat?: 'lane' | 'tools' }) {
   const columns = useHostColumns(scope, COLUMNS, seat);
-  seen = columns;
+  drawn.push(columns);
   return (
     <section>
       <output data-testid="layout">{JSON.stringify(columns.layout ?? null)}</output>
@@ -49,7 +50,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  seen = undefined;
+  drawn.length = 0;
   vi.useFakeTimers();
 });
 
@@ -89,7 +90,7 @@ describe('useHostColumnLayout', () => {
 describe('useHostColumns', () => {
   it('gives a table in a window that keeps no choices nothing: no layout, no way to change it, no Columns command, and no wait', () => {
     render(<Table scope="host:things" />);
-    expect(seen).toEqual({ layout: undefined, onLayoutChange: undefined, chooser: undefined, waiting: false });
+    expect(seen()).toEqual({ layout: undefined, onLayoutChange: undefined, chooser: undefined, waiting: false });
     expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
   });
 
@@ -102,7 +103,7 @@ describe('useHostColumns', () => {
     );
 
     expect(layoutShown()).toEqual({ order: ['name', 'age', 'state'], hidden: ['state'] });
-    expect(seen?.onLayoutChange).toBeTypeOf('function');
+    expect(seen()?.onLayoutChange).toBeTypeOf('function');
     expect(trigger().textContent).toBe('Columns');
 
     fireEvent.click(trigger());
@@ -140,7 +141,7 @@ describe('useHostColumns', () => {
       await vi.advanceTimersByTimeAsync(FIRST_READ_MS);
     });
 
-    expect(seen?.onLayoutChange).toBeUndefined();
+    expect(seen()?.onLayoutChange).toBeUndefined();
     fireEvent.click(trigger());
     const box = within(dialog()).getByRole('checkbox', { name: 'State' });
     expect(box.getAttribute('aria-disabled')).toBe('true');
@@ -204,10 +205,10 @@ describe('useHostColumns', () => {
       </ColumnLayoutsContext.Provider>
     );
     const { rerender } = render(tree());
-    const first = seen?.chooser;
-    seen = undefined;
+    const first = seen()?.chooser;
+    drawn.length = 0;
     rerender(tree());
-    expect(seen).toBeDefined();
-    expect(seen?.chooser).toBe(first);
+    expect(drawn).toHaveLength(1);
+    expect(seen()?.chooser).toBe(first);
   });
 });

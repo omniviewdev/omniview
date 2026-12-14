@@ -1,8 +1,10 @@
 import { Chip, DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
+import { ToolColumn } from '../ToolColumn';
 import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE } from './tool';
@@ -11,7 +13,12 @@ import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON,
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
 // would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
-// and what is unread are the model's. First slice: no Duration (no producer says when a task finished: `updatedAt` moves with every read mark), no filter, no sort, no inspector and no toolbar.
+// and what is unread are the model's. First slice: no Duration (no producer says when a task finished: `updatedAt` moves with every read mark), no filter, no sort and no inspector. The tool's one command is Columns, in the column of
+// tools at the left of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter, Sort and Clear: not built): the columns a person chose are the host's own (`HOST_SCOPES.operations`), and the
+// table is drawn with them from its first frame.
+
+/** Names the column of tools: what its commands are for. */
+const TOOLS_LABEL = 'Operations tools';
 
 /**
  * S81, the notification centre's rule: a record is read when the surface that lists it has been open for a second while it was listed. The host mounts this body only while the tool is on screen with the panel open. The second is each
@@ -236,6 +243,7 @@ export type OperationsBodyProps = {
 export function OperationsBody({ operations, open }: OperationsBodyProps): ReactElement {
   const { rows, unread, unavailable } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const ids = unread.ids;
+  const columns = useHostColumns(HOST_SCOPES.operations, COLUMNS, 'tools');
 
   // The unread ids this body lists, each with the listing (and so the timer) that carries its second. An id is asked for once, when its listing's timer runs, and not again while it stays unread: a failed mark leaves the id unread and
   // listed, the model logs it, and the row stays unread for the next time the tool is shown. An id that is read (here, or from another window) leaves, and a later unread of the same id is a new listing with a second of its own.
@@ -284,14 +292,24 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
     [operations],
   );
 
+  // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
+  const frame = (content: ReactNode): ReactElement => (
+    <div className={styles.operations}>
+      {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
+      {content}
+    </div>
+  );
+
   if (rows.length === 0) {
     // A failed read and a read of no activity both hold no row: only the second is "No operations". Rows the window already holds are listed whatever the feed says, so this is the case of none.
-    return unavailable === undefined ? (
-      <PanelEmpty icon={OPERATIONS_ICON} title={OPERATIONS_EMPTY.title} hint={OPERATIONS_EMPTY.hint} />
-    ) : (
-      <div className={styles.operations}>
-        <ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={unavailable} />
-      </div>
+    return frame(
+      unavailable === undefined ? (
+        <PanelEmpty icon={OPERATIONS_ICON} title={OPERATIONS_EMPTY.title} hint={OPERATIONS_EMPTY.hint} />
+      ) : (
+        <div className={styles.view}>
+          <ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={unavailable} />
+        </div>
+      ),
     );
   }
 
@@ -301,15 +319,20 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
     }
   };
 
+  // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
   return (
     <CommandsContext value={{ cancel: operations.cancel, retry: operations.retry, open }}>
-      <div className={styles.operations}>
-        <DataView<Operation>
-          label="Operations"
-          table={{ rows, getRowKey: keyOf, columns: COLUMNS, lines: 1, rowsAreImmutable: true, onRowActivate: activate }}
-          footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: 'operation', plural: 'operations' }}
-        />
-      </div>
+      {frame(
+        <div className={styles.view}>
+          {columns.waiting ? null : (
+            <DataView<Operation>
+              label="Operations"
+              table={{ rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 1, rowsAreImmutable: true, onRowActivate: activate }}
+              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: 'operation', plural: 'operations' }}
+            />
+          )}
+        </div>,
+      )}
     </CommandsContext>
   );
 }

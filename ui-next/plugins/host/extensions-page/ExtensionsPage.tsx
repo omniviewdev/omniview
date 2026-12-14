@@ -3,6 +3,7 @@ import {
   type ChipTone, type DataTableColumn, type FieldMessage, type QuickFilter,
 } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { HOST_SCOPES, useHostColumns, type HostColumns } from '../../../page/columnLayout';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../hostPages';
 import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensionPageContexts';
@@ -123,7 +124,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<ExtensionsRow>> = [
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 196, cell: (row) => <StateCell row={row} /> },
   { id: 'why', header: 'Why', fit: 'flex', cell: (row) => <WhyCell row={row} />, text: (row) => (row.kind === 'entry' ? row.why.full : row.kind === 'plugin' ? row.sentence : row.kind === 'point' ? row.what : '') },
-  { id: 'switch', header: 'On', fit: 'fixed', width: 64, cell: (row) => <SwitchCell row={row} /> },
+  // The switch is the page's one control on a row, so the table never lacks it, and at its 64 px it has nothing to size.
+  { id: 'switch', header: 'On', fit: 'fixed', width: 64, required: true, resizable: false, cell: (row) => <SwitchCell row={row} /> },
 ];
 
 const keyOf = (row: ExtensionsRow): string => row.key;
@@ -168,7 +170,7 @@ function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly Extens
 const NEVER = (): (() => void) => () => undefined;
 const NOT_SHOWING = (): boolean => false;
 
-function ExtensionsView({ store, overlay }: { readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null }) {
+function ExtensionsView({ store, overlay, columns }: { readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
   const { view, filter, enabled, startupOff, switchable, feedback } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const showing = useSyncExternalStore(overlay?.subscribe ?? NEVER, overlay?.getSnapshot ?? NOT_SHOWING);
   const root = useRef<HTMLDivElement>(null);
@@ -237,7 +239,7 @@ function ExtensionsView({ store, overlay }: { readonly store: ExtensionsStore; r
             },
           }}
           toolbar={
-            <WorkspaceToolbar label="Search extensions">
+            <WorkspaceToolbar label="Search extensions" end={columns.chooser}>
               <SearchField
                 label="Search extensions"
                 value={filter.query}
@@ -247,7 +249,7 @@ function ExtensionsView({ store, overlay }: { readonly store: ExtensionsStore; r
               />
             </WorkspaceToolbar>
           }
-          table={{ rows: view.rows, getRowKey: keyOf, columns: COLUMNS, lines: 2, rowsAreImmutable: true }}
+          table={{ rows: view.rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 2, rowsAreImmutable: true }}
           footer={{ shown: view.shown, total: { kind: 'exact', value: view.total }, noun: 'extension', plural: 'extensions', status: { text: RUNNING_ONLY } }}
           state={view.rows.length > 0 ? undefined : view.active ? { kind: 'no-match' } : { kind: 'empty', hint: 'Plugins that declare extension points, and plugins that add to them, are listed here.' }}
         />
@@ -261,7 +263,9 @@ type LoadedProps = Pick<HostPageProps, 'plugins'> & { readonly authority: Extens
 function Loaded({ authority, overlay, plugins }: LoadedProps) {
   const settings = useContext(ExtensionSettingsContext);
   const [store] = useState(() => createExtensionsStore({ authority, settings, plugins }));
-  return <ExtensionsView store={store} overlay={overlay} />;
+  const columns = useHostColumns(HOST_SCOPES.extensions, COLUMNS);
+  // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the page is not drawn: it is never drawn with the columns it declares and then moved.
+  return columns.waiting ? null : <ExtensionsView store={store} overlay={overlay} columns={columns} />;
 }
 
 function ExtensionsPageBody({ plugins, slots }: HostPageProps) {
