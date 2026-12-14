@@ -200,6 +200,7 @@ export type SeedInput = {
   readonly plugin: string;
   readonly pluginName: string;
   readonly pluginIcon?: string | undefined;
+  readonly pluginBrand?: string | undefined;
   readonly scope?: { readonly id: string; readonly label: string } | undefined;
   readonly scopeNoun?: string | undefined;
   readonly scopeIcon?: string | undefined;
@@ -214,7 +215,7 @@ export function seedChips(input: SeedInput): readonly Chip[] {
   }
 
   return Object.freeze([
-    Object.freeze<Chip>({ kind: 'plugin', id: input.plugin, label: input.pluginName, plugin: input.plugin, noun: 'plugin', icon: input.pluginIcon ?? '' }),
+    Object.freeze<Chip>({ kind: 'plugin', id: input.plugin, label: input.pluginName, plugin: input.plugin, noun: 'plugin', icon: input.pluginIcon ?? '', ...(input.pluginBrand === undefined ? {} : { brand: input.pluginBrand }) }),
     Object.freeze<Chip>({ kind: 'scope', id: input.scope.id, label: clip(input.scope.label, LIMITS.chipLabel), plugin: input.plugin, noun: input.scopeNoun ?? 'scope', icon: input.scopeIcon ?? '' }),
   ]);
 }
@@ -259,8 +260,9 @@ function readProvider(provider: unknown): { readonly ok: true; readonly entry: O
 
   const limit = typeof provider.limit === 'number' && Number.isFinite(provider.limit) && provider.limit >= 1 ? Math.min(LIMITS.rowsPerProvider, Math.floor(provider.limit)) : LIMITS.rowsPerProvider;
   const pluginIcon = typeof provider.pluginIcon === 'string' && provider.pluginIcon !== '' ? provider.pluginIcon : undefined;
+  const pluginBrand = typeof provider.pluginBrand === 'string' && provider.pluginBrand !== '' ? provider.pluginBrand : undefined;
   const title = typeof provider.title === 'string' && provider.title.trim() !== '' ? provider.title.trim() : id;
-  return { ok: true, entry: { provider: provider as Provider, mode: hasMatch ? 'match' : 'search', ref, owner: { provider: id, plugin, pluginName, pluginIcon, section: ref.id }, pluginName, title, limit } };
+  return { ok: true, entry: { provider: provider as Provider, mode: hasMatch ? 'match' : 'search', ref, owner: { provider: id, plugin, pluginName, pluginIcon, pluginBrand, section: ref.id }, pluginName, title, limit } };
 }
 
 export function createPaletteStore(options: PaletteOptions): PaletteStore {
@@ -891,7 +893,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const pluginChip = (plugin: string): Chip => {
     const entry = [...entries.values()].find((candidate) => candidate.provider.plugin === plugin);
-    return { kind: 'plugin', id: plugin, label: clip(entry?.pluginName ?? sentenceCase(plugin), LIMITS.chipLabel), plugin, noun: 'plugin', icon: entry?.owner.pluginIcon ?? '' };
+    return { kind: 'plugin', id: plugin, label: clip(entry?.pluginName ?? sentenceCase(plugin), LIMITS.chipLabel), plugin, noun: 'plugin', icon: entry?.owner.pluginIcon ?? '', ...(entry?.owner.pluginBrand === undefined ? {} : { brand: entry.owner.pluginBrand }) };
   };
 
   const enter = (id?: string, frameRevision?: number): boolean =>

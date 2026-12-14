@@ -245,6 +245,20 @@ describe('searching settings', () => {
     expect(treeItem('Example').querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
   });
 
+  it('draws the mark of the brand a plugin\'s manifest names where it ships no image, and the image where it ships one', async () => {
+    const field = setting('enabled', 'toggle', 'Enabled', '', true);
+    await mount({
+      prepare: host => {
+        host.plugin({ id: 'postgresql', name: 'PostgreSQL', description: '', icon: 'SiPostgresql' }, [field]);
+        host.plugin({ id: 'imaged', name: 'Imaged', description: '', icon: 'SiPostgresql', iconUrl: '/_/plugins/imaged/icon?v=1' }, [field]);
+      },
+    });
+    expect(treeItem('PostgreSQL').querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(treeItem('PostgreSQL').querySelector('svg')).toBeNull();
+    expect(treeItem('Imaged').querySelector('[data-ov-brand]')).toBeNull();
+    expect(treeItem('Imaged').querySelector('img')).toHaveAttribute('src', '/_/plugins/imaged/icon?v=1');
+  });
+
   it('shows an explicit empty plugin target instead of an unrelated core page', async () => {
     await mount({
       page: 'plugin/empty',

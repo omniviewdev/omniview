@@ -42,6 +42,8 @@ describe('normaliseContext', () => {
     expect(normaliseContext({ plugin: { id: 'a\nb', name: 'Acme' }, connection: { id: 'n', name: 'north' } })).toEqual({ connection: { id: 'n', name: 'north' } });
     expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'a\nb', tone: 'blue' } } })).toEqual({ plugin: { id: 'acme', name: '' } });
     expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', tone: 'mauve' } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box' } } });
+    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 'postgresql' } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box', brand: 'postgresql' } } });
+    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 7 } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box' } } });
     expect(normaliseContext({ connection: { id: 'n', name: 'no\u0000rth', visual: 'conn:a\nb' } })).toEqual({ connection: { id: 'n', name: '' } });
     expect(normaliseContext({ connection: { id: 'n', visual: 7 } })).toEqual({ connection: { id: 'n', name: '' } });
   });
@@ -78,6 +80,7 @@ describe('sameContext', () => {
       { ...FULL, plugin: { id: 'acme', name: 'Other' } },
       { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'server', tone: 'orange' } } },
       { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'teal' } } },
+      { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'orange', brand: 'postgresql' } } },
       { ...FULL, connection: { id: 'south', name: 'north', visual: 'conn:acme/north-57a082bd74' } },
       { ...FULL, connection: { id: 'north-57a082bd74', name: 'renamed', visual: 'conn:acme/north-57a082bd74' } },
       { ...FULL, connection: { id: 'north-57a082bd74', name: 'north' } },

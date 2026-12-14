@@ -121,10 +121,10 @@ export function homeConnectionsOf(entries: readonly PluginEntry[], connections: 
  * tab says what happened and offers the Retry, and it has no entry in the rail to reach it by.
  */
 export function homeEntriesOf(entries: readonly PluginEntry[]): readonly HomeEntry[] {
-  const ready = railOf(entries).map((entry): HomeEntry => ({ id: entry.id, label: entry.label, icon: entry.icon, tone: entry.accent ?? 'neutral', state: undefined }));
+  const ready = railOf(entries).map((entry): HomeEntry => ({ id: entry.id, label: entry.label, icon: entry.icon, tone: entry.accent ?? 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: undefined }));
   const others = entries
     .filter((entry) => entry.phase !== 'ready')
-    .map((entry): HomeEntry => ({ id: entry.id, label: entry.name, icon: DEFAULT_RAIL_ICON, tone: 'neutral', state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption }))
+    .map((entry): HomeEntry => ({ id: entry.id, label: entry.name, icon: DEFAULT_RAIL_ICON, tone: 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption }))
     .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : a.id < b.id ? -1 : 1));
   return [...ready, ...others];
 }

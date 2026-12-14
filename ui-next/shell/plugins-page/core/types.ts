@@ -37,6 +37,8 @@ export type InventoryEntry = {
     readonly name: string;
     readonly version: string;
     readonly description: string;
+    /** The icon the manifest names (`icon:`): a React Icons name, drawn only where the kit has a brand mark for it. */
+    readonly icon?: string | undefined;
     readonly category: string;
     readonly license: string;
     readonly author?: InventoryAuthor | null | undefined;
@@ -71,6 +73,8 @@ export type Installed = {
   readonly declarationsKnown: boolean;
   /** Where the host serves the plugin's own icon (`InventoryEntry.iconUrl`); empty for a plugin that has none. */
   readonly iconUrl: string;
+  /** The brand the manifest's `icon` names, where the kit has a mark for it: the plugin's mark while it has no image. Absent for the rest. */
+  readonly brand?: string | undefined;
   readonly hasSettings: boolean;
   readonly builtin: boolean;
   readonly enabled: boolean;

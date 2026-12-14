@@ -500,6 +500,17 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     detach();
   });
 
+  it('draws a plugin by the brand its manifest\'s icon names, whether or not its interface has loaded, and by none when it names none', async () => {
+    const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('docker', { metadata: { icon: 'SiDocker' } })]);
+    const model = createPluginsModel(deps);
+    const detach = model.attach();
+    await settle();
+
+    expect(model.row('postgresql')?.tile).toMatchObject({ icon: 'package', brand: 'postgresql' });
+    expect(model.row('docker')?.tile.brand).toBeUndefined();
+    detach();
+  });
+
   it('keeps the glyph and the hue a plugin had while its interface loads again: its accent does not change with a reload', async () => {
     const { deps, entries } = harness(four);
     const model = createPluginsModel(deps);

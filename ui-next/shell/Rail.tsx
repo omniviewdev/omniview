@@ -146,6 +146,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
             <RailItem
               key={entry.id}
               icon={entry.icon}
+              brand={entry.brand}
               image={entry.image}
               status={entry.status}
               label={entry.label}
@@ -179,6 +180,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
               <RailItem
                 key={entry.id}
                 icon={entry.icon}
+                brand={entry.brand}
                 image={entry.image}
                 status={entry.status}
                 label={entry.label}

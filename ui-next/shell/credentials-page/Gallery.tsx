@@ -27,7 +27,7 @@ export function Gallery({ cards, query, onQuery, value, onValue, onGo }: Gallery
     }
 
     const mark = marks.get(card.owner) ?? NO_MARK;
-    return { ...own, visual: isIconName(card.declaredIcon) ? { icon: card.declaredIcon, tone: card.tile.tone } : { icon: mark.icon, tone: mark.tone, image: mark.image } };
+    return { ...own, visual: isIconName(card.declaredIcon) ? { icon: card.declaredIcon, tone: card.tile.tone } : { icon: mark.icon, tone: mark.tone, image: mark.image, brand: mark.brand } };
   };
 
   const groups: ChoiceCardGroup[] = groupsOf(cards, query).map((group) => ({ id: group.id, title: group.title, meta: `${group.cards.length}`, visual: group.tile, options: group.cards.map(optionOf) }));

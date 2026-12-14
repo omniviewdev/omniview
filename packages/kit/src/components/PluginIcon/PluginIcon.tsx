@@ -1,5 +1,7 @@
 import { memo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { BrandMark } from '../BrandMark/BrandMark';
+import { isBrandMarkId } from '../BrandMark/marks';
 import { Icon, type IconName, type IconSize } from '../Icon';
 import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
 import { refinementInk, statusRoleOf, type StatusRefinement } from '../Status/refinement';
@@ -21,8 +23,10 @@ export type PluginIconProps = {
    * The plugin's own image: a path on the window's own origin (the address the host serves the plugin's icon at), never a remote or data URL. Absent, or an image that fails to load: the `fallback` glyph, in the same box.
    */
   readonly src?: string | undefined;
-  /** The glyph drawn while the plugin has no image, and when its image cannot be loaded. */
+  /** The glyph drawn while the plugin has no image and no brand mark, and when its image cannot be loaded and there is no mark. */
   readonly fallback: IconName;
+  /** The id of the brand the plugin is the product of (`BRAND_MARK_IDS`): its mark is drawn in place of the glyph while the plugin has no image, or its image cannot be loaded. An id the kit has no mark for is no brand. */
+  readonly brand?: string | undefined;
   readonly tone?: PluginIconTone | undefined;
   readonly size?: PluginIconSize | undefined;
   /** The size of the fallback glyph, when it should not follow the box: the rail draws a 24 px glyph in its 24 px box. Absent: 16 px in a tile and in a 16 px box, 20 px in any other. */
@@ -38,10 +42,11 @@ export type PluginIconProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
+function Mark({ src, fallback, brand, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
   // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const image = isLocalSource(src) && src !== failed ? src : undefined;
+  const marked = image === undefined && isBrandMarkId(brand) ? brand : undefined;
   const named = label !== undefined && label.trim() !== '';
   const role = statusRoleOf(status);
   return (
@@ -56,8 +61,11 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
       data-ov-tint={tint ? 'true' : undefined}
       data-ov-status={role}
     >
-      <span className={styles.face} data-ov-face={image === undefined ? 'glyph' : 'image'}>
-        {image === undefined ? (
+      <span className={styles.face} data-ov-face={image !== undefined ? 'image' : marked !== undefined ? 'brand' : 'glyph'}>
+        {marked !== undefined ? (
+          // The owner's artwork, as `BrandMark` draws it: 16 px in a box of 16 or 20, 20 px in the boxes above, never recoloured, and over no tint.
+          <BrandMark brand={marked} icon={fallback} size={size === 16 || size === 20 ? size : 24} />
+        ) : image === undefined ? (
           // 16 px in a tile and in a 16 px icon, 20 px in any other box: the glyph fills the box up to the largest of the scale.
           <Icon name={fallback} size={glyph ?? (tint || size === 16 ? 16 : 20)} />
         ) : (
@@ -89,7 +97,7 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
 }
 
 /**
- * The icon of a plugin: the image the plugin declares for itself, else a glyph, in a fixed square, with the state the plugin is in as a badge on its corner. Whatever happens to the plugin (it fails, it starts again, it needs a look) the
+ * The icon of a plugin: the image the plugin declares for itself, else the mark of its brand, else a glyph, in a fixed square, with the state the plugin is in as a badge on its corner. Whatever happens to the plugin (it fails, it starts again, it needs a look) the
  * icon stays and the badge says it, so a plugin is found by its own mark in a state as in any other. The box is the same whether the image has loaded, failed or not arrived yet, and the badge is outside the layout: nothing moves.
  * The icon is decoration unless it has a `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */

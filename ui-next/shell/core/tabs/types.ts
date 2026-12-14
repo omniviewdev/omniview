@@ -72,7 +72,7 @@ export type VisualSubject = {
 export type ContextTone = 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 /** A reference to a glyph the window draws: a name of the kit's registry and the hue it is drawn in. The model keeps the text and never reads it (`context.ts`). */
-export type ContextIcon = { readonly glyph: string; readonly tone?: ContextTone | undefined };
+export type ContextIcon = { readonly glyph: string; readonly tone?: ContextTone | undefined; /** The id of the brand mark the window draws in place of the glyph; the model keeps the text and never reads it. */ readonly brand?: string | undefined };
 
 /** The plugin a tab belongs to: its id as it is installed (what the tabs of one plugin are grouped by), its name and its icon. */
 export type ContextPlugin = { readonly id: string; readonly name: string; readonly icon?: ContextIcon | undefined };

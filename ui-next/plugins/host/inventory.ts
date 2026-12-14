@@ -1,4 +1,4 @@
-import type { PluginRoleOwner } from '@omniviewdev/kit';
+import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
 import { readIncompatibility } from '../loader/failure';
 import type { PluginDescriptor } from './pluginStore';
 
@@ -25,6 +25,8 @@ export type InstalledPlugin = {
   readonly metadata: {
     readonly name: string;
     readonly version?: string;
+    /** The icon the manifest names (`icon:` of plugin.yaml): a React Icons name, which the window draws only where the kit has a brand mark for it (`brandMarkOfIconName`). */
+    readonly icon?: string;
     readonly capabilities?: readonly string[] | null;
     readonly roles?: PluginRoleOwner['roles'] | null;
   };
@@ -92,6 +94,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
+        const brand = brandMarkOfIconName(plugin.metadata.icon);
         const resourceProvider = resourceProviderOf(plugin);
         return {
           id: plugin.id,
@@ -99,6 +102,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
           ...(plugin.iconUrl === undefined || plugin.iconUrl === '' ? {} : { iconUrl: plugin.iconUrl }),
+          ...(brand === undefined ? {} : { brand }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),

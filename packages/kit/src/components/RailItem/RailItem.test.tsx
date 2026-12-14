@@ -161,3 +161,14 @@ describe('RailItem mark', () => {
     expect(container.querySelector('[data-ov-status]')?.getAttribute('data-ov-status')).toBe('error');
   });
 });
+
+describe('RailItem brand', () => {
+  it('draws the mark of the brand in the 24 px box while there is no image, and the image once there is one', () => {
+    const { container, rerender } = render(<RailItem icon="package" label="Alpha" brand="postgresql" />);
+    expect(container.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(container.querySelector('svg')).toBeNull();
+    rerender(<RailItem icon="package" label="Alpha" brand="postgresql" image="/_/plugins/alpha/icon?v=1" />);
+    expect(container.querySelector('[data-ov-brand]')).toBeNull();
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/alpha/icon?v=1');
+  });
+});

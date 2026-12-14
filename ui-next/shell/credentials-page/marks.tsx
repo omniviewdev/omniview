@@ -1,4 +1,4 @@
-import { PluginIcon, type DataAttributes, type FacetVisual, type IconName, type KindTileTone, type PluginIconSize } from '@omniviewdev/kit';
+import { PluginIcon, brandMarkOfIconName, type DataAttributes, type FacetVisual, type IconName, type KindTileTone, type PluginIconSize } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { HostPageProps } from '../../plugins/host/hostPages';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
@@ -10,27 +10,27 @@ import type { CredentialsSnapshot } from './store';
 // is found by the same mark in the rail, in the list, in the filter, in the detail and in the pickers. A plugin that ships no image and names no glyph is drawn by a key and not by the host's glyph for a plugin (a package, a cube: it says nothing of what the plugin
 // does, and every plugin on this page keeps credentials). The page is given the plugin store (`HostPageProps.plugins`), reads the marks from it and hands them down by context; a part drawn without the page (a test of a cell) has none, and draws the key.
 
-export type PluginMark = { readonly icon: IconName; readonly tone: KindTileTone; readonly image: string | undefined };
+export type PluginMark = { readonly icon: IconName; readonly tone: KindTileTone; readonly image: string | undefined; readonly brand?: string | undefined };
 
 /** The mark of a plugin that ships no image and names no glyph, of one the window does not list, and of one it lists without an interface (it is loading, or has no page): the key, in the neutral tile. It is also what an image that cannot be loaded falls back to. */
 export const NO_MARK: PluginMark = { icon: 'key-round', tone: 'neutral', image: undefined };
 
 /**
  * The mark of every plugin the window lists, as the rail draws it: the entries that contribute, and the ones that did not load; a plugin that is loading has only its icon, which the host serves whether or not the plugin runs. A plugin with no interface
- * has no entry, and is drawn by what its manifest declares (`declared`, from the host's inventory): the image the host serves for it, else the glyph it names where the kit has that glyph, else the key.
+ * has no entry, and is drawn by what its manifest declares (`declared`, from the host's inventory): the image the host serves for it, else the mark of the brand it names where the kit has one, else the glyph it names where the kit has that glyph, else the key.
  */
 export function marksOf(entries: readonly PluginEntry[], declared: CredentialsSnapshot['declaredMarks'] = []): ReadonlyMap<string, PluginMark> {
   const marks = new Map<string, PluginMark>();
   for (const { id, icon, iconUrl } of declared) {
-    marks.set(id, { ...NO_MARK, icon: (icon === undefined ? undefined : kitGlyphOf(icon)) ?? NO_MARK.icon, image: iconUrl });
+    marks.set(id, { ...NO_MARK, icon: (icon === undefined ? undefined : kitGlyphOf(icon)) ?? NO_MARK.icon, image: iconUrl, brand: brandMarkOfIconName(icon) });
   }
 
   for (const entry of entries) {
-    marks.set(entry.id, { ...NO_MARK, image: entry.iconUrl });
+    marks.set(entry.id, { ...NO_MARK, image: entry.iconUrl, brand: entry.brand });
   }
 
   for (const entry of [...railOf(entries), ...failedOf(entries)]) {
-    marks.set(entry.id, { icon: entry.icon === DEFAULT_RAIL_ICON && entry.accent === undefined ? NO_MARK.icon : entry.icon, tone: entry.accent ?? 'neutral', image: entry.image });
+    marks.set(entry.id, { icon: entry.icon === DEFAULT_RAIL_ICON && entry.accent === undefined ? NO_MARK.icon : entry.icon, tone: entry.accent ?? 'neutral', image: entry.image, brand: entry.brand });
   }
 
   return marks;
@@ -63,6 +63,7 @@ export function visualOf(mark: PluginMark): FacetVisual {
     icon: mark.icon,
     ...(mark.tone === 'neutral' ? {} : { tone: mark.tone }),
     ...(mark.image === undefined ? {} : { image: mark.image }),
+    ...(mark.brand === undefined ? {} : { brand: mark.brand }),
   };
 }
 
@@ -70,5 +71,5 @@ type MarkProps = { readonly mark: PluginMark; readonly size: PluginIconSize } & 
 
 /** The mark as the page draws it, in a box of `size`: the plugin's image, or its glyph on a tint of its hue. Decoration: the name of the plugin stands beside it. */
 export function PluginMarkIcon({ mark, size, ...rest }: MarkProps) {
-  return <PluginIcon {...rest} src={mark.image} fallback={mark.icon} tone={mark.tone} size={size} tint />;
+  return <PluginIcon {...rest} src={mark.image} fallback={mark.icon} brand={mark.brand} tone={mark.tone} size={size} tint />;
 }

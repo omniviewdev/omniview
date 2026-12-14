@@ -43,6 +43,19 @@ export const Tinted = () => (
   </Stack>
 );
 
+/**
+ * A plugin that is the product of a brand the kit has a mark for is drawn by the brand's mark while it has no image (or its image cannot be loaded), in place of any glyph: the owner's artwork, never recoloured, in a box of each size and
+ * over no tint. The mark follows the theme: the owner's version for a light surface or for a dark one.
+ */
+export const Brand = () => (
+  <Stack direction="row" gap={12}>
+    <PluginIcon brand="postgresql" fallback="database" size={16} />
+    <PluginIcon brand="postgresql" fallback="database" size={20} />
+    <PluginIcon brand="postgresql" fallback="database" size={24} tint tone="teal" />
+    <PluginIcon brand="postgresql" fallback="database" size={28} status="progress" />
+  </Stack>
+);
+
 /** The plugin failed: its icon stays, and the error badge says what happened to it. The badge is drawn, never announced: the words beside the icon say it. */
 export const Failed = () => <PluginIcon fallback="package" size={24} status="error" />;
 

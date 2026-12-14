@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../generated/tokenNames';
 import { BrandMark } from './BrandMark';
 import * as examples from './BrandMark.examples';
-import { BRAND_MARK_IDS, BRAND_MARKS, isBrandMarkId, type BrandMarkId } from './marks';
+import { BRAND_MARK_IDS, BRAND_MARKS, brandMarkOfIconName, isBrandMarkId, type BrandMarkId } from './marks';
 
 const here = import.meta.dirname;
 const kitRoot = path.resolve(here, '../../..');
@@ -102,6 +102,24 @@ describe('BrandMark', () => {
 
   it('has an example for each state the docs show', () => {
     expect(Object.keys(examples).sort()).toEqual(['Mark', 'Marks', 'Sizes', 'WithoutMark']);
+  });
+});
+
+describe('the brand of a manifest\'s icon', () => {
+  it('is the brand whose product the manifest names, by the Simple Icons name a plugin.yaml writes', () => {
+    expect(brandMarkOfIconName('SiKubernetes')).toBe('kubernetes');
+    expect(brandMarkOfIconName('SiPostgresql')).toBe('postgresql');
+  });
+
+  it('is none for a name of another brand, of another icon set, of another case, and for what is no name', () => {
+    for (const name of ['SiDocker', 'LuBox', 'sikubernetes', 'SiKubernetes ', '', undefined, null, 7]) {
+      expect(brandMarkOfIconName(name), String(name)).toBeUndefined();
+    }
+  });
+
+  it('gives every registered mark a name: Si and the brand\'s own spelling, which no other mark has', () => {
+    const names = BRAND_MARK_IDS.map((id) => `Si${id[0]?.toUpperCase() ?? ''}${id.slice(1)}`);
+    expect(names.map(brandMarkOfIconName)).toEqual([...BRAND_MARK_IDS]);
   });
 });
 

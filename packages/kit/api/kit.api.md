@@ -158,6 +158,9 @@ export const BrandMark: MemoExoticComponent<typeof BrandMarkBox>;
 // @public
 export type BrandMarkId = 'kubernetes' | 'postgresql';
 
+// @public
+export function brandMarkOfIconName(name: unknown): BrandMarkId | undefined;
+
 // @public (undocumented)
 export type BrandMarkProps = {
     readonly brand?: string | undefined;
@@ -355,6 +358,7 @@ export type ChoiceCardsProps = {
 // @public
 export type ChoiceCardVisual = Pick<KindTileProps, 'icon' | 'tone'> & {
     readonly image?: string | undefined;
+    readonly brand?: string | undefined;
 };
 
 // @public
@@ -1125,6 +1129,7 @@ export type FacetLabelProps = {
 // @public
 export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
     readonly image?: string | undefined;
+    readonly brand?: string | undefined;
 }) | StatusIndicator;
 
 // @public
@@ -3318,6 +3323,7 @@ export const PluginIcon: MemoExoticComponent<typeof Mark>;
 export type PluginIconProps = {
     readonly src?: string | undefined;
     readonly fallback: IconName;
+    readonly brand?: string | undefined;
     readonly tone?: PluginIconTone | undefined;
     readonly size?: PluginIconSize | undefined;
     readonly glyph?: IconSize | undefined;
@@ -3464,6 +3470,7 @@ export function RailItem(input: RailItemProps): JSX.Element;
 export type RailItemProps = {
     readonly label: string;
     readonly icon: IconName;
+    readonly brand?: string | undefined;
     readonly image?: string | undefined;
     readonly status?: PluginIconProps['status'];
     readonly current?: boolean | undefined;
@@ -4184,6 +4191,7 @@ export type TabTooltipPlugin = {
     readonly name: string;
     readonly icon?: string | undefined;
     readonly tone?: KindTileTone | undefined;
+    readonly brand?: string | undefined;
 };
 
 // @public (undocumented)

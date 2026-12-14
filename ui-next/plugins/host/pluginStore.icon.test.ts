@@ -20,6 +20,14 @@ describe('what the window reads of the icon the host serves', () => {
     expect(describePlugins([listed('')])[0]).not.toHaveProperty('iconUrl');
   });
 
+  it('says the brand the manifest\'s icon names, where the kit has a mark for it: SiPostgresql is the PostgreSQL mark', () => {
+    const named = (icon?: string) => ({ ...listed(), metadata: { name: 'Alpha', ...(icon === undefined ? {} : { icon }) } });
+    expect(describePlugins([named('SiPostgresql')])[0]).toMatchObject({ id: 'alpha', brand: 'postgresql' });
+    for (const icon of ['SiDocker', 'LuBox', '', undefined]) {
+      expect(describePlugins([named(icon)])[0], String(icon)).not.toHaveProperty('brand');
+    }
+  });
+
   it('is read for a plugin the host holds as failed, which is the plugin that must still be found by its mark', () => {
     expect(describePlugins([{ ...listed(ICON), phase: 'Failed' }])[0]).toMatchObject({ failed: true, iconUrl: ICON });
   });
@@ -61,5 +69,23 @@ describe('the entry of a plugin keeps its icon', () => {
     await store.load({ id: 'alpha', name: 'Alpha' });
     expect(store.getSnapshot()[0]?.iconUrl).toBeUndefined();
     expect(loads).toBe(1);
+  });
+});
+
+describe('the entry of a plugin keeps its brand', () => {
+  it('in every phase, and says the brand the host says now when nothing else about the plugin changed, without loading it again', async () => {
+    let loads = 0;
+    const store = new PluginStore({ importBundle: async () => {
+      loads += 1; return { [CONTRIBUTION_EXPORT_V1]: acme() };
+    }, clearBundle: () => undefined, log: () => undefined });
+    await store.load({ id: 'alpha', name: 'Alpha' });
+    expect(store.getSnapshot()[0]).not.toHaveProperty('brand');
+
+    await store.load({ id: 'alpha', name: 'Alpha', brand: 'postgresql' });
+    expect(store.getSnapshot()[0]).toMatchObject({ phase: 'ready', brand: 'postgresql' });
+    expect(loads).toBe(1);
+
+    store.unload('alpha', 'crashed');
+    expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', brand: 'postgresql' });
   });
 });

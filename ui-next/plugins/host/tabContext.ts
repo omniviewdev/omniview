@@ -28,8 +28,9 @@ export function tabContextOf({ entry, connection, connectionName, resource }: Co
   const rail: RailV1 | undefined = loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
   const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : DEFAULT_RAIL_ICON;
   const tone = loaded?.plugin.accent;
+  const { brand } = entry;
   return {
-    plugin: { id: entry.id, name: loaded?.plugin.name ?? entry.name, ...(glyph === undefined ? {} : { icon: { glyph, ...(tone === undefined ? {} : { tone }) } }) },
+    plugin: { id: entry.id, name: loaded?.plugin.name ?? entry.name, ...(glyph === undefined ? {} : { icon: { glyph, ...(tone === undefined ? {} : { tone }), ...(brand === undefined ? {} : { brand }) } }) },
     ...(connection === undefined ? {} : { connection: { id: connection, name: connectionName ?? '', visual: connectionVisualKey(entry.id, connection) } }),
     ...(resource === undefined ? {} : { resource }),
   };

@@ -105,6 +105,14 @@ describe('the mark of an entry: the plugin\'s own icon, and the state as a badge
     }
   });
 
+  it('carries the brand the manifest names, for a plugin that contributes and for one that did not load, and none for one that names none', () => {
+    const [postgresql, other] = railOf([{ ...ready('postgresql', 'PostgreSQL', 1), brand: 'postgresql' }, ready('beta', 'Beta', 2)]);
+    expect(postgresql).toMatchObject({ id: 'postgresql', icon: 'layers', brand: 'postgresql' });
+    expect(other).not.toHaveProperty('brand');
+    expect(failedOf([{ ...failed('postgresql'), brand: 'postgresql' }])[0]).toMatchObject({ icon: DEFAULT_RAIL_ICON, brand: 'postgresql', status: 'error' });
+    expect(failedOf([failed('beta')])[0]).not.toHaveProperty('brand');
+  });
+
   it('says no image for a plugin that did not load and declares none', () => {
     expect(failedOf([failed('alpha')])[0]).not.toHaveProperty('image');
   });

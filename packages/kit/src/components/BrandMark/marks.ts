@@ -31,6 +31,20 @@ export const BRAND_MARKS: Readonly<Record<BrandMarkId, BrandMarkArtwork>> = {
 /** Every brand mark the kit draws. */
 export const BRAND_MARK_IDS = Object.keys(BRAND_MARKS) as readonly BrandMarkId[];
 
+/**
+ * The name a plugin manifest gives its icon (`icon:` of plugin.yaml: a React Icons name of the Simple Icons set) for each brand the kit has a mark for. A manifest that names one of these is the brand's product, and every place that draws the plugin draws the brand's mark.
+ * Keyed by id, so that a mark cannot be added without the name its manifests use.
+ */
+const SIMPLE_ICON_NAMES: Readonly<Record<BrandMarkId, string>> = {
+  kubernetes: 'SiKubernetes',
+  postgresql: 'SiPostgresql',
+};
+
+/** The brand mark a manifest's `icon` names, or `undefined` for a name that is no brand the kit has a mark for. */
+export function brandMarkOfIconName(name: unknown): BrandMarkId | undefined {
+  return BRAND_MARK_IDS.find((id) => SIMPLE_ICON_NAMES[id] === name);
+}
+
 /** Whether `id` names a brand mark the kit draws. */
 export function isBrandMarkId(id: unknown): id is BrandMarkId {
   return typeof id === 'string' && Object.hasOwn(BRAND_MARKS, id);

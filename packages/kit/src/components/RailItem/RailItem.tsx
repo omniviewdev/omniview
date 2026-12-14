@@ -11,6 +11,8 @@ export type RailItemProps = {
   readonly label: string;
   /** The glyph, drawn 24 px square in the middle of the item while it has no image, and when its image cannot be loaded. */
   readonly icon: IconName;
+  /** The brand the item is the product of (`PluginIcon`'s `brand`): its mark is drawn in place of the glyph while there is no image. */
+  readonly brand?: string | undefined;
   /** The item's own image, a path on the window's origin (a plugin's icon), drawn in the same 24 px box. Absent: the glyph. */
   readonly image?: string | undefined;
   /** What has happened to what the item stands for, as a badge on its mark: the mark is never replaced by it. Absent: nothing to say. */
@@ -30,7 +32,7 @@ export type RailItemProps = {
  * names it, and opens at once, as a tool of a stripe does. It is a member of a `RovingGroup` as any button is, and the item of `useSortable` when given `sortableItem(id)`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function RailItem({ label, icon, image, status, current, problem, 'aria-haspopup': hasPopup, onClick, ...rest }: RailItemProps) {
+export function RailItem({ label, icon, brand, image, status, current, problem, 'aria-haspopup': hasPopup, onClick, ...rest }: RailItemProps) {
   const imageMask = current === true && isLocalSource(image) ? `url("${image}")` : undefined;
   return (
     <button
@@ -43,7 +45,7 @@ export function RailItem({ label, icon, image, status, current, problem, 'aria-h
       aria-haspopup={hasPopup}
       onClick={onClick}
     >
-      <PluginIcon src={image} fallback={icon} size={24} glyph={24} tone="inherit" status={status} />
+      <PluginIcon src={image} fallback={icon} brand={brand} size={24} glyph={24} tone="inherit" status={status} />
     </button>
   );
 }

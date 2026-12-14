@@ -193,4 +193,13 @@ describe('the plugins Home offers', () => {
     expect(first).toMatchObject({ icon: 'layers', tone: 'green' });
     expect(second).toMatchObject({ icon: 'package', tone: 'neutral' });
   });
+
+  it('says the brand a plugin is the product of, whether it contributes or is still loading, and none for the rest', () => {
+    const [ready, plain, waiting] = homeEntriesOf([{ ...acme, brand: 'postgresql' }, { id: 'zeta', name: 'Zeta', phase: 'loading', brand: 'postgresql' }, beta]);
+
+    expect(ready).toMatchObject({ id: 'acme', brand: 'postgresql' });
+    expect(plain).toMatchObject({ id: 'beta' });
+    expect(plain).not.toHaveProperty('brand');
+    expect(waiting).toMatchObject({ id: 'zeta', brand: 'postgresql' });
+  });
 });

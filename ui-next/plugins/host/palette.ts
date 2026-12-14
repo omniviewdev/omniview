@@ -1057,12 +1057,13 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     }
 
     for (const entry of wanted.slice(kept)) {
-      const icon = rail.find((candidate) => candidate.id === entry.id)?.icon;
+      const marked = rail.find((candidate) => candidate.id === entry.id);
+      const icon = marked?.icon;
       const tell = (provider: string, message: string): void => {
         report({ provider, message });
       };
 
-      for (const source of providersOf(entry, { icon, report: tell })) {
+      for (const source of providersOf(entry, { icon, brand: marked?.brand, report: tell })) {
         const registration = store.registerProvider(source);
         if (!registration.ok) {
           report({ provider: source.id, message: registration.reason });
@@ -1088,11 +1089,12 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       return { current, scope: [] };
     }
 
-    const pluginIcon = railOf(entries).find((candidate) => candidate.id === entry.id)?.icon;
+    const marked = railOf(entries).find((candidate) => candidate.id === entry.id);
+    const pluginIcon = marked?.icon;
     const { scope } = tab.face;
     // The chips say the connection by its name; its key stays the chip's id, which is what a plugin's provider is asked with. With no name known the palette is narrowed to the plugin alone: a chip would have to say the key.
     const named = connectionNameOf(frames, names, current) ?? (scope === undefined || scope.label === '' ? undefined : scope.label);
-    const chips = seedChips({ plugin: entry.id, pluginName: entry.contribution.plugin.name, pluginIcon, scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label } });
+    const chips = seedChips({ plugin: entry.id, pluginName: entry.contribution.plugin.name, pluginIcon, pluginBrand: marked?.brand, scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label } });
     return { current, scope: named === undefined ? chips.slice(0, 1) : chips };
   };
 

@@ -40,3 +40,14 @@ it.each(['https://example.com/icon.png', '//example.com/icon.png', 'data:image/p
   expect(container.querySelector('img')).toBeNull();
   expect(container.querySelector('svg[data-ov-glyph="puzzle"]')).not.toBeNull();
 });
+
+it('draws the mark of the brand an identity is the product of in place of its glyph, and its image before the mark', () => {
+  const { container, rerender } = render(<FacetLabel visual={{ icon: 'package', brand: 'postgresql' }}>PostgreSQL</FacetLabel>);
+  expect(container.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+  expect(container.querySelector('svg')).toBeNull();
+  rerender(<FacetLabel visual={{ icon: 'package', brand: 'postgresql', image: '/_/plugins/postgresql/icon?v=1' }}>PostgreSQL</FacetLabel>);
+  expect(container.querySelector('[data-ov-brand]')).toBeNull();
+  expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/postgresql/icon?v=1');
+  rerender(<FacetLabel visual={{ icon: 'package', brand: 'docker' }}>Docker</FacetLabel>);
+  expect(container.querySelector('svg[data-ov-glyph="package"]')).not.toBeNull();
+});
