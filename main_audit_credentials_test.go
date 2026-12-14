@@ -38,6 +38,8 @@ func credentialClasses() map[string]auditgate.Decision {
 		"SetCredentialBinding":      auditgate.Deny,
 		"ClearCredentialBinding":    auditgate.Deny,
 		"ResetCredentialStore":      auditgate.Deny,
+		"SignInConnection":          auditgate.Deny,
+		"CancelSignIn":              auditgate.Deny,
 		"GetCredentialDeclarations": auditgate.Allow,
 		"GetCredentialPlainFields":  auditgate.Deny,
 		"ListCredentials":           auditgate.Allow,
