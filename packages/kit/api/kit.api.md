@@ -156,7 +156,7 @@ export const BRAND_MARK_IDS: readonly BrandMarkId[];
 export const BrandMark: MemoExoticComponent<typeof BrandMarkBox>;
 
 // @public
-export type BrandMarkId = 'kubernetes' | 'postgresql';
+export type BrandMarkId = 'amazonwebservices' | 'bitbucket' | 'cloudflare' | 'digitalocean' | 'docker' | 'git' | 'github' | 'gitlab' | 'googlecloud' | 'heroku' | 'kubernetes' | 'linode' | 'microsoftazure' | 'microsoftsqlserver' | 'mongodb' | 'mysql' | 'postgresql' | 'redis' | 'vault';
 
 // @public
 export function brandMarkOfIconName(name: unknown): BrandMarkId | undefined;
@@ -167,6 +167,7 @@ export type BrandMarkProps = {
     readonly icon: IconName;
     readonly tone?: KindTileTone | undefined;
     readonly size?: KindTileSize | undefined;
+    readonly plate?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -3324,6 +3325,7 @@ export type PluginIconProps = {
     readonly src?: string | undefined;
     readonly fallback: IconName;
     readonly brand?: string | undefined;
+    readonly plate?: boolean | undefined;
     readonly tone?: PluginIconTone | undefined;
     readonly size?: PluginIconSize | undefined;
     readonly glyph?: IconSize | undefined;

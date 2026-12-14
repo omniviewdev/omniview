@@ -23,7 +23,7 @@ describe('what the window reads of the icon the host serves', () => {
   it('says the brand the manifest\'s icon names, where the kit has a mark for it: SiPostgresql is the PostgreSQL mark', () => {
     const named = (icon?: string) => ({ ...listed(), metadata: { name: 'Alpha', ...(icon === undefined ? {} : { icon }) } });
     expect(describePlugins([named('SiPostgresql')])[0]).toMatchObject({ id: 'alpha', brand: 'postgresql' });
-    for (const icon of ['SiDocker', 'LuBox', '', undefined]) {
+    for (const icon of ['SiTerraform', 'LuBox', '', undefined]) {
       expect(describePlugins([named(icon)])[0], String(icon)).not.toHaveProperty('brand');
     }
   });
