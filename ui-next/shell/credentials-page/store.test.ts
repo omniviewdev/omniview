@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { boundTo } from './core/bindings';
 import type { IssuerFacts } from './core/issuers';
+import { stampOf } from './core/text';
 import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
@@ -1002,6 +1003,22 @@ describe('the reset of the credential store', () => {
     await idle(store);
     expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:', 'revocations']);
     expect(snapshot(store)).toMatchObject({ reset: 'done', rows: [], body: { kind: 'panel', panel: { id: 'reset' } } });
+  });
+
+  it('says what the host could not revoke before it erased the store, in the panel of the reset, until a person reads again', async () => {
+    const until = new Date(NOW + 47 * 60_000).toISOString();
+    const { store, show } = setup({ ...damaged(), resetLoss: { unrevoked: 2, unrevokedUntil: until } });
+    show();
+    await idle(store);
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({
+      reset: 'done',
+      body: { kind: 'panel', panel: { id: 'reset', tone: 'warning', line: `Every stored credential is erased. 2 leases could not be confirmed revoked before the store was erased, and nothing records them any more. They may stay valid until ${stampOf(NOW + 47 * 60_000)} at the latest.` } },
+    });
+    await store.refresh();
+    expect(snapshot(store)).toMatchObject({ reset: undefined });
+    expect(snapshot(store).body).not.toMatchObject({ kind: 'panel', panel: { id: 'reset' } });
   });
 
   it('says a build with no keychain was reset, though its status is what it was, and shows that status again once a person reads', async () => {
