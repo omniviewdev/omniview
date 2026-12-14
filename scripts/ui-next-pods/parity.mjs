@@ -321,7 +321,7 @@ async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
 // markup (the host's `ui-next/page/DetailPage.tsx`, the kit's parts, the plugin's `ui/src/overview/cells.tsx`), and every reading is text. What it means, and what kubectl says it must be, is overview.mjs's.
 // This function runs in the page, so it names nothing outside itself. Installed after the press on the plugin's row and BEFORE the press on the connection, it samples the page every `intervalMs` from the click on the connection (the capture phase of the first click of the
 // window after it is installed, so that the first sample is the press's own) and keeps each reading that differs from the one before, with the number of samples that read exactly it: the frames a person could see between the press and the settled page.
-// The reading: the strip's tabs, the headings of level 1 of the page on screen, the sidebar's current entries, the items of the summary line, and each section (`data-detail-section`) as the text of its rows: a list's rows are
+// The reading: the strip's tabs, the headings of level 1 of the page on screen, the sidebar's current entries, and each section (`data-detail-section`) as the text of its rows: a list's rows are
 // `[title, detail]`, a table's are its cells, a key and value list's are `[label, value]`.
 function installOverviewRecorder(intervalMs) {
   const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
@@ -343,12 +343,10 @@ function installOverviewRecorder(intervalMs) {
   };
   const read = () => {
     const slot = [...document.querySelectorAll('[data-page-slot]')].find((candidate) => candidate.getClientRects().length > 0) ?? null;
-    const summary = slot?.querySelector('[data-ov-part=status-summary]') ?? null;
     return {
       tabs: [...document.querySelectorAll('[role=tablist][aria-label="Open tabs"] [role=tab]')].map((tab) => ({ title: norm(tab.textContent), name: tab.getAttribute('aria-label') ?? '', selected: tab.getAttribute('aria-selected') === 'true' })),
       headings: [...(slot?.querySelectorAll('h1') ?? [])].map((heading) => norm(heading.textContent)),
       current: [...document.querySelectorAll('[role=tree] [role=treeitem][aria-selected=true]')].map((item) => norm(item.querySelector('[data-ov-clip]')?.textContent ?? item.textContent)),
-      summary: summary === null ? null : [...summary.querySelectorAll('[data-ov-part=item]')].map((item) => norm(item.textContent)),
       sections: [...(slot?.querySelectorAll('[data-detail-section]') ?? [])].map((card) => ({
         id: card.getAttribute('data-detail-section') ?? '',
         title: norm(card.querySelector('[data-ov-part=heading]')?.textContent),
@@ -423,7 +421,7 @@ async function connectionIdentity({ baseURL, kubeconfig }) {
 // The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, two tabs, the landing and the Overview, which is on screen, one heading that is
 // the connection's NAME (never its ID), the sidebar's Overview entry current, Needs attention naming what fails (the count of the section and of its rows, and every name a row shows, held to kubectl's failing objects), the Workloads table's Totals and
 // Failing counts and the Cluster rows equal to kubectl's, and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
-// (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number, the summary does not say Everything is running while a row says Loading). kubectl is read before and after every reading of the
+// (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number). kubectl is read before and after every reading of the
 // page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again from its tab, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
 // Connected, with the version `kubectl version` reports for the server.
 // Throws ParityError('FIXTURE_MISSING') when the cluster is empty of the fixture (an Overview of an empty cluster agrees with kubectl too: the check must stop there), ParityError('OVERVIEW_MISMATCH') when the settled page does not

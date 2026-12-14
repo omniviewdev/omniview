@@ -145,7 +145,6 @@ if (mode === 'control-fixture-absent') {
     assert.deepEqual(read.current, ['Overview'], 'the sidebar\'s Overview entry is the current one');
     assert.equal(read.attention.count, expected.failingCount, 'Needs attention counts the objects kubectl lists as failing');
     assert.ok(read.attention.rows.some((row) => row.kind === 'Jobs' && row.names.includes('broken-migration')), 'Needs attention names the fixture\'s failing Job');
-    assert.equal(read.summary.text, expected.summary);
     assert.deepEqual(landing, { name: identity.context, status: 'Connected', version: new Map(expected.cluster).get('Kubernetes version') }, 'the landing lists the connection of the current context, Connected, with the version kubectl says the server is');
   });
 

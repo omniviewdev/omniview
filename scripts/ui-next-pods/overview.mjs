@@ -3,8 +3,7 @@
 // failure mode without a cluster. The browser part is `checkOverview` and `readOverviewDom` in parity.mjs; kubectl is read there too.
 //
 // What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): two tabs, the plugin's landing, titled Kubernetes (the press on the connection in its table
-// opens the Overview in a NEW tab and leaves it where it is, landing.mjs), and then the Overview, titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; a summary line
-// (`Needs attention · 4 failing`, `Everything is running`, `Checking · Not checked in full yet: Pods, Jobs`); and up to three sections, in this order:
+// opens the Overview in a NEW tab and leaves it where it is, landing.mjs), and then the Overview, titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
 //   attention  (`data-detail-section=attention`, only when something fails) a count beside the title, then one row for each group of failing objects of one kind that share a word: `3 Pods in CrashLoopBackOff` over the first
 //              two names and `and 1 more` (one object: its name, its namespace and what more is known of it, `crashloop · checkout · 1 restart`)
 //   workloads  a table of the kinds Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs: Status (`Needs attention`, `Healthy`, `Loading`), Total, Failing (`None failing`, `3`, `3+`, `Not checked`, a dash)
@@ -82,21 +81,9 @@ function readAttentionRow([title, detail = '']) {
   return { ...row, names: named[1] === '' ? [] : named[1].split(', '), more: named[2] === undefined ? 0 : numberOf(named[2]) };
 }
 
-/** The summary line from the text of its items, in order: the page joins them with a dot. */
-function readSummary(items) {
-  if (items === null || items.length === 0) {
-    return null;
-  }
-
-  const text = items.join(' · ');
-  const failing = /^Needs attention · (\d[\d,]*) failing/.exec(text);
-  return { text, checking: items[0] === 'Checking', everything: text === 'Everything is running', failing: failing === null ? undefined : numberOf(failing[1]) };
-}
-
 /**
  * A snapshot of the page (`readOverviewDom` of parity.mjs) as a model:
  *   tabs        the strip's tabs: `{ title, name, selected }`            headings  the texts of the page's headings of level 1      current  the sidebar's current entries, by name
- *   summary     `{ text, checking, everything, failing }`, null when the page draws no summary line
  *   attention   `{ count, rows }`, null when the page draws no such section; a row is `{ title, detail, kind, count, phrase, names, more, namespace?, extra? }`
  *   workloads   `[{ kind, status, total, failing }]` (the two figures through `readFigure`), null when the page draws no such section
  *   cluster     `[{ label, value, loading }]`, null when the page draws no such section                                           sections  the ids of the sections the page draws, in order
@@ -112,7 +99,6 @@ export function readOverview(dom) {
     tabs: dom.tabs,
     headings: dom.headings,
     current: dom.current,
-    summary: readSummary(dom.summary),
     attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.map(readAttentionRow) },
     workloads: workloads === undefined ? null : workloads.rows.map(([kind, status, total, failing]) => ({ kind, status, total: readFigure(total), failing: readFigure(failing) })),
     cluster: cluster === undefined ? null : cluster.rows.map(([label, value]) => ({ label, value, loading: /\bLoading\b/.test(value) })),
@@ -120,14 +106,14 @@ export function readOverview(dom) {
   };
 }
 
-/** Whether the page has settled: it draws a summary line and the line has stopped saying it is checking. */
-export function isSettled(read) {
-  return read.summary !== null && !read.summary.checking;
-}
-
 /** Whether a row of the Workloads table or of the Cluster section still says Loading. */
 export function hasLoadingRow(read) {
   return (read.workloads ?? []).some((entry) => entry.status === 'Loading') || (read.cluster ?? []).some((entry) => entry.loading);
+}
+
+/** Whether the page has settled: it draws the Workloads table and the Cluster section, and no row of either still says Loading. A page that draws no Overview never settles. */
+export function isSettled(read) {
+  return read.workloads !== null && read.cluster !== null && !hasLoadingRow(read);
 }
 
 // --- the expected page ------------------------------------------------------------------------------------------------------------------------------------------------
@@ -210,8 +196,7 @@ const RULES = {
  * kubeconfig's server for the context, and `now` the time in milliseconds. Returns
  *   totals        how many objects of each kind of the Workloads table there are
  *   failing        for each kind that can fail, the sorted ids (`namespace/name`, a Node's name) of the objects that fail
- *   failingCount   how many fail, in all (what the summary and the section's count say)
- *   summary        the summary line of a page that has settled
+ *   failingCount   how many fail, in all (what the section's count says)
  *   cluster        the rows of the Cluster section, `[label, value]`
  */
 export function expectedOverview({ pods, objects, version, server, now }) {
@@ -232,7 +217,6 @@ export function expectedOverview({ pods, objects, version, server, now }) {
     totals: Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.length : ofKind(KIND.get(label).one).length])),
     failing,
     failingCount: total,
-    summary: total > 0 ? `Needs attention · ${grouped(total)} failing` : 'Everything is running',
     cluster: [
       ['Kubernetes version', shortVersion(version)],
       ['Nodes', `${grouped(nodes.length)} · ${grouped(nodes.filter((node) => conditionIs(node, 'Ready', 'True')).length)} ready`],
@@ -374,7 +358,7 @@ function compareCluster(cluster, expected) {
 }
 
 /**
- * The page against kubectl, once it has settled: the problems as readable lines, each starting with the rule that found it (tab, heading, sidebar, sections, summary, attention, named, workloads, total, status,
+ * The page against kubectl, once it has settled: the problems as readable lines, each starting with the rule that found it (tab, heading, sidebar, sections, attention, named, workloads, total, status,
  * failing, cluster, and the two rules of a row of the page in any frame, loading and healthy); empty when the page says what kubectl says. A page that draws no Overview fails the rules that see it and is never skipped.
  *   read       `readOverview` of a snapshot                  expected   `expectedOverview`                  context, id   the connection's NAME (the context kubectl calls current) and the ID the host lists for it
  */
@@ -383,12 +367,6 @@ export function compareOverview(read, expected, { context, id } = {}) {
   const wanted = expected.failingCount > 0 ? ['attention', 'workloads', 'cluster'] : ['workloads', 'cluster'];
   if (JSON.stringify(read.sections) !== JSON.stringify(wanted)) {
     problems.push(`sections: the page draws ${read.sections.length === 0 ? 'no section' : read.sections.join(', ')}, wanted ${wanted.join(', ')}`);
-  }
-
-  if (read.summary === null) {
-    problems.push(`summary: the page draws no summary line, wanted ${JSON.stringify(expected.summary)}`);
-  } else if (read.summary.text !== expected.summary) {
-    problems.push(`summary: the page says ${JSON.stringify(read.summary.text)}, wanted ${JSON.stringify(expected.summary)}`);
   }
 
   if (read.attention !== null) problems.push(...compareAttention(read.attention, expected));
@@ -401,7 +379,7 @@ export function compareOverview(read, expected, { context, id } = {}) {
 
 /**
  * What the page may never say in any frame, from the press to the end: no fake zero. A row of the Workloads table that says Loading has read nothing whole, so its Failing figure is a dash or Not checked and never None failing
- * or a count; a row of the Cluster section that says Loading shows no number; the summary line does not say Everything is running while a row says Loading; and a row says Healthy only over None failing. Returns readable
+ * or a count; a row of the Cluster section that says Loading shows no number; and a row says Healthy only over None failing. Returns readable
  * lines, each starting with the rule (loading, healthy); empty when the frame breaks none.
  */
 export function frameProblems(read) {
@@ -418,13 +396,6 @@ export function frameProblems(read) {
 
   for (const entry of (read.cluster ?? []).filter((candidate) => candidate.loading && /\d/.test(candidate.value))) {
     problems.push(`loading: the Cluster row ${entry.label} says Loading and shows a number (${JSON.stringify(entry.value)})`);
-  }
-
-  if (read.summary?.everything === true) {
-    const waiting = [...(read.workloads ?? []).filter((entry) => entry.status === 'Loading').map((entry) => entry.kind), ...(read.cluster ?? []).filter((entry) => entry.loading).map((entry) => entry.label)];
-    if (waiting.length > 0) {
-      problems.push(`loading: the summary says "Everything is running" while ${waiting.join(', ')} ${waiting.length === 1 ? 'says' : 'say'} Loading`);
-    }
   }
 
   return problems;
