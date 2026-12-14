@@ -17,7 +17,7 @@ omniview-dev --help
 
 For source development, bootstrap the CLI through the public task, which prints
 its actual immutable absolute executable path. The host consumes the published
-plugin SDK declared in `go.mod`, currently [v0.41.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.41.0):
+plugin SDK declared in `go.mod`, currently [v0.43.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.43.0):
 
 ```sh
 DEV="$(task --silent dev:cli:build)"
@@ -487,13 +487,13 @@ is cloned, fetched or added automatically, and consumer Go files are never
 edited. `--reviewed-sdk-revision` stays removed.
 
 Published mode accepts a released tag at or above the controller's own pinned
-SDK (`devsdk.FloorVersion`, currently `v0.41.0`) whose module and go.mod checksums
+SDK (`devsdk.FloorVersion`, currently `v0.43.0`) whose module and go.mod checksums
 equal a row of the controller's compiled-in reviewed-release table. The table is
 append-only and retains `v0.17.0`, `v0.18.0`, `v0.19.0`, `v0.19.2`, `v0.19.3`,
 `v0.20.0`, `v0.21.0`, `v0.22.0`, `v0.22.1`, `v0.23.0`, `v0.24.0`, `v0.25.0`,
 `v0.26.0`, `v0.28.0`, `v0.29.0`, `v0.30.0`, `v0.31.0`, `v0.32.0`, `v0.33.0`,
 `v0.34.0`, `v0.35.0`, `v0.36.0`, `v0.37.0`, `v0.38.0`, `v0.39.0`, `v0.40.0`,
-and `v0.41.0`; the current pin's row equals the controller's own `go.sum` lines.
+`v0.41.0`, `v0.42.0`, and `v0.43.0`; the current pin's row equals the controller's own `go.sum` lines.
 A branch's own `go.sum` cannot attest itself: it must agree with a row the
 controller already reviewed. An unknown version or a different checksum
 tuple is refused with `sdk_release_untrusted` (exit 4), saying the release is not
@@ -990,7 +990,7 @@ with no vault and no cloud account. It is laid out as the other fixtures are
 (`e2e/fixtures/testbench`, `workspace-probe`): its own Go module, a `plugin.yaml`
 that declares the `credential` capability, `pkg/main.go` and its tests. It requires the
 plugin SDK at the floor that a development workspace admits (`devsdk.FloorVersion`,
-currently `v0.41.0`; its `go.mod` and `go.sum` move with the floor). It starts only
+currently `v0.43.0`; its `go.mod` and `go.sum` move with the floor). It starts only
 in an isolated development workspace, as `testbench` does (it refuses to run
 without the workspace file and state directory variables that the host sets).
 
@@ -1043,8 +1043,12 @@ a type whose words are a plugin's own. The host offers a person only the types t
 runs takes, so that a type that no slot takes could not be entered.
 
 **The explicit issuer.** Issuer `explicit` makes the same tokens, for the same candidates, none of
-which can be renewed, and declares that it revokes them (`credentials issuers` lists it as served).
-When the host stops using such a token it asks the issuer to revoke it, and the issuer ends it: the
+which can be renewed, and declares that it revokes them (`credentials issuers` lists it as served,
+on a build of the host that negotiates `credential.revocation-handle.v1`, which every build from SDK
+`v0.43.0` does; a revoking issuer is not served on a bind that did not agree it). Each lease comes with
+the token's ID as its revocation handle, which is all that the host writes down of the lease; the
+host never keeps the issuer's private state. When the host stops using such a token it asks the
+issuer to revoke it by that handle, and the issuer ends it: the
 endpoint then tells the token as revoked (HTTP 401, `"revoked":true`), and `/fakevault/revoked` lists
 the tokens that were revoked, by ID and time. `credentials revocations` says where each lease stands
 on the host's side: `owed` until the fixture confirms, then `revoked`. A candidate that fails
@@ -1115,8 +1119,8 @@ answers quoted below are as they were. Step 12 was run on the host-wide service.
     ```
 
     That was recorded while the floor was `v0.34.0`. A host pinned to the current
-    floor (`v0.41.0`) refuses plugins below it. Upgrade such a plugin with
-    `go get github.com/omniviewdev/plugin-sdk@v0.41.0`.
+    floor (`v0.43.0`) refuses plugins below it. Upgrade such a plugin with
+    `go get github.com/omniviewdev/plugin-sdk@v0.43.0`.
 
 3. **Run.** `credentials issuers` and `credentials candidates`, and `candidates` for a
     plugin that does not run:

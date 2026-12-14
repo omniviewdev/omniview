@@ -102,8 +102,9 @@ func inState(state leaseState) func(*journalEntry) bool {
 	return func(entry *journalEntry) bool { return entry.state == state }
 }
 
-// A lease that a real issuer made is written down while it is served, and when the host stops using it the issuer is asked to revoke it,
-// silently, with the revision that it was served at and an operation of its own, and the entry says that it is revoked.
+// A lease that a real issuer made is written down while it is served, by the revocation handle that the issuer stated for it, and when the host
+// stops using it the issuer is asked to revoke it, silently, with the revision that it was served at, an operation of its own and that handle
+// and no state, and the entry says that it is revoked. The private state that the issuer gave with the lease is in no record and no file.
 func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
 	ic := newIssuedChain(t)
 	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
@@ -116,7 +117,10 @@ func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
 	require.Equal(t, credentialIssuerExplicit, entry.issuer)
 	require.Equal(t, credentialPluginID, entry.consumer)
 	require.Equal(t, id, entry.recipe)
-	require.Equal(t, []byte("key=revoke-ok;op="+operation), entry.secret.state, "the state is what the issuer returned with the lease")
+	require.Equal(t, []byte("key=revoke-ok;op="+operation+";gen=1"), entry.secret.revocation, "the handle is what the issuer stated with the lease")
+	requireHeldNowhere(t, ic.cf.store, ic.cf.svc.Root(), credentialRenewalStateCanary, "the private state of the lease")
+	held, _ := whereHeld(t, ic.cf.store, ic.cf.svc.Root(), "key=revoke-ok;op="+operation)
+	require.Equal(t, []string{journalID(operation)}, held, "while the handle is in the record of the lease, which the same scan reads")
 	require.Empty(t, ic.revokes(), "nothing is asked while the lease is served")
 
 	require.NoError(t, ic.pm.IssuedCredentials().Delete(t.Context(), id))
@@ -125,6 +129,7 @@ func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
 	require.Equal(t, operation, revokes[0].fields["issue"])
 	require.Equal(t, "true", revokes[0].fields["silent"])
 	require.Equal(t, credentialDigest(entry.secret.handle), revokes[0].fields["handle"], "the issuer was given the handle that the journal holds")
+	require.Equal(t, "1", revokes[0].fields["gen"], "and the revocation handle that it stated, which only it can read")
 	require.Equal(t, strconv.FormatUint(revision, 10), revokes[0].fields["revision"], "the revision that the lease was served at")
 	require.NotEqual(t, operation, revokes[0].fields["op"])
 	require.Len(t, revokes[0].fields["op"], 32)
@@ -132,6 +137,7 @@ func TestAnIssuerProcessThatRevokesIsAskedWhenTheLeaseItMadeEnds(t *testing.T) {
 	require.Nil(t, settled.secret)
 	require.Equal(t, credentialhost.CauseRecipeDeleted, settled.cause)
 	require.Len(t, ic.revokes(), 1)
+	requireHeldNowhere(t, ic.cf.store, ic.cf.svc.Root(), credentialRenewalStateCanary, "the private state of the lease, once it is revoked")
 	ic.requireNothingLeaked()
 }
 
@@ -155,15 +161,17 @@ func TestAnIssuerProcessThatCannotEndALeaseIsAskedOnce(t *testing.T) {
 	}
 }
 
-// A lease that came back with no state is served, the history says that the issuer cannot end it, and the issuer is never asked.
-func TestAnIssuerProcessThatLeavesNoStateIsNeverAsked(t *testing.T) {
+// A lease whose issuer stated it unrevocable is served, the history says that the issuer cannot end it, and the issuer is never asked. It is
+// the statement of the issuer, which the SDK holds apart from a handle that was forgotten.
+func TestAnIssuerProcessThatStatesALeaseUnrevocableIsNeverAsked(t *testing.T) {
 	ic := newIssuedChain(t)
-	id := ic.explicitRecipe(credentialIssuerExplicit, "nostate", nil)
+	id := ic.explicitRecipe(credentialIssuerExplicit, "unrevocable", nil)
 	ic.bindAndStart(id, "conn-1")
 	ic.awaitServed("conn-1")
 	operation := ic.leaseOperation()
 	entry := ic.awaitEntry(operation, inState(leaseUnknown))
-	require.Equal(t, reasonNoState, entry.reason)
+	require.Equal(t, reasonIssuerCannot, entry.reason)
+	require.Nil(t, entry.secret, "there is nothing to revoke it by, and nothing is kept for it")
 
 	require.NoError(t, ic.pm.IssuedCredentials().Delete(t.Context(), id))
 

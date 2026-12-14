@@ -141,7 +141,7 @@ func TestALeaseWhoseRenewalMayHaveWorkedIsRevokedAfterTheExpiryTheCacheHolds(t *
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 }
 
-// A lease that was issued with no state is recorded as one that the issuer cannot end. A renewal that brought the state later makes it a lease
+// A lease that was issued with no handle is recorded as one that the issuer cannot end. A renewal that stated a handle later makes it a lease
 // that can be revoked, and the journal takes it back unless it cannot (it is full, or the store cannot be written): the lease is then revoked
 // from what the cache retires it with, and one failed attempt does not end the duty: it is asked again.
 func TestARenewedLeaseThatTheJournalCannotTakeBackIsRevokedFromWhatTheCacheHolds(t *testing.T) {
@@ -151,7 +151,7 @@ func TestARenewedLeaseThatTheJournalCannotTakeBackIsRevokedFromWhatTheCacheHolds
 	}
 	call, issued := rig.lease(1)
 	require.Equal(t, reasonNoState, rig.entry(call).reason)
-	issued.State = []byte("state-that-a-renewal-brought")
+	issued.RevocationHandle = []byte("handle-that-a-renewal-stated")
 	rig.answering(failing(status.Error(codes.Unavailable, "")))
 	rig.retire(call, issued, credentialhost.CauseWithdrawn)
 	rig.quiet()
@@ -258,6 +258,7 @@ func (rig *revokeRig) renewedHalfWay(t *testing.T) (credentialhost.IssueCall, cr
 	rig.clock.Advance(30 * time.Minute)
 	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
+		lease.RevocationHandle = issued.RevocationHandle
 		lease.IssuerPrivateState = issued.State
 		return lease, nil
 	}
@@ -308,7 +309,7 @@ func TestARenewalThatAnsweredAndThatTheCacheDidNotTakeLeavesTheLeaseToBeRevoked(
 	require.Len(t, rig.revokeCalls(), 1, "the lease that the renewal extended may be alive: the issuer is asked")
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 	r := rig.issued.revoker
-	r.noteRenewed(call.Operation, extended, issued.State) // The note of a renewal that comes after the lease was retired keeps nothing.
+	r.noteRenewed(call.Operation, extended, issued.RevocationHandle) // The note of a renewal that comes after the lease was retired keeps nothing.
 	r.mu.Lock()
 	kept := len(r.renewals)
 	r.mu.Unlock()
@@ -329,10 +330,10 @@ func TestARenewalThatTheCacheTookLeavesNothingToRevokeWhenTheLeaseEndsOfItself(t
 	require.Equal(t, leaseNotNeeded, rig.entry(call).state)
 }
 
-// A lease that was issued with no state is recorded as one that the issuer cannot end. A renewal that brings the state makes it a lease that can
-// be revoked, and the journal says so before the cache retires it: a host that is restarted in between owes it, and revokes it by the state
-// that the renewal brought.
-func TestARenewalThatBringsTheStateOfALeaseThatCameWithNoneMakesItOneThatARestartRevokes(t *testing.T) {
+// A lease that was issued with no handle is recorded as one that the issuer cannot end. A renewal that states a handle makes it a lease that can
+// be revoked, and the journal says so before the cache retires it: a host that is restarted in between owes it, and revokes it by the handle
+// that the renewal stated.
+func TestARenewalThatStatesAHandleForALeaseThatCameWithNoneMakesItOneThatARestartRevokes(t *testing.T) {
 	rig := newRevokeRig(t)
 	rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		return credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour))), nil
@@ -341,7 +342,7 @@ func TestARenewalThatBringsTheStateOfALeaseThatCameWithNoneMakesItOneThatARestar
 	require.Equal(t, reasonNoState, rig.entry(call).reason)
 	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
-		lease.IssuerPrivateState = []byte("state-that-a-renewal-brought")
+		lease.RevocationHandle = []byte("handle-that-a-renewal-stated")
 		return lease, nil
 	}
 
@@ -350,7 +351,7 @@ func TestARenewalThatBringsTheStateOfALeaseThatCameWithNoneMakesItOneThatARestar
 
 	entry := rig.entry(call)
 	require.Equal(t, leaseServing, entry.state, "the lease can be revoked now, and the journal says that it is served")
-	require.Equal(t, []byte("state-that-a-renewal-brought"), entry.secret.state)
+	require.Equal(t, []byte("handle-that-a-renewal-stated"), entry.secret.revocation)
 	// The host is restarted before the cache retires the lease: the one that starts owes what the journal holds as served.
 	second := newRevoker(rig.issued.journal, rig.processOf, rig.backend.source, rig.records.logger, rig.clock)
 	second.unit = func() float64 { return 0.5 }
@@ -360,7 +361,8 @@ func TestARenewalThatBringsTheStateOfALeaseThatCameWithNoneMakesItOneThatARestar
 
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1)
-	require.Equal(t, []byte("state-that-a-renewal-brought"), calls[0].op.IssuerPrivateState)
+	require.Equal(t, []byte("handle-that-a-renewal-stated"), calls[0].op.RevocationHandle)
+	require.Empty(t, calls[0].op.IssuerPrivateState)
 	require.Equal(t, call.Handle, calls[0].op.LeaseHandle)
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 }
@@ -520,15 +522,16 @@ func (rig *revokeRig) awaitCalls(t *testing.T, n int) {
 	}
 }
 
-// A lease whose renewal answered with another private state, and whose answer the cache did not take, is revoked by that state: the cache
-// retires the lease with the state that it held, which is not the one that finds the lease now, and the journal does not lose the newer one to
-// it.
-func TestARenewalThatAnsweredWithAnotherStateAndThatTheCacheDidNotTakeIsRevokedByThatState(t *testing.T) {
+// A lease whose renewal answered with another revocation handle, and whose answer the cache did not take, is revoked by that handle: the cache
+// retires the lease with the handle that it held, which is not the one that finds the lease now, and the journal does not lose the newer one
+// to it.
+func TestARenewalThatAnsweredWithAnotherHandleAndThatTheCacheDidNotTakeIsRevokedByThatHandle(t *testing.T) {
 	rig := newRevokeRig(t)
 	call, issued := rig.lease(1)
 	rig.clock.Advance(30 * time.Minute)
 	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
+		lease.RevocationHandle = []byte("handle-after-the-renewal")
 		lease.IssuerPrivateState = []byte("state-after-the-renewal")
 		return lease, nil
 	}
@@ -536,26 +539,27 @@ func TestARenewalThatAnsweredWithAnotherStateAndThatTheCacheDidNotTakeIsRevokedB
 	require.NoError(t, err)
 	rig.answering(failing(status.Error(codes.Unavailable, "")))
 
-	rig.clock.Advance(30 * time.Minute) // The expiry that the cache holds: it retires the lease with it, and with the state that it held.
+	rig.clock.Advance(30 * time.Minute) // The expiry that the cache holds: it retires the lease with it, and with the handle that it held.
 	rig.retire(call, issued, credentialhost.CauseExpired)
 	rig.quiet()
 
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1)
-	require.Equal(t, []byte("state-after-the-renewal"), calls[0].op.IssuerPrivateState, "the state that the renewal came back with")
-	require.Equal(t, []byte("state-after-the-renewal"), rig.entry(call).secret.state, "which the journal keeps for the next attempt")
+	require.Equal(t, []byte("handle-after-the-renewal"), calls[0].op.RevocationHandle, "the handle that the renewal came back with")
+	require.Empty(t, calls[0].op.IssuerPrivateState, "and never the state")
+	require.Equal(t, []byte("handle-after-the-renewal"), rig.entry(call).secret.revocation, "which the journal keeps for the next attempt")
 	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
 	rig.clock.Advance(revokeBackoffOne)
 	rig.quiet()
 	calls = rig.revokeCalls()
 	require.Len(t, calls, 2)
-	require.Equal(t, []byte("state-after-the-renewal"), calls[1].op.IssuerPrivateState, "and the next attempt")
+	require.Equal(t, []byte("handle-after-the-renewal"), calls[1].op.RevocationHandle, "and the next attempt")
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 }
 
-// A lease that came with no state, whose renewal brought one and whose answer the cache did not take, is retired by the cache with no state,
-// and is revoked all the same: by the state that the renewal brought.
-func TestARenewalThatBroughtTheStateOfALeaseThatCameWithNoneAndThatTheCacheDidNotTakeIsRevokedByIt(t *testing.T) {
+// A lease that came with no handle, whose renewal stated one and whose answer the cache did not take, is retired by the cache with no handle,
+// and is revoked all the same: by the handle that the renewal stated.
+func TestARenewalThatStatedAHandleForALeaseThatCameWithNoneAndThatTheCacheDidNotTakeIsRevokedByIt(t *testing.T) {
 	rig := newRevokeRig(t)
 	rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		return credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour))), nil
@@ -564,7 +568,7 @@ func TestARenewalThatBroughtTheStateOfALeaseThatCameWithNoneAndThatTheCacheDidNo
 	rig.clock.Advance(30 * time.Minute)
 	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
-		lease.IssuerPrivateState = []byte("state-that-a-renewal-brought")
+		lease.RevocationHandle = []byte("handle-that-a-renewal-stated")
 		return lease, nil
 	}
 	_, err := rig.backend.Renew(t.Context(), rig.renewalOf(call, issued))
@@ -576,7 +580,7 @@ func TestARenewalThatBroughtTheStateOfALeaseThatCameWithNoneAndThatTheCacheDidNo
 
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1, "the lease has something to be revoked by, though the cache retired it with nothing")
-	require.Equal(t, []byte("state-that-a-renewal-brought"), calls[0].op.IssuerPrivateState)
+	require.Equal(t, []byte("handle-that-a-renewal-stated"), calls[0].op.RevocationHandle)
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 }
 
@@ -602,7 +606,7 @@ func TestALeaseThatTheJournalHoldsIsNotLeftOutWhenTheEngineHoldsAsManyAsItCan(t 
 	r.mu.Unlock()
 	rig.backend.Retire(credentialhost.RetireCall{
 		Recipe: call.Recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: "a-lease-that-is-not-written-down",
-		Cause: credentialhost.CauseWithdrawn, Handle: call.Handle, Revision: 2, Expiry: time.Time{}, State: issued.State,
+		Cause: credentialhost.CauseWithdrawn, Handle: call.Handle, Revision: 2, Expiry: time.Time{}, RevocationHandle: issued.RevocationHandle,
 	})
 	r.mu.Lock()
 	after := len(r.items)
@@ -643,10 +647,10 @@ func TestTheVerdictOfAnAttemptIsNotWaitedForLongerThanItsBoundAndIsWrittenWhenTh
 	}
 }
 
-// A lease that came with no state, and whose history is not in the journal (the store could not take the record when the lease was made, or the
-// record was pruned since), is written down as served when a renewal brings the state: a host that is restarted before the cache retires it
-// revokes it by that state, as it does a lease that was written down when it was made.
-func TestARenewalThatBringsTheStateOfALeaseWithNoEntryWritesItDownAsServed(t *testing.T) {
+// A lease that came with no handle, and whose history is not in the journal (the store could not take the record when the lease was made, or the
+// record was pruned since), is written down as served when a renewal states a handle: a host that is restarted before the cache retires it
+// revokes it by that handle, as it does a lease that was written down when it was made.
+func TestARenewalThatStatesAHandleForALeaseWithNoEntryWritesItDownAsServed(t *testing.T) {
 	noState := func(rig *revokeRig) {
 		rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
 			return credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour))), nil
@@ -656,7 +660,7 @@ func TestARenewalThatBringsTheStateOfALeaseWithNoEntryWritesItDownAsServed(t *te
 		t.Helper()
 		rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 			lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
-			lease.IssuerPrivateState = []byte("state-that-a-renewal-brought")
+			lease.RevocationHandle = []byte("handle-that-a-renewal-stated")
 			return lease, nil
 		}
 		_, err := rig.backend.Renew(t.Context(), rig.renewalOf(call, issued))
@@ -664,7 +668,7 @@ func TestARenewalThatBringsTheStateOfALeaseWithNoEntryWritesItDownAsServed(t *te
 
 		entry := rig.entry(call)
 		require.Equal(t, leaseServing, entry.state, "the lease is written down as served")
-		require.Equal(t, []byte("state-that-a-renewal-brought"), entry.secret.state)
+		require.Equal(t, []byte("handle-that-a-renewal-stated"), entry.secret.revocation)
 		second := newRevoker(rig.issued.journal, rig.processOf, rig.backend.source, rig.records.logger, rig.clock)
 		second.unit = func() float64 { return 0.5 }
 		t.Cleanup(second.close)
@@ -672,7 +676,7 @@ func TestARenewalThatBringsTheStateOfALeaseWithNoEntryWritesItDownAsServed(t *te
 		awaitQuiet(t, second, rig.clock)
 		calls := rig.revokeCalls()
 		require.Len(t, calls, 1)
-		require.Equal(t, []byte("state-that-a-renewal-brought"), calls[0].op.IssuerPrivateState)
+		require.Equal(t, []byte("handle-that-a-renewal-stated"), calls[0].op.RevocationHandle)
 		require.Equal(t, leaseRevoked, rig.entry(call).state)
 	}
 

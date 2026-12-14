@@ -181,8 +181,8 @@ func (v *vault) issuer() credential.Issuer {
 }
 
 // explicitIssuer is the vault as an issuer that revokes: it makes the same tokens, none of which can be renewed, and ends the one that the host
-// names when it is asked to, as a secrets vault revokes a lease by its ID, which is the state that came back with the lease. A token that was
-// revoked no longer authenticates, and the endpoint lists it by ID (revokedPath).
+// names when it is asked to, as a secrets vault revokes a lease by its ID, which is the revocation handle that came back with the lease. A token
+// that was revoked no longer authenticates, and the endpoint lists it by ID (revokedPath).
 func (v *vault) explicitIssuer() credential.Issuer {
 	return credential.Issuer{
 		ID: explicitIssuerID, Produces: credential.TypeBearer, Requires: nil, Parameters: nil, Revocation: credential.Explicit, Interaction: nil,
@@ -347,9 +347,10 @@ type revocation struct {
 	Candidate string    `json:"candidate"`
 }
 
-// revoke ends the token that the lease is of, which the state that came back with the lease names. It does so once: a second revocation of the
-// same token answers as the first did and changes nothing, and a revocation of one that the vault does not know, as one that it forgot long
-// after it expired, answers that it is revoked: there is nothing left to end.
+// revoke ends the token that the lease is of, which the revocation handle that came back with the lease names, or the state that came back with
+// it for a host that did not negotiate the handle (the SDK drops the handle toward such a host, which then names a lease by its state). It does
+// so once: a second revocation of the same token answers as the first did and changes nothing, and a revocation of one that the vault does not
+// know, as one that it forgot long after it expired, answers that it is revoked: there is nothing left to end.
 func (v *vault) revoke(ctx context.Context, op credential.LeaseOperation) (credential.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return credential.Observation{}, err
@@ -357,7 +358,7 @@ func (v *vault) revoke(ctx context.Context, op credential.LeaseOperation) (crede
 	now := v.now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if held, known := v.byID[string(op.IssuerPrivateState)]; known && held.revoked.IsZero() {
+	if held, known := v.byID[string(leaseName(op))]; known && held.revoked.IsZero() {
 		held.revoked = now
 		v.revoked = append(v.revoked, revocation{At: now, ID: held.id, Candidate: held.candidate})
 		if len(v.revoked) > presentedKept {
@@ -448,12 +449,26 @@ func (v *vault) keep(r *record) {
 	v.byID[r.id] = r
 }
 
-// lease is the token as the SDK takes it: a clone of the token, its expiry, and the ID as the state that a renewal comes back with.
+// leaseName is what names the token that a revocation is of: the revocation handle, and for a host that did not negotiate the handle, the state.
+func leaseName(op credential.LeaseOperation) []byte {
+	if len(op.RevocationHandle) != 0 {
+		return op.RevocationHandle
+	}
+	return op.IssuerPrivateState
+}
+
+// lease is the token as the SDK takes it: a clone of the token, its expiry, the ID as the state that a renewal comes back with, and for a token
+// that its issuer revokes the ID as the revocation handle that a revocation names it by, a value of its own. The ID holds nothing of the token.
+// The state is the ID of such a token as well, for a host that did not negotiate the handle: the SDK drops the handle toward it, and it names
+// the lease by the state. The Omniview host negotiates the handle, writes down the handle alone and never keeps the state.
 func (r *record) lease() credential.IssueResult {
 	lease := credential.Issued(credential.Bearer(bytes.Clone(r.token)), credential.Until(r.expires))
 	lease.Renewable = r.renewable
 	if r.renewable || r.revocable {
 		lease.IssuerPrivateState = []byte(r.id)
+	}
+	if r.revocable {
+		lease.RevocationHandle = []byte(r.id)
 	}
 	return lease
 }

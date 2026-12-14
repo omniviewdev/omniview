@@ -330,7 +330,7 @@ func TestTheValuesThatTheTypedIssuerWasGivenAreToldWithTheTokenByIDAndNeverTheTo
 	}
 }
 
-// The explicit issuer makes the same tokens, none renewable, and its lease carries the token's ID as the state that a revocation names it by.
+// The explicit issuer makes the same tokens, none renewable, and its lease carries the token's ID as the revocation handle that a revocation names it by.
 // A revocation ends the token, once, and is told by ID and never by token; one of a token that the vault does not know is answered as revoked.
 func TestTheExplicitIssuerRevokesTheTokenItMadeOnceAndSaysSoByIDOnly(t *testing.T) {
 	v, moving, said := newTestVault()
@@ -339,31 +339,31 @@ func TestTheExplicitIssuerRevokesTheTokenItMadeOnceAndSaysSoByIDOnly(t *testing.
 		t.Fatal(err)
 	}
 	lease, ok := result.(credential.IssuedLease)
-	if !ok || lease.Renewable || len(lease.IssuerPrivateState) == 0 {
-		t.Fatalf("a lease that cannot be renewed and that names its token by its state: %+v", result)
+	if !ok || lease.Renewable || len(lease.RevocationHandle) == 0 {
+		t.Fatalf("a lease that cannot be renewed and that names its token by its handle: %+v", result)
 	}
 	token := string(lease.Material["token"])
-	if told := v.verify([]byte(token), "/"); string(lease.IssuerPrivateState) != told.ID || !told.Issued || told.Revoked {
-		t.Fatalf("the state of the lease is the ID of the token, which was not revoked: %+v", told)
+	if told := v.verify([]byte(token), "/"); string(lease.RevocationHandle) != told.ID || !told.Issued || told.Revoked {
+		t.Fatalf("the handle of the lease is the ID of the token, which was not revoked: %+v", told)
 	}
 
 	moving.advance(time.Second)
-	first, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState})
+	first, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, RevocationHandle: lease.RevocationHandle})
 	if err != nil || first.Outcome != credential.ObservationRevoked || !first.ObservedAt.Equal(moving.Now()) {
 		t.Fatalf("a revocation of a token that the vault made: %+v %v", first, err)
 	}
 	moving.advance(time.Second)
-	again, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState})
+	again, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, RevocationHandle: lease.RevocationHandle})
 	if err != nil || again.Outcome != credential.ObservationRevoked {
 		t.Fatalf("a second revocation: %+v %v", again, err)
 	}
-	unknown, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: []byte("tok-forgotten")})
+	unknown, err := v.revoke(context.Background(), credential.LeaseOperation{IssuerID: explicitIssuerID, RevocationHandle: []byte("tok-forgotten")})
 	if err != nil || unknown.Outcome != credential.ObservationRevoked {
 		t.Fatalf("a revocation of a token that is not known: %+v %v", unknown, err)
 	}
 
 	revoked := v.listRevoked()
-	if len(revoked) != 1 || revoked[0].ID != string(lease.IssuerPrivateState) || revoked[0].Candidate != "renewable" || !revoked[0].At.Equal(first.ObservedAt) {
+	if len(revoked) != 1 || revoked[0].ID != string(lease.RevocationHandle) || revoked[0].Candidate != "renewable" || !revoked[0].At.Equal(first.ObservedAt) {
 		t.Fatalf("the vault revoked one token, once, at the first revocation: %+v", revoked)
 	}
 	if told := v.verify([]byte(token), "/"); !told.Issued || !told.Revoked || told.ID != revoked[0].ID {

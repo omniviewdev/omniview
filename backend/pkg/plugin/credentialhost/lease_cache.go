@@ -149,12 +149,15 @@ import (
 // from a goroutine of the cache's own with no lock held, so that a window can be told to read the state again.
 //
 // Memory. The material of a lease is wiped at once when the lease is replaced, withdrawn or expired (the copies that were handed
-// out are the callers'). The handle and the issuer's private state are kept until nothing holds a copy of the lease any more,
-// which is when the backend is told that the lease is retired (Retire), and are wiped after that. A lease that was made and not
-// served (refused, or not wanted any more when it landed) is retired at once. What Retire is told is who the lease was made for,
-// by which issue and why it ended (RetireCause), so that a backend that revokes knows what to revoke and whether to. The result of
-// a renewal that is not served is the lease that the entry serves or served, which is retired where that ends: it is wiped, and
-// not retired again. Every type here that holds a lease, a handle or a state renders as a fixed word.
+// out are the callers'). The handle, the issuer's private state and the revocation handle are kept until nothing holds a copy of the
+// lease any more, which is when the backend is told that the lease is retired (Retire), and are wiped after that. A lease that was
+// made and not served (refused, or not wanted any more when it landed) is retired at once. What Retire is told is who the lease was
+// made for, by which issue and why it ended (RetireCause), and how the issuer said that the lease is revoked (its revocation handle,
+// or that it is unrevocable), so that a backend that revokes knows what to revoke and whether to. It is never told the private state:
+// that goes to the issuer with a renewal and nowhere else, since it may hold the credential that renews the lease and no durable record
+// of a lease may hold that (credential.revocation-handle.v1). The result of a renewal that is not served is the lease that the entry
+// serves or served, which is retired where that ends: it is wiped, and not retired again. Every type here that holds a lease, a handle
+// or a state renders as a fixed word.
 //
 // Close. Close ends the context of the attempts, stops every timer, tells the subscribers that their credential is gone
 // (UNBOUND), wipes and retires every lease, and returns when no goroutine of the cache is left and every retirement that a Release,
@@ -384,7 +387,8 @@ type RenewCall struct {
 	IssueOperation string
 	MaxTTL         time.Duration
 	// Handle, Revision and State name the lease that is renewed: its handle, its revision, and the private state of the issuer
-	// that came back with it. The slices are the cache's and are wiped when the call returns.
+	// that came back with it. A renewal is never given the revocation handle: the state names the lease for it. The slices are the
+	// cache's and are wiped when the call returns.
 	Handle   []byte
 	Revision uint64
 	State    []byte
@@ -439,9 +443,15 @@ type RetireCall struct {
 	// Revision is the revision that the lease was served at, and zero for a lease that was made and never served.
 	Handle   []byte
 	Revision uint64
-	// Expiry is when the lease ends of itself, and State the private state of the issuer that came back with it.
+	// Expiry is when the lease ends of itself.
 	Expiry time.Time
-	State  []byte
+	// RevocationHandle is what the issuer said, with the last result of it that the cache took (the issue, or the renewal that said it
+	// again), addresses the lease when it is revoked, and Unrevocable that it said that nothing ends the lease before it expires. A lease
+	// of an issuer that revokes has one of them, and any other lease has neither. The issuer's private state is not here: it renews the
+	// lease, may hold the credential itself and goes back to the issuer with a renewal and nowhere else, so that nothing that a backend
+	// keeps of a lease holds it.
+	RevocationHandle []byte
+	Unrevocable      bool
 }
 
 // Issued is what a backend returns for a call: the lease that the issuer made, whose bytes the cache owns from then on, so that
@@ -457,8 +467,16 @@ type Issued struct {
 	RenewAfter time.Time
 	// Renewable says that the lease can be renewed in place; a lease that cannot is replaced by a new issue.
 	Renewable bool
-	// State is the issuer's private state of the lease, which goes back to it with a renewal and when the lease is retired.
+	// State is the issuer's private state of the lease, which goes back to it with a renewal and nowhere else: it may hold the credential
+	// that renews the lease, so the cache keeps it in memory, wipes it when the lease is retired, and tells no call of the backend of it
+	// but the next Renew.
 	State []byte
+	// RevocationHandle is what an issuer that revokes says addresses the lease when it is revoked (credential.revocation-handle.v1): one
+	// value of 1 to 512 bytes that holds nothing which could serve the credential again, and that a renewal replaces. Unrevocable is its
+	// statement that nothing ends the lease before it expires, in place of a handle. A lease of an issuer that revokes has exactly one of
+	// the two and any other lease neither. The cache hands both to Retire.
+	RevocationHandle []byte
+	Unrevocable      bool
 	// Audience is where the issuer says the lease is for: origin claims in canonical form, which the SDK has already admitted, or none
 	// when the issuer attests no audience (or its plugin did not negotiate the feature that carries it). It is the issuer's statement
 	// for the host to compare with the target a consumer reports, never a grant. The cache owns the slice from then on.
@@ -544,6 +562,11 @@ type grant struct {
 	expiry   time.Time
 	// audience is where the issuer said the lease is for (Issued.Audience).
 	audience []credential.Claim
+	// revocation is how the issuer said that the lease is revoked, with the last result of it that the cache took (Issued.RevocationHandle),
+	// and unrevocable that it said that nothing ends the lease before it expires: what Retire is told of it. A renewal in place replaces
+	// them.
+	revocation  []byte
+	unrevocable bool
 	// renewable is whether the issuer said that the lease can be renewed in place.
 	renewable bool
 	// expiring is the timer of the grant's expiry.
@@ -1566,11 +1589,12 @@ func (c *LeaseCache) retire(g *grant) {
 		g.material.Wipe()
 		clear(g.handle)
 		clear(g.state)
+		clear(g.revocation)
 	}()
 	defer func() { _ = recover() }()
 	c.backend.Retire(RetireCall{
 		protected: protected{}, Recipe: g.entry.recipe, Consumer: g.entry.key.plugin, Credential: g.entry.key.id, Operation: g.operation,
-		Cause: g.cause, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, State: g.state,
+		Cause: g.cause, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, RevocationHandle: g.revocation, Unrevocable: g.unrevocable,
 	})
 }
 
@@ -1651,6 +1675,7 @@ func (c *LeaseCache) Abandon(issuerPlugin string) []string {
 			delete(c.grants, g.digest)
 			clear(g.handle)
 			clear(g.state)
+			clear(g.revocation)
 			abandoned = true
 		}
 	}
@@ -1732,7 +1757,7 @@ func (c *LeaseCache) fly(ctx context.Context, e *entry, fl *flight) {
 	if err == nil && !admit(&issued, e, now) {
 		err = errRefused
 	}
-	if err != nil && (len(issued.Material) > 0 || len(issued.State) > 0) {
+	if err != nil && (len(issued.Material) > 0 || len(issued.State) > 0 || len(issued.RevocationHandle) > 0) {
 		drop = append(drop, discarded(e, fl, issued)...)
 	}
 	c.mu.Lock()
@@ -1781,6 +1806,7 @@ func discarded(e *entry, fl *flight, issued Issued) []*grant {
 	if fl.kind == renewAttempt {
 		issued.Material.Wipe()
 		clear(issued.State)
+		clear(issued.RevocationHandle)
 		return nil
 	}
 	at, _ := issued.Expiry.ExpiresAt()
@@ -1788,8 +1814,8 @@ func discarded(e *entry, fl *flight, issued Issued) []*grant {
 	fl.handle = nil
 	return []*grant{{
 		protected: protected{}, entry: e, handle: handle, digest: [sha256.Size]byte{}, revision: 0, material: issued.Material,
-		state: issued.State, expiry: at, audience: nil, renewable: false, expiring: nil, clones: 0, ended: true,
-		operation: fl.issue.Operation, cause: CauseDiscarded,
+		state: issued.State, expiry: at, audience: nil, revocation: issued.RevocationHandle, unrevocable: issued.Unrevocable, renewable: false,
+		expiring: nil, clones: 0, ended: true, operation: fl.issue.Operation, cause: CauseDiscarded,
 	}}
 }
 
@@ -1883,7 +1909,9 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 	if fl.kind == renewAttempt && g != nil {
 		g.material.Wipe()
 		clear(g.state)
+		clear(g.revocation)
 		g.material, g.state, g.expiry, g.renewable, g.audience = issued.Material, issued.State, at, issued.Renewable, issued.Audience
+		g.revocation, g.unrevocable = issued.RevocationHandle, issued.Unrevocable
 	} else {
 		old := e.cur
 		e.cur = nil
@@ -1892,8 +1920,8 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 		fl.handle = nil
 		g = &grant{
 			protected: protected{}, entry: e, handle: handle, digest: sha256.Sum256(handle), revision: 0, material: issued.Material,
-			state: issued.State, expiry: at, audience: issued.Audience, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
-			operation: fl.issue.Operation, cause: "",
+			state: issued.State, expiry: at, audience: issued.Audience, revocation: issued.RevocationHandle, unrevocable: issued.Unrevocable,
+			renewable: issued.Renewable, expiring: nil, clones: 0, ended: false, operation: fl.issue.Operation, cause: "",
 		}
 		c.grants[g.digest] = g
 		e.cur = g

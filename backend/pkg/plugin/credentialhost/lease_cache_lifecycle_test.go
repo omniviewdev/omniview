@@ -176,7 +176,7 @@ func TestLeaseCacheCloseStopsTheTimersWipesAndRetiresEverythingAndLeavesNoGorout
 	require.Equal(t, []credential.ReplacementStatus{credential.StatusActive, credential.StatusUnbound}, statuses(watch.told()))
 	retired := rig.issuer.retiredLeases()
 	require.Len(t, retired, 1, "the lease is retired though a copy of it is out")
-	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state), "and wiped")
+	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state) && wiped(rig.issuer.lease(0).revocation), "and wiped")
 	rig.cache.Release(held)
 	goroutinesBackTo(t, before, "the cache leaves no goroutine")
 }
@@ -324,14 +324,19 @@ func TestLeaseCacheNothingTheCacheHoldsRendersAHandleMaterialOrState(t *testing.
 	defer cancel()
 	lease := rig.lease()
 	defer rig.cache.Release(lease)
-	secrets := [][]byte{[]byte(canaryMaterial + "-1"), []byte("state-1"), bytes.Clone(lease.Handle), []byte(canarySource)}
+	secrets := [][]byte{
+		[]byte(canaryMaterial + "-1"), []byte("state-1"), []byte("revocation-1"), bytes.Clone(lease.Handle), []byte(canarySource),
+	}
 	var e *entry
 	var g *grant
 	rig.withEntry(func(found *entry) { e, g = found, found.cur })
-	issued := Issued{Type: testType, Material: credential.Material{"token": []byte(canaryMaterial + "-1")}, State: []byte("state-1")}
+	issued := Issued{
+		Type: testType, Material: credential.Material{"token": []byte(canaryMaterial + "-1")}, State: []byte("state-1"),
+		RevocationHandle: []byte("revocation-1"),
+	}
 	hosted := []any{
 		rig.cache, e, g, &flight{}, issued, &issued,
-		RenewCall{Handle: lease.Handle, State: []byte("state-1")}, RetireCall{Handle: lease.Handle, State: []byte("state-1")},
+		RenewCall{Handle: lease.Handle, State: []byte("state-1")}, RetireCall{Handle: lease.Handle, RevocationHandle: []byte("revocation-1")},
 		IssueCall{Recipe: testRecipe(), Operation: "an-operation"}, fmt.Errorf("%w: %s", ErrUnavailable, "fixed"),
 	}
 
@@ -469,17 +474,18 @@ func requireEveryLeaseWipedAndRetiredOnce(t *testing.T, rig *cacheRig, renewable
 	made := rig.issuer.leasesMade()
 	require.Positive(t, made)
 	retired := rig.issuer.retiredLeases()
-	states := map[string]bool{}
+	revocations := map[string]bool{}
 	for _, lease := range retired {
-		require.False(t, states[lease.state], "a lease is retired once")
-		states[lease.state] = true
+		require.False(t, revocations[lease.revocation], "a lease is retired once")
+		revocations[lease.revocation] = true
 	}
 	if !renewable {
 		require.Len(t, retired, made, "every lease that was made is retired")
 	}
 	require.LessOrEqual(t, len(retired), made)
 	for n := range made {
-		require.True(t, wiped(rig.issuer.lease(n).token) && wiped(rig.issuer.lease(n).state), "the lease made %dth is wiped", n)
+		kept := rig.issuer.lease(n)
+		require.True(t, wiped(kept.token) && wiped(kept.state) && wiped(kept.revocation), "the lease made %dth is wiped", n)
 	}
 }
 

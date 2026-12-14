@@ -97,6 +97,7 @@ func (ic *issuedChain) requireNothingLeaked(returned ...error) {
 	all := strings.Join(seen, "\n")
 	require.NotContains(ic.t, all, credentialCanary, "no sentence of the issuer is told")
 	require.NotContains(ic.t, all, "fake.", "and no token of it is")
+	require.NotContains(ic.t, all, credentialRenewalStateCanary, "and nothing of the private state that renews a lease")
 }
 
 // answeringIssuer lets the issuer make its lease, and then answers with an error of the class that it is given for the candidates it
@@ -479,8 +480,8 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers,
-		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation,
-	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name, the parameters that it takes and the inputs of a revocation")
+		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation, protocol.FeatureRevocationHandle,
+	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name, the parameters that it takes, the inputs of a revocation and the handle that it revokes by")
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeaturePresentation, protocol.FeatureSlots,
 		protocol.FeatureTarget,

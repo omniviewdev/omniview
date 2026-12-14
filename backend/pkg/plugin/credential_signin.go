@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -25,8 +26,9 @@ import (
 //  4. presents each prompt of that operation (Present, to which the registry of the issuer plugin's bind forwards them: it is the
 //     credentialhost.Prompter of every bind): it opens the address that the issuer gave in the system's browser, through the host's
 //     opener and its checks, and tells the windows the code to compare or to type (signInSurface);
-//  5. when the issuer answers, wipes the lease that it made: the issuer keeps what the sign-in established where the connection reads it
-//     (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more;
+//  5. when the issuer answers, hands the lease that it made to the engine that revokes if its issuer revokes what it makes (the issuer
+//     ends what a sign-in made as it ends any lease), and wipes it: the issuer keeps what the sign-in established where the connection
+//     reads it (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more;
 //  6. tells the windows how the sign-in ended, with the host's words of a failure, and the window that asked for it starts the
 //     connection again once it is signed in.
 //
@@ -130,7 +132,8 @@ func signingIssuer(inventory credential.Inventory) (credential.IssuerDeclaration
 
 // StartSignIn begins the sign-in of the connection of the plugin through the plugin's issuer that signs its connections in, presenting
 // its prompts on the surface, and answers with its id once it began, without waiting for the person. A connection that has no sign-in
-// that this host can run is refused as ErrSignInUnavailable, and one whose sign-in is under way as ErrSignInBusy, before anything is
+// that this host can run (one of an issuer whose leases it could not end is not: the sign-in would drop a lease that nothing revokes) is
+// refused as ErrSignInUnavailable, and one whose sign-in is under way as ErrSignInBusy, before anything is
 // presented. ctx bounds only the question of whether the issuer offers the connection: the sign-in runs until the issuer answers, a person
 // cancels it (CancelSignIn), or signInTimeout, and the surface is then told how it ended: signed in once the person approved it,
 // ErrSignInNotApproved for a sign-in that the person denied or did not approve in time, the error of the context for one that was
@@ -141,7 +144,7 @@ func (s *IssuedCredentials) StartSignIn(ctx context.Context, pluginID, connectio
 		return "", ErrSignInUnavailable
 	}
 	declared, ok := signingIssuer(process.declarations)
-	if !ok {
+	if !ok || !process.endsItsLeases(declared) {
 		return "", ErrSignInUnavailable
 	}
 	if err := s.offersSignIn(ctx, process, declared.ID, connectionID); err != nil {
@@ -151,22 +154,64 @@ func (s *IssuedCredentials) StartSignIn(ctx context.Context, pluginID, connectio
 	if err != nil {
 		return "", err
 	}
-	go s.runSignIn(signCtx, process, declared.ID, operation, in)
+	go s.runSignIn(signCtx, process, declared, operation, in)
 	return in.id, nil
 }
 
-// runSignIn asks the issuer for the connection of a sign-in that began, interactively under its operation, and tells the surface how it
-// ended once it is forgotten, so that the window that asked for it may start the connection, or sign it in, again.
-func (s *IssuedCredentials) runSignIn(ctx context.Context, process credentialProcess, issuer, operation string, in *signIn) {
+// runSignIn asks the issuer for the connection of a sign-in that began, interactively under its operation, hands the lease that it made
+// to the engine that revokes when its issuer revokes what it makes (retireSignedIn), and tells the surface how it ended once it is
+// forgotten, so that the window that asked for it may start the connection, or sign it in, again.
+func (s *IssuedCredentials) runSignIn(ctx context.Context, process credentialProcess, declared credential.IssuerDeclaration, operation string, in *signIn) {
 	result, err := process.issuer.Issue(ctx, credential.IssueRequest{
-		IssuerID: issuer, CandidateKey: in.key.connection, OperationID: operation, Silent: false, PendingHandle: nil,
+		IssuerID: declared.ID, CandidateKey: in.key.connection, OperationID: operation, Silent: false, PendingHandle: nil,
 		Target: nil, Parameters: nil, MaxTTL: 0, Inputs: nil, ProtectedPromptAnswer: nil,
 	})
+	s.retireSignedIn(ctx, declared, operation, in, result)
 	err = signedIn(result, err)
 	s.endSignIn(operation, in)
 	in.surface.ended(SignInEnded{
 		ID: in.id, PluginID: in.key.plugin, ConnectionID: in.key.connection, Outcome: signInOutcome(err), Code: "", Detail: "",
 	}, err)
+}
+
+// signInCredential and signInLabel name the lease that a sign-in made in the journal, which has no recipe to name it by.
+const (
+	signInCredential credentialhost.CredentialID = "sign-in"
+	signInLabel      string                      = "Sign-in"
+)
+
+// retireSignedIn hands the lease that a sign-in made to the engine that revokes, when its issuer revokes what it makes: the sign-in serves the
+// lease to no one and wipes it, so that a lease that nothing revoked would stay at the issuer until it expires, if ever. The lease is written
+// down as one that was served and then retired, as any other is, so that a host that stops before the issuer has revoked it, or an issuer that
+// cannot be reached, leaves the duty in the journal for the next start; it is listed under signInCredential. A lease that its issuer states
+// unrevocable, or that came with no handle, is owed nothing and is not written down. The issuer's private state is not given to the engine:
+// it never keeps one.
+func (s *IssuedCredentials) retireSignedIn(
+	ctx context.Context, declared credential.IssuerDeclaration, operation string, in *signIn, result credential.IssueResult,
+) {
+	lease, ok := result.(credential.IssuedLease)
+	if !ok || declared.Revocation != credential.Explicit || len(lease.RevocationHandle) == 0 {
+		return
+	}
+	handle := make([]byte, storedHandleBytes)
+	_, _ = rand.Read(handle) // Read never returns an error and always fills the slice.
+	recipe := credentialhost.Recipe{
+		Issuer: credential.IssuerRef{Plugin: in.key.plugin, Issuer: declared.ID}, Type: declared.Produces, Candidate: in.key.connection,
+		Parameters: nil, Inputs: nil, MaxTTL: 0, Revocation: declared.Revocation, Label: signInLabel,
+	}
+	issued := credentialhost.Issued{
+		Type: declared.Produces, Material: nil, Expiry: lease.Expiry, RenewAfter: time.Time{}, Renewable: false, State: nil,
+		RevocationHandle: lease.RevocationHandle, Unrevocable: lease.Unrevocable, Audience: nil,
+	}
+	call := credentialhost.IssueCall{Recipe: recipe, Consumer: in.key.plugin, Credential: signInCredential, Operation: operation, MaxTTL: 0, Handle: handle}
+	if _, err := s.backendOver(nil).noted(context.WithoutCancel(ctx), call, issued); err != nil {
+		return // The lease could not be written down, and noted revoked it at once, from memory.
+	}
+	expiry, _ := lease.Expiry.ExpiresAt()
+	s.revoker.retired(credentialhost.RetireCall{
+		Recipe: recipe, Consumer: in.key.plugin, Credential: signInCredential, Operation: operation, Cause: credentialhost.CauseDiscarded,
+		Handle: handle, Revision: 1, Expiry: expiry, RevocationHandle: lease.RevocationHandle, Unrevocable: false,
+	})
 }
 
 // offersSignIn asks the issuer for its candidates, under the host's deadline of an ask, and says whether the connection is one of them.
@@ -253,13 +298,15 @@ func (s *IssuedCredentials) Present(
 	return credential.PromptPresented, nil
 }
 
-// signedIn is what the issuer's answer to a sign-in comes to: nil for a lease, which is wiped, as is a continuation (an issuer that signs
-// in answers in the call that it was asked in, and one that does not has failed), and the failure of the answer as signInFailure tells it.
+// signedIn is what the issuer's answer to a sign-in comes to: nil for a lease, which is wiped (retireSignedIn took what a revocation needs of
+// it before), as is a continuation (an issuer that signs in answers in the call that it was asked in, and one that does not has failed), and
+// the failure of the answer as signInFailure tells it.
 func signedIn(result credential.IssueResult, err error) error {
 	switch answer := result.(type) {
 	case credential.IssuedLease:
 		answer.Material.Wipe()
 		clear(answer.IssuerPrivateState)
+		clear(answer.RevocationHandle)
 	case credential.Pending:
 		clear(answer.Handle)
 		return ErrCredentialIssuerFailed

@@ -232,7 +232,7 @@ func TestTheEndpointTellsATokenThatWasRevokedAndListsWhatWasRevoked(t *testing.T
 	if code, _ := present(t, client, v.origin, "/api", token); code != http.StatusOK {
 		t.Fatalf("a token that was not revoked authenticates: %d", code)
 	}
-	if _, err = v.revoke(t.Context(), credential.LeaseOperation{IssuerID: explicitIssuerID, IssuerPrivateState: lease.IssuerPrivateState}); err != nil {
+	if _, err = v.revoke(t.Context(), credential.LeaseOperation{IssuerID: explicitIssuerID, RevocationHandle: lease.RevocationHandle}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -243,7 +243,7 @@ func TestTheEndpointTellsATokenThatWasRevokedAndListsWhatWasRevoked(t *testing.T
 	}
 	echoesNone(t, body, token)
 	code, body = present(t, client, v.origin, revokedPath, "")
-	if code != http.StatusOK || !strings.Contains(body, `"id":"`+string(lease.IssuerPrivateState)+`"`) || !strings.Contains(body, `"candidate":"fixed"`) {
+	if code != http.StatusOK || !strings.Contains(body, `"id":"`+string(lease.RevocationHandle)+`"`) || !strings.Contains(body, `"candidate":"fixed"`) {
 		t.Fatalf("the list of what was revoked: %d %s", code, body)
 	}
 	echoesNone(t, body, token)

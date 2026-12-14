@@ -91,9 +91,9 @@ func TestTheObserverOfTheEngineIsToldOfALeaseWhoseEntryMayHaveChanged(t *testing
 	}
 }
 
-// The observer of the engine is told when a renewal that brings the private state of a lease that came with none makes it a lease that is
+// The observer of the engine is told when a renewal that states a revocation handle for a lease that came with none makes it a lease that is
 // written down as served again: the entry that a window reads was history, and is a lease now.
-func TestTheObserverOfTheEngineIsToldWhenARenewalMakesALeaseThatCameWithNoStateOneThatIsServedAgain(t *testing.T) {
+func TestTheObserverOfTheEngineIsToldWhenARenewalMakesALeaseThatCameWithNoHandleOneThatIsServedAgain(t *testing.T) {
 	rig := newRevokeRig(t)
 	rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		return credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour))), nil
@@ -110,7 +110,7 @@ func TestTheObserverOfTheEngineIsToldWhenARenewalMakesALeaseThatCameWithNoStateO
 	})
 	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(time.Hour)))
-		lease.IssuerPrivateState = []byte("state-that-a-renewal-brought")
+		lease.RevocationHandle = []byte("handle-that-a-renewal-stated")
 		return lease, nil
 	}
 

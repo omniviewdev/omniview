@@ -49,9 +49,12 @@ import (
 // by its text.
 //
 // The fourth and fifth, explicit and explicit-login, declare that they revoke their leases (credential.Explicit), the second over the same
-// input as the third. What they make is a lease of a minute that cannot be renewed, whose token is "fake.", the key, ".", and the
-// operation ID, and whose private state is "key=", the key, ";op=" and the operation ID of the issue, which is what their revocation
-// finds the lease by: what a revocation does is decided by the key, as an issuer decides it by what it finds in its state:
+// input as the third. What they make is a lease of a minute whose token is "fake.", the key, ".", and the operation ID, and which they state
+// how to revoke, as the SDK holds an issuer that revokes to (credential.revocation-handle.v1): a revocation handle, "key=", the key, ";op="
+// and the operation ID of the issue, and ";gen=" and a generation, which their revocation finds the lease by, and which a renewal replaces.
+// Each lease also comes with a private state, which is what a renewal finds the lease by and which holds credentialRenewalStateCanary: the
+// host keeps it in memory, and it is in no record of the host, no call to revoke, and nowhere else. What a revocation does is decided by
+// the key, as an issuer decides it by what it finds in its handle:
 //
 //	revoke-ok           the lease is revoked
 //	revoke-unknown      the issuer cannot say
@@ -59,11 +62,13 @@ import (
 //	revoke-hang         the call is not answered until it is ended
 //	revoke-notfound     the issuer answers with a status of not found
 //	revoke-later        the issuer says that it cannot reach the service until the file that the test names (credentialIssuerGateEnv) exists
-//	nostate             the lease comes back with no private state, so that nothing can revoke it
+//	unrevocable         the issuer states that nothing ends the lease before it expires, in place of a handle
+//	renew-revoke        the lease can be renewed: a renewal makes a lease of the next generation, with the handle of it, and revokes as revoke-ok
 //
 // and, for explicit-login, a session that begins with credentialIssuerRejectedSession is rejected (credential.ErrInteractionRequired
 // naming the input), which a login that was replaced is not. Each revocation is written to the file of calls with the key, the operation,
-// the operation of the issue, the revision and the digests of the handle and of the session, never a token, a handle or a state.
+// the operation of the issue, the generation, the revision and the digests of the handle and of the session, never a token, a handle or a
+// state.
 //
 // Its token is "fake.", the key, ".", and the operation ID of the attempt that made it, so that the test knows what a plugin that was
 // served it reads without the issuer ever writing a token down. The issuer writes one line for each call it receives to the file that
@@ -97,6 +102,9 @@ const (
 	// that the issuer cannot use.
 	credentialIssuerRejectedSession  = "rejected."
 	credentialIssuerMalformedSession = "malformed."
+	// credentialRenewalStateCanary begins the private state of every lease of the issuers that revoke, which renews it and may hold the
+	// credential itself: no record of the host, no file of its state root and no call to revoke may hold it.
+	credentialRenewalStateCanary = "CHILD-RENEWAL-STATE-CANARY-2b8f61"
 )
 
 // fakeIssuerCandidates are the candidates that the fake issuer offers.
@@ -150,11 +158,11 @@ func serveFakeIssuer(t *testing.T, id string) {
 			Issue:    issuer.issueChained,
 		}, {
 			ID: credentialIssuerExplicit, Produces: credential.TypeBearer, Revocation: credential.Explicit,
-			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(false), Revoke: issuer.revokeExplicit(false),
+			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(false), Renew: issuer.renewExplicit, Revoke: issuer.revokeExplicit(false),
 		}, {
 			ID: credentialIssuerExplicitLog, Produces: credential.TypeBearer, Revocation: credential.Explicit,
 			Requires: []credential.Slot{{Name: credentialIssuerInput, Accepts: []string{credentialIssuerSessionType}}},
-			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(true), Revoke: issuer.revokeExplicit(true),
+			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(true), Renew: issuer.renewExplicit, Revoke: issuer.revokeExplicit(true),
 		}},
 	}))
 	plugin.Serve()
@@ -162,7 +170,7 @@ func serveFakeIssuer(t *testing.T, id string) {
 
 // explicitCandidates are the candidates of the issuers that revoke.
 func explicitCandidates() []string {
-	return []string{"revoke-ok", "revoke-unknown", "revoke-unavailable", "revoke-hang", "revoke-notfound", "revoke-later", "nostate"}
+	return []string{"revoke-ok", "revoke-unknown", "revoke-unavailable", "revoke-hang", "revoke-notfound", "revoke-later", "unrevocable", "renew-revoke"}
 }
 
 func (f *fakeIssuer) discoverExplicit(context.Context) ([]credential.Candidate, error) {
@@ -175,8 +183,24 @@ func (f *fakeIssuer) discoverExplicit(context.Context) ([]credential.Candidate, 
 	return candidates, nil
 }
 
-// issueExplicit is the issue of the issuers that revoke: a lease of a minute whose state says how to find it, and, for the one that takes
-// an input, a read of the input.
+// explicitLease is what the issuers that revoke make of a candidate: a lease of a minute, with the handle that it is revoked by at the
+// generation, and the state that it is renewed by, or the statement that nothing revokes it where the candidate says so.
+func explicitLease(key, issue string, generation int) credential.IssuedLease {
+	lease := credential.Issued(
+		credential.Material{"token": []byte("fake." + key + "." + issue)}, credential.Until(time.Now().Add(time.Minute)),
+	)
+	if key == "unrevocable" {
+		lease.Unrevocable = true
+		return lease
+	}
+	lease.RevocationHandle = []byte(fmt.Sprintf("key=%s;op=%s;gen=%d", key, issue, generation))
+	lease.IssuerPrivateState = []byte(fmt.Sprintf("%s;key=%s;issue=%s;gen=%d", credentialRenewalStateCanary, key, issue, generation))
+	lease.Renewable = key == "renew-revoke"
+	return lease
+}
+
+// issueExplicit is the issue of the issuers that revoke: a lease that says how it is revoked, and, for the one that takes an input, a read
+// of the input.
 func (f *fakeIssuer) issueExplicit(chained bool) func(context.Context, credential.IssueRequest) (credential.IssueResult, error) {
 	return func(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
 		session := ""
@@ -190,42 +214,59 @@ func (f *fakeIssuer) issueExplicit(chained bool) func(context.Context, credentia
 			lease.Wipe()
 		}
 		f.recordf("issue key=%s silent=%t max_ttl=%d op=%s session=%s", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID, session)
-		lease := credential.Issued(
-			credential.Material{"token": []byte("fake." + in.CandidateKey + "." + in.OperationID)}, credential.Until(time.Now().Add(time.Minute)),
-		)
-		if in.CandidateKey != "nostate" {
-			lease.IssuerPrivateState = []byte("key=" + in.CandidateKey + ";op=" + in.OperationID)
-		}
-		return lease, nil
+		return explicitLease(in.CandidateKey, in.OperationID, 1), nil
 	}
+}
+
+// renewExplicit is the renewal of the issuers that revoke: it finds the lease by the private state that it gave, which the host gives back
+// and which holds the canary, and makes the lease of the next generation, with the handle of it, which replaces the one before. A renewal is
+// never given a handle, which the SDK refuses on both sides.
+func (f *fakeIssuer) renewExplicit(_ context.Context, op credential.LeaseOperation) (credential.IssueResult, error) {
+	key, issue, generation := "", "", 0
+	for _, part := range strings.Split(string(op.IssuerPrivateState), ";") {
+		name, value, _ := strings.Cut(part, "=")
+		switch name {
+		case "key":
+			key = value
+		case "issue":
+			issue = value
+		case "gen":
+			generation, _ = strconv.Atoi(value)
+		}
+	}
+	f.recordf("renew key=%s generation=%d revision=%d silent=%t max_ttl=%d op=%s issue=%s handle=%s",
+		key, generation, op.Revision, op.Silent, int64(op.MaxTTL/time.Second), op.OperationID, issue, credentialDigest(op.LeaseHandle))
+	return explicitLease(key, issue, generation+1), nil
 }
 
 // revokeExplicit is the revocation of the issuers that revoke (see the top of this file).
 func (f *fakeIssuer) revokeExplicit(chained bool) func(context.Context, credential.LeaseOperation) (credential.Observation, error) {
 	return func(ctx context.Context, op credential.LeaseOperation) (credential.Observation, error) {
-		key, issued := "", ""
-		for _, part := range strings.Split(string(op.IssuerPrivateState), ";") {
+		key, issued, generation := "", "", ""
+		for _, part := range strings.Split(string(op.RevocationHandle), ";") {
 			name, value, _ := strings.Cut(part, "=")
 			switch name {
 			case "key":
 				key = value
 			case "op":
 				issued = value
+			case "gen":
+				generation = value
 			}
 		}
 		session, text := "", ""
 		if chained {
 			lease, err := op.Input(ctx, credentialIssuerInput)
 			if err != nil {
-				f.recordf("revoke key=%s op=%s issue=%s input=failed", key, op.OperationID, issued)
+				f.recordf("revoke key=%s op=%s issue=%s gen=%s input=failed", key, op.OperationID, issued, generation)
 				return credential.Observation{}, err
 			}
 			text = string(lease.Material["token"])
 			session = credentialDigest(lease.Material["token"])
 			lease.Wipe()
 		}
-		f.recordf("revoke key=%s op=%s issue=%s revision=%d silent=%t handle=%s session=%s", key, op.OperationID, issued, op.Revision, op.Silent,
-			credentialDigest(op.LeaseHandle), session)
+		f.recordf("revoke key=%s op=%s issue=%s gen=%s revision=%d silent=%t handle=%s session=%s", key, op.OperationID, issued, generation, op.Revision,
+			op.Silent, credentialDigest(op.LeaseHandle), session)
 		if strings.HasPrefix(text, credentialIssuerRejectedSession) {
 			return credential.Observation{}, &credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: credentialIssuerInput, SuggestedIssuer: nil}
 		}

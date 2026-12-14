@@ -155,8 +155,9 @@ type issuerCall struct {
 
 // madeLease is the bytes of a lease that the backend returned, the very slices, which the cache wipes.
 type madeLease struct {
-	token []byte
-	state []byte
+	token      []byte
+	state      []byte
+	revocation []byte
 }
 
 // retiredLease is what the backend was told of a lease that was retired.
@@ -166,8 +167,10 @@ type retiredLease struct {
 	// served says that the lease was served: it was told of at a revision.
 	served bool
 	digest [sha256.Size]byte
-	state  string
-	expiry time.Time
+	// revocation is the revocation handle that Retire was given, and unrevocable the statement that the lease is unrevocable.
+	revocation  string
+	unrevocable bool
+	expiry      time.Time
 	// consumer, credential, operation and cause are whom the lease was made for, by which issue, and why it ended.
 	consumer   string
 	credential CredentialID
@@ -256,13 +259,16 @@ func (s *scriptedIssuer) answer(ctx context.Context, call issuerCall) (Issued, e
 	}
 	s.mu.Lock()
 	serial := len(s.made) + 1
-	made := madeLease{token: fmt.Appendf(nil, "%s-%d", s.prefix, serial), state: fmt.Appendf(nil, "state-%d", serial)}
+	made := madeLease{
+		token: fmt.Appendf(nil, "%s-%d", s.prefix, serial), state: fmt.Appendf(nil, "state-%d", serial),
+		revocation: fmt.Appendf(nil, "revocation-%d", serial),
+	}
 	s.made = append(s.made, made)
 	ttl, renewable := s.ttl, s.renewable
 	s.mu.Unlock()
 	issued := Issued{
 		Type: call.recipe.Type, Material: credential.Material{"token": made.token},
-		Expiry: credential.Until(s.clock.Now().Add(ttl)), Renewable: renewable, State: made.state,
+		Expiry: credential.Until(s.clock.Now().Add(ttl)), Renewable: renewable, State: made.state, RevocationHandle: made.revocation,
 	}
 	if step.shape != nil {
 		step.shape(&issued)
@@ -273,7 +279,8 @@ func (s *scriptedIssuer) answer(ctx context.Context, call issuerCall) (Issued, e
 func (s *scriptedIssuer) Retire(call RetireCall) {
 	s.mu.Lock()
 	retired := retiredLease{
-		recipe: call.Recipe, revision: call.Revision, served: call.Revision != 0, state: string(call.State), expiry: call.Expiry,
+		recipe: call.Recipe, revision: call.Revision, served: call.Revision != 0, revocation: string(call.RevocationHandle),
+		unrevocable: call.Unrevocable, expiry: call.Expiry,
 		consumer: call.Consumer, credential: call.Credential, operation: call.Operation, cause: call.Cause, handle: call.Handle,
 		seen: append([]byte(nil), call.Handle...),
 	}
@@ -735,8 +742,8 @@ func TestLeaseCacheACopyIsWipedByItsReleaseAloneAndAReleaseCountsOnce(t *testing
 	retired := rig.issuer.retiredLeases()
 	require.Len(t, retired, 1, "the lease is retired once, when the last copy is given back")
 	require.True(t, retired[0].served)
-	require.Equal(t, "state-1", retired[0].state, "with the state that the issuer gave it")
-	require.True(t, wiped(rig.issuer.lease(0).state), "and what is left of it is wiped after it was retired")
+	require.Equal(t, "revocation-1", retired[0].revocation, "with the revocation handle that the issuer gave it")
+	require.True(t, wiped(rig.issuer.lease(0).state) && wiped(rig.issuer.lease(0).revocation), "and what is left of it is wiped after it was retired")
 	require.True(t, wiped(retired[0].handle) && len(retired[0].handle) == leaseHandleBytes, "as is its handle")
 }
 
@@ -809,7 +816,7 @@ func TestLeaseCacheALeaseThatTheIssuerShouldNotHaveMadeIsRefusedAndDeliveredToNo
 			retired := rig.issuer.retiredLeases()
 			require.Len(t, retired, 1, "and retired, once")
 			require.False(t, retired[0].served, "as a lease that was never served")
-			require.Equal(t, "state-1", retired[0].state)
+			require.Equal(t, "revocation-1", retired[0].revocation)
 		})
 	}
 }

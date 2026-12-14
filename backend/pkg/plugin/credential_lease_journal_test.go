@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,9 +32,12 @@ const (
 	// journalIssuer is the plugin whose issuer made the leases of these tests, and journalConsumer the plugin that they were served to.
 	journalIssuer   = "vault-issuer"
 	journalConsumer = "kubernetes-consumer"
-	// journalCanaryState is what the issuer gave as the private state of a lease, and journalCanaryHandle the handle of it: 16 bytes.
-	journalCanaryState  = "canary-private-state-b17f3c0a"
-	journalCanaryHandle = "canary-handle-16"
+	// journalCanaryRevocation is what the issuer gave as the revocation handle of a lease, and journalCanaryHandle the host's own handle of
+	// it: 16 bytes.
+	journalCanaryRevocation = "canary-revocation-handle-b17f3c0a"
+	journalCanaryHandle     = "canary-handle-16"
+	// journalCanaryState is what an issuer gave as the private state that renews a lease, which no record of the host holds.
+	journalCanaryState = "canary-private-state-b17f3c0a"
 	// journalLogin is the ID of the credential that the issuer signs in with to revoke.
 	journalLogin = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
@@ -68,7 +73,7 @@ func testJournalEntry(at time.Time, serial int, label string) *journalEntry {
 		typeID: "core.bearer/v1", label: label, created: at, ended: time.Time{}, notAfter: at.Add(time.Hour + 5*time.Minute),
 		last: time.Time{}, next: time.Time{}, settled: time.Time{}, attempts: 0,
 		secret: &journalSecret{
-			protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, state: []byte(journalCanaryState),
+			protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, revocation: []byte(journalCanaryRevocation),
 			inputs: map[string]credentialhost.CredentialID{"vault": journalLogin},
 		},
 	}
@@ -145,7 +150,7 @@ func statesOf(t *testing.T, journal *leaseJournal) map[string]leaseState {
 // journalCanaries are the shapes in which the bytes of the secret could be found, in a file or in a rendering.
 func journalCanaries() []string {
 	var shapes []string
-	for _, canary := range []string{journalCanaryState, journalCanaryHandle} {
+	for _, canary := range []string{journalCanaryRevocation, journalCanaryHandle} {
 		shapes = append(shapes,
 			canary, hex.EncodeToString([]byte(canary)), base64.StdEncoding.EncodeToString([]byte(canary)),
 			base64.RawStdEncoding.EncodeToString([]byte(canary)), base64.URLEncoding.EncodeToString([]byte(canary)),
@@ -160,6 +165,67 @@ func requireNoCanaryOnDisk(t *testing.T, root, what string) {
 	for _, shape := range journalCanaries() {
 		require.Empty(t, filesHolding(t, root, shape), what)
 	}
+}
+
+// shapesOf are the shapes in which the bytes of the text could be found, in a file, a record or a rendering.
+func shapesOf(text string) []string {
+	raw := []byte(text)
+	return []string{
+		text, hex.EncodeToString(raw), base64.StdEncoding.EncodeToString(raw), base64.RawStdEncoding.EncodeToString(raw),
+		base64.URLEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw),
+	}
+}
+
+// whereHeld says where the text is held, in any shape: which records of the store hold it in their ID, their meta or their secret, which
+// are read through the store's key (the files hold a record sealed, so that a scan of the files alone says nothing of what the records
+// hold), and which files of the state root hold it, which is whatever was written in the clear.
+func whereHeld(t *testing.T, store *credentialstore.Store, root, text string) ([]string, []string) {
+	t.Helper()
+	var records, files []string
+	summaries, err := store.List(t.Context(), "", "")
+	require.NoError(t, err)
+	for _, summary := range summaries {
+		record, getErr := store.Get(t.Context(), summary.ID)
+		require.NoError(t, getErr)
+		held := slices.ContainsFunc(shapesOf(text), func(shape string) bool {
+			if bytes.Contains(record.Secret(), []byte(shape)) || strings.Contains(record.ID, shape) {
+				return true
+			}
+			for key, value := range record.Meta {
+				if strings.Contains(key, shape) || strings.Contains(value, shape) {
+					return true
+				}
+			}
+			return false
+		})
+		record.Wipe()
+		if held {
+			records = append(records, summary.ID)
+		}
+	}
+	for _, shape := range shapesOf(text) {
+		files = append(files, filesHolding(t, root, shape)...)
+	}
+	return records, files
+}
+
+// requireHeldNowhere requires that the text, in any shape, is in no record of the store and no file of the state root.
+func requireHeldNowhere(t *testing.T, store *credentialstore.Store, root, text, what string) {
+	t.Helper()
+	records, files := whereHeld(t, store, root, text)
+	require.Empty(t, records, what+": records")
+	require.Empty(t, files, what+": files")
+}
+
+// legacyJournalSecret is the secret of a lease in layout 1, which this host wrote before it kept only the revocation handle: the layout
+// byte, the host's handle, the revision, the issuer's private state, and no inputs. This host reads none.
+func legacyJournalSecret(state string) []byte {
+	out := []byte{1, storedHandleBytes}
+	out = append(out, journalCanaryHandle...)
+	out = binary.BigEndian.AppendUint64(out, 1)
+	out = binary.BigEndian.AppendUint32(out, uint32(len(state)))
+	out = append(out, state...)
+	return append(out, 0)
 }
 
 func mustList(t *testing.T, journal *leaseJournal) []*journalEntry {
@@ -188,7 +254,7 @@ func TestLeaseJournalAnEntryRoundTripsAndWhatTheIssuerGaveIsInTheSecretAlone(t *
 	require.True(t, written.notAfter.Equal(read.notAfter))
 	require.Equal(t, []byte(journalCanaryHandle), read.secret.handle)
 	require.Equal(t, uint64(1), read.secret.revision)
-	require.Equal(t, []byte(journalCanaryState), read.secret.state)
+	require.Equal(t, []byte(journalCanaryRevocation), read.secret.revocation)
 	require.Equal(t, map[string]credentialhost.CredentialID{"vault": journalLogin}, read.secret.inputs)
 
 	record, err := f.store.Get(t.Context(), journalID(written.operation))
@@ -228,10 +294,10 @@ func TestLeaseJournalNothingItHoldsRendersWhatTheIssuerGave(t *testing.T) {
 		}
 	}
 	invalid := f.entry("a lease")
-	invalid.operation = "not an operation, with a canary: " + journalCanaryState
+	invalid.operation = "not an operation, with a canary: " + journalCanaryRevocation
 	err = f.journal.create(t.Context(), invalid)
 	require.ErrorIs(t, err, errLeaseEntryInvalid)
-	require.NotContains(t, err.Error(), journalCanaryState)
+	require.NotContains(t, err.Error(), journalCanaryRevocation)
 	_, err = f.journal.read(t.Context(), "0123456789abcdef0123456789abcdef")
 	require.ErrorIs(t, err, errLeaseNotJournaled)
 	require.Empty(t, f.logs.rendered(), "the journal logs nothing")
@@ -259,7 +325,7 @@ func TestLeaseJournalAnEntryThatReachesAnEndIsRewrittenWithNoSecret(t *testing.T
 			require.Equal(t, leaseOwed, owed.state)
 			require.Equal(t, credentialhost.CauseWithdrawn, owed.cause)
 			require.Equal(t, uint64(7), owed.secret.revision, "the revision that the lease was served at")
-			require.Equal(t, []byte(journalCanaryState), owed.secret.state, "an entry that is owed holds its secret")
+			require.Equal(t, []byte(journalCanaryRevocation), owed.secret.revocation, "an entry that is owed holds its secret")
 			owed.wipe()
 
 			f.clock.advance(time.Minute)
@@ -346,8 +412,22 @@ func TestLeaseJournalARecordThatTheJournalDoesNotWriteIsNotRead(t *testing.T) {
 		}, true},
 		"a secret with another layout": {func(r *credentialstore.Record) {
 			secret := bytes.Clone(r.Secret())
-			secret[0] = 2
+			secret[0] = journalSecretLayout + 1
 			*r = r.WithSecret(secret)
+		}, true},
+		"a secret in layout 1, which held the issuer's private state": {func(r *credentialstore.Record) {
+			*r = r.WithSecret(legacyJournalSecret(journalCanaryState))
+		}, true},
+		"a revocation handle that is empty": {func(r *credentialstore.Record) {
+			*r = r.WithSecret(encodeJournalSecret(&journalSecret{
+				protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, revocation: nil, inputs: nil,
+			}))
+		}, true},
+		"a revocation handle that is over its limit": {func(r *credentialstore.Record) {
+			*r = r.WithSecret(encodeJournalSecret(&journalSecret{
+				protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1,
+				revocation: bytes.Repeat([]byte{'h'}, maxJournalHandleBytes+1), inputs: nil,
+			}))
 		}, true},
 		"a secret that is cut short": {func(r *credentialstore.Record) {
 			*r = r.WithSecret(bytes.Clone(r.Secret()[:len(r.Secret())-1]))
@@ -559,7 +639,7 @@ func TestLeaseJournalAServedEntryIsOwedWhenTheJournalIsOpened(t *testing.T) {
 		require.Equal(t, leaseOwed, entry.state)
 		require.Equal(t, causeRestart, entry.cause)
 		require.True(t, f.clock.Now().Equal(entry.ended))
-		require.Equal(t, []byte(journalCanaryState), entry.secret.state, "what it is revoked by is kept")
+		require.Equal(t, []byte(journalCanaryRevocation), entry.secret.revocation, "what it is revoked by is kept")
 		require.Equal(t, uint64(1), entry.secret.revision)
 		entry.wipe()
 	}
@@ -858,45 +938,51 @@ func TestLeaseJournalRefusesALeaseWithRevisionZero(t *testing.T) {
 	kept.wipe()
 }
 
-// An entry that was settled because the issuer gave nothing to revoke the lease by is the one settled entry that is taken back: a renewal that
-// brought the private state makes the lease one that is served again, with its secret, so that a host that finds it so owes it. An entry that
-// reached an end for any other reason is never changed, a live one has nothing to take back, and the cap of live entries holds.
-func TestLeaseJournalAnEntryThatCameWithNoStateIsTakenBackWhenARenewalBringsIt(t *testing.T) {
+// An entry that was written down, while its lease was served, as one that the issuer cannot end (it stated nothing to revoke it by, or stated
+// the lease unrevocable) is the one settled entry that is taken back: a renewal that stated a revocation handle makes the lease one that is
+// served again, with its secret, so that a host that finds it so owes it. An entry that reached an end for any other reason is never changed,
+// a live one has nothing to take back, and the cap of live entries holds.
+func TestLeaseJournalAnEntryThatCameWithNoHandleIsTakenBackWhenARenewalStatesOne(t *testing.T) {
 	brought := func() *journalSecret {
 		return &journalSecret{
-			protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, state: []byte("state-that-a-renewal-brought"), inputs: nil,
+			protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, revocation: []byte("handle-that-a-renewal-stated"),
+			inputs: nil,
 		}
 	}
-	// settledNoState is an entry as the backend writes it for a lease that came with no state: settled as it is written.
-	settledNoState := func(t *testing.T, f *journalFixture) *journalEntry {
+	// settledWithout is an entry as the backend writes it for a lease that came with no handle: settled as it is written, while its lease is
+	// served, which is why it has no cause.
+	settledWithout := func(t *testing.T, f *journalFixture, reason leaseReason) *journalEntry {
 		t.Helper()
 		entry := f.entry("a lease")
 		entry.secret = nil
-		entry.settle(leaseUnknown, reasonNoState, f.clock.Now())
+		entry.settle(leaseUnknown, reason, f.clock.Now())
 		require.NoError(t, f.journal.create(t.Context(), entry))
 		return entry
 	}
+	settledNoState := func(t *testing.T, f *journalFixture) *journalEntry { return settledWithout(t, f, reasonNoState) }
 
-	t.Run("it is served again, and a host that finds it so owes it", func(t *testing.T) {
-		f := newJournalFixture(t)
-		written := settledNoState(t, f)
-		notAfter := written.notAfter.Add(2 * time.Hour)
+	for name, reason := range map[string]leaseReason{"stated nothing": reasonNoState, "stated it unrevocable": reasonIssuerCannot} {
+		t.Run("it is served again, and a host that finds it so owes it, where the issuer "+name, func(t *testing.T) {
+			f := newJournalFixture(t)
+			written := settledWithout(t, f, reason)
+			notAfter := written.notAfter.Add(2 * time.Hour)
 
-		require.NoError(t, f.journal.takeBack(t.Context(), written.operation, brought(), notAfter))
+			require.NoError(t, f.journal.takeBack(t.Context(), written.operation, brought(), notAfter))
 
-		read, err := f.journal.read(t.Context(), written.operation)
-		require.NoError(t, err)
-		defer read.wipe()
-		require.Equal(t, leaseServing, read.state)
-		require.Equal(t, reasonNone, read.reason)
-		require.True(t, read.settled.IsZero())
-		require.Equal(t, []byte("state-that-a-renewal-brought"), read.secret.state)
-		require.True(t, notAfter.Equal(read.notAfter))
-		recovered, err := f.journal.recover(t.Context(), func(string) bool { return false })
-		require.NoError(t, err)
-		require.Equal(t, 1, recovered)
-		require.Equal(t, map[string]leaseState{written.operation: leaseOwed}, f.states())
-	})
+			read, err := f.journal.read(t.Context(), written.operation)
+			require.NoError(t, err)
+			defer read.wipe()
+			require.Equal(t, leaseServing, read.state)
+			require.Equal(t, reasonNone, read.reason)
+			require.True(t, read.settled.IsZero())
+			require.Equal(t, []byte("handle-that-a-renewal-stated"), read.secret.revocation)
+			require.True(t, notAfter.Equal(read.notAfter))
+			recovered, err := f.journal.recover(t.Context(), func(string) bool { return false })
+			require.NoError(t, err)
+			require.Equal(t, 1, recovered)
+			require.Equal(t, map[string]leaseState{written.operation: leaseOwed}, f.states())
+		})
+	}
 	t.Run("its last instant does not move back", func(t *testing.T) {
 		f := newJournalFixture(t)
 		written := settledNoState(t, f)
@@ -944,7 +1030,7 @@ func TestLeaseJournalAnEntryThatCameWithNoStateIsTakenBackWhenARenewalBringsIt(t
 		require.NoError(t, err)
 		defer read.wipe()
 		require.Equal(t, leaseServing, read.state)
-		require.Equal(t, []byte(journalCanaryState), read.secret.state, "what it holds is not replaced")
+		require.Equal(t, []byte(journalCanaryRevocation), read.secret.revocation, "what it holds is not replaced")
 	})
 	t.Run("the cap of live entries holds, and settling one makes room", func(t *testing.T) {
 		f := newJournalFixture(t)

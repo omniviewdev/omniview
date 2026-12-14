@@ -108,12 +108,15 @@ var _ credentialClient = (*credential.PluginClient)(nil)
 // v0.35.0) is described without presentation and loads as it did. The prompts of issuers are offered too (credential.prompt.v1): the
 // host presents the device code of an issuer that signs in its plugin's connections, for a sign-in that a person asked for
 // (credential_signin.go), and nothing else; a plugin with an issuer that may prompt advertises it, and is told which of its issuers sign
-// in its connections. The inputs of the revocation of a lease, which SDK v0.31.0 added with the others, are not: the host revokes nothing.
+// in its connections. The inputs of the revocation of a lease (credential.lease-inputs.v1) are offered as well, since the host revokes the
+// leases of the issuers that revoke (credential_revoke.go), and so is the revocation handle (credential.revocation-handle.v1): the host
+// writes down, for each lease of such an issuer, the one handle that the issuer states with it and never the private state that renews
+// the lease, which it holds in memory only, so that it serves an issuer that revokes only on a bind that agreed it (unservedReason).
 func credentialOffer() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers, protocol.FeaturePrompt,
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
-		protocol.FeatureLeaseInputs,
+		protocol.FeatureLeaseInputs, protocol.FeatureRevocationHandle,
 	}
 }
 

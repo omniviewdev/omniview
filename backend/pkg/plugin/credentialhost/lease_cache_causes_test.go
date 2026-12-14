@@ -178,9 +178,9 @@ func TestLeaseCacheACauseIsKeptForALeaseThatWaitsForItsCopiesAndTheEndOfTheCache
 	require.Len(t, retired, 2, "the lease that waited for its copy, and the lease that was served")
 	causes := map[string]RetireCause{}
 	for _, lease := range retired {
-		causes[lease.state] = lease.cause
+		causes[lease.revocation] = lease.cause
 	}
-	require.Equal(t, map[string]RetireCause{"state-1": CauseRejected, "state-2": CauseShutdown}, causes)
+	require.Equal(t, map[string]RetireCause{"revocation-1": CauseRejected, "revocation-2": CauseShutdown}, causes)
 	rig.cache.Release(second)
 	rig.cache.Release(replacement)
 	require.Len(t, rig.issuer.retiredLeases(), 2, "a copy that is given back after the end of the cache retires nothing again")
@@ -198,7 +198,8 @@ func TestLeaseCacheTheResultOfARenewalThatIsNotServedIsWipedAndNeverRetired(t *t
 	rig.step(70 * time.Second)
 
 	require.Equal(t, 1, rig.issuer.called(true), "the renewal was made")
-	require.True(t, wiped(rig.issuer.lease(1).token) && wiped(rig.issuer.lease(1).state), "what it returned was wiped")
+	made := rig.issuer.lease(1)
+	require.True(t, wiped(made.token) && wiped(made.state) && wiped(made.revocation), "what it returned was wiped")
 	require.Empty(t, rig.issuer.retiredLeases(), "and nothing was retired for it")
 	again := rig.lease()
 	require.Equal(t, "tok-1", token(again), "the lease that is served is the one that it extended")
@@ -208,7 +209,7 @@ func TestLeaseCacheTheResultOfARenewalThatIsNotServedIsWipedAndNeverRetired(t *t
 	rig.cache.Release(held)
 	retired := rig.issuer.retiredLeases()
 	require.Len(t, retired, 1, "the lease is retired once, where it ends")
-	require.Equal(t, "state-1", retired[0].state, "with what the issuer gave for it")
+	require.Equal(t, "revocation-1", retired[0].revocation, "with what the issuer gave for it")
 	require.Equal(t, rig.issuer.call(0).operation, retired[0].operation, "and the issue that made it, not the renewal")
 }
 
@@ -226,6 +227,7 @@ func TestLeaseCacheALeaseThatWasMadeAndNotServedIsRetiredUnderTheHandleOfItsIssu
 			rig.issuer.script(issuerStep{shape: func(issued *Issued) {
 				shape(issued)
 				issued.State = []byte("state-of-a-lease-that-was-made")
+				issued.RevocationHandle = []byte("revocation-of-a-lease-that-was-made")
 			}})
 
 			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
@@ -236,6 +238,7 @@ func TestLeaseCacheALeaseThatWasMadeAndNotServedIsRetiredUnderTheHandleOfItsIssu
 			require.Len(t, retired, 1)
 			require.Equal(t, CauseDiscarded, retired[0].cause)
 			require.False(t, retired[0].served)
+			require.Equal(t, "revocation-of-a-lease-that-was-made", retired[0].revocation, "it says how to revoke what the issuer made")
 			require.Len(t, retired[0].seen, leaseHandleBytes, "it has a handle")
 			require.Equal(t, rig.issuer.call(0).handle, retired[0].seen, "the one that the issue was given")
 			require.Equal(t, rig.issuer.call(0).operation, retired[0].operation)

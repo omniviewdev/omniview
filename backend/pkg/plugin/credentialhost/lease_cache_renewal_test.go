@@ -167,7 +167,7 @@ func TestLeaseCacheARenewalPublishesANewerRevisionBeforeTheLeaseExpiresAndNothin
 	require.Equal(t, old.Handle, served.Handle, "a renewal in place is the same lease at a new revision")
 	require.Equal(t, "tok-2", token(served))
 	require.Equal(t, "tok-1", token(old), "the copy that was handed out is not changed by it")
-	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state), "the lease that the cache kept is wiped at once")
+	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state) && wiped(rig.issuer.lease(0).revocation), "the lease that the cache kept is wiped at once")
 	require.Empty(t, rig.issuer.retiredLeases(), "a renewal in place retires nothing")
 	identity, ok := rig.current()
 	require.True(t, ok)
@@ -204,7 +204,7 @@ func TestLeaseCacheAnIssueReplacesALeaseThatCannotBeRenewedAndTheOldOneIsRetired
 	require.Len(t, retired, 1)
 	require.True(t, retired[0].served)
 	require.Equal(t, old.Revision, retired[0].revision)
-	require.Equal(t, "state-1", retired[0].state)
+	require.Equal(t, "revocation-1", retired[0].revocation)
 	rig.cache.Release(served)
 }
 
@@ -526,13 +526,13 @@ func TestLeaseCacheARejectionWhileARenewalIsInProgressEndsItAndAnIssueFollows(t 
 			if deaf {
 				require.Equal(t, "tok-3", token(served), "what the renewal returned was not served")
 				require.True(t, wiped(rig.issuer.lease(1).token), "it was wiped")
-				require.True(t, wiped(rig.issuer.lease(1).state), "with its state")
+				require.True(t, wiped(rig.issuer.lease(1).state) && wiped(rig.issuer.lease(1).revocation), "with its state")
 				require.Empty(t, rig.issuer.retiredLeases(), "and not retired: it is the lease that was rejected, which is retired when its copy is given back")
 				rig.cache.Release(first)
 				retired := rig.issuer.retiredLeases()
 				require.Len(t, retired, 1)
 				require.True(t, retired[0].served)
-				require.Equal(t, "state-1", retired[0].state)
+				require.Equal(t, "revocation-1", retired[0].revocation)
 				require.Equal(t, CauseRejected, retired[0].cause)
 			} else {
 				require.Equal(t, "tok-2", token(served))
@@ -555,7 +555,7 @@ func TestLeaseCacheAnEntryThatNothingUsesIsEvictedAfterTheIdleTimeAndNothingIsLe
 	require.Zero(t, rig.clock.pending(), "and every timer of it is stopped")
 	retired := rig.issuer.retiredLeases()
 	require.Len(t, retired, 1, "its lease is retired")
-	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state), "and wiped")
+	require.True(t, wiped(rig.issuer.lease(0).token) && wiped(rig.issuer.lease(0).state) && wiped(rig.issuer.lease(0).revocation), "and wiped")
 	again := rig.lease()
 	require.Equal(t, "tok-2", token(again), "the next call makes the entry again, and a lease of its own")
 	require.Equal(t, 2, rig.recipes.timesAsked())
@@ -727,7 +727,7 @@ func TestLeaseCacheALeaseThatLandsForARecipeThatWasParkedMeanwhileIsNotServed(t 
 	retired := rig.issuer.retiredLeases()
 	require.Len(t, retired, 1)
 	require.False(t, retired[0].served, "and retired as a lease that was never served")
-	require.Equal(t, "state-3", retired[0].state)
+	require.Equal(t, "revocation-3", retired[0].revocation)
 	require.True(t, rig.cache.Reset(rig.who.Plugin, rig.id))
 	rig.settle()
 	require.Equal(t, "tok-4", token(rig.lease()))
@@ -849,4 +849,66 @@ func TestLeaseCacheALeaseWhoseLifeEndedBeforeItLandedIsRefusedAndNotPublishedAsA
 	require.True(t, wiped(rig.issuer.lease(0).token))
 	rig.step(2 * time.Second) // the backoff is over
 	require.Equal(t, "tok-2", token(rig.lease()))
+}
+
+// A renewal states the lease again, and what it states replaces what the issue stated: the lease is retired with the revocation handle of the
+// last renewal that the cache took, and the handle that it replaced is wiped at once. The private state that came with each is for the next
+// renewal alone: the renewal is given it, and Retire is told none of it.
+func TestLeaseCacheARenewalReplacesTheRevocationHandleThatTheLeaseIsRetiredWith(t *testing.T) {
+	rig := newCacheRig(t)
+	rig.issuer.renewable = true
+	rig.recipes.add(rig.who.Plugin, rig.id, loginRecipe(credential.Explicit))
+	held := rig.lease()
+
+	rig.step(70 * time.Second)
+
+	renewed := rig.lease()
+	require.Equal(t, "tok-2", token(renewed), "the lease was renewed in place")
+	require.Equal(t, held.Handle, renewed.Handle)
+	require.True(t, wiped(rig.issuer.lease(0).revocation), "the handle that the renewal replaced is wiped at once")
+	call := rig.issuer.call(1)
+	require.True(t, call.renew)
+	require.Equal(t, "state-1", call.state, "the renewal is given the state of the lease")
+
+	withdrawn(t, rig)
+	rig.cache.Release(held)
+	rig.cache.Release(renewed)
+	retired := rig.issuer.retiredLeases()
+	require.Len(t, retired, 1, "a lease that is renewed in place is one lease")
+	require.Equal(t, "revocation-2", retired[0].revocation, "it is retired by what the last renewal stated")
+	require.False(t, retired[0].unrevocable)
+	require.True(t, wiped(rig.issuer.lease(1).revocation), "and what the cache holds of it is wiped after it was retired")
+}
+
+// An issuer that states a lease unrevocable says so in place of a handle, and the cache hands Retire the statement and no handle, so that
+// the backend settles the lease without a call. A renewal that states it replaces the handle that the issue stated.
+func TestLeaseCacheAStatementThatALeaseIsUnrevocableReachesRetireInPlaceOfAHandle(t *testing.T) {
+	unrevocable := func(issued *Issued) { issued.RevocationHandle, issued.Unrevocable = nil, true }
+	for name, steps := range map[string][]issuerStep{
+		"with the issue":   {{shape: unrevocable}},
+		"with the renewal": {{}, {shape: unrevocable}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newCacheRig(t)
+			rig.issuer.renewable = true
+			rig.recipes.add(rig.who.Plugin, rig.id, loginRecipe(credential.Explicit))
+			rig.issuer.script(steps...)
+			held := rig.lease()
+			leases := []credential.Lease{held}
+			if len(steps) > 1 {
+				rig.step(70 * time.Second)
+				leases = append(leases, rig.lease())
+			}
+
+			withdrawn(t, rig)
+			for _, lease := range leases {
+				rig.cache.Release(lease)
+			}
+
+			retired := rig.issuer.retiredLeases()
+			require.Len(t, retired, 1)
+			require.True(t, retired[0].unrevocable, "the backend is told that nothing ends the lease early")
+			require.Empty(t, retired[0].revocation, "and is given no handle: the one that a renewal replaced is not told")
+		})
+	}
 }
