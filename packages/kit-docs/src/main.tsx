@@ -1,19 +1,21 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  Button, Field, Select, TextInput, ThemeProvider,
-  DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DEFAULT_THEME_ID, DENSITIES, TEXT_SIZES, THEMES,
-  type Density, type TextSize, type ThemeId, type TokenName,
-} from '@omniviewdev/kit';
+import { Button, Field, MenuHost, Select, TextInput, ThemeProvider, TooltipHost, type TokenName } from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import { guidance } from '../content/catalog';
 import { storyPrefix, storyTitle, type NavFile } from '../scripts/nav';
 import type { PropGroup } from '../scripts/props';
 import type { TokenUse } from '../scripts/tokenUsage';
+import { useAppearance } from './appearance';
+import { displayName, exampleSlug } from './exampleName';
+import { Header, PrimaryNav, ResourceLinks, type SiteLink, type SiteLinks } from './Header';
 import { HighlightedCode } from './HighlightedCode';
-import { Preview, type Appearance, type TokenValues } from './Preview';
+import { ComponentRail, NavDrawer, indexNav, noNav, openNavDrawer, type PartPlacement } from './LibraryFinder';
+import { anchors, componentHref, readAnchor, type Target } from './links';
+import { Preview, type TokenValues } from './Preview';
 import { PropsReference } from './PropsReference';
-import { ComponentRail, LibraryFinder, componentHref, indexNav, noNav, type PartPlacement } from './LibraryFinder';
+import { SearchDialog } from './search/SearchDialog';
+import { loadSearch, useSearchShortcut, useWarmSearch } from './search/useSearch';
 import './docs.css';
 import './component-surface.css';
 import './library-finder.css';
@@ -42,19 +44,9 @@ function useJSON<T>(path: string) {
   return result;
 }
 
-const displayName = (name: string) => name
-  .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
-  .replace(/([a-z\d])([A-Z])/g, '$1 $2')
-  .replace(/([a-zA-Z])(\d)/g, '$1 $2');
-
 function readComponent() {
   return new URLSearchParams(window.location.search).get('component');
 }
-
-const defaultAppearance: Appearance = { theme: DEFAULT_THEME_ID, density: DEFAULT_DENSITY, textSize: DEFAULT_TEXT_SIZE };
-const themeOptions = THEMES.map(({ id, name }) => ({ value: id, label: name }));
-const densityOptions = DENSITIES.map((density) => ({ value: density, label: density[0].toUpperCase() + density.slice(1) }));
-const textSizeOptions = TEXT_SIZES.map((size) => ({ value: size, label: `${size}%` }));
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [status, setStatus] = useState('');
@@ -94,7 +86,7 @@ const tokenUseLabels: Record<TokenUse['kind'], string> = {
   composed: 'Composed',
 };
 
-function Inspector({ part, revision, tokenUses, tokenNames, resolved, overrides, setOverrides }: {
+function Inspector({ part, revision, tokenUses, tokenNames, resolved, overrides, setOverrides, focus }: {
   part: string;
   revision: string;
   tokenUses: TokenUse[];
@@ -102,10 +94,20 @@ function Inspector({ part, revision, tokenUses, tokenNames, resolved, overrides,
   resolved: TokenValues;
   overrides: TokenValues;
   setOverrides: (values: TokenValues) => void;
+  /** A token the address points at: the inspector opens on it. */
+  focus: string | undefined;
 }) {
-  const [tokenName, setTokenName] = useState<TokenName>(tokenNames[0]);
+  const [tokenName, setTokenName] = useState<TokenName>(() => tokenNames.find((name) => name === focus) ?? tokenNames[0]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const linked = tokenNames.find((name) => name === focus);
+    if (!linked) return;
+    setTokenName(linked);
+    setDraft(overrides[linked] ?? '');
+    setError('');
+  }, [focus]);
   const formRef = useRef<HTMLFormElement>(null);
   const valueProperty = tokenValueProperty(tokenName);
   const sourceRoot = `https://github.com/omniviewdev/omniview/blob/${revision}/packages/kit`;
@@ -242,7 +244,11 @@ const componentSections = [
 
 type ComponentSection = (typeof componentSections)[number][0];
 
+// An anchor of a prop or a token is in its own section; an anchor of an example is in the playground, which is also where an unknown hash lands.
 function sectionForHash(hash: string): ComponentSection {
+  const target = readAnchor(hash);
+  if (target?.kind === 'prop') return 'props';
+  if (target?.kind === 'token') return 'tokens';
   return componentSections.find(([id]) => `#${id}` === hash)?.[0] ?? 'playground';
 }
 
@@ -291,31 +297,47 @@ function useComponentSection() {
     setHash(nextHash);
   }
 
-  return { section, navigateSection };
+  return { section, hash, navigateSection };
 }
 
-function ComponentDoc({ part, placement, revision, catalogPart, appearance, setAppearance }: {
+/** The example an address names, else the one the page opens on: `Default`, else `Primary`, else the first. */
+function exampleFor(examples: readonly Example[], part: string, target: Target | undefined) {
+  const named = target?.kind === 'example' ? examples.findIndex(({ group, name }) => group === part && exampleSlug(name) === target.name) : -1;
+  if (named >= 0) return named;
+  const standard = examples.findIndex(({ group, name }) => group === part && name === 'Default');
+  if (standard >= 0) return standard;
+  const primary = examples.findIndex(({ group, name }) => group === part && name === 'Primary');
+  return primary >= 0 ? primary : 0;
+}
+
+function ComponentDoc({ part, placement, revision, catalogPart }: {
   part: string;
   placement: PartPlacement;
   revision: string;
   catalogPart: CatalogPart;
-  appearance: Appearance;
-  setAppearance: (value: Appearance) => void;
 }) {
   const guide = guidance[part];
+  const appearance = useAppearance();
   const { examples, propGroups, tokenUsage } = catalogPart;
-  const { section, navigateSection } = useComponentSection();
+  const { section, hash, navigateSection } = useComponentSection();
+  const target = readAnchor(hash);
   const tokenNames = useMemo(() => [...new Set(tokenUsage.map(({ name }) => name))], [tokenUsage]);
-  const [exampleIndex, setExampleIndex] = useState(() => {
-    const standard = examples.findIndex(({ group, name }) => group === part && name === 'Default');
-    if (standard >= 0) return standard;
-    const primary = examples.findIndex(({ group, name }) => group === part && name === 'Primary');
-    return primary >= 0 ? primary : 0;
-  });
+  const [exampleIndex, setExampleIndex] = useState(() => exampleFor(examples, part, target));
   const [overrides, setOverrides] = useState<TokenValues>({});
   const [resolved, setResolved] = useState<TokenValues>({});
+
+  // A link to another example of this component changes the address, not the component: follow it.
+  useEffect(() => {
+    if (target?.kind === 'example') setExampleIndex(exampleFor(examples, part, target));
+  }, [hash]);
+
+  // A link to a prop brings its row into view once the props are on the page.
+  useLayoutEffect(() => {
+    if (target?.kind !== 'prop') return;
+    document.getElementById(anchors.prop(target.name))?.scrollIntoView({ block: 'center' });
+  }, [hash, section]);
   const example = examples[exampleIndex];
-  const story = `${storyPrefix(storyTitle(placement.category, placement.label, example.group !== part))}--${displayName(example.name).toLowerCase().replaceAll(' ', '-')}`;
+  const story = `${storyPrefix(storyTitle(placement.category, placement.label, example.group !== part))}--${exampleSlug(example.name)}`;
   const revisionPath = `./revisions/${revision}`;
   const exampleOptions = examples
     .map(({ group, name }, index) => ({
@@ -359,20 +381,6 @@ function ComponentDoc({ part, placement, revision, catalogPart, appearance, setA
               <Field label="Example" layout="stacked">
                 <Select value={String(exampleIndex)} options={exampleOptions} onValueChange={(value) => setExampleIndex(Number(value))} />
               </Field>
-              <details className="appearance-disclosure">
-                <summary>Appearance</summary>
-                <div className="appearance-controls">
-                  <Field label="Theme" layout="stacked">
-                    <Select value={appearance.theme} options={themeOptions} onValueChange={(value) => setAppearance({ ...appearance, theme: value as ThemeId })} />
-                  </Field>
-                  <Field label="Density" layout="stacked">
-                    <Select value={appearance.density} options={densityOptions} onValueChange={(value) => setAppearance({ ...appearance, density: value as Density })} />
-                  </Field>
-                  <Field label="Text size" layout="stacked">
-                    <Select value={appearance.textSize} options={textSizeOptions} onValueChange={(value) => setAppearance({ ...appearance, textSize: value as TextSize })} />
-                  </Field>
-                </div>
-              </details>
             </div>
             <div id="live-preview" className="canvas">
               <Preview part={part} group={example.group} name={example.name} appearance={appearance} overrides={overrides} tokenNames={tokenNames} onReadTokens={setResolved} />
@@ -385,7 +393,7 @@ function ComponentDoc({ part, placement, revision, catalogPart, appearance, setA
           <div className="token-workspace" hidden={section !== 'tokens'}>
             <p className="section-intro">Try scoped overrides and see the effect in the live preview. Not every token affects the selected example.</p>
             {tokenNames.length > 0
-              ? <Inspector part={part} revision={revision} tokenUses={tokenUsage} tokenNames={tokenNames} resolved={resolved} overrides={overrides} setOverrides={setOverrides} />
+              ? <Inspector part={part} revision={revision} tokenUses={tokenUsage} tokenNames={tokenNames} resolved={resolved} overrides={overrides} setOverrides={setOverrides} focus={target?.kind === 'token' ? target.name : undefined} />
               : <p className="inline-status">No token uses are recorded for this component.</p>}
           </div>
         </section>
@@ -402,7 +410,7 @@ function ComponentDoc({ part, placement, revision, catalogPart, appearance, setA
             {propGroups.length > 0 ? (
               <>
                 <p className="section-intro props-scroll-note">Swipe or scroll across wide tables to see all columns.</p>
-                <PropsReference groups={propGroups} />
+                <PropsReference groups={propGroups} target={target?.kind === 'prop' ? target.name : undefined} />
               </>
             ) : <p className="inline-status">No props are documented for this component.</p>}
           </section>
@@ -451,6 +459,33 @@ function NotFound({ name, parts, onSelect }: { name: string; parts: string[]; on
   );
 }
 
+const repository = 'https://github.com/omniviewdev/omniview';
+
+/** Every address the header and the drawer point at, for the part on screen (if any). */
+function siteLinks(nav: NavFile, part: string | undefined, placement: PartPlacement | undefined, catalogPart: CatalogPart | undefined): SiteLinks {
+  const { revision } = nav;
+  const pinned = `revisions/${revision}`;
+  const sections: SiteLink[] = [
+    ['components', 'Components'],
+    ['foundations', 'Foundations'],
+  ].flatMap(([id, label]) => {
+    const first = nav.sections.find((section) => section.id === id)?.categories.flatMap((category) => category.parts).find(({ hidden }) => !hidden);
+    return first ? [{ id, label, href: componentHref(first.part), current: placement?.sectionId === id }] : [];
+  });
+  const story = part && placement ? catalogPart?.examples.find(({ group }) => group === part) : undefined;
+  return {
+    primary: revision ? [...sections, { id: 'guides', label: 'Guides', href: `${pinned}/styling.md`, current: false }] : [],
+    storybook: part && placement && story
+      ? `./storybook/?path=/story/${storyPrefix(storyTitle(placement.category, placement.label, false))}--${exampleSlug(story.name)}`
+      : './storybook/',
+    github: `${repository}/tree/${revision || 'main'}/packages/kit${part ? `/src/components/${part}` : ''}`,
+    source: `${repository}/tree/${revision || 'main'}/packages/kit`,
+    api: `${pinned}/api.md`,
+    llms: './llms.txt',
+    ...(part ? { markdown: `${pinned}/components/${part.toLowerCase()}.md` } : {}),
+  };
+}
+
 function App() {
   const catalogResult = useJSON<Catalog>('./catalog.json');
   const navResult = useJSON<NavFile>('./nav.json');
@@ -459,14 +494,20 @@ function App() {
   const nav = navResult && 'data' in navResult ? navResult.data : undefined;
   const placements = useMemo(() => indexNav(nav ?? noNav), [nav]);
   const [requested, setRequested] = useState(readComponent);
-  const [appearance, setAppearance] = useState(defaultAppearance);
+  const [searching, setSearching] = useState(false);
   const moveFocus = useRef(false);
-  const rail = useRef<HTMLElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
   const parts = catalog ? Object.keys(catalog.parts) : [];
   // A name matches whatever its case: `?component=datatable` is DataTable. No name at all is the first component; a name that matches none is "not found".
   const part = requested ? parts.find((name) => name.toLowerCase() === requested.toLowerCase()) : parts[0];
   const missing = catalog && requested && !part ? requested : undefined;
   const selectedPart = part ? catalog?.parts[part] : undefined;
+  const links = useMemo(() => siteLinks(nav ?? noNav, part, part ? placements.get(part) : undefined, selectedPart), [nav, part, placements, selectedPart]);
+
+  const openSearch = useCallback(() => setSearching(true), []);
+  const toggleSearch = useCallback(() => setSearching((open) => !open), []);
+  useSearchShortcut(toggleSearch, openSearch);
+  useWarmSearch(nav?.revision);
 
   useEffect(() => {
     function syncLocation() {
@@ -493,7 +534,8 @@ function App() {
   }, [requested]);
 
   function focusComponent() {
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    // An address that points at a prop has the page scroll to its row.
+    if (readAnchor(window.location.hash)?.kind !== 'prop') window.scrollTo({ top: 0, behavior: 'instant' });
     document.getElementById('component-title')?.focus({ preventScroll: true });
   }
 
@@ -507,6 +549,24 @@ function App() {
     setRequested(name);
   }
 
+  // A page of this app is reached without a reload: the address changes, and the page and the component read it again, as they do for Back.
+  function go(href: string) {
+    if (!href.startsWith('?')) {
+      window.location.assign(href);
+      return;
+    }
+    const [query, anchor] = href.slice(1).split('#');
+    const component = new URLSearchParams(query).get('component');
+    const same = component?.toLowerCase() === readComponent()?.toLowerCase();
+    if (!same) moveFocus.current = true;
+    history.pushState(null, '', href);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    // The component that is already open, with no anchor to go to, starts over at its title.
+    if (same && !anchor) focusComponent();
+  }
+
+  const sections = <PrimaryNav className="site-sections" links={links.primary} onGo={go} />;
+
   return (
     <>
       <a className="skip-link" href="#main" onClick={(event) => {
@@ -514,34 +574,44 @@ function App() {
         const target = document.getElementById('component-title') ?? document.getElementById('main');
         target?.focus();
       }}>Skip to content</a>
-      <header className="site-header">
-        <div className="shell header-inner">
-          <a className="brand" href="./" aria-label="Omniview Kit home">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <path d="M4 7.5h20v13H4zM13.9 7.5v13M4 13.8h9.9" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
-            <span>Omniview <strong>Kit</strong></span>
-          </a>
-          <nav className="resource-links" aria-label="Resources">
-            <a href="./storybook/">Storybook <span aria-hidden="true">↗</span></a>
-            <a href="./llms.txt">llms.txt <span aria-hidden="true">↗</span></a>
-          </nav>
-          <LibraryFinder rail={rail} nav={nav ?? noNav} part={part} onSelect={navigate} />
-        </div>
-      </header>
+      <Header
+        revision={nav?.revision ?? ''}
+        version={nav?.version ?? ''}
+        links={links}
+        onGo={go}
+        onSearch={openSearch}
+        onWarmSearch={() => nav && loadSearch(nav.revision, 'core')}
+        onOpenNav={() => openNavDrawer(drawer.current)}
+      />
       <main id="main" className="shell main-shell" tabIndex={-1}>
-        <ComponentRail railRef={rail} nav={nav ?? noNav} part={part} onSelect={navigate} />
+        <ComponentRail nav={nav ?? noNav} part={part} onSelect={navigate} heading={sections} />
         {!loaded ? <p className="load-status" role="status">Loading the component catalog…</p>
           : catalog && nav && missing !== undefined ? <NotFound name={missing} parts={parts} onSelect={navigate} />
-          : catalog && nav && part && selectedPart ? <ComponentDoc key={part} part={part} placement={placements.get(part)!} revision={catalog.revision} catalogPart={selectedPart} appearance={appearance} setAppearance={setAppearance} />
+          : catalog && nav && part && selectedPart ? <ComponentDoc key={part} part={part} placement={placements.get(part)!} revision={catalog.revision} catalogPart={selectedPart} />
           : <p className="load-status" role="alert">Component catalog unavailable.</p>}
       </main>
+      <NavDrawer drawer={drawer} nav={nav ?? noNav} part={part} onSelect={navigate} heading={sections} footer={<ResourceLinks links={links} />} />
+      {nav && <SearchDialog open={searching} onClose={() => setSearching(false)} revision={nav.revision} placements={placements} onGo={go} />}
     </>
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <ThemeProvider>
-    <App />
-  </ThemeProvider>,
-);
+/** The theme, density and text size come from the header's menu and reach the whole page: Kit's provider sets them on the document. */
+function Root() {
+  const { theme, density, textSize } = useAppearance();
+  useEffect(() => {
+    // The browser's own chrome takes the window's colour.
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--ov-bg-window').trim();
+    if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  }, [theme]);
+  return (
+    <ThemeProvider themeId={theme} density={density} textSize={textSize}>
+      <MenuHost>
+        <TooltipHost />
+        <App />
+      </MenuHost>
+    </ThemeProvider>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Root />);

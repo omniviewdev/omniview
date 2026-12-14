@@ -193,6 +193,8 @@ export type NavFilePart = { part: string; slug: string; label: string; summary: 
 /** The shape of `public/nav.json`. */
 export type NavFile = {
   revision: string;
+  /** The `@omniviewdev/kit` version the revision holds. */
+  version: string;
   sections: {
     id: string;
     label: string;

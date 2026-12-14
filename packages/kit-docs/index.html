@@ -4,9 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Omniview Kit component documentation, live examples, and an isolated token playground." />
-    <meta name="theme-color" content="#141716" />
+    <meta name="theme-color" content="#26282C" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%23141716'/%3E%3Cpath d='M4 7.5h20v13H4zM13.9 7.5v13M4 13.8h9.9' fill='none' stroke='%23a9ebc1' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
     <title>Omniview Kit</title>
+    <script>
+      // Paint the theme the visitor chose before the page does, so that a light theme never flashes dark. Keep the key and the attribute names in step with src/appearance.ts.
+      try {
+        var saved = JSON.parse(localStorage.getItem('kit-docs:appearance') || 'null') || {};
+        var theme = new URLSearchParams(location.search).get('theme') || saved.theme;
+        var root = document.documentElement;
+        if (theme) root.setAttribute('data-ov-theme', theme);
+        if (saved.density) root.setAttribute('data-ov-density', saved.density);
+        if (saved.textSize) root.setAttribute('data-ov-text-size', saved.textSize);
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

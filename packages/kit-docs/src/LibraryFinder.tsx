@@ -1,18 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
 import type { NavFile } from '../scripts/nav';
+import { componentHref } from './links';
 
-export const componentHref = (part: string) => `?component=${encodeURIComponent(part)}`;
+export const noNav: NavFile = { revision: '', version: '', sections: [] };
 
-export const noNav: NavFile = { revision: '', sections: [] };
-
-export type PartPlacement = { section: string; category: string; categoryId: string; label: string };
+export type PartPlacement = { section: string; sectionId: string; category: string; categoryId: string; label: string; summary: string };
 
 /** Where each part sits in the sidebar: its section, category and display name. */
 export function indexNav(nav: NavFile): Map<string, PartPlacement> {
   return new Map(nav.sections.flatMap((section) => section.categories.flatMap((category) => category.parts.map((entry) => [
     entry.part,
-    { section: section.label, category: category.label, categoryId: category.id, label: entry.label },
+    { section: section.label, sectionId: section.id, category: category.label, categoryId: category.id, label: entry.label, summary: entry.summary },
   ] as const))));
 }
 
@@ -63,11 +62,14 @@ type FinderProps = {
   nav: NavFile;
   part: string | undefined;
   onSelect: (name: string) => void;
+  /** What sits above the list: the sections of the site, where the header has no room for them. */
+  heading?: ReactNode;
 };
 
 const searchKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-function Finder({ nav, part, onSelect }: FinderProps) {
+/** The sidebar: a field that narrows the categories where they stand, and the categories, which open and close. Global search is the dialog (`⌘K`); this finds a part by its name or its category. */
+export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
   const [query, setQuery] = useState('');
   const idPrefix = useId();
   const results = useRef<HTMLDivElement>(null);
@@ -109,7 +111,17 @@ function Finder({ nav, part, onSelect }: FinderProps) {
 
   return (
     <nav className="library-finder" aria-label="Components">
-      <SearchField label="Search components" value={query} placeholder="Name or category" onValueChange={setQuery} />
+      {heading}
+      <SearchField
+        label="Filter components"
+        value={query}
+        placeholder="Filter components"
+        onValueChange={setQuery}
+        onSubmit={() => {
+          const first = sections.flatMap((section) => section.categories).find(({ matches }) => matches.length > 0)?.matches[0];
+          if (searching && first) onSelect(first.part);
+        }}
+      />
       <p className="inline-status library-finder-status" role="status">
         {total > 0 && (matchCount === 0 ? 'No matching components.' : searching ? `${matchCount} found` : '')}
       </p>
@@ -151,67 +163,51 @@ function Finder({ nav, part, onSelect }: FinderProps) {
   );
 }
 
-export function ComponentRail({ railRef, ...props }: FinderProps & { railRef: Ref<HTMLElement> }) {
-  return <aside ref={railRef} className="library-rail"><Finder {...props} /></aside>;
+export function ComponentRail(props: FinderProps) {
+  return <aside className="library-rail"><LibraryFinder {...props} /></aside>;
 }
 
-export function LibraryFinder({ rail, onSelect, ...props }: FinderProps & { rail: { readonly current: HTMLElement | null } }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** Open the drawer on the current component. */
+export function openNavDrawer(drawer: HTMLDialogElement | null) {
+  if (!drawer || drawer.open) return;
+  drawer.showModal();
+  revealCurrent(drawer.querySelector('.library-finder-results'));
+  drawer.querySelector('input')?.focus();
+}
+
+/** Below 900 px there is no rail: the same list slides in from the header's navigation button. */
+export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & { drawer: RefObject<HTMLDialogElement | null>; footer?: ReactNode }) {
   const dialogId = useId();
 
-  function showFinder() {
-    const modal = dialog.current;
-    if (!modal) return;
-    if (!modal.open) modal.showModal();
-    revealCurrent(modal.querySelector('.library-finder-results'));
-    modal.querySelector('input')?.focus();
-  }
-
   useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey
-        || event.metaKey === event.ctrlKey || event.key.toLowerCase() !== 'k') return;
-      if (event.composedPath().some((node) => node instanceof HTMLElement && (
-        node.isContentEditable || node.matches('input, textarea, select, [role="textbox"]')
-      ))) return;
-      event.preventDefault();
-      if (rail.current?.getClientRects().length && !dialog.current?.open) {
-        rail.current.querySelector('input')?.focus();
-      } else {
-        showFinder();
-      }
+    function close() {
+      drawer.current?.close();
     }
-    function closeFinder() {
-      dialog.current?.close();
-    }
-    window.addEventListener('keydown', shortcut);
-    window.addEventListener('popstate', closeFinder);
-    return () => {
-      window.removeEventListener('keydown', shortcut);
-      window.removeEventListener('popstate', closeFinder);
-    };
-  }, [rail]);
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [drawer]);
 
   return (
-    <>
-      <span className="library-finder-trigger">
-        <IconButton icon="search" label="Find components" variant="ghost" onClick={(event) => {
-          event.currentTarget.focus();
-          showFinder();
+    <dialog
+      className="library-finder-dialog"
+      ref={drawer}
+      aria-labelledby={dialogId}
+      onClick={(event) => {
+        // A press on the backdrop is a press on the dialog itself.
+        if (event.target === event.currentTarget) drawer.current?.close();
+      }}
+    >
+      <div className="library-finder-drawer">
+        <header className="library-finder-heading">
+          <h2 id={dialogId}>Omniview Kit</h2>
+          <IconButton icon="close" label="Close navigation" variant="ghost" onClick={() => drawer.current?.close()} />
+        </header>
+        <LibraryFinder {...props} onSelect={(name) => {
+          drawer.current?.close();
+          onSelect(name);
         }} />
-      </span>
-      <dialog className="library-finder-dialog" ref={dialog} aria-labelledby={dialogId}>
-        <div className="library-finder-drawer">
-          <header className="library-finder-heading">
-            <h2 id={dialogId}>Find components</h2>
-            <IconButton icon="close" label="Close component finder" variant="ghost" onClick={() => dialog.current?.close()} />
-          </header>
-          <Finder {...props} onSelect={(name) => {
-            dialog.current?.close();
-            onSelect(name);
-          }} />
-        </div>
-      </dialog>
-    </>
+        {footer}
+      </div>
+    </dialog>
   );
 }

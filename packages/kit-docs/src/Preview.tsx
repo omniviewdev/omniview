@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { Density, TextSize, ThemeId, TokenName } from '@omniviewdev/kit';
+import type { TokenName } from '@omniviewdev/kit';
+import type { Appearance } from './appearance';
 
 export type TokenValues = Partial<Record<TokenName, string>>;
-export type Appearance = { theme: ThemeId; density: Density; textSize: TextSize };
 
 type Selection = { part: string; group: string; name: string };
 type Props = Selection & {
@@ -26,6 +26,14 @@ export type PreviewReading = {
 export type PreviewSize = {
   type: 'kit-preview:size';
   height: number;
+};
+
+/** A key the example did not use and the page may: `⌘K` and `/` open search. */
+export type PreviewKey = {
+  type: 'kit-preview:key';
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
 };
 
 export function Preview({ part, group, name, appearance, overrides, tokenNames, onReadTokens }: Props) {
@@ -58,6 +66,21 @@ export function Preview({ part, group, name, appearance, overrides, tokenNames, 
     }
     window.addEventListener('message', resize);
     return () => window.removeEventListener('message', resize);
+  }, []);
+
+  useLayoutEffect(() => {
+    function forward(event: MessageEvent<PreviewKey>) {
+      if (
+        event.origin === window.location.origin &&
+        event.source === frame.current?.contentWindow &&
+        event.data?.type === 'kit-preview:key'
+      ) {
+        const { key, metaKey, ctrlKey } = event.data;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey, ctrlKey, bubbles: true, cancelable: true }));
+      }
+    }
+    window.addEventListener('message', forward);
+    return () => window.removeEventListener('message', forward);
   }, []);
 
   useLayoutEffect(() => {

@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import { groups } from '../content/registry';
-import type { PreviewReading, PreviewSize, PreviewUpdate, TokenValues } from './Preview';
+import type { PreviewKey, PreviewReading, PreviewSize, PreviewUpdate, TokenValues } from './Preview';
+import { searchShortcut } from './search/shortcut';
 
 const parent = window.parent;
 const origin = window.location.origin;
@@ -78,9 +79,18 @@ function handleMessage(event: MessageEvent<PreviewUpdate>) {
   }
 }
 
+// The page's search shortcuts keep working while the focus is in an example: the page hears of the keys it would have heard.
+function forwardShortcut(event: KeyboardEvent) {
+  if (!searchShortcut(event)) return;
+  event.preventDefault();
+  const key: PreviewKey = { type: 'kit-preview:key', key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+  parent.postMessage(key, origin);
+}
+
 function cleanup() {
   window.removeEventListener('message', handleMessage);
   window.removeEventListener('pagehide', handlePageHide);
+  window.removeEventListener('keydown', forwardShortcut);
   root.unmount();
 }
 
@@ -91,5 +101,6 @@ function handlePageHide(event: PageTransitionEvent) {
 // Register before the iframe load event tells the parent to send its first update.
 window.addEventListener('message', handleMessage);
 window.addEventListener('pagehide', handlePageHide);
+window.addEventListener('keydown', forwardShortcut);
 import.meta.hot?.dispose(cleanup);
 render();

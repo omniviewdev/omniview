@@ -12,7 +12,9 @@ pnpm --filter @omniviewdev/kit-docs build
 pnpm --filter @omniviewdev/kit-docs preview --host 127.0.0.1
 ```
 
-Open the URL printed by Vite. Use the component finder (`⌘K` or `Ctrl+K`) or the sidebar, whose categories collapse, to switch components. Open Source, Tokens, Props, or Usage directly from the component heading; these views are linkable, for example `./?component=DataTable#props`. The playground opens first when no section is specified. Preview token changes are local experiments, not a persisted Kit theme.
+Open the URL printed by Vite. Press `⌘K` (`Ctrl+K`) or `/` to search components, examples, props, exports, tokens, icons, themes and guides; the sidebar, whose categories collapse, has a field that narrows the list of components where it stands. Open Source, Tokens, Props, or Usage directly from the component heading; these views are linkable, for example `./?component=DataTable#props`, and so are an example (`#example-two-lines`), a prop (`#prop-onRowActivate`) and a token (`#token-ov-accent`), which is where search points. The playground opens first when no section is specified.
+
+The header's appearance menu sets the theme, density and text size of the whole page and of every preview. The choice is kept in `localStorage`; `?theme=light` shows one link in one theme without keeping it. Preview token changes are local experiments, not a persisted Kit theme.
 
 For tools that do not render JavaScript, start at `./llms.txt`. Follow its pinned links to find component guidance, API declarations, examples, and token data for the same Kit revision.
 
@@ -27,6 +29,14 @@ For authoring, run `pnpm --filter @omniviewdev/kit-docs dev` for the page or `pn
 - Put a new component in a category with `@category <Name>` in the JSDoc of its main export (`<Part>`, else `<Part>Host`, else `use<Part>`), next to its description. The categories are the ones `content/nav.ts` lists; an unlisted name fails the build.
 - Edit `content/nav.ts` only to add or reorder a category, relabel or describe one, move a part against its tag (`components.<Part>.category`), relabel a part, pin its `order` inside the category, or hide it (`hidden: 'nav' | 'all'`). Its `rules` are a fallback for an untagged part: a part placed by a rule or by nothing makes `node scripts/generate.ts --check` fail.
 - Run `node scripts/generate.ts --explain-nav` to see each part's category, which layer placed it (override, tag, export shape, rule or none) and why. The sidebar, `llms.txt`, `nav.json` and the Storybook tree (`Kit/<Category>/<Part>`, parity examples under `QA/`) all read that result.
+
+## Search
+
+The generator writes the search index to `search/<revision>/core.json` (components, examples, tokens, icons, themes, guides) and `api.json` (props, exports, usage tips). Both are MiniSearch indexes read by `src/search/engine.ts`, which also decides how a query is read and ranked. `core.json` loads when the browser is idle, `api.json` on the first keystroke.
+
+- Put the words people type for a part, or for a group of tokens, in `content/search.ts` (`synonyms`: `modal` finds `Sheet` and `ConfirmDialog`). Keep them neutral. A word that names a part or a token group that does not exist fails the build.
+- Put other names for a glyph in `content/icon-tags.ts`. The part, example, prop, export, token and theme names come from Kit source; nothing else needs listing.
+- `node --test "scripts/*.test.ts"` (`pnpm test`, which `pnpm build` runs after it generates) holds the golden queries (`modal`, `dropdown`, `chart`, `useTheme`, `--ov-accent`…) against the shards that were written, and fails when `core.json` is over 60 KB or `api.json` over 90 KB gzipped. A new golden query goes in `scripts/searchIndex.test.ts`.
 
 ## Publish
 

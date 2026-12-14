@@ -1,10 +1,10 @@
 .library-rail {
   position: sticky;
-  top: 16px;
+  top: var(--header-height);
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 32px);
-  padding-block: 24px 16px;
+  max-height: calc(100dvh - var(--header-height));
+  padding-block: 16px;
 }
 
 .library-finder { display: flex; flex-direction: column; min-height: 0; }
@@ -14,10 +14,10 @@
   margin-top: 12px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-color: var(--edge) var(--base);
+  scrollbar-color: var(--ov-border-control) transparent;
 }
 .library-finder-section { padding: 6px 8px 8px 2px; }
-.library-finder-section + .library-finder-section { border-top: 1px solid var(--line); padding-top: 12px; }
+.library-finder-section + .library-finder-section { border-top: 1px solid var(--ov-border-popup); padding-top: 12px; }
 .library-finder-section > .eyebrow { margin: 0 8px 4px; }
 .library-finder-group h3 { margin: 0; font: inherit; }
 .library-finder-toggle {
@@ -27,9 +27,9 @@
   width: 100%;
   padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--ov-radius-tab);
   background: none;
-  color: var(--ink);
+  color: var(--ov-fg);
   font: inherit;
   font-size: .88rem;
   font-weight: 600;
@@ -37,8 +37,8 @@
   text-align: start;
   cursor: pointer;
 }
-.library-finder-toggle:hover { color: var(--mint); }
-.library-finder-toggle:focus-visible { outline-offset: -2px; }
+.library-finder-toggle:hover { background: var(--ov-hover-row); }
+.library-finder-toggle:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
 .library-finder-category { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .library-finder-links { margin: 0 0 4px; padding: 0 0 0 14px; list-style: none; }
 .library-finder-links[hidden] { display: none; }
@@ -46,22 +46,20 @@
   display: block;
   padding: 3px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--quiet);
+  border-radius: var(--ov-radius-tab);
+  color: var(--ov-fg-muted);
   font-size: .88rem;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.library-finder-links a:hover { color: var(--mint); }
+.library-finder-links a:hover { background: var(--ov-hover-row); color: var(--ov-fg); }
 .library-finder-links a[aria-current='page'] {
-  border-color: #34503e;
-  background: var(--green);
-  color: var(--mint);
+  background: var(--ov-selection-active);
+  color: var(--ov-fg);
   font-weight: 650;
 }
-.library-finder-links a:focus-visible { outline-offset: -2px; }
+.library-finder-links a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
 
-.library-finder-trigger { display: none; }
 .library-finder-dialog {
   position: fixed;
   inset: 0 0 0 auto;
@@ -73,12 +71,12 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-inline-start: 1px solid var(--edge);
-  background: var(--deep);
-  color: var(--ink);
+  border-inline-start: 1px solid var(--ov-border-popup);
+  background: var(--ov-bg-dialog);
+  color: var(--ov-fg);
   overflow: hidden;
 }
-.library-finder-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.library-finder-dialog::backdrop { background: rgb(0 0 0 / .5); }
 html:has(.library-finder-dialog[open]) { overflow: hidden; }
 .library-finder-drawer {
   display: flex;
@@ -88,18 +86,16 @@ html:has(.library-finder-dialog[open]) { overflow: hidden; }
   padding: 16px;
 }
 .library-finder-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.library-finder-heading h2 { margin: 0; font-size: 1.2rem; }
+.library-finder-heading h2 { margin: 0; font-size: 1.2rem; letter-spacing: -.02em; }
 .library-finder-drawer input { font-size: max(1rem, 16px); }
 .library-finder-heading button { min-width: 44px; min-height: 44px; }
 .library-finder-drawer .library-finder-links a,
 .library-finder-drawer .library-finder-toggle { padding-block: 10px; }
+.library-finder-drawer .library-finder { flex: 1 1 auto; }
+
+/* The sections of the site, where the header has no room for them: above the list, in the rail and in the drawer. */
+.library-finder > .site-sections { margin-bottom: 12px; }
 
 @media (max-width: 900px) {
   .library-rail { display: none; }
-  .library-finder-trigger { display: inline-flex; flex: 0 0 auto; }
-  .library-finder-trigger button { min-width: 44px; min-height: 44px; }
-}
-
-@media (max-width: 560px) {
-  .header-inner .resource-links { flex-wrap: wrap; justify-content: flex-end; gap: 0 9px; }
 }

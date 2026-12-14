@@ -8,11 +8,14 @@ import {
   DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DEFAULT_THEME_ID, DENSITIES, TEXT_SIZES, THEMES, TOKEN_NAMES,
 } from '../../kit/src/generated/tokenNames.ts';
 import { guidance } from '../content/catalog.ts';
+import { iconTags } from '../content/icon-tags.ts';
 import { nav } from '../content/nav.ts';
+import { synonyms, unusedTokenPart } from '../content/search.ts';
 import { exampleSources, kitInputs, type ExampleSource, type SourceFile } from './exampleSources.ts';
 import { resolveNav, type NavFile, type NavFilePart, type NavSource, type ResolvedNav, type ResolvedPart } from './nav.ts';
 import { readProps } from './props.ts';
-import { readTokenUsage } from './tokenUsage.ts';
+import { searchShards, type ExportKind, type SearchExport, type SearchGuide, type SearchToken } from './searchIndex.ts';
+import { readTokenUsage, type TokenUse } from './tokenUsage.ts';
 
 const docs = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const kit = resolve(docs, '../kit');
@@ -24,6 +27,7 @@ if (!revision) throw new Error('Kit revision not found in repository history');
 const sourceRoot = `https://github.com/omniviewdev/omniview/blob/${revision}/packages/kit`;
 const source = (path: string, line?: number) => `${sourceRoot}/${path}${line === undefined ? '' : `#L${line}`}`;
 const readKit = (path: string) => readFileSync(join(kit, path), 'utf8');
+const kitPackage: { version: string } = JSON.parse(readKit('package.json'));
 const codeFence = (code: string, language = 'ts') => `\`\`\`${language}\n${code.trimEnd()}\n\`\`\``;
 const read = (path: string) => ts.createSourceFile(path, readKit(path), ts.ScriptTarget.Latest, true);
 const names = (values: readonly string[]) => values.map((value) => `\`${value}\``).join(', ');
@@ -90,6 +94,7 @@ function navJson(resolved: ResolvedNav, summaries: ReadonlyMap<string, { summary
   });
   return JSON.stringify({
     revision,
+    version: kitPackage.version,
     sections: resolved.sections.map(({ id, label, categories }) => ({
       id,
       label,
@@ -98,6 +103,109 @@ function navJson(resolved: ResolvedNav, summaries: ReadonlyMap<string, { summary
       })),
     })),
   } satisfies NavFile, null, 2) + '\n';
+}
+
+/** The glyph names, from the `IconName` union that `Icon` draws. */
+function iconNames() {
+  const file = read('src/components/Icon/glyphs.ts');
+  for (const statement of file.statements) {
+    if (!ts.isTypeAliasDeclaration(statement) || statement.name.text !== 'IconName' || !ts.isUnionTypeNode(statement.type)) continue;
+    return statement.type.types.flatMap((member) => ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal) ? [member.literal.text] : []);
+  }
+  throw new Error('Cannot find the IconName union in src/components/Icon/glyphs.ts');
+}
+
+/** What the manifest says of each group of colour roles, from the JSDoc above the group. */
+function tokenGroupDescriptions() {
+  const found = new Map<string, string>();
+  for (const statement of read('tokens/manifest.ts').statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(name) || !['coreColorRoleGroups', 'colorSources'].includes(name.text) || !initializer) continue;
+      const object = ts.isAsExpression(initializer) ? initializer.expression : initializer;
+      if (!ts.isObjectLiteralExpression(object)) continue;
+      for (const property of object.properties) {
+        if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) continue;
+        const text = ts.getJSDocCommentsAndTags(property).filter(ts.isJSDoc)
+          .map((doc) => ts.getTextOfJSDocComment(doc.comment)?.trim()).filter(Boolean).join(' ');
+        if (text) found.set(property.name.text, text.replace(/\s+/g, ' '));
+      }
+    }
+  }
+  return found;
+}
+
+// The tokens that are not colour roles, in the groups a person would look for them in.
+const scaleGroups: readonly (readonly [RegExp, string, string])[] = [
+  [/^--ov-(?:font|text-scale)/, 'typography', 'Font families, font features and the text scale.'],
+  [/^--ov-(?:fs|lh)-/, 'type-scale', 'Font sizes and line heights of the closed type scale.'],
+  [/^--ov-spacing-/, 'spacing', 'The closed spacing scale: padding, margins and gaps.'],
+  [/^--ov-radius-/, 'radii', 'Corner radii by owner: mark, control, tab, popup and island.'],
+  [/^--ov-shadow-/, 'shadows', 'Elevation shadows of tooltips and popups.'],
+  [/^--ov-(?:duration|easing)-/, 'motion', 'How long a part takes to move and how it eases.'],
+  [/^--ov-(?:row|table|control)-/, 'density', 'Row, table and control heights, which the density setting changes.'],
+  [/^--ov-surface-/, 'surfaces', 'Window, content, menu and sheet fills, which the material setting changes.'],
+];
+
+function searchTokens(parts: readonly string[], tokenUsage: Readonly<Record<string, readonly TokenUse[]>>): SearchToken[] {
+  const colors = new Map<string, string>();
+  for (const [group, roles] of Object.entries(COLOR_ROLE_GROUPS)) {
+    for (const role of roles) colors.set(`${TOKEN_PREFIX}${role}`, group);
+  }
+  const descriptions = tokenGroupDescriptions();
+  return TOKEN_NAMES.map((name): SearchToken => {
+    const color = colors.get(name);
+    const scale = scaleGroups.find(([pattern]) => pattern.test(name));
+    const group = color ?? scale?.[1] ?? 'scales-and-other-roles';
+    const direct: string[] = [];
+    const indirect: string[] = [];
+    for (const part of parts) {
+      const uses = tokenUsage[part].filter((use) => use.name === name);
+      if (uses.some(({ kind }) => kind === 'direct')) direct.push(part);
+      else if (uses.length) indirect.push(part);
+    }
+    return { name, kind: color ? 'color' : 'scale', group, description: color ? descriptions.get(group) : scale?.[2], users: [...direct, ...indirect] };
+  });
+}
+
+function apiKind(name: string, declarations: readonly string[]): ExportKind {
+  const keyword = declarations.map((text) => /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(function|const|let|var|class|enum|namespace|type|interface)\b/.exec(text)?.[1])
+    .find(Boolean);
+  switch (keyword) {
+    case 'function': case 'const': case 'let': case 'var':
+      return /^use[A-Z]/.test(name) ? 'hook' : keyword === 'function' ? 'function' : 'const';
+    case 'class': return 'class';
+    case 'enum': return 'enum';
+    case 'type': case 'interface': return 'type';
+    default: throw new Error(`Cannot tell what the public export ${name} declares`);
+  }
+}
+
+/** Every public export, with the part whose page shows it. */
+function searchExports(api: ReadonlyMap<string, string[]>, owners: ReadonlyMap<string, { part?: string; owner: string }>): SearchExport[] {
+  return [...api].map(([name, declarations]) => {
+    const owner = owners.get(name);
+    if (!owner) throw new Error(`Public export ${name} is in no part's barrel, nor in src/theme or src/shared`);
+    return { name, kind: apiKind(name, declarations), ...owner };
+  });
+}
+
+const githubSlug = (heading: string) => heading.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-');
+
+/** The sections of a generated Markdown guide: a heading and the prose under it, without code or link targets. */
+function guideSections(markdown: string, file: string) {
+  const sections: { href: string; heading: string; text: string }[] = [];
+  let fence = false;
+  for (const line of markdown.replaceAll('\r\n', '\n').split('\n')) {
+    if (line.startsWith('```')) fence = !fence;
+    const heading = fence ? undefined : /^#{1,3}\s+(.+)$/.exec(line)?.[1];
+    if (heading) sections.push({ href: `${file}#${githubSlug(heading)}`, heading, text: '' });
+    else if (!fence && sections.length && line.trim()) {
+      const section = sections[sections.length - 1];
+      section.text = `${section.text} ${line.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`/g, '').replace(/^[-*]\s+/, '')}`.trim();
+    }
+  }
+  return sections;
 }
 
 function apiDeclarations(report: string) {
@@ -339,6 +447,45 @@ function generate(check: boolean) {
   }
 
   typecheck(snippets);
+  const shards = searchShards({
+    parts: parts.filter((part) => placement.get(part)!.hidden !== 'all').map((part) => ({
+      part,
+      label: placement.get(part)!.label,
+      category: categoryLabels.get(placement.get(part)!.category)!,
+      summary: guidance[part].summary,
+      exports: barrelValues(`src/components/${part}/index.ts`),
+      examples: examplesByPart.get(part)!.filter(({ group }) => group === part).map(({ name, caption }) => ({ name, caption })),
+      usage: guidance[part].guidance,
+      props: propGroups[part].flatMap(({ name, props }) => props.filter((prop) => !prop.name.startsWith('[')).map((prop) => ({
+        name: prop.name, variant: name.split(' — ')[1] ?? '', type: prop.type, description: prop.description,
+      }))),
+    })),
+    exports: searchExports(api, new Map<string, { part?: string; owner: string }>([
+      ...parts.flatMap((part) => barrelExports(`src/components/${part}/index.ts`).map((name) => [name, { part, owner: placement.get(part)!.label }] as const)),
+      ...barrelExports('src/theme/index.ts').map((name) => [name, { owner: 'Theming' }] as const),
+      ...barrelExports('src/shared/index.ts').map((name) => [name, { owner: 'Shared' }] as const),
+    ])),
+    tokens: searchTokens(parts, tokenUsage),
+    icons: iconNames(),
+    themes: THEMES,
+    guides: [
+      {
+        title: 'Styling & setup',
+        sections: guideSections(stylingGuide(), `${revisionPath}/styling.md`),
+      },
+      {
+        title: 'For agents',
+        sections: [{
+          href: 'llms.txt',
+          heading: 'llms.txt',
+          text: 'Pinned Markdown for every component, the API report and token data, for agents and tools that do not run JavaScript.',
+        }],
+      },
+    ] satisfies SearchGuide[],
+    synonyms,
+    iconTags,
+    unusedTokenPart,
+  });
   const components = resolved.sections.flatMap(({ categories }) => categories).flatMap(({ label, parts: members }) => {
     const listed = members.filter(({ hidden }) => hidden !== 'all');
     return listed.length ? [{ label, parts: listed }] : [];
@@ -366,6 +513,7 @@ function generate(check: boolean) {
   const outputs = [...files].map(([path, text]): [string, string] => [`${revisionPath}/${path}`, text]);
   outputs.push(['llms.txt', index(`${revisionPath}/`)]);
   outputs.push(['catalog.json', catalogue(`${revisionPath}/`)]);
+  outputs.push([`search/${revision}/core.json`, shards.core], [`search/${revision}/api.json`, shards.api]);
   outputs.push(['nav.json', navJson(resolved, new Map(parts.map((part) => [part, {
     summary: guidance[part].summary,
     examples: examplesByPart.get(part)!.filter(({ group }) => group === part).length,
