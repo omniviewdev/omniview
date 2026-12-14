@@ -456,6 +456,31 @@ export type CollectionTotal = {
 export type ColorRole = 'bg-window' | 'bg-island' | 'bg-editor' | 'bg-dialog' | 'bg-inline' | 'bg-popup' | 'bg-feedback' | 'fg' | 'fg-muted' | 'fg-secondary' | 'fg-disabled' | 'fg-editor' | 'fg-over-accent' | 'fg-on-data' | 'icon' | 'icon-disabled' | 'icon-active' | 'border-subtle' | 'border-popup' | 'border-control' | 'border-disabled' | 'border-raised' | 'accent' | 'link' | 'selection-active' | 'selection-inactive' | 'tab-bg' | 'tab-border' | 'tab-inactive-bg' | 'tab-inactive-border' | 'segment-bg' | 'segment-border' | 'segment-focused-bg' | 'hover-row' | 'hover-toolbar' | 'pressed' | 'success-fg' | 'warning-fg' | 'error-fg' | 'info-bg' | 'info-border' | 'warning-bg' | 'warning-border' | 'error-bg' | 'error-border' | 'success-bg' | 'success-border' | 'error-control' | 'error-control-inactive' | 'warning-control' | 'warning-control-inactive' | 'progress-track' | 'syntax-keyword' | 'syntax-string' | 'syntax-number' | 'syntax-comment' | 'syntax-function' | 'syntax-key' | 'syntax-type' | 'syntax-variable' | 'syntax-annotation' | 'syntax-operator' | 'icon-info' | 'icon-success' | 'icon-warning' | 'icon-warning-mark' | 'icon-error' | 'icon-chevron' | 'icon-help' | 'brand-orange' | 'brand-green' | 'brand-blue' | 'brand-purple' | 'brand-pink' | 'brand-red' | 'brand-teal' | 'tint-blue' | 'tint-green' | 'tint-amber' | 'tint-red' | 'tint-purple' | 'tint-cyan' | 'tint-gray' | 'focus-ring' | 'focus-ring-inner' | 'terminal-bg' | 'terminal-fg' | 'terminal-cursor' | 'terminal-cursor-accent' | 'terminal-selection' | 'terminal-selection-inactive' | 'ansi-black' | 'ansi-red' | 'ansi-green' | 'ansi-yellow' | 'ansi-blue' | 'ansi-magenta' | 'ansi-cyan' | 'ansi-white' | 'ansi-bright-black' | 'ansi-bright-red' | 'ansi-bright-green' | 'ansi-bright-yellow' | 'ansi-bright-blue' | 'ansi-bright-magenta' | 'ansi-bright-cyan' | 'ansi-bright-white' | 'status-healthy' | 'status-healthy-tint' | 'status-running' | 'status-running-tint' | 'status-progress' | 'status-progress-tint' | 'status-attention' | 'status-attention-tint' | 'status-error' | 'status-error-tint' | 'status-stopped' | 'status-stopped-tint' | 'status-info' | 'status-info-tint' | 'data-blue' | 'data-green' | 'data-amber' | 'data-red' | 'data-purple' | 'data-cyan' | 'data-gray' | 'chart-grid' | 'chart-axis' | 'graph-canvas' | 'graph-canvas-past' | 'graph-edge' | 'graph-edge-weak' | 'graph-ring' | 'graph-selected' | 'diff-added-bg' | 'diff-removed-bg' | 'diff-added-fg' | 'diff-removed-fg' | 'shadow-color';
 
 // @public
+export function ColumnChooser(input: ColumnChooserProps): JSX.Element;
+
+// @public
+export type ColumnChooserColumn = {
+    readonly id: string;
+    readonly header: string;
+    readonly required?: boolean | undefined;
+    readonly defaultHidden?: true | undefined;
+    readonly fit?: DataTableFit | undefined;
+    readonly hideHeader?: boolean | undefined;
+    readonly sortKey?: ((row: never) => unknown) | undefined;
+    readonly group?: string | undefined;
+};
+
+// @public (undocumented)
+export type ColumnChooserProps = {
+    readonly label: string;
+    readonly columns: readonly ColumnChooserColumn[];
+    readonly layout?: DataTableLayout | undefined;
+    readonly onLayoutChange: (next: DataTableLayout) => void;
+    readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+    readonly disabledReason?: string | undefined;
+} & DataAttributes;
+
+// @public
 export const compactAge: AgeFormatter;
 
 // Warning: (ae-forgotten-export) The symbol "ThemeDefinition" needs to be exported by the entry point index.d.ts
@@ -1044,6 +1069,21 @@ export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
 
 // @public
 export function Field(input: FieldProps): JSX.Element;
+
+// @public
+export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TRow>): DataTableColumn<TRow>;
+
+// Warning: (ae-forgotten-export) The symbol "FieldColumnBase" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "TextField" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "NumberField" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "FlexFit" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "FixedFit" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type FieldColumnOptions<TRow extends WeakKey> = FieldColumnBase & (TextField<TRow> | NumberField<TRow>) & (FlexFit | FixedFit);
+
+// @public
+export type FieldColumnValue = string | number | true | null | undefined;
 
 // @public
 export type FieldContextValue = {
@@ -3641,6 +3681,8 @@ export type SortableOptions = {
     readonly onMove: (id: string, before: string | undefined) => void;
     readonly enabled?: boolean | undefined;
     readonly order?: readonly string[] | undefined;
+    readonly ignore?: string | undefined;
+    readonly keys?: boolean | undefined;
 };
 
 // @public
