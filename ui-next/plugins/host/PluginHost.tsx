@@ -1240,10 +1240,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

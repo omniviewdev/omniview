@@ -27,9 +27,17 @@ const list = {
   usePage: () => ({
     frame: { tab: { title: 'Items', icon: 'box' }, path: ['Items'], scope: [scope] },
     source: { state: { kind: 'ready' }, rows: [], complete: true, refreshing: false, refresh: () => Promise.resolve() },
+    summary: {
+      stats: [{ label: 'Items', value: 0 }, { label: 'Running', value: null, note: 'not reported', tone: 'success', trend: { label: 'Running, last hour', values: [1, 2] } }],
+      columns: 3,
+      bar: { label: 'Items by state', parts: [{ label: 'Running', value: 0, valueText: '0 items', tone: 'success' }], max: 4, legend: 'column' },
+    },
     actionRecord: (row) => row.resource,
   }),
 } satisfies PagesV1.ListPageV1<Row>;
+
+const stats = { id: 'totals', kind: 'stats', title: 'Totals', priority: 0, columns: 4, items: [{ label: 'Parts', value: 3, unit: 'pcs' }] } satisfies PagesV1.DetailStatsSection;
+const spread = { id: 'spread', kind: 'bar', title: 'Spread', placement: 'aside', parts: [{ label: 'north', value: 2, tone: 'blue' }], legend: 'row' } satisfies PagesV1.DetailBarSection;
 
 const detailDefinition = {
   kind: 'Item',
@@ -46,7 +54,7 @@ const detail = {
     scope: [scope],
     source: {
       state: { kind: 'ready' },
-      view: { tabs: { overview: { kind: 'custom', content: route.params?.name } } },
+      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, { ...spread, label: 'Parts by site', max: 4 }] } } },
       refreshing: false,
       refresh: () => Promise.resolve(),
     },

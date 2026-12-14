@@ -8,6 +8,8 @@ import type {
   PageHeaderFact,
   PageHeaderState,
   PageOperation,
+  StackBarPart,
+  StatItem,
   StatusSummaryItem,
   TagItem,
 } from '@omniviewdev/kit';
@@ -139,10 +141,39 @@ export type DetailListSection = DetailSectionBase & {
 };
 
 /**
+ * The figures that sum the object up, in a row (design 12 section 14, the mock's `H.kpiStrip`): each a label over a value, with its unit, a note and a trend, drawn with the kit's `StatStrip`, whose `label` is the section's title.
+ * A value that has not been read is absent, never a zero: the kit draws the dash of a missing value for it.
+ */
+export type DetailStatsSection = DetailSectionBase & {
+  readonly kind: 'stats';
+  readonly placement?: DetailPlacement | undefined;
+  readonly items: readonly StatItem[];
+  /** The columns, 2 to 6, which step down when the column is narrow. Default: as many as fit at 140 px each. */
+  readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+};
+
+/**
+ * The parts of a whole in one bar, with its key under it (the mock's `H.stackbar` and `H.legend`): placement by zone, capacity by kind. Drawn with the kit's `StackBar`, an image named by `label` and each part's words, figure
+ * and share; the key repeats each part as text, so no part is told by its colour alone.
+ */
+export type DetailBarSection = DetailSectionBase & {
+  readonly kind: 'bar';
+  readonly placement?: DetailPlacement | undefined;
+  /** What the bar divides ("Placement by zone"): the start of its accessible name. Default: the section's title. */
+  readonly label?: string | undefined;
+  /** The parts, in the order they are drawn. A part of zero has no segment and keeps its item of the key. */
+  readonly parts: readonly StackBarPart[];
+  /** The value of a full track. Default: the total of the parts, so that the bar is their proportions. */
+  readonly max?: number | undefined;
+  /** The key: on lines that wrap (`row`, the default) or one part a row with its figure at the end (`column`). */
+  readonly legend?: 'row' | 'column' | undefined;
+};
+
+/**
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };

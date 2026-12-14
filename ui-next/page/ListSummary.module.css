@@ -1,0 +1,10 @@
+/* The figures of a list, host composition: layer ov.shell, above the kit's parts. */
+@layer ov.shell {
+  /* Under the page header and over the toolbar: the stat strip (its own 8 px above and below), the bar and its key, and what they are of, as wide as the pane. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+}

@@ -34,6 +34,8 @@ import type { PageOperation } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import type { ScopeEntry } from '@omniviewdev/runtime/ui/v2';
+import type { StackBarPart } from '@omniviewdev/kit';
+import type { StatItem } from '@omniviewdev/kit';
 import type { StatusRefinement } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
 import type { StatusSummaryItem } from '@omniviewdev/kit';
@@ -169,6 +171,16 @@ export type CustomPageV1 = {
 };
 
 // @public
+export type DetailBarSection = DetailSectionBase & {
+    readonly kind: 'bar';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly parts: readonly StackBarPart[];
+    readonly max?: number | undefined;
+    readonly legend?: 'row' | 'column' | undefined;
+};
+
+// @public
 export type DetailIdentity = {
     readonly name: string;
     readonly facets?: readonly string[] | undefined;
@@ -226,7 +238,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection;
 
 // @public
 export type DetailSectionBase = {
@@ -252,6 +264,14 @@ export type DetailState =
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
 | { readonly kind: 'denied'; readonly message?: string | undefined }
 | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+
+// @public
+export type DetailStatsSection = DetailSectionBase & {
+    readonly kind: 'stats';
+    readonly placement?: DetailPlacement | undefined;
+    readonly items: readonly StatItem[];
+    readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+};
 
 // @public
 export type DetailTab = {
@@ -430,6 +450,7 @@ export type ListPageV1<TRow> = {
 export type ListPageViewV1<TRow> = {
     readonly frame: FrameV1;
     readonly source: ListSource<TRow>;
+    readonly summary?: ListSummaryV1 | undefined;
     readonly headerMenuOutlet?: MenuOutlet | undefined;
     readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
     readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
@@ -477,6 +498,20 @@ export type ListSourceState =
 * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
 */
 | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+
+// @public
+export type ListSummaryV1 = {
+    readonly stats?: readonly StatItem[] | undefined;
+    readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+    readonly bar?:
+    | {
+        readonly label: string;
+        readonly parts: readonly StackBarPart[];
+        readonly max?: number | undefined;
+        readonly legend?: 'row' | 'column' | undefined;
+    }
+    | undefined;
+};
 
 // @public
 export type LogFacetV1 = {

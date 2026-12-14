@@ -97,6 +97,58 @@ describe('the count of a section', () => {
   });
 });
 
+describe('the figures of an Overview (pages-summary)', () => {
+  const totals: DetailSection = {
+    id: 'totals',
+    kind: 'stats',
+    title: 'Capacity',
+    priority: 0,
+    columns: 3,
+    items: [{ label: 'Bays', value: 12 }, { label: 'In use', value: '75%', tone: 'warning' }, { label: 'Free slots', value: null, note: 'not reported' }],
+  };
+  const spread: DetailSection = {
+    id: 'spread',
+    kind: 'bar',
+    title: 'Spread',
+    placement: 'aside',
+    parts: [
+      { label: 'north', value: 7, tone: 'blue' },
+      { label: 'south', value: 5, tone: 'purple' },
+    ],
+  };
+
+  it('draws a stats section as the kit\'s stat strip in its card, named by its title, a missing value as the dash and never a zero', () => {
+    render(page([details, totals]));
+
+    const strip = within(section('totals')).getByRole('group', { name: 'Capacity' });
+    expect(within(section('totals')).getByRole('heading', { level: 2, name: 'Capacity' })).toBeInTheDocument();
+    expect(strip).toHaveAttribute('data-ov-columns', '3');
+    expect([...strip.querySelectorAll('[data-ov-part="stat"]')].map((stat) => stat.textContent)).toEqual(['Bays12', 'In use75%', 'Free slots—not reported']);
+    expect(within(strip).getByRole('img', { name: 'No free slots' })).toBeInTheDocument();
+    // First in the main column: its priority is the lowest.
+    expect([...document.querySelectorAll('[data-detail-part="overview"] [data-detail-section]')].map((card) => card.getAttribute('data-detail-section'))).toEqual(['totals', 'details']);
+  });
+
+  it('draws a bar section as the kit\'s stack bar with its key, in the aside it asks for, named by its title unless it has a label of its own', () => {
+    const { rerender } = render(page([details, spread]));
+
+    const card = section('spread');
+    expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+    expect(within(card).getByRole('img', { name: 'Spread: north 7 (58%); south 5 (42%)' })).toBeInTheDocument();
+    expect(within(card).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['north7', 'south5']);
+
+    rerender(page([details, { ...spread, label: 'Bays by site', legend: 'column' }]));
+    expect(within(section('spread')).getByRole('img', { name: /^Bays by site: / })).toBeInTheDocument();
+    expect(within(section('spread')).getByRole('list')).toHaveAttribute('data-ov-layout', 'column');
+  });
+
+  it('leaves out a stats section with no values and a bar section with no parts, as it leaves out any section with nothing to say', () => {
+    render(page([details, { ...totals, items: [] }, { ...spread, parts: [] }]));
+
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(1);
+  });
+});
+
 describe('a section whose cell throws', () => {
   it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header, the summary and the other sections stay', () => {
     render(page([details, bays, recent]));
@@ -179,6 +231,8 @@ describe('a section whose data is not what its kind says', () => {
     ['a list with no rows', { id: 'broken', kind: 'list', title: 'Broken', rows: undefined } as unknown as DetailSection],
     ['a list whose rows are not a list', { id: 'broken', kind: 'list', title: 'Broken', rows: { length: 1 } } as unknown as DetailSection],
     ['a tags section with no items', { id: 'broken', kind: 'tags', title: 'Broken', items: undefined } as unknown as DetailSection],
+    ['a stats section whose values are not a list', { id: 'broken', kind: 'stats', title: 'Broken', items: { length: 1 } } as unknown as DetailSection],
+    ['a bar section with no parts', { id: 'broken', kind: 'bar', title: 'Broken', parts: undefined } as unknown as DetailSection],
   ];
 
   it.each(malformed)('says that %s failed in its own card, and the header, the summary and the other sections stay', (_name, broken) => {

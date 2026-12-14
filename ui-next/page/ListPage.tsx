@@ -3,13 +3,15 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExterna
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
-import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
 import { useFieldColumns } from './fieldColumns';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
+import { ListSummary } from './ListSummary';
+import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
 import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
@@ -54,6 +56,8 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
    * person's changes to it, and the toolbar lane keeps a seat for the Columns command in every state. Absent: the table draws the columns the definition declares, offers no way to change them, and the lane has no seat.
    */
   readonly columnLayout?: ColumnLayoutBinding | undefined;
+  /** The figures the hook says the rows add up to (`ListPageViewV1.summary`): drawn under the page header once the source has rows to sum up (`summaryCoverage.ts`). */
+  readonly summary?: ListSummaryV1 | undefined;
   /** Host-only adapter for actions on selected rows and their optional row menu counterparts. */
   readonly selection?: ListSelectionOptions<TRow> | undefined;
   /** Keep the frame mounted even without authority. The host checks deletion against visible, ready rows, not the menu's source rows. */
@@ -85,6 +89,11 @@ function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['t
 }
 
 const noSubscription = () => () => undefined;
+
+/** The summary under the page header, when the hook answered one with something to draw and the source has rows to sum up; nothing otherwise, so the header is what it was. */
+function summaryLead(summary: ListSummaryV1 | undefined, definition: Pick<ListPageDefinition<unknown>, 'title' | 'nouns'>, coverage: SummaryCoverage, loaded: number): ReactNode {
+  return coverage === 'hidden' || !hasSummary(summary) ? undefined : <ListSummary summary={summary} title={definition.title} nouns={definition.nouns} coverage={coverage} loaded={loaded} />;
+}
 
 /** Where the focus goes when a selection that held it ends: the toolbar's search, else the list's own region. */
 function focusList(from: Element) {
@@ -154,7 +163,7 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
-function LegacyList<TRow>({ definition, source, memory, ...shell }: LegacyListProps<TRow>) {
+function LegacyList<TRow>({ definition, source, memory, summary, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
     initial: keptSearch(opened),
@@ -188,6 +197,7 @@ function LegacyList<TRow>({ definition, source, memory, ...shell }: LegacyListPr
       actionRows={source.rows}
       state={view.state}
       footer={view.footer}
+      lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
       appliedFilter={chosen}
@@ -216,7 +226,7 @@ function LegacyList<TRow>({ definition, source, memory, ...shell }: LegacyListPr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, summary, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -464,6 +474,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       state={state}
       footer={footer}
       stale={stale}
+      lead={summaryLead(summary, definition, filterListSummaryCoverage(source), source.rows.length)}
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
       staleReply={access === 'stale'}
@@ -516,6 +527,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
   readonly compact?: boolean;
+  /** What stands under the page header and over the toolbar: the list's summary. Absent: the header alone. */
+  readonly lead?: ReactNode;
 };
 
 /** Do not mount a plugin list hook to recover from saved state that its definition cannot apply. */
@@ -640,7 +653,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -817,10 +830,16 @@ function ListCollection<TRow>({
   }, menuScope);
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
+  const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} operation={operation} stale={stale} />;
   return (
     <DataView<TRow>
       label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} operation={operation} stale={stale} />}
+      header={lead === undefined ? header : (
+        <div className={styles.lead}>
+          {header}
+          {lead}
+        </div>
+      )}
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}

@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
@@ -7,6 +7,7 @@ import type { ShellAccent, ShellScopeFace, ShellTreeNode } from './shell.js';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
+  DetailBarSection,
   DetailIdentity,
   DetailKvSection,
   DetailListSection,
@@ -17,6 +18,7 @@ export type {
   DetailSectionBase,
   DetailSource,
   DetailState,
+  DetailStatsSection,
   DetailTab,
   DetailTableSection,
   DetailTabContent,
@@ -286,6 +288,14 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // and records the page's connection (`ContextV1.route.connection`, or, when the route names none, the plugin's only connection), made for that plugin and that connection alone: no request names either, so a page reads the history of its own connection and no other, and a resource of another provider is refused. The handle reads and never writes, and holds no
 // statement of the history's own language: a statement is the host's. Where it is absent a plugin offers no view of the history: no tab, no section, no command. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
 //
+// The figures of a list and of an Overview (pages-summary) are minor, on the terms of the panel handle: `ListPageViewV1` gains ONE NEW optional member, `summary` (`ListSummaryV1`: the kit's `StatStrip` items and a `StackBar` with its key, which
+// the page's hook computes from the rows it lists), and `DetailSection` TWO NEW kinds, `stats` (`DetailStatsSection`, a `StatStrip`) and `bar` (`DetailBarSection`, a `StackBar` with its key). (1) Nothing that exists is removed, renamed or given
+// another meaning: a list whose hook answers no `summary` is drawn as it was, and the four kinds of section that were there are what they were. (2) Every bundle written before them is admitted and drawn as before: admission reads neither a hook's
+// answer nor its sections (`ListPage.summary.test.tsx` keeps a list with no summary, and `DetailPage.sections.test.tsx` the sections it had). (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, so a host that predates them
+// draws the list without its summary and leaves out a section of a kind it does not know (`hasContent`: nothing to show, not a crash), never a wrong figure. The host that ships them draws the summary between the list's page header and its toolbar,
+// only once the source has rows or has listed them all, and for a structured list only while its rows are readable (it draws no figure from rows that nothing vouches for); it says "Of the N <nouns> loaded so far" under it while the set is not whole,
+// and holds it in a boundary of its own, so a summary that cannot be drawn takes nothing else with it. It draws a `stats` or a `bar` section in the kit's section card, as it draws the others, in either column.
+//
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -412,10 +422,36 @@ export type ListSelectionActionV1<TRow> = Pick<PageHeaderCommand, 'id' | 'label'
   readonly onSelect: (rows: readonly TRow[]) => void;
 };
 
+/**
+ * The figures of a list (the mock's stat strip and capacity bar over a list): what its rows add up to, computed by the page's hook from the rows it lists. The host draws it between the page header and the toolbar once the source has rows or has
+ * listed them all, and says under it "Of the N <nouns> loaded so far" while the set is not whole. A value that has not been read is absent, never a zero: the kit draws the dash of a missing value for it.
+ */
+export type ListSummaryV1 = {
+  /** Values that sum the rows up ("Networks 7", "Addresses in use 37%"), drawn with the kit's `StatStrip`. */
+  readonly stats?: readonly StatItem[] | undefined;
+  /** The columns of `stats`, 2 to 6, which step down when the page is narrow. Default: as many as fit at 140 px each. */
+  readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+  /** The parts of the whole the rows make, in one bar with its key under it, drawn with the kit's `StackBar`. */
+  readonly bar?:
+    | {
+      /** What the bar divides ("Capacity mix"): the start of its accessible name. */
+      readonly label: string;
+      /** The parts, in the order they are drawn. A part of zero has no segment and keeps its item of the key. */
+      readonly parts: readonly StackBarPart[];
+      /** The value of a full track. Default: the total of the parts, so that the bar is their proportions. */
+      readonly max?: number | undefined;
+      /** The key: on lines that wrap (`row`, the default) or one part a row with its figure at the end (`column`). */
+      readonly legend?: 'row' | 'column' | undefined;
+    }
+    | undefined;
+};
+
 /** What a list page's data hook answers: the frame, and the rows with their state. The host draws both; the page reads no data layer. */
 export type ListPageViewV1<TRow> = {
   readonly frame: FrameV1;
   readonly source: ListSource<TRow>;
+  /** The figures of the list (pages-summary): what its rows add up to, drawn between the page header and the toolbar. An older host ignores this member. */
+  readonly summary?: ListSummaryV1 | undefined;
   /**
    * One place in the list's page header (EX7b): its overflow menu, the same member as `DetailView.headerMenuOutlet`. The host adds what contributors offer for the point after the page's own items (`definition.commands.menu`), behind a separator, after the destructive ones too, and draws the menu for
    * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
