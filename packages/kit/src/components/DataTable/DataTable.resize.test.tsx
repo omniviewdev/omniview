@@ -656,6 +656,66 @@ describe('a drag whose column or pointer goes', () => {
   });
 });
 
+describe('a commit in the middle of a drag', () => {
+  it('is drawn again at the next frame, though the pointer is still: a container that changes size leaves no width of the plan before it beside the ones of the commit', () => {
+    const table = mount();
+    const start = drawn(table.container);
+    const handle = handleOf(table.container, 'group');
+    press(handle, 500);
+    moveTo(handle, 600);
+    const dragged = (start[slotOf('group')] ?? 0) + 100;
+    expect(shown(table.container)[slotOf('group')]).toBe(dragged);
+
+    resizeRegion(900);
+    frame();
+    const during = shown(table.container);
+    expect(during[slotOf('group')]).toBe(dragged);
+    // The table still fits its container: the columns that were not dragged took what is left, from the plan the commit drew.
+    expect(sum(during)).toBe(900);
+    expect([during[slotOf('count')], during[slotOf('note')], during[slotOf('actions')]]).toEqual([72, 80, 40]);
+
+    release(handle, 600);
+    expect(widthsOf(table.changes[0])).toEqual({ group: dragged });
+    expect(written(table.container).every((width) => width === '')).toBe(true);
+    expect(sum(drawn(table.container))).toBe(900);
+  });
+
+  it('is drawn again when a column before the dragged one leaves: what was written for the slots of the plan before is not taken for the ones of the plan after', () => {
+    const table = mount();
+    const start = drawn(table.container);
+    const handle = handleOf(table.container, 'owner');
+    press(handle, 500);
+    moveTo(handle, 600);
+    const dragged = (start[slotOf('owner')] ?? 0) + 100;
+
+    // Another window hides Group, which is before the column that is dragged: every slot after it is one earlier.
+    table.set({ remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] } });
+    frame();
+    const during = shown(table.container);
+    expect(during).toHaveLength(5);
+    expect(during[1]).toBe(dragged);
+    expect(sum(during)).toBe(1117);
+
+    release(handle, 600);
+    expect(widthsOf(table.changes[0])).toEqual({ owner: dragged });
+    expect(written(table.container).every((width) => width === '')).toBe(true);
+  });
+
+  it('is drawn again when the pointer moves after the commit, and the widths it draws are those of the commit\'s plan', () => {
+    const table = mount();
+    const start = drawn(table.container);
+    const handle = handleOf(table.container, 'group');
+    press(handle, 500);
+    moveTo(handle, 560);
+    resizeRegion(900);
+    moveTo(handle, 600);
+    const during = shown(table.container);
+    expect(during[slotOf('group')]).toBe((start[slotOf('group')] ?? 0) + 100);
+    expect(sum(during)).toBe(900);
+    release(handle, 600);
+  });
+});
+
 describe('a drag that ends where it began', () => {
   it('is a press and a release in one place: nothing is told to the owner, nothing is committed and no width stays written', () => {
     const table = mount();
