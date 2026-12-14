@@ -50,6 +50,7 @@ export * from './components/KindTile';
 export * from './components/Legend';
 export * from './components/LevelMeter';
 export * from './components/Line';
+export * from './components/LineChart';
 export * from './components/Link';
 export * from './components/ListFilterBar';
 export * from './components/ListRows';

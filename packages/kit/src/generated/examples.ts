@@ -48,6 +48,7 @@ import * as kindTileModule from '../components/KindTile/KindTile.examples';
 import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
 import * as lineModule from '../components/Line/Line.examples';
+import * as lineChartModule from '../components/LineChart/LineChart.examples';
 import * as linkModule from '../components/Link/Link.examples';
 import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
@@ -164,6 +165,7 @@ export const partExamples = {
   Legend: legendModule,
   LevelMeter: levelMeterModule,
   Line: lineModule,
+  LineChart: lineChartModule,
   Link: linkModule,
   ListFilterBar: listFilterBarModule,
   ListRows: listRowsModule,

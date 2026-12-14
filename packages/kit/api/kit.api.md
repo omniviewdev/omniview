@@ -2209,6 +2209,52 @@ export type LevelMeterProps = {
 export function Line(input: LineProps): JSX.Element;
 
 // @public
+export function LineChart(input: LineChartProps): JSX.Element;
+
+// @public
+export type LineChartHeight = 120 | 160 | 200;
+
+// @public (undocumented)
+export type LineChartPoint = {
+    readonly timeMs: number;
+    readonly value: number | null;
+};
+
+// @public (undocumented)
+export type LineChartProps = {
+    readonly label: string;
+    readonly series: readonly LineChartSeries[];
+    readonly range?: {
+        readonly startMs: number;
+        readonly endMs: number;
+    } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
+    readonly legend?: boolean | undefined;
+    readonly zone?: TimeZoneMode | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type LineChartSeries = {
+    readonly id: string;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly points: readonly LineChartPoint[];
+    readonly dashed?: boolean | undefined;
+    readonly area?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type LineChartThreshold = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public
 export type LineElement = 'span' | 'div' | 'li';
 
 // @public (undocumented)

@@ -150,6 +150,17 @@ export const entries = {
       'Sizes are 120 and 160 (the default). For an amount against a bound in a row or a table cell use Meter.',
     ],
   },
+  LineChart: {
+    category: 'Primitives',
+    summary: 'Values over time: a line for each series on a time axis, gaps kept, optional areas and threshold lines, with a key.',
+    guidance: [
+      'Name the chart with label, saying what it shows over which span, such as “Egress, last 24 hours”. Give each series an id, a label, a tone and its points; the runtime’s prepared metric points are this shape, so pass a range result’s points as they are.',
+      'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
+      'Put your unit in format; a unit every tick repeats is printed on the top tick only, and the same words are used in the tips and the name. The value axis starts at zero unless min says otherwise; use max for a percent.',
+      'Use area for the series the chart is about and dashed for a second reading of the same quantity. Add thresholds for an alarm, a budget or an objective, with words that carry their figure. The key shows for two series or a threshold; set legend to change that.',
+      'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
+    ],
+  },
   Legend: {
     category: 'Primitives',
     summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
