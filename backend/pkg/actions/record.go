@@ -66,6 +66,9 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: nil},
 		Severity:     "",
 	}
+	if err := requireRuledCaller(ctx); err != nil {
+		return nil, err
+	}
 	caller, ok := invocation.FromContext(ctx)
 	user := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindWindow
 	retryOf := retryAction(ctx)

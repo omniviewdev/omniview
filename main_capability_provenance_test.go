@@ -36,7 +36,7 @@ func (*capabilityWindow) OnWindowEvent(events.WindowEventType, func(*application
 // This invokes the production composition's metric consumer and the real
 // resource admission boundary. The SDK callback samples the Go runtime, not
 // a supplied principal/connection label. No Wails application is launched.
-func TestCapabilityConnectionAdmissionPreservesUIAndNativeKinds(t *testing.T) {
+func TestCapabilityConnectionAdmissionPreservesUIAndNativeOrigins(t *testing.T) {
 	const pluginID = "native-runtime"
 	const connectionID = "account/a::opaque"
 	const resourceKey = "native/runtime"
@@ -64,7 +64,7 @@ func TestCapabilityConnectionAdmissionPreservesUIAndNativeKinds(t *testing.T) {
 				}
 				seen <- admission{principal: principal, target: target}
 				if principal.Kind() != tc.kind {
-					return fmt.Errorf("connection lookup has wrong invocation kind")
+					return errors.New("connection lookup has wrong invocation kind")
 				}
 				return nil
 			}))

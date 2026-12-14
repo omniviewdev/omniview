@@ -68,7 +68,7 @@ func requireNativeActionScope(ctx context.Context) error {
 	if !ok || !request.OwnedBy(ctx) {
 		return resourcev2.NewError("FORBIDDEN", "Scoped actions require a host-issued invocation.")
 	}
-	if request.Principal().Kind() == invocation.KindAgent {
+	if !localKind(request.Principal().Kind()) {
 		return resourcev2.NewError("UNSUPPORTED", "External actions require a resource instance or type target.")
 	}
 	return nil

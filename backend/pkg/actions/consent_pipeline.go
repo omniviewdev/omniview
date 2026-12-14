@@ -27,6 +27,28 @@ func humanInvocation(ctx context.Context) bool {
 	return ok && request.Principal().Kind() == invocation.KindWindow
 }
 
+// localKind says whether a caller of this kind is the host's own or a window's: a call with no relay in front of it.
+// Whatever the pipeline refuses an agent session, it refuses every other kind.
+func localKind(kind invocation.Kind) bool {
+	return kind == invocation.KindHost || kind == invocation.KindWindow
+}
+
+// ruledKind says whether the pipeline has a rule for a caller of this kind: the host's, a window's or an agent's. A
+// plugin's UI, a plugin and an automation have none until a phase gives them one.
+func ruledKind(kind invocation.Kind) bool {
+	return localKind(kind) || kind == invocation.KindAgent
+}
+
+// requireRuledCaller refuses an admitted caller of a kind with no rule, so that a step which only a window takes is
+// never skipped for it, as it is for the host's own call. A call that was never admitted has no kind and is left to the
+// admission that refuses it.
+func requireRuledCaller(ctx context.Context) error {
+	if request, ok := invocation.FromContext(ctx); ok && !ruledKind(request.Principal().Kind()) {
+		return resourcev2.NewError(actionForbiddenCode, "Human confirmation requires an admitted window.")
+	}
+	return nil
+}
+
 func watchCancellation(lifetime context.Context, cancel context.CancelFunc) func() bool {
 	if lifetime.Err() != nil {
 		cancel()
@@ -257,6 +279,9 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	original := action.Context
 	ctx := original
 	var err error
+	if err = requireRuledCaller(ctx); err != nil {
+		return nil, err
+	}
 	// An external invocation already passed the relay's exact authorization gate.
 	// Only native provenance, not a request field, can skip human consent.
 	if humanInvocation(ctx) && (retryAction(ctx) != "" || DescriptorRequiresConfirmation(*action.Request.ExpectedDescriptor)) {

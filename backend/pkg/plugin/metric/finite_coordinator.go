@@ -290,6 +290,13 @@ func (c *controller) finiteCatalogUncached(ctx context.Context, request Resource
 	return cloneFiniteCatalog(catalog), nil
 }
 
+// ownerDenied says whether a catalog read lacks the owner's authority. The host's own calls and a window's are not held
+// to it. Every other kind is, and holds it only by asking for the owner's own metric.
+func ownerDenied(kind invocation.Kind, operation string, target invocation.Target, request ResourceMetricsCatalogRequest) bool {
+	return kind != invocation.KindHost && kind != invocation.KindWindow &&
+		(operation != "metric.Query" || target.Provider != request.OwnerPluginID || target.Connection != request.OwnerConnectionID || target.ResourceType != request.ResourceKey)
+}
+
 // GetResourceMetricsCatalog resolves explicit, binding, global, then native source.
 // An unavailable explicit selection is an error, never a native fallback.
 func (c *controller) GetResourceMetricsCatalog(ctx context.Context, request ResourceMetricsCatalogRequest) (*sdk.ResourceMetricsCatalog, error) {
@@ -300,7 +307,7 @@ func (c *controller) selectedResourceMetricsCatalog(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	if identity.Principal().Kind() == invocation.KindAgent && (identity.Operation() != "metric.Query" || identity.Target().Provider != request.OwnerPluginID || identity.Target().Connection != request.OwnerConnectionID || identity.Target().ResourceType != request.ResourceKey) {
+	if ownerDenied(identity.Principal().Kind(), identity.Operation(), identity.Target(), request) {
 		return nil, finiteError("DENIED", "Catalog reads require matching admitted owner authority.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, resourceMetricsTimeout)

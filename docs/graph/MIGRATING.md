@@ -34,7 +34,13 @@ comparable.
 `ForAutomation`. `ForPluginUI` and `ForPlugin` have no caller until the graph phases G8 and G7 add them.
 
 `Boundary.Admit` admits every valid kind. A caller that is neither the host nor one of its windows needs the host's authorizer, and a boundary with none refuses it.
-That was the rule for `ExternalAgent`; it now holds for every kind but `host` and `window`.
+That was the rule for `ExternalAgent`; it now holds for every kind but `host` and `window`. `ForPluginUI` panics unless the window principal it is given is a
+window's and has a lifetime.
+
+The places that had a rule for the window or the agent alone are allowlists of the three kinds that have one. What an agent was refused, `plugin-ui`, `plugin` and
+`automation` are refused (tracked and streamed actions, scoped actions); a step that only a window took (the action consent and the recheck before dispatch, the
+recording of a person's action, the consent of a delete) is refused to them, not skipped as for the host; and the owner's authority that an agent must hold is
+held by every kind but `host` and `window`.
 
 Not renamed, because they are not caller kinds: activity's stored actor kinds `you` and `agent`, the graph edge `Origin`, log line and source origins, plugin record
 origins and credential type origins.

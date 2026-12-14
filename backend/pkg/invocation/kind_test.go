@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -18,28 +19,48 @@ import (
 // whether or not Valid and the tests below were told about it.
 func declaredKinds(t *testing.T) map[string]Kind {
 	t.Helper()
+	kinds := map[string]Kind{}
+	for _, file := range sourceFiles(t) {
+		maps.Copy(kinds, constantsOfKind(file))
+	}
+	return kinds
+}
+
+// sourceFiles parses the sources of the package, not its tests.
+func sourceFiles(t *testing.T) []*ast.File {
+	t.Helper()
 	entries, err := os.ReadDir(".")
 	require.NoError(t, err)
-	kinds := map[string]Kind{}
 	fset := token.NewFileSet()
+	var files []*ast.File
 	for _, entry := range entries {
 		name := entry.Name()
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		require.NoError(t, err)
-		for _, decl := range file.Decls {
-			block, ok := decl.(*ast.GenDecl)
-			if !ok || block.Tok != token.CONST {
+		file, parseErr := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, parseErr)
+		files = append(files, file)
+	}
+	return files
+}
+
+// constantsOfKind returns the constants of type Kind that a file declares, by name.
+func constantsOfKind(file *ast.File) map[string]Kind {
+	kinds := map[string]Kind{}
+	for _, decl := range file.Decls {
+		block, isDecl := decl.(*ast.GenDecl)
+		if !isDecl || block.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range block.Specs {
+			value, isValue := spec.(*ast.ValueSpec)
+			if !isValue {
 				continue
 			}
-			for _, spec := range block.Specs {
-				value := spec.(*ast.ValueSpec)
-				for index, constant := range value.Names {
-					if literal, ok := kindLiteral(value, index); ok {
-						kinds[constant.Name] = Kind(literal)
-					}
+			for index, name := range value.Names {
+				if text, found := kindLiteral(value, index); found {
+					kinds[name.Name] = Kind(text)
 				}
 			}
 		}
@@ -52,22 +73,23 @@ func kindLiteral(value *ast.ValueSpec, index int) (string, bool) {
 	if index >= len(value.Values) {
 		return "", false
 	}
-	typed := false
-	if ident, ok := value.Type.(*ast.Ident); ok && ident.Name == "Kind" {
-		typed = true
-	}
 	expr := value.Values[index]
-	if call, ok := expr.(*ast.CallExpr); ok && len(call.Args) == 1 {
-		if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "Kind" {
-			typed, expr = true, call.Args[0]
-		}
+	typed := named(value.Type, "Kind")
+	if call, isCall := expr.(*ast.CallExpr); isCall && len(call.Args) == 1 && named(call.Fun, "Kind") {
+		typed, expr = true, call.Args[0]
 	}
-	literal, ok := expr.(*ast.BasicLit)
-	if !typed || !ok || literal.Kind != token.STRING {
+	literal, isLiteral := expr.(*ast.BasicLit)
+	if !typed || !isLiteral || literal.Kind != token.STRING {
 		return "", false
 	}
 	text, err := strconv.Unquote(literal.Value)
 	return text, err == nil
+}
+
+// named reports whether expr is the identifier name.
+func named(expr ast.Expr, name string) bool {
+	ident, isIdent := expr.(*ast.Ident)
+	return isIdent && ident.Name == name
 }
 
 func TestThereAreExactlySixKinds(t *testing.T) {
@@ -161,6 +183,7 @@ func TestNewScopeRefusesWhatHasNoConstructor(t *testing.T) {
 		require.Equal(t, kind, NewScope(kind).Principal().Kind())
 	}
 	require.Panics(t, func() { ForPluginUI("plugin-a", ForAgent("session-1").Principal()) }, "a plugin's UI is mounted in a window")
+	require.Panics(t, func() { ForPluginUI("plugin-a", NewScope(KindWindow).Principal()) }, "a window with no lifetime has none to share")
 }
 
 func TestAZeroPrincipalIsInvalid(t *testing.T) {
@@ -174,16 +197,27 @@ func TestAZeroPrincipalIsInvalid(t *testing.T) {
 	require.False(t, called, "a principal that is not valid never reaches the authorizer")
 }
 
+func TestTheHostsOwnCallsShareOnePrincipal(t *testing.T) {
+	ctx, err := NewBoundary(nil).Admit(HostContext(context.Background()), "resource.get", Target{})
+	require.NoError(t, err)
+	request, ok := FromContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, KindHost, request.Principal().Kind())
+	require.True(t, request.OwnedBy(HostContext(context.Background())), "the host owns what it asked for in an earlier call")
+	require.False(t, request.OwnedBy(NewScope(KindHost).Context(context.Background())), "another scope of the host kind does not")
+}
+
 func TestEveryKindButHostAndWindowNeedsTheHostsAuthorizer(t *testing.T) {
 	window := ForWindow(func(string) application.Window { return nil }, "", &realmWindow{id: 1})
-	scopes := map[Kind]*Scope{
-		KindHost:     NewScope(KindHost),
-		KindWindow:   window,
-		KindPluginUI: ForPluginUI("plugin-a", window.Principal()),
-		KindPlugin:   ForPlugin("plugin-a"),
-		KindAgent:    ForAgent("session-1"),
+	scopes := []*Scope{
+		NewScope(KindHost),
+		window,
+		ForPluginUI("plugin-a", window.Principal()),
+		ForPlugin("plugin-a"),
+		ForAgent("session-1"),
 	}
-	for kind, scope := range scopes {
+	for _, scope := range scopes {
+		kind := scope.Principal().Kind()
 		_, err := NewBoundary(nil).Admit(scope.Context(context.Background()), "resource.get", Target{})
 		if kind == KindHost || kind == KindWindow {
 			require.NoError(t, err, "%q", kind)

@@ -67,8 +67,8 @@ func (h *Hub) streamAction(ctx context.Context, pluginID string, input resourcev
 }
 
 func (h *Hub) openResolvedStream(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (string, error) {
-	request, _ := invocation.FromContext(ctx)
-	if request.Principal().Kind() == invocation.KindAgent {
+	request, admitted := invocation.FromContext(ctx)
+	if admitted && !localKind(request.Principal().Kind()) {
 		return "", resourcev2.NewError("UNSUPPORTED", "External resource actions must be unary.")
 	}
 	streaming := true

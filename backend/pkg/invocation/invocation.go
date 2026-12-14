@@ -77,10 +77,11 @@ func NewScope(kind Kind) *Scope {
 	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: ""}}
 }
 
-// ForPluginUI issues the principal of a plugin's UI that is mounted in window, a principal of KindWindow. The UI shares
-// the window's lifetime, so a call of the UI ends with the window.
+// ForPluginUI issues the principal of a plugin's UI that is mounted in window, a principal of KindWindow that has a
+// lifetime. The UI shares that lifetime, so a call of the UI ends with the window. It panics for any other principal: a
+// UI with no lifetime to share would outlive its window.
 func ForPluginUI(plugin string, window Principal) *Scope {
-	if window.kind != KindWindow {
+	if window.kind != KindWindow || window.window == nil {
 		panic("invalid host invocation window")
 	}
 	scope := NewScope(KindPluginUI)
@@ -108,6 +109,7 @@ func (s *Scope) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, principalKey{}, s.principal)
 }
 
+//nolint:gochecknoglobals // The one scope of the host's own calls, made once per process.
 var hostScope = NewScope(KindHost)
 
 // HostContext is native lifecycle/service provenance, never a frontend binding.
