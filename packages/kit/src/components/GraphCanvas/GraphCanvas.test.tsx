@@ -118,6 +118,20 @@ describe('GraphCanvas', () => {
     expect(screen.getAllByRole('status')[0]?.textContent).toContain('3 more dependencies');
   });
 
+  it('starts the keyboard on the node read first in a flow that names no centre, and goes back to it on Home', () => {
+    const { nodes, edges } = small();
+    const props = ready();
+    const { container } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} layout="flow" centreId={undefined} />);
+    const first = layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 2).nodes[0]?.id;
+    expect(first).toBeDefined();
+    const group = canvasOf(container);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(props.onSelect).toHaveBeenCalledWith(first);
+    fireEvent.keyDown(group, { key: 'Home' });
+    fireEvent.keyDown(group, { key: ' ' });
+    expect(props.onSelect).toHaveBeenLastCalledWith(first);
+  });
+
   it('moves the focus with the arrow keys and says where it is in words', () => {
     const { nodes, edges } = small();
     const { container } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} />);

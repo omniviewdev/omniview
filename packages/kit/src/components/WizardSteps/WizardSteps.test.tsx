@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { WizardSteps, type WizardStep, type WizardStepsProps } from './WizardSteps';
@@ -50,6 +50,21 @@ describe('WizardSteps', () => {
 
     fireEvent.click(within(first).getByRole('button'));
     expect(onSelect).toHaveBeenCalledWith('configure');
+  });
+
+  it('keeps the focus on the step a person opened when it becomes the current step', () => {
+    function Wizard() {
+      const [current, setCurrent] = useState('security');
+      return <WizardSteps label="Create steps" steps={STEPS} current={current} onSelect={setCurrent} />;
+    }
+
+    render(<Wizard />);
+    const button = screen.getByRole('button', { name: 'Networking, done' });
+    button.focus();
+    fireEvent.click(button);
+    const networking = items()[1];
+    expect(networking?.getAttribute('aria-current')).toBe('step');
+    expect(networking?.contains(document.activeElement)).toBe(true);
   });
 
   it('makes every step but the current one a button when it reaches them all', () => {
@@ -101,5 +116,6 @@ describe('the WizardSteps stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(declarationsOf(css, '.step[data-ov-state=\'current\'] .marker')).toMatchObject({ 'background-color': 'var(--ov-accent)', color: 'var(--ov-fg-over-accent)' });
     expect(declarationsOf(css, 'button.face:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)' });
+    expect(declarationsOf(css, 'span.face:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)' });
   });
 });

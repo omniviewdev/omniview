@@ -116,6 +116,14 @@ describe('a flow', () => {
     expect(apart(frame(layout, 'one'), frame(layout, 'two'))).toBe(true);
   });
 
+  it('keeps sibling groups in their order in every rank they share, even where a later one would fit before an earlier one', () => {
+    const groups: GraphGroup[] = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
+    const nodes = [node('a0', { groupId: 'a', rank: 0 }), node('b0', { groupId: 'b', rank: 0 }), node('b1', { groupId: 'b', rank: 1 }), node('c1', { groupId: 'c', rank: 1 })];
+    const layout = flow(nodes, [edge('b0', 'b1')], groups, 'down');
+    expect(frame(layout, 'a').x1).toBeLessThanOrEqual(frame(layout, 'b').x0);
+    expect(frame(layout, 'b').x1).toBeLessThanOrEqual(frame(layout, 'c').x0);
+  });
+
   it('draws each frame round its members and the frames inside it, and names each node\'s groups, outermost first', () => {
     const { nodes, edges, groups } = networkGraph();
     const layout = flow(nodes, edges, groups, 'down');

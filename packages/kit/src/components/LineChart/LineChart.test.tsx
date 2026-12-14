@@ -90,11 +90,26 @@ describe('LineChart', () => {
     ]);
   });
 
-  it('says there is no data when no series has a value, on the plot and in its name', () => {
-    render(<LineChart label="Errors" range={{ startMs: START, endMs: START + HOUR }} series={[{ id: 'errors', label: 'Errors', tone: 'red', points: [at(0, null)] }]} />);
+  it('says there is no data when no series has a value, on the plot and in its name, which keeps each threshold\'s words', () => {
+    const { rerender } = render(<LineChart label="Errors" range={{ startMs: START, endMs: START + HOUR }} series={[{ id: 'errors', label: 'Errors', tone: 'red', points: [at(0, null)] }]} />);
     expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Errors: no data');
     expect(texts('empty')).toEqual(['No data']);
     expect(document.querySelectorAll('[data-ov-part="column"]')).toHaveLength(0);
+    rerender(<LineChart label="Errors" legend={false} thresholds={[{ value: 80, label: 'Alarm 80%' }]} series={[{ id: 'errors', label: 'Errors', tone: 'red', points: [at(0, null)] }]} />);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Errors: no data; Alarm 80%');
+  });
+
+  it('finds the value axis from the values when a bound is not a finite number', () => {
+    for (const bounds of [{ min: Number.NaN }, { max: Number.POSITIVE_INFINITY }, { min: Number.NEGATIVE_INFINITY, max: Number.NaN }]) {
+      const { unmount } = render(day(bounds));
+      expect(texts('value-tick')).toEqual(['0', '2', '4 MB/s']);
+      unmount();
+    }
+  });
+
+  it('keeps an explicit window shorter than a minute as it is', () => {
+    render(<LineChart label="Latency" zone="utc" range={{ startMs: START, endMs: START + 1000 }} series={[{ id: 'p99', label: 'p99', tone: 'blue', points: [{ timeMs: START, value: 1 }, { timeMs: START + 1000, value: 2 }] }]} />);
+    expect(document.querySelector('[data-ov-part="line"]')?.getAttribute('d')).toBe('M0 500L1000 0');
   });
 
   it('shows the key for two series or a threshold, with a line or a dashed mark for each, unless told otherwise', () => {
@@ -156,6 +171,8 @@ describe('the LineChart stylesheet', () => {
     expect(declarationsOf(css, '.baseline')).toMatchObject({ stroke: 'var(--ov-chart-axis)' });
     expect(declarationsOf(css, '.line')).toMatchObject({ fill: 'none', stroke: 'var(--_tone)' });
     expect(declarationsOf(css, '.area')).toMatchObject({ fill: 'var(--_tone)' });
+    // A sample beyond the axis or the window is cut a stroke's room outside the plot, never drawn over the axes or the key.
+    expect(declarationsOf(css, '.drawing')).toMatchObject({ 'clip-path': 'inset(calc(-1 * var(--ov-spacing-4)))' });
   });
 
   it('paints each tone as a Meter part of that tone is filled', () => {

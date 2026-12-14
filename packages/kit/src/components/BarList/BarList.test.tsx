@@ -55,6 +55,16 @@ describe('BarList rows in parts', () => {
     expect(screen.getByRole('link').getAttribute('aria-label')).toBe('a Errors 2, Warnings 3');
   });
 
+  it('name a row whose parts are none by its figure, the bar and the link', () => {
+    render(
+      <LinkProvider handler={{ hrefOf: () => '#/member/idle', onOpen: () => undefined }}>
+        <BarList label="Findings" rows={[{ label: 'idle', parts: [], valueText: '0 findings', to: { page: 'member', params: { id: 'idle' } } }]} />
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('0 findings');
+    expect(screen.getByRole('link').getAttribute('aria-label')).toBe('idle 0 findings');
+  });
+
   it('are typed apart from rows of one amount', () => {
     // @ts-expect-error a row is one amount or its parts, never both
     const both: BarListRow = { label: 'a', value: 1, parts: [] };
