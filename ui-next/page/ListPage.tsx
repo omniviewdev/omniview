@@ -1,10 +1,11 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, resolveColumns, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
-import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { useColumnLayout, type ColumnLayoutBinding } from './columnLayout';
+import { useFieldColumns } from './fieldColumns';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
@@ -453,6 +454,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     <ListLayout
       {...shell}
       definition={definition}
+      catalog={catalog}
       source={source}
       memory={memory}
       opened={opened}
@@ -496,6 +498,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly commands?: PageHeaderCommands | undefined;
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((next: DataTableSort) => void) | undefined;
+  /** The columns the table declares: the definition's, and the field columns the person's layout names (`fieldColumns.ts`). */
+  readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   /** What the person chose for the table's columns, and what the table calls when they change it (`useColumnLayout`). Absent: the columns as declared. */
   readonly layout?: DataTableLayout | undefined;
   readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
@@ -515,11 +519,13 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
 
 /** Do not mount a plugin list hook to recover from saved state that its definition cannot apply. */
 export function ListStatusPage<TRow>({ definition, state }: Pick<CollectionProps<TRow>, 'definition' | 'state'>) {
-  return <ListCollection definition={definition} rows={NO_ROWS} state={state} />;
+  return <ListCollection definition={definition} columns={definition.columns} rows={NO_ROWS} state={state} />;
 }
 
 type ListLayoutProps<TRow> = ListShellProps<TRow> &
-  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
+  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
+    /** The filter catalog of a filter list: each key of its keyed fields can be a column of the table (`fieldColumns.ts`). Absent for a list with none. */
+    readonly catalog?: ListFilterCatalog<TRow> | undefined;
     readonly opened: unknown;
     readonly source: ListSource<TRow>;
     readonly settled: boolean;
@@ -528,10 +534,13 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly staleReply?: boolean;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, columnLayout, ...collection }: ListLayoutProps<TRow>) {
-  const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
+function ListLayout<TRow>({ definition, catalog, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, columnLayout, ...collection }: ListLayoutProps<TRow>) {
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
   const { layout, onLayoutChange } = useColumnLayout(columnLayout);
+  // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
+  // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
+  const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
+  const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
   const kept = collection.stale !== undefined;
@@ -539,7 +548,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
-  const sort = sortInForce(resolveColumns(definition.columns, layout), chosenSort, definition.defaultSort);
+  const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh: source.refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
@@ -600,6 +609,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
       operation={operation}
       sort={sort}
       onSortChange={sortBy}
+      columns={fields.columns}
       layout={layout}
       onLayoutChange={onLayoutChange}
       columnsSlot={columnLayout === undefined ? undefined : COLUMNS_SLOT}
@@ -618,7 +628,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -806,7 +816,7 @@ function ListCollection<TRow>({
         ...tableData,
         rows,
         getRowKey,
-        columns: definition.columns,
+        columns,
         layout,
         onLayoutChange,
         lines: definition.lines,

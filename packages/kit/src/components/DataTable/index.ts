@@ -14,3 +14,5 @@ export type {
 } from './types';
 export { ageTip, compactAge, useAge } from '../../table/age';
 export type { AgeFormatter, AgeLabel } from '../../table/age';
+export { fieldColumn } from '../../table/fieldColumn';
+export type { FieldColumnOptions, FieldColumnValue } from '../../table/fieldColumn';

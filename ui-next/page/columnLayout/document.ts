@@ -17,7 +17,7 @@ export const LAYOUT_LIMIT = 256 * 1024;
 
 const VERSION = 1;
 /** A column id is the plugin's own word for a column (or the host's word for a key column); a longer text is not one. */
-const MAX_ID = 256;
+export const MAX_ID = 256;
 /** The most columns one list keeps a choice for: the declared ones and the ones a person added, with room to spare. */
 export const MAX_COLUMNS = 512;
 /** The most characters a scope has: a resource type's visual key is at most 1,024 bytes. */
