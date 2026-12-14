@@ -1,6 +1,7 @@
 // The sign-in a host runs for a connection (`backend/pkg/plugin/credential_signin.go`): when a start needs a person to sign in and the connection's plugin signs its connections in (an AWS SSO profile, for one), the store asks the host to sign it in
-// (`store.ts`, `ConnectionsApi.signIn`). While the host waits for the person, it tells every window the code to compare or to type at the page it opened in the browser (`credential/sign_in_prompted`), and then that the sign-in is over
-// (`credential/sign_in_ended`). This is what the window keeps of it, for its dialog (`SignInPrompt.tsx`): the sign-ins on screen, the page opened again, and a cancel, which ends the sign-in in every window. Framework-free, like the rest of this directory.
+// (`store.ts`, `ConnectionsApi.signIn`). The host answers that the sign-in began, and while it waits for the person it tells every window the code to compare or to type at the page it opened in the browser (`credential/sign_in_prompted`), and then
+// how the sign-in ended (`credential/sign_in_ended`), which is how the store hears it too (`signInThrough`). This is what the window keeps of it, for its dialog (`SignInPrompt.tsx`): the sign-ins on screen, the page opened again, and a cancel,
+// which ends the sign-in in every window. Framework-free, like the rest of this directory.
 
 /** A sign-in as the host told it: what the dialog draws. */
 export type SignInPrompt = {
@@ -19,8 +20,21 @@ export type SignInPrompt = {
   readonly opened: boolean;
 };
 
+/** How a sign-in ended, as the host words it: the person approved it; a person cancelled it; the person denied it or did not approve it in time; or it failed otherwise. */
+export type SignInOutcome = 'signed-in' | 'cancelled' | 'not-approved' | 'failed';
+
+/** The end of a sign-in as the host told it: how it ended and, for one that did not sign the connection in, the host's words of why. */
+export type SignInEnd = { readonly kind: 'ended'; readonly id: string; readonly outcome: SignInOutcome; readonly detail?: string | undefined };
+
 /** What the host says of a sign-in. */
-export type SignInNotice = { readonly kind: 'prompted'; readonly prompt: SignInPrompt } | { readonly kind: 'ended'; readonly id: string };
+export type SignInNotice = { readonly kind: 'prompted'; readonly prompt: SignInPrompt } | SignInEnd;
+
+/** What a sign-in came to (`ConnectionsApi.signIn`): the person approved it; the connection has none that the host can run; a person cancelled it; or it ended otherwise, with why, in the host's words. */
+export type SignInResult =
+  | { readonly status: 'signed-in' }
+  | { readonly status: 'unavailable' }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'ended'; readonly reason: string };
 
 /** The events the host tells a sign-in by. */
 export const SIGN_IN_EVENTS = { prompted: 'credential/sign_in_prompted', ended: 'credential/sign_in_ended' } as const;
@@ -28,6 +42,15 @@ export const SIGN_IN_EVENTS = { prompted: 'credential/sign_in_prompted', ended: 
 /** The longest id, key, plugin and code that is taken: what the host sends is far shorter. */
 const MAX_TEXT = 256;
 const MAX_ADDRESS = 2083;
+const MAX_DETAIL = 1024;
+
+const OUTCOMES: readonly SignInOutcome[] = ['signed-in', 'cancelled', 'not-approved', 'failed'];
+
+/** Why a sign-in ended without signing the connection in, when the host's event did not say, or this window never heard its end. */
+const SIGN_IN_UNFINISHED = 'The sign-in did not finish. Connect again to sign in.';
+
+/** The longest wait for the end of a sign-in that began: the host ends one after 15 minutes (`signInTimeout`), and a window that did not hear the end (its events were cut) stops waiting soon after. */
+const SIGN_IN_WAIT_MS = 16 * 60 * 1000;
 
 const text = (value: unknown, max = MAX_TEXT): string | undefined => (typeof value === 'string' && value !== '' && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value) ? value : undefined);
 
@@ -56,7 +79,7 @@ export function signInNoticeOf(name: string, data: unknown): SignInNotice | unde
   }
 
   if (name === SIGN_IN_EVENTS.ended) {
-    return { kind: 'ended', id };
+    return { kind: 'ended', id, outcome: OUTCOMES.find((outcome) => outcome === payload.outcome) ?? 'failed', detail: text(payload.detail, MAX_DETAIL) };
   }
 
   const plugin = text(payload.pluginID);
@@ -68,6 +91,59 @@ export function signInNoticeOf(name: string, data: unknown): SignInNotice | unde
   }
 
   return { kind: 'prompted', prompt: { id, plugin, key, address, code, codeInAddress: payload.codeInAddress === true, opened: payload.opened === true } };
+}
+
+/**
+ * Signs a connection in (`ConnectionsApi.signIn`): `start` asks the host to begin the sign-in (`CredentialService.SignInConnection`), which answers with its id at once, and the host tells how it ended in its event, minutes later when it waits for
+ * the person: a call is not held open for a person (in the browser, the host's server cuts the answer of a call after 30 seconds). The window listens before it starts, so that an end that the host tells before the start's answer is not missed.
+ * Never rejects: a start that the host refuses comes to what `refused` makes of its error.
+ */
+export async function signInThrough(
+  start: () => Promise<string>,
+  onSignIn: (listener: (notice: SignInNotice) => void) => () => void,
+  refused: (error: unknown) => SignInResult,
+  wait = SIGN_IN_WAIT_MS,
+): Promise<SignInResult> {
+  const early = new Map<string, SignInEnd>();
+  let id: string | undefined;
+  let heard: ((end: SignInEnd) => void) | undefined;
+  const stop = onSignIn((notice) => {
+    if (notice.kind !== 'ended') {
+      return;
+    }
+
+    if (notice.id === id && heard !== undefined) {
+      heard(notice);
+    } else if (id === undefined) {
+      early.set(notice.id, notice);
+    }
+  });
+  try {
+    id = await start();
+    const end =
+      early.get(id) ??
+      (await new Promise<SignInEnd | undefined>((resolve) => {
+        const timer = setTimeout(resolve, wait);
+        heard = (told) => {
+          clearTimeout(timer);
+          resolve(told);
+        };
+      }));
+    switch (end?.outcome) {
+      case 'signed-in':
+        return { status: 'signed-in' };
+      case 'cancelled':
+        return { status: 'cancelled' };
+      case 'not-approved':
+      case 'failed':
+      case undefined:
+        return { status: 'ended', reason: end?.detail ?? SIGN_IN_UNFINISHED };
+    }
+  } catch (error) {
+    return refused(error);
+  } finally {
+    stop();
+  }
 }
 
 /** What the dialog says of a sign-in: the line under the connection, the code, where the page is, and the verb that opens it. */

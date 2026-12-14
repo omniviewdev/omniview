@@ -1197,7 +1197,7 @@ describe('a start that needs a sign-in', () => {
     ['a person cancelled the sign-in', { status: 'cancelled' as const }, 'The provider requires authentication.'],
     [
       'the person did not approve it',
-      { status: 'ended' as const, error: wails({ ...UNAUTHORIZED, code: 'CREDENTIAL_SIGN_IN_NOT_APPROVED', detail: 'The sign-in was denied.' }) },
+      { status: 'ended' as const, reason: 'The sign-in was denied.' },
       'The sign-in was denied.',
     ],
   ])('still needs a sign-in, and starts nothing again, when %s', async (_name, result, reason) => {

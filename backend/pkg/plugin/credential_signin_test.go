@@ -53,15 +53,23 @@ func (*signingIssuerFake) Revoke(context.Context, credential.LeaseOperation) (cr
 	return credential.Observation{}, errors.New("not revoked")
 }
 
-// signInSurfaceFake records what a sign-in presented, and tells a test each prompt as it is presented.
+// signInSurfaceFake records what a sign-in presented, and tells a test each prompt as it is presented and each end as it is told.
 type signInSurfaceFake struct {
 	mu      sync.Mutex
 	prompts []SignInPrompt
-	ends    []SignInEnded
 	shown   chan SignInPrompt
+	over    chan signInEnd
 }
 
-func newSurface() *signInSurfaceFake { return &signInSurfaceFake{shown: make(chan SignInPrompt, 4)} }
+// signInEnd is an end of a sign-in as its surface was told it.
+type signInEnd struct {
+	end SignInEnded
+	err error
+}
+
+func newSurface() *signInSurfaceFake {
+	return &signInSurfaceFake{shown: make(chan SignInPrompt, 4), over: make(chan signInEnd, 4)}
+}
 
 func (s *signInSurfaceFake) prompted(prompt SignInPrompt) {
 	s.mu.Lock()
@@ -70,10 +78,8 @@ func (s *signInSurfaceFake) prompted(prompt SignInPrompt) {
 	s.shown <- prompt
 }
 
-func (s *signInSurfaceFake) ended(end SignInEnded) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ends = append(s.ends, end)
+func (s *signInSurfaceFake) ended(end SignInEnded, err error) {
+	s.over <- signInEnd{end: end, err: err}
 }
 
 func signingInventory(declared credential.IssuerDeclaration) credential.Inventory {
@@ -119,22 +125,25 @@ func TestASignInPresentsTheDeviceCodeOfItsOperationAndWipesTheLease(t *testing.T
 	issued = signIns(issuer, signingInventory(signsIn()))
 	surface := newSurface()
 
-	require.NoError(t, issued.SignIn(t.Context(), signInPlugin, signInConnection, surface))
+	id, err := issued.StartSignIn(t.Context(), signInPlugin, signInConnection, surface)
+	require.NoError(t, err)
+	ended := <-surface.over
 
+	require.NoError(t, ended.err)
+	require.Equal(t, SignInEnded{ID: id, PluginID: signInPlugin, ConnectionID: signInConnection, Outcome: SignInSignedIn, Code: "", Detail: ""},
+		ended.end)
 	require.Len(t, issuer.issues, 1)
 	request := issuer.issues[0]
 	require.Equal(t, "sso", request.IssuerID)
 	require.Equal(t, signInConnection, request.CandidateKey, "the candidate of a connection is its ID")
 	require.False(t, request.Silent, "a sign-in is the one interactive issue the host makes")
 	require.Equal(t, []SignInPrompt{{
-		ID: surface.prompts[0].ID, PluginID: signInPlugin, ConnectionID: signInConnection, Address: deviceComplete,
+		ID: id, PluginID: signInPlugin, ConnectionID: signInConnection, Address: deviceComplete,
 		UserCode: "ABCD-EFGH", CodeInAddress: true, Opened: false,
 	}}, surface.prompts, "the address that carries the code is the one presented, and the code is only to compare")
-	require.Equal(t, []SignInEnded{{ID: surface.prompts[0].ID, PluginID: signInPlugin, ConnectionID: signInConnection, Outcome: SignInSignedIn}},
-		surface.ends)
 	require.Empty(t, material["access_key_id"], "the lease proves the sign-in and is wiped")
 
-	_, err := issued.Present(t.Context(), signInPlugin, operation, credential.DeviceCodePrompt{VerificationURI: deviceAddress, UserCode: "X"})
+	_, err = issued.Present(t.Context(), signInPlugin, operation, credential.DeviceCodePrompt{VerificationURI: deviceAddress, UserCode: "X"})
 	require.Equal(t, codes.PermissionDenied, status.Code(err), "a prompt of a sign-in that is over is refused")
 }
 
@@ -148,12 +157,14 @@ func TestADeviceCodeWithoutItsCompleteAddressIsTypedAtTheVerificationAddress(t *
 	issued = signIns(issuer, signingInventory(signsIn()))
 	surface := newSurface()
 
-	err := issued.SignIn(t.Context(), signInPlugin, signInConnection, surface)
+	_, err := issued.StartSignIn(t.Context(), signInPlugin, signInConnection, surface)
+	require.NoError(t, err)
+	ended := <-surface.over
 
-	require.ErrorIs(t, err, ErrSignInNotApproved, "a sign-in that is still needed when the issuer answers was not approved")
+	require.ErrorIs(t, ended.err, ErrSignInNotApproved, "a sign-in that is still needed when the issuer answers was not approved")
+	require.Equal(t, SignInNotApproved, ended.end.Outcome)
 	require.Equal(t, deviceAddress, surface.prompts[0].Address)
 	require.False(t, surface.prompts[0].CodeInAddress, "the person types the code")
-	require.Equal(t, SignInNotApproved, surface.ends[0].Outcome)
 }
 
 func TestAConnectionWithNoSignInThatTheHostCanRunAsksNothing(t *testing.T) {
@@ -176,10 +187,11 @@ func TestAConnectionWithNoSignInThatTheHostCanRunAsksNothing(t *testing.T) {
 				return nil, errors.New("asked")
 			}}
 			surface := newSurface()
-			err := signIns(issuer, tc.inventory).SignIn(t.Context(), tc.plugin, signInConnection, surface)
+			id, err := signIns(issuer, tc.inventory).StartSignIn(t.Context(), tc.plugin, signInConnection, surface)
 			require.ErrorIs(t, err, ErrSignInUnavailable)
+			require.Empty(t, id)
 			require.Empty(t, issuer.issues)
-			require.Empty(t, surface.ends, "no sign-in began")
+			require.Empty(t, surface.over, "no sign-in began")
 		})
 	}
 }
@@ -208,7 +220,9 @@ func TestOnlyTheDeviceCodeOfTheSignInOfThePluginIsPresented(t *testing.T) {
 	issued = signIns(issuer, signingInventory(signsIn()))
 	surface := newSurface()
 
-	require.ErrorIs(t, issued.SignIn(t.Context(), signInPlugin, signInConnection, surface), ErrSignInNotApproved)
+	_, err := issued.StartSignIn(t.Context(), signInPlugin, signInConnection, surface)
+	require.NoError(t, err)
+	require.ErrorIs(t, (<-surface.over).err, ErrSignInNotApproved)
 	require.Equal(t, codes.PermissionDenied, status.Code(answers[0]), "another plugin's bind names no operation of this sign-in")
 	require.Equal(t, codes.PermissionDenied, status.Code(answers[1]))
 	require.NoError(t, answers[2])
@@ -216,9 +230,9 @@ func TestOnlyTheDeviceCodeOfTheSignInOfThePluginIsPresented(t *testing.T) {
 	require.Empty(t, surface.prompts)
 }
 
-// A person cancels a sign-in from any window by the id that the windows were told; a second sign-in of the connection is refused
-// while the first waits for the person.
-func TestASignInWaitsForThePersonAndIsCancelledByItsID(t *testing.T) {
+// A sign-in outlives the call that started it, and waits for the person until one cancels it from any window, by the id that the
+// windows were told; a second sign-in of the connection is refused while the first is under way.
+func TestASignInOutlivesItsCallAndIsCancelledByItsID(t *testing.T) {
 	var issued *IssuedCredentials
 	issuer := &signingIssuerFake{offers: []string{signInConnection}}
 	issuer.script = func(ctx context.Context, request credential.IssueRequest) (credential.IssueResult, error) {
@@ -227,28 +241,45 @@ func TestASignInWaitsForThePersonAndIsCancelledByItsID(t *testing.T) {
 		}); err != nil {
 			return nil, err
 		}
+		if ctx.Err() != nil {
+			return nil, errors.New("the sign-in ended with the call that started it")
+		}
 		<-ctx.Done() // The issuer polls upstream until the person approves; nobody does.
 		return nil, ctx.Err()
 	}
 	issued = signIns(issuer, signingInventory(signsIn()))
 	surface := newSurface()
-	done := make(chan error, 1)
-	go func() {
-		done <- issued.SignIn(context.WithoutCancel(t.Context()), signInPlugin, signInConnection, surface)
-	}()
+	call, answered := context.WithCancel(t.Context())
+
+	id, err := issued.StartSignIn(call, signInPlugin, signInConnection, surface)
+	answered() // As the host's server ends the context of a call that it answered.
+	require.NoError(t, err)
 	prompt := <-surface.shown
 
-	require.ErrorIs(t, issued.SignIn(t.Context(), signInPlugin, signInConnection, newSurface()), ErrSignInBusy)
+	require.Equal(t, id, prompt.ID, "the windows cancel the sign-in by the id that the call answered")
+	_, err = issued.StartSignIn(t.Context(), signInPlugin, signInConnection, newSurface())
+	require.ErrorIs(t, err, ErrSignInBusy)
 	require.False(t, issued.CancelSignIn("not-a-sign-in"))
-	require.True(t, issued.CancelSignIn(prompt.ID))
-	require.ErrorIs(t, <-done, context.Canceled)
-	require.Equal(t, SignInCancelled, surface.ends[0].Outcome)
+	require.True(t, issued.CancelSignIn(id))
+	ended := <-surface.over
+	require.ErrorIs(t, ended.err, context.Canceled)
+	require.Equal(t, SignInCancelled, ended.end.Outcome)
 	require.Len(t, issuer.issues, 1)
 }
 
-// The service opens the address with the host's opener, tells the windows the challenge and the end, and tells a refusal by its code.
-func TestTheServiceOpensTheAddressAndTellsTheWindows(t *testing.T) {
+// signInEvents tells a test each event that the service emits, as it emits it.
+type signInEvents chan testEmittedEvent
+
+func (e signInEvents) Emit(event string, data ...any) {
+	e <- testEmittedEvent{event: event, data: data}
+}
+
+// The service answers that the sign-in began before the person approves it, opens the address with the host's opener, and tells the
+// windows the challenge and then how the sign-in ended in the host's words: a code that expired before the person approved it ends
+// the sign-in as not approved, as the window tells it. A refusal is told by its code.
+func TestTheServiceAnswersBeforeThePersonAndTellsTheEndInTheHostsWords(t *testing.T) {
 	var issued *IssuedCredentials
+	answered := make(chan struct{})
 	issuer := &signingIssuerFake{offers: []string{signInConnection}}
 	issuer.script = func(ctx context.Context, request credential.IssueRequest) (credential.IssueResult, error) {
 		if _, err := issued.Present(ctx, signInPlugin, request.OperationID, credential.DeviceCodePrompt{
@@ -256,27 +287,39 @@ func TestTheServiceOpensTheAddressAndTellsTheWindows(t *testing.T) {
 		}); err != nil {
 			return nil, err
 		}
-		return credential.Issued(credential.Bearer([]byte("t")), credential.Static()), nil
+		<-answered // Nobody approves until the code expires, long after the call that started the sign-in was answered.
+		return nil, credential.ErrInteractionRequired
 	}
 	issued = signIns(issuer, signingInventory(signsIn()))
-	events := &testRecordingEmitter{}
+	events := make(signInEvents, 4)
 	var opened []string
 	service := NewCredentialService(&signInManager{issued: issued}, events, nil, func(address string) bool {
 		opened = append(opened, address)
 		return true
 	})
 
-	require.NoError(t, service.SignInConnection(t.Context(), signInPlugin, signInConnection))
+	id, err := service.SignInConnection(t.Context(), signInPlugin, signInConnection)
+	require.NoError(t, err)
+	close(answered)
 
-	require.Equal(t, []string{deviceComplete}, opened, "the browser is opened at the address that carries the code, once")
-	require.Len(t, events.events, 2)
-	require.Equal(t, EventCredentialSignInPrompted, events.events[0].event)
-	prompt, ok := events.events[0].data[0].(SignInPrompt)
+	prompted := <-events
+	require.Equal(t, EventCredentialSignInPrompted, prompted.event)
+	prompt, ok := prompted.data[0].(SignInPrompt)
 	require.True(t, ok)
+	require.Equal(t, id, prompt.ID)
 	require.True(t, prompt.Opened)
-	require.Equal(t, EventCredentialSignInEnded, events.events[1].event)
+	ended := <-events
+	require.Equal(t, EventCredentialSignInEnded, ended.event)
+	var notApproved *apperror.AppError
+	require.ErrorAs(t, frontendError(ErrSignInNotApproved), &notApproved)
+	require.NotEmpty(t, notApproved.Detail)
+	require.Equal(t, []any{SignInEnded{
+		ID: id, PluginID: signInPlugin, ConnectionID: signInConnection, Outcome: SignInNotApproved,
+		Code: "CREDENTIAL_SIGN_IN_NOT_APPROVED", Detail: notApproved.Detail,
+	}}, ended.data)
+	require.Equal(t, []string{deviceComplete}, opened, "the browser is opened at the address that carries the code, once")
 
-	err := service.SignInConnection(t.Context(), signInPlugin, "not-offered")
+	_, err = service.SignInConnection(t.Context(), signInPlugin, "not-offered")
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
 	require.Equal(t, "CREDENTIAL_SIGN_IN_UNAVAILABLE", app.Code)

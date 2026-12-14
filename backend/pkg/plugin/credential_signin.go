@@ -17,7 +17,7 @@ import (
 // The sign-in of a plugin's connections. A plugin whose connections sign in as a command-line tool's login does (an AWS SSO
 // profile, for one) declares an issuer that signs them in (credential.Issuer.SignsIn): its candidates are the plugin's own
 // connections, keyed by connection ID. When a person starts such a connection and the start fails because nobody is signed in, the
-// window asks the host to sign it in (CredentialService.SignInConnection), and the host:
+// window asks the host to sign it in (CredentialService.SignInConnection), and the host answers that the sign-in began and:
 //
 //  1. finds the plugin's issuer that signs its connections in with a challenge that this host presents, a device code;
 //  2. asks the issuer whether it offers the connection (Discover), and asks nothing more of it for one that it does not;
@@ -26,10 +26,14 @@ import (
 //     credentialhost.Prompter of every bind): it opens the address that the issuer gave in the system's browser, through the host's
 //     opener and its checks, and tells the windows the code to compare or to type (signInSurface);
 //  5. when the issuer answers, wipes the lease that it made: the issuer keeps what the sign-in established where the connection reads it
-//     (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more. The window then starts the connection again.
+//     (for AWS, the AWS CLI's token cache), and the lease proves the sign-in and nothing more;
+//  6. tells the windows how the sign-in ended, with the host's words of a failure, and the window that asked for it starts the
+//     connection again once it is signed in.
 //
 // Only a person's request starts a sign-in, one at a time for each connection, and it ends when the issuer answers, when a person
-// cancels it (CancelSignIn, or the window gives up its call), or after signInTimeout. A prompt that names an operation that is not a sign-in
+// cancels it (CancelSignIn), or after signInTimeout. It outlives the call that started it: a person takes minutes to approve, and a call
+// is not held open for them (in the browser, the host's server cuts the answer of a call after 30 seconds, and the window would hear a
+// failed call, not how the sign-in ended). A prompt that names an operation that is not a sign-in
 // under way of that plugin is refused, and one of a kind that this host does not present is denied. Nothing of a sign-in is kept: not the
 // code, not the address, not the lease. The recipes of issued credentials never ask a person: an issuer that may is not served for them
 // (unservedReason), and every issue of the lease cache is silent.
@@ -81,19 +85,23 @@ type SignInPrompt struct {
 	Opened        bool   `json:"opened"`
 }
 
-// SignInEnded is the end of a sign-in as the windows are told it (EventCredentialSignInEnded), so that each takes its dialog down.
+// SignInEnded is the end of a sign-in as the windows are told it (EventCredentialSignInEnded): each takes its dialog down, and the window
+// that asked for the sign-in starts the connection again once it is signed in. A sign-in that did not sign the connection in carries the
+// host's code and words of how it failed (Code, Detail, as the error of a call carries them), for the window to tell.
 type SignInEnded struct {
 	ID           string        `json:"id"`
 	PluginID     string        `json:"pluginID"`
 	ConnectionID string        `json:"connectionID"`
 	Outcome      SignInOutcome `json:"outcome"`
+	Code         string        `json:"code,omitempty"`
+	Detail       string        `json:"detail,omitempty"`
 }
 
 // signInSurface is where a sign-in is presented to a person: prompted opens the address and tells the windows the challenge, and
-// ended tells them that the sign-in is over. Neither waits for anything.
+// ended tells them how the sign-in ended, err being how it failed (nil once it signed the connection in). Neither waits for anything.
 type signInSurface interface {
 	prompted(prompt SignInPrompt)
-	ended(end SignInEnded)
+	ended(end SignInEnded, err error)
 }
 
 // signInKey is the connection of a plugin that a sign-in is for.
@@ -120,35 +128,45 @@ func signingIssuer(inventory credential.Inventory) (credential.IssuerDeclaration
 	return inventory.Issuers[i], true
 }
 
-// SignIn signs the connection of the plugin in through the plugin's issuer that signs its connections in, presenting its prompts on the
-// surface, and returns when the sign-in is over: nil once the person approved it, ErrSignInUnavailable for a connection that has no
-// sign-in that this host can run, ErrSignInBusy while another sign-in of the connection is under way, ErrSignInNotApproved for a sign-in
-// that the person denied or did not approve in time, the error of the context for one that was cancelled or timed out, and the failure
-// of the issuer as the credential API tells it (discoveryFailure) otherwise. The surface is told the end of every sign-in that began.
-func (s *IssuedCredentials) SignIn(ctx context.Context, pluginID, connectionID string, surface signInSurface) error {
+// StartSignIn begins the sign-in of the connection of the plugin through the plugin's issuer that signs its connections in, presenting
+// its prompts on the surface, and answers with its id once it began, without waiting for the person. A connection that has no sign-in
+// that this host can run is refused as ErrSignInUnavailable, and one whose sign-in is under way as ErrSignInBusy, before anything is
+// presented. ctx bounds only the question of whether the issuer offers the connection: the sign-in runs until the issuer answers, a person
+// cancels it (CancelSignIn), or signInTimeout, and the surface is then told how it ended: signed in once the person approved it,
+// ErrSignInNotApproved for a sign-in that the person denied or did not approve in time, the error of the context for one that was
+// cancelled or timed out, and the failure of the issuer as the credential API tells it (discoveryFailure) otherwise.
+func (s *IssuedCredentials) StartSignIn(ctx context.Context, pluginID, connectionID string, surface signInSurface) (string, error) {
 	process, bound := s.processOf(pluginID)
 	if !bound || process.issuer == nil {
-		return ErrSignInUnavailable
+		return "", ErrSignInUnavailable
 	}
 	declared, ok := signingIssuer(process.declarations)
 	if !ok {
-		return ErrSignInUnavailable
+		return "", ErrSignInUnavailable
 	}
 	if err := s.offersSignIn(ctx, process, declared.ID, connectionID); err != nil {
-		return err
+		return "", err
 	}
 	signCtx, operation, in, err := s.beginSignIn(ctx, signInKey{plugin: pluginID, connection: connectionID}, surface)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer s.endSignIn(operation, in)
-	result, err := process.issuer.Issue(signCtx, credential.IssueRequest{
-		IssuerID: declared.ID, CandidateKey: connectionID, OperationID: operation, Silent: false, PendingHandle: nil,
+	go s.runSignIn(signCtx, process, declared.ID, operation, in)
+	return in.id, nil
+}
+
+// runSignIn asks the issuer for the connection of a sign-in that began, interactively under its operation, and tells the surface how it
+// ended once it is forgotten, so that the window that asked for it may start the connection, or sign it in, again.
+func (s *IssuedCredentials) runSignIn(ctx context.Context, process credentialProcess, issuer, operation string, in *signIn) {
+	result, err := process.issuer.Issue(ctx, credential.IssueRequest{
+		IssuerID: issuer, CandidateKey: in.key.connection, OperationID: operation, Silent: false, PendingHandle: nil,
 		Target: nil, Parameters: nil, MaxTTL: 0, Inputs: nil, ProtectedPromptAnswer: nil,
 	})
 	err = signedIn(result, err)
-	surface.ended(SignInEnded{ID: in.id, PluginID: pluginID, ConnectionID: connectionID, Outcome: signInOutcome(err)})
-	return err
+	s.endSignIn(operation, in)
+	in.surface.ended(SignInEnded{
+		ID: in.id, PluginID: in.key.plugin, ConnectionID: in.key.connection, Outcome: signInOutcome(err), Code: "", Detail: "",
+	}, err)
 }
 
 // offersSignIn asks the issuer for its candidates, under the host's deadline of an ask, and says whether the connection is one of them.
@@ -165,13 +183,14 @@ func (s *IssuedCredentials) offersSignIn(ctx context.Context, process credential
 	return nil
 }
 
-// beginSignIn registers a sign-in of the connection under a fresh operation ID, and returns the context of its operation, which
-// endSignIn ends. A connection whose sign-in is under way is refused.
+// beginSignIn registers a sign-in of the connection under a fresh operation ID, and returns the context of its operation, which keeps
+// the values of ctx and not its end (the call that started the sign-in answers before it ends), and which endSignIn ends. A connection
+// whose sign-in is under way is refused.
 func (s *IssuedCredentials) beginSignIn(
 	ctx context.Context, key signInKey, surface signInSurface,
 ) (context.Context, string, *signIn, error) {
 	operation, id := "sign-in-"+randomHex(), randomHex()
-	signCtx, cancel := context.WithTimeout(ctx, signInTimeout)
+	signCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signInTimeout)
 	in := &signIn{id: id, key: key, surface: surface, cancel: cancel}
 	s.signing.Lock()
 	defer s.signing.Unlock()
@@ -192,7 +211,7 @@ func (s *IssuedCredentials) endSignIn(operation string, in *signIn) {
 	delete(s.signInsOf, in.key)
 }
 
-// CancelSignIn ends the sign-in that the windows were told under the id, and says whether one was under way. The sign-in answers as
+// CancelSignIn ends the sign-in that the windows were told under the id, and says whether one was under way. The sign-in ends as
 // cancelled.
 func (s *IssuedCredentials) CancelSignIn(id string) bool {
 	s.signing.Lock()

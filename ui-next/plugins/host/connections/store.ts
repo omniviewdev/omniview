@@ -383,7 +383,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       return needed;
     }
 
-    const result = await api.signIn(plugin, key).catch((error: unknown) => ({ status: 'ended', error }) as const);
+    const result = await api.signIn(plugin, key).catch((error: unknown) => ({ status: 'ended', reason: failureOf(error).reason }) as const);
     switch (result.status) {
       case 'signed-in':
         return ended(plugin, key);
@@ -391,7 +391,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       case 'cancelled':
         return needed;
       case 'ended':
-        return { ...needed, reason: failureOf(result.error).reason };
+        return { ...needed, reason: result.reason };
     }
   };
 

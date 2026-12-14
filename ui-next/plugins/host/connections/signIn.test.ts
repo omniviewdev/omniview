@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSignIns, SIGN_IN_EVENTS, signInNoticeOf, signInWords, type SignInNotice, type SignInPrompt } from './signIn';
+import { createSignIns, SIGN_IN_EVENTS, signInNoticeOf, signInThrough, signInWords, type SignInNotice, type SignInPrompt, type SignInResult } from './signIn';
 
 // The window's sign-ins (signIn.ts): what it reads of the host's events, what its dialog says, and the store over a fake host.
 
@@ -27,7 +27,14 @@ describe('signInNoticeOf', () => {
   it('reads a challenge and an end, whether the runtime delivers the payload or a list that holds it', () => {
     expect(signInNoticeOf(SIGN_IN_EVENTS.prompted, PAYLOAD)).toEqual({ kind: 'prompted', prompt: PROMPT });
     expect(signInNoticeOf(SIGN_IN_EVENTS.prompted, [PAYLOAD])).toEqual({ kind: 'prompted', prompt: PROMPT });
-    expect(signInNoticeOf(SIGN_IN_EVENTS.ended, { id: 'a1', outcome: 'signed-in' })).toEqual({ kind: 'ended', id: 'a1' });
+    expect(signInNoticeOf(SIGN_IN_EVENTS.ended, { id: 'a1', outcome: 'signed-in' })).toEqual({ kind: 'ended', id: 'a1', outcome: 'signed-in' });
+    expect(signInNoticeOf(SIGN_IN_EVENTS.ended, [{ id: 'a1', outcome: 'not-approved', code: 'CREDENTIAL_SIGN_IN_NOT_APPROVED', detail: 'The sign-in was not approved.' }])).toEqual({
+      kind: 'ended',
+      id: 'a1',
+      outcome: 'not-approved',
+      detail: 'The sign-in was not approved.',
+    });
+    expect(signInNoticeOf(SIGN_IN_EVENTS.ended, { id: 'a1', outcome: 'exploded', detail: 'line\nbreak' })).toEqual({ kind: 'ended', id: 'a1', outcome: 'failed' });
   });
 
   it.each([
@@ -86,7 +93,7 @@ describe('createSignIns', () => {
     store.open();
     expect(fake.openAddress).toHaveBeenCalledWith(PROMPT.address);
 
-    fake.tell({ kind: 'ended', id: 'a1' });
+    fake.tell({ kind: 'ended', id: 'a1', outcome: 'cancelled' });
     expect(store.getSnapshot()).toBeNull();
     stop();
     expect(fake.listening()).toBe(false);
@@ -111,5 +118,89 @@ describe('createSignIns', () => {
     store.open();
     expect(store.getSnapshot()).toBeNull();
     stop();
+  });
+});
+
+describe('signInThrough', () => {
+  /** The host's events of sign-ins, told by the test. */
+  const host = () => {
+    const listeners = new Set<(notice: SignInNotice) => void>();
+    return {
+      onSignIn: (listener: (notice: SignInNotice) => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      tell: (notice: SignInNotice) => {
+        for (const listener of [...listeners]) {
+          listener(notice);
+        }
+      },
+      listening: () => listeners.size,
+    };
+  };
+
+  const refused = (error: unknown): SignInResult => ({ status: 'ended', reason: `refused: ${String(error)}` });
+  /** Lets every answer that is due arrive: a few turns of the microtask queue, which is all that a resolved start takes to reach the waiting. */
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+  };
+
+  it('answers when the host tells that its sign-in ended, minutes after the start answered, in the host’s words', async () => {
+    const events = host();
+    const start = Promise.withResolvers<string>();
+    let settled: SignInResult | undefined;
+    const result = signInThrough(async () => start.promise, events.onSignIn, refused).then((answer) => (settled = answer));
+    start.resolve('s1');
+    await settle();
+
+    expect(settled).toBeUndefined();
+    events.tell({ kind: 'ended', id: 'another', outcome: 'signed-in' });
+    events.tell({ kind: 'ended', id: 's1', outcome: 'not-approved', detail: 'The sign-in was not approved before its code expired.' });
+    await result;
+
+    expect(settled).toEqual({ status: 'ended', reason: 'The sign-in was not approved before its code expired.' });
+    expect(events.listening()).toBe(0);
+  });
+
+  it('hears an end that the host told before the start answered', async () => {
+    const events = host();
+    const start = Promise.withResolvers<string>();
+    const result = signInThrough(async () => start.promise, events.onSignIn, refused);
+    events.tell({ kind: 'ended', id: 's1', outcome: 'signed-in' });
+    start.resolve('s1');
+
+    expect(await result).toEqual({ status: 'signed-in' });
+  });
+
+  it.each([
+    ['cancelled', { status: 'cancelled' }],
+    ['failed', { status: 'ended', reason: 'The sign-in did not finish. Connect again to sign in.' }],
+  ] as const)('comes to what a sign-in that ended as %s is', async (outcome, expected) => {
+    const events = host();
+    const result = signInThrough(async () => 's1', events.onSignIn, refused);
+    await settle();
+    events.tell({ kind: 'ended', id: 's1', outcome });
+
+    expect(await result).toEqual(expected);
+  });
+
+  it('comes to what `refused` makes of a start that the host refused, and stops listening', async () => {
+    const events = host();
+    const busy = new Error('busy');
+
+    expect(
+      await signInThrough(
+        async () => {
+          throw busy;
+        },
+        events.onSignIn,
+        refused,
+      ),
+    ).toEqual({ status: 'ended', reason: 'refused: Error: busy' });
+    expect(events.listening()).toBe(0);
   });
 });
