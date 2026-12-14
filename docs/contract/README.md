@@ -55,6 +55,14 @@ Each format has a JSON Schema in the plugin SDK repository (`schema/contract/<na
 | Plugin facts | `omniview.plugin-facts/v1` | `contract.json` in each plugin archive: the surfaces the plugin uses (major, required revision, exact items) and offers, plus its build record. Written by `ov plugin pack`. | Inside the plugin archive, covered by the archive checksum and signature. |
 | Verify report | `omniview.verify-report/v1` | The checker's result: subject, target build, tier, verdict (`pass`, `fail`, `unverified`) and findings. One shape for the CLI, the matrix script, install dialogs and the registry. | Printed by `ov plugin verify --format json`; one per matrix cell. |
 
+Field notes:
+
+- **Index `build.commit`** is optional. A commit cannot contain its own hash, so the committed index has no `commit`; the build stamps it. A verify report's `target.commit` is present when the index that was used carried one.
+- **Index `kind`** is a non-empty list of unique kinds, because one surface can be several things at once (for example `wire-json` and `proto`, or `proto` and `traits`).
+- **Facts `built.sdk`** is the SDK module version from Go build info, or `(devel)` for a development build such as devsdk workspace mode.
+- **Facts `uses[].required`** equals the highest `since` of the listed items in the index. The schema tests check this over the examples.
+- **Facts `uses[].digest`** is optional and **reserved for permissions Z2**, which adds the access scopes to the facts as a `host/access@1` entry in `uses`: the requested scopes are its `scope:` items and `digest` is the digest of that scope set. Nothing writes it before Z2.
+
 A surface's committed snapshot lives next to its source (`contract/snapshots/<surface>.json`). A reviewer sees every contract change as a diff of these files, and a test fails when the generated file differs from the committed one.
 
 ### Where facts come from
@@ -87,7 +95,7 @@ A data-only or UI-only plugin has no binary: its facts have no `built.sdk` and l
 | `K011` type-error | error (tier 2) | `tsc` against the target declarations fails. |
 | `K012` probe-failed | error (tier 3) | A conformance probe fails. |
 
-The plan writes K007 as "notice". The report schema uses the same `error`, `warning`, `info` scale as the theme lint report, so K007 is `info` here (see the decisions below).
+The plan writes K007 as "notice", a word that is not on the one severity scale (`error`, `warning`, `info`, the scale the theme lint report uses), so K007 is `info` here (see the decisions below).
 
 ## Where the gates run
 
