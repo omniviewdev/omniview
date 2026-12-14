@@ -118,6 +118,7 @@ export const entries = {
       'The scale is max, or the largest amount when there is none. Lists that are compared pass the same max, such as 100 for percents. An amount beyond the scale fills the track.',
       'Use a state tone for a level, such as error for a nearly full pool, or a data hue for a series. The figure says the number, so the bar never says it by colour or length alone; the track is hidden from assistive technology.',
       'Set mono for labels that are identifiers. A long label is cut at its end with its whole text as the tip. Give a row to when it opens what it measures: the row is then one link. For one quantity against a bound use Meter; for the parts of one whole use StackBar.',
+      'Give a row parts instead of a value to split its bar, such as errors then warnings: each part has a label, an amount and a tone, the row’s amount is their total, and its bar is named by each part’s words and figure. Put the figures in your words in valueText, such as “2 · 3”.',
     ],
   },
   StackBar: {

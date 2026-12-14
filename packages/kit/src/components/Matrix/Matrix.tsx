@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } fr
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import bars from '../../shared/placeholder.module.css';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
+import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
 import { Link, type LinkTarget } from '../Link';
@@ -38,6 +39,8 @@ export type MatrixHeader = {
   readonly to?: LinkTarget | undefined;
   /** The glyph of the thing the header stands for, as the window's visual store has it, drawn before the name. */
   readonly visual?: VisualRef | undefined;
+  /** The data hue the thing is drawn in elsewhere on the page (a map, a chart, a key): a swatch before the name ties the two. The name still says it. */
+  readonly hue?: DataColor | undefined;
   /** Rows only: consecutive rows with this group id share a single row-group heading, in a separate column. */
   readonly group?: { readonly id: string; readonly label: string } | undefined;
   /** Columns only, in a windowed matrix. Reserve room for a representative series of mark faces without resolving any cells. These are sizing hints, never data, accessible content or action targets. */
@@ -164,6 +167,7 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   const name = <MiddleEllipsis>{header.label}</MiddleEllipsis>;
   return (
     <span className={styles.rowName} data-ov-part="row-name">
+      {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
       {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
       {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
     </span>
@@ -175,9 +179,10 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
   const name = upright ? <MiddleEllipsis {...dataAttributes(tip(header.label))}>{header.label}</MiddleEllipsis> : header.label;
   return (
     <span {...dataAttributes(upright ? tip(header.label) : {})} className={styles.heading} data-ov-part="heading">
-      {header.visual === undefined ? null : (
+      {header.visual === undefined && header.hue === undefined ? null : (
         <span className={styles.glyph} data-ov-part="glyph">
-          <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />
+          {header.hue === undefined ? null : <span className={styles.swatch} aria-hidden="true" data-ov-part="swatch" data-ov-tone={header.hue} />}
+          {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
         </span>
       )}
       <span className={styles.headingText} data-ov-part="heading-text">

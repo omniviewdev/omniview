@@ -14,8 +14,53 @@ const FULLEST: BarListRow = { label: 'app-private-1b', value: 84, valueText: '84
 const NEXT: BarListRow = { label: 'app-private-1a', value: 70, valueText: '70%', tone: 'warning' };
 const ROWS: readonly BarListRow[] = [FULLEST, NEXT, { label: 'data-private-1a', value: 42, valueText: '42%', tone: 'success' }];
 
+const findings = (label: string, errors: number, warnings: number): BarListRow => ({
+  label,
+  valueText: `${String(errors)} · ${String(warnings)}`,
+  parts: [
+    { label: 'Errors', value: errors, tone: 'error' },
+    { label: 'Warnings', value: warnings, tone: 'warning' },
+  ],
+});
+
 const rows = () => screen.getAllByRole('listitem');
 const sizes = () => rows().map((row) => row.querySelector<HTMLElement>('[data-ov-part="fill"]')?.style.getPropertyValue('--_size'));
+
+describe('BarList rows in parts', () => {
+  const fills = (index: number) =>
+    [...(rows()[index]?.querySelectorAll<HTMLElement>('[data-ov-part="fill"]') ?? [])].map((fill) => [fill.getAttribute('data-ov-tone'), fill.style.getPropertyValue('--_start'), fill.style.getPropertyValue('--_size')]);
+
+  it('draw the parts one after the other in their tones, each as long as its amount on the scale of the largest total', () => {
+    render(<BarList label="Findings" rows={[findings('a', 2, 3), findings('b', 0, 1)]} />);
+    expect(fills(0)).toEqual([
+      ['error', '0', '40'],
+      ['warning', '40', '60'],
+    ]);
+    expect(fills(1)).toEqual([['warning', '0', '20']]);
+  });
+
+  it('name the bar by each part\'s words and figure, tip each segment the same, and keep the figure at the end of the row', () => {
+    render(<BarList label="Findings" rows={[findings('a', 2, 3)]} />);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Errors 2, Warnings 3');
+    expect([...document.querySelectorAll('[data-ov-part="fill"]')].map((fill) => fill.getAttribute('data-ov-tip'))).toEqual(['Errors 2', 'Warnings 3']);
+    expect(rows()[0]?.textContent).toBe('a2 · 3');
+  });
+
+  it('name a linked row by its label and its parts', () => {
+    render(
+      <LinkProvider handler={{ hrefOf: () => '#/member/a', onOpen: () => undefined }}>
+        <BarList label="Findings" rows={[{ ...findings('a', 2, 3), to: { page: 'member', params: { id: 'a' } } }]} />
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link').getAttribute('aria-label')).toBe('a Errors 2, Warnings 3');
+  });
+
+  it('are typed apart from rows of one amount', () => {
+    // @ts-expect-error a row is one amount or its parts, never both
+    const both: BarListRow = { label: 'a', value: 1, parts: [] };
+    expect(both).toBeDefined();
+  });
+});
 
 describe('BarList', () => {
   it('is a list named by its label, a row for each, read as its label and its figure: the track is hidden from assistive technology', () => {

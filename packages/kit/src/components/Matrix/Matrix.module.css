@@ -295,6 +295,46 @@
     align-items: center;
   }
 
+  /* The data hue of the thing elsewhere on the page, before its name: an 8 px square, as a key marks a series. */
+  .swatch {
+    --_hue: var(--ov-fg-muted);
+
+    display: inline-block;
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_hue);
+  }
+
+  .swatch[data-ov-tone='blue'] {
+    --_hue: var(--ov-data-blue);
+  }
+
+  .swatch[data-ov-tone='green'] {
+    --_hue: var(--ov-data-green);
+  }
+
+  .swatch[data-ov-tone='amber'] {
+    --_hue: var(--ov-data-amber);
+  }
+
+  .swatch[data-ov-tone='red'] {
+    --_hue: var(--ov-data-red);
+  }
+
+  .swatch[data-ov-tone='purple'] {
+    --_hue: var(--ov-data-purple);
+  }
+
+  .swatch[data-ov-tone='cyan'] {
+    --_hue: var(--ov-data-cyan);
+  }
+
+  .swatch[data-ov-tone='gray'] {
+    --_hue: var(--ov-data-gray);
+  }
+
   /* Upright names: the heading is a column of its two pieces, centred on one axis, the glyph at the bottom over the marks and the text above it, 8 px apart. Only the text is turned, by its writing mode and by a half turn, so that it
      reads from the bottom up and ends over its marks; it stays text, and the glyph stays upright and in the middle of the text's line, not on its baseline. The length of the text is its inline size, which in this writing mode is
      the height: 96 px at most. A name that is longer is cut by the kit's middle cut, which fills the 96 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around

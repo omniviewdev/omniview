@@ -88,7 +88,7 @@
 
     position: absolute;
     inset-block: 0;
-    inset-inline-start: 0;
+    inset-inline-start: calc(var(--_start, 0) * 1%);
     inline-size: calc(var(--_size, 0) * 1%);
     background-color: var(--_fill);
   }

@@ -115,6 +115,14 @@ export type BadgeProps = {
 // @public
 export function BarList(input: BarListProps): JSX.Element | null;
 
+// @public
+export type BarListPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
 // @public (undocumented)
 export type BarListProps = {
     readonly label: string;
@@ -127,11 +135,17 @@ export type BarListProps = {
 export type BarListRow = {
     readonly id?: string | undefined;
     readonly label: string;
-    readonly value: number;
     readonly valueText?: string | undefined;
-    readonly tone?: ChipTone | DataColor | undefined;
     readonly to?: LinkTarget | undefined;
-};
+} & ({
+    readonly value: number;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly parts?: undefined;
+} | {
+    readonly parts: readonly BarListPart[];
+    readonly value?: undefined;
+    readonly tone?: undefined;
+});
 
 // @public
 export const BRAND_MARK_IDS: readonly BrandMarkId[];
@@ -2589,6 +2603,7 @@ export type MatrixHeader = {
     readonly label: string;
     readonly to?: LinkTarget | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly hue?: DataColor | undefined;
     readonly group?: {
         readonly id: string;
         readonly label: string;
