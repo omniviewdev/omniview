@@ -266,6 +266,58 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     expect(backend.swaps).toHaveLength(1);
   });
 
+  it('writes once for a burst whose choices are made while a write is out: each waits its own quiet time, and the write that lands does not send them', async () => {
+    const { backend, store } = ready();
+    backend.hold();
+    const write = store.writer('a');
+    write({ order: ['name'], widths: { name: 200 } });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toHaveLength(1);
+
+    // 50 ms after the write went out a choice is made; 50 ms later the write lands.
+    await settle(50);
+    write({ order: ['name'], widths: { name: 210 } });
+    await settle(50);
+    backend.settle();
+    await settle();
+    expect(backend.swaps).toHaveLength(1);
+
+    // Another choice, 150 ms after the last: the burst goes on, and its one write is SAVE_DELAY_MS after the last of it.
+    await settle(100);
+    write({ order: ['name'], widths: { name: 220 } });
+    await settle(SAVE_DELAY_MS - 1);
+    expect(backend.swaps).toHaveLength(1);
+    await settle(1);
+    expect(backend.swaps).toHaveLength(2);
+    expect(backend.swaps[1]?.expected).toBe('r1');
+    backend.settle();
+    await settle();
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 220 }] }, b: DOC.lists.b } });
+    await settle(SAVE_DELAY_MS * 4);
+    expect(backend.swaps).toHaveLength(2);
+  });
+
+  it('writes at once what the page being hidden asks for while a write is out, though a choice is waiting for its quiet time', async () => {
+    const { backend, page, store } = ready();
+    backend.hold();
+    const write = store.writer('a');
+    write({ order: ['name'], widths: { name: 200 } });
+    await settle(SAVE_DELAY_MS);
+    await settle(50);
+    write({ order: ['name'], widths: { name: 210 } });
+    backend.settle();
+    await settle();
+    expect(backend.swaps).toHaveLength(1);
+    page.hide();
+    await settle();
+    expect(backend.swaps).toHaveLength(2);
+    backend.settle();
+    await settle();
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 210 }] }, b: DOC.lists.b } });
+    await settle(SAVE_DELAY_MS * 2);
+    expect(backend.swaps).toHaveLength(2);
+  });
+
   it('writes the choices of several scopes in a burst together, in one write', async () => {
     const { backend, store } = ready();
     store.writer('a')({ order: ['name'] });
@@ -430,6 +482,27 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     expect(store.snapshot('c').layout).toBeUndefined();
     await settle(SAVE_DELAY_MS * 2);
     expect(backend.swaps).toHaveLength(1);
+  });
+
+  it('re-applies at once after a conflict even while a choice waits for its quiet time: the retry carries it, and the timer then finds nothing owed', async () => {
+    const { backend, store } = ready();
+    backend.hold();
+    const write = store.writer('a');
+    write({ order: ['name'], widths: { name: 200 } });
+    await settle(SAVE_DELAY_MS);
+    await settle(50);
+    write({ order: ['name'], widths: { name: 210 } });
+    // Another window wrote while this one's write was out.
+    backend.remote({ ...DOC, lists: { ...DOC.lists, b: { columns: [{ id: 'y' }, { id: 'x' }] } } });
+    backend.settle();
+    await settle();
+    expect(backend.swaps).toHaveLength(2);
+    expect(backend.swaps[1]?.expected).toBe('r1');
+    backend.settle();
+    await settle();
+    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 210 }] }, b: { columns: [{ id: 'y' }, { id: 'x' }] } } });
+    await settle(SAVE_DELAY_MS * 2);
+    expect(backend.swaps).toHaveLength(2);
   });
 
   it('gives a write up after five conflicts in a row, says so once, and keeps showing the choice', async () => {
