@@ -12,7 +12,7 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true`, which waits for the licensing of `LICENSING.md` (tracker row N16).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
 ## Adding a part: add a directory, never edit the root barrel
 

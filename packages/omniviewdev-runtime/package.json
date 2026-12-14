@@ -1,6 +1,6 @@
 {
   "author": "Omniview",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "name": "@omniviewdev/runtime",
   "version": "0.7.4",
   "description": "Runtime shared library for Omniview",
@@ -52,7 +52,8 @@
   },
   "files": [
     "dist",
-    "pages-v1"
+    "pages-v1",
+    "LICENSE"
   ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
