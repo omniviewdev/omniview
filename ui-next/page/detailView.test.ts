@@ -283,6 +283,8 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [], getRowKey: () => '' })).toBe(false);
     expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [] })).toBe(false);
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [] })).toBe(false);
+    expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [] })).toBe(false);
+    expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [] })).toBe(false);
     expect(hasContent({ id: 'x', kind: 'chart', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
   });
 
@@ -291,6 +293,8 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [{ key: 'a' }] })).toBe(true);
     expect(hasContent({ id: 'l', kind: 'list', title: 'l', rows: [{ id: 'r', title: 'r' }] })).toBe(true);
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [{}], getRowKey: () => '' })).toBe(true);
+    expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [{ label: 'Bays', value: 2 }] })).toBe(true);
+    expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
   });
 
   it('does not throw for a section whose data is not what its kind says: it is drawn, so that its own card says it failed', () => {
@@ -299,6 +303,8 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
       { id: 'b', kind: 'table', title: 'b', columns: [], getRowKey: () => '' },
       { id: 'c', kind: 'list', title: 'c', rows: 'rows' },
       { id: 'd', kind: 'tags', title: 'd', items: null },
+      { id: 'e', kind: 'stats', title: 'e', items: { length: 1 } },
+      { id: 'f', kind: 'bar', title: 'f' },
     ]) {
       expect(hasContent(broken as unknown as DetailSection), broken.id).toBe(true);
     }
