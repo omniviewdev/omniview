@@ -13,7 +13,7 @@ export type GaugeProps = {
   readonly value: number;
   /** The value of a full arc. Default: 100, for a percent. */
   readonly max?: number | undefined;
-  /** The value in the caller's words ("61%", "84 pods"). Default: the share of the scale, as a whole percent. */
+  /** The value in the caller's words ("61%", "84 members"). Default: the share of the scale, as a whole percent. */
   readonly valueText?: string | undefined;
   /** A muted line under the value: what the scale is ("of 42 vCPU"). */
   readonly note?: string | undefined;
