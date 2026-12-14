@@ -210,7 +210,7 @@ func (w wailsWindow) Activate() {
 			return
 		}
 		if p.ready {
-			activateWindow(w.window)
+			p.orderIn(func() { activateWindow(w.window) })
 		} else {
 			p.presentation = firstPaintActivate
 		}
