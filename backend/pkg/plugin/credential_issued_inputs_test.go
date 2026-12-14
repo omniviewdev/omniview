@@ -109,7 +109,7 @@ func (cf *chainedFixture) chain(parameters ...credential.Field) {
 	if cf.generation != nil {
 		cf.generation.Close()
 	}
-	cf.generation = credentialhost.NewGeneration(issuerOne, cf.spy)
+	cf.generation = credentialhost.NewGeneration(issuerOne, cf.spy, nil)
 	cf.t.Cleanup(cf.generation.Close)
 	process := cf.issuerProcess("k8s", credential.TypeBearer)
 	process.declarations.Issuers[0].Requires = []credential.Slot{{Name: "session", Accepts: []string{chainedType()}}}

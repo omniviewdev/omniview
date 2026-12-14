@@ -273,7 +273,7 @@ func TestLeaseCacheAnIssuerThatNeedsAccessIsAnsweredAsSuchAndAskedAgainAfterABac
 // The registry tells the plugin what the lease source could not serve as the class that the plugin can act on.
 func TestAGenerationTellsAPluginThatAccessIsRequiredAndThatACredentialIsUnavailableWithoutAnyText(t *testing.T) {
 	rig := newCacheRig(t)
-	gen := NewGeneration(testPlugin, rig.cache)
+	gen := NewGeneration(testPlugin, rig.cache, nil)
 	t.Cleanup(gen.Close)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": rig.id})
 	ref := set.Sources()[0].Ref

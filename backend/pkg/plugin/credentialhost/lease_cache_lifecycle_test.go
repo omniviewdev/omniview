@@ -213,7 +213,7 @@ func TestLeaseCacheACacheThatIsMadeUsedAndClosedAHundredTimesLeavesNoGoroutineAn
 func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 	rig := newCacheRig(t)
 	rig.issuer.ttl = time.Hour
-	gen := NewGeneration(testPlugin, rig.cache)
+	gen := NewGeneration(testPlugin, rig.cache, nil)
 	t.Cleanup(gen.Close)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": rig.id, "gone": "no-such-recipe"})
 	var api, gone []byte
@@ -297,7 +297,7 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 func TestLeaseCacheAWatchThatNobodyReadsDoesNotHoldUpTheCacheAndIsEndedWithResourceExhausted(t *testing.T) {
 	rig := newCacheRig(t)
 	rig.issuer.renewable = true
-	gen := NewGeneration(testPlugin, rig.cache)
+	gen := NewGeneration(testPlugin, rig.cache, nil)
 	t.Cleanup(gen.Close)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": rig.id})
 	_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)

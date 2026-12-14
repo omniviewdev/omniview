@@ -60,6 +60,8 @@ github.com/omniviewdev/grpc-go v1.85.1-0.20261107225428-6ba964c95af2 h1:76h5GwBR
 github.com/omniviewdev/grpc-go v1.85.1-0.20261107225428-6ba964c95af2/go.mod h1:0rQrOD58yjal/0EaVbGBANindixsCZNQPDV3VKtaKuQ=
 github.com/omniviewdev/plugin-sdk v0.41.0 h1:G3srzLiDQnPoT+LKjKFDExI6HJ2ONrFdR3GwpPYG69E=
 github.com/omniviewdev/plugin-sdk v0.41.0/go.mod h1:xm0jNHmldR4YXBviM9NU8yJpSUtImkehHH7DU+9tn10=
+github.com/omniviewdev/plugin-sdk v0.42.0 h1:bUSbtYxyXDPA7DrKZtmIlqgauAFodWWE5tgFNnHUHZ4=
+github.com/omniviewdev/plugin-sdk v0.42.0/go.mod h1:xm0jNHmldR4YXBviM9NU8yJpSUtImkehHH7DU+9tn10=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=

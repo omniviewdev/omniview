@@ -92,6 +92,8 @@ type Generation struct {
 	id uint64
 	// source is where leases come from. It is nil when the host gave none, and then nothing can be bound.
 	source LeaseSource
+	// prompts presents the prompts of the plugin's issuers. It is nil when the host gave none, and then every prompt is refused.
+	prompts Prompter
 
 	mu sync.Mutex
 	// closed is set once, by Close.
@@ -161,14 +163,16 @@ func (a *Attachment) Sources() []credential.SourceRef { return a.sources }
 const bindIDBytes = 8
 
 // NewGeneration opens the state of the bind of a plugin's process. A nil source opens a Generation that can bind nothing,
-// so that every reference presented to it is refused.
-func NewGeneration(plugin string, source LeaseSource) *Generation {
+// so that every reference presented to it is refused. prompts presents the prompts of the plugin's issuers (Prompter); a nil
+// one refuses every prompt.
+func NewGeneration(plugin string, source LeaseSource, prompts Prompter) *Generation {
 	var identity [bindIDBytes]byte
 	_, _ = rand.Read(identity[:]) // Read never returns an error and always fills the slice.
 	return &Generation{
 		protected:   protected{},
 		plugin:      plugin,
 		source:      source,
+		prompts:     prompts,
 		id:          binary.BigEndian.Uint64(identity[:]),
 		mu:          sync.Mutex{},
 		closed:      false,

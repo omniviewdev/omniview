@@ -17,7 +17,7 @@ import (
 func TestTheRevocationsOfTheHostAreListedWithWordsAndNoSecretAndTheWindowIsToldOfAChange(t *testing.T) {
 	f := newIssuedHost(t)
 	emitter := &testRecordingEmitter{}
-	svc := NewCredentialService(f.pm, emitter, nil)
+	svc := NewCredentialService(f.pm, emitter, nil, nil)
 	listed, err := svc.ListCredentialRevocations(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, listed)

@@ -24,7 +24,7 @@ func servedDeclarations(t *testing.T, inventory credential.Inventory) (*Credenti
 	t.Helper()
 	f := newBindingFixture(t)
 	f.install(servedPlugin, inventory)
-	return NewCredentialService(f.pm, &testRecordingEmitter{}, nil), servedPlugin
+	return NewCredentialService(f.pm, &testRecordingEmitter{}, nil, nil), servedPlugin
 }
 
 func typeDeclared(t *testing.T, declared CredentialDeclarations, id string) CredentialTypeDeclaration {

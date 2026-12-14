@@ -325,6 +325,11 @@ type IssuedCredentials struct {
 	// a leaf: nothing is called and no other lock is taken while it is held.
 	fencing sync.Mutex
 	fenced  map[string]string
+	// signing guards signIns and signInsOf: the sign-ins of plugins' connections that are under way (credential_signin.go), by the
+	// operation ID of each and by its connection. It is a leaf: nothing is called and no other lock is taken while it is held.
+	signing   sync.Mutex
+	signIns   map[string]*signIn
+	signInsOf map[signInKey]*signIn
 }
 
 func newIssuedCredentials(
@@ -336,6 +341,7 @@ func newIssuedCredentials(
 	s := &IssuedCredentials{
 		records: records, processOf: processOf, cache: nil, types: types, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
 		asked: make(map[discoveryKey]*discovery), journal: journal, revoker: revoker, fencing: sync.Mutex{}, fenced: make(map[string]string),
+		signing: sync.Mutex{}, signIns: make(map[string]*signIn), signInsOf: make(map[signInKey]*signIn),
 	}
 	s.cache = credentialhost.NewLeaseCache(s.backendOver(source), issuedBook{issued: s})
 	// The one way that the cache learns that a recipe was deleted, or that a credential that a recipe reads was: the door tells it of every

@@ -262,7 +262,7 @@ func TestTheReleaseOfALeaseReachesTheSourceAfterTheGenerationIsClosed(t *testing
 
 // A generation that was given no lease source returned no lease, and so has none to give back.
 func TestAGenerationWithNoLeaseSourceGivesNothingBack(t *testing.T) {
-	gen := NewGeneration(testPlugin, nil)
+	gen := NewGeneration(testPlugin, nil, nil)
 
 	require.NotPanics(t, func() { gen.ReleaseLease(credential.Lease{}) })
 }

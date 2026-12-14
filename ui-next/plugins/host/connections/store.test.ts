@@ -1169,3 +1169,59 @@ describe('a loss of health the host found', () => {
     expect(world.timers).toHaveLength(0);
   });
 });
+
+describe('a start that needs a sign-in', () => {
+  it('is signed in by the host and started again, connecting all along, and connected after', async () => {
+    const signIn = vi.fn(async () => ({ status: 'signed-in' as const }));
+    const world = build({}, { signIn });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(UNAUTHORIZED));
+    await flush();
+
+    expect(signIn).toHaveBeenCalledWith('acme', 'main');
+    expect(world.starts).toHaveLength(2);
+    expect(world.starts[1]).toMatchObject({ plugin: 'acme', key: 'main' });
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+
+    world.starts[1].resolve({ status: 'CONNECTED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it.each([
+    ['the connection has no sign-in the host can run', { status: 'unavailable' as const }, 'The provider requires authentication.'],
+    ['a person cancelled the sign-in', { status: 'cancelled' as const }, 'The provider requires authentication.'],
+    [
+      'the person did not approve it',
+      { status: 'ended' as const, reason: 'The sign-in was denied.' },
+      'The sign-in was denied.',
+    ],
+  ])('still needs a sign-in, and starts nothing again, when %s', async (_name, result, reason) => {
+    const world = build({}, { signIn: async () => result });
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(UNAUTHORIZED));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(1);
+    expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason });
+  });
+
+  it('is not asked of a host that offers no sign-in', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(UNAUTHORIZED));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+    expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unauthorized' });
+  });
+});

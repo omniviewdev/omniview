@@ -105,11 +105,13 @@ var _ credentialClient = (*credential.PluginClient)(nil)
 // wrote it (credential_declarations.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers
 // only when it declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the
 // plugin declares, but for presentation, which a plugin names whatever it declares. A plugin that does not name it (one built before SDK
-// v0.35.0) is described without presentation and loads as it did. No prompt is offered because the host has no surface to present one,
-// and neither are the inputs of the revocation of a lease, which SDK v0.31.0 added with the others: the host revokes nothing.
+// v0.35.0) is described without presentation and loads as it did. The prompts of issuers are offered too (credential.prompt.v1): the
+// host presents the device code of an issuer that signs in its plugin's connections, for a sign-in that a person asked for
+// (credential_signin.go), and nothing else; a plugin with an issuer that may prompt advertises it, and is told which of its issuers sign
+// in its connections. The inputs of the revocation of a lease, which SDK v0.31.0 added with the others, are not: the host revokes nothing.
 func credentialOffer() []protocol.Feature {
 	return []protocol.Feature{
-		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
+		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers, protocol.FeaturePrompt,
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
 		protocol.FeatureLeaseInputs,
 	}
@@ -313,6 +315,15 @@ func (pm *pluginManager) StoredCredentials() *StoredCredentials { return pm.cred
 // IssuedCredentials returns the credentials that plugins issue, or nil before SetCredentialRecords.
 func (pm *pluginManager) IssuedCredentials() *IssuedCredentials { return pm.credentialBinds.issued }
 
+// prompter is what the registry of a bind presents its plugin's prompts with: the sign-ins of connections, which the issued credentials
+// hold once SetCredentialRecords has made them, and nothing before, when every prompt is refused.
+func (b *credentialBinds) prompter() credentialhost.Prompter {
+	if b.issued == nil {
+		return nil
+	}
+	return b.issued
+}
+
 // processOf returns the bind of the plugin's current process, and says no for a plugin that has none.
 func (b *credentialBinds) processOf(pluginID string) (credentialProcess, bool) {
 	b.mu.Lock()
@@ -420,7 +431,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	if declaresReservedIssuer(inventory) {
 		return credentialFailure(id, bindIssuerReserved)
 	}
-	credentials := credentialhost.NewGeneration(id, pm.credentialBinds.source)
+	credentials := credentialhost.NewGeneration(id, pm.credentialBinds.source, pm.credentialBinds.prompter())
 	stop, err := client.ServeCredentials(ctx, credentials)
 	if err != nil {
 		credentials.Close()

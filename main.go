@@ -1006,7 +1006,12 @@ func main() {
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
 	// development instance's approver says yes, and every other instance's puts the question in a dialog (credentialApprover).
 	credentialService := plugin.NewCredentialService(
-		pluginManager, resource.NewAppEmitter(app), credentialApprover(profile.Descriptor, raiseMainWindow))
+		pluginManager, resource.NewAppEmitter(app), credentialApprover(profile.Descriptor, raiseMainWindow),
+		// The address of a sign-in is opened as every address of the page is: by the host's opener, with its checks.
+		func(address string) bool {
+			result, openErr := appService.OpenExternalURL(address)
+			return openErr == nil && result.Opened
+		})
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	if borrower, ok := pluginManager.(interface {
 		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
