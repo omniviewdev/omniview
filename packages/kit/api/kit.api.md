@@ -1310,19 +1310,6 @@ export type GaugeSize = 120 | 160;
 // @public
 export function GraphCanvas(props: GraphCanvasProps): JSX.Element;
 
-// @public
-export type GraphCanvasPlacement = {
-    readonly layout?: GraphLayoutKind | undefined;
-    readonly centreId: string;
-    readonly direction?: undefined;
-    readonly groups?: undefined;
-} | {
-    readonly layout: 'flow';
-    readonly centreId?: string | undefined;
-    readonly direction?: GraphFlowDirection | undefined;
-    readonly groups?: readonly GraphGroup[] | undefined;
-};
-
 // Warning: (ae-forgotten-export) The symbol "GraphCanvasShared" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -1345,15 +1332,19 @@ export type GraphCanvasProps = (GraphCanvasShared & {
 }) | (GraphCanvasShared & GraphCanvasReady);
 
 // @public
-export type GraphCanvasReady = GraphCanvasPlacement & {
+export type GraphCanvasReady = {
     readonly state: 'ready';
     readonly nodes: readonly GraphNode[];
     readonly edges: readonly GraphEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
+    readonly centreId?: string | undefined;
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
+    readonly layout?: GraphLayoutKind | 'flow' | undefined;
+    readonly direction?: GraphFlowDirection | undefined;
+    readonly groups?: readonly GraphGroup[] | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;

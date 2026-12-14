@@ -175,34 +175,8 @@ type GraphCanvasShared = {
   readonly overlayAt?: GraphOverlayAt | undefined;
 } & DataAttributes;
 
-/**
- * Where the nodes go. Around a centre, which `centreId` names: on `rings` (the default) or in `layers`. Or in a `flow`, which has no centre: ranks that advance in a `direction`, the members of each of the `groups` kept together in
- * every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row). A `flow` graph is laid out whole each time; the same nodes, connections, direction and groups always give the same picture.
- */
-export type GraphCanvasPlacement =
-  | {
-    /**
-       * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
-       * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time.
-       */
-    readonly layout?: GraphLayoutKind | undefined;
-    /** The node the graph is about: a double ring and a bold label, in the middle. Without such a node the one on the lowest ring is. */
-    readonly centreId: string;
-    readonly direction?: undefined;
-    readonly groups?: undefined;
-  }
-  | {
-    readonly layout: 'flow';
-    /** A node to draw as the one the graph is about, where its rank puts it: a double ring and a bold label. A flow needs none. */
-    readonly centreId?: string | undefined;
-    /** Default `right`. */
-    readonly direction?: GraphFlowDirection | undefined;
-    /** The frames, in the order sibling groups take across the ranks. */
-    readonly groups?: readonly GraphGroup[] | undefined;
-  };
-
 /** The graph, ready to draw. */
-export type GraphCanvasReady = GraphCanvasPlacement & {
+export type GraphCanvasReady = {
   readonly state: 'ready';
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
@@ -210,6 +184,11 @@ export type GraphCanvasReady = GraphCanvasPlacement & {
   readonly kinds: Readonly<Record<string, GraphKind>>;
   /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
   readonly nouns: GraphNouns;
+  /**
+   * The node the graph is about: a double ring and a bold label, in the middle. A graph about a centre (`rings`, `layers`) names one; without such a node the one on the lowest ring is. A `flow` has no centre: one it names is drawn
+   * as the centre where its rank puts it.
+   */
+  readonly centreId?: string | undefined;
   /** The selected node: an accent halo. One at a time. */
   readonly selectedId?: string | undefined;
   /**
@@ -218,6 +197,17 @@ export type GraphCanvasReady = GraphCanvasPlacement & {
   readonly selectedEdgeId?: string | undefined;
   /** Pills that say a node has no connections on one side. */
   readonly slots?: readonly GraphSlot[] | undefined;
+  /**
+   * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
+   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time. A `flow` has no centre: ranks that advance in a
+   * `direction`, the members of each of the `groups` kept together in every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row); it is laid out whole each time, and the same nodes,
+   * connections, direction and groups always give the same picture.
+   */
+  readonly layout?: GraphLayoutKind | 'flow' | undefined;
+  /** `flow` only: the way the ranks advance. Default `right`. */
+  readonly direction?: GraphFlowDirection | undefined;
+  /** `flow` only: the frames, in the order sibling groups take across the ranks. */
+  readonly groups?: readonly GraphGroup[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
   /**

@@ -29,7 +29,6 @@ export type {
   GraphSize,
 } from './engine';
 export type {
-  GraphCanvasPlacement,
   GraphCanvasProps,
   GraphCanvasReady,
   GraphEdge,
