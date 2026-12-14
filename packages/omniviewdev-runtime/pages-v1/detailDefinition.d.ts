@@ -1,8 +1,12 @@
 import type {
   DataTableColumn,
+  DonutPart,
   IconName,
   KeyValueRow,
   KindTileTone,
+  LineChartHeight,
+  LineChartSeries,
+  LineChartThreshold,
   ListRow,
   PageHeaderCommands,
   PageHeaderFact,
@@ -153,6 +157,48 @@ export type DetailStatsSection = DetailSectionBase & {
 };
 
 /**
+ * Values over time, with their key (the mock's `H.line`): egress, utilization against an alarm, desired against in service. Drawn with the kit's `LineChart`, an image named by `label` and each series' latest, lowest and highest
+ * value, with a tip over each instant. A series' points are the runtime's prepared metric points as they are (a range result's `points`): a `null` is a gap, drawn as one and never as a zero.
+ */
+export type DetailChartSection = DetailSectionBase & {
+  readonly kind: 'chart';
+  readonly placement?: DetailPlacement | undefined;
+  /** What the chart shows over which span ("Egress, last 24 hours"): the start of its accessible name. Default: the section's title. */
+  readonly label?: string | undefined;
+  /** The series, each with its id, label, tone and points; `area` for the one the chart is about, `dashed` for a second reading of the same quantity. */
+  readonly series: readonly LineChartSeries[];
+  /** The span of the time axis in epoch milliseconds: the window the page asked for, so that samples missing at its ends show as missing. Default: the first instant to the last. */
+  readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+  /** A value in words with its unit ("3.4 MB/s"): the ticks, the tips and the name. Default: the number, grouped. */
+  readonly format?: ((value: number) => string) | undefined;
+  /** The ends of the value axis. Default: from zero to a round number at or above the highest value. */
+  readonly min?: number | undefined;
+  readonly max?: number | undefined;
+  /** Dashed lines across the plot, with their words: an alarm, a budget, an objective. */
+  readonly thresholds?: readonly LineChartThreshold[] | undefined;
+  /** Of the plot: 120, 160 (the default) or 200 px. */
+  readonly height?: LineChartHeight | undefined;
+};
+
+/**
+ * The parts of a whole in a ring, with a figure in its middle and its key (the mock's `H.donut` and `H.legend`): members by health, access by policy. Drawn with the kit's `Donut`, an image named by `label`, its middle and each part's
+ * words, figure and share; the key repeats each part as text, so no part is told by its colour alone.
+ */
+export type DetailDonutSection = DetailSectionBase & {
+  readonly kind: 'donut';
+  readonly placement?: DetailPlacement | undefined;
+  /** What the ring divides ("Targets by health"): the start of its accessible name. Default: the section's title. */
+  readonly label?: string | undefined;
+  /** The parts, clockwise from the top. A part of zero has no arc and keeps its item of the key. */
+  readonly parts: readonly DonutPart[];
+  /** The figure in the middle ("18/22"), and a muted word under it ("healthy"). */
+  readonly center?: string | undefined;
+  readonly centerNote?: string | undefined;
+  /** The key: beside the ring (`column`, the default) or under it (`row`). */
+  readonly legend?: 'column' | 'row' | undefined;
+};
+
+/**
  * The parts of a whole in one bar, with its key under it (the mock's `H.stackbar` and `H.legend`): placement by zone, capacity by kind. Drawn with the kit's `StackBar`, an image named by `label` and each part's words, figure
  * and share; the key repeats each part as text, so no part is told by its colour alone.
  */
@@ -173,7 +219,7 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };

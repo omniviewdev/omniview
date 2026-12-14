@@ -167,7 +167,10 @@ export function hasContent(section: DetailSection): boolean {
     case 'stats':
       return !Array.isArray(section.items) || section.items.length > 0;
     case 'bar':
+    case 'donut':
       return !Array.isArray(section.parts) || section.parts.length > 0;
+    case 'chart':
+      return !Array.isArray(section.series) || section.series.length > 0;
   }
 
   // A kind this version does not draw (a plugin of a later contract): nothing to show, not a crash.

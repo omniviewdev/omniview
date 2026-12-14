@@ -10,6 +10,7 @@ import type { DataColor } from '@omniviewdev/kit';
 import type { DataTableColumn } from '@omniviewdev/kit';
 import type { DataTableLayout } from '@omniviewdev/kit';
 import type { DataTableSort } from '@omniviewdev/kit';
+import type { DonutPart } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
 import type { HistoryHostV1 } from '@omniviewdev/runtime/ui/v2';
@@ -17,6 +18,9 @@ import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
 import type { KeyValueRow } from '@omniviewdev/kit';
 import type { KindTileTone } from '@omniviewdev/kit';
+import type { LineChartHeight } from '@omniviewdev/kit';
+import type { LineChartSeries } from '@omniviewdev/kit';
+import type { LineChartThreshold } from '@omniviewdev/kit';
 import type { LinkTarget } from '@omniviewdev/kit';
 import type { ListRow } from '@omniviewdev/kit';
 import type { LogFeed } from '@omniviewdev/kit';
@@ -198,6 +202,31 @@ export type DetailBarSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailChartSection = DetailSectionBase & {
+    readonly kind: 'chart';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly series: readonly LineChartSeries[];
+    readonly range?: { readonly startMs: number; readonly endMs: number } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
+};
+
+// @public
+export type DetailDonutSection = DetailSectionBase & {
+    readonly kind: 'donut';
+    readonly placement?: DetailPlacement | undefined;
+    readonly label?: string | undefined;
+    readonly parts: readonly DonutPart[];
+    readonly center?: string | undefined;
+    readonly centerNote?: string | undefined;
+    readonly legend?: 'column' | 'row' | undefined;
+};
+
+// @public
 export type DetailIdentity = {
     readonly name: string;
     readonly facets?: readonly string[] | undefined;
@@ -255,7 +284,7 @@ export type DetailPageViewV1 = {
 export type DetailPlacement = 'main' | 'aside';
 
 // @public
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection;
+export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailBarSection | DetailChartSection | DetailDonutSection;
 
 // @public
 export type DetailSectionBase = {

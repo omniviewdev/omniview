@@ -1,9 +1,11 @@
 import {
   Button,
   DataTable,
+  Donut,
   EmptyBody,
   ErrorBody,
   KeyValue,
+  LineChart,
   ListRows,
   LoadingRegion,
   PageHeader,
@@ -114,6 +116,27 @@ function SectionView({ section }: { readonly section: DetailSection }) {
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <StackBar label={section.label ?? section.title} parts={section.parts} max={section.max} legend={section.legend ?? 'row'} />
+        </SectionCard>
+      );
+    case 'chart':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <LineChart
+            label={section.label ?? section.title}
+            series={section.series}
+            range={section.range}
+            format={section.format}
+            min={section.min}
+            max={section.max}
+            thresholds={section.thresholds}
+            height={section.height}
+          />
+        </SectionCard>
+      );
+    case 'donut':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <Donut label={section.label ?? section.title} parts={section.parts} center={section.center} centerNote={section.centerNote} legend={section.legend ?? 'column'} />
         </SectionCard>
       );
   }

@@ -8,6 +8,8 @@ import type { ShellAccent, ShellScopeFace, ShellTreeNode } from './shell.js';
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
   DetailBarSection,
+  DetailChartSection,
+  DetailDonutSection,
   DetailIdentity,
   DetailKvSection,
   DetailListSection,
@@ -295,6 +297,12 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // draws the list without its summary and leaves out a section of a kind it does not know (`hasContent`: nothing to show, not a crash), never a wrong figure. The host that ships them draws the summary between the list's page header and its toolbar,
 // only once the source has rows or has listed them all, and for a structured list only while its rows are readable (it draws no figure from rows that nothing vouches for); it says "Of the N <nouns> loaded so far" under it while the set is not whole,
 // and holds it in a boundary of its own, so a summary that cannot be drawn takes nothing else with it. It draws a `stats` or a `bar` section in the kit's section card, as it draws the others, in either column.
+//
+// The charts of an Overview (kit wave B) are minor, on the terms of the figures: `DetailSection` gains TWO NEW kinds, `chart` (`DetailChartSection`, the kit's `LineChart`) and `donut` (`DetailDonutSection`, the kit's `Donut` with its key).
+// (1) Nothing that exists is removed, renamed or given another meaning: the six kinds of section that were there are what they were. (2) Every bundle written before them is admitted and drawn as before: admission reads no section
+// (`DetailPage.sections.test.tsx` keeps the sections it had). (3) Rule (3) turns round, as for `stats` and `bar`: the kinds are in no artifact, so a host that predates them leaves out a section of a kind it does not know (`hasContent`:
+// nothing to show, not a crash), never a wrong figure. The host that ships them draws a `chart` or a `donut` section in the kit's section card, as it draws the others, in either column, and leaves out one with no series or no parts.
+// A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
 //
 // The columns a person chose for a custom page's tables (TC6b) are minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the HOST fills in, `columns` (`ColumnLayoutsHostV1`), and the types of what it hands over are NEW. (1) Nothing that exists is removed, renamed or given another
 // meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `openPage`: admission never refused a member it does not know, so a host that predates it leaves `columns` absent from the Body's context, which a page that offers its table's columns

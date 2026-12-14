@@ -305,7 +305,7 @@ describe('a section whose data is not what its kind says', () => {
   });
 
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
-    render(page([details, null, undefined, 7, { id: 'chart', kind: 'chart', title: 'Chart' }, recent] as unknown as readonly DetailSection[]));
+    render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
 
     expectTheRestStays();
     expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);
