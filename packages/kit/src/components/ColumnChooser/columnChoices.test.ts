@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveColumns } from '../DataTable/resolveColumns';
 import type { DataTableColumn, DataTableLayout } from '../DataTable/types';
-import { canReset, chosenOnly, moved, readChoices, reset, toggled, withOffered, type Choices } from './columnChoices';
+import { canReset, chosenOnly, moved, readChoices, reset, sized, toggled, withOffered, type Choices } from './columnChoices';
 
 type Row = { readonly key: string };
 
@@ -209,26 +209,72 @@ describe('moved', () => {
   });
 });
 
+describe('sized', () => {
+  it('writes the whole choice with the widths, as a toggle does: the first width of a layout with no choice writes the declared order, and what is hidden by default hidden', () => {
+    const next = sized(readChoices(declared, undefined), undefined, { status: 200 });
+
+    expect(next).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200 } });
+    expect(tableIds(declared, next)).toEqual(tableIds(declared, undefined));
+  });
+
+  it('keeps what the person chose, and writes the very lists the layout holds when they say what it would write', () => {
+    const layout: DataTableLayout = { order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { age: 90 } };
+    const next = sized(readChoices(declared, layout), layout, { age: 90, ready: 100 });
+
+    expect(next.order).toBe(layout.order);
+    expect(next.hidden).toBe(layout.hidden);
+    expect(next.widths).toEqual({ age: 90, ready: 100 });
+  });
+
+  it('puts the widths it is given in place of the layout\'s, which is how a width is dropped', () => {
+    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { age: 90, ready: 100 } };
+
+    expect(sized(readChoices(declared, layout), layout, { ready: 100 }).widths).toEqual({ ready: 100 });
+  });
+
+  it('keeps an id the table does not declare now where it was, hidden or not, as a move does', () => {
+    const layout: DataTableLayout = { order: ['name', 'gone', 'ready', 'status', 'age', 'node'], hidden: ['gone', 'node'] };
+    const next = sized(readChoices(declared, layout), layout, { status: 120 });
+
+    expect(next.order).toEqual(['kind', 'name', 'gone', 'ready', 'status', 'age', 'node']);
+    expect(next.hidden).toEqual(['gone', 'node']);
+  });
+});
+
 describe('reset', () => {
-  it('forgets what is drawn and in which order, and keeps the widths, as the mock\'s reset does', () => {
-    expect(reset({ order: ['name'], hidden: ['age'], widths: { name: 200 } })).toEqual({ widths: { name: 200 } });
-    expect(reset({ order: ['name'] })).toEqual({});
-    expect(reset(undefined)).toEqual({});
+  it('forgets what is drawn and in which order, and keeps the widths, as the mock\'s reset does: the widths are written with the declared order and what is hidden by default, hidden', () => {
+    expect(reset(declared, { order: ['name'], hidden: ['age'], widths: { name: 200 } })).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { name: 200 } });
   });
 
-  it('has something to reset only when the layout holds a choice of what is drawn or in which order', () => {
-    expect(canReset(undefined)).toBe(false);
-    expect(canReset({})).toBe(false);
-    expect(canReset({ order: [], hidden: [], widths: { name: 200 } })).toBe(false);
-    expect(canReset({ order: ['name'] })).toBe(true);
-    expect(canReset({ hidden: ['age'] })).toBe(true);
+  it('says nothing when there is no width to keep', () => {
+    expect(reset(declared, { order: ['name'] })).toEqual({});
+    expect(reset(declared, { order: ['name'], widths: {} })).toEqual({});
+    expect(reset(declared, undefined)).toEqual({});
   });
 
-  it('draws what the declarations say afterwards', () => {
-    const layout: DataTableLayout = { order: ['name', 'age'], hidden: ['age'], widths: { name: 200 } };
+  it('has something to reset only when the layout draws, or orders, anything but what the declarations say', () => {
+    expect(canReset(declared, undefined)).toBe(false);
+    expect(canReset(declared, {})).toBe(false);
+    expect(canReset(declared, { order: [], hidden: [], widths: { name: 200 } })).toBe(false);
+    expect(canReset(declared, { order: ['name', 'age'], hidden: ['age'] })).toBe(true);
+    expect(canReset(declared, { order: ['name', 'node'], hidden: [] })).toBe(true);
+    expect(canReset(declared, { order: ['name', 'gone'] })).toBe(true);
+  });
+
+  it('has nothing to reset in the choice a width writes: the declared order and what is hidden by default, with the widths', () => {
+    const written = sized(readChoices(declared, undefined), undefined, { status: 200 });
+
+    expect(canReset(declared, written)).toBe(false);
+    expect(canReset(declared, reset(declared, { order: ['name', 'age'], hidden: ['age'], widths: { status: 200 } }))).toBe(false);
+  });
+
+  it('draws what the declarations say afterwards, and no width brings a column back or moves one', () => {
+    const layout: DataTableLayout = { order: ['name', 'age'], hidden: ['age'], widths: { name: 200, node: 90 } };
 
     expect(tableIds(declared, layout)).not.toContain('age');
-    expect(tableIds(declared, reset(layout))).toEqual(['kind', 'name', 'ready', 'status', 'age', 'actions']);
+    expect(tableIds(declared, reset(declared, layout))).toEqual(['kind', 'name', 'ready', 'status', 'age', 'actions']);
+    // `node` is hidden by default and has a width the person gave it when it was shown: the width does not show it.
+    expect(readChoices(declared, reset(declared, layout)).rows.find((row) => row.id === 'node')?.shown).toBe(false);
   });
 });
 
@@ -280,6 +326,28 @@ describe('agreement with the table', () => {
       const { columns, commands, layout } = world(random(seed));
       const choices = readChoices(columns, layout);
       expect(expectedDrawn(choices, commands), `seed ${String(seed)}`).toEqual(tableIds(columns, layout));
+    }
+  });
+
+  it('writes, with a width, a layout that draws what it drew: a width changes no column and moves none, and keeps every id the person had chosen', () => {
+    for (let seed = 0; seed < 400; seed += 1) {
+      const next = random(seed + 20_000);
+      const { columns, layout } = world(next);
+      const id = pick(next, [...columns.map((one) => one.id), 'gone-1']);
+      const after = sized(readChoices(columns, layout), layout, { ...layout?.widths, ...(id === undefined ? {} : { [id]: 120 }) });
+      const label = `seed ${String(seed)}`;
+      expect(tableIds(columns, after), label).toEqual(tableIds(columns, layout));
+      // What the person had chosen about an id the table does not declare now is kept (the commands column, which is never in an order, is the one id that goes).
+      for (const kept of layout?.order ?? []) {
+        if (kept !== 'actions') {
+          expect(after.order, label).toContain(kept);
+        }
+      }
+
+      // Written twice, it says the same: a second width changes nothing about the choice.
+      const again = sized(readChoices(columns, after), after, after.widths ?? {});
+      expect(again.order, label).toBe(after.order);
+      expect(again.hidden, label).toBe(after.hidden);
     }
   });
 

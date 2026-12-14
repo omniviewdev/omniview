@@ -136,10 +136,10 @@ function ChooserPanel({ label, columns, layout, onLayoutChange, available, disab
         <Button
           variant="secondary"
           size="row"
-          disabledReason={disabledReason ?? (canReset(layout) ? undefined : 'The columns are as they are declared.')}
+          disabledReason={disabledReason ?? (canReset(columns, layout) ? undefined : 'The columns are as they are declared.')}
           onClick={() => {
             if (!locked) {
-              onLayoutChange(reset(layout));
+              onLayoutChange(reset(columns, layout));
             }
           }}
         >

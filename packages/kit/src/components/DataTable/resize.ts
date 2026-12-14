@@ -10,6 +10,7 @@
 //
 // What the controller knows of the table it reads from `facts`, which the table writes in a layout effect: a drag reads what the last commit drew, and a
 // render never reads the controller (the React Compiler memoizes a render by its inputs, so a read of state that changes in a handler would be stale: T-10).
+import { readChoices, sized, type ColumnChooserColumn } from '../ColumnChooser/columnChoices';
 import { planFit, type FitInput, type FitPlan } from '../TableFit/planFit';
 import type { DataTableLayout } from './types';
 
@@ -28,6 +29,8 @@ const BIG_STEP = 32;
 
 /** What the table drew with at the last commit, and who is told when the person changes a width. */
 export type ResizeFacts = {
+  /** The columns the table declares, those the layout hides included: a width is told with the whole choice of columns, which is read from them. */
+  readonly declared: readonly ColumnChooserColumn[];
   /** The columns drawn, in order: the selection column, when there is one, is not among them. */
   readonly columns: ReadonlyArray<{ readonly id: string; readonly header: string }>;
   /** The slots before `columns` in the plan: the selection column. */
@@ -101,7 +104,10 @@ function slotOf(facts: ResizeFacts, id: string): number {
   return at < 0 ? -1 : at + facts.lead;
 }
 
-/** The layout with `width` for the column `id`, or with none for it when `width` is undefined. The other widths are kept, those of columns the table does not draw included. */
+/**
+ * The layout with `width` for the column `id`, or with none for it when `width` is undefined. The other widths are kept, those of columns the table does not draw included. The order and the hidden list go with it, as the
+ * chooser writes them: a width is never a place (`sized`).
+ */
 function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): DataTableLayout {
   const widths: Record<string, number> = {};
   for (const [column, given] of Object.entries(facts.layout?.widths ?? {})) {
@@ -114,7 +120,7 @@ function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): 
     widths[id] = width;
   }
 
-  return { ...facts.layout, widths };
+  return sized(readChoices(facts.declared, facts.layout), facts.layout, widths);
 }
 
 /** A drag in progress: where it began, where the pointer is, and what has been written to the DOM. */

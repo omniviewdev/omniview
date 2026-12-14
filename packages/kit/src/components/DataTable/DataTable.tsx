@@ -159,7 +159,7 @@ export function DataTable<TRow>({
   // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
   const resizing = onLayoutChange !== undefined;
   const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
-  const { table: resizeRef, status: statusRef } = useResize({ columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
+  const { table: resizeRef, status: statusRef } = useResize({ declared: columns, columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
   // A header the person may move, where the table can keep the order: the drag is the header row's own and the table holds nothing of it (`headerReorder.ts`).
   const reorder = useMemo(() => (onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange)), [columns, layout, onLayoutChange]);
 

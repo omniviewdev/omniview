@@ -309,7 +309,7 @@ describe('a drag of a header', () => {
     expect(table.changes).toHaveLength(1);
   });
 
-  it('never begins on the edge handle: that drag sizes the column, lifts no header and tells no order', () => {
+  it('never begins on the edge handle: that drag sizes the column, lifts no header and moves no column', () => {
     const table = mount();
     const handle = handleOf(table.container, 'group');
     table.settle();
@@ -320,7 +320,9 @@ describe('a drag of a header', () => {
     expect(document.querySelector('[popover]')).toBeNull();
     release(320, handle);
     expect(table.changes).toHaveLength(1);
-    expect(Object.keys(table.changes[0] ?? {})).toEqual(['widths']);
+    // A width goes with the order the table drew, nothing moved: the width of that column alone is new.
+    expect(table.changes[0]).toMatchObject({ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [] });
+    expect(Object.keys(table.changes[0]?.widths ?? {})).toEqual(['group']);
   });
 
   it('has no key of its own: Alt with an arrow moves nothing, on a sort button or on a handle', () => {

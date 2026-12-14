@@ -183,6 +183,14 @@ function written(layout: DataTableLayout | undefined, order: readonly string[], 
 }
 
 /**
+ * The layout after the person sizes columns: the `widths`, with the whole choice of what is drawn and in which order written beside them, as a toggle or a move writes it. A width is never a place. A layout that names a column
+ * only by its width tells the owner that column is the first the person has seen, and the table draws the columns a layout names before the ones it does not: sizing two columns would move both.
+ */
+export function sized(choices: Choices, layout: DataTableLayout | undefined, widths: Readonly<Record<string, number>>): DataTableLayout {
+  return { ...written(layout, choices.order, choices.hidden), widths };
+}
+
+/**
  * The layout after the person shows a column that is hidden, or hides one that is shown; nothing for a column that has no switch, one that is not in the list, and one that is missing and hidden (it cannot be shown: it is not
  * offered). The whole choice is written, so that what the person has not seen yet keeps its default.
  */
@@ -232,12 +240,27 @@ export function moved(choices: Choices, layout: DataTableLayout | undefined, id:
   return sameIds(list.slice(0, front), choices.order.slice(0, front)) && !stays ? written(layout, list, choices.hidden) : undefined;
 }
 
-/** Whether the layout holds a choice of what is drawn or in which order: there is something to reset. A width is not one. */
-export function canReset(layout: DataTableLayout | undefined): boolean {
-  return (layout?.order?.length ?? 0) > 0 || (layout?.hidden?.length ?? 0) > 0;
+/**
+ * Whether the layout holds a choice of what is drawn or in which order: there is something to reset. A width is not one, and neither is the declared choice written out in full, which is what a width writes with itself (`sized`):
+ * the layout is read as the table reads it and compared with what the declarations say.
+ */
+export function canReset(columns: readonly ColumnChooserColumn[], layout: DataTableLayout | undefined): boolean {
+  const chosen = readChoices(columns, layout);
+  const declared = readChoices(columns, undefined);
+  return !sameIds(chosen.order, declared.order) || !sameIds(chosen.hidden, declared.hidden);
 }
 
-/** The layout with no choice of what is drawn or in which order, and the widths the person set kept (resetting the widths is not resetting the columns, as in the mock). */
-export function reset(layout: DataTableLayout | undefined): DataTableLayout {
-  return layout?.widths === undefined ? {} : { widths: layout.widths };
+/**
+ * The layout with no choice of what is drawn or in which order, and the widths the person set kept (resetting the widths is not resetting the columns, as in the mock). The widths are kept with the declared order and the
+ * columns that are hidden by default written beside them, as a width is (`sized`): a width alone would make the owner file its column as the first the person has seen, and draw it when the column is hidden by default.
+ * With no width to keep the layout says nothing.
+ */
+export function reset(columns: readonly ColumnChooserColumn[], layout: DataTableLayout | undefined): DataTableLayout {
+  const widths = layout?.widths;
+  if (widths === undefined || Object.keys(widths).length === 0) {
+    return {};
+  }
+
+  const declared = readChoices(columns, undefined);
+  return { order: declared.order, hidden: declared.hidden, widths };
 }
