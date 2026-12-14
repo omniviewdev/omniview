@@ -56,6 +56,7 @@ type Credentials interface {
 	List(context.Context) (any, error)
 	Types(context.Context) (any, error)
 	Uses(context.Context, CredentialUsesParams) (any, error)
+	Revocations(context.Context) (any, error)
 	Create(context.Context, CredentialCreateParams) (any, error)
 	Replace(context.Context, CredentialReplaceParams) (any, error)
 	Rename(context.Context, CredentialRenameParams) (any, error)
@@ -216,6 +217,29 @@ type CredentialUse struct {
 	Slot       string `json:"slot"`
 	Recipe     string `json:"recipe"`
 	Status     string `json:"status"`
+}
+
+// CredentialRevocation is a lease of an issuer that revokes, as the host's journal holds it: its entry's ID (the operation of the issue that made
+// it), who made it and who it was served to, the recipe and its label, where it stands and why as fixed words, how many times the issuer was asked,
+// and when. A time that is not set is the zero time. It holds nothing that the issuer gave.
+type CredentialRevocation struct {
+	ID           string    `json:"id"`
+	IssuerPlugin string    `json:"issuerPlugin"`
+	Issuer       string    `json:"issuer"`
+	Consumer     string    `json:"consumer"`
+	CredentialID string    `json:"credentialID"`
+	Label        string    `json:"label"`
+	Type         string    `json:"type"`
+	State        string    `json:"state"`
+	Cause        string    `json:"cause"`
+	Reason       string    `json:"reason"`
+	Attempts     int       `json:"attempts"`
+	Created      time.Time `json:"created"`
+	Ended        time.Time `json:"ended"`
+	Last         time.Time `json:"last"`
+	Next         time.Time `json:"next"`
+	Settled      time.Time `json:"settled"`
+	NotAfter     time.Time `json:"notAfter"`
 }
 
 // CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent

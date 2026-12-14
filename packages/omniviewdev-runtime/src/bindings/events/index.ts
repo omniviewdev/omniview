@@ -44,6 +44,11 @@ export const CredentialChanged = "credential/changed";
 export const CredentialLeaseChanged = "credential/lease_changed";
 
 /**
+ * Name of the custom event "credential/revocation_changed".
+ */
+export const CredentialRevocationChanged = "credential/revocation_changed";
+
+/**
  * Name of the custom event "credential/store_reset".
  */
 export const CredentialStoreReset = "credential/store_reset";

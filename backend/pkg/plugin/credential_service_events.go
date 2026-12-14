@@ -29,6 +29,10 @@ const (
 	// credential id, and a window reads the list again (ListCredentials). It is not told when a renewal begins or ends, which is not a
 	// change of the lease, and a credential whose state changed more than once before it was told is told once.
 	EventCredentialLeaseChanged = "credential/lease_changed" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialRevocationChanged is told when the entry of a lease of an issuer that revokes may have changed: the host wrote the lease
+	// down, stopped using it, asked the issuer to revoke it, or settled it. It carries the entry's ID only, which is no secret, and a window
+	// reads the list again (ListCredentialRevocations).
+	EventCredentialRevocationChanged = "credential/revocation_changed" //nolint:gosec // G101: the name of an event, not a credential.
 )
 
 // CredentialChangeKind says what was done to a stored credential.

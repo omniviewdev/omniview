@@ -85,6 +85,7 @@ func NewCredentialService(manager Manager, emitter resource.EventEmitter, approv
 		stored.observeRejections(s.leaseChanged)
 		if issued := manager.IssuedCredentials(); issued != nil {
 			issued.Cache().Observe(s.leaseChanged)
+			issued.observeRevocations(s.revocationChanged)
 		}
 	}
 	return s

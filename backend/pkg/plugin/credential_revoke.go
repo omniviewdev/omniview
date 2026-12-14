@@ -337,6 +337,8 @@ type revoker struct {
 	// the cache cannot take such a call back, and it is refused when it comes, so that the lease is nobody's to revoke, a plugin that was
 	// installed under the same ID since included. An operation is taken out when its call comes.
 	refused map[string]struct{}
+	// observer is told the operation of a lease whose entry may have changed, with no lock held, once the change is made.
+	observer func(operation string)
 }
 
 func newRevoker(
@@ -348,8 +350,8 @@ func newRevoker(
 		journal: journal, processOf: processOf, source: source, logger: logger, clock: clock, unit: revokeUnit, ctx: ctx, cancel: cancel,
 		wg: sync.WaitGroup{}, mu: sync.Mutex{}, closed: false, items: make(map[string]*revokeItem), serving: make(map[string]struct{}),
 		flying: 0, byIssuer: make(map[string]int), timer: nil, armed: time.Time{}, changed: make(chan struct{}), started: false,
-		recovered: false, loadTimer: nil, unknown: make(map[credentialhost.CredentialID]time.Time),
-		renewals: make(map[string]renewal), refused: make(map[string]struct{}),
+		recovered: false, loadTimer: nil, unknown: make(map[credentialhost.CredentialID]time.Time), renewals: make(map[string]renewal),
+		refused: make(map[string]struct{}), observer: nil,
 	}
 }
 
@@ -393,8 +395,15 @@ func (r *revoker) isServing(operation string) bool {
 // returns: nothing that the engine does for the lease is waited for. A lease that came with no state is no duty (it was recorded as one
 // that the issuer cannot end when it was issued), unless a renewal that the cache did not take gave it one.
 func (r *revoker) retired(call credentialhost.RetireCall) {
-	// The lease stops being served and is owed in one step under the lock, so that a load that runs between the two does not take it for
-	// one that a run that ended left, which would give it a cause, a revision and a grace that are not its own.
+	if r.owe(call) {
+		r.tell(call.Operation)
+	}
+}
+
+// owe puts the lease that the cache retired among the leases that are owed a revocation, and says whether it is one. The lease stops being
+// served and is owed in one step under the lock, so that a load that runs between the two does not take it for one that a run that ended left,
+// which would give it a cause, a revision and a grace that are not its own.
+func (r *revoker) owe(call credentialhost.RetireCall) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.clock.Now()
@@ -406,7 +415,7 @@ func (r *revoker) retired(call credentialhost.RetireCall) {
 	if _, refused := r.refused[call.Operation]; refused {
 		// The records of the lease's issuer were erased while this retirement was under way: nobody is left to revoke the lease.
 		delete(r.refused, call.Operation)
-		return
+		return false
 	}
 	// The cache retires a lease with what it holds, which is not what the issuer gave last when a renewal answered and the cache did not take
 	// the answer: the state that the answer came back with is then the one that finds the lease.
@@ -415,7 +424,7 @@ func (r *revoker) retired(call credentialhost.RetireCall) {
 		state = renewals.state
 	}
 	if len(state) == 0 {
-		return
+		return false
 	}
 	// A renewal may have made the lease live longer than the expiry that the cache holds: its answer was lost, or the cache did not take it
 	// (the lease ended while the renewal was under way, or the answer was refused). That expiry is then not the end of the lease.
@@ -444,6 +453,24 @@ func (r *revoker) retired(call credentialhost.RetireCall) {
 		it.nextAt = grace
 	}
 	r.addLocked(it)
+	return true
+}
+
+// observe sets the function that is told of each lease whose entry may have changed. It is set before the engine has anything to tell.
+func (r *revoker) observe(observer func(operation string)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.observer = observer
+}
+
+// tell tells the observer that the entry of the lease may have changed.
+func (r *revoker) tell(operation string) {
+	r.mu.Lock()
+	observer := r.observer
+	r.mu.Unlock()
+	if observer != nil {
+		observer(operation)
+	}
 }
 
 // addLocked puts the item in the engine, and wakes it. The engine's lock is held. The cap is for the leases that the journal does not hold:
@@ -576,6 +603,7 @@ func (r *revoker) run(ctx context.Context, it *revokeItem) {
 	outcome, err := r.record(recording, it, verdict, next)
 	stop()
 	r.finish(it, verdict, next, outcome, err)
+	r.tell(it.operation)
 }
 
 // guarded is attempt for an attempt that may panic: a defect of the host or of the SDK is not the end of the engine, and leaves the
@@ -1220,6 +1248,7 @@ func (b issuedBackend) noted(ctx context.Context, call credentialhost.IssueCall,
 		entry.secret = nil
 		entry.settle(leaseUnknown, reasonNoState, now)
 		_ = b.journal.create(ctx, entry) // A history that cannot be written is no reason to refuse a lease that is made.
+		b.revoker.tell(call.Operation)
 		return issued, nil
 	}
 	b.revoker.noteServing(call.Operation)
@@ -1237,6 +1266,7 @@ func (b issuedBackend) noted(ctx context.Context, call credentialhost.IssueCall,
 		wipeIssued(issued)
 		return credentialhost.Issued{}, credentialhost.ErrUnavailable
 	}
+	b.revoker.tell(call.Operation)
 	return issued, nil
 }
 
@@ -1264,6 +1294,7 @@ func (b issuedBackend) mayHaveMade(call credentialhost.IssueCall, err error) {
 	if written := b.journal.create(ctx, entry); written != nil {
 		b.revoker.releaseUnknown(call.Credential)
 	}
+	b.revoker.tell(call.Operation)
 }
 
 // raise lets the journal's last instant for the lease grow before a renewal asks the issuer for a longer life, so that no attempt to
@@ -1305,7 +1336,9 @@ func (b issuedBackend) renewed(ctx context.Context, call credentialhost.RenewCal
 		return nil
 	})
 	if len(issued.State) != 0 && (errors.Is(err, errLeaseSettled) || errors.Is(err, errLeaseNotJournaled)) {
-		err = b.takeBack(ctx, call, issued)
+		if err = b.takeBack(ctx, call, issued); err == nil {
+			b.revoker.tell(call.IssueOperation) // The entry was history, or there was none, and the lease is served now.
+		}
 	}
 	if err != nil && !errors.Is(err, errLeaseNotJournaled) && !errors.Is(err, errLeaseSettled) {
 		b.logger.Warnw(ctx, "the private state of a renewed lease could not be written down", "pluginID", call.Recipe.Issuer.Plugin, "reason", "journal")

@@ -1347,6 +1347,201 @@ export class CredentialPrivilegeTier {
 }
 
 /**
+ * CredentialRevocation is one lease of an issuer that revokes. ID is the operation ID of the issue that made it, which names the entry
+ * and is no secret. Cause says why the host stopped using the lease, in the cache's fixed words (or "restart"). A time that is not set is
+ * the zero time.
+ */
+export class CredentialRevocation {
+    "id": string;
+    "issuerPlugin": string;
+    "issuer": string;
+    "consumer": string;
+    "credentialID": credentialhost$0.CredentialID;
+    "label": string;
+    "type": string;
+    "state": CredentialRevocationState;
+    "cause": string;
+    "reason": CredentialRevocationReason;
+    "attempts": number;
+    "created": string;
+    "ended": string;
+    "last": string;
+    "next": string;
+    "settled": string;
+    "notAfter": string;
+
+    /** Creates a new CredentialRevocation instance. */
+    constructor($$source: Partial<CredentialRevocation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("issuerPlugin" in $$source)) {
+            this["issuerPlugin"] = "";
+        }
+        if (!("issuer" in $$source)) {
+            this["issuer"] = "";
+        }
+        if (!("consumer" in $$source)) {
+            this["consumer"] = "";
+        }
+        if (!("credentialID" in $$source)) {
+            this["credentialID"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = CredentialRevocationState.$zero;
+        }
+        if (!("cause" in $$source)) {
+            this["cause"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = CredentialRevocationReason.$zero;
+        }
+        if (!("attempts" in $$source)) {
+            this["attempts"] = 0;
+        }
+        if (!("created" in $$source)) {
+            this["created"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("ended" in $$source)) {
+            this["ended"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("last" in $$source)) {
+            this["last"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("next" in $$source)) {
+            this["next"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("settled" in $$source)) {
+            this["settled"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("notAfter" in $$source)) {
+            this["notAfter"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialRevocation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialRevocation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialRevocation($$parsedSource as Partial<CredentialRevocation>);
+    }
+}
+
+/**
+ * CredentialRevocationChangedPayload is sent with EventCredentialRevocationChanged: the ID of the entry that may have changed.
+ */
+export class CredentialRevocationChangedPayload {
+    "id": string;
+
+    /** Creates a new CredentialRevocationChangedPayload instance. */
+    constructor($$source: Partial<CredentialRevocationChangedPayload> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialRevocationChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialRevocationChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialRevocationChangedPayload($$parsedSource as Partial<CredentialRevocationChangedPayload>);
+    }
+}
+
+/**
+ * CredentialRevocationReason says why a lease stands where it does, as a fixed word, and is empty when there is nothing to say.
+ */
+export enum CredentialRevocationReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * Why a revocation is still owed.
+     */
+    CredentialRevocationUnreachable = "unreachable",
+    CredentialRevocationPluginNotRunning = "plugin-not-running",
+    CredentialRevocationSignIn = "sign-in",
+    CredentialRevocationAccess = "access",
+    CredentialRevocationNotNow = "not-now",
+    CredentialRevocationStoreLocked = "store-locked",
+
+    /**
+     * Why the host cannot say whether the lease is ended.
+     */
+    CredentialRevocationIssuerCannot = "issuer-cannot",
+    CredentialRevocationNoState = "no-state",
+    CredentialRevocationAttemptUnknown = "attempt-unknown",
+
+    /**
+     * Why the host stopped trying.
+     */
+    CredentialRevocationIssuerRemoved = "issuer-removed",
+    CredentialRevocationLoginDeleted = "login-deleted",
+    CredentialRevocationRefused = "refused",
+    CredentialRevocationExpiredFirst = "expired-first",
+
+    /**
+     * CredentialRevocationUnreadable: what the host kept to revoke the lease by cannot be read by this host (it was written by a build
+     * that this one cannot read, or it is damaged), so that nothing can be tried.
+     */
+    CredentialRevocationUnreadable = "unreadable",
+};
+
+/**
+ * CredentialRevocationState says where a lease stands, as a fixed word.
+ */
+export enum CredentialRevocationState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialRevocationServing: the lease is in use. The host owes the issuer a revocation once it stops using it.
+     */
+    CredentialRevocationServing = "serving",
+
+    /**
+     * CredentialRevocationOwed: the host stopped using the lease and has not yet had the issuer confirm that it is ended.
+     */
+    CredentialRevocationOwed = "owed",
+
+    /**
+     * CredentialRevocationRevoked: the issuer confirmed that the lease is ended.
+     */
+    CredentialRevocationRevoked = "revoked",
+
+    /**
+     * CredentialRevocationUnknown: the host cannot say whether the lease is ended (see the reason).
+     */
+    CredentialRevocationUnknown = "unknown",
+
+    /**
+     * CredentialRevocationFailed: the host stopped trying to revoke the lease (see the reason).
+     */
+    CredentialRevocationFailed = "failed",
+
+    /**
+     * CredentialRevocationNotNeeded: the lease reached its expiry.
+     */
+    CredentialRevocationNotNeeded = "not-needed",
+};
+
+/**
  * CredentialSlotDeclaration is a slot that the plugin defines for each of its connections to be bound to a credential: the
  * name that SetCredentialBinding names, and the IDs of the types that it takes, exactly. Title and Description, when the plugin states
  * them, say in its words what the slot is for, and are empty otherwise.
