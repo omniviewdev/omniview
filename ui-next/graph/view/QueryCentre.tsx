@@ -1,5 +1,5 @@
-import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, tip, WorkspaceToolbar, type CodeEditorSelection } from '@omniviewdev/kit';
-import { useId, useState } from 'react';
+import { Button, Chip, CodeEditor, ColumnChooser, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, tip, WorkspaceToolbar, type CodeEditorSelection, type ColumnChooserColumn, type DataTableLayout } from '@omniviewdev/kit';
+import { useId, useMemo, useState } from 'react';
 import { failureRowsOf, isEdited, ownTimeOf, runIsPrimary, statementFooterOf, statementNotesOf, type StatementFooter, type StatementNote } from '../core/query';
 import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
 import type { GraphModel, GraphSnapshot } from '../core/model';
@@ -10,7 +10,7 @@ import { Banners } from './Banners';
 import { PageMenu } from './Legend';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
-import { Results } from './Results';
+import { chooserColumnsOf, Results, resultOf, useResultLayout } from './Results';
 import { Screen } from './States';
 
 // The Query view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
@@ -19,9 +19,12 @@ import { Screen } from './States';
 // A tip is a name: no sentence stands on the view, and what a mark means beyond its name is in the Legend, behind the overflow menu. A choice is a call on the model.
 
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
-type NotedProps = PanelProps & { readonly notes: readonly StatementNote[] };
+/** What the person chose for the columns of the answer table, and the columns of the answer that the Columns command lists (`undefined` while there is no table). */
+type ColumnsProps = { readonly columns: readonly ColumnChooserColumn[] | undefined; readonly layout: DataTableLayout | undefined; readonly onLayoutChange: (next: DataTableLayout) => void };
+type NotedProps = PanelProps & Omit<ColumnsProps, 'columns'> & { readonly notes: readonly StatementNote[] };
+type ToolbarProps = PanelProps & ColumnsProps;
 
-function Toolbar({ model, state, say }: PanelProps) {
+function Toolbar({ model, state, say, columns, layout, onLayoutChange }: ToolbarProps) {
   const { query, request, ui } = state;
   const running = query.view.kind === 'running';
   const empty = query.text.trim() === '';
@@ -38,6 +41,7 @@ function Toolbar({ model, state, say }: PanelProps) {
           <Chip tone="neutral" icon="eye">
             {STATEMENT.readOnly}
           </Chip>
+          {columns === undefined ? null : <ColumnChooser label={STATEMENT.columns} columns={columns} layout={layout} onLayoutChange={onLayoutChange} />}
           <PageMenu />
         </>
       }
@@ -77,7 +81,7 @@ function refusalLine(view: Extract<StatementView, { readonly kind: 'refused' }>)
   return place === '' ? view.message : `${place} ${view.message}`;
 }
 
-function Result({ model, state, say, notes }: NotedProps) {
+function Result({ model, state, say, notes, layout, onLayoutChange }: NotedProps) {
   const { view } = state.query;
   switch (view.kind) {
     case 'idle':
@@ -196,8 +200,8 @@ function Result({ model, state, say, notes }: NotedProps) {
 
       const { meta } = envelope;
       // The rows are the answer to the statement that ran, at the time it read: another read of the same statement (Load more, another page size) is the same table, so its order and its scroll stay.
-      const of = state.query.sent === undefined ? '' : `${state.query.sent.at}\n${state.query.sent.text}`;
-      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.query.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} />;
+      const of = resultOf(state.query.sent);
+      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.query.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} layout={layout} onLayoutChange={onLayoutChange} />;
     }
   }
 }
@@ -253,10 +257,14 @@ export function QueryPanel({ model, state, say }: PanelProps) {
   // What the editor is asked to select: each press of the LIMIT is a new request, and the same one is never asked twice. The range is read from the text as it is now, so a statement that was edited since it ran still finds its clause, and one that has none now selects nothing.
   const [selected, setSelected] = useState<CodeEditorSelection | undefined>();
   const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
+  // The columns the person chose are the answer's, and the command that chooses them is in the toolbar, where the table is not: both are held here. It is offered while the answer is a table.
+  const { layout, onLayoutChange } = useResultLayout(resultOf(query.sent));
+  const answered = query.view.kind === 'ready' && query.view.envelope.rows.length > 0 ? query.view.envelope.columns : undefined;
+  const columns = useMemo(() => (answered === undefined ? undefined : chooserColumnsOf(answered)), [answered]);
   return (
     <>
       <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} say={say} />
+        <Toolbar model={model} state={state} say={say} columns={columns} layout={layout} onLayoutChange={onLayoutChange} />
       </div>
       <Banners banners={ignored} run={() => undefined} />
       <div className={styles.editor}>
@@ -274,7 +282,7 @@ export function QueryPanel({ model, state, say }: PanelProps) {
         />
       </div>
       <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
-        <Result model={model} state={state} say={say} notes={notes} />
+        <Result model={model} state={state} say={say} notes={notes} layout={layout} onLayoutChange={onLayoutChange} />
       </div>
       {footer === undefined ? null : (
         <Footer

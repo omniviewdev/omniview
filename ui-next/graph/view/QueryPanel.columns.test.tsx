@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Kit from '@omniviewdev/kit';
 import { LinkProvider } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
@@ -48,6 +48,15 @@ Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: tru
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
+// jsdom hides a `[popover]` that no rule shows (the setup's Popover API only marks the element), and a hidden element is inaccessible to the queries: this is the rule that shows the chooser's panel.
+const shown = document.createElement('style');
+shown.textContent = '[popover] { display: block !important; }';
+beforeAll(() => {
+  document.head.append(shown);
+});
+afterAll(() => {
+  shown.remove();
+});
 beforeEach(() => {
   drawn.links = 0;
   HTMLCanvasElement.prototype.getContext = () => null;
@@ -144,11 +153,10 @@ const handle = (id: string) => table().querySelector<HTMLElement>(`[data-ov-resi
 const widths = () => [...table().querySelectorAll('col')].map((col) => col.getAttribute('style'));
 const columnsButton = () => screen.getByRole('button', { name: 'Columns' });
 
-/** The Columns panel is open and the box of `name` is pressed. */
-async function toggle(name: string): Promise<void> {
-  await click(columnsButton());
-  await click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name }));
-  await click(columnsButton());
+/** The Columns panel is opened and the box of `name` is pressed. */
+function toggle(name: string): void {
+  fireEvent.click(columnsButton());
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name }));
 }
 
 describe('the columns of the answer table', () => {
@@ -173,7 +181,7 @@ describe('the columns of the answer table', () => {
     expect(headers()).toEqual(['n.name', 'n', 'n.note']);
     const rows = drawn.links;
 
-    await toggle('n');
+    toggle('n');
 
     expect(headers()).toEqual(['n.name', 'n.note']);
     // A column that is not drawn is not made: the resource column's cells were made for no row after it was hidden.
@@ -184,7 +192,7 @@ describe('the columns of the answer table', () => {
   it('forgets the choice of columns for another statement, whose columns are its own', async () => {
     const made = await inQuery();
     await ran(made, answer(3));
-    await toggle('n.note');
+    toggle('n.note');
     expect(headers()).toEqual(['n.name', 'n']);
 
     await ran(made, answer(3), OTHER);
@@ -195,7 +203,7 @@ describe('the columns of the answer table', () => {
   it('keeps the choice of columns across Load more, which reads the same statement', async () => {
     const made = await inQuery();
     await ran(made, answer(3, true));
-    await toggle('n.note');
+    toggle('n.note');
     expect(headers()).toEqual(['n.name', 'n']);
 
     await click(screen.getByRole('button', { name: 'Load more' }));

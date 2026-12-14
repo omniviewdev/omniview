@@ -789,6 +789,7 @@ export const STATEMENT = {
   editor: 'Write a statement',
   results: 'Result of the statement',
   table: 'Rows of the answer',
+  columns: 'Columns',
   footer: 'Statement result',
   footerEnd: 'Statement read',
   run: 'Run',
