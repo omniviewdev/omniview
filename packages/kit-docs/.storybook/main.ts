@@ -9,6 +9,8 @@ const config: StorybookConfig = {
   typescript: { reactDocgen: false },
   viteFinal(config, { configType }) {
     if (configType === 'PRODUCTION') config.base = './';
+    // The stories use nothing of public/, which is the docs' data (tens of MB); without this the build copies it into every deploy of Storybook.
+    config.publicDir = false;
     return config;
   },
 };

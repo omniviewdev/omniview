@@ -5,6 +5,7 @@ import '@omniviewdev/kit/styles.css';
 import { groups } from '../content/registry';
 import type { PreviewKey, PreviewReading, PreviewSize, PreviewUpdate, TokenValues } from './Preview';
 import { searchShortcut } from './search/shortcut';
+import { Stage } from './Stage';
 
 const parent = window.parent;
 const origin = window.location.origin;
@@ -56,11 +57,9 @@ function ExampleCanvas({ update }: { update: PreviewUpdate }) {
 
   return (
     <ThemeProvider themeId={appearance.theme} density={appearance.density} textSize={appearance.textSize}>
-      <main className="canvas-content" data-layout={layout}>
-        <div className="canvas-stage" ref={stage}>
-          <MenuHost>{Example ? <Example key={`${group}/${name}`} /> : <p>Example not found.</p>}</MenuHost>
-        </div>
-      </main>
+      <Stage layout={layout} stageRef={stage}>
+        <MenuHost>{Example ? <Example key={`${group}/${name}`} /> : <p>Example not found.</p>}</MenuHost>
+      </Stage>
     </ThemeProvider>
   );
 }

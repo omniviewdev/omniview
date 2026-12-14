@@ -338,7 +338,7 @@ function generate(check: boolean) {
         propGroups: propGroups[part],
         tokenUsage: tokenUsage[part],
         examples: list.map((example) => ({
-          group: example.group, name: example.name, caption: example.caption, source: examplePath(example),
+          group: example.group, name: example.name, caption: example.caption, layout: example.layout ?? placement.get(part)!.layout, source: examplePath(example),
         })),
       },
     ])),
