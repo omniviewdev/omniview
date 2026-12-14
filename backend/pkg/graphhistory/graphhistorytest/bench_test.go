@@ -105,7 +105,7 @@ func (e *estate) podOf(i int, revision string) graphhistory.Upsert {
 	node := e.ref0("nodes", "", "node-"+fmt.Sprintf("%02d", i%benchNodes))
 	owner := e.ref0("replicasets", namespace, "set-"+fmt.Sprintf("%03d", set))
 	pod := upsert(namespace, podName(i), revision)
-	pod.Edges = []graphhistory.Edge{edgeTo(owner, "owns", true), edgeTo(node, "runs_on", false)}
+	pod.Edges = []graphhistory.Edge{edgeTo(owner, "owns", graphhistory.SenseInverse), edgeTo(node, "runs_on", graphhistory.SenseForward)}
 	pod.EdgeOrigins = []string{kitOrigin}
 	return pod
 }
@@ -123,7 +123,7 @@ func (e *estate) record(tb testing.TB) {
 	for i := range sets {
 		namespace := scopeOfNamespace(i / benchDeploys % benchNamespaces)
 		deployments[i] = upsert(namespace, "deploy-"+fmt.Sprintf("%03d", i), "1")
-		replicaSets[i] = linked(namespace, "set-"+fmt.Sprintf("%03d", i), "1", edgeTo(e.ref0("deployments", namespace, "deploy-"+fmt.Sprintf("%03d", i)), "owns", true))
+		replicaSets[i] = linked(namespace, "set-"+fmt.Sprintf("%03d", i), "1", edgeTo(e.ref0("deployments", namespace, "deploy-"+fmt.Sprintf("%03d", i)), "owns", graphhistory.SenseInverse))
 	}
 	pods := make([]graphhistory.Upsert, sets*benchPodsPerSet)
 	for i := range pods {
@@ -321,7 +321,7 @@ func (e *estate) benchStatement(b *testing.B) {
 	params := []byte(`{"env":"` + string(e.environ) + `"}`)
 	statement := func(text string) func() {
 		return func() {
-			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: params, At: "", Explain: false, MaxRows: 0, Allow: e.allow})
+			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
 			if err != nil || len(result.Envelope) == 0 {
 				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
 			}

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
 // The kinds of key that the Ingress fixture uses. They are the core kinds of the plan of the graph queries, which the SDK package of keys
@@ -33,36 +35,26 @@ const (
 const (
 	pluginKubernetes = "kubernetes"
 	pluginAWS        = "aws"
-	// referencePrefix is what a key that a resource refers to, and does not hold, is stored under before its kind.
-	referencePrefix = "@uses/"
 )
 
-// Key is a correlation key of a resource, as the host will send it with the resource once the seam carries keys. Value is the value that
-// the normalizer of the kind gives. A resource that refers to a key and does not hold it has Reference set: its kind is stored as
-// "@uses/<kind>", and a reference to a value that some resource holds is a link to it.
-type Key struct {
-	Kind      string
-	Value     string
-	Reference bool
-}
-
-// Stored is the kind a key is stored under: the kind for a key that is held, and the kind after "@uses/" for one that is referred to.
-func (k Key) Stored() string {
-	if k.Reference {
-		return referencePrefix + k.Kind
+// storedKind is the kind that a key sorts by: the kind for a key that is held, and the kind after "@<relationship>/" for one that is referred to, as an
+// implementation that keeps a reference as one text keeps it.
+func storedKind(key graphhistory.Key) string {
+	if key.Refers() {
+		return "@" + key.Relationship + "/" + key.Kind
 	}
-	return k.Kind
+	return key.Kind
 }
 
 // KeyField says where a resource type holds a key, by the path of a field of its body, as the declaration of a type of the plan does: the
-// kind of the key, whether the resource refers to it (Reference) or holds it, and the separator of a field that holds a list of values.
-// A path is dotted, a name that holds dots or slashes is written in brackets and quotes, and "[]" stands for every element of a list:
+// kind of the key, the relationship under which the resource refers to it (empty when it holds it), and the separator of a field that holds a list of
+// values. A path is dotted, a name that holds dots or slashes is written in brackets and quotes, and "[]" stands for every element of a list:
 // `status.loadBalancer.ingress[].hostname`, `metadata.annotations["alb.ingress.kubernetes.io/security-groups"]`.
 type KeyField struct {
 	Plugin, Type string
 	Path         string
 	Kind         string
-	Reference    bool
+	Relationship string
 	Split        string
 }
 
@@ -133,20 +125,20 @@ func NewIngressFixture() *IngressFixture {
 	}
 	return &IngressFixture{
 		fields: []KeyField{
-			{Plugin: pluginKubernetes, Type: typeIngresses, Path: `metadata.annotations["alb.ingress.kubernetes.io/security-groups"]`, Kind: KeyVPCID, Reference: true, Split: ","},
-			{Plugin: pluginKubernetes, Type: typeIngresses, Path: `metadata.annotations["alb.ingress.kubernetes.io/certificate-arn"]`, Kind: KeyARN, Reference: true, Split: ","},
-			{Plugin: pluginKubernetes, Type: typeIngresses, Path: "status.loadBalancer.ingress[].hostname", Kind: KeyELBDNS, Reference: true, Split: ""},
-			{Plugin: pluginKubernetes, Type: typeServices, Path: `metadata.annotations["service.beta.kubernetes.io/aws-load-balancer-security-groups"]`, Kind: KeyVPCID, Reference: true, Split: ","},
-			{Plugin: pluginKubernetes, Type: typeServices, Path: `metadata.annotations["service.beta.kubernetes.io/aws-load-balancer-ssl-cert"]`, Kind: KeyARN, Reference: true, Split: ","},
-			{Plugin: pluginKubernetes, Type: typeServices, Path: "status.loadBalancer.ingress[].hostname", Kind: KeyELBDNS, Reference: true, Split: ""},
-			{Plugin: pluginAWS, Type: "securitygroups", Path: "GroupId", Kind: KeyVPCID, Reference: false, Split: ""},
-			{Plugin: pluginAWS, Type: "certificates", Path: "CertificateArn", Kind: KeyARN, Reference: false, Split: ""},
-			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "LoadBalancerArn", Kind: KeyARN, Reference: false, Split: ""},
-			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "DNSName", Kind: KeyELBDNS, Reference: false, Split: ""},
-			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "SecurityGroups[]", Kind: KeyVPCID, Reference: true, Split: ""},
-			{Plugin: pluginAWS, Type: typeListeners, Path: "ListenerArn", Kind: KeyARN, Reference: false, Split: ""},
-			{Plugin: pluginAWS, Type: typeListeners, Path: "LoadBalancerArn", Kind: KeyARN, Reference: true, Split: ""},
-			{Plugin: pluginAWS, Type: typeListeners, Path: "Certificates[].CertificateArn", Kind: KeyARN, Reference: true, Split: ""},
+			{Plugin: pluginKubernetes, Type: typeIngresses, Path: `metadata.annotations["alb.ingress.kubernetes.io/security-groups"]`, Kind: KeyVPCID, Relationship: relUses, Split: ","},
+			{Plugin: pluginKubernetes, Type: typeIngresses, Path: `metadata.annotations["alb.ingress.kubernetes.io/certificate-arn"]`, Kind: KeyARN, Relationship: relUses, Split: ","},
+			{Plugin: pluginKubernetes, Type: typeIngresses, Path: "status.loadBalancer.ingress[].hostname", Kind: KeyELBDNS, Relationship: relUses, Split: ""},
+			{Plugin: pluginKubernetes, Type: typeServices, Path: `metadata.annotations["service.beta.kubernetes.io/aws-load-balancer-security-groups"]`, Kind: KeyVPCID, Relationship: relUses, Split: ","},
+			{Plugin: pluginKubernetes, Type: typeServices, Path: `metadata.annotations["service.beta.kubernetes.io/aws-load-balancer-ssl-cert"]`, Kind: KeyARN, Relationship: relUses, Split: ","},
+			{Plugin: pluginKubernetes, Type: typeServices, Path: "status.loadBalancer.ingress[].hostname", Kind: KeyELBDNS, Relationship: relUses, Split: ""},
+			{Plugin: pluginAWS, Type: "securitygroups", Path: "GroupId", Kind: KeyVPCID, Relationship: "", Split: ""},
+			{Plugin: pluginAWS, Type: "certificates", Path: "CertificateArn", Kind: KeyARN, Relationship: "", Split: ""},
+			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "LoadBalancerArn", Kind: KeyARN, Relationship: "", Split: ""},
+			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "DNSName", Kind: KeyELBDNS, Relationship: "", Split: ""},
+			{Plugin: pluginAWS, Type: typeLoadBalancers, Path: "SecurityGroups[]", Kind: KeyVPCID, Relationship: relUses, Split: ""},
+			{Plugin: pluginAWS, Type: typeListeners, Path: "ListenerArn", Kind: KeyARN, Relationship: "", Split: ""},
+			{Plugin: pluginAWS, Type: typeListeners, Path: "LoadBalancerArn", Kind: KeyARN, Relationship: relUses, Split: ""},
+			{Plugin: pluginAWS, Type: typeListeners, Path: "Certificates[].CertificateArn", Kind: KeyARN, Relationship: relUses, Split: ""},
 		},
 		resources: []IngressResource{
 			kube(typeIngresses, nameWeb, map[string]string{labelApp: nameWeb}, `{"metadata":{"annotations":{`+
@@ -199,14 +191,31 @@ func (f *IngressFixture) Resource(id string) (IngressResource, bool) {
 	return IngressResource{Plugin: "", Type: "", Scope: "", Name: "", Labels: nil, Body: nil}, false
 }
 
+// Rules returns the rules that join the keys of the fixture into links: one for each kind that a resource refers to, in order of kind, which makes the
+// link a relationship that reads from the resource that refers to the one that holds the value, and a strong one. They are what the host registers
+// from the key kinds its plugins declare.
+func (f *IngressFixture) Rules() []graphhistory.KeyLinkRule {
+	var rules []graphhistory.KeyLinkRule
+	for _, field := range f.fields {
+		if field.Relationship == "" || slices.ContainsFunc(rules, func(rule graphhistory.KeyLinkRule) bool { return rule.Kind == field.Kind }) {
+			continue
+		}
+		rules = append(rules, graphhistory.KeyLinkRule{
+			Name: field.Relationship + "-" + field.Kind, Kind: field.Kind, Relationship: field.Relationship, Sense: graphhistory.SenseForward, Strength: graphhistory.KeyStrong,
+		})
+	}
+	slices.SortFunc(rules, func(a, b graphhistory.KeyLinkRule) int { return strings.Compare(a.Kind, b.Kind) })
+	return rules
+}
+
 // Keys returns the complete set of keys of a resource, in order of stored kind and then value, as the fields of its type read them from its
 // body, and the values they read that no normalizer takes for a key of their kind, which are references that nothing resolves.
-func (f *IngressFixture) Keys(resource IngressResource) ([]Key, []string) {
+func (f *IngressFixture) Keys(resource IngressResource) ([]graphhistory.Key, []string) {
 	var body any
 	if err := json.Unmarshal(resource.Body, &body); err != nil {
 		return nil, nil
 	}
-	var keys []Key
+	var keys []graphhistory.Key
 	var unresolved []string
 	for _, field := range f.fields {
 		if field.Plugin != resource.Plugin || field.Type != resource.Type {
@@ -214,14 +223,14 @@ func (f *IngressFixture) Keys(resource IngressResource) ([]Key, []string) {
 		}
 		for _, value := range fieldValues(body, field) {
 			if normal, ok := normalize(field.Kind, value); ok {
-				keys = append(keys, Key{Kind: field.Kind, Value: normal, Reference: field.Reference})
+				keys = append(keys, graphhistory.Key{Kind: field.Kind, Value: normal, Relationship: field.Relationship})
 			} else {
 				unresolved = append(unresolved, value)
 			}
 		}
 	}
-	slices.SortFunc(keys, func(a, b Key) int {
-		return strings.Compare(a.Stored()+"\x00"+a.Value, b.Stored()+"\x00"+b.Value)
+	slices.SortFunc(keys, func(a, b graphhistory.Key) int {
+		return strings.Compare(storedKind(a)+"\x00"+a.Value, storedKind(b)+"\x00"+b.Value)
 	})
 	return slices.Compact(keys), unresolved
 }
@@ -313,7 +322,7 @@ func (f *IngressFixture) Links() []KeyLink {
 	for _, resource := range f.resources {
 		keys, _ := f.Keys(resource)
 		for _, key := range keys {
-			if !key.Reference {
+			if !key.Refers() {
 				holders[key.Kind+"\x00"+key.Value] = append(holders[key.Kind+"\x00"+key.Value], resource.ID())
 			}
 		}
@@ -323,7 +332,7 @@ func (f *IngressFixture) Links() []KeyLink {
 		keys, _ := f.Keys(resource)
 		for _, key := range keys {
 			for _, holder := range holders[key.Kind+"\x00"+key.Value] {
-				if key.Reference && holder != resource.ID() {
+				if key.Refers() && holder != resource.ID() {
 					links = append(links, KeyLink{From: resource.ID(), To: holder, Kind: key.Kind})
 				}
 			}
@@ -342,7 +351,7 @@ func (f *IngressFixture) Dangling() map[string][]string {
 	for _, resource := range f.resources {
 		keys, _ := f.Keys(resource)
 		for _, key := range keys {
-			if !key.Reference {
+			if !key.Refers() {
 				held[key.Kind+"\x00"+key.Value] = struct{}{}
 			}
 		}
@@ -351,7 +360,7 @@ func (f *IngressFixture) Dangling() map[string][]string {
 	for _, resource := range f.resources {
 		keys, unresolved := f.Keys(resource)
 		for _, key := range keys {
-			if _, ok := held[key.Kind+"\x00"+key.Value]; key.Reference && !ok {
+			if _, ok := held[key.Kind+"\x00"+key.Value]; key.Refers() && !ok {
 				dangling[resource.ID()] = append(dangling[resource.ID()], key.Value)
 			}
 		}

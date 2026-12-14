@@ -26,9 +26,9 @@ func (k *kit) reachWorld() ([]graphhistory.Population, graphhistory.Population, 
 		return resource
 	}
 	k.list(inside, upsert(inside.Scope, nameW0, "1"), upsert(inside.Scope, nameW1, "1"))
-	k.list(other, labelled(linked(other.Scope, leak+"-w", "1", edgeTo(w0, "uses", false))))
-	k.list(vault, labelled(linked("", leak+"-s0", "1", edgeTo(w0, "uses", false))))
-	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, true), edgeTo(secret, "uses", false), edgeTo(hidden, "uses", false)))
+	k.list(other, labelled(linked(other.Scope, leak+"-w", "1", edgeTo(w0, "uses", graphhistory.SenseForward))))
+	k.list(vault, labelled(linked("", leak+"-s0", "1", edgeTo(w0, "uses", graphhistory.SenseForward))))
+	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse), edgeTo(secret, "uses", graphhistory.SenseForward), edgeTo(hidden, "uses", graphhistory.SenseForward)))
 	k.must("Reset", k.b.Reset(other, graphhistory.ResetStopped))
 	k.must("Reset", k.b.Reset(vault, graphhistory.ResetStopped))
 	k.flush()

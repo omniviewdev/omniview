@@ -54,6 +54,12 @@ type ActionRun struct {
 	// Admitted is the history clock stamp the host took when it admitted the attempt. It fences writes
 	// across a clear, independently of the wall-clock Started and Finished. Empty means Started.
 	Admitted Instant `json:"admitted,omitempty"`
+	// Recorded is the instant at which the sink committed the run, in the clock of the history ([Sink.Clock]), and not the host's: the sink stamps it, and a
+	// run that the host gives with one is recorded with the sink's own. It is later than the Recorded of every run committed before it, so that the order of the
+	// instants is the order of the commits, and no later than the clock when the call that recorded it returns. A run that the sink repeats keeps the first. Every run
+	// that a read returns carries it. It is what a read by populations windows and orders by ([PopulationActionRunsQuery]), and not Finished, which the host reads
+	// from its own clock before a worker records the run: a run that finished before a window ended and is recorded after it belongs to the window that follows.
+	Recorded Instant `json:"recorded,omitempty"`
 	// Incomplete means the run does not have complete affected-resource evidence.
 	Incomplete bool         `json:"incomplete"`
 	Links      []ActionLink `json:"links"`
@@ -102,6 +108,7 @@ func (r ActionRun) Validate() error {
 
 type actionRunFootprint struct {
 	finished int64
+	recorded int64
 	bytes    int
 }
 
@@ -117,7 +124,8 @@ func (r *ActionRun) validate() (actionRunFootprint, error) {
 	if err != nil {
 		return actionRunFootprint{}, err
 	}
-	return actionRunFootprint{finished: finished, bytes: size}, nil
+	recorded, _ := r.Recorded.Micros()
+	return actionRunFootprint{finished: finished, recorded: recorded, bytes: size}, nil
 }
 
 func (r *ActionRun) validateMetadata() error {
@@ -169,6 +177,9 @@ func (r *ActionRun) validateTimes() (int64, error) {
 	}
 	if _, admissionErr := r.Admitted.Micros(); admissionErr != nil {
 		return 0, admissionErr
+	}
+	if _, recordedErr := r.Recorded.Micros(); recordedErr != nil {
+		return 0, recordedErr
 	}
 	return finished, nil
 }
@@ -244,6 +255,9 @@ func (r *ActionRun) jsonBaseBytes() int {
 		len(r.Started) + len(r.Finished)
 	if !r.Admitted.IsZero() {
 		size += len(`,"admitted":""`) + len(r.Admitted)
+	}
+	if !r.Recorded.IsZero() {
+		size += len(`,"recorded":""`) + len(r.Recorded)
 	}
 	if r.Incomplete {
 		size-- // true is one byte shorter than false.
@@ -442,4 +456,135 @@ func (r *ActionRun) validateProjection(query *ActionRunsQuery, from, to int64) (
 		return actionRunFootprint{}, invalidActionRun("action result is outside its time window")
 	}
 	return checked, nil
+}
+
+// PopulationActionRunsQuery selects the terminal attempts that link resources of populations, as a feed over a window, with a cursor of its own: the
+// read that the hub merges with the changes of the same populations by instant, so that a restart shows beside the change that follows it.
+//
+// A run is in the feed when it has a link to a resource of one of Populations that Allow admits, and the window holds the instant it was recorded
+// ([ActionRun.Recorded]), and not the one it finished: after From, which is exclusive, and no later than To, which is inclusive, and now when To is empty; an
+// empty From is the start of the history. This is the window of [ChangesQuery], in the same clock, so that the two feeds of one window tile. Finished is the
+// host's own time, taken before a worker records the run, so a window that went by it would miss a run that finished before the window ended and was recorded after
+// it: a run is in the window that holds the commit of it. Runs come in order of time, oldest first: by the instant they were recorded, and bytewise by run ID
+// for runs recorded at one instant. A cursor holds no state of the history: it names where the order was left, so that following Next to the last page returns
+// every run of the window once, and a run that is recorded while the pages are read is recorded after the last run of every page that was read, and so is found.
+//
+// The answer says how far it can be trusted as every read does ([PopulationActionRunsResult.Settled]), and for runs the rule is that of frames: every run
+// that links a resource of a population of Allow and was recorded at or before the Settled of an answer is committed before the answer is read, so a window that
+// ends at it holds every run of it, and the window that begins there holds the rest. A run that is being recorded when the read begins is recorded after its
+// Settled, which is never before the Recorded of the last run that was recorded for the list. A watch that is told of the commit of a run by [EventCommitted]
+// reads a window that ends at the [Event.At] of the event, which is not before the Recorded of the run.
+//
+// Each run is returned with the links to the resources of those populations and no other, as [ActionRunsQuery] returns the links to one resource: a run
+// that touched a resource outside the populations, or outside the allow list, does not say so. A page stops at the run limit or at
+// [MaxActionRunsPageBytes], counted by [ActionRunsPageBytes], and Next is empty only on the last page.
+type PopulationActionRunsQuery struct {
+	// Populations are the populations whose resources the runs link, at least one and at most MaxAllow, each within Allow: one that the list does not
+	// hold, or that is of an environment being cleared and the list holds no other, is [ErrNotFound], as a root outside it is.
+	Populations []Population `json:"populations"`
+	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+	// Limit is DefaultActionRuns when zero and at most MaxActionRuns.
+	Limit int `json:"limit"`
+	// Cursor continues a result: the Next of the page before it, for the same populations and window.
+	Cursor string `json:"cursor"`
+	// Allow is what the caller may read.
+	Allow []Population `json:"allow"`
+}
+
+// outsideWindow reports whether an instant is not after the start of a window, which is exclusive, or is after its end, which is inclusive and zero for none.
+func outsideWindow(at, from, to int64) bool {
+	return at <= from || (to != 0 && at > to)
+}
+
+// notAfter reports whether a run, by the instant it was recorded and its identifier, does not come after the one before it in order of time and then identifier.
+func notAfter(recorded int64, id string, priorRecorded int64, priorID string) bool {
+	return recorded < priorRecorded || (recorded == priorRecorded && id <= priorID)
+}
+
+// PopulationActionRunsResult is a page of runs in order of time, oldest first, as they were recorded.
+type PopulationActionRunsResult struct {
+	Runs []ActionRun `json:"runs"`
+	// Next is the cursor of the next page, empty only on the last page.
+	Next string `json:"next"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
+}
+
+// Validate checks the populations, the window, the page and the allow list. A population outside the allow list is for the implementation to refuse as
+// [ErrNotFound].
+func (q PopulationActionRunsQuery) Validate() error {
+	if len(q.Populations) == 0 || len(q.Populations) > MaxAllow {
+		return fmt.Errorf("%w: a read of action runs names from one to %d populations", ErrInvalid, MaxAllow)
+	}
+	for _, population := range q.Populations {
+		if err := population.Validate(); err != nil {
+			return err
+		}
+	}
+	return validFeed(q.From, q.To, q.Limit, MaxActionRuns, q.Cursor, q.Allow)
+}
+
+// Validate checks a full page before any of it is forwarded, as [ActionRunsResult.Validate] does: it holds at most the limit of runs recorded within the
+// window, oldest first by the instant they were recorded with no run twice, each a valid run that says when it was recorded and whose links are all to
+// resources of the populations the query names and the allow list holds, and the encoding of the page within [MaxActionRunsPageBytes]. It cannot interpret an
+// opaque cursor or check a default end of the window against the clock of the provider.
+func (r PopulationActionRunsResult) Validate(query PopulationActionRunsQuery) error {
+	if err := query.Validate(); err != nil {
+		return err
+	}
+	from, _ := query.From.Micros()
+	to, _ := query.To.Micros()
+	limit := query.Limit
+	if limit == 0 {
+		limit = DefaultActionRuns
+	}
+	if len(r.Runs) > limit || !validActionCursor(r.Next) || (r.Next != "" && (len(r.Runs) == 0 || r.Next == query.Cursor)) {
+		return invalidActionRun("invalid action result page")
+	}
+	size := ActionRunsPageBytes(len(r.Runs), 0, r.Next)
+	seen := make(map[string]struct{}, len(r.Runs))
+	var priorRecorded int64
+	var priorID string
+	for i := range r.Runs {
+		run := &r.Runs[i]
+		footprint, err := run.validatePopulations(&query)
+		if err != nil {
+			return err
+		}
+		size += footprint.bytes
+		if len(r.Runs) > 1 && size > MaxActionRunsPageBytes {
+			return invalidActionRun("action result page exceeds the size bound")
+		}
+		if outsideWindow(footprint.recorded, from, to) {
+			return invalidActionRun("action result is outside its time window")
+		}
+		if i != 0 && notAfter(footprint.recorded, run.RunID, priorRecorded, priorID) {
+			return invalidActionRun("action result is out of order")
+		}
+		if _, duplicate := seen[run.RunID]; duplicate {
+			return invalidActionRun("duplicate action result run")
+		}
+		seen[run.RunID] = struct{}{}
+		priorRecorded, priorID = footprint.recorded, run.RunID
+	}
+	return nil
+}
+
+// validatePopulations checks a run of a page of a read by populations: it is valid, says when it was recorded, has at least one link, and every link is to a
+// resource of a population that the query names and the allow list holds.
+func (r *ActionRun) validatePopulations(query *PopulationActionRunsQuery) (actionRunFootprint, error) {
+	if len(r.Links) == 0 || r.Recorded.IsZero() {
+		return actionRunFootprint{}, invalidActionRun("invalid action result identity")
+	}
+	for _, link := range r.Links {
+		named := slices.ContainsFunc(query.Populations, func(p Population) bool { return p.Covers(link.Node) })
+		allowed := slices.ContainsFunc(query.Allow, func(p Population) bool { return p.Covers(link.Node) })
+		if !named || !allowed {
+			return actionRunFootprint{}, invalidActionRun("action result links a resource that the read does not name")
+		}
+	}
+	return r.validate()
 }

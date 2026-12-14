@@ -64,6 +64,16 @@ func (r *Reference) past(at int64) int64 {
 	return at + 1
 }
 
+// following is the first instant after an instant, and the largest instant when none is: a window that begins after the largest instant holds no instant, and
+// one whose start is found by adding one to it would wrap to the first instant there is, and judge the whole of the history. A reference that is broken to add
+// one without bound does so.
+func (r *Reference) following(at int64) int64 {
+	if at == math.MaxInt64 && !r.is(mutCoverageStartWraps) {
+		return at
+	}
+	return at + 1
+}
+
 // judgedFrom is the first instant of a window that a read judges: the history of an environment starts at its start, and a gap in the observation of a
 // population before it went with the history that expired, so it is not judged. A reference that is broken to judge from the instant that the read names
 // counts such a gap, and takes a window that reaches back to the start of the history for one that holds it.

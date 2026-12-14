@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,6 +143,7 @@ func mutationCases() []mutationCase {
 		{"coverage that takes the time before a first observation for a gap", mutCoverageGapBeforeFirst, "coverage: a population says"},
 		{"reads that are never partial", mutCoverageNeverPartial, "coverage: a read says"},
 		{"a window that ends at the largest instant, and is taken for one that holds no instant", mutCoverageEndWraps, "coverage: a read says"},
+		{"a window that begins at the largest instant, and is taken for one that reaches back to the start of the history", mutCoverageStartWraps, "coverage: a read says"},
 		{"reads of a list of one scope that lose the gap of a population that was recorded for every scope", mutScopedAllowLosesWideGap, "coverage: a list that holds one scope"},
 		{"a catalog that counts what was removed", mutCatalogCountsRemoved, "catalog: it counts"},
 		{"a catalog that lists each of its names twice", mutCatalogRepeatsEntries, "catalog: it counts"},
@@ -185,6 +187,123 @@ func mutationCases() []mutationCase {
 		{"a clear whose pass does not hide the environment", mutClearReadsDuringPass, "maintenance: a clear"},
 		{"a clear that leaves the graph as it was, so that no pass is under way to abandon", mutClearKeepsGraph, "maintenance: an abandoned pass"},
 		{"a clear whose pass does not hide the environment, so that nothing holds it again", mutClearReadsDuringPass, "maintenance: an abandoned pass"},
+		{"keys that an upsert only adds to", mutKeysOnlyGrow, "keys: an upsert gives the complete set"},
+		{"keys that begin again when a set repeats them", mutKeysRepeated, "keys: an upsert gives the complete set"},
+		{"keys that survive the recreation of their resource", mutKeysSurviveRecreation, "keys: a resource that is recreated or removed"},
+		{"keys that survive the removal of their resource", mutKeysSurviveRemoval, "keys: a resource that is recreated or removed"},
+		{"rules that a set is added to", mutRulesAppend, "rules: a set replaces the one before it"},
+		{"a set of rules that breaks a bound and is accepted", mutRulesAcceptInvalid, "rules: a set replaces the one before it"},
+		{"a set of rules that is told to no one", mutRulesNoEvent, "rules: a changed set is told"},
+		{"a set of rules of which only the first is kept", mutRulesKeepFirst, "rules: a set replaces the one before it"},
+		{"a set of rules of which only the first is kept, which links what the first joins", mutRulesKeepFirst, "keys: every reference to a value"},
+		{"a link that no rule makes", mutRulesNotRequired, "rules: a link is made by a rule"},
+		{"keys that make no link", mutKeysNoLinks, "keys: every reference to a value"},
+		{"a link made of the kind of a key and not its value", mutKeysLinkByKind, "rules: a link is made by a rule"},
+		{"a link made of the kind of a key and not its value, among the resources of the fixture", mutKeysLinkByKind, "keys: every reference to a value"},
+		{"a link that is seen from the resource that refers and not from the one that holds", mutKeysNoReverse, "keys: every reference to a value"},
+		{"a link from a resource to itself", mutKeysSelfLink, "rules: a link is made by a rule"},
+		{"a link that begins with the reference, whichever the holder", mutKeysLinkIgnoresIntervals, "keys: a link lasts while both"},
+		{"a link that does not end with the key it was made of", mutKeysLinkNeverEnds, "keys: a link lasts while both"},
+		{"a link that does not say which way its rule reads", mutKeysLinkNoSense, "rules: a rule gives the link it makes the sense"},
+		{"a link whose rule reads both ways that is crossed as one that reads from the resource that refers", mutSenseSymmetricIsForward, "rules: a rule gives the link it makes the sense"},
+		{"a link that does not say what made it", mutKeysLinkNoVia, "rules: a link says what made it"},
+		{"a link that does not say how strong its rule is", mutKeysLinkNoStrength, "rules: a link says what made it"},
+		{"changes that ignore the links that keys make when asked", mutChangesLinksIgnored, "keys: a change of a resource that a key links"},
+		{"changes that tell the links that keys make when not asked", mutChangesKeyLinksUnasked, "keys: the changes of a resource tell"},
+		{"changes that tell no key", mutChangesNoKeys, "keys: the changes of a resource tell"},
+		{"changes that tell a relationship without its sense", mutChangesDropSense, "relationships: the sense of an edge"},
+		{"a diff that tells what began and ended in between", mutDiffReportsTransient, "diff: it is the net"},
+		{"a diff that tells what began as ended, and the reverse", mutDiffSwapped, "diff: it is the net"},
+		{"changes that tell no distance", mutChangesNoDepth, "changes: every change tells how far"},
+		{"changes that tell the distance without its sign", mutChangesDepthUnsigned, "changes: every change tells how far"},
+		{"changes that tell the farther of the distances of the two ends of the window", mutChangesDepthFarthest, "changes: every change tells how far"},
+		{"a diff that tells no key", mutDiffNoKeys, "keys: a diff tells the net"},
+		{"a diff from before the history that does not say so", mutDiffNoBeforeStart, "keys: a diff tells the net"},
+		{"a path that crosses relationships against their sense when asked to go down", mutPathIgnoresSense, "path: it crosses a relationship in the sense"},
+		{"a path that is the first found and not the shortest", mutPathNotShortest, "path: it is the shortest chain"},
+		{"a path that is not bounded in its hops", mutPathNoHopBound, "path: a list of relationships limits it"},
+		{"a path that crosses relationships that it is limited from", mutPathIgnoresRelationships, "path: a list of relationships limits it"},
+		{"a path that is read as of now whatever the instant", mutPathIgnoresInstant, "path: it is read as of an instant"},
+		{"a path that does not cross the links that keys make when asked", mutPathIgnoresLinks, "path: it crosses the links that keys make"},
+		{"a read that crosses links that goes by the start of the history of its root alone", mutLinksStartOfRootOnly, "keys: a read that crosses links depends on the start"},
+		{"a statement that crosses the links that keys make unasked", mutStatementLinksUnasked, "statement: it crosses the links that keys make only when asked"},
+		{"a statement that never crosses the links that keys make", mutStatementLinksIgnored, "statement: it crosses the links that keys make only when asked"},
+		{"a relationship that a key made that does not say what joined its ends", mutStatementLinkNoVia, "statement: it crosses the links that keys make only when asked"},
+		{"a link that does not say which way its rule reads, in a statement", mutKeysLinkNoSense, "statement: it crosses the links that keys make only when asked"},
+		{"an answer whose coverage looks at the rows it has, and not at the populations that its pattern reads", mutStatementCoverageOfRowsOnly, "statement: the meta says an answer is complete"},
+		{"a statement that tells the start of the history of an environment that the list leaves out", mutStatementStartOfHiddenEnvironment, "statement: an instant before the history starts"},
+		{"a read that crosses links that goes by the start of every environment, and tells that of those that the list leaves out", mutLinksStartOfEveryEnvironment, "keys: a read that crosses links depends on the start"},
+		{"a feed of populations that holds the changes of every population", mutFeedIgnoresPopulations, "feed: a read of populations holds their changes"},
+		{"a feed whose window holds the change at its start", mutFeedFromInclusive, "feed: its pages hold every change once"},
+		{"a window with no end of its own that reads the clock again on every page", mutFeedEndFollowsClock, "feed: a window that has no end of its own"},
+		{"a feed of keys that ignores the kinds it names", mutKeyFeedIgnoresKinds, "keys: the feed of keys tells"},
+		{"a feed of keys that tells none that ended", mutKeyFeedMissesRemovals, "keys: the feed of keys tells"},
+		{"a feed of keys that depends on the populations of the keys it tells and not on those of the list", mutKeyFeedDependsOnReturnedKeys, "keys: the feed of keys depends on every population"},
+		{"a feed of keys that ends the list where the bound on its work ended a page", mutKeyFeedScanEndsTheList, "keys: a page of the feed of keys may be cut"},
+		{"a feed of keys whose page is cut by the bound on its work and says nothing of it", mutKeyFeedScanUnnamed, "keys: a page of the feed of keys may be cut"},
+		{"a read of runs by populations that ignores the populations", mutActionPopulationsIgnoresPopulations, "action runs: a read by populations returns"},
+		{"a read of runs by populations that returns every link of a run", mutActionPopulationsLeakyLinks, "action runs: a read by populations returns"},
+		{"a read of runs by populations whose window holds the run at its start", mutActionPopulationsFromInclusive, "action runs: a read by populations has a window"},
+		{"a read of runs by populations that comes newest first", mutActionPopulationsNewestFirst, "action runs: a read by populations returns"},
+		{"a read of runs by populations that windows and orders by the host's time of finishing", mutActionPopulationsWindowOnFinished, "action runs: a read by populations is windowed"},
+		{"an answer that is complete up to an instant before the last run recorded for its list", mutActionSettledIgnoresRuns, "action runs: a read by populations is windowed"},
+		{"an event of the commit of a run that says an instant before the run was recorded", mutActionEventAtBeforeRecorded, "action runs: a read by populations is windowed"},
+		{"a find that ignores the key it names", mutFindIgnoresKey, "find: a key is found in every environment"},
+		{"a find whose labels match when one of them is carried", mutFindLabelsAny, "find: labels match"},
+		{"a find that ignores the name it names", mutFindIgnoresName, "find: labels match"},
+		{"a find that matches the keys of now whatever the instant", mutFindKeyIgnoresInstant, "find: a key is matched as of the instant"},
+		{"a find that does not find a resource that was removed by its keys", mutFindRemovedLosesKeys, "find: a key is matched as of the instant"},
+		{"a cursor of a find that does not know the type it left", mutFindCursorLosesType, "find: a key is found in every environment"},
+		{"an event that says no instant", mutEventNoAt, "committed: it carries the instant"},
+		{"an event that says an instant before its change", mutEventAtBeforeChange, "committed: it carries the instant"},
+		{"an event that says an instant after the clock", mutEventAtAfterClock, "committed: it carries the instant"},
+		{"a plan that says it costs nothing", mutStatementCostMissing, "statement: the plan has a cost"},
+		{"a plan that says its rows are fewer than a run returns", mutStatementCostRowsLow, "statement: the plan has a cost"},
+		{"a plan whose cost is what the history holds", mutStatementCostFromData, "statement: the plan has a cost"},
+		{"a plan that does not count the relationships of a pattern", mutStatementCostIgnoresHops, "statement: the plan has a cost"},
+		{"a relationship whose sense is no part of what it is", mutSenseNotIdentity, "relationships: the sense of an edge"},
+		{"a relationship that reads both ways that is crossed as one that reads from the resource that holds it", mutSenseSymmetricIsForward, "relationships: the sense of an edge"},
+		{"a page of a history that holds five hundred versions", mutHistoryOldCap, "history: a page holds a thousand"},
+		{"a link that keys make that crosses what lies outside the list", mutLeakKeyLinks, "reach: no key, link, find by key"},
+		{"a path that starts at what lies outside the list", mutLeakPath, "reach: no path, diff, feed"},
+		{"a diff that reads what lies outside the list", mutLeakDiff, "reach: no path, diff, feed"},
+		{"a diff that reads what lies outside the list, through the links that keys make", mutLeakDiff, "reach: no key, link, find by key"},
+		{"a feed of a population outside the list", mutLeakFeed, "reach: no path, diff, feed"},
+		{"a feed of keys that tells the keys of what lies outside the list", mutLeakKeyFeed, "reach: no key, link, find by key"},
+		{"a find by a key that finds what lies outside the list", mutLeakFindKeys, "reach: no key, link, find by key"},
+		{"a read of the runs of a population outside the list", mutLeakActionPopulations, "reach: no path, diff, feed"},
+		{"a size cap that is ignored", mutCapIgnored, "cap: the oldest history"},
+		{"a size cap that refuses the writes that pass it", mutCapRefusesWrites, "cap: the oldest history"},
+		{"a size cap that expires the newest history first", mutCapExpiresNewest, "cap: the oldest history"},
+		{"a size cap that deletes live state", mutCapExpiresLive, "cap: live state is never deleted"},
+		{"a size cap that expires the history of every environment", mutCapTouchesOthers, "cap: the oldest history"},
+		{"a size cap whose expiry is told to no one", mutCapSilent, "cap: the oldest history"},
+		{"a size cap that never says an environment is over it", mutCapNeverOver, "cap: live state is never deleted"},
+		{"a size cap that is not reported", mutCapNotReported, "cap: a cap is set for an environment"},
+		{"a size cap that is not removed by a cap of zero", mutCapRemovalKeeps, "cap: live state is never deleted"},
+		{"a size cap that accepts what is not valid", mutCapAcceptsInvalid, "cap: a cap is set for an environment"},
+		{"a sink that sends no event, which tells no commit", mutNoEvent, "committed: every commit is told"},
+		{"a live sink that waits for a flush, which tells no commit until it is flushed", mutLiveNeedsFlush, "committed: every commit is told"},
+		{"a sink that begins in economy, and says so", mutDefaultsToEconomy, "promptness: a sink is live"},
+		{"keys that make no link, among the Ingresses of one group", mutKeysNoLinks, "keys: the resources of one group"},
+		{"a link that is seen from the resource that refers and not from the one that holds, for the load balancer that a group shares", mutKeysNoReverse, "keys: the resources of one group"},
+		{"keys that make no link, for an Ingress with no annotation", mutKeysNoLinks, "keys: a resource with no annotation"},
+		{"a link made of the kind of a key and not its value, for an Ingress with no annotation", mutKeysLinkByKind, "keys: a resource with no annotation"},
+		{"a link made of the kind of a key and not its value, for a name that nothing holds", mutKeysLinkByKind, "keys: both forms of the name"},
+		{"a find that ignores the key it names, for the two forms of the name of a load balancer", mutFindIgnoresKey, "keys: both forms of the name"},
+		{"a find that ignores the key it names, for the ARN of a certificate", mutFindIgnoresKey, "keys: a certificate that several"},
+		{"a link that is seen from the resource that refers and not from the one that holds, for a certificate that several resources refer to", mutKeysNoReverse, "keys: a certificate that several"},
+		{"a find that names no key, label or name, and no type of an environment, that is answered", mutFindNeedsNoScope, "find: a find that names no key"},
+		{"a find of a scope that names no type, that is answered", mutFindScopeNeedsNoType, "find: a find that names no key"},
+		{"a read of runs by populations that tells of the links of a run that lie outside the list", mutActionPopulationsLeakyLinks, "reach: a run that touched"},
+		{"a find by labels or by name that finds what lies outside the list", mutLeakFindByLabelsAndName, "reach: a find by labels or by name"},
+		{"a find that reads the scopes outside the list, by labels and by name", mutLeakFind, "reach: a find by labels or by name"},
+		{"a path that crosses what lies outside the list", mutLeakPathThrough, "reach: no path, diff, feed"},
+		{"an environment that is being cleared that Info still lists with what is left of it", mutClearListsUsage, "maintenance: a clear hides"},
+		{"a set of rules that is the one in force, told as a change", mutRulesAlwaysTold, "rules: a changed set is told"},
+		{"a set of rules that is the one that was kept, told as a change when the host sends it again", mutRulesAlwaysTold, "rules: the rules that join keys are kept"},
+		{"a history that forgets the rules that join keys when it is opened again", mutRulesForgottenOnReopen, "rules: the rules that join keys are kept"},
+		{"a history that forgets the caps of its environments when it is opened again", mutCapForgottenOnReopen, "cap: the cap of an environment is kept"},
 	}
 }
 
@@ -210,6 +329,19 @@ func TestEveryWayOfBreakingTheReferenceHasASentenceThatNoticesIt(t *testing.T) {
 	}
 }
 
+// A sentence that no way of breaking the reference is about tests nothing that the table shows: every sentence of the kit is in it. A prefix that begins more than one sentence
+// names the first, so that the others are not in the table, and this notices it.
+func TestEverySentenceHasAWayOfBreakingTheReferenceThatItIsAbout(t *testing.T) {
+	t.Parallel()
+	tested := make(map[string]bool)
+	for _, test := range mutationCases() {
+		tested[sentenceNamed(t, test.sentence).Name] = true
+	}
+	for _, sentence := range Sentences() {
+		assert.True(t, tested[sentence.Name], "the sentence %q is in no row of the table", sentence.Name)
+	}
+}
+
 // A sentence that is not run has not passed: a sink that cannot hold frames back for a population cannot show that an instant belongs to the list of
 // its call, and the kit says so and does not skip.
 func TestASinkThatCannotHoldFramesFailsTheSentenceThatNeedsToHoldThem(t *testing.T) {
@@ -219,4 +351,51 @@ func TestASinkThatCannotHoldFramesFailsTheSentenceThatNeedsToHoldThem(t *testing
 	failures := attempt(sentenceNamed(t, "settled: it belongs"), without)
 	require.NotEmpty(t, failures)
 	assert.Contains(t, failures[0], "Harness.Hold")
+}
+
+// A harness that cannot say that its sink is drained is waited on for silence, measured from the last event that came: an event that comes while the kit waits puts the end of the wait a
+// quiet after itself, and events that never stop are not waited on for ever. The clock is stepped, so that no time passes.
+func TestSilenceIsMeasuredFromTheLastEvent(t *testing.T) {
+	t.Parallel()
+	const quiet, limit = 10 * time.Millisecond, 50 * time.Millisecond
+	begin := time.Unix(0, 0)
+	run := func(arrivals []time.Duration) (bool, time.Duration) {
+		now, last := begin, time.Time{}
+		sleep := func(d time.Duration) {
+			end := now.Add(d)
+			for len(arrivals) > 0 && !begin.Add(arrivals[0]).After(end) {
+				last, arrivals = begin.Add(arrivals[0]), arrivals[1:]
+			}
+			now = end
+		}
+		silent := waitForSilence(quiet, limit, func() time.Time { return last }, func() time.Time { return now }, sleep)
+		return silent, now.Sub(begin)
+	}
+
+	silent, waited := run(nil)
+	assert.True(t, silent)
+	assert.Equal(t, quiet, waited, "a sink that tells nothing is waited on for a quiet, from the call")
+
+	silent, waited = run([]time.Duration{4 * time.Millisecond, 7 * time.Millisecond})
+	assert.True(t, silent)
+	assert.Equal(t, 7*time.Millisecond+quiet, waited, "events that come while the kit waits put the end of the wait a quiet after the last of them, and not after the call")
+
+	var endless []time.Duration
+	for at := time.Millisecond; at < 4*limit; at += 5 * time.Millisecond {
+		endless = append(endless, at)
+	}
+	silent, _ = run(endless)
+	assert.False(t, silent, "a sink that never stops telling is not waited on for ever")
+}
+
+// A history that cannot be opened again cannot show that it keeps its rules and its caps, and the kit says so and does not skip.
+func TestAHistoryThatCannotBeOpenedAgainFailsTheSentencesThatNeedToOpenIt(t *testing.T) {
+	t.Parallel()
+	without := referenceHarness(mutNone)
+	without.Reopen = nil
+	for _, prefix := range []string{"rules: the rules that join keys are kept", "cap: the cap of an environment is kept"} {
+		failures := attempt(sentenceNamed(t, prefix), without)
+		require.NotEmpty(t, failures, prefix)
+		assert.Contains(t, failures[0], "Harness.Reopen", prefix)
+	}
 }

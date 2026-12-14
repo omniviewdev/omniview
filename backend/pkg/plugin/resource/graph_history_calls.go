@@ -87,6 +87,11 @@ func validateGraphHistoryWindow(from, to graphhistory.Instant) error {
 	return nil
 }
 
+// graphHistoryMaxVersions is the most versions that one page of a History call holds: the bound that GraphHistoryRequest.Limit says, which the generated types and the
+// runtime of the window repeat. The seam holds pages of up to [graphhistory.MaxHistoryVersions], which is more, and the host keeps to what its binding says until the
+// binding is generated again with the larger bound: a request over it is refused before the history is asked, and so is an answer over it.
+const graphHistoryMaxVersions = 500
+
 // validateGraphHistoryPage checks the size of a page and its cursor against the bounds of the history.
 func validateGraphHistoryPage(limit, maximum int, cursor string) error {
 	if limit < 0 || limit > maximum {
@@ -216,7 +221,7 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 	if err := validateGraphHistoryWindow(request.From, request.To); err != nil {
 		return graphhistory.HistoryResult{}, err
 	}
-	if err := validateGraphHistoryPage(request.Limit, graphhistory.MaxHistoryVersions, request.Cursor); err != nil {
+	if err := validateGraphHistoryPage(request.Limit, graphHistoryMaxVersions, request.Cursor); err != nil {
 		return graphhistory.HistoryResult{}, err
 	}
 	var result graphhistory.HistoryResult
@@ -231,7 +236,7 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(len(out.Versions), graphhistory.MaxHistoryVersions, out.Coverage, call.reach.Allow); err != nil {
+		if err = checkGraphHistoryBounds(len(out.Versions), graphHistoryMaxVersions, out.Coverage, call.reach.Allow); err != nil {
 			return err
 		}
 		for i := range out.Versions {
@@ -371,7 +376,7 @@ func (s *GraphHistoryService) Neighbourhood(ctx context.Context, request GraphHi
 		root := subject(call.reach, *request.Target.Reference)
 		out, err := s.backend.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 			Root: root, At: request.At, Up: request.Up, Down: request.Down,
-			Relationships: request.Relationships, MaxNodes: request.MaxNodes, Allow: call.reach.Allow,
+			Relationships: request.Relationships, Links: false, MaxNodes: request.MaxNodes, Allow: call.reach.Allow,
 		})
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
@@ -440,7 +445,7 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 		if !hasSource || !hasTarget {
 			return GraphHistoryNeighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
 		}
-		if link.Inverse {
+		if link.Sense == graphhistory.SenseInverse {
 			source, target = target, source
 		}
 		edges = append(edges, GraphHistoryEdge{Source: source, Target: target, Type: link.Relationship, Label: link.Label, From: link.From, To: link.To})
@@ -478,7 +483,8 @@ func (s *GraphHistoryService) find(ctx context.Context, call *graphHistoryCall, 
 		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, graphhistory.ErrNotFound)
 	}
 	asked := graphhistory.FindQuery{
-		Environment: call.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, At: request.At,
+		Environment: call.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: request.At,
 		Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow, IncludeRemoved: request.IncludeRemoved,
 	}
 	out, err := s.backend.Find(ctx, asked)
@@ -601,7 +607,7 @@ func (s *GraphHistoryService) Changes(ctx context.Context, request GraphHistoryC
 			return err
 		}
 		out, err := s.backend.Changes(ctx, graphhistory.ChangesQuery{
-			Root: subject(call.reach, *request.Target.Reference), Up: request.Up, Down: request.Down, Relationships: request.Relationships,
+			Root: subject(call.reach, *request.Target.Reference), Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false,
 			From: request.From, To: request.To, Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow,
 		})
 		if err != nil {
@@ -636,7 +642,7 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 		if err != nil {
 			return GraphHistoryChanges{}, err
 		}
-		if change.Link.Inverse {
+		if change.Link.Sense == graphhistory.SenseInverse {
 			source, target = target, source
 		}
 		edges = append(edges, GraphHistoryEdgeChange{Kind: change.Kind, At: change.At, AtGap: change.AtGap, Source: source, Target: target, Type: change.Link.Relationship, Label: change.Link.Label})
@@ -810,7 +816,7 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 			return err
 		}
 		out, err := s.backend.Statement(ctx, graphhistory.StatementQuery{
-			Text: request.Text, Params: request.Params, At: request.At, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
+			Text: request.Text, Params: request.Params, At: request.At, Links: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
 		})
 		if diagnostic, refused := admitGraphHistoryDiagnostic(request.Text, err); refused {
 			result = GraphHistoryStatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: ""}

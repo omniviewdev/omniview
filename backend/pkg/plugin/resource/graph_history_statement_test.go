@@ -223,7 +223,7 @@ func TestGraphHistoryNeighbourhoodSaysWhichNodesOnlyARelationshipNamesAndRefuses
 				{Ref: historyRef("web-0"), Depth: 0, State: graphhistory.NodeLive, Incarnation: "u0"},
 				{Ref: historyRef("owner-0"), Depth: -1, State: graphhistory.NodeRemoved, Unresolved: true},
 			},
-			Links: []graphhistory.Link{{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Inverse: true}},
+			Links: []graphhistory.Link{{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Sense: graphhistory.SenseInverse}},
 		}, nil
 	}
 

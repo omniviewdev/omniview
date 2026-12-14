@@ -10,8 +10,9 @@
 // Each [Sentence] is one sentence of the seam's contract, in words, and a test of it. The kit imports the standard library and the seam
 // and nothing else, as the seam does, so that an implementation in a module of its own needs no more than it needs already.
 //
-// The sentences wait for a sink's goroutines with real time, up to a few seconds, and for the absence of an event for [Harness.Quiet]; a sink
-// that commits at once, as the reference of the kit does, needs only the latter.
+// The sentences wait for a sink's goroutines with real time, up to a few seconds, for what the sink does. For what it does not do, an event that must not come,
+// they wait for the sink to be drained ([Harness.Drain]), which no clock decides; a harness that cannot say that has them wait for silence ([Harness.Quiet])
+// instead, which a clock does.
 package graphhistorytest
 
 import (
@@ -47,7 +48,22 @@ type Harness struct {
 	// complete up to depends on the list of the call alone. A sink that cannot hold frames cannot be told to keep that sentence, and the sentence
 	// fails without it: one that was not run has not passed.
 	Hold func(t T, backend graphhistory.Backend, populations ...graphhistory.Population) (release func())
-	// Quiet is how long the kit waits to be sure that no event comes. It is fifty milliseconds when zero.
+	// Reopen closes the history it is given, as a host that stops does, and opens the same history again, as a host that starts does, and returns the backend that is
+	// open then: what the history keeps is what it holds again, and what only the process that closed it held is gone. It sees that the backend it returns is closed
+	// when the test ends, as Open does. It is how the kit tells whether the history keeps the rules that join keys and the caps of its environments, as it keeps what it
+	// recorded, and not only the sink that was given them. A history that cannot be opened again cannot be told to keep the sentences that ask, and they fail without
+	// it: one that was not run has not passed.
+	Reopen func(t T, backend graphhistory.Backend) graphhistory.Backend
+	// Drain blocks until the sink has told the handler of every commit that it has made: every event that the frames committed so far give rise to has been delivered, and none is
+	// on its way, whatever the sink holds events back for, such as a throttle on how often it notices a change or a goroutine that delivers them. The kit flushes the sink before it
+	// calls Drain, so that every frame it was given has been committed. It is how the kit tells that nothing more is told, and takes the place from which what is told next is what it
+	// does next, without waiting for a time to pass: the outcome of a sentence then never depends on how long a sink takes. It is optional, and fails t when the sink does not
+	// drain. A harness that sets none has the kit wait for silence instead (see Quiet), which depends on the clock.
+	Drain func(t T, backend graphhistory.Backend)
+	// Quiet is how long the kit waits for silence when Drain is not set: until no event has come for Quiet, measured from the last event that came. It is a time, so it must be longer
+	// than the longest that the sink delays an event by after the commit that gave rise to it (a throttle on how often it notices a change, a goroutine that delivers them), and a sink that
+	// throttles its notices must set it above the throttle, or a sentence that waits for the absence of an event fails it, or passes a sink that tells one late. It is fifty milliseconds
+	// when zero, and ignored when Drain is set.
 	Quiet time.Duration
 	// Timeout is how long the kit waits for what a sink does on goroutines of its own. It is five seconds when zero.
 	Timeout time.Duration
@@ -129,6 +145,57 @@ func Sentences() []Sentence {
 		{"maintenance: what ended at or before the horizon of an expiry is not read, though a frame that was queued before it is written after", sentenceMaintenanceQueued},
 		{"maintenance: a clear hides the environment until its pass ends, and its history starts at the fence of the pass", sentenceMaintenanceClear},
 		{"maintenance: an abandoned pass holds the environment again, with what it left", sentenceMaintenanceAbandon},
+		{"keys: every reference to a value that a resource holds is a link to it, and nothing else is", sentenceKeysLinkTheHolder},
+		{"keys: the resources of one group that name one load balancer are all linked to it", sentenceKeysShareALoadBalancer},
+		{"keys: a resource with no annotation is linked by what its status names, and the links go on from there", sentenceKeysNeedNoAnnotations},
+		{"keys: both forms of the name of a load balancer link to it, and a name that nothing holds links to nothing", sentenceKeysTakeBothNames},
+		{"keys: a certificate that several resources refer to is found by its ARN, and linked from all of them", sentenceKeysHoldACertificate},
+		{"keys: a change of a resource that a key links is a change of what is linked to it", sentenceKeysChangeWithTheirHolder},
+		{"keys: an upsert gives the complete set of keys, and a key that it leaves out ends", sentenceKeysAreTheCompleteSet},
+		{"keys: a resource that is recreated or removed ends its keys, and the links they made", sentenceKeysEndWithTheirResource},
+		{"keys: a link lasts while both of its keys are carried", sentenceKeysLastWhileBothAreCarried},
+		{"keys: the changes of a resource tell the keys it gained and lost, and the links that keys made when asked", sentenceKeysChangesTellTheLinks},
+		{"keys: a diff tells the net of the keys and links between two instants", sentenceKeysDiffTellTheNet},
+		{"keys: the feed of keys tells those that began and ended in a window, of the kinds it names", sentenceKeyFeedTellsTheKeys},
+		{"keys: the feed of keys depends on every population that the list holds, whether or not a key of it is told", sentenceKeyFeedDependsOnTheList},
+		{"keys: a page of the feed of keys may be cut by the bound on its work, and then says so and gives a cursor", sentenceKeyFeedMayBeCutByItsWork},
+		{"rules: a link is made by a rule, between a reference and a holder of the same kind and value", sentenceRulesJoinByKindAndValue},
+		{"rules: a link says what made it: the kind, the value, the rule and its strength", sentenceRulesSayWhatMadeTheLink},
+		{"rules: a rule gives the link it makes the sense it names", sentenceRulesGiveTheLinkItsSense},
+		{"rules: a set replaces the one before it, and one that breaks a bound changes nothing", sentenceRulesAreASet},
+		{"rules: a changed set is told for every environment, and the same set is not", sentenceRulesAreTold},
+		{"find: a key is found in every environment and type that holds it, in order, and a reference is no holder", sentenceFindKeyAcrossEnvironments},
+		{"find: labels match when a resource carries every one of them, and a name matches in full", sentenceFindLabelsAndName},
+		{"find: a key is matched as of the instant, and a resource that was removed is found by its last keys", sentenceFindKeyAsOfAnInstant},
+		{"find: a find that names no key, label or name reads one type of one environment, and a scope is of a type", sentenceFindNeedsAScope},
+		{"changes: every change tells how far its resource is from the root of the read, down or up, at the nearer of its two distances", sentenceChangesTellTheirDistance},
+		{"diff: it is the net of the changes between two instants", sentenceDiffIsTheNet},
+		{"path: it is the shortest chain of relationships from one resource to another", sentencePathIsTheShortest},
+		{"path: it crosses a relationship in the sense it reads in, or either way when asked", sentencePathKeepsTheSense},
+		{"path: a list of relationships limits it, and the hops it crosses are bounded", sentencePathIsLimited},
+		{"path: it is read as of an instant", sentencePathIsReadAsOfAnInstant},
+		{"path: it crosses the links that keys make only when asked", sentencePathCrossesLinksWhenAsked},
+		{"keys: a read that crosses links depends on the start of the history of every environment that the list holds", sentenceLinkedReadsDependOnEveryEnvironmentOfTheList},
+		{"statement: it crosses the links that keys make only when asked, and says what joined their ends", sentenceStatementCrossesLinksWhenAsked},
+		{"feed: a read of populations holds their changes, with the relationships and keys of their resources", sentenceFeedHoldsThePopulationsItNames},
+		{"feed: its pages hold every change once, and windows that follow each other tile", sentenceFeedPagesAndWindows},
+		{"feed: a window that has no end of its own is fixed by its first page, so that a change that commits late is in the window that follows", sentenceWindowsAreFixedByTheirFirstPage},
+		{"action runs: a read by populations returns the runs that link their resources, oldest first, with those links and no other", sentenceActionPopulationsReturnTheirRuns},
+		{"action runs: a read by populations has a window that is after its start and up to its end", sentenceActionPopulationsHaveAWindow},
+		{"action runs: a read by populations is windowed and ordered by when each run was recorded, so that a run that finished earlier and is recorded late is in the window that follows", sentenceActionPopulationsAreWindowedByTheirRecording},
+		{"committed: it carries the instant its commit is complete up to", sentenceCommittedCarriesAnInstant},
+		{"relationships: the sense of an edge is part of what it is, and every read returns it", sentenceEdgeSense},
+		{"history: a page holds a thousand versions, and no more", sentenceHistoryHoldsAThousand},
+		{"statement: the plan has a cost that the text and the bounds make, the same for a plan and a run", sentenceStatementCost},
+		{"cap: the oldest history of an environment expires first, and a write is never refused", sentenceCapExpiresTheOldestFirst},
+		{"cap: live state is never deleted, and an environment whose live state is over its cap says so", sentenceCapNeverDeletesLiveState},
+		{"cap: a cap is set for an environment that holds history, and is reported against what it holds", sentenceCapIsAnEnvironmentsToSet},
+		{"reach: no key, link, find by key or feed of keys names what lies outside the list", sentenceReachKeys},
+		{"reach: no path, diff, feed or read of runs by populations names what lies outside the list", sentenceReachWalks},
+		{"reach: a run that touched what lies outside the list tells of what the list holds only", sentenceReachRuns},
+		{"reach: a find by labels or by name, in no environment or type of its own, finds what the list holds and nothing outside it", sentenceReachFinds},
+		{"rules: the rules that join keys are kept with the history, so that a history that is opened again joins keys with them, and the same set sent again is no change", sentenceRulesAreKept},
+		{"cap: the cap of an environment is kept with the history, and the history of the environment gives way to it after the history is opened again", sentenceCapIsKept},
 	}
 }
 
@@ -154,8 +221,10 @@ const (
 
 // eventLog collects the commit events a sink sends, and runs a hook in the handler for each.
 type eventLog struct {
-	mu       sync.Mutex
-	events   []graphhistory.Event
+	mu     sync.Mutex
+	events []graphhistory.Event
+	// last is when the last event came, and the zero time while none has.
+	last     time.Time
 	onCommit func(graphhistory.Event)
 }
 
@@ -165,11 +234,19 @@ func (l *eventLog) add(event graphhistory.Event) {
 	}
 	l.mu.Lock()
 	l.events = append(l.events, event)
+	l.last = time.Now()
 	hook := l.onCommit
 	l.mu.Unlock()
 	if hook != nil {
 		hook(event)
 	}
+}
+
+// lastAt says when the last event came, and the zero time while none has.
+func (l *eventLog) lastAt() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.last
 }
 
 func (l *eventLog) count() int {
@@ -209,7 +286,7 @@ func start(t T, harness Harness) *kit {
 	if backend == nil {
 		t.Fatalf("Harness.Open returned no backend")
 	}
-	log := &eventLog{mu: sync.Mutex{}, events: nil, onCommit: nil}
+	log := &eventLog{mu: sync.Mutex{}, events: nil, last: time.Time{}, onCommit: nil}
 	backend.SetEventHandler(log.add)
 	ctx := context.Background()
 	env, err := backend.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{
@@ -244,8 +321,40 @@ func (k *kit) must(what string, err error) {
 	}
 }
 
+// quiet returns when the sink has told everything that it will tell of what it was given, so that an event that comes after it is the doing of what the sentence does next, and one
+// that does not come is one that the sink does not tell. It commits what is queued, so that every frame has been, and then waits for the sink to be drained ([Harness.Drain]), which
+// takes no time that a clock measures. A harness that cannot say so is waited on for silence ([Harness.Quiet]), measured from the last event that came.
 func (k *kit) quiet() {
-	time.Sleep(cmpOr(k.h.Quiet, defaultQuiet))
+	k.t.Helper()
+	k.flush()
+	if k.h.Drain != nil {
+		k.h.Drain(k.t, k.b)
+		return
+	}
+	if !waitForSilence(cmpOr(k.h.Quiet, defaultQuiet), cmpOr(k.h.Timeout, eventuallyTimeout), k.events.lastAt, time.Now, time.Sleep) {
+		k.t.Fatalf("a sink did not go quiet: events kept coming, and none stopped for %v", cmpOr(k.h.Quiet, defaultQuiet))
+	}
+}
+
+// waitForSilence waits until no event has come for quiet, measured from the last one that did, or from the call when none has come since: an event that comes while it waits puts
+// the end of the wait a quiet after itself. It says false when events kept coming for as long as limit. lastEvent says when the last event came, the zero time while none has,
+// and now and sleep are the clock, which a test of it steps.
+func waitForSilence(quiet, limit time.Duration, lastEvent func() time.Time, now func() time.Time, sleep func(time.Duration)) bool {
+	began := now()
+	for {
+		from := began
+		if last := lastEvent(); last.After(from) {
+			from = last
+		}
+		wait := from.Add(quiet).Sub(now())
+		if wait <= 0 {
+			return true
+		}
+		if now().Sub(began) >= limit {
+			return false
+		}
+		sleep(wait)
+	}
 }
 
 func cmpOr(value, otherwise time.Duration) time.Duration {
@@ -450,15 +559,19 @@ func sentenceSettledEveryRead(t T, harness Harness) {
 	history, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: root, From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
 	k.must("History", err)
 	answers["History"] = history.Settled
-	neighbourhood, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 1, Down: 1, Relationships: nil, MaxNodes: 0, Allow: allow})
+	neighbourhood, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 1, Down: 1, Relationships: nil, Links: false, MaxNodes: 0, Allow: allow})
 	k.must("Neighbourhood", err)
 	answers["Neighbourhood"] = neighbourhood.Settled
-	found, err := k.b.Find(k.ctx, graphhistory.FindQuery{Environment: k.env, Type: typeWidgets, Scope: "", Prefix: "w", At: "", Limit: pageSize, Cursor: "", Allow: allow, IncludeRemoved: false})
+	found, err := k.b.Find(k.ctx, graphhistory.FindQuery{
+		Environment: k.env, Type: typeWidgets, Scope: "", Prefix: "w", Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "",
+		Limit: pageSize, Cursor: "", Allow: allow, IncludeRemoved: false,
+	})
 	k.must("Find", err)
 	answers["Find"] = found.Settled
-	changes, err := k.b.Changes(k.ctx, graphhistory.ChangesQuery{Root: root, Up: 1, Down: 1, Relationships: nil, From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
+	changes, err := k.b.Changes(k.ctx, graphhistory.ChangesQuery{Root: root, Up: 1, Down: 1, Relationships: nil, Links: false, From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
 	k.must("Changes", err)
 	answers["Changes"] = changes.Settled
+	maps.Copy(answers, k.settledOfSeam(allow, a, root))
 	coverage, err := k.b.Coverage(k.ctx, graphhistory.CoverageQuery{Environment: k.env, Units: []graphhistory.Unit{{Type: typeWidgets, Scope: ""}}, Type: "", From: "", To: "", Allow: allow})
 	k.must("Coverage", err)
 	answers["Coverage"] = coverage.Settled
@@ -468,6 +581,21 @@ func sentenceSettledEveryRead(t T, harness Harness) {
 	for _, read := range slices.Sorted(maps.Keys(answers)) {
 		micros(t, "the Settled of "+read, answers[read])
 	}
+}
+
+// settledOfSeam reads the reads that the seam has besides those of a history of one resource, and returns the instant that each answered.
+func (k *kit) settledOfSeam(allow []graphhistory.Population, population graphhistory.Population, root graphhistory.Ref) map[string]graphhistory.Instant {
+	k.t.Helper()
+	answers := make(map[string]graphhistory.Instant)
+	path := k.path(graphhistory.PathQuery{From: root, To: root, Direction: graphhistory.PathDown, At: "", MaxHops: 0, Relationships: nil, Links: false, Allow: allow})
+	answers["Path"] = path.Settled
+	answers["Diff"] = k.diff(allow, root, graphhistory.InstantFromMicros(1), "", false).Settled
+	answers["PopulationChanges"] = k.feed(allow, []graphhistory.Population{population}, "", "").Settled
+	answers["KeyChanges"] = k.keyChanges(allow, nil, "", "", 0, "").Settled
+	runs, err := k.b.PopulationActionRuns(k.ctx, runsOf([]graphhistory.Population{population}, allow))
+	k.must("PopulationActionRuns", err)
+	answers["PopulationActionRuns"] = runs.Settled
+	return answers
 }
 
 func sentenceSettledNotBeforeTheLastFrame(t T, harness Harness) {

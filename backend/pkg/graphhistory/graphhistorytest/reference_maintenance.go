@@ -74,15 +74,50 @@ func (g *graph) begin(handle graphhistory.Environment, fence int64) {
 
 // expire takes the horizon of an expiry: what ended at or before it is deleted, the resources that are left with nothing are released, and
 // no environment that holds history starts before it. It returns how many rows it deleted. The periods in which a population was observed
-// are kept, so that the first instant it was observed stays what the history says it is.
-func (g *graph) expire(horizon int64) int {
+// are kept, so that the first instant it was observed stays what the history says it is. An expiry that names an environment touches that one
+// alone, as the size cap of an environment does; with none it touches every environment, as the host's expiry by age does.
+func (g *graph) expire(horizon int64, only graphhistory.Environment) int {
+	within := func(ref graphhistory.Ref) bool { return only == "" || ref.Environment == only }
+	deleted := g.expireVersions(horizon, within) + g.expireEdges(horizon, within) + g.expireKeys(horizon, within)
+	for ref, res := range g.resources {
+		if within(ref) && len(res.versions) == 0 && g.holdsNoEdge(ref) && g.holdsNoKey(ref) {
+			g.release(res)
+			deleted++
+		}
+	}
+	for handle, env := range g.environments {
+		if only != "" && handle != only {
+			continue
+		}
+		env.cut = max(env.cut, horizon)
+		if env.start != 0 {
+			env.start = max(env.start, horizon)
+		}
+	}
+	return deleted
+}
+
+// expireVersions deletes the versions of the resources that within names that ended at or before a horizon, and returns how many.
+func (g *graph) expireVersions(horizon int64, within func(graphhistory.Ref) bool) int {
 	deleted := 0
 	for _, res := range g.resources {
+		if !within(res.ref) {
+			continue
+		}
 		before := len(res.versions)
 		res.versions = slices.DeleteFunc(res.versions, func(v *version) bool { return v.to != 0 && v.to <= horizon })
 		deleted += before - len(res.versions)
 	}
-	for _, set := range g.out {
+	return deleted
+}
+
+// expireEdges deletes the relationships held by the resources that within names that ended at or before a horizon, and returns how many.
+func (g *graph) expireEdges(horizon int64, within func(graphhistory.Ref) bool) int {
+	deleted := 0
+	for holder, set := range g.out {
+		if !within(holder) {
+			continue
+		}
 		var expired []*edge
 		set.all = slices.DeleteFunc(set.all, func(held *edge) bool {
 			gone := held.to != 0 && held.to <= horizon
@@ -96,19 +131,28 @@ func (g *graph) expire(horizon int64) int {
 		}
 		deleted += len(expired)
 	}
-	for ref, res := range g.resources {
-		if len(res.versions) == 0 && g.holdsNoEdge(ref) {
-			g.release(res)
-			deleted++
-		}
-	}
-	for _, env := range g.environments {
-		env.cut = max(env.cut, horizon)
-		if env.start != 0 {
-			env.start = max(env.start, horizon)
-		}
-	}
 	return deleted
+}
+
+// expireKeys deletes the keys of the resources that within names that ended at or before a horizon, and returns how many.
+func (g *graph) expireKeys(horizon int64, within func(graphhistory.Ref) bool) int {
+	var expired []*keyInterval
+	for holder, set := range g.keys {
+		if !within(holder) {
+			continue
+		}
+		set.all = slices.DeleteFunc(set.all, func(held *keyInterval) bool {
+			gone := held.to != 0 && held.to <= horizon
+			if gone {
+				expired = append(expired, held)
+			}
+			return gone
+		})
+	}
+	for _, held := range expired {
+		g.forgetKey(held)
+	}
+	return len(expired)
 }
 
 // holdsNoEdge reports whether a resource holds no relationship that the history keeps.
@@ -142,6 +186,7 @@ func (g *graph) drop(held *edge) {
 func (g *graph) release(res *resource) {
 	delete(g.resources, res.ref)
 	delete(g.out, res.ref)
+	delete(g.keys, res.ref)
 	if index := g.types[typeKey{environment: res.ref.Environment, typ: res.ref.Type}]; index != nil {
 		index.resources = slices.DeleteFunc(index.resources, func(known *resource) bool { return known == res })
 	}
@@ -169,9 +214,11 @@ func (g *graph) clearRows(handle graphhistory.Environment, fence int64) []func()
 		}
 		res := g.resources[ref]
 		heldEdges, edgeStays := g.edgeRows(ref, fence)
+		heldKeys, keyStays := g.keyRows(ref, fence)
 		heldVersions, versionStays := versionRows(res, fence)
 		edges, versions = append(edges, heldEdges...), append(versions, heldVersions...)
-		if !edgeStays && !versionStays {
+		edges = append(edges, heldKeys...)
+		if !edgeStays && !keyStays && !versionStays {
 			identities = append(identities, func() { g.release(res) })
 		}
 	}
@@ -187,6 +234,23 @@ func (g *graph) edgeRows(ref graphhistory.Ref, fence int64) ([]func(), bool) {
 		for _, held := range set.all {
 			if held.from < fence {
 				rows = append(rows, func() { g.drop(held) })
+			} else {
+				stays = true
+			}
+		}
+	}
+	return rows, stays
+}
+
+// keyRows lists the deletions of the keys that a resource carried and that began before a fence, and says whether one that began at or after it is
+// left.
+func (g *graph) keyRows(ref graphhistory.Ref, fence int64) ([]func(), bool) {
+	var rows []func()
+	stays := false
+	if set := g.keys[ref]; set != nil {
+		for _, held := range set.all {
+			if held.from < fence {
+				rows = append(rows, func() { g.dropKey(held) })
 			} else {
 				stays = true
 			}

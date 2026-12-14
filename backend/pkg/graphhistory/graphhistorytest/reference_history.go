@@ -17,6 +17,10 @@ import (
 // versions that began before it.
 const historyCursor = "h1."
 
+// oldHistoryCap is the most versions that a page of a history held before the seam held a thousand, which a reference that is broken to keep it
+// gives.
+const oldHistoryCap = 500
+
 // invalid is the error of a request that breaks a bound of the seam.
 func invalid(reason string) error { return fmt.Errorf("%w: %s", graphhistory.ErrInvalid, reason) }
 
@@ -116,6 +120,9 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	settled, allow, err := r.readLocked(ctx, query.Allow)
 	if err != nil {
 		return emptyHistory("", emptyCoverage(0, false)), err
+	}
+	if r.is(mutHistoryOldCap) {
+		request.limit = min(request.limit, oldHistoryCap)
 	}
 	res := r.graph.resources[query.Node]
 	if !r.is(mutLeakHistory) && !admits(allow, query.Node) {

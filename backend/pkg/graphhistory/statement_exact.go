@@ -61,7 +61,7 @@ func exactResource(raw json.RawMessage) error {
 			return answerBroken("a node or a relationship spells the name of one of its instants in another way than the seam writes it")
 		}
 	}
-	for _, name := range [...]string{"ref", "src_ref", "dst_ref"} {
+	for _, name := range [...]string{"ref", "src_ref", "dst_ref", "via"} {
 		if value := fields[name]; !absent(value) {
 			if _, err = exactMembers(value); err != nil {
 				return err

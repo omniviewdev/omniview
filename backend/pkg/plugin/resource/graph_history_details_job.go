@@ -101,8 +101,8 @@ func (s *GraphHistoryService) holds(ctx context.Context, probe detailsProbe) (bo
 	defer cancel()
 	population := graphhistory.Population{Environment: probe.environment, Type: probe.typ, Scope: ""}
 	result, err := s.backend.Find(ctx, graphhistory.FindQuery{
-		Environment: probe.environment, Type: probe.typ, Scope: "", Prefix: "", At: probe.at, Limit: 1, Cursor: "",
-		Allow: []graphhistory.Population{population}, IncludeRemoved: true,
+		Environment: probe.environment, Type: probe.typ, Scope: "", Prefix: "", Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""},
+		At: probe.at, Limit: 1, Cursor: "", Allow: []graphhistory.Population{population}, IncludeRemoved: true,
 	})
 	if errors.Is(err, graphhistory.ErrNotFound) {
 		return false, nil

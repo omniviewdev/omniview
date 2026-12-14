@@ -34,12 +34,29 @@ type Sink interface {
 	// environment is [ErrInvalid] and changes nothing. It may wait for a file, so the host calls it once for each
 	// connection, when the connection is ready, and not on a hot path.
 	EnsureEnvironment(ctx context.Context, spec EnvironmentSpec) (Environment, error)
+	// SetKeyLinkRules replaces the rules that join keys into links with the rules it is given: the whole set, so that a rule the call leaves out
+	// is no longer in force, and an empty set leaves every key unlinked. The host calls it when it has admitted the key kinds of its plugins, and
+	// again when they change. The history writes no link: a read joins the keys with the rules in force when it begins, for every population and every
+	// instant, so a link exists at an instant only while a rule in force says it does and the two keys that it is made of are held then (see [KeyLinkRule]).
+	// A rule that goes takes its links with it at every instant, those of the past as much as those of now, and a rule that comes joins the keys of the past
+	// too. The rules are kept with the history, as the horizon and the cap of an environment are: they survive [Sink.Close] and the opening of the history again, so
+	// that a read that begins before the host has sent a set joins the keys with the one that was in force when the history was closed, and drops no link, with
+	// no flag, for want of rules that the host has not sent again. The set that the host sends then replaces the kept one, and a set that is the one in force changes
+	// nothing. A set that breaks [ValidateKeyLinkRules] is [ErrInvalid] and changes nothing. A call that changes the set changes what a read of any population
+	// returns, so the history tells it as it tells a commit: [EventCommitted] names, as Overflow, every environment it holds. The call returns when the rules are in
+	// force, and a read that begins after it joins the keys with them.
+	SetKeyLinkRules(ctx context.Context, rules []KeyLinkRule) error
 	// RecordActionRun atomically commits one terminal attempt and all its links before returning success. It is
 	// not a frame and does not wait for Flush or Promptness. The host calls this from a bounded worker, never
 	// under an action stream or ingest lock. The sink does not take ownership of the run's links.
 	//
+	// The sink stamps the run: [ActionRun.Recorded] is the instant of the commit in the clock of the history, later than that of every run committed before
+	// it, and a run that comes with one is recorded with the sink's own. A run that is being recorded holds back the Settled of an answer for the populations
+	// of its links to just before its stamp, as a frame that is not committed yet does, so that no answer vouches for a run that it cannot see; and the
+	// event that tells the commit of a run has an At that is not before the stamp (see [EventCommitted]).
+	//
 	// An identical repeat of a stored run is a successful no-op; a conflicting repeat is [ErrInvalid] and
-	// changes nothing. Link order does not affect equality, and an omitted admission stamp equals Started.
+	// changes nothing. Link order does not affect equality, an omitted admission stamp equals Started, and Recorded takes no part in it.
 	// A run names one ensured environment, with or without links. Unknown or clearing
 	// environments are [ErrNotFound]. A new record of an expired run or one admitted before a completed clear
 	// fence is refused, so retrying a write cannot bring back deleted history. Use Admitted for that fence,
@@ -75,7 +92,8 @@ type Sink interface {
 	Clock() Instant
 	// Close refuses new frames, writes what is queued, resets every population that was written since its last reset,
 	// and releases the files. Called on a [Backend] it ends the backend: every call after it is [ErrClosed]. It may be
-	// called again and returns the same result.
+	// called again and returns the same result. What the history holds stays for the next time it is opened: what it recorded, the rules that join keys
+	// ([Sink.SetKeyLinkRules]) and the caps of its environments ([Maintenance.SetCap]).
 	Close(ctx context.Context) error
 	// SetEventHandler installs the function that hears of what the host acts on: [Event]. It replaces the one before it and
 	// may be called at any time. The handler is called from goroutines of the sink, never from a frame call, so it
@@ -129,6 +147,14 @@ type Upsert struct {
 	// Incarnation is the plugin's identifier of the object behind the name, empty when it makes no claim. A new one over
 	// a live resource ends that resource and begins another; an empty one never does.
 	Incarnation string `json:"incarnation"`
+	// Keys are the keys the resource carries: the values it holds and the values it refers to (see [Key]). It is the complete set, as Edges is for
+	// its origins: a key that the resource carried and that the set leaves out ends, a key that it names and did not carry begins, and one that
+	// it names twice is one. The host sends the set with every upsert of the resource, and an upsert that sends none ends every key. A key is
+	// dated by the frame that opens it, as an edge is, so the host sends no interval. Keys are no part of a version: a change of keys alone opens
+	// no version and is no change of the resource, and is told as a change of keys (see [KeyChange]). A resource that is recreated carries its
+	// keys with the object it is, so the keys of the object it replaces end when it does, and those the upsert names begin anew; so does a
+	// resource that is removed. At most MaxKeys.
+	Keys []Key `json:"keys"`
 	// Labels are the labels of the resource whose values the history records: at most MaxLabels of them together with
 	// WithheldLabels, each with a key, and a key and a value of at most MaxNameBytes bytes. A label whose value is the
 	// empty string is a label of this map. A value holds no control character, none of U+0000 to U+001F and not U+007F
@@ -165,19 +191,23 @@ type Upsert struct {
 
 // Edge is an outgoing edge of the resource of an [Upsert]. The host has decided which end of a relationship holds
 // it: an edge is stored once, from one resource, whichever end a source declared it from.
+//
+// An edge is told by its relationship, its label, its target and its sense: the same relationship declared again in the other sense is another
+// edge, so that a resource that declares it so closes the edge it held and opens the other, and every read that returns edges returns that sense with
+// each. The sense is stored with the edge, as a value of its own: an implementation never keeps it in the label or in the relationship, and returns
+// the label as it was sent.
 type Edge struct {
 	// Relationship is the name under which the edge is stored. The host's table of relationships chose it, and a
 	// read returns it unchanged, so that the host can say the relationship as a source declared it.
 	Relationship string `json:"relationship"`
-	// Inverse says that Relationship reads from Target to the resource that holds the edge, against the direction the
-	// edge is stored in. The host stores each relationship in one direction whichever end a source declared it from:
-	// "owns" is held by the owned resource, which is the one a source declares it from, and it reads from the owner.
-	// A read returns the flag as [Link.Inverse], and the Up and Down of a read cross the edge in the sense it reads in,
-	// not the direction it is stored in: see [NeighbourhoodQuery.Up].
-	Inverse bool `json:"inverse"`
+	// Sense says which way Relationship reads: from the resource that holds the edge to Target ([SenseForward]), from Target to the resource that holds it
+	// ([SenseInverse], against the direction the edge is stored in), or both ways ([SenseSymmetric]). The host stores each relationship in one direction
+	// whichever end a source declared it from: "owns" is held by the owned resource, which is the one a source declares it from, and it reads from the
+	// owner, so it is inverse. A read returns the sense as [Link.Sense], and the Up and Down of a read cross the edge in the sense it reads in, not the
+	// direction it is stored in: see [NeighbourhoodQuery.Up]. It is required, and part of what makes the edge that edge: see [Edge].
+	Sense Sense `json:"sense"`
 	// Label is the words a person reads for the edge: at most MaxEdgeLabelBytes bytes, with no control character (see
-	// [ValidLabelValue]), so that an implementation may keep the sense of an edge, or anything else of its own, beside it
-	// and a read returns the label as it was sent.
+	// [ValidLabelValue]). A read returns it as it was sent: it carries nothing of the sense of the edge, which is stored apart.
 	Label string `json:"label"`
 	// Target is the resource at the other end, possibly in another environment of the host.
 	Target Ref `json:"target"`
@@ -226,6 +256,13 @@ type Event struct {
 	Relist RelistReason `json:"relist"`
 	// Err is the cause of EventStopped and EventFailed. The host logs its class and never its text.
 	Err error `json:"-"`
+	// At, for EventCommitted: the instant the commit is complete up to, in the clock of the history ([Sink.Clock]): every change that the event
+	// names was stamped at or before it, so that a read of the changes of its populations whose window ends at At, and that begins after the
+	// handler is called, holds them all. An event that merges the commits of a span says the latest of them. It is canonical and never later than the
+	// clock of the history. An event of a change that is not a commit of frames (the rules for keys, an expiry for the size cap of an environment)
+	// says the instant at which it took effect. It belongs to the history as a whole and not to the reach of any caller, so the host never forwards it to
+	// one: what a caller may trust of an answer is the Settled of the answer, which is per call and per list.
+	At Instant `json:"at"`
 	// Populations, for EventCommitted: the populations whose committed frames or action links changed what a read
 	// returns, each at most once and in no order, at most MaxAllow of them. It holds every such population of every
 	// environment that Overflow does not name.
@@ -265,8 +302,14 @@ const (
 	//     window reads again for every event it hears and counts none. So the sink loses none: when it would name more
 	//     populations of an environment than an event holds, or has to hold events for a handler that is slow, it merges
 	//     them and says Overflow for that environment, and never drops a commit.
-	//   - It carries no instant. When a change happened is what a read says, and how far a read can be trusted is
-	//     [HistoryResult.Settled] and the Settled of every other read, which is per call and never told to anyone else.
+	//   - It carries the instant its commit is complete up to ([Event.At]), and no other instant. When a change happened is what a read says,
+	//     and how far a read can be trusted is [HistoryResult.Settled] and the Settled of every other read, which is per call and never told
+	//     to anyone else. For the commit of an action run the instant is not before the [ActionRun.Recorded] of the run, so that a read by populations
+	//     of the window that ends at it holds the run.
+	//   - It also tells what is not a commit of frames and changes what a read returns: a call of [Sink.SetKeyLinkRules] that changed the rules,
+	//     and an expiry that the size cap of an environment made ([Maintenance.SetCap]). Neither can name the populations it changed, so each
+	//     names, as Overflow, the environments it may have changed: every environment the history holds for the rules, and the one that expired
+	//     for its cap.
 	EventCommitted EventKind = "committed"
 )
 

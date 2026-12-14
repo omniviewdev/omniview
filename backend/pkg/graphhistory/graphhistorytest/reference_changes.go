@@ -11,13 +11,19 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
-// changeCursor begins the cursor of a page of changes. The rest names the last change of the page before it.
+// changeCursor begins the cursor of a page of changes. The rest names the last change of the page before it, and the end of the window that the page was read
+// for.
 const changeCursor = "r1."
 
-// The classes of a change, in the order they are told in when they happen at one instant: resources before relationships.
+// changeCursorParts is how many parts the rest of the cursor of a page of changes has: the instant, the class, the kind and the tie of the last change, and the end
+// of the window.
+const changeCursorParts = 5
+
+// The classes of a change, in the order they are told in when they happen at one instant: resources before relationships before keys.
 const (
 	classNode = iota
 	classLink
+	classKey
 )
 
 // The kinds of change, in the order they are told in when they happen at one instant.
@@ -40,31 +46,33 @@ func (k changeKey) compare(other changeKey) int {
 	return cmp.Or(cmp.Compare(k.at, other.at), cmp.Compare(k.class, other.class), cmp.Compare(k.kind, other.kind), cmp.Compare(k.tie, other.tie))
 }
 
-// text writes the key as the cursor of the page that ends with it.
-func (k changeKey) text() string {
+// text writes the key as the cursor of the page that ends with it, in the window that ends at an instant: the end that the first page of the read fixed, which
+// the pages that follow hold to. A window with no end is written with zero.
+func (k changeKey) text(end int64) string {
 	return changeCursor + strconv.FormatInt(k.at, 10) + "." + strconv.Itoa(k.class) + "." + strconv.Itoa(k.kind) + "." +
-		strconv.FormatUint(k.tie, 16)
+		strconv.FormatUint(k.tie, 16) + "." + strconv.FormatInt(end, 10)
 }
 
-// parseChangeKey reads a cursor. An empty one is the beginning.
-func parseChangeKey(cursor string) (changeKey, error) {
+// parseChangeKey reads a cursor: where it leaves the order of its window, and the end of that window. An empty one is the beginning, with no end.
+func parseChangeKey(cursor string) (changeKey, int64, error) {
 	if cursor == "" {
-		return changeKey{at: 0, class: 0, kind: 0, tie: 0}, nil
+		return changeKey{at: 0, class: 0, kind: 0, tie: 0}, 0, nil
 	}
 	refused := changeKey{at: 0, class: 0, kind: 0, tie: 0}
 	rest, ok := strings.CutPrefix(cursor, changeCursor)
 	parts := strings.Split(rest, ".")
-	if !ok || len(parts) != 4 {
-		return refused, invalid("the cursor is not one this call gave")
+	if !ok || len(parts) != changeCursorParts {
+		return refused, 0, invalid("the cursor is not one this call gave")
 	}
 	at, atErr := strconv.ParseInt(parts[0], 10, 64)
 	class, classErr := strconv.Atoi(parts[1])
 	kind, kindErr := strconv.Atoi(parts[2])
 	tie, tieErr := strconv.ParseUint(parts[3], 16, 64)
-	if atErr != nil || classErr != nil || kindErr != nil || tieErr != nil || at <= 0 || class < 0 || class > classLink || kind < 0 || kind > kindModified {
-		return refused, invalid("the cursor is not one this call gave")
+	end, endErr := strconv.ParseInt(parts[4], 10, 64)
+	if atErr != nil || classErr != nil || kindErr != nil || tieErr != nil || endErr != nil || at <= 0 || class < 0 || class > classKey || kind < 0 || kind > kindModified || end < 0 {
+		return refused, 0, invalid("the cursor is not one this call gave")
 	}
-	return changeKey{at: at, class: class, kind: kind, tie: tie}, nil
+	return changeKey{at: at, class: class, kind: kind, tie: tie}, end, nil
 }
 
 // hashOf returns the hash of the parts of an identity, for the tie of a key.
@@ -82,6 +90,7 @@ type changeEntry struct {
 	key        changeKey
 	node       graphhistory.NodeChange
 	link       graphhistory.LinkChange
+	keyChange  graphhistory.KeyChange
 	population graphhistory.Population
 }
 
@@ -90,11 +99,34 @@ type changesRequest struct {
 	root          graphhistory.Ref
 	up, down      int
 	relationships []string
-	from, to      int64
-	floor         int64
-	limit         int
-	after         changeKey
-	allow         []graphhistory.Population
+	// links says that the scope crosses the links that keys make and the result holds their changes, which cache holds as edges for the one read.
+	links    bool
+	cache    *linkCache
+	from, to int64
+	floor    int64
+	limit    int
+	after    changeKey
+	// cursorEnd is the end of the window that the cursor of the page before this one was given for, and zero when it has none.
+	cursorEnd int64
+	allow     []graphhistory.Population
+	// depths are the resources of the scope of a read around a resource, each with how far it is from the root of the read: see [graphhistory.NodeChange.Depth].
+	// A read that has no root has none.
+	depths map[graphhistory.Ref]int
+	// inclusive is set by a reference that is broken to hold the change at the start of a window, which is no part of it.
+	inclusive bool
+}
+
+// depthOf is how far a resource is from the root of a read, with the sign that a node of a neighbourhood has, and zero for a read that has no root. A reference
+// that is broken to tell no distance says zero for every resource.
+func (q *changesRequest) depthOf(ref graphhistory.Ref) int { return q.depths[ref] }
+
+// linkDepthOf is how far the nearer of the two ends of a relationship is from the root of a read.
+func (q *changesRequest) linkDepthOf(e *edge) int {
+	holder, target := q.depths[e.holder], q.depths[e.target]
+	if nearer(target, holder) {
+		return target
+	}
+	return holder
 }
 
 func checkChanges(q *graphhistory.ChangesQuery) (changesRequest, error) {
@@ -119,16 +151,38 @@ func checkChanges(q *graphhistory.ChangesQuery) (changesRequest, error) {
 	if err = checkCursor(q.Cursor); err != nil {
 		return request, err
 	}
-	after, err := parseChangeKey(q.Cursor)
+	after, end, err := parseChangeKey(q.Cursor)
 	return changesRequest{
-		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, from: from, to: to, floor: 0, limit: limit, after: after, allow: q.Allow,
+		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(), from: from, to: to, floor: 0,
+		limit: limit, after: after, cursorEnd: end, allow: q.Allow, depths: nil, inclusive: false,
 	}, err
+}
+
+// fixEndLocked fixes the end of the window of a read. A read that names one keeps it. One that names none gets, on its first page, the instant that its answer is
+// complete up to, and the cursor of every page carries it, so that the pages of a window hold the changes up to one instant: a change that commits late, stamped
+// before the place a page left the order at, belongs to the window that follows and is not skipped by the one that is being read, and no change is told by both. A
+// page that follows reads the end its cursor carries, and a cursor that was given for another end is refused. A reference that is broken to read now again on every
+// page fixes none, and an answer that says no instant fixes none either.
+func (r *Reference) fixEndLocked(request *changesRequest, settled graphhistory.Instant) error {
+	if request.after.at > 0 {
+		if request.to != 0 && request.cursorEnd != 0 && request.to != request.cursorEnd {
+			return invalid("the cursor was given for another window")
+		}
+		if request.to == 0 {
+			request.to = request.cursorEnd
+		}
+		return nil
+	}
+	if request.to == 0 && !r.is(mutFeedEndFollowsClock) {
+		request.to, _ = settled.Micros()
+	}
+	return nil
 }
 
 func emptyChanges(settled graphhistory.Instant, coverage graphhistory.Coverage) graphhistory.ChangesResult {
 	return graphhistory.ChangesResult{
-		Nodes: []graphhistory.NodeChange{}, Links: []graphhistory.LinkChange{}, Next: "", Coverage: coverage, Truncation: graphhistory.Cut(),
-		Settled: settled,
+		Nodes: []graphhistory.NodeChange{}, Links: []graphhistory.LinkChange{}, Keys: []graphhistory.KeyChange{}, Next: "", Coverage: coverage,
+		Truncation: graphhistory.Cut(), Settled: settled,
 	}
 }
 
@@ -151,6 +205,9 @@ func (r *Reference) Changes(ctx context.Context, query graphhistory.ChangesQuery
 		}
 		return emptyChanges("", emptyCoverage(0, false)), graphhistory.ErrNotFound
 	}
+	if err = r.fixEndLocked(&request, settled); err != nil {
+		return emptyChanges("", emptyCoverage(0, false)), err
+	}
 	start := environment.start
 	if request.to != 0 && (request.to < start || (request.to == start && r.is(mutChangesEndAtStartIsEmpty))) {
 		return emptyChanges(settled, emptyCoverage(start, true)), nil
@@ -171,23 +228,22 @@ func (r *Reference) Changes(ctx context.Context, query graphhistory.ChangesQuery
 	for ref := range members {
 		depends = append(depends, r.dependsLocked(allow, ref))
 	}
-	after := r.past(request.to)
-	if request.to == 0 {
-		after = r.now + 1
-	}
+	farStart, reached := r.linkStartLocked(request.links, allow, start, request.from)
 	result.Coverage = r.coverageLocked(
-		allow, depends, judged{first: r.judgedFrom(request.from+1, start), after: after, named: request.from != 0, now: false}, start,
-		request.from != 0 && request.from < start,
+		allow, depends, judged{first: r.judgedFrom(r.following(request.from), start), after: r.windowEnd(request.to), named: request.from != 0, now: false}, farStart,
+		reached || (request.from != 0 && request.from < start),
 	)
 	result.Settled = settled
 	return result, nil
 }
 
-// membersLocked returns the resources a window looks at: the root, and the resources around it as they were at the start of the window
-// (at the start of the history when it has none) and at its end. It also returns the bounds that cut either neighbourhood. The depth is
-// what the caller chose as the scope, and no bound that cut it, so it is not among them.
-func (r *Reference) membersLocked(request *changesRequest, start int64) (map[graphhistory.Ref]struct{}, causeSet) {
-	members := map[graphhistory.Ref]struct{}{request.root: {}}
+// membersLocked returns the resources a window looks at, each with how far it is from the root: the root, and the resources around it as they were at
+// the start of the window (at the start of the history when it has none) and at its end, a resource that both walks reach at the nearer of its two distances. It
+// also returns the bounds that cut either neighbourhood. The depth is what the caller chose as the scope, and no bound that cut it, so it is not among them. The
+// distances are those that the changes of the window tell.
+func (r *Reference) membersLocked(request *changesRequest, start int64) (map[graphhistory.Ref]int, causeSet) {
+	members := map[graphhistory.Ref]int{request.root: 0}
+	request.depths = members
 	var causes causeSet
 	if request.up == 0 && request.down == 0 {
 		return members, causes
@@ -199,16 +255,36 @@ func (r *Reference) membersLocked(request *changesRequest, start int64) (map[gra
 	for _, at := range instants {
 		spec := &walkSpec{
 			root: request.root, at: at, up: request.up, down: request.down, relationships: request.relationships,
-			capNodes: graphhistory.MaxNeighbourhoodNodes, allow: request.allow,
+			links: request.links && !r.is(mutChangesLinksIgnored), cache: request.cache, capNodes: graphhistory.MaxNeighbourhoodNodes, allow: request.allow,
 		}
 		found := r.walkLocked(spec)
 		refs, _, cut := found.finish(request.root, spec.capNodes)
 		causes |= (found.causes | cut) &^ causeDepth
 		for _, ref := range refs {
-			members[ref] = struct{}{}
+			r.noteDepthLocked(members, ref, found.nodes[ref])
 		}
 	}
 	return members, causes
+}
+
+// noteDepthLocked folds into the members of a window a resource that a walk reached at a distance: it stands at the nearer of the distances that the walks gave
+// it. A reference that is broken to stand at the farther takes that one, one that is broken to tell no sign takes the size of it, and one that is broken to
+// tell no distance takes none.
+func (r *Reference) noteDepthLocked(members map[graphhistory.Ref]int, ref graphhistory.Ref, depth int) {
+	if r.is(mutChangesDepthUnsigned) {
+		depth = abs(depth)
+	}
+	known, ok := members[ref]
+	switch {
+	case !ok:
+		members[ref] = depth
+	case r.is(mutChangesDepthFarthest):
+		if nearer(known, depth) {
+			members[ref] = depth
+		}
+	case nearer(depth, known):
+		members[ref] = depth
+	}
 }
 
 // inWindow reports whether an instant is after the start of a window and no later than its end, which is now when it is zero. A window that
@@ -216,7 +292,7 @@ func (r *Reference) membersLocked(request *changesRequest, start int64) (map[gra
 // before: what the history holds of an earlier instant is a state that straddles it, and not a change.
 func (r *Reference) inWindow(at int64, request *changesRequest) bool {
 	after := at > request.from
-	if r.is(mutChangesFromInclusive) {
+	if r.is(mutChangesFromInclusive) || request.inclusive {
 		after = at >= request.from
 	}
 	return after && at > request.floor && (request.to == 0 || at <= request.to)
@@ -224,7 +300,7 @@ func (r *Reference) inWindow(at int64, request *changesRequest) bool {
 
 // gatherLocked returns the changes of the window for the resources of the scope: those of each resource, and those of each relationship
 // between two of them.
-func (r *Reference) gatherLocked(request *changesRequest, members map[graphhistory.Ref]struct{}) []changeEntry {
+func (r *Reference) gatherLocked(request *changesRequest, members map[graphhistory.Ref]int) []changeEntry {
 	var entries []changeEntry
 	for ref := range members {
 		if res := r.graph.resources[ref]; res != nil {
@@ -232,6 +308,78 @@ func (r *Reference) gatherLocked(request *changesRequest, members map[graphhisto
 		}
 		if set := r.graph.out[ref]; set != nil {
 			entries = r.linkChangesLocked(entries, set, request, members)
+		}
+		entries = r.keyChangesLocked(entries, ref, request)
+		if request.links || r.is(mutChangesKeyLinksUnasked) {
+			entries = r.keyLinkChangesLocked(entries, ref, request, members)
+		}
+	}
+	return entries
+}
+
+// keyChangesLocked adds the keys of one resource that began or ended in the window.
+func (r *Reference) keyChangesLocked(entries []changeEntry, ref graphhistory.Ref, request *changesRequest) []changeEntry {
+	set := r.graph.keys[ref]
+	if set == nil || r.is(mutChangesNoKeys) {
+		return entries
+	}
+	population := r.populationOfLocked(ref)
+	for _, held := range set.all {
+		if r.inWindow(held.from, request) {
+			entries = append(entries, r.keyEntryLocked(held, held.from, graphhistory.ChangeAdded, population, request))
+		}
+		if held.to != 0 && r.inWindow(held.to, request) {
+			entries = append(entries, r.keyEntryLocked(held, held.to, graphhistory.ChangeRemoved, population, request))
+		}
+	}
+	return entries
+}
+
+func (r *Reference) keyEntryLocked(
+	held *keyInterval, at int64, kind graphhistory.ChangeKind, population graphhistory.Population, request *changesRequest,
+) changeEntry {
+	return changeEntry{
+		key: changeKey{
+			at: at, class: classKey, kind: kindOrder(kind),
+			tie: hashOf(held.holder.Type, held.holder.Scope, held.holder.Name, held.key.Kind, held.key.Value, held.key.Relationship),
+		},
+		node: emptyNodeChange(), link: emptyLinkChange(),
+		keyChange: graphhistory.KeyChange{
+			Kind: kind, At: instant(at), AtGap: instant(r.markLocked(population, at)), Ref: held.holder, Key: held.key, Depth: r.depth(request.depthOf(held.holder)),
+		},
+		population: population,
+	}
+}
+
+func emptyNodeChange() graphhistory.NodeChange {
+	return graphhistory.NodeChange{Kind: "", At: "", AtGap: "", Ref: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, Incarnation: "", Depth: 0}
+}
+
+func emptyKeyChange() graphhistory.KeyChange {
+	return graphhistory.KeyChange{
+		Kind: "", At: "", AtGap: "", Ref: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, Depth: 0,
+	}
+}
+
+// keyLinkChangesLocked adds the changes in the window of the links that keys made between a resource that refers and the resources that hold what it refers
+// to, when the other end is among the members too and the caller may read both ends.
+func (r *Reference) keyLinkChangesLocked(entries []changeEntry, ref graphhistory.Ref, request *changesRequest, members map[graphhistory.Ref]int) []changeEntry {
+	for _, e := range r.keyLinksLocked(request.cache, ref) {
+		if e.holder != ref || !r.wantedLocked(request.relationships, e.relationship) {
+			continue
+		}
+		if _, among := members[e.target]; !among {
+			continue
+		}
+		if !r.is(mutLeakKeyLinks) && (!admits(request.allow, e.holder) || !admits(request.allow, e.target)) {
+			continue
+		}
+		if r.inWindow(e.from, request) {
+			entries = append(entries, r.linkEntryLocked(e, e.from, graphhistory.ChangeAdded, request))
+		}
+		if e.to != 0 && r.inWindow(e.to, request) {
+			entries = append(entries, r.linkEntryLocked(e, e.to, graphhistory.ChangeRemoved, request))
 		}
 	}
 	return entries
@@ -246,22 +394,30 @@ func (r *Reference) nodeChangesLocked(entries []changeEntry, res *resource, requ
 			if i > 0 && res.versions[i-1].reason == graphhistory.EndChanged && !r.is(mutChangesKindsBlurred) {
 				kind = graphhistory.ChangeModified
 			}
-			entries = append(entries, r.nodeEntryLocked(res, v.from, kind, v.incarnation))
+			entries = append(entries, r.nodeEntryLocked(res, v.from, kind, v.incarnation, request))
 		}
 		if v.to != 0 && v.reason != graphhistory.EndChanged && r.inWindow(v.to, request) {
-			entries = append(entries, r.nodeEntryLocked(res, v.to, graphhistory.ChangeRemoved, v.incarnation))
+			entries = append(entries, r.nodeEntryLocked(res, v.to, graphhistory.ChangeRemoved, v.incarnation, request))
 		}
 	}
 	return entries
 }
 
-func (r *Reference) nodeEntryLocked(res *resource, at int64, kind graphhistory.ChangeKind, incarnation string) changeEntry {
+// depth is the distance that an entry of a read tells for a distance of the scope: the one of the scope, unless the reference is broken to tell none.
+func (r *Reference) depth(of int) int {
+	if r.is(mutChangesNoDepth) {
+		return 0
+	}
+	return of
+}
+
+func (r *Reference) nodeEntryLocked(res *resource, at int64, kind graphhistory.ChangeKind, incarnation string, request *changesRequest) changeEntry {
 	return changeEntry{
 		key: changeKey{at: at, class: classNode, kind: kindOrder(kind), tie: hashOf(res.ref.Type, res.ref.Scope, res.ref.Name)},
 		node: graphhistory.NodeChange{
-			Kind: kind, At: instant(at), AtGap: instant(r.markLocked(res.population, at)), Ref: res.ref, Incarnation: incarnation,
+			Kind: kind, At: instant(at), AtGap: instant(r.markLocked(res.population, at)), Ref: res.ref, Incarnation: incarnation, Depth: r.depth(request.depthOf(res.ref)),
 		},
-		link: emptyLinkChange(), population: res.population,
+		link: emptyLinkChange(), keyChange: emptyKeyChange(), population: res.population,
 	}
 }
 
@@ -280,14 +436,15 @@ func emptyLinkChange() graphhistory.LinkChange {
 	return graphhistory.LinkChange{
 		Kind: "", At: "", AtGap: "", Link: graphhistory.Link{
 			Source: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, Target: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
-			Relationship: "", Inverse: false, Label: "", From: "", To: "",
+			Relationship: "", Sense: "", Label: "", From: "", To: "", Via: nil,
 		},
+		Depth: 0,
 	}
 }
 
 // linkChangesLocked adds the changes in the window of the relationships that one resource holds, when the other end is among the members
 // too and the caller may read it.
-func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, request *changesRequest, members map[graphhistory.Ref]struct{}) []changeEntry {
+func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, request *changesRequest, members map[graphhistory.Ref]int) []changeEntry {
 	for _, e := range set.all {
 		if _, among := members[e.target]; !among || !r.wantedLocked(request.relationships, e.relationship) {
 			continue
@@ -296,23 +453,29 @@ func (r *Reference) linkChangesLocked(entries []changeEntry, set *edgeSet, reque
 			continue
 		}
 		if r.inWindow(e.from, request) {
-			entries = append(entries, r.linkEntryLocked(e, e.from, graphhistory.ChangeAdded))
+			entries = append(entries, r.linkEntryLocked(e, e.from, graphhistory.ChangeAdded, request))
 		}
 		if e.to != 0 && r.inWindow(e.to, request) {
-			entries = append(entries, r.linkEntryLocked(e, e.to, graphhistory.ChangeRemoved))
+			entries = append(entries, r.linkEntryLocked(e, e.to, graphhistory.ChangeRemoved, request))
 		}
 	}
 	return entries
 }
 
-func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeKind) changeEntry {
+func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeKind, request *changesRequest) changeEntry {
 	link := linkOf(e)
+	if r.is(mutChangesDropSense) {
+		link.Sense = graphhistory.SenseForward
+	}
 	parts := []string{
 		link.Source.Type, link.Source.Scope, link.Source.Name, link.Target.Type, link.Target.Scope, link.Target.Name, link.Relationship, link.Label,
 		e.origin,
 	}
-	if link.Inverse {
-		parts = append(parts, "inverse")
+	if e.via != nil {
+		parts = append(parts, e.via.Rule, e.via.Value)
+	}
+	if e.sense != graphhistory.SenseForward {
+		parts = append(parts, string(e.sense))
 	}
 	if link.Source.Environment != link.Target.Environment {
 		parts = append(parts, string(link.Source.Environment), string(link.Target.Environment))
@@ -320,8 +483,11 @@ func (r *Reference) linkEntryLocked(e *edge, at int64, kind graphhistory.ChangeK
 	population := r.populationOfLocked(e.holder)
 	return changeEntry{
 		key:  changeKey{at: at, class: classLink, kind: kindOrder(kind), tie: hashOf(parts...)},
-		node: graphhistory.NodeChange{Kind: "", At: "", AtGap: "", Ref: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, Incarnation: ""},
-		link: graphhistory.LinkChange{Kind: kind, At: instant(at), AtGap: instant(r.markLocked(population, at)), Link: link}, population: population,
+		node: emptyNodeChange(), keyChange: emptyKeyChange(),
+		link: graphhistory.LinkChange{
+			Kind: kind, At: instant(at), AtGap: instant(r.markLocked(population, at)), Link: link, Depth: r.depth(request.linkDepthOf(e)),
+		},
+		population: population,
 	}
 }
 
@@ -341,12 +507,15 @@ func (r *Reference) pageLocked(request *changesRequest, entries []changeEntry, c
 	result := emptyChanges("", emptyCoverage(0, false))
 	if more {
 		causes |= causeRows
-		result.Next = r.nextChangeKey(entries, request.limit).text()
+		result.Next = r.nextChangeKey(entries, request.limit).text(request.to)
 	}
 	for i := range page {
-		if page[i].key.class == classLink {
+		switch page[i].key.class {
+		case classLink:
 			result.Links = append(result.Links, page[i].link)
-		} else {
+		case classKey:
+			result.Keys = append(result.Keys, page[i].keyChange)
+		default:
 			result.Nodes = append(result.Nodes, page[i].node)
 		}
 	}

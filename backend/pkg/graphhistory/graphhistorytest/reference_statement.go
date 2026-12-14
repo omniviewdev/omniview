@@ -67,10 +67,18 @@ type (
 		Type         string  `json:"type"`
 		Label        string  `json:"label"`
 		Inverse      bool    `json:"inverse"`
+		Sense        string  `json:"sense"`
+		Via          *envVia `json:"via,omitempty"`
 		ValidFrom    *string `json:"valid_from,omitempty"`
 		ValidTo      *string `json:"valid_to,omitempty"`
 		ValidFromGap *string `json:"valid_from_gap,omitempty"`
 		ValidToGap   *string `json:"valid_to_gap,omitempty"`
+	}
+	envVia struct {
+		Kind     string `json:"kind"`
+		Value    string `json:"value"`
+		Rule     string `json:"rule"`
+		Strength string `json:"strength"`
 	}
 	envMeta struct {
 		AsOf            string          `json:"as_of"`
@@ -95,10 +103,16 @@ type statementRequest struct {
 	at      int64
 	maxRows int
 	allow   []graphhistory.Population
+	// links says that the relationships of the pattern may be the links that keys make, which cache holds as edges for the one read.
+	links bool
+	cache *linkCache
+	// reads are the nodes of the pattern, which the answer depends on whatever rows it has: the populations that they name are read, and a pattern that no row
+	// matches has read them all the same.
+	reads []pattern
 }
 
 func checkStatement(q *graphhistory.StatementQuery) (statementRequest, error) {
-	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow}
+	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow, links: q.Links, cache: newLinkCache(), reads: nil}
 	if q.Text == "" || len(q.Text) > graphhistory.MaxStatementBytes || !strings.ContainsFunc(q.Text, func(r rune) bool { return r > ' ' }) {
 		return request, invalid("a statement is text of at most 16 KiB")
 	}
@@ -194,7 +208,40 @@ func (r *Reference) renameLastLocked() {
 }
 
 func emptyStatement() graphhistory.StatementResult {
-	return graphhistory.StatementResult{EnvelopeVersion: 0, Envelope: nil, Settled: ""}
+	return graphhistory.StatementResult{
+		EnvelopeVersion: 0, Envelope: nil, Cost: graphhistory.StatementCost{Rounds: 0, Operations: 0, Anchors: 0, Rows: 0}, Settled: "",
+	}
+}
+
+// referenceAnchors is how many resources the search for the start of a pattern may return, when the pattern does not name the resource it starts from.
+const referenceAnchors = 100
+
+// costLocked is what the plan of a statement may cost, which its text and the bounds of the request say and the history does not: a round and an
+// operation for the pattern, and one more for a relationship, the anchors of its first node, and the rows of the request lowered to the limit of the
+// statement. A reference that is broken to say another cost says it.
+func (r *Reference) costLocked(parsed *statementText, request *statementRequest, returned int) graphhistory.StatementCost {
+	if r.is(mutStatementCostMissing) {
+		return graphhistory.StatementCost{Rounds: 0, Operations: 0, Anchors: 0, Rows: 0}
+	}
+	hops := 0
+	if parsed.rel != nil && !r.is(mutStatementCostIgnoresHops) {
+		hops = 1
+	}
+	anchors := referenceAnchors
+	if _, named := parsed.first.props["name"]; named {
+		anchors = 1
+	}
+	rows := request.maxRows
+	if parsed.limit >= 0 {
+		rows = min(rows, parsed.limit)
+	}
+	switch {
+	case r.is(mutStatementCostFromData):
+		rows = returned
+	case r.is(mutStatementCostRowsLow):
+		rows = max(0, returned-1)
+	}
+	return graphhistory.StatementCost{Rounds: 1 + hops, Operations: 1 + hops, Anchors: anchors, Rows: rows}
 }
 
 // bound is a variable of a statement and what it names.
@@ -307,6 +354,10 @@ func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest)
 			return nil, err
 		}
 	}
+	request.reads = []pattern{first}
+	if parsed.second != nil {
+		request.reads = append(request.reads, second)
+	}
 	if r.beforeHistoryLocked(&first, request) {
 		return nil, graphhistory.ErrNotFound
 	}
@@ -328,8 +379,10 @@ func (r *Reference) beforeHistoryLocked(first *pattern, request *statementReques
 		return false
 	}
 	if first.hasEnvironment {
-		environment := r.graph.environments[graphhistory.Environment(first.environment)]
-		return environment != nil && request.at < environment.start
+		// The start of an environment that the list leaves out is not told: such a statement is answered as one that names no environment at all.
+		handle := graphhistory.Environment(first.environment)
+		environment := r.graph.environments[handle]
+		return environment != nil && (r.is(mutStatementStartOfHiddenEnvironment) || admitsEnvironment(request.allow, handle)) && request.at < environment.start
 	}
 	if r.is(mutStatementStartNeedsEnv) {
 		return false
@@ -341,6 +394,11 @@ func (r *Reference) beforeHistoryLocked(first *pattern, request *statementReques
 		}
 	}
 	return earliest != 0 && request.at < earliest
+}
+
+// admitsEnvironment reports whether the list holds some population of an environment.
+func admitsEnvironment(allow []graphhistory.Population, handle graphhistory.Environment) bool {
+	return slices.ContainsFunc(allow, func(admitted graphhistory.Population) bool { return admitted.Environment == handle })
 }
 
 func emptyRef() graphhistory.Ref {
@@ -387,6 +445,17 @@ func (r *Reference) relateLocked(rows []row, from graphhistory.Ref, rel *relPatt
 			consider(e, e.holder)
 		}
 	}
+	// A statement crosses the links that keys make only when it is asked to, as every read does, and finds them in the direction they are held in, from the resource that
+	// refers to the one that holds the value.
+	if (request.links || r.is(mutStatementLinksUnasked)) && !r.is(mutStatementLinksIgnored) {
+		for _, e := range r.keyLinksLocked(request.cache, from) {
+			if e.holder == from && rel.direction != directionBackward {
+				consider(e, e.target)
+			} else if e.target == from && rel.direction != directionForward {
+				consider(e, e.holder)
+			}
+		}
+	}
 	slices.SortFunc(found, func(a, b row) int {
 		return cmp.Or(compareRefs(a.second, b.second), strings.Compare(a.edge.relationship, b.edge.relationship), cmp.Compare(a.edge.from, b.edge.from))
 	})
@@ -395,6 +464,10 @@ func (r *Reference) relateLocked(rows []row, from graphhistory.Ref, rel *relPatt
 
 // answerLocked puts the rows of a statement in the envelope of the seam.
 func (r *Reference) answerLocked(parsed *statementText, request *statementRequest, rows []row, settled graphhistory.Instant, explain bool) graphhistory.StatementResult {
+	if explain {
+		// A plan reads nothing of the history, and so depends on none of it.
+		request.reads = nil
+	}
 	built := &envelopeBuilder{
 		reference: r, request: request, rows: nil, nodes: nil, nodeIndex: make(map[graphhistory.Ref]int), edges: nil, edgeIndex: make(map[*edge]int),
 	}
@@ -425,7 +498,11 @@ func (r *Reference) answerLocked(parsed *statementText, request *statementReques
 	if r.is(mutStatementVersion) {
 		version++
 	}
-	return graphhistory.StatementResult{EnvelopeVersion: version, Envelope: encoded, Settled: settled}
+	returned := len(rows)
+	if explain {
+		returned = 0
+	}
+	return graphhistory.StatementResult{EnvelopeVersion: version, Envelope: encoded, Cost: r.costLocked(parsed, request, returned), Settled: settled}
 }
 
 // formatInstant writes an instant of the envelope, and now when the instant is zero.
@@ -590,6 +667,9 @@ func (b *envelopeBuilder) finish(doc *envelope) {
 			depends = append(depends, r.dependsLocked(b.request.allow, entry.second))
 		}
 	}
+	if !r.is(mutStatementCoverageOfRowsOnly) && !r.is(mutStatementCoverageOfNodesOnly) {
+		depends = append(depends, r.populationsReadLocked(b.request)...)
+	}
 	for position, e := range b.edges {
 		doc.Graph.Edges = append(doc.Graph.Edges, b.edgeOf(position, e))
 	}
@@ -600,6 +680,37 @@ func (b *envelopeBuilder) finish(doc *envelope) {
 	}
 	// An answer is complete when no bound cut it and every population it depends on was observed: the rows are then the whole answer.
 	doc.Meta.Complete = len(doc.Meta.Truncated) == 0 && (!doc.Meta.Partial || r.is(mutStatementCompleteIgnoresPartial))
+}
+
+// populationsReadLocked returns the populations that the nodes of a pattern name, which an answer depends on whether or not a row of it came from them: a statement
+// that matches nothing has looked, and an absence that was observed is told from one that nobody saw by them. A population that was recorded for every scope, when the
+// list holds some of its scopes only, is read as those scopes.
+func (r *Reference) populationsReadLocked(request *statementRequest) []graphhistory.Population {
+	var read []graphhistory.Population
+	for id := range r.graph.populations {
+		for i := range request.reads {
+			node := &request.reads[i]
+			if !node.reads(id) {
+				continue
+			}
+			if id.Scope == "" && !covered(request.allow, id) && !r.is(mutScopedAllowLosesWideGap) {
+				scope := ""
+				if node.hasScope {
+					scope = node.scope
+				}
+				read = append(read, admittedScopes(request.allow, scope, id)...)
+				continue
+			}
+			read = append(read, id)
+		}
+	}
+	return read
+}
+
+// reads reports whether a node of a pattern is read in a population: its type and its environment, when it names them, and its scope, which a population that
+// holds every scope holds.
+func (p *pattern) reads(id graphhistory.Population) bool {
+	return (p.typ == "" || id.Type == p.typ) && (!p.hasEnvironment || string(id.Environment) == p.environment) && (!p.hasScope || id.Scope == "" || id.Scope == p.scope)
 }
 
 func envRefOf(ref graphhistory.Ref) envRef {
@@ -642,8 +753,12 @@ func (b *envelopeBuilder) edgeOf(position int, e *edge) envEdge {
 	holder := r.populationOfLocked(e.holder)
 	out := envEdge{
 		ID: "e" + strconv.Itoa(position), Src: "n" + strconv.Itoa(b.nodeIndex[e.holder]), Dst: "n" + strconv.Itoa(b.nodeIndex[e.target]), SrcRef: envRefOf(e.holder),
-		DstRef: envRefOf(e.target), Type: e.relationship, Label: e.label, Inverse: e.inverse, ValidFrom: stamp(e.from), ValidTo: nil,
+		DstRef: envRefOf(e.target), Type: e.relationship, Label: e.label, Inverse: e.sense == graphhistory.SenseInverse, Sense: string(e.sense), Via: nil,
+		ValidFrom: stamp(e.from), ValidTo: nil,
 		ValidFromGap: nil, ValidToGap: nil,
+	}
+	if e.via != nil && !r.is(mutStatementLinkNoVia) {
+		out.Via = &envVia{Kind: e.via.Kind, Value: e.via.Value, Rule: e.via.Rule, Strength: string(e.via.Strength)}
 	}
 	marked := !r.is(mutStatementEdgesUnmarked)
 	if marked {

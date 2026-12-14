@@ -22,6 +22,7 @@ const attempts = 40
 // of a find are named by their scope and their name, which is how matchWebA1 and its like read.
 const (
 	typeWidgets    = "widgets"
+	typeGadgets    = "gadgets"
 	nameW0         = "w-0"
 	nameW1         = "w-1"
 	nameW2         = "w-2"
@@ -72,14 +73,14 @@ const (
 	labelledResources = 3
 )
 
-// edgeTo is a relationship that a resource holds, stored from it to the target.
-func edgeTo(target graphhistory.Ref, relationship string, inverse bool) graphhistory.Edge {
-	return graphhistory.Edge{Relationship: relationship, Inverse: inverse, Label: "", Target: target, Origin: kitOrigin}
+// edgeTo is a relationship that a resource holds, stored from it to the target, that reads in the sense it is given.
+func edgeTo(target graphhistory.Ref, relationship string, sense graphhistory.Sense) graphhistory.Edge {
+	return graphhistory.Edge{Relationship: relationship, Sense: sense, Label: "", Target: target, Origin: kitOrigin}
 }
 
 // edgeFrom is a relationship that a resource holds, stored from it to the target, that an origin declares.
-func edgeFrom(origin string, target graphhistory.Ref, relationship string, inverse bool) graphhistory.Edge {
-	declared := edgeTo(target, relationship, inverse)
+func edgeFrom(origin string, target graphhistory.Ref, relationship string, sense graphhistory.Sense) graphhistory.Edge {
+	declared := edgeTo(target, relationship, sense)
 	declared.Origin = origin
 	return declared
 }
@@ -140,7 +141,7 @@ func (k *kit) neighbourhoodAt(
 ) graphhistory.NeighbourhoodResult {
 	k.t.Helper()
 	result, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{
-		Root: root, At: at, Up: up, Down: down, Relationships: relationships, MaxNodes: 0, Allow: allow,
+		Root: root, At: at, Up: up, Down: down, Relationships: relationships, Links: false, MaxNodes: 0, Allow: allow,
 	})
 	k.must("Neighbourhood", err)
 	return result
@@ -191,8 +192,8 @@ func changeNames(result graphhistory.ChangesResult) []string {
 		names = append(names, fmt.Sprintf("node %s %s %s/%s %s", change.Kind, change.At, change.Ref.Type, change.Ref.Name, change.Incarnation))
 	}
 	for _, change := range result.Links {
-		names = append(names, fmt.Sprintf("link %s %s %s/%s -%s-> %s/%s %t", change.Kind, change.At, change.Link.Source.Type, change.Link.Source.Name,
-			change.Link.Relationship, change.Link.Target.Type, change.Link.Target.Name, change.Link.Inverse))
+		names = append(names, fmt.Sprintf("link %s %s %s/%s -%s-> %s/%s %s", change.Kind, change.At, change.Link.Source.Type, change.Link.Source.Name,
+			change.Link.Relationship, change.Link.Target.Type, change.Link.Target.Name, change.Link.Sense))
 	}
 	return names
 }
@@ -200,7 +201,7 @@ func changeNames(result graphhistory.ChangesResult) []string {
 func (k *kit) changes(allow []graphhistory.Population, root graphhistory.Ref, up, down int, from, to graphhistory.Instant, limit int, cursor string) graphhistory.ChangesResult {
 	k.t.Helper()
 	result, err := k.b.Changes(k.ctx, graphhistory.ChangesQuery{
-		Root: root, Up: up, Down: down, Relationships: nil, From: from, To: to, Limit: limit, Cursor: cursor, Allow: allow,
+		Root: root, Up: up, Down: down, Relationships: nil, Links: false, From: from, To: to, Limit: limit, Cursor: cursor, Allow: allow,
 	})
 	k.must("Changes", err)
 	return result
@@ -231,10 +232,15 @@ func (k *kit) find(allow []graphhistory.Population, query graphhistory.FindQuery
 	return result
 }
 
+// noKey is the key of a find that names none.
+func noKey() graphhistory.Key { return graphhistory.Key{Kind: "", Value: "", Relationship: ""} }
+
 // find is a query of a find of one type of the environment of the kit.
 func findOf(typ, prefix string) graphhistory.FindQuery {
 	return graphhistory.FindQuery{
-		Environment: "", Type: typ, Scope: "", Prefix: prefix, At: "", Limit: 0, Cursor: "", Allow: nil, IncludeRemoved: false,
+		Environment: "", Type: typ, Scope: "", Prefix: prefix, Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "", Limit: 0,
+		Cursor: "", Allow: nil,
+		IncludeRemoved: false,
 	}
 }
 
@@ -269,7 +275,7 @@ func (k *kit) params() json.RawMessage {
 
 func (k *kit) statement(allow []graphhistory.Population, text string, maxRows int) (graphhistory.StatementResult, error) {
 	k.t.Helper()
-	return k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: "", Explain: false, MaxRows: maxRows, Allow: allow})
+	return k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: "", Links: false, Explain: false, MaxRows: maxRows, Allow: allow})
 }
 
 // stamped is the instants of a node or of a relationship of the envelope of a statement, and the gaps that qualify them: the gap of an instant
@@ -297,6 +303,8 @@ type document struct {
 		Edges []struct {
 			Type    string            `json:"type"`
 			Inverse bool              `json:"inverse"`
+			Sense   string            `json:"sense"`
+			Via     *documentVia      `json:"via"`
 			SrcRef  map[string]string `json:"src_ref"`
 			DstRef  map[string]string `json:"dst_ref"`
 			stamped
@@ -309,6 +317,14 @@ type document struct {
 		Unobserved      []map[string]string `json:"unobserved"`
 		UnobservedTotal int                 `json:"unobserved_total"`
 	} `json:"meta"`
+}
+
+// documentVia is what the envelope of a statement says joined the ends of a relationship that keys made.
+type documentVia struct {
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Rule     string `json:"rule"`
+	Strength string `json:"strength"`
 }
 
 // node returns the instants of the node of the graph that a name names, and whether the graph holds one.

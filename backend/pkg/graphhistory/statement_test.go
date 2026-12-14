@@ -2,6 +2,7 @@ package graphhistory_test
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -156,6 +157,54 @@ func TestAStatementAnswerThatDoesNotKeepTheRulesIsRefusedAsFaultOfTheImplementat
 
 	for name, text := range map[string]string{"empty": "", "text": "not json", "a list": "[]", "null": "null", "columns that are not a list": `{"version":1,"columns":3}`} {
 		require.ErrorIs(t, graphhistory.StatementResult{EnvelopeVersion: 1, Envelope: json.RawMessage(text)}.Validate(), graphhistory.ErrStatementAnswer, name)
+	}
+}
+
+// A relationship of the graph says the sense it reads in, and, when keys made it, what joined its ends.
+
+func viaOf(kind, value, rule, strength string) map[string]any {
+	return map[string]any{"kind": kind, "value": value, "rule": rule, "strength": strength}
+}
+
+func TestAStatementAnswerMayNameTheSenseOfARelationshipAndWhatJoinedItsEnds(t *testing.T) {
+	for name, edge := range map[string]map[string]any{
+		"a relationship that reads as it is stored":                       {"inverse": false, "sense": "forward"},
+		"a relationship that reads against the way it is stored":          {"inverse": true, "sense": "inverse"},
+		"a relationship that reads either way":                            {"inverse": false, "sense": "symmetric"},
+		"a relationship that keys made":                                   {"inverse": false, "sense": "forward", "via": viaOf("kit.id", "v1", "kit-id", "strong")},
+		"a relationship that a weak key made":                             {"inverse": true, "sense": "inverse", "via": viaOf("kit.id", "v1", "kit-id", "weak")},
+		"a relationship of an implementation that does not say its sense": {"inverse": true},
+	} {
+		document := envelope()
+		maps.Copy(edgeAt(t, document, 0), edge)
+
+		require.NoError(t, answerOf(t, document).Validate(), name)
+	}
+}
+
+func TestAStatementAnswerWhoseRelationshipsSaySomethingTheSeamDoesNotMeanIsRefused(t *testing.T) {
+	for name, edge := range map[string]map[string]any{
+		"a sense that is none of the three":                {"inverse": false, "sense": "sideways"},
+		"a sense that is empty":                            {"inverse": false, "sense": ""},
+		"an inverse sense that is not marked inverse":      {"inverse": false, "sense": "inverse"},
+		"a forward sense that is marked inverse":           {"inverse": true, "sense": "forward"},
+		"a symmetric sense that is marked inverse":         {"inverse": true, "sense": "symmetric"},
+		"a via that names no kind":                         {"sense": "forward", "inverse": false, "via": viaOf("", "v1", "kit-id", "strong")},
+		"a via that names no value":                        {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "", "kit-id", "strong")},
+		"a via that names no rule":                         {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "v1", "", "strong")},
+		"a via whose strength is none that the seam names": {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "v1", "kit-id", "certain")},
+		"a via whose kind holds a NUL byte":                {"sense": "forward", "inverse": false, "via": viaOf("kit\x00id", "v1", "kit-id", "strong")},
+		"a via that is not an object":                      {"sense": "forward", "inverse": false, "via": "kit.id"},
+		"a via that names a member in two spellings":       {"sense": "forward", "inverse": false, "via": map[string]any{"kind": "kit.id", "Kind": "kit.id", "value": "v1", "rule": "r", "strength": "strong"}},
+		"a via that is given in two spellings":             {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "v1", "kit-id", "strong"), "VIA": viaOf("kit.id", "v1", "kit-id", "strong")},
+	} {
+		document := envelope()
+		maps.Copy(edgeAt(t, document, 0), edge)
+
+		err := answerOf(t, document).Validate()
+
+		require.ErrorIs(t, err, graphhistory.ErrStatementAnswer, name)
+		require.NotErrorIs(t, err, graphhistory.ErrInvalid, name+": it is a fault of the implementation")
 	}
 }
 

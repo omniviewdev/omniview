@@ -30,13 +30,15 @@ const (
 )
 
 // Maintenance keeps the history within the size and the age the person chose, removes the details of a population when the host
-// asks, and removes everything of an environment when the person chooses to clear it. The policy is the host's: it decides the
-// horizon from the retention setting, watches the size against the cap, paces the steps between the batches of its writers,
-// decides when to remove details, when to clear and when to compact. The implementation does one bounded piece of work per call
-// and says whether more is left.
+// asks, and removes everything of an environment when the person chooses to clear it. The policy of age is the host's: it decides the
+// horizon from the retention setting, paces the steps between the batches of its writers, decides when to remove details, when to clear and
+// when to compact. The policy of size of an environment is the history's own, for each environment that has a cap (see [Maintenance.SetCap]): it applies it by itself,
+// and the cap touches no other environment. The size limit of the history as a whole is still the host's, and stays so until the caps replace it: when the history is over it
+// the host asks [Maintenance.Expire] for a horizon that reaches every environment together, which is the one way that an environment that has no cap, or is within its
+// own, loses history to the size of the rest. The implementation does one bounded piece of work per call and says whether more is left.
 type Maintenance interface {
-	// Usage reports how large the history is. It reads the headers of the files and no resource, so it is cheap and may
-	// be called as often as the host likes.
+	// Usage reports how large the history is as a whole, which is the figure that the host's own size limit is held to. It reads the headers of the files
+	// and no resource, so it is cheap and may be called as often as the host likes. What one environment holds against its cap is [Info.Environments].
 	Usage(ctx context.Context) (Usage, error)
 	// Expire raises the history start to the horizon of the request and deletes, in one bounded step, some of the history
 	// that ended at or before it, including action runs by finish time. An action read does not reach expired runs while
@@ -112,7 +114,7 @@ type Maintenance interface {
 	//
 	// What a reader sees. From the moment a pass has begun until the call that says More is false has returned, or a call that abandons the pass
 	// has, no read answers from the environment: it reads as an environment that the history does not hold, so that a read that names it is
-	// [ErrNotFound] and no read that names none, no catalog and no coverage counts anything of it. No answer shows a part of what the pass has
+	// [ErrNotFound] and no read that names none, no catalog and no coverage counts anything of it, and [Info] lists neither its horizon nor what it holds against its cap. No answer shows a part of what the pass has
 	// removed and a part of what it has not. After the last call the environment is held again and holds nothing recorded before Before: the
 	// history of the environment starts at Before, which its horizon (see [Info]) says from then on, and a read that reaches before it says so as
 	// a read before the start of the history does.
@@ -134,6 +136,23 @@ type Maintenance interface {
 	// the history. It is [ErrNotFound] for an environment the history does not hold, which has nothing left to clear. It is [ErrLimit] when the disk
 	// cannot take the step, [ErrUnavailable] and [ErrClosed] as every call is, and the error of the context when the context ends.
 	Clear(ctx context.Context, request ClearRequest) (ClearResult, error)
+	// SetCap sets the most that the history of one environment may hold, or removes the cap when the request says zero. The cap is kept with the
+	// history, as the horizon is, until it is changed, and survives [Sink.Close] and the opening of the history again; an environment has none until one is set. The environment must be one the history holds:
+	// [ErrNotFound] otherwise, and [ErrInvalid] for a request that breaks [CapRequest.Validate], both before anything changes.
+	//
+	// What the history does at the cap, which it does by itself and never by a call of the host: when a commit leaves an environment holding more than
+	// its cap, by the measure of [EnvironmentUsage.UsedBytes], the oldest history of that environment expires first, in bounded steps, until it holds
+	// no more than the cap or holds nothing that may expire, and it stops at the first step that leaves it within the cap, so that what is left is the
+	// newest history that fits. A write is never refused, held back or dropped for the cap: the frame that took the
+	// environment over it is committed as any other, and its changes are what the oldest of the history gives way to. Only history expires, as [Maintenance.Expire]
+	// expires it: what ended at or before the horizon that the pass takes, which is raised for the environment before anything is deleted, so that a
+	// read never sees a half-expired past and a read that reaches before the new start says so ([Coverage.BeforeHistoryStart]). The live state of
+	// the environment is never deleted for its cap: its live versions, its relationships and keys that are current, and the coverage of its populations. An
+	// environment whose live state alone is more than its cap stays over it, and says so with [EnvironmentUsage.OverCap]. Another environment is never
+	// touched, whatever it holds, by a cap: the one thing that expires every environment together is the horizon that the host asks [Maintenance.Expire] for, by age
+	// and, until the caps replace it, by the size of the whole history. A call that sets a cap below what the environment holds begins the expiry at once, as a commit would. An expiry that a cap
+	// made is told as [EventCommitted] tells it, with Overflow naming the environment, and says the instant it took effect in At.
+	SetCap(ctx context.Context, request CapRequest) error
 	// Compact rewrites the files to give the space of expired history back to the operating system. It holds writers
 	// off for as long as it takes, which grows with the size of the file, and needs free disk space of up to twice the
 	// size of the file, so the host calls it only on a person's request. It is also what removes from the files the bytes of the details
@@ -149,8 +168,8 @@ type Usage struct {
 	FileBytes int64 `json:"fileBytes"`
 	// LogBytes is the size of the files that sit beside it, such as a write-ahead log.
 	LogBytes int64 `json:"logBytes"`
-	// UsedBytes is the part of the main file that holds data. A size cap bounds this figure, because the rest is
-	// reused by the next writes.
+	// UsedBytes is the part of the main file that holds data. The host's size limit for the whole history bounds this figure, because the rest is
+	// reused by the next writes. It is not [EnvironmentUsage.UsedBytes], the measure of one environment that its cap bounds, which is the history's.
 	UsedBytes int64 `json:"usedBytes"`
 	// FreeBytes is the part that held data that expired: later writes reuse it, and only [Maintenance.Compact] gives it
 	// back to the operating system.
@@ -158,7 +177,7 @@ type Usage struct {
 	// HistoryStart is the earliest instant the history answers for any environment, and empty while nothing has
 	// been recorded. It is never before the first write: a history that was never expired starts at its first write, and not
 	// at a horizon that was asked for. The host reads it to choose how much of the oldest history to delete when the history
-	// is over its size cap, and a start before the first write would make that delete nothing.
+	// is over its own size limit, which it does until the caps of the environments replace that trim, and a start before the first write would make that delete nothing.
 	HistoryStart Instant `json:"historyStart"`
 }
 

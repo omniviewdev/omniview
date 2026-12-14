@@ -81,6 +81,12 @@ func sentenceFindPages(t T, harness Harness) {
 	first := findOf(typeWidgets, "")
 	first.Limit = 2
 	page := k.find(allow, first)
+	// The cursor stands for the last match of this page, "api-1" of the namespace a: that "aaa-0" sorts before it, and "zzz-9" after it, is true of the page that
+	// was read, so the page is checked before anything is added.
+	wantList(t, "the first page of a find, before the history changes", matchNames(page.Matches), everyWidget()[:pageOfTwo])
+	if page.Next == "" {
+		t.Fatalf("a page of two matches of seven has no cursor")
+	}
 	widgets := k.pop(typeWidgets)
 	k.give(widgets, []graphhistory.Upsert{upsert(scopeOf("a"), "aaa-0", "1"), upsert(scopeOf("a"), "zzz-9", "1")})
 	k.flush()

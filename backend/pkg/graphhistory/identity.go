@@ -14,8 +14,7 @@ const (
 	// MaxNameBytes is the longest environment handle, resource type, scope key, resource name, label key and value,
 	// relationship, origin, incarnation or source revision, in bytes.
 	MaxNameBytes = 512
-	// MaxEdgeLabelBytes is the longest label of an edge, in bytes. It is lower than MaxNameBytes so that an implementation
-	// can keep the sense of an edge with its label within the bound of a name.
+	// MaxEdgeLabelBytes is the longest label of an edge, in bytes: the words a person reads for it.
 	MaxEdgeLabelBytes = 256
 	// MaxLabels is the most labels a resource has.
 	MaxLabels = 256

@@ -8,10 +8,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
-// KeyAttach gives an upsert the keys of its resource, in the form the seam carries them in. It is how a history whose seam has keys takes
-// them from the fixture: today's seam has none, and the fixture is recorded without.
-type KeyAttach func(upsert graphhistory.Upsert, keys []Key) graphhistory.Upsert
-
 // Recorded is what recording the fixture gave: the environment of each plugin, and the populations that were listed, which are the allow
 // list that reads the fixture with.
 type Recorded struct {
@@ -31,9 +27,9 @@ func (r Recorded) ID(ref graphhistory.Ref) string { return r.ids[ref] }
 type populationKey struct{ plugin, typ, scope string }
 
 // Record lists every population of the fixture to a history, one complete listing each, and commits them. It ensures the environment of each
-// plugin first; the fingerprints are synthetic. A history whose seam carries keys is given an attach function, and the resources are listed
-// with their keys; today's seam has none, and attach is nil.
-func (f *IngressFixture) Record(ctx context.Context, backend graphhistory.Backend, attach KeyAttach) (Recorded, error) {
+// plugin first, and gives the history the rules that join the keys of the fixture, as the host does when it has admitted the key kinds of its plugins;
+// the fingerprints are synthetic. The resources are listed with their keys.
+func (f *IngressFixture) Record(ctx context.Context, backend graphhistory.Backend) (Recorded, error) {
 	recorded := Recorded{
 		Environments: make(map[string]graphhistory.Environment), Populations: nil,
 		refs: make(map[string]graphhistory.Ref), ids: make(map[graphhistory.Ref]string),
@@ -48,6 +44,9 @@ func (f *IngressFixture) Record(ctx context.Context, backend graphhistory.Backen
 		}
 		recorded.Environments[target.plugin] = environment
 	}
+	if err := backend.SetKeyLinkRules(ctx, f.Rules()); err != nil {
+		return recorded, fmt.Errorf("give the rules that join the keys: %w", err)
+	}
 	var order []populationKey
 	listings := make(map[populationKey][]graphhistory.Upsert)
 	for _, resource := range f.resources {
@@ -55,7 +54,7 @@ func (f *IngressFixture) Record(ctx context.Context, backend graphhistory.Backen
 		if _, known := listings[key]; !known {
 			order = append(order, key)
 		}
-		listings[key] = append(listings[key], f.upsertOf(resource, attach))
+		listings[key] = append(listings[key], f.upsertOf(resource))
 		ref := graphhistory.Ref{Environment: recorded.Environments[resource.Plugin], Type: resource.Type, Scope: resource.Scope, Name: resource.Name}
 		recorded.refs[resource.ID()], recorded.ids[ref] = ref, resource.ID()
 	}
@@ -83,30 +82,26 @@ func listPopulation(backend graphhistory.Backend, population graphhistory.Popula
 	return nil
 }
 
-// upsertOf is a resource of the fixture as the history is given it: its labels, and the part of its body that the keys are read from as its
-// attributes.
-func (f *IngressFixture) upsertOf(resource IngressResource, attach KeyAttach) graphhistory.Upsert {
-	upserted := graphhistory.Upsert{
-		Scope: resource.Scope, Name: resource.Name, Incarnation: "", Labels: resource.Labels, WithheldLabels: nil, Attributes: resource.Body,
+// upsertOf is a resource of the fixture as the history is given it: its labels, the part of its body that the keys are read from as its attributes, and
+// the complete set of its keys.
+func (f *IngressFixture) upsertOf(resource IngressResource) graphhistory.Upsert {
+	keys, _ := f.Keys(resource)
+	return graphhistory.Upsert{
+		Scope: resource.Scope, Name: resource.Name, Incarnation: "", Keys: keys, Labels: resource.Labels, WithheldLabels: nil, Attributes: resource.Body,
 		SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
-	if attach == nil {
-		return upserted
-	}
-	keys, _ := f.Keys(resource)
-	return attach(upserted, keys)
 }
 
 // ChangeSecurityGroup gives the security group that the Ingresses of the group share a later description: a new version of the resource
 // that changes none of its keys.
-func (f *IngressFixture) ChangeSecurityGroup(ctx context.Context, backend graphhistory.Backend, recorded Recorded, attach KeyAttach) error {
+func (f *IngressFixture) ChangeSecurityGroup(ctx context.Context, backend graphhistory.Backend, recorded Recorded) error {
 	resource, found := f.Resource(pluginAWS + "/securitygroups/" + sgShared)
 	if !found {
 		return errors.New("the fixture has no security group of the group")
 	}
 	resource.Labels = map[string]string{labelDescription: "shared tier, and the api"}
 	population := graphhistory.Population{Environment: recorded.Environments[pluginAWS], Type: resource.Type, Scope: resource.Scope}
-	if err := backend.Update(population, []graphhistory.Upsert{f.upsertOf(resource, attach)}, nil); err != nil {
+	if err := backend.Update(population, []graphhistory.Upsert{f.upsertOf(resource)}, nil); err != nil {
 		return fmt.Errorf("change the security group: %w", err)
 	}
 	return backend.Flush(ctx)

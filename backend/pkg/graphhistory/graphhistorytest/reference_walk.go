@@ -48,8 +48,11 @@ type walkSpec struct {
 	at            int64
 	up, down      int
 	relationships []string
-	capNodes      int
-	allow         []graphhistory.Population
+	// links says that the walk crosses the links that keys make, which cache holds as edges for the one read.
+	links    bool
+	cache    *linkCache
+	capNodes int
+	allow    []graphhistory.Population
 }
 
 func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
@@ -74,23 +77,14 @@ func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
 	if capNodes == 0 || capNodes > graphhistory.MaxNeighbourhoodNodes {
 		capNodes = graphhistory.MaxNeighbourhoodNodes
 	}
-	return walkSpec{root: q.Root, at: at, up: q.Up, down: q.Down, relationships: q.Relationships, capNodes: capNodes, allow: q.Allow}, nil
+	return walkSpec{
+		root: q.Root, at: at, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(), capNodes: capNodes, allow: q.Allow,
+	}, nil
 }
 
 // checkScope refuses how far to walk and which relationships to follow when they break the bounds of the seam.
 func checkScope(up, down int, relationships []string) error {
-	if up < 0 || up > graphhistory.MaxNeighbourhoodDepth || down < 0 || down > graphhistory.MaxNeighbourhoodDepth {
-		return invalid("a walk goes at most five levels in each direction")
-	}
-	if len(relationships) > graphhistory.MaxRelationshipFilters {
-		return invalid("a walk is limited to at most 64 relationships")
-	}
-	for _, relationship := range relationships {
-		if relationship == "" || !graphhistory.ValidText(relationship) {
-			return invalid("a relationship is valid text of at most 512 bytes")
-		}
-	}
-	return nil
+	return graphhistory.ValidateWalk(up, down, relationships)
 }
 
 // hood is what the sweeps of a walk found, merged: the resources with their distance from the root, and the edges between them.
@@ -228,25 +222,44 @@ func freshRefs(chosen []step, level map[graphhistory.Ref]int) []graphhistory.Ref
 	return slices.Compact(fresh)
 }
 
+// reading is one way that a relationship reads: from one end of an edge to the other.
+type reading struct{ from, to graphhistory.Ref }
+
+// readingsOf returns the ways that an edge reads: from its holder to its target when its sense is forward, from its target to its holder when it is inverse,
+// and both ways when it is symmetric. A reference that is broken to follow the direction an edge is stored in reads every edge from its holder, and one that
+// is broken to take a symmetric edge for a forward one reads it so.
+func (r *Reference) readingsOf(e *edge) []reading {
+	forward, backward := reading{from: e.holder, to: e.target}, reading{from: e.target, to: e.holder}
+	switch {
+	case r.is(mutNeighbourhoodStoredDirection), e.sense == graphhistory.SenseForward, e.sense == graphhistory.SenseSymmetric && r.is(mutSenseSymmetricIsForward):
+		return []reading{forward}
+	case e.sense == graphhistory.SenseInverse:
+		return []reading{backward}
+	case e.holder == e.target:
+		return []reading{forward}
+	default:
+		return []reading{forward, backward}
+	}
+}
+
 // stepsLocked returns the relationships that a sweep follows from a resource, in the order of the resource at the far end, and then of the
 // relationship, the label and the instant the edge began. An edge is followed in the sense of its relationship: down from the end it reads
-// from, up from the end it reads to.
+// from, up from the end it reads to, and a relationship that reads both ways from either of its ends in either direction.
 func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int) []step {
 	var steps []step
 	consider := func(e *edge) {
 		if !e.current(spec.at) || !r.wantedLocked(spec.relationships, e.relationship) {
 			return
 		}
-		from, to := e.holder, e.target
-		if e.inverse && !r.is(mutNeighbourhoodStoredDirection) {
-			from, to = to, from
-		}
-		near, far := from, to
-		if sign < 0 {
-			near, far = to, from
-		}
-		if near == here && (r.is(mutLeakNeighbourhood) || admits(spec.allow, far)) {
-			steps = append(steps, step{far: far, edge: e})
+		leaky := r.is(mutLeakNeighbourhood) || (e.via != nil && r.is(mutLeakKeyLinks))
+		for _, way := range r.readingsOf(e) {
+			near, far := way.from, way.to
+			if sign < 0 {
+				near, far = way.to, way.from
+			}
+			if near == here && (leaky || admits(spec.allow, far)) {
+				steps = append(steps, step{far: far, edge: e})
+			}
 		}
 	}
 	if set := r.graph.out[here]; set != nil {
@@ -256,6 +269,11 @@ func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int)
 	}
 	for _, e := range r.graph.in[here] {
 		if e.holder != here {
+			consider(e)
+		}
+	}
+	if spec.links {
+		for _, e := range r.keyLinksLocked(spec.cache, here) {
 			consider(e)
 		}
 	}
@@ -358,15 +376,33 @@ func (r *Reference) Neighbourhood(ctx context.Context, query graphhistory.Neighb
 	return r.neighbourhoodLocked(&spec, environment.start, settled), nil
 }
 
+// linkStartLocked is where the history starts for a read that crosses the links that keys make, and whether its instant lies before it. A link may join a resource to one
+// of any environment that the list holds, and a key that expired with the history of one of them makes no link, so the read depends on the start of each of those
+// environments and not on the one of its root alone: its answer holds no link that the history of another environment lost, and says that it reaches before the start of
+// that history. A read that crosses none depends on its root's. A reference that is broken to go by the environment of the root alone says nothing of the others, and
+// one that is broken to go by every environment that the history holds tells the start of those that the list leaves out.
+func (r *Reference) linkStartLocked(links bool, allow []graphhistory.Population, start, at int64) (int64, bool) {
+	switch {
+	case !links || r.is(mutLinksStartOfRootOnly):
+		return start, false
+	case r.is(mutLinksStartOfEveryEnvironment):
+		start = max(start, r.startOfLocked(r.everythingLocked()))
+	default:
+		start = max(start, r.startOfLocked(allow))
+	}
+	return start, at != 0 && at < start
+}
+
 // neighbourhoodLocked reads the neighbourhood of a root that the caller may read.
 func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled graphhistory.Instant) graphhistory.NeighbourhoodResult {
 	found := r.walkLocked(spec)
 	refs, links, cut := found.finish(spec.root, spec.capNodes)
 	judging := judged{first: spec.at, after: r.past(spec.at), named: true, now: spec.at == 0}
+	start, reached := r.linkStartLocked(spec.links, spec.allow, start, spec.at)
 	root := r.rootLocked(spec)
 	if root == nil {
 		depends := []graphhistory.Population{r.dependsLocked(spec.allow, spec.root)}
-		return emptyNeighbourhood(settled, r.coverageLocked(spec.allow, depends, judging, start, false))
+		return emptyNeighbourhood(settled, r.coverageLocked(spec.allow, depends, judging, start, reached))
 	}
 	nodes := make([]graphhistory.Node, 0, len(refs))
 	depends := make([]graphhistory.Population, 0, len(refs))
@@ -384,7 +420,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 		causes = graphhistory.Cut()
 	}
 	return graphhistory.NeighbourhoodResult{
-		Nodes: nodes, Links: seamLinks, Coverage: r.coverageLocked(spec.allow, depends, judging, start, false), Truncation: causes,
+		Nodes: nodes, Links: seamLinks, Coverage: r.coverageLocked(spec.allow, depends, judging, start, reached), Truncation: causes,
 		Settled: settled,
 	}
 }
@@ -487,6 +523,7 @@ func (r *Reference) populationOfLocked(ref graphhistory.Ref) graphhistory.Popula
 // linkOf returns an edge as the seam names it, in the orientation it was stored.
 func linkOf(e *edge) graphhistory.Link {
 	return graphhistory.Link{
-		Source: e.holder, Target: e.target, Relationship: e.relationship, Inverse: e.inverse, Label: e.label, From: instant(e.from), To: instant(e.to),
+		Source: e.holder, Target: e.target, Relationship: e.relationship, Sense: e.sense, Label: e.label, From: instant(e.from), To: instant(e.to),
+		Via: e.via,
 	}
 }

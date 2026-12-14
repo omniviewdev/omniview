@@ -14,7 +14,8 @@ func (k *kit) senseWorld() (graphhistory.Population, graphhistory.Population, []
 	widgets, gadgets := k.pop(typeWidgets), k.pop("gadgets")
 	w0, w1 := ref(widgets, nameW0), ref(widgets, nameW1)
 	k.list(widgets, upsert("", nameW0, "1"), upsert("", nameW1, "1"))
-	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, true), edgeTo(w1, "uses", false)), linked("", nameG1, "1", edgeTo(w0, relOwns, true)))
+	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse), edgeTo(w1, "uses", graphhistory.SenseForward)),
+		linked("", nameG1, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse)))
 	k.flush()
 	return widgets, gadgets, []graphhistory.Population{widgets, gadgets}
 }
@@ -146,7 +147,7 @@ func sentenceNeighbourhoodSense(t T, harness Harness) {
 		t.Errorf("the owner has %d links to what it owns, and not 2", len(links))
 	}
 	for _, link := range links {
-		if link.Target != w0 || link.Source.Type != "gadgets" || link.Relationship != relOwns || !link.Inverse || link.To != "" {
+		if link.Target != w0 || link.Source.Type != typeGadgets || link.Relationship != relOwns || link.Sense != graphhistory.SenseInverse || link.To != "" {
 			t.Errorf("a link of an owner is not the edge its gadget holds, stored to the owner and reading from it: %v", link)
 		}
 	}
@@ -179,9 +180,9 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 	const star = 5
 	owned := make([]graphhistory.Upsert, star)
 	for i := range owned {
-		owned[i] = linked("", numbered("g", i), "1", edgeTo(w0, relOwns, true))
+		owned[i] = linked("", numbered("g", i), "1", edgeTo(w0, relOwns, graphhistory.SenseInverse))
 	}
-	owned[0] = linked("", nameG0, "1", edgeTo(w0, relOwns, true), edgeTo(w1, "uses", false))
+	owned[0] = linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse), edgeTo(w1, "uses", graphhistory.SenseForward))
 	k.list(widgets, upsert("", nameW0, "1"), upsert("", nameW1, "1"))
 	k.list(gadgets, owned...)
 	k.flush()
@@ -213,7 +214,7 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 	cycles := k.pop("cycles")
 	ring := make([]graphhistory.Upsert, ringSize)
 	for i := range ring {
-		ring[i] = linked("", numbered("c", i), "1", edgeTo(ref(cycles, numbered("c", (i+1)%ringSize)), relUses, false))
+		ring[i] = linked("", numbered("c", i), "1", edgeTo(ref(cycles, numbered("c", (i+1)%ringSize)), relUses, graphhistory.SenseForward))
 	}
 	k.list(cycles, ring...)
 	k.flush()
@@ -231,7 +232,7 @@ func sentenceNeighbourhoodStates(t T, harness Harness) {
 	w1, g0 := ref(widgets, nameW1), ref(gadgets, nameG0)
 	ghost := ref(widgets, "w-ghost")
 	k.list(widgets, incarnate(upsert("", nameW0, "1"), "u0"), incarnate(upsert("", nameW1, "1"), "u1"))
-	k.list(gadgets, linked("", nameG0, "1", edgeTo(w1, "uses", false), edgeTo(ghost, "uses", false)))
+	k.list(gadgets, linked("", nameG0, "1", edgeTo(w1, "uses", graphhistory.SenseForward), edgeTo(ghost, "uses", graphhistory.SenseForward)))
 	k.settle()
 	before := k.b.Clock()
 
