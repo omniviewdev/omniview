@@ -1,6 +1,6 @@
 import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
 import { REASON_CODES } from './core/words';
-import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCandidate, WireCredential, WireDeclarations, WireIssuer, WireLease, WireStatus } from './core/types';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCandidate, WireCredential, WireDeclarations, WireIssuer, WireLease, WireRevocation, WireStatus } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
@@ -34,6 +34,14 @@ export function issued(over: Partial<WireCredential> & { readonly id: string; re
     issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 0 }, inputs: inputs ?? {}, lease: { state, failure: '', input: '', ...lease } },
     ...rest,
   };
+}
+
+/** The time the host sends where it knows none (Go's zero time). */
+const NO_TIME = '0001-01-01T00:00:00Z';
+
+/** A lease of an issuer that revokes, as the host's journal lists it: revoked by default, every time unknown until it is given. */
+export function revocation(over: Partial<WireRevocation> & { readonly id: string }): WireRevocation {
+  return { issuerPlugin: 'delta-vault', issuer: 'tokens', credentialID: '', label: '', state: 'revoked', cause: 'withdrawn', reason: '', attempts: 0, ended: NO_TIME, last: NO_TIME, next: NO_TIME, settled: NO_TIME, notAfter: NO_TIME, ...over };
 }
 
 /** A record the host cannot read, or one that fails authentication: nothing but its id and a time is known. */
@@ -171,6 +179,8 @@ export type World = {
   readonly running?: ReadonlyArray<readonly [string, string]> | undefined;
   /** The connections whose restart the host fails, by `plugin/connection`, with the code of the error it answers with. */
   readonly restarts?: Readonly<Record<string, string>> | undefined;
+  /** The leases of the issuers that revoke, newest first, as the host's journal lists them; absent, none. */
+  readonly revocations?: readonly WireRevocation[] | undefined;
   /** The issuers the plugins that run declare; absent, the twin's own table. */
   readonly issuers?: readonly WireIssuer[] | undefined;
   /** What each issuer offers, by `plugin/issuer`; absent, the twin's own table. */
@@ -178,7 +188,7 @@ export type World = {
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
+  readonly name: 'status' | 'credentials' | 'bindings' | 'revocations' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -360,13 +370,23 @@ export function createTwin(initial: World): Twin {
       const own = all.filter((binding) => !binding.damaged && binding.connection === connection);
       return world.damaged?.[plugin]?.includes(connection) === true ? [{ ...DAMAGED_RECORD, connection }] : own;
     }),
+    // The journal of the leases that are revoked is sealed with the store's key: a store that cannot be used refuses it with the store's envelope, and a build with no keychain has none.
+    revocations: async (signal) =>
+      serve({ name: 'revocations' }, signal, () => {
+        const state = readable();
+        if (state === 'no') {
+          throw storeError(world.status.reason);
+        }
+
+        return state === 'empty' ? [] : [...(world.revocations ?? [])];
+      }),
     plugins: async (signal) => serve({ name: 'plugins' }, signal, () => [...world.plugins]),
-    // The host tells the windows when a reset has begun, then erases, then tells the status if it moved; a build with no keychain stays what it is. A failed reset (`fail('reset', undefined, error)`) rejects with the error alone and erases nothing.
+    // The host tells the windows when a reset has begun, then erases (the journal of the leases that are revoked is sealed in the store, and goes with it), then tells the status if it moved; a build with no keychain stays what it is. A failed reset (`fail('reset', undefined, error)`) rejects with the error alone and erases nothing.
     reset: async () =>
       serve({ name: 'reset' }, new AbortController().signal, () => {
         notify({ kind: 'reset' });
         const before = world.status;
-        world = { ...world, status: readable() === 'empty' ? before : USABLE, credentials: {}, bindings: {}, damaged: undefined };
+        world = { ...world, status: readable() === 'empty' ? before : USABLE, credentials: {}, bindings: {}, damaged: undefined, revocations: undefined };
         if (world.status.usable !== before.usable) {
           notify({ kind: 'status', status: world.status });
         }
@@ -736,6 +756,33 @@ export function filled(now: number): World {
   };
 }
 
+/**
+ * The filled store with the journal of the leases that are revoked, as it stands after a day of use of an issuer that revokes: a credential whose lease is in use, whose last one is owed (the issuer could not be reached, tried three times, asked again in two minutes) and
+ * whose earlier ones were revoked or ended by themselves (more than the detail draws in full); one whose lease cannot be revoked by its issuer (not known), one the host gave up on (refused), one whose record this host cannot read, one that ended by itself, and a lease of a
+ * credential that was deleted, which is still owed.
+ */
+export function revoking(now: number): World {
+  const at = (minutes: number): string => new Date(now + minutes * MINUTE).toISOString();
+  const lease = (id: string, credentialID: string, label: string, over: Partial<WireRevocation>): WireRevocation => revocation({ id, credentialID, label, ...over });
+  return {
+    ...filled(now),
+    revocations: [
+      lease('op-active-7', 'cr-active', 'deploy token', { state: 'serving', notAfter: at(47) }),
+      lease('op-active-6', 'cr-active', 'deploy token', { state: 'owed', cause: 'replaced', reason: 'unreachable', attempts: 3, ended: at(-6), last: at(-1), next: at(2), notAfter: at(54) }),
+      lease('op-active-5', 'cr-active', 'deploy token', { state: 'revoked', cause: 'replaced', attempts: 1, ended: at(-70), settled: at(-69) }),
+      lease('op-active-4', 'cr-active', 'deploy token', { state: 'revoked', cause: 'replaced', attempts: 1, ended: at(-130), settled: at(-129) }),
+      lease('op-active-3', 'cr-active', 'deploy token', { state: 'revoked', cause: 'replaced', attempts: 1, ended: at(-190), settled: at(-189) }),
+      lease('op-active-2', 'cr-active', 'deploy token', { state: 'revoked', cause: 'withdrawn', attempts: 1, ended: at(-250), settled: at(-249) }),
+      lease('op-active-1', 'cr-active', 'deploy token', { state: 'not-needed', cause: 'expired', ended: at(-310), settled: at(-310) }),
+      lease('op-renewing-1', 'cr-renewing', 'build token', { state: 'unknown', cause: 'replaced', reason: 'issuer-cannot', ended: at(-12), settled: at(-12), notAfter: at(95) }),
+      lease('op-idle-1', 'cr-idle', 'nightly job', { state: 'failed', cause: 'recipe-deleted', reason: 'refused', attempts: 3, ended: at(-40), last: at(-35), settled: at(-35), notAfter: at(30) }),
+      lease('op-expired-1', 'cr-expired', 'audit token', { state: 'not-needed', cause: 'expired', ended: at(-3), settled: at(-3) }),
+      lease('op-release-1', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', 'release token', { state: 'failed', cause: 'restart', reason: 'unreadable', ended: at(-90), settled: at(-90), notAfter: at(20) }),
+      lease('op-gone-1', 'issue-GONE', 'old robot', { state: 'owed', cause: 'recipe-deleted', reason: 'plugin-not-running', attempts: 1, ended: at(-25), last: at(-24), next: at(10), notAfter: at(120) }),
+    ],
+  };
+}
+
 export const FILLED_CONNECTIONS: readonly HostConnection[] = [
   connection('atlas', 'production', 'Production', 'connected'),
   connection('atlas', 'staging', 'Staging', 'disconnected'),
@@ -762,6 +809,8 @@ export function worlds(now: number): Readonly<Record<string, World>> {
     // A store whose file is damaged: only a person ends it.
     damaged: { ...empty, status: unusable('damaged', 'user') },
     filled: filled(now),
+    // The filled store with the host's journal of the leases that are revoked, which names a lease in each state.
+    revoking: revoking(now),
     // A plugin that declares a type of its own with the words it wants a form to say, and another titled like the SDK's AWS type: the Type list says which is which. The plugin also says its slots by a title and a line, and its issuer, the issuer's settings and its input in words of their own.
     presented: {
       ...filled(now),

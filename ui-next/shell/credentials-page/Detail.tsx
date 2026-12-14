@@ -10,7 +10,8 @@ import { DeleteDialog } from './DeleteDialog';
 import type { EntryMode } from './EntrySheet';
 import { typeTileOf } from './look';
 import { PluginMarkIcon, useMark } from './marks';
-import type { CredentialsStore } from './store';
+import { RevocationCard } from './Revocations';
+import type { CredentialsStore, Revocations } from './store';
 
 // The detail of the credential on screen, as the quick-view panel of the window's other pages: the plugin's mark, its name and its state at the top, its actions, and under them the sections of what it is, each titled in the same way: its details (the plugin and
 // the type with their marks, the kind, the id and the times), where its lease stands, which credentials it reads (the inputs of an issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only,
@@ -209,7 +210,15 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'askAgain' | 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void; readonly onIssued: () => void };
+type DetailProps = {
+  readonly row: Row | undefined;
+  readonly store: Pick<CredentialsStore, 'askAgain' | 'dismiss' | 'remove' | 'retry' | 'select'>;
+  /** The leases of the issuers that revoke: what the card of an issued credential draws, and what a delete says it will revoke. */
+  readonly revocations: Revocations;
+  readonly onEntry: (mode: EntryMode) => void;
+  readonly onBind: (mode: BindMode) => void;
+  readonly onIssued: () => void;
+};
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
 const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
@@ -229,7 +238,7 @@ const leaseMark = (row: Row): string => `${row.issued?.lease.state ?? ''}:${row.
 /** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
 const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
 
-export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
+export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: DetailProps) {
   // The deletion a person is asked to confirm: the key of the row it is on (choosing another puts the dialog away), whether the host is deleting, and why it could not, in words.
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
@@ -379,6 +388,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
           {row.attention && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}
           {row.failure !== undefined && row.note !== row.failure.line ? <Notice tone="info">{row.failure.line}</Notice> : null}
           <Lease row={row} />
+          <RevocationCard row={row} revocations={revocations} />
           <Inputs row={row} select={follow} />
           <UsedBy row={row} select={follow} onBind={onBind} />
         </InspectorPanel>
@@ -386,6 +396,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
       {row !== undefined && asked === row.key ? (
         <DeleteDialog
           row={row}
+          revocations={revocations}
           pending={pending}
           failure={failure}
           onConfirm={() => {

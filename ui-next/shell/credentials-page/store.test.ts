@@ -4,7 +4,7 @@ import type { IssuerFacts } from './core/issuers';
 import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, stored, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, revocation, revoking, stored, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
 // pending at a time; it listens to nothing while nobody listens to it; and a read that waits on the keychain can be given up.
@@ -117,6 +117,7 @@ describe('what the store reads when it is shown', () => {
       'credentials:borealis', 'bindings:borealis:',
       'credentials:cirrus', 'bindings:cirrus:',
       'credentials:delta-vault', 'bindings:delta-vault:',
+      'revocations',
     ]);
     expect(snapshot(store)).toMatchObject({ loaded: true, inventory: 'ready', plugins: 4, statusFailed: false, panel: undefined, body: { kind: 'list' } });
     expect(snapshot(store).rows).toHaveLength(16);
@@ -415,7 +416,7 @@ describe('what the host says changed', () => {
     await idle(store);
     expect(names(twin).slice(before)).toEqual([
       'status', 'credentials:atlas', 'bindings:atlas:', 'bindings:atlas:production', 'bindings:atlas:staging', 'bindings:atlas:review', 'bindings:atlas:sandbox',
-      'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:',
+      'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:', 'revocations',
     ]);
     before = twin.calls.length;
     twin.emit({ kind: 'binding', plugin: 'borealis', connection: 'registry', slot: 'login', change: 'cleared' });
@@ -999,7 +1000,7 @@ describe('the reset of the credential store', () => {
     await done;
     expect(snapshot(store)).toMatchObject({ resetting: false, reset: 'done', status: { usable: true } });
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:', 'revocations']);
     expect(snapshot(store)).toMatchObject({ reset: 'done', rows: [], body: { kind: 'panel', panel: { id: 'reset' } } });
   });
 
@@ -1625,5 +1626,133 @@ describe('an input that the list of its issuer\'s plugin does not hold: deleted,
     await idle(store);
     expect(reads(twin)).toBe(1);
     expect(rowOf(store, 'never asked')?.face.word).toBe('Idle');
+  });
+});
+
+describe('the leases of the issuers that revoke', () => {
+  const idsOf = (store: CredentialsStore): string[] => snapshot(store).revocations.entries.map((entry) => entry.id);
+
+  it('are read once with the lists when the page is shown, after the last plugin, and are none before they were read', async () => {
+    const { twin, store, show } = setup(revoking(NOW));
+    expect(snapshot(store).revocations).toMatchObject({ entries: [], read: false, failed: false });
+    show();
+    await idle(store);
+    expect(names(twin).filter((name) => name === 'revocations')).toHaveLength(1);
+    expect(names(twin).at(-1)).toBe('revocations');
+    expect(snapshot(store).revocations).toMatchObject({ read: true, failed: false });
+    expect(idsOf(store).slice(0, 3)).toEqual(['op-active-7', 'op-active-6', 'op-active-5']);
+    expect(snapshot(store).revocations.entries[1]).toMatchObject({ id: 'op-active-6', credential: 'cr-active', label: 'deploy token', state: 'owed', reason: 'unreachable', attempts: 3 });
+  });
+
+  it('are read again, and only they, when the host says an entry moved, and a burst of such events is one read', async () => {
+    const { twin, clock, store, show } = setup(revoking(NOW));
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.set({ revocations: [revocation({ id: 'op-new', credentialID: 'cr-active', label: 'deploy token', state: 'owed' }), ...(twin.world().revocations ?? [])] });
+    for (let event = 0; event < 20; event += 1) {
+      twin.emit({ kind: 'revocation', id: `op-${String(event)}` });
+    }
+
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['revocations']);
+    expect(idsOf(store)[0]).toBe('op-new');
+  });
+
+  it('are read again with everything when a credential changed, and are not read for an event of a binding or of a lease', async () => {
+    const { twin, clock, store, show } = setup(revoking(NOW));
+    show();
+    await idle(store);
+    let before = twin.calls.length;
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+    twin.emit({ kind: 'binding', plugin: 'borealis', connection: 'registry', slot: 'login', change: 'cleared' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).not.toContain('revocations');
+    before = twin.calls.length;
+    twin.emit({ kind: 'changed', credential: 'cr-active', change: 'deleted' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before).filter((name) => name === 'revocations')).toHaveLength(1);
+  });
+
+  it('are not asked of a store that cannot be used, which seals them, and are read once it can be', async () => {
+    const world: World = { ...revoking(NOW), status: unusable('custody-locked', 'retry') };
+    const { twin, store, show } = setup(world);
+    show();
+    await idle(store);
+    expect(names(twin)).not.toContain('revocations');
+    expect(snapshot(store).revocations).toMatchObject({ entries: [], read: false, failed: false });
+    twin.set({ status: USABLE });
+    twin.emit({ kind: 'status', status: USABLE });
+    await store.refresh();
+    expect(names(twin)).toContain('revocations');
+    expect(snapshot(store).revocations.read).toBe(true);
+    expect(idsOf(store)).toHaveLength(12);
+  });
+
+  it('are not asked for an event that came while the store cannot be used', async () => {
+    const { twin, clock, store, show } = setup(revoking(NOW));
+    show();
+    await idle(store);
+    twin.set({ status: unusable('custody-locked', 'retry') });
+    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
+    const before = twin.calls.length;
+    twin.emit({ kind: 'revocation', id: 'op-1' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual([]);
+  });
+
+  it('say that a read failed and keep what the page had, which a card that drew nothing would hide, and read well again once the host answers', async () => {
+    const { twin, clock, store, show } = setup(revoking(NOW));
+    show();
+    await idle(store);
+    twin.fail('revocations', undefined, new Error('the host failed'));
+    twin.emit({ kind: 'revocation', id: 'op-1' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store).revocations).toMatchObject({ read: true, failed: true });
+    expect(idsOf(store)).toHaveLength(12);
+    expect(snapshot(store)).toMatchObject({ loaded: true, body: { kind: 'list' }, problems: [] });
+    twin.fail('revocations', undefined, undefined);
+    twin.emit({ kind: 'revocation', id: 'op-2' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store).revocations).toMatchObject({ read: true, failed: false });
+  });
+
+  it('say that a read failed where the first never ended well, and read the status where the store refused it', async () => {
+    const { twin, store, show } = setup(revoking(NOW));
+    twin.fail('revocations', undefined, storeError('io'));
+    show();
+    await idle(store);
+    expect(snapshot(store).revocations).toMatchObject({ entries: [], read: false, failed: true });
+    // The status is read once for the show and once more for the refusal, after the list that was refused.
+    expect(names(twin).filter((name) => name === 'status')).toHaveLength(2);
+    expect(names(twin).lastIndexOf('status')).toBeGreaterThan(names(twin).indexOf('revocations'));
+  });
+
+  it('are dropped when the host says the store was reset, so that the list never says what the erased store held, and are read again', async () => {
+    const { twin, clock, store, show } = setup(revoking(NOW));
+    show();
+    await idle(store);
+    expect(idsOf(store)).toHaveLength(12);
+    twin.hold('revocations');
+    twin.set({ revocations: [revocation({ id: 'op-after', state: 'owed' })] });
+    twin.emit({ kind: 'reset' });
+    clock.fire(COALESCE_MS);
+    await turns();
+    expect(snapshot(store).revocations).toMatchObject({ entries: [], read: false });
+    twin.release('revocations');
+    await idle(store);
+    expect(snapshot(store).revocations).toMatchObject({ read: true, failed: false });
+    expect(idsOf(store)).toEqual(['op-after']);
+  });
+
+  it('carry the window\'s clock, which a dialog counts what can still be valid against', () => {
+    const { store } = setup(revoking(NOW), FILLED_CONNECTIONS, () => NOW + 5);
+    expect(snapshot(store).revocations.now()).toBe(NOW + 5);
   });
 });

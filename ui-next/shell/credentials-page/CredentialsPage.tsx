@@ -6,6 +6,7 @@ import { pageMemoryOf, usePageMemory } from '../../plugins/host/pageMemory';
 import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
+import { revocationNotice } from './core/revocations';
 import type { CredentialsClient } from './core/types';
 import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
 import { ConnectionsView } from './ConnectionsView';
@@ -17,6 +18,7 @@ import { useCredentials } from './hooks';
 import { IssuedSheet } from './IssuedSheet';
 import { MarksProvider, usePluginMarks } from './marks';
 import { ResetDialog } from './ResetDialog';
+import { RevocationBanner, RevocationsSheet } from './Revocations';
 import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type CredentialsStore, type Schedule } from './store';
 
@@ -57,9 +59,13 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
   // The issued sheet is open when this is a text: the key of the issuer the gallery chose, or empty where the person chooses it there.
   const [issuing, setIssuing] = useState<string | undefined>(undefined);
+  // The sheet that lists the leases that are not revoked yet is open when this is true: the page's notice opens it.
+  const [listing, setListing] = useState(false);
   // Which side the page is on is kept in the tab's memory, with what else the lists keep there, so that the page's own entry (the rail's key) can take it back to the credentials: the page opens on the credentials.
   const side = useSyncExternalStore(tabs.subscribe, () => viewOf(memory.read()));
   const { body } = snapshot;
+  // What is not revoked yet, said over the list: only where there is a list to say it over.
+  const notice = body.kind === 'list' ? revocationNotice(snapshot.revocations.entries) : undefined;
   // The dialog is open while the person is asked, and only where a reset may be made (a state that only a reset ends, or a reset that failed), and while the reset runs, whatever the host says of the store meanwhile: it goes when the reset ended (the main area
   // says how). Confirming hands the dialog to the store's `resetting`, so that it never shows its question again between the two.
   const dialog = snapshot.resetting || (asking && snapshot.canReset);
@@ -105,14 +111,24 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
         <ConnectionsView snapshot={snapshot} store={store} memory={memory} onBind={setBinding} onCredentials={showCredentials} />
       ) : (
         <>
-          <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
+          <div className={styles.list} data-cu-part="list" data-cu-body={body.kind} data-cu-notice={notice === undefined ? undefined : ''}>
+            {notice === undefined ? null : (
+              <RevocationBanner
+                notice={notice}
+                onShow={() => {
+                  setListing(true);
+                }}
+              />
+            )}
             {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} onNew={newReason === undefined ? openNew : undefined} commands={withCommands ? commands : undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} commands={commands} />}
           </div>
-          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
+          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} revocations={snapshot.revocations} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
         </>
       )}
       {dialog ? (
         <ResetDialog
+          revocations={snapshot.revocations}
+          usable={snapshot.status?.usable === true}
           pending={snapshot.resetting}
           onCancel={() => {
             setAsking(false);
@@ -120,6 +136,16 @@ function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' 
           onConfirm={() => {
             void store.reset();
             setAsking(false);
+          }}
+        />
+      ) : null}
+      {listing ? (
+        <RevocationsSheet
+          entries={notice?.entries ?? []}
+          rows={snapshot.rows}
+          settled={snapshot.loaded && !snapshot.reading && snapshot.problems.length === 0}
+          onClose={() => {
+            setListing(false);
           }}
         />
       ) : null}

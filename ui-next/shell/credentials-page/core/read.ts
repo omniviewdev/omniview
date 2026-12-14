@@ -1,3 +1,5 @@
+import { REVOCATION_CAUSES } from './revocations';
+import type { RevocationFacts, RevocationReason, RevocationState } from './revocations';
 import type { BindAnswer, BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
 import { BOUNDS, countOf, instantOf, plain } from './text';
 
@@ -23,6 +25,23 @@ const RECOVERIES: readonly Recovery[] = ['none', 'retry', 'user'];
 const STATUSES: readonly CredentialStatus[] = ['ready', 'needs-attention', 'unreadable', 'damaged'];
 const KINDS: readonly CredentialKind[] = ['stored', 'issued'];
 const LEASE_STATES: readonly LeaseState[] = ['idle', 'issuing', 'active', 'renewing', 'expired', 'needs-attention', 'issuer-unavailable'];
+const REVOCATION_STATES: readonly RevocationState[] = ['serving', 'owed', 'revoked', 'unknown', 'failed', 'not-needed'];
+const REVOCATION_REASONS: ReadonlyArray<Exclude<RevocationReason, ''>> = [
+  'unreachable',
+  'plugin-not-running',
+  'sign-in',
+  'access',
+  'not-now',
+  'store-locked',
+  'issuer-cannot',
+  'no-state',
+  'attempt-unknown',
+  'issuer-removed',
+  'login-deleted',
+  'refused',
+  'expired-first',
+  'unreadable',
+];
 const LEASE_FAILURES: readonly LeaseFailure[] = ['unavailable', 'access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in'];
 
 /** The most inputs of one issued credential the page keeps: an issuer declares a few. */
@@ -166,8 +185,51 @@ export function bindAnswerOf(wire: unknown): BindAnswer {
   return { result: wordOf(answer.result, ANSWERS) ?? 'unknown', stopped: answer.stoppedMeanwhile === true, restart: answer.restart ?? undefined };
 }
 
-/** The names of the host's five events. */
-export const EVENTS = Object.freeze({ changed: 'credential/changed', lease: 'credential/lease_changed', binding: 'credential/binding_changed', status: 'credential/store_status_changed', reset: 'credential/store_reset' });
+/** The most leases the page keeps: the host's journal holds 128 that are live and 32 that ended, and this leaves room for a host that holds more. */
+const REVOCATION_MAX = 512;
+
+/**
+ * The leases of the issuers that revoke, once each by the id of the issue that made them, in the order the host sent them (newest first). Each takes the members it names and none other: the host sends ids, the label the person gave the credential, fixed words and
+ * times, and a word of a newer host is `other`. A record with no id is nothing: there is no lease to name.
+ */
+export function revocationsOf(wire: unknown): readonly RevocationFacts[] {
+  if (!Array.isArray(wire)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const found: RevocationFacts[] = [];
+  for (const item of wire.slice(0, REVOCATION_MAX) as readonly unknown[]) {
+    const entry = looseOf(item);
+    const id = idOf(entry.id);
+    if (id === '' || seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    found.push({
+      id,
+      issuerPlugin: idOf(entry.issuerPlugin),
+      issuer: plain(entry.issuer, BOUNDS.issuer),
+      credential: idOf(entry.credentialID),
+      label: plain(entry.label, BOUNDS.label),
+      state: wordOf(entry.state, REVOCATION_STATES) ?? 'other',
+      cause: wordOf(entry.cause, REVOCATION_CAUSES) ?? 'other',
+      reason: entry.reason === '' || entry.reason === undefined ? '' : (wordOf(entry.reason, REVOCATION_REASONS) ?? 'other'),
+      attempts: countOf(entry.attempts),
+      ended: instantOf(entry.ended),
+      last: instantOf(entry.last),
+      next: instantOf(entry.next),
+      settled: instantOf(entry.settled),
+      notAfter: instantOf(entry.notAfter),
+    });
+  }
+
+  return found;
+}
+
+/** The names of the host's six events. */
+export const EVENTS = Object.freeze({ changed: 'credential/changed', lease: 'credential/lease_changed', binding: 'credential/binding_changed', status: 'credential/store_status_changed', reset: 'credential/store_reset', revocation: 'credential/revocation_changed' });
 
 /**
  * The event a payload says, or `undefined` for one that does not say what it should (no credential named, and for the events of a plugin no plugin): the page reads again for a change it can place, and ignores a message it cannot. Only ids and fixed words are read: the host
@@ -189,6 +251,12 @@ export function eventOf(name: string, data: unknown): CredentialEvent | undefine
       return plugin === '' ? undefined : { kind: 'binding', plugin, connection: idOf(payload.connectionID), slot: plain(payload.slot, BOUNDS.slot), change: plain(payload.change, 32) };
     case EVENTS.status:
       return { kind: 'status', status: { usable: payload.usable === true, reason: plain(payload.reason, 64), recovery: plain(payload.recovery, 16) } };
+    case EVENTS.revocation: {
+      // The entry that moved: the page reads the list again, so the id is only what says that the event is about a lease.
+      const id = idOf(payload.id);
+      return id === '' ? undefined : { kind: 'revocation', id };
+    }
+
     case EVENTS.reset:
       return { kind: 'reset' };
     default:

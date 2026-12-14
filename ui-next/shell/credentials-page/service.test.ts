@@ -14,6 +14,7 @@ const offered = vi.hoisted(() => vi.fn());
 const makeIssued = vi.hoisted(() => vi.fn());
 const resetRecipe = vi.hoisted(() => vi.fn());
 const listAll = vi.hoisted(() => vi.fn());
+const revocations = vi.hoisted(() => vi.fn());
 const declared = vi.hoisted(() => vi.fn());
 const remove = vi.hoisted(() => vi.fn());
 const plain = vi.hoisted(() => vi.fn());
@@ -21,7 +22,7 @@ const create = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 const rename = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe, ListCredentials: listAll, GetCredentialDeclarations: declared, DeleteCredential: remove, GetCredentialPlainFields: plain, CreateCredential: create, ReplaceCredentialMaterial: replace, RenameCredential: rename }));
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe, ListCredentials: listAll, ListCredentialRevocations: revocations, GetCredentialDeclarations: declared, DeleteCredential: remove, GetCredentialPlainFields: plain, CreateCredential: create, ReplaceCredentialMaterial: replace, RenameCredential: rename }));
 vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: {} }));
 const handlers = vi.hoisted(() => new Map<string, Set<(event: { readonly data?: unknown }) => void>>());
 vi.mock('@omniviewdev/runtime/runtime', () => ({
@@ -146,6 +147,36 @@ describe('the calls that keep a credential', () => {
     await expect(credentialsClient.credentials('atlas', (() => {
       const ended = new AbortController(); ended.abort(); return ended.signal; 
     })())).rejects.toThrow();
+  });
+});
+
+describe('the leases of the issuers that revoke', () => {
+  it('are asked of the host\'s journal and answered as the host answered, and a signal that has ended starts no call', async () => {
+    const answer = [{ id: 'op-1', state: 'owed' }];
+    revocations.mockResolvedValue(answer);
+    const signal = new AbortController().signal;
+    await expect(credentialsClient.revocations(signal)).resolves.toBe(answer);
+    expect(revocations).toHaveBeenCalledTimes(1);
+    expect(revocations.mock.calls[0]).toEqual([]);
+    const ended = new AbortController();
+    ended.abort();
+    await expect(credentialsClient.revocations(ended.signal)).rejects.toThrow();
+    expect(revocations).toHaveBeenCalledTimes(1);
+    const refusal = new Error('refused');
+    revocations.mockRejectedValue(refusal);
+    await expect(credentialsClient.revocations(signal)).rejects.toBe(refusal);
+  });
+
+  it('are told of by the host\'s event, read as an id and nothing more', () => {
+    const heard = vi.fn();
+    const stop = credentialsClient.onEvent(heard);
+    for (const handler of [...(handlers.get('credential/revocation_changed') ?? [])]) {
+      handler({ data: { id: 'op-1', label: 'a label', handle: 'a handle' } });
+    }
+
+    expect(heard.mock.calls).toEqual([[{ kind: 'revocation', id: 'op-1' }]]);
+    stop();
+    expect(handlers.get('credential/revocation_changed')?.size).toBe(0);
   });
 });
 

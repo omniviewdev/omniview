@@ -18,10 +18,13 @@ import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
+import { revocationsOf } from './core/read';
+import { stampOf } from './core/text';
 import { createCredentialsPage } from './CredentialsPage';
+import { ResetDialog } from './ResetDialog';
 import { warningOf } from './core/formats';
 import { COALESCE_MS, WAIT_MS } from './store';
-import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, revocation, revoking, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 import type * as Formats from './core/formats';
 
 // The checks of the formats are the real ones, wrapped so that a test can count how often the page asks them.
@@ -824,9 +827,9 @@ describe('what the page never does', () => {
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
 
-  it('reads no more than the status, the plugins, what they declare, and the lists, and calls the reset only for a person who confirmed it', async () => {
+  it('reads no more than the status, the plugins, what they declare, the lists and the leases that are revoked, and calls the reset only for a person who confirmed it', async () => {
     const { twin } = await drawn();
-    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'declarations', 'issuers', 'plugins', 'status']);
+    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'declarations', 'issuers', 'plugins', 'revocations', 'status']);
   });
 });
 
@@ -3177,5 +3180,260 @@ describe('making an issued credential, and asking an issuer again', () => {
     fireEvent.click(within(issuedSheet()).getByRole('button', { name: 'Cancel' }));
     await flush();
     expect(opener).toHaveFocus();
+  });
+});
+
+describe('the leases of the issuers that revoke', () => {
+  const MINUTE = 60_000;
+  const at = (minutes: number): number => NOW + minutes * MINUTE;
+  const squash = (element: Element | null | undefined): string => (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const cardOf = (): HTMLElement | null => detailOf().querySelector<HTMLElement>('[data-cu-part="revocation"]');
+  const blocksOf = (card: HTMLElement): HTMLElement[] => [...card.querySelectorAll<HTMLElement>('[data-cu-part="lease-line"]')];
+  const noticeOf = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-cu-part="revocation-notice"]');
+  const sheetOf = (): HTMLElement => screen.getByRole('dialog', { name: 'Not revoked yet' });
+  const show = (name: string): void => {
+    press(`Show details of ${name}`);
+  };
+
+  describe('in the detail of an issued credential', () => {
+    it('draw, under its lease, the leases it made, newest first: the latest four in full, and the rest by their words', async () => {
+      await drawn(revoking(NOW));
+      show('deploy token');
+      expect(within(detailOf()).getByRole('heading', { level: 3, name: 'Revocation' })).toBeInTheDocument();
+      const blocks = blocksOf(cardOf()!);
+      expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['serving', 'owed', 'revoked', 'revoked']);
+      expect(squash(cardOf()!.querySelector('[data-cu-part="revocation-earlier"]'))).toBe('Earlier: 2 revoked, 1 ended by itself.');
+      expect(squash(blocks[0])).toContain('In use');
+      expect(squash(blocks[0])).toContain(stampOf(at(47)));
+      expect(squash(blocks[2])).toContain('Revoked');
+      expect(squash(blocks[2])).not.toContain('Valid until');
+    });
+
+    it('say of a revocation that is owed when the host stopped using the lease and why, when the issuer is asked next, until when the lease can be valid, how often it was asked, and why it is not done', async () => {
+      await drawn(revoking(NOW));
+      show('deploy token');
+      const owed = blocksOf(cardOf()!)[1];
+      const text = squash(owed);
+      expect(text).toContain('Revocation pending');
+      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
+      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);
+      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${stampOf(at(54))}`);
+      expect(within(owed).getByText('Tries').nextElementSibling).toHaveTextContent('3 tries');
+      expect(within(owed).getByText('Why').nextElementSibling).toHaveTextContent('The issuer can\'t be reached. Omniview tries again.');
+    });
+
+    it('say of a revocation that is not known where the lease stays valid until, and never draw it as settled', async () => {
+      await drawn(revoking(NOW));
+      show('build token');
+      const [unknown] = blocksOf(cardOf()!);
+      expect(unknown?.dataset.cuLease).toBe('unknown');
+      expect(squash(unknown)).toContain('Revocation unknown');
+      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${stampOf(at(95))}`);
+      expect(squash(unknown)).toContain('The issuer can\'t end this kind of lease.');
+      expect(squash(unknown)).not.toContain('Revoked');
+      expect(unknown?.querySelector('[data-ov-role="healthy"]')).toBeNull();
+      expect(unknown?.querySelector('[data-ov-role="info"]')).not.toBeNull();
+    });
+
+    it('say of a revocation the host gave up on why, until when the lease can be valid, and, where it cannot read what it kept, that the lease is unreadable', async () => {
+      await drawn(revoking(NOW));
+      show('nightly job');
+      const [failed] = blocksOf(cardOf()!);
+      expect(squash(failed)).toContain('Revocation failed');
+      expect(squash(failed)).toContain('The issuer refused to revoke it.');
+      expect(squash(failed)).toContain(stampOf(at(30)));
+      expect(squash(failed)).toContain('You deleted the credential.');
+      show('release token');
+      const [unreadable] = blocksOf(cardOf()!);
+      expect(squash(unreadable)).toContain('Unreadable');
+      expect(squash(unreadable)).not.toContain('Revocation failed');
+      expect(squash(unreadable)).toContain('This version of Omniview can\'t read what it kept to revoke it by, so it can\'t try.');
+    });
+
+    it('say of a lease that ended by itself that there was nothing to revoke', async () => {
+      await drawn(revoking(NOW));
+      show('audit token');
+      const [ended] = blocksOf(cardOf()!);
+      expect(squash(ended)).toContain('Ended by itself');
+      expect(squash(ended)).toContain('It reached its expiry.');
+      expect(squash(ended)).not.toContain('Valid until');
+    });
+
+    it('are not drawn for a credential that was entered, nor for an issued one that has made none, where the host\'s journal was read', async () => {
+      await drawn(revoking(NOW));
+      show('ci-token');
+      expect(cardOf()).toBeNull();
+      show('preview token');
+      expect(cardOf()).toBeNull();
+      expect(detailOf().querySelector('[data-cu-part="revocation-unread"]')).toBeNull();
+    });
+
+    it('say that the host\'s journal could not be read where it could not, and draw nothing that would say there is nothing to revoke', async () => {
+      await drawn(revoking(NOW), FILLED_CONNECTIONS, (page) => page, true, (twin) => {
+        twin.fail('revocations', undefined, new Error('the host failed'));
+      });
+      show('deploy token');
+      expect(cardOf()).toBeNull();
+      expect(detailOf().querySelector('[data-cu-part="revocation-unread"]')).toHaveTextContent('Revocations couldn\'t be read, so this may be out of date.');
+      expect(noticeOf()).toBeNull();
+    });
+
+    it('say a state and a reason of a newer host as unknown, and name no reason it cannot', async () => {
+      const world = { ...revoking(NOW), revocations: [revocation({ id: 'op-new', credentialID: 'cr-active', label: 'deploy token', state: 'paused', reason: 'sulking', ended: new Date(at(-1)).toISOString() })] };
+      await drawn(world);
+      show('deploy token');
+      const [odd] = blocksOf(cardOf()!);
+      expect(squash(odd)).toContain('Unknown');
+      expect(squash(odd)).not.toContain('Revoked');
+    });
+
+    it('follow the host: an entry that moved is read again, and the card says what it stands at now', async () => {
+      const { twin, clock } = await drawn(revoking(NOW));
+      show('deploy token');
+      expect(blocksOf(cardOf()!)[1]?.dataset.cuLease).toBe('owed');
+      twin.set({ revocations: (twin.world().revocations ?? []).map((entry) => (entry.id === 'op-active-6' ? { ...entry, state: 'revoked', reason: '', settled: new Date(at(1)).toISOString() } : entry)) });
+      await act(async () => {
+        twin.emit({ kind: 'revocation', id: 'op-active-6' });
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(blocksOf(cardOf()!)[1]?.dataset.cuLease).toBe('revoked');
+    });
+  });
+
+  describe('the notice over the list', () => {
+    it('says how many leases are not revoked yet and how they stand, as a warning where the host gave up on one', async () => {
+      await drawn(revoking(NOW));
+      // The title is a sentence of its own: the notice draws the line after it on the same row.
+      expect(noticeOf()).toHaveTextContent('4 leases are not revoked yet. 2 waiting, 2 could not be revoked.');
+      expect(within(noticeOf()!).getByRole('button', { name: 'Show' })).toBeInTheDocument();
+      expect(noticeOf()!.querySelector('[data-ov-tone="warning"]')).not.toBeNull();
+      expect(document.querySelector('[data-cu-part="list"]')).toHaveAttribute('data-cu-notice');
+    });
+
+    it('is an information where leases only wait, and is not drawn where none is waiting or given up on', async () => {
+      await drawn({ ...revoking(NOW), revocations: [revocation({ id: 'op-1', credentialID: 'cr-active', label: 'deploy token', state: 'owed', reason: 'unreachable' }), revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' })] });
+      expect(noticeOf()).toHaveTextContent('1 lease is not revoked yet');
+      expect(noticeOf()!.querySelector('[data-ov-tone="info"]')).not.toBeNull();
+      cleanup();
+      await drawn({ ...revoking(NOW), revocations: [revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' }), revocation({ id: 'op-3', credentialID: 'cr-renewing', label: 'build token', state: 'unknown', reason: 'issuer-cannot' })] });
+      expect(noticeOf()).toBeNull();
+      expect(document.querySelector('[data-cu-part="list"]')).not.toHaveAttribute('data-cu-notice');
+      cleanup();
+      await drawn();
+      expect(noticeOf()).toBeNull();
+    });
+
+    it('lists the leases that are not revoked yet in a sheet, each under the credential it was made for, by the label the host kept where that credential was deleted, and closes', async () => {
+      await drawn(revoking(NOW));
+      fireEvent.click(within(noticeOf()!).getByRole('button', { name: 'Show' }));
+      await flush();
+      const sheet = sheetOf();
+      const blocks = [...sheet.querySelectorAll<HTMLElement>('[data-cu-part="lease-line"]')];
+      expect(blocks.map((block) => squash(within(block).getByText('Credential').nextElementSibling))).toEqual(['deploy token', 'nightly job', 'release token', 'old robot \u00b7 Deleted credential']);
+      expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['owed', 'failed', 'failed', 'owed']);
+      const gone = blocks[3];
+      expect(squash(gone)).toContain('Revocation pending');
+      expect(squash(gone)).toContain('The issuer\'s plugin isn\'t running. Omniview asks as soon as it starts.');
+      expect(squash(blocks[2])).toContain('Unreadable');
+      fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1)!);
+      await flush();
+      expect(screen.queryByRole('dialog', { name: 'Not revoked yet' })).toBeNull();
+    });
+
+    it('goes when the last lease is revoked, and the sheet that is open says that nothing is waiting', async () => {
+      const { twin, clock } = await drawn(revoking(NOW));
+      fireEvent.click(within(noticeOf()!).getByRole('button', { name: 'Show' }));
+      await flush();
+      expect(sheetOf().querySelectorAll('[data-cu-part="lease-line"]')).toHaveLength(4);
+      twin.set({ revocations: (twin.world().revocations ?? []).map((entry) => ({ ...entry, state: 'revoked', reason: '' })) });
+      await act(async () => {
+        twin.emit({ kind: 'revocation', id: 'op-gone-1' });
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(noticeOf()).toBeNull();
+      expect(sheetOf()).toHaveTextContent('Nothing is waiting to be revoked now.');
+      expect(sheetOf().querySelectorAll('[data-cu-part="lease-line"]')).toHaveLength(0);
+    });
+
+    it('is not drawn over a panel: a store that cannot be used has no list, and its journal is not asked', async () => {
+      const { twin } = await drawn({ ...revoking(NOW), status: unusable('custody-locked', 'retry') });
+      expect(noticeOf()).toBeNull();
+      expect(twin.calls.some((call) => call.name === 'revocations')).toBe(false);
+    });
+  });
+
+  describe('in the dialog that deletes a credential', () => {
+    const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Delete credential' });
+    const ask = (name: string): void => {
+      show(name);
+      fireEvent.click(within(detailOf()).getByRole('button', { name: 'Delete' }));
+    };
+
+    const said = (): string => squash(dialog().querySelector('[data-cu-part="delete-revocations"]'));
+
+    it('says of a credential that issuers sign in with what the host asks first, and what cannot be revoked once it is gone and until when each lease stays valid', async () => {
+      await drawn(revoking(NOW));
+      ask('vault login');
+      expect(said()).toContain('Before it is deleted, Omniview asks the issuers to revoke 1 lease that is waiting to be, for up to 10 seconds. What is not revoked by then can\'t be once it is gone.');
+      expect(said()).toContain(`1 lease made with it can't be revoked once it is deleted. It stays valid until ${stampOf(at(47))} at the latest.`);
+      expect(said()).toContain(`1 lease could not be revoked. It stays valid until ${stampOf(at(95))} at the latest.`);
+    });
+
+    it('says of an issued credential that the host asks the issuer to revoke the lease it holds, and keeps asking for what is owed, and no longer says that a lease already given is not revoked', async () => {
+      await drawn(revoking(NOW));
+      ask('deploy token');
+      expect(said()).toContain('Omniview asks the issuer to revoke the lease it holds, once the credential is deleted.');
+      expect(said()).toContain('1 lease is still waiting to be revoked. Omniview keeps asking after the credential is gone.');
+      expect(dialog()).toHaveTextContent('The host drops the lease it holds of it.');
+      expect(dialog()).not.toHaveTextContent('is not revoked at the service');
+    });
+
+    it('keeps its old words where the host holds no lease of the credential, and says nothing of leases where none concerns it', async () => {
+      await drawn(revoking(NOW));
+      ask('archive token');
+      expect(dialog()).toHaveTextContent('A lease already given is not revoked at the service.');
+      expect(dialog().querySelector('[data-cu-part="delete-revocations"]')).toBeNull();
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+      ask('dev-login');
+      expect(dialog().querySelector('[data-cu-part="delete-revocations"]')).toBeNull();
+    });
+
+    it('says nothing of leases where the journal was never read, and the old words stand', async () => {
+      await drawn(filled(NOW));
+      ask('deploy token');
+      expect(dialog().querySelector('[data-cu-part="delete-revocations"]')).toBeNull();
+      expect(dialog()).toHaveTextContent('A lease already given is not revoked at the service.');
+    });
+  });
+
+  describe('in the dialog that resets the store', () => {
+    it('says, where the store went bad after the journal was read, that no lease can be revoked before it is erased, and until when the last of them stays valid', async () => {
+      const { twin } = await drawn(revoking(NOW));
+      const bad = unusable('damaged', 'user');
+      twin.set({ status: bad });
+      await act(async () => {
+        twin.emit({ kind: 'status', status: bad });
+      });
+      await flush();
+      press('Reset store');
+      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so 6 leases can't be revoked before it is erased. They stay valid until ${stampOf(at(120))} at the latest.`);
+    });
+
+    it('says nothing of leases where the journal was never read, which is the store of a first reset', async () => {
+      await drawn({ ...revoking(NOW), status: unusable('damaged', 'user') });
+      press('Reset store');
+      expect(dialogOf().querySelector('[data-cu-part="reset-revocations"]')).toBeNull();
+    });
+
+    it('says, where the store can be used, what the host asks first and what it cannot revoke once the store is erased', () => {
+      const view = { entries: revocationsOf(revoking(NOW).revocations), read: true, failed: false, now: () => NOW };
+      render(<ResetDialog revocations={view} usable pending={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+      const said = squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'));
+      expect(said).toContain('Before the store is erased, Omniview asks the issuers to revoke 2 leases that are waiting to be, for up to 15 seconds. What is not revoked by then can\'t be once the store is erased.');
+      expect(said).toContain(`1 lease in use can't be revoked after the reset. It stays valid until ${stampOf(at(47))} at the latest.`);
+      expect(said).toContain(`3 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.`);
+    });
   });
 });
