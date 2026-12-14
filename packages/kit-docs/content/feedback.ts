@@ -100,6 +100,45 @@ export const entries = {
       'It holds one line of text and is not interactive. For a label with its value use KeyValue; for a number a person edits use NumberInput.',
     ],
   },
+  Stat: {
+    category: 'Primitives',
+    summary: 'One value of a dashboard: a muted label over a large number, its unit, a note under it and an optional trend; StatStrip lays several out in a row.',
+    guidance: [
+      'Give each value a label that says what it is and the value as a number (grouped by thousands) or its short text, such as “9.2k” or “37%”. Put the unit in unit, not in the value, so the number keeps its size and the unit stays muted. Put what the value is made of or compared with in note: “32 segments · 9 zones”, “+18% vs yesterday”.',
+      'A value that is not known is absent or null: it is drawn as the dash of MissingValue, never as a zero. A tone colours the value only; the label still says what the value is.',
+      'A trend is the recent samples of the value, drawn as a Sparkline under it; its label says what the line is and what it spans. A StatStrip draws trends only when every value has one, so the values of a row line up.',
+      'Name the StatStrip with label. It fits as many columns as there is room for at 140 px; columns fixes 2 to 6 of them, and they step down when the strip is narrow. For facts with labels in rows use KeyValue; for the one line that leads an overview use StatusSummary.',
+    ],
+  },
+  BarList: {
+    category: 'Primitives',
+    summary: 'Labelled horizontal bars on one scale: a label, a bar and a figure on each row, in columns the rows share.',
+    guidance: [
+      'Name the list with label. Give each row a label, the amount and the figure in your words and unit in valueText (the amount, grouped by thousands, by default). Sort the rows as the list reads, the largest first for a top list.',
+      'The scale is max, or the largest amount when there is none. Lists that are compared pass the same max, such as 100 for percents. An amount beyond the scale fills the track.',
+      'Use a state tone for a level, such as error for a nearly full pool, or a data hue for a series. The figure says the number, so the bar never says it by colour or length alone; the track is hidden from assistive technology.',
+      'Set mono for labels that are identifiers. A long label is cut at its end with its whole text as the tip. Give a row to when it opens what it measures: the row is then one link. For one quantity against a bound use Meter; for the parts of one whole use StackBar.',
+    ],
+  },
+  StackBar: {
+    category: 'Primitives',
+    summary: 'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
+    guidance: [
+      'Name the bar with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText, such as “62 tasks”.',
+      'By default the parts fill the track in their proportions. Pass max for a scale of your own, such as the desired count, and the rest of the track stays empty. A part of zero has no segment and keeps its item in the key.',
+      'The bar is one image named by its label and each part’s words, figure and share, which add up to 100; each segment’s tip says the same. Ask for the key with legend: row under a card’s bar, column for one item a row with its figure at the end.',
+      'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
+    ],
+  },
+  Legend: {
+    category: 'Primitives',
+    summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
+    guidance: [
+      'Give each item the label of what its mark stands for and the tone its series or part is drawn in; the words name the item, so the key never relies on colour alone. Add the figure in value when the key also counts, such as “6.8 TB”.',
+      'Choose the mark by what it keys: square for a part (the default), circle for a point, line for a series, dashed for a forecast or a limit, ring for a threshold.',
+      'Use layout column beside a chart, with each figure at the end of its row. Give label when the heading of what it explains does not name it. It is not interactive. StackBar draws its own key with legend.',
+    ],
+  },
   KeyHint: {
     category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',

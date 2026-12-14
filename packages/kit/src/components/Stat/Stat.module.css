@@ -1,0 +1,127 @@
+@layer ov.components {
+  /* The mock's `.kpi` (H.kpi, design 12 section 14): one column, 4 px apart: a muted 12/16 label, the value in 18/24 semibold with the figures of a table and
+     its muted unit after it, a muted 12/16 note under it, and a trend under that. */
+  .stat {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .label,
+  .note {
+    min-width: 0;
+    color: var(--ov-fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* The value and its unit share a baseline, 4 px apart; a value too long for its column wraps under itself, never past the column. */
+  .value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--ov-spacing-4);
+    min-width: 0;
+    font-size: var(--ov-fs-18);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: var(--ov-lh-24);
+    overflow-wrap: anywhere;
+  }
+
+  /* A tone is a state colour on the value: the words still say the state. The unit stays muted. */
+  .value[data-ov-tone='success'] {
+    color: var(--ov-success-fg);
+  }
+
+  .value[data-ov-tone='warning'] {
+    color: var(--ov-warning-fg);
+  }
+
+  .value[data-ov-tone='error'] {
+    color: var(--ov-error-fg);
+  }
+
+  .value[data-ov-tone='info'] {
+    color: var(--ov-link);
+  }
+
+  .value[data-ov-tone='muted'] {
+    color: var(--ov-fg-muted);
+  }
+
+  .unit {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A row of values (the mock's `.kpi-strip`): as many columns as fit at 140 px, 20 px between columns and 12 px between rows, 8 px above and below. */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: var(--ov-spacing-12) var(--ov-spacing-20);
+    min-width: 0;
+    padding-block: var(--ov-spacing-8);
+  }
+
+  /* Only a strip of fixed columns is a container: size containment gives a part no width of its own from what it holds, and only fixed columns have a
+     query to answer. They step down by the strip's own width, so a strip in a narrow column steps down as one on a narrow page does. */
+  .strip[data-ov-columns] {
+    container-type: inline-size;
+  }
+
+  .strip[data-ov-columns='2'] > .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .strip[data-ov-columns='3'] > .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .strip[data-ov-columns='4'] > .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .strip[data-ov-columns='5'] > .grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .strip[data-ov-columns='6'] > .grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  @container (width < 940px) {
+    .strip[data-ov-columns='6'] > .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container (width < 780px) {
+    .strip[data-ov-columns='5'] > .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container (width < 620px) {
+    .strip[data-ov-columns='4'] > .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (width < 460px) {
+    .strip[data-ov-columns='3'] > .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

@@ -144,11 +144,13 @@ type PaneProps = {
   readonly applied?: boolean | undefined;
   /** Draws no toolbar: with the chips as the only controls of the header, the focus of the last chip taken off goes to the region of the rows. */
   readonly toolbarless?: boolean | undefined;
+  /** Draws no header, no strip and no toolbar: the rows of a page that draws its own heading (a tab of a detail page). */
+  readonly headerless?: boolean | undefined;
   /** A checkbox column, with these rows chosen to begin with. What is chosen is counted in the footer, with Clear selection and the commands, and there is no row of its own for it. */
   readonly initialChecked?: readonly string[] | undefined;
 };
 
-function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false, initialChecked }: PaneProps) {
+function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false, headerless = false, initialChecked }: PaneProps) {
   const [draft, setDraft] = useState(initialSearch);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
@@ -301,9 +303,9 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
       ) : (
         <DataView<Item>
           label="Items"
-          header={header}
-          quickFilters={quickFilters}
-          toolbar={toolbarless ? undefined : toolbar}
+          header={headerless ? undefined : header}
+          quickFilters={headerless ? undefined : quickFilters}
+          toolbar={toolbarless || headerless ? undefined : toolbar}
           applied={inForce}
           table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true, selection }}
           footer={footer}
@@ -367,6 +369,9 @@ export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSe
 export const SelectedRows = () => <Pane initialChecked={['item-1', 'item-5', 'item-9']} />;
 
 export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
+
+/** The rows of a page that draws its own heading (a tab of a detail page): no header, no strip and no toolbar. The table takes the pane, and the footer is still its last lane. */
+export const Headerless = () => <Pane headerless />;
 
 /** Nothing to list, with the one action that leads out of it under the line. */
 export const EmptyWithAction = () => (

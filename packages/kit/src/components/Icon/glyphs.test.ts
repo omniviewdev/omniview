@@ -62,11 +62,22 @@ const ACCESS_GLYPHS = ['lock'];
 const VOCABULARY_GLYPHS = ['circle-dashed', 'circle-dashed-check', 'circle-half', 'dot', 'info'];
 // The Credentials page's kinds: the glyph of a cloud provider's credentials (the one the SDK names `cloud` for its AWS type) and the glyph of source control. Lucide, 24 artboard, one ink stroke of 2 each.
 const CREDENTIAL_GLYPHS = ['cloud', 'git-branch'];
+// KWA: the glyphs the resource pages of a cloud provider's networking and container services draw that the registry had no name for (the mock's glyphs of those pages,
+// less the ones the registry draws under another name and the ones only a command of a later step or an assistant draws). Lucide, 24 artboard, one ink stroke of 2 each,
+// the dot of the two tags filled as well as stroked, as the key's pin is. Int UI, 16 artboard, one ink fill each: the user (the mock's LuUser and LuUserRound), the help
+// ring, the text file and the list, their strokes drawn as outlines and the dark theme's literal fills left out.
+const RESOURCE_PAGE_LUCIDE_GLYPHS = [
+  'arrow-up-from-line', 'badge-check', 'ban', 'braces', 'bug', 'building-2', 'cable', 'camera', 'chart-column', 'circle-dot', 'cloud-download', 'cloud-lightning', 'cloud-off', 'compass',
+  'container', 'corner-up-right', 'ethernet-port', 'file-code', 'file-diff', 'file-json', 'fingerprint', 'git-compare', 'grid-2x2', 'heading', 'heart-pulse', 'inbox', 'layout-dashboard',
+  'lightbulb', 'link', 'list-checks', 'map-pin', 'map-pinned', 'memory-stick', 'message-square', 'mouse-pointer-click', 'octagon-x', 'radar', 'replace', 'route', 'scale', 'share-2',
+  'shield-alert', 'shield-half', 'shield-off', 'square', 'square-stack', 'tag', 'tags', 'users', 'webhook', 'workflow', 'zap',
+];
+const RESOURCE_PAGE_INT_UI_GLYPHS = ['circle-help', 'file-text', 'list', 'user'];
 
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {
     expect([...names].sort()).toEqual(
-      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS, ...VOCABULARY_GLYPHS, ...CREDENTIAL_GLYPHS].sort(),
+      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS, ...VOCABULARY_GLYPHS, ...CREDENTIAL_GLYPHS, ...RESOURCE_PAGE_LUCIDE_GLYPHS, ...RESOURCE_PAGE_INT_UI_GLYPHS].sort(),
     );
   });
 
@@ -128,15 +139,16 @@ describe('the glyph registry', () => {
     }
   });
 
-  it('costs one svg and one path per paint: two elements, three for the two-tone status glyphs, for the key (a filled dot), for the bell (a clapper at its own stroke width), for the terminal screen (a filled frame and a prompt at its own stroke width), for the table (a filled frame and its rules) and for the half-filled ring (a ring and its filled half), four for the new-folder glyph (a plus, a body and an outline)', () => {
-    const twoTone = ['bell', 'circle-half', 'key-round', 'square-terminal', 'status-error', 'status-info', 'status-success', 'status-warning', 'table'];
+  it('costs one svg and one path per paint: two elements, three for the two-tone status glyphs, for the key and the two tags (a filled dot), for the bell (a clapper at its own stroke width), for the terminal screen (a filled frame and a prompt at its own stroke width), for the table (a filled frame and its rules) and for the half-filled ring (a ring and its filled half), four for the new-folder glyph (a plus, a body and an outline)', () => {
+    const twoTone = ['bell', 'circle-half', 'key-round', 'square-terminal', 'status-error', 'status-info', 'status-success', 'status-warning', 'table', 'tag', 'tags'];
     for (const name of names) {
       const elements = 1 + GLYPHS[name].layers.length;
       expect(elements, name).toBe(name === 'folder-plus' ? 4 : twoTone.includes(name) ? 3 : 2);
     }
   });
 
-  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget, and the lock a 500-byte one; the four glyphs of the less-text vocabulary add 1,100 more; the cloud and the git branch of the Credentials page (317 bytes) add 350. The bundle shares their path.
+  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget, and the lock a 500-byte one; the four glyphs of the less-text vocabulary add 1,100 more; the cloud and the git branch of the Credentials page (317 bytes) add 350;
+  // the fifty-six glyphs of the resource pages (KWA, 14,442 bytes) add 14,500. The bundle shares their path.
   it('keeps the eagerly shipped registry within its byte budget', () => {
     let total = 0;
     for (const name of names) {
@@ -145,7 +157,7 @@ describe('the glyph registry', () => {
       total += bytes;
     }
 
-    expect(total).toBeLessThanOrEqual(33927);
+    expect(total).toBeLessThanOrEqual(48427);
   });
 
   it('centres the ink of the Logs toolbar\'s Wrap lines and Export on the 16 artboard, as the parts probe asks of every glyph (within half a pixel)', () => {
@@ -222,6 +234,34 @@ describe('the glyph registry', () => {
       expect(glyph.layers.length, name).toBe(1);
       expect(glyph.layers[0], name).toMatchObject({ stroke: 'ink', width: 2, cap: 'round', join: 'round' });
       expect(glyph.layers[0].fill, name).toBeUndefined();
+      expect(glyph.layers[0].d, name).not.toMatch(/m/);
+    }
+  });
+
+  it('draws the glyphs of the resource pages as their families are drawn here: Lucide on 24 in one ink stroke of 2 (a tag\'s filled dot is its second layer), Int UI on 16 as one ink fill, with no relative moveto', () => {
+    for (const name of RESOURCE_PAGE_LUCIDE_GLYPHS as IconName[]) {
+      const glyph = GLYPHS[name];
+      expect(isIconName(name), name).toBe(true);
+      expect(glyph.box, name).toBe(24);
+      expect(glyph.layers.length, name).toBe(name === 'tag' || name === 'tags' ? 2 : 1);
+      expect(glyph.layers[0], name).toMatchObject({ stroke: 'ink', width: 2, cap: 'round', join: 'round' });
+      expect(glyph.layers[0].fill, name).toBeUndefined();
+      for (const layer of glyph.layers.slice(1)) {
+        expect(layer, name).toMatchObject({ fill: 'ink', stroke: 'ink', width: 2, cap: 'round', join: 'round' });
+      }
+
+      for (const layer of glyph.layers) {
+        expect(layer.d, name).not.toMatch(/m/);
+      }
+    }
+
+    for (const name of RESOURCE_PAGE_INT_UI_GLYPHS as IconName[]) {
+      const glyph = GLYPHS[name];
+      expect(isIconName(name), name).toBe(true);
+      expect(glyph.box, name).toBe(16);
+      expect(glyph.layers.length, name).toBe(1);
+      expect(glyph.layers[0], name).toMatchObject({ fill: 'ink' });
+      expect(glyph.layers[0].stroke, name).toBeUndefined();
       expect(glyph.layers[0].d, name).not.toMatch(/m/);
     }
   });

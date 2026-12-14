@@ -813,7 +813,7 @@ describe('the examples of DataView', () => {
 
   it('has an example for the rows and for every state', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SelectedRows', 'SwitchingViews', 'ToolbarLane'].sort(),
+      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Headerless', 'Loaded', 'Loading', 'Ready', 'SelectedRows', 'SwitchingViews', 'ToolbarLane'].sort(),
     );
   });
 
@@ -848,6 +848,14 @@ describe('the DataView stylesheet', () => {
       'min-height': '0',
       'box-sizing': 'border-box',
     });
+  });
+
+  // A lane the view does not draw leaves its row empty: placed by their order, a pane without a header put the body in the header's row (as tall as the
+  // table's rows) and the footer in the row that takes what is left, so the footer stood in the middle of the pane, as tall as the rest of it.
+  it('pins each lane to its row, so that without a header the body still takes what is left and the footer is still the last lane', () => {
+    expect(rule('.header')['grid-row']).toBe('1');
+    expect(rule('.body')['grid-row']).toBe('2');
+    expect(rule('.root > [data-ov-part=\'footer\']')['grid-row']).toBe('3');
   });
 
   it('is 12 px shorter without a footer: the inset a footer-less pane keeps at the bottom (the mock\'s `padding-block-end` of its content)', () => {

@@ -113,6 +113,27 @@ export type BadgeProps = {
 });
 
 // @public
+export function BarList(input: BarListProps): JSX.Element | null;
+
+// @public (undocumented)
+export type BarListProps = {
+    readonly label: string;
+    readonly rows: readonly BarListRow[];
+    readonly max?: number | undefined;
+    readonly mono?: boolean | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type BarListRow = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly value: number;
+    readonly valueText?: string | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly to?: LinkTarget | undefined;
+};
+
+// @public
 export const BRAND_MARK_IDS: readonly BrandMarkId[];
 
 // Warning: (ae-forgotten-export) The symbol "BrandMarkBox" needs to be exported by the entry point index.d.ts
@@ -1956,7 +1977,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
 
 // @public (undocumented)
 export type IconProps = {
@@ -2108,6 +2129,27 @@ export type KindTileSize = 16 | 20 | 24;
 
 // @public
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+// @public
+export function Legend(input: LegendProps): JSX.Element | null;
+
+// @public (undocumented)
+export type LegendItem = {
+    readonly label: string;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly value?: string | number | undefined;
+    readonly mark?: LegendMark | undefined;
+};
+
+// @public
+export type LegendMark = 'square' | 'circle' | 'line' | 'dashed' | 'ring';
+
+// @public (undocumented)
+export type LegendProps = {
+    readonly items: readonly LegendItem[];
+    readonly label?: string | undefined;
+    readonly layout?: 'row' | 'column' | undefined;
+} & DataAttributes;
 
 // @public
 export function LevelMeter(input: LevelMeterProps): JSX.Element;
@@ -3748,6 +3790,26 @@ export function Stack(input: StackProps): JSX.Element;
 // @public (undocumented)
 export type StackAlign = 'start' | 'center' | 'end' | 'stretch' | 'baseline';
 
+// @public
+export function StackBar(input: StackBarProps): JSX.Element;
+
+// @public (undocumented)
+export type StackBarPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
+// @public (undocumented)
+export type StackBarProps = {
+    readonly label: string;
+    readonly parts: readonly StackBarPart[];
+    readonly max?: number | undefined;
+    readonly size?: 'standard' | 'micro' | undefined;
+    readonly legend?: 'row' | 'column' | undefined;
+} & DataAttributes;
+
 // @public (undocumented)
 export type StackDirection = 'column' | 'row';
 
@@ -3776,6 +3838,44 @@ export type StaleIndicatorProps = {
     readonly description?: string | undefined;
     readonly graceMs?: number | undefined;
 } & DataAttributes;
+
+// @public
+export function Stat(input: StatProps): JSX.Element;
+
+// @public (undocumented)
+export type StatItem = {
+    readonly label: string;
+    readonly value?: string | number | null | undefined;
+    readonly unit?: string | undefined;
+    readonly note?: string | undefined;
+    readonly tone?: StatTone | undefined;
+    readonly trend?: StatTrend | undefined;
+};
+
+// @public (undocumented)
+export type StatProps = StatItem & DataAttributes;
+
+// @public
+export function StatStrip(input: StatStripProps): JSX.Element | null;
+
+// @public (undocumented)
+export type StatStripProps = {
+    readonly label: string;
+    readonly items: readonly StatItem[];
+    readonly columns?: 2 | 3 | 4 | 5 | 6 | undefined;
+} & DataAttributes;
+
+// @public
+export type StatTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
+
+// @public
+export type StatTrend = {
+    readonly label: string;
+    readonly values: readonly number[];
+    readonly tone?: SparklineTone | undefined;
+    readonly scale?: SparklineScale | undefined;
+    readonly max?: number | undefined;
+};
 
 // @public
 export function Status(input: StatusProps): string | JSX.Element;

@@ -1,0 +1,149 @@
+@layer ov.components {
+  /* The mock's `.legend` (H.legend): marks and their words in muted 12/16, on lines that wrap, 12 px between items and 8 px between lines. */
+  .root {
+    display: flex;
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-8) var(--ov-spacing-12);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A key beside a chart (the mock's `legend--stack`): one item a row, 4 px apart, each figure at the end of its row. */
+  .root[data-ov-layout='column'] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* The mark, 4 px before the words. An item never shrinks below its mark; long words are cut at their end. */
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .root[data-ov-layout='column'] > .item {
+    display: flex;
+  }
+
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The figure: 4 px more after the words, in the plain text colour and the figures of a table. In a column it is at the end of its row, 8 px at least from the words. */
+  .value {
+    flex: none;
+    margin-inline-start: var(--ov-spacing-4);
+    color: var(--ov-fg);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .root[data-ov-layout='column'] .value {
+    margin-inline-start: auto;
+    padding-inline-start: var(--ov-spacing-8);
+  }
+
+  /* The mark: an 8 px square swatch with the corners of a mark, in the colour of its tone. */
+  .mark {
+    --_tone: var(--ov-fg-muted);
+
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_tone);
+  }
+
+  .mark[data-ov-mark='circle'] {
+    border-radius: 50%;
+  }
+
+  /* A line series: a 16 x 2 stroke; a forecast or a limit: the same stroke in dashes of 4 px. */
+  .mark[data-ov-mark='line'],
+  .mark[data-ov-mark='dashed'] {
+    inline-size: 16px;
+    block-size: 2px;
+  }
+
+  .mark[data-ov-mark='dashed'] {
+    background-color: transparent;
+    background-image: repeating-linear-gradient(90deg, var(--_tone) 0 4px, transparent 4px 6px);
+  }
+
+  /* A threshold or an outline series: the square, hollow, its edge 1 px of the tone. */
+  .mark[data-ov-mark='ring'] {
+    border: 1px solid var(--_tone);
+    background-color: transparent;
+  }
+
+  .mark[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .mark[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .mark[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .mark[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .mark[data-ov-tone='blue'] {
+    --_tone: var(--ov-data-blue);
+  }
+
+  .mark[data-ov-tone='green'] {
+    --_tone: var(--ov-data-green);
+  }
+
+  .mark[data-ov-tone='amber'] {
+    --_tone: var(--ov-data-amber);
+  }
+
+  .mark[data-ov-tone='red'] {
+    --_tone: var(--ov-data-red);
+  }
+
+  .mark[data-ov-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  .mark[data-ov-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  .mark[data-ov-tone='gray'] {
+    --_tone: var(--ov-data-gray);
+  }
+}
