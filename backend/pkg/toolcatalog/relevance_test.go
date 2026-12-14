@@ -82,76 +82,80 @@ func TestRelevanceCorpusParses(t *testing.T) {
 	require.Equal(t, 1, corpus.Version)
 	require.GreaterOrEqual(t, len(corpus.Queries), minRelevanceQueries)
 
-	lanes := map[string]bool{"op": true, "action": true, "connection-action": true, "plugin-action": true, "host": true}
-	effects := map[string]bool{"read": true, "write": true, "destructive": true, "open-ui": true}
 	entries := make(map[string]corpusEntry, len(corpus.Entries))
 	for _, entry := range corpus.Entries {
-		require.NotEmpty(t, entry.ID)
-		require.LessOrEqual(t, len(entry.ID), 256, entry.ID)
 		require.NotContains(t, entries, entry.ID, "duplicate entry")
 		entries[entry.ID] = entry
-		require.True(t, lanes[entry.Lane], "%s: lane %q", entry.ID, entry.Lane)
-		require.True(t, effects[entry.Effect], "%s: effect %q", entry.ID, entry.Effect)
-		require.NotEmpty(t, entry.Title, entry.ID)
-		require.NotEmpty(t, entry.Summary, entry.ID)
-		require.LessOrEqual(t, len(entry.Summary), 160, "%s: the summary cap", entry.ID)
-		require.True(t, strings.HasPrefix(entry.ID, entry.Plugin+"/"), "%s: plugin %q", entry.ID, entry.Plugin)
-		require.True(t, strings.HasSuffix(entry.ID, "/"+entry.Name), "%s: name %q", entry.ID, entry.Name)
-		if entry.Lane == "host" {
-			require.Equal(t, "omniview", entry.Plugin, entry.ID)
-			require.Nil(t, entry.Resource, entry.ID)
-		}
-		if entry.Lane == "op" || entry.Lane == "action" {
-			require.NotNil(t, entry.Resource, entry.ID)
-			require.Contains(t, entry.ID, "/"+entry.Lane+"/"+entry.Resource.Type+"/", entry.ID)
-		}
+		checkCorpusEntry(t, entry)
 	}
 
 	queryIDs := map[string]bool{}
 	for _, query := range corpus.Queries {
 		require.False(t, queryIDs[query.ID], "duplicate query id %s", query.ID)
 		queryIDs[query.ID] = true
-		require.NotEmpty(t, strings.TrimSpace(query.Query), query.ID)
-		require.Contains(t, []string{"words", "alias", "sentence", "typo", "host", "context", "filter", "nomatch"}, query.Tag, query.ID)
-		for _, id := range append(append([]string{}, query.Top3...), query.InResults...) {
-			require.Contains(t, entries, id, "%s names an entry that is not in the catalog", query.ID)
-		}
-		if query.Context != nil {
-			require.Contains(t, entries, entryOfType(corpus, query.Context["type"]), "%s: context names a type with no entry", query.ID)
-		}
-		if query.KitAgrees {
-			// The kit's scorer takes words only: no filters, no hint.
-			require.NotContains(t, query.Query, ":", query.ID)
-			require.NotContains(t, query.Query, "-", query.ID)
-			require.Nil(t, query.Context, query.ID)
-		}
-		if query.ExpectNone {
-			require.Nil(t, query.Top1, query.ID)
-			require.Empty(t, query.Top3, query.ID)
-			require.Empty(t, query.InResults, "%s expects no rows, so nothing can be in the results", query.ID)
-			require.Empty(t, query.RequireAll, query.ID)
-			continue
-		}
-		require.NotNil(t, query.Top1, "%s needs a top1 or expectNone", query.ID)
-		require.Contains(t, entries, *query.Top1, query.ID)
-		require.Contains(t, query.Top3, *query.Top1, "%s: top1 is among the top 3", query.ID)
-		require.LessOrEqual(t, len(distinct(query.Top3)), 3, "%s: no scorer fits more than three entries in the first three rows", query.ID)
-		for key := range query.RequireAll {
-			require.Contains(t, requireAllKeys, key, "%s: requireAll key", query.ID)
-		}
-		for _, id := range append(append([]string{*query.Top1}, query.Top3...), query.InResults...) {
-			for key, want := range query.RequireAll {
-				require.True(t, entrySatisfies(entries[id], key, want), "%s: %s does not satisfy requireAll %s=%q", query.ID, id, key, want)
-			}
+		checkCorpusQuery(t, corpus, entries, query)
+	}
+}
+
+func checkCorpusEntry(t *testing.T, entry corpusEntry) {
+	t.Helper()
+	require.NotEmpty(t, entry.ID)
+	require.LessOrEqual(t, len(entry.ID), 256, entry.ID)
+	require.Contains(t, []string{"op", "action", "connection-action", "plugin-action", "host"}, entry.Lane, entry.ID)
+	require.Contains(t, []string{"read", "write", "destructive", "open-ui"}, entry.Effect, entry.ID)
+	require.NotEmpty(t, entry.Title, entry.ID)
+	require.NotEmpty(t, entry.Summary, entry.ID)
+	require.LessOrEqual(t, len(entry.Summary), 160, "%s: the summary cap", entry.ID)
+	require.True(t, strings.HasPrefix(entry.ID, entry.Plugin+"/"), "%s: plugin %q", entry.ID, entry.Plugin)
+	require.True(t, strings.HasSuffix(entry.ID, "/"+entry.Name), "%s: name %q", entry.ID, entry.Name)
+	if entry.Lane == "host" {
+		require.Equal(t, "omniview", entry.Plugin, entry.ID)
+		require.Nil(t, entry.Resource, entry.ID)
+	}
+	if entry.Lane == "op" || entry.Lane == "action" {
+		require.NotNil(t, entry.Resource, entry.ID)
+		require.Contains(t, entry.ID, "/"+entry.Lane+"/"+entry.Resource.Type+"/", entry.ID)
+	}
+}
+
+func checkCorpusQuery(t *testing.T, corpus relevanceCorpus, entries map[string]corpusEntry, query corpusQuery) {
+	t.Helper()
+	require.NotEmpty(t, strings.TrimSpace(query.Query), query.ID)
+	require.Contains(t, []string{"words", "alias", "sentence", "typo", "host", "context", "filter", "nomatch"}, query.Tag, query.ID)
+	for _, id := range append(append([]string{}, query.Top3...), query.InResults...) {
+		require.Contains(t, entries, id, "%s names an entry that is not in the catalog", query.ID)
+	}
+	if query.Context != nil {
+		require.Contains(t, entries, entryOfType(corpus, query.Context["type"]), "%s: context names a type with no entry", query.ID)
+	}
+	if query.KitAgrees {
+		// The kit's scorer takes words only: no filters, no hint.
+		require.NotContains(t, query.Query, ":", query.ID)
+		require.NotContains(t, query.Query, "-", query.ID)
+		require.Nil(t, query.Context, query.ID)
+	}
+	if query.ExpectNone {
+		require.Nil(t, query.Top1, query.ID)
+		require.Empty(t, query.Top3, query.ID)
+		require.Empty(t, query.InResults, "%s expects no rows, so nothing can be in the results", query.ID)
+		require.Empty(t, query.RequireAll, query.ID)
+		return
+	}
+	require.NotNil(t, query.Top1, "%s needs a top1 or expectNone", query.ID)
+	require.Contains(t, entries, *query.Top1, query.ID)
+	require.Contains(t, query.Top3, *query.Top1, "%s: top1 is among the top 3", query.ID)
+	require.LessOrEqual(t, len(distinct(query.Top3)), 3, "%s: no scorer fits more than three entries in the first three rows", query.ID)
+	// Every judged entry must meet every requireAll predicate; a key entrySatisfies does not know fails here.
+	for _, id := range append(append([]string{*query.Top1}, query.Top3...), query.InResults...) {
+		for key, want := range query.RequireAll {
+			require.True(t, entrySatisfies(entries[id], key, want), "%s: %s does not satisfy requireAll %s=%q", query.ID, id, key, want)
 		}
 	}
 }
 
-// requireAllKeys are the predicates a query's requireAll may state.
-var requireAllKeys = []string{"effect", "lane", "category", "type", "connection"}
-
-// entrySatisfies reports whether an entry meets one requireAll predicate; the
-// list-valued fields (categories, connections) match by membership.
+// entrySatisfies reports whether an entry meets one requireAll predicate (effect,
+// lane, type, category or connection; any other key is false). The list-valued
+// fields (categories, connections) match by membership.
 func entrySatisfies(entry corpusEntry, key, want string) bool {
 	switch key {
 	case "effect":
