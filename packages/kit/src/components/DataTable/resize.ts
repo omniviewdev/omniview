@@ -163,6 +163,8 @@ export function createResize(): Resize {
   let waiting = false;
   /** The frame that takes the written widths back when that commit does not come: the owner did not take the width. */
   let rescue = 0;
+  /** What a drag in progress does when a commit has come (`settle` calls it): set while the table is bound. */
+  let follow: (() => void) | null = null;
 
   const clear = () => {
     if (bound === null) {
@@ -176,6 +178,7 @@ export function createResize(): Resize {
   };
 
   const settle = () => {
+    follow?.();
     if (!waiting) {
       return;
     }
@@ -232,10 +235,12 @@ export function createResize(): Resize {
         cancelAnimationFrame(drag.frame);
       }
 
+      const { ownerDocument } = drag.handle;
       drag.handle.removeEventListener('pointermove', move);
       drag.handle.removeEventListener('pointerup', up);
       drag.handle.removeEventListener('pointercancel', abandon);
-      drag.handle.ownerDocument.removeEventListener('keydown', escape, true);
+      ownerDocument.removeEventListener('keydown', escape, true);
+      ownerDocument.removeEventListener('lostpointercapture', lost);
       if (drag.handle.hasPointerCapture(drag.pointerId)) {
         drag.handle.releasePointerCapture(drag.pointerId);
       }
@@ -245,6 +250,13 @@ export function createResize(): Resize {
     function abandon() {
       stop();
       clear();
+    }
+
+    /** The pointer is no longer with the handle (the browser took it, or the handle left the page: the event is then the document's own), so nothing delivers the rest of the drag. */
+    function lost(event: PointerEvent) {
+      if (event.pointerId === active?.pointerId) {
+        abandon();
+      }
     }
 
     /** Draws `asked` held to the limits. False: there is no column to draw it in any more, and the drag is over. */
@@ -373,6 +385,20 @@ export function createResize(): Resize {
       handle.addEventListener('pointerup', up);
       handle.addEventListener('pointercancel', abandon);
       handle.ownerDocument.addEventListener('keydown', escape, true);
+      handle.ownerDocument.addEventListener('lostpointercapture', lost);
+    };
+
+    // A commit in the middle of a drag (it is told after every commit): a column that is gone, or a handle that left the page, ends it, and with it the widths written over the plan that is gone.
+    follow = () => {
+      const drag = active;
+      if (drag === null) {
+        return;
+      }
+
+      const current = facts();
+      if (current === null || !drag.handle.isConnected || slotOf(current, drag.id) < 0) {
+        abandon();
+      }
     };
 
     // ---- the keys ----
@@ -436,6 +462,7 @@ export function createResize(): Resize {
       table.removeEventListener('keydown', key);
       table.removeEventListener('dblclick', doubleClick);
       abandon();
+      follow = null;
       settle();
       bound = null;
     };
