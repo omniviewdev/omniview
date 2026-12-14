@@ -746,7 +746,8 @@ async function readSortedList(page, header) {
       .sort((a, b) => a.at - b.at);
     return {
       header: th !== null,
-      button: th?.querySelector('button') != null,
+      // The cell may end in a resize handle (a button named "Resize <header> column"): the sort control is the button that holds the header's own word.
+      button: [...(th?.querySelectorAll('button') ?? [])].some((candidate) => norm(candidate.textContent) === wanted),
       ariaSort: th?.getAttribute('aria-sort') ?? null,
       ids: rows.map((row) => row.id),
       rowCount: table === null ? 0 : Number(table.getAttribute('aria-rowcount')) - 1,
@@ -811,14 +812,15 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
       throw fail(`before any press the ${spec.header} column says aria-sort ${JSON.stringify(initial.ariaSort)}, wanted "none"`, { initial });
     }
 
-    await header.getByRole('button').click({ timeout: timeoutMs });
+    const sortButton = header.getByRole('button', { name: spec.header, exact: true });
+    await sortButton.click({ timeout: timeoutMs });
     const first = await settleSorted(page, spec, kubeconfig, undefined, timeoutMs);
     if (first.problems.length > 0) {
       throw fail(`first press: ${first.problems.join('; ')}`, { initial, first: first.read });
     }
 
     const direction = directionOf(first.read.ariaSort);
-    await header.getByRole('button').click({ timeout: timeoutMs });
+    await sortButton.click({ timeout: timeoutMs });
     const second = await settleSorted(page, spec, kubeconfig, opposite(direction), timeoutMs);
     if (second.problems.length > 0) {
       throw fail(`second press (after ${direction}): ${second.problems.join('; ')}`, { initial, first: first.read, second: second.read });
