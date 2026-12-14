@@ -439,7 +439,8 @@ describe('a drag with the pointer', () => {
     const during = shown(table.container);
     release(handle, 620);
 
-    expect(table.changes).toEqual([{ ...layout, widths: { owner: 260, group: (start[slotOf('group')] ?? 0) + 120 } }]);
+    // The order is told as the chooser writes it: the commands column that ends the row is not one of the ids.
+    expect(table.changes).toEqual([{ ...layout, order: ['name', 'group', 'owner', 'count', 'note'], widths: { owner: 260, group: (start[slotOf('group')] ?? 0) + 120 } }]);
     expect(table.commits()).toBe(1);
     expect(nameCells).toBe(0);
     // What the commit drew is what the drag showed: nothing jumps when the hand-written widths go.
@@ -560,7 +561,8 @@ describe('a drag with the pointer', () => {
     press(handle, 500);
     moveTo(handle, 530);
     release(handle, 530);
-    expect(table.changes).toEqual([{ widths: { owner: (start[slotOf('owner')] ?? 0) + 30 } }]);
+    // What the table knows of the choice is the order it draws and what is hidden by default: a width goes with them, never alone (see "a width is not a place").
+    expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: (start[slotOf('owner')] ?? 0) + 30 } }]);
   });
 
   it('is only for the primary button: a press with another is not a drag, and is left to the browser (a menu)', () => {
@@ -770,6 +772,61 @@ describe('the identity column', () => {
   });
 });
 
+// The owner files what it is told column by column, and a column it names is one the person has SEEN: the table draws the ones it names first, in the order it names them, and the ones it does not name after the
+// column declared before them. A width that names a column without the order names it first among the ones the person has seen, and the next column sized is put after it: sizing two columns moved them.
+describe('a width is not a place', () => {
+  const sizeBy = (table: Mounted, id: string, by: number) => {
+    const handle = handleOf(table.container, id);
+    press(handle, 500);
+    moveTo(handle, 500 + by);
+    release(handle, 500 + by);
+    frame();
+  };
+
+  it('tells the owner the whole choice of columns with a width: the order the table draws, and what is hidden by default, hidden', () => {
+    const hiddenByDefault: DataTableColumn<Item> = { ...note, defaultHidden: true };
+    const table = mount({ columns: [name, group, owner, count, hiddenByDefault, actions] });
+    sizeBy(table, 'owner', 30);
+    expect(table.changes).toHaveLength(1);
+    expect(table.changes[0]).toMatchObject({ order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['note'] });
+    expect(Object.keys(table.changes[0]?.widths ?? {})).toEqual(['owner']);
+    expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count']);
+  });
+
+  it('leaves every column where it was when two are sized in turn with the pointer: what the owner is told and what the table draws', () => {
+    const table = mount();
+    sizeBy(table, 'owner', 30);
+    sizeBy(table, 'group', 40);
+    expect(table.changes.map((change) => change.order)).toEqual([['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note']]);
+    expect(table.changes.map((change) => change.hidden)).toEqual([[], []]);
+    expect(Object.keys(table.changes[1]?.widths ?? {}).sort()).toEqual(['group', 'owner']);
+    expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
+  });
+
+  it('is the same for the keys of a handle, and for a fit', () => {
+    const table = mount();
+    const group = handleOf(table.container, 'group');
+    const count = handleOf(table.container, 'count');
+    key(count, 'ArrowRight');
+    key(group, 'ArrowRight', { shiftKey: true });
+    key(count, 'Enter');
+    expect(table.changes.map((change) => change.order)).toEqual([['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note'], ['name', 'group', 'owner', 'count', 'note']]);
+    expect(Object.keys(table.changes.at(-1)?.widths ?? {})).toEqual(['group']);
+    expect(handles(table.container)).toEqual(['name', 'group', 'owner', 'count', 'note']);
+  });
+
+  it('keeps the order and the hidden columns the person chose, ids the table does not declare among them', () => {
+    const layout: DataTableLayout = { order: ['name', 'owner', 'gone', 'group', 'note', 'count'], hidden: ['gone', 'count'] };
+    const table = mount({ layout });
+    sizeBy(table, 'group', 40);
+    expect(table.changes).toHaveLength(1);
+    expect(table.changes[0]).toMatchObject(layout);
+    expect(table.changes[0]?.order).toBe(layout.order);
+    expect(table.changes[0]?.hidden).toBe(layout.hidden);
+    expect(handles(table.container)).toEqual(['name', 'owner', 'group', 'note']);
+  });
+});
+
 describe('the keys of a handle', () => {
   it('move the edge 8 px with Left and Right and 32 with Shift, one change for each press, with no drag in it', () => {
     const table = mount();
@@ -817,7 +874,7 @@ describe('the keys of a handle', () => {
       const handle = handleOf(table.container, 'group');
       table.settle();
       act(handle);
-      expect(table.changes).toEqual([{ widths: { owner: 260 } }]);
+      expect(table.changes).toEqual([{ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [], widths: { owner: 260 } }]);
       expect(table.commits()).toBe(1);
       table.view.unmount();
     }

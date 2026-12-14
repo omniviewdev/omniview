@@ -306,6 +306,28 @@ describe('ListPage: choosing a field column', () => {
   });
 });
 
+describe('ListPage: resetting the columns', () => {
+  it('draws the declared columns and keeps the widths: what is stored names the declared order and hides what is hidden by default, so that no width brings a column back or moves one', async () => {
+    // A width stays with a field column the person has shown; once it is hidden by the reset, the width alone must not show it again.
+    const { binding, backend } = layoutOf(stored([{ id: 'name' }, { id: 'state', width: 130 }, { id: 'tags:team', width: 90 }]));
+    render(page(binding));
+    expect(headers()).toEqual(['Name', 'State', 'team', 'Actions']);
+
+    open();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Reset columns' }));
+    expect(headers()).toEqual(['Name', 'State', 'Actions']);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { [SCOPE]: { columns: [{ id: 'name' }, { id: 'state', width: 130 }, { id: 'tags:team', hidden: true, width: 90 }] } },
+    });
+    expect(headers()).toEqual(['Name', 'State', 'Actions']);
+  });
+});
+
 describe('ListPage: while the choices cannot be kept', () => {
   it('is a Tab stop that opens and says the choices are loading, while the host has not answered: nothing is written, and the answer unlocks it', async () => {
     const { binding, backend } = backendOf(stored(SAVED));

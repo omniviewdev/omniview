@@ -399,18 +399,36 @@ describe('ColumnChooser: reorder', () => {
 });
 
 describe('ColumnChooser: reset', () => {
-  it('forgets what is drawn and in which order, keeps the widths, and says it once', () => {
+  it('forgets what is drawn and in which order, keeps the widths, and says it once: the declared order is written with them, as a width is never a place', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200 } }} />);
+    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200, age: 70 } }} />);
     open();
     expect(reset().getAttribute('aria-disabled')).toBeNull();
 
     fireEvent.click(reset());
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ widths: { status: 200 } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200, age: 70 } });
     expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
     expect(box('Status').checked).toBe(true);
     expect(box('Node').checked).toBe(false);
+  });
+
+  it('forgets the whole choice, and writes nothing else, when there is no width to keep', () => {
+    const onChange = vi.fn();
+    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] }} />);
+    open();
+    fireEvent.click(reset());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it('is unavailable while the layout says what the declarations say, though it names every column: that is what a width writes with it', () => {
+    const onChange = vi.fn();
+    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200 } }} />);
+    open();
+    expect(reset().getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent).toBe('The columns are as they are declared.');
+    fireEvent.click(reset());
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('is unavailable, and says why, while there is nothing to reset: a width is not a choice of columns', () => {

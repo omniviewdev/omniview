@@ -189,6 +189,55 @@ describe('ListPage: the columns are the person\'s', () => {
   });
 });
 
+describe('ListPage: sizing a column moves no column', () => {
+  const handle = (column: string) => screen.getByRole('button', { name: `Resize ${column} column` });
+  const press = (column: string, init: KeyboardEventInit = {}) => {
+    fireEvent.keyDown(handle(column), { key: 'ArrowRight', ...init });
+  };
+
+  it('keeps the declared order, in what the owner holds and in what the table draws, when two columns are sized in turn', async () => {
+    const { backend, binding } = layoutOf({ version: 1, lists: {} });
+    render(<ListPage definition={definition} source={source()} columnLayout={binding} />);
+    expect(headers()).toEqual(['Name', 'State', 'Count', 'Note']);
+
+    // Count first, then State, which is declared before it.
+    press('Count');
+    press('State', { shiftKey: true });
+    expect(headers()).toEqual(['Name', 'State', 'Count', 'Note']);
+    expect(lastTable().layout).toMatchObject({ order: ['name', 'state', 'count', 'note'] });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    });
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { [SCOPE]: { columns: [{ id: 'name' }, { id: 'state', width: 152 }, { id: 'count', width: 88 }, { id: 'note' }] } },
+    });
+    expect(headers()).toEqual(['Name', 'State', 'Count', 'Note']);
+  });
+
+  it('keeps the order the person chose, and the columns they hid, when a column is sized', async () => {
+    const { backend, binding } = layoutOf(stored([{ id: 'name' }, { id: 'note' }, { id: 'count', hidden: true }, { id: 'state' }]));
+    render(<ListPage definition={definition} source={source()} columnLayout={binding} />);
+    expect(headers()).toEqual(['Name', 'Note', 'State']);
+
+    press('State');
+    press('Note');
+    expect(headers()).toEqual(['Name', 'Note', 'State']);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: {
+        [SCOPE]: { columns: [{ id: 'name' }, { id: 'note', width: 88 }, { id: 'count', hidden: true }, { id: 'state', width: 128 }] },
+        [OTHER]: { columns: [{ id: 'x' }] },
+      },
+    });
+  });
+});
+
 describe('ListPage: the sort in force follows the columns that are drawn', () => {
   // By count, ascending: gamma (3), beta (9), alpha (10); by name, ascending: alpha, beta, gamma.
   const choice = { sort: { column: 'count', direction: 'ascending' } };
