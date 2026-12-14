@@ -26,7 +26,7 @@ const FIRST: DataTableLayout = { order: ['count', 'name', 'note'] };
 const CHOSEN: DataTableLayout = { order: ['note', 'name', 'count'], hidden: ['count'], widths: { note: 140 } };
 
 /** What each draw of a page was told, in order. */
-const drawn: Array<{ readonly plugin: string; readonly columns: CustomPageContextV1['columns'] }> = [];
+const drawn: Array<{ readonly plugin: string; readonly params: Readonly<Record<string, string>>; readonly columns: CustomPageContextV1['columns'] }> = [];
 
 const NEVER = (): (() => void) => () => undefined;
 const NOT = (): boolean => false;
@@ -35,7 +35,7 @@ const NO_CHOICE = { layout: undefined, writable: false } as const;
 /** The page, as a plugin writes one: it follows its own list's choices in its owner's store, with the store's own subscription, and says what it reads. */
 function Board({ context }: { readonly context: CustomPageContextV1 }) {
   const { columns } = context;
-  drawn.push({ plugin: context.plugin, columns });
+  drawn.push({ plugin: context.plugin, params: context.route.params, columns });
   const waiting = useSyncExternalStore(columns?.subscribe ?? NEVER, columns?.waiting ?? NOT);
   const choice = useSyncExternalStore(columns?.subscribe ?? NEVER, () => columns?.snapshot(TYPE) ?? NO_CHOICE);
   return (
@@ -198,7 +198,8 @@ describe('a plugin\'s custom page through the host: the choices of its owner\'s 
     const before = drawn.length;
     fireEvent.click(screen.getByRole('button', { name: 'Move' }));
     expect(drawn.length).toBeGreaterThan(before);
-    expect(new Set(drawn.map(({ columns }) => columns))).toEqual(new Set([first]));
+    expect(drawn.at(-1)?.params).toEqual({ step: String(before) });
+    expect(drawn.every(({ columns }) => columns === first)).toBe(true);
   });
 
   it('gives the page no way to start, stop or write out the store: those are the window\'s', () => {

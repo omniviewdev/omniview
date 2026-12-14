@@ -8,6 +8,7 @@ import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
 import type { DataColor } from '@omniviewdev/kit';
 import type { DataTableColumn } from '@omniviewdev/kit';
+import type { DataTableLayout } from '@omniviewdev/kit';
 import type { DataTableSort } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { FacetVisual } from '@omniviewdev/kit';
@@ -44,6 +45,21 @@ import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import type { VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { VisualRef } from '@omniviewdev/kit';
+
+// @public
+export type ColumnLayoutsHostV1 = {
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly snapshot: (scope: string) => ColumnLayoutSnapshotV1;
+    readonly waiting: () => boolean;
+    readonly unreadable: () => boolean;
+    readonly writer: (scope: string) => (next: DataTableLayout) => void;
+};
+
+// @public
+export type ColumnLayoutSnapshotV1 = {
+    readonly layout: DataTableLayout | undefined;
+    readonly writable: boolean;
+};
 
 // @public
 export type ConnectionBusyV1 = 'connecting' | 'checking' | 'disconnecting' | 'removing';
@@ -156,6 +172,7 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
     } | undefined;
+    readonly columns?: ColumnLayoutsHostV1 | undefined;
 };
 
 // @public
