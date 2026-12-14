@@ -48,6 +48,18 @@ plugins:
       version: 0.21.2
       commit: a24316064
       plugin_sdk: v0.43.0
+  - id: aws
+    repo: omniviewdev/omniview-plugin-aws
+    latest_published:
+      version: 0.1.4
+      ref: v0.1.4
+      commit: 43054c1bb
+      plugin_sdk: v0.7.0
+    branch_head:
+      branch: main
+      version: 0.1.4
+      commit: 83d8e6d83
+      plugin_sdk: v0.43.0
   - id: vault
     repo: omniviewdev/omniview-plugin-vault
     latest_published: null
