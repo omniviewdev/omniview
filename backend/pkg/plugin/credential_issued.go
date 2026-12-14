@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keycustody"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
 )
 
 // The credentials that a plugin issues, and the lease source that serves them. A user does not enter an issued credential: a
@@ -66,8 +67,9 @@ import (
 // source tells a recipe from such a credential by its ID alone, with no read of the store.
 //
 // What is allowed. The consumer and the issuer are plugins that are bound now, so that their declarations are known: the issuer
-// declares the issuer, which produces one type and issues with no person and no revocation (ttl-bound), because those are what this host
-// serves; a slot of the consumer accepts that type; the issuer offers the candidate; the values are of the parameters that the issuer
+// declares the issuer, which produces one type and asks no person, and whose leases end of themselves (ttl-bound) or are revoked by the
+// host (explicit, and only on a bind that agreed to name a lease by its revocation handle), because those are what this host serves; a
+// slot of the consumer accepts that type; the issuer offers the candidate; the values are of the parameters that the issuer
 // declares, as the SDK holds both peers to it when the issuer is asked (each declared name is given or not, a required one is given, and
 // each value is 1 to 2048 bytes of printable UTF-8 on one line), which the refusal says by the parameter and never by a value; and the
 // cap is zero or between the least that the cache can serve (credentialhost.MinLeaseTTL) and the longest lease that it serves. An issuer
@@ -459,18 +461,40 @@ func recipeServed(process credentialProcess, declared credential.IssuerDeclarati
 
 // unservedReason is why this host does not serve the issuer that the declaration says on this bind, whatever it produces, and
 // IssuerReasonNone for one that it serves: an issuer whose leases end of themselves, and one that revokes its leases (explicit) when it
-// implements the revocation and, where it takes inputs, agreed with the host to be given them for it. One that also verifies the revocation
-// (verified) is not served: this host does not ask the issuer for what it observes.
+// implements the revocation, agreed with the host to name a lease by the revocation handle that the issuer states with it
+// (credential.revocation-handle.v1) and, where it takes inputs, agreed with the host to be given them for it. An issuer that revokes is
+// served on no other bind: without the handle the host would have nothing to revoke a lease by but the private state that renews it,
+// which it never writes down, and the lease would be left to end of itself with nothing said of it. One that also verifies the
+// revocation (verified) is not served on any: this host does not ask the issuer for what it observes.
 func (p credentialProcess) unservedReason(declared credential.IssuerDeclaration) IssuerReason {
 	switch {
 	case len(declared.Interaction) != 0:
 		return IssuerReasonAsksAPerson
 	case declared.Revocation == credential.TTLBound:
 		return IssuerReasonNone
+	case !p.agrees(protocol.FeatureRevocationHandle):
+		return IssuerReasonRevokes
 	case declared.Revocation == credential.Explicit && declared.Revokes && (len(declared.Requires) == 0 || p.agreesLeaseInputs()):
 		return IssuerReasonNone
 	}
 	return IssuerReasonRevokes
+}
+
+// endsItsLeases says whether every lease of the issuer on this bind is ended: it ends of itself (ttl-bound, which is also what no class
+// means), or this host revokes it, which takes an issuer that revokes by the handle its leases come with (explicit) on a bind that agreed to
+// name a lease by it. It is what the sign-in asks of an issuer: it makes a lease that it serves to no one and drops, and an issuer that is not
+// one of these would keep that lease alive at its service with nothing to end it. A person is not asked here (the sign-in asks one), so
+// this is not unservedReason.
+func (p credentialProcess) endsItsLeases(declared credential.IssuerDeclaration) bool {
+	switch declared.Revocation {
+	case credential.TTLBound:
+		return true
+	case credential.Explicit:
+		return declared.Revokes && p.agrees(protocol.FeatureRevocationHandle)
+	case credential.Verified:
+		return false
+	}
+	return declared.Revocation == ""
 }
 
 // slotsAccept says whether any slot of the declarations takes a credential of the type.
@@ -1452,8 +1476,8 @@ func (b issuedBackend) Issue(ctx context.Context, call credentialhost.IssueCall)
 }
 
 // Renew asks the issuer to renew a lease. For an issuer that revokes, the journal's last instant for the lease grows first, so that no
-// attempt to revoke gives up on a lease that the renewal made live longer, and the private state that the renewal came back with is
-// written down after.
+// attempt to revoke gives up on a lease that the renewal made live longer, and the revocation handle that the renewal came back with is
+// written down after. The renewal is given the private state of the lease, which is in memory only, and never a revocation handle.
 func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall) (credentialhost.Issued, error) {
 	return b.guarded(ctx, "renew", call.Recipe, func() (credentialhost.Issued, error) {
 		process, declared, err := b.issuer(call.Recipe)
@@ -1470,8 +1494,8 @@ func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall)
 		}
 		defer inputs.end()
 		result, err := process.issuer.Renew(ctx, credential.LeaseOperation{
-			IssuerID: declared.ID, OperationID: call.Operation, LeaseHandle: call.Handle, IssuerPrivateState: call.State, PendingHandle: nil,
-			Revision: call.Revision, Silent: true, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
+			IssuerID: declared.ID, OperationID: call.Operation, LeaseHandle: call.Handle, IssuerPrivateState: call.State, RevocationHandle: nil,
+			PendingHandle: nil, Revision: call.Revision, Silent: true, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
 		})
 		issued, err := inputs.answered(ctx, declared, result, err)
 		if explicit && err == nil {
@@ -1531,7 +1555,8 @@ func issuedOf(declared credential.IssuerDeclaration, result credential.IssueResu
 	case credential.IssuedLease:
 		return credentialhost.Issued{
 			Type: declared.Produces, Material: lease.Material, Expiry: lease.Expiry, RenewAfter: lease.RenewAfter,
-			Renewable: lease.Renewable, State: lease.IssuerPrivateState, Audience: slices.Clone(lease.Target),
+			Renewable: lease.Renewable, State: lease.IssuerPrivateState, RevocationHandle: lease.RevocationHandle, Unrevocable: lease.Unrevocable,
+			Audience: slices.Clone(lease.Target),
 		}, nil
 	case credential.Pending:
 		clear(lease.Handle)

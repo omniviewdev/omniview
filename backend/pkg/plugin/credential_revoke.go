@@ -46,8 +46,15 @@ import (
 // before it could be revoked. What waits for something other than time waits for it: an issuer whose plugin is not running (a bind wakes
 // it), a login that was rejected (replacing it wakes it), a store that is locked (read again every revokeStoreRetry).
 //
-// Nothing here is in a log, an error or an event but fixed words and plugin IDs: the handle, the state and the IDs of the logins of a
-// lease are what the issuer gave, and are secret wherever they are.
+// What a lease is revoked by. The revocation handle that the issuer stated with the lease (credential.revocation-handle.v1), and nothing
+// else of what the issuer gave: the private state that renews a lease may hold the credential itself, so the host never writes it down,
+// keeps it in the lease cache for the renewal alone, and never gives it to the engine. A lease whose issuer stated it unrevocable, or
+// stated nothing to revoke it by, is no duty. An entry of the journal that the bind of the issuer's plugin cannot address now (the plugin
+// was replaced by a build that does not agree to the handle, so that only the state could name the lease, which the host never kept) is
+// settled as one that the issuer cannot end, and the issuer is not called (ask).
+//
+// Nothing here is in a log, an error or an event but fixed words and plugin IDs: the handle, the revocation handle and the IDs of the
+// logins of a lease are what the issuer gave, and are secret wherever they are.
 
 const (
 	// revokeAttemptTimeout is how long one call to an issuer may take, on the engine's clock.
@@ -234,6 +241,11 @@ type revokeItem struct {
 	// replaced says that a login that the item reads was replaced while an attempt for it was under way. The attempt may end by saying that a
 	// login needs a person, the one that it read, which is not the login now: the item then goes again at once.
 	replaced bool
+	// late is the revocation handle that a renewal answered with after the lease was retired, which the next attempt asks with in place of the
+	// one that the retirement had, and handleSeq counts such answers: an attempt that began under an earlier count asked with a handle that
+	// is not the lease's now, and what the issuer said of it settles nothing.
+	late      []byte
+	handleSeq uint64
 	// journaled says that the journal holds the lease live, which bounds it: the cap of the engine is for the leases that it does not hold.
 	journaled bool
 	// done is the verdict of an item that needs no call (a lease that ended of itself).
@@ -256,6 +268,8 @@ type revokeItem struct {
 func (it *revokeItem) wipe() {
 	it.secret.wipe()
 	it.secret = nil
+	clear(it.late)
+	it.late = nil
 }
 
 // revokeInfo is what a barrier can ask of a lease that is owed.
@@ -270,9 +284,9 @@ type revokeInfo struct {
 }
 
 // renewal is what the engine knows of the renewals of one lease that is served. The cache retires the lease with the expiry that it holds and
-// with the private state, which are the lease's only when every renewal that was made is one that the cache took.
+// with the revocation handle, which are the lease's only when every renewal that was made is one that the cache took.
 type renewal struct {
-	// protectedValue makes every rendering of it a fixed word: it holds the private state that the issuer gave.
+	// protectedValue makes every rendering of it a fixed word: it holds the revocation handle that the issuer gave.
 	protectedValue
 	// bound is the last instant that the lease can be alive when a renewal was asked and has not answered well: the renewal may have made
 	// the lease live longer, and its answer been lost. It is the zero time when no renewal waits for an answer.
@@ -280,9 +294,10 @@ type renewal struct {
 	// answered is the expiry that the last renewal that answered well gave. The cache holds it once it has taken the answer, and does not
 	// when the lease ended while the renewal was under way, or the cache refused the answer. It is the zero time when none answered.
 	answered time.Time
-	// state is the private state that came back with that answer: the engine's own copy, because a cache that does not take the answer wipes
-	// its copy, and the state that the lease is retired with is then the one that the issuer gave before.
-	state []byte
+	// handle is the revocation handle that came back with that answer, and none when the issuer stated the lease unrevocable in it: the
+	// engine's own copy, because a cache that does not take the answer wipes its copy, and the handle that the lease is retired with is
+	// then the one that the issuer gave before.
+	handle []byte
 }
 
 // untaken says whether the last renewal that answered well is one that the cache did not take, by the expiry that it held when it retired the
@@ -297,8 +312,8 @@ func (rn renewal) mayHaveRun(held time.Time) bool {
 	return !rn.bound.IsZero() || rn.untaken(held)
 }
 
-// wipe overwrites the state that the last renewal came back with.
-func (rn renewal) wipe() { clear(rn.state) }
+// wipe overwrites the revocation handle that the last renewal came back with.
+func (rn renewal) wipe() { clear(rn.handle) }
 
 // revoker is the engine.
 type revoker struct {
@@ -392,8 +407,8 @@ func (r *revoker) isServing(operation string) bool {
 }
 
 // retired is what the lease cache says when a lease of an issuer that revokes is not used any more. It copies what it needs and
-// returns: nothing that the engine does for the lease is waited for. A lease that came with no state is no duty (it was recorded as one
-// that the issuer cannot end when it was issued), unless a renewal that the cache did not take gave it one.
+// returns: nothing that the engine does for the lease is waited for. A lease that came with no revocation handle is no duty (it was
+// recorded as one that the issuer cannot end when it was issued), unless a renewal that the cache did not take gave it one.
 func (r *revoker) retired(call credentialhost.RetireCall) {
 	if r.owe(call) {
 		r.tell(call.Operation)
@@ -417,13 +432,14 @@ func (r *revoker) owe(call credentialhost.RetireCall) bool {
 		delete(r.refused, call.Operation)
 		return false
 	}
-	// The cache retires a lease with what it holds, which is not what the issuer gave last when a renewal answered and the cache did not take
-	// the answer: the state that the answer came back with is then the one that finds the lease.
-	state := call.State
-	if renewals.untaken(call.Expiry) && len(renewals.state) != 0 {
-		state = renewals.state
+	// The cache retires a lease with what it holds, which is not what the issuer stated last when a renewal answered and the cache did not
+	// take the answer: the revocation handle that the answer came back with is then the one that finds the lease, and none says that the
+	// issuer stated the lease unrevocable in it.
+	handle := call.RevocationHandle
+	if renewals.untaken(call.Expiry) {
+		handle = renewals.handle
 	}
-	if len(state) == 0 {
+	if len(handle) == 0 {
 		return false
 	}
 	// A renewal may have made the lease live longer than the expiry that the cache holds: its answer was lost, or the cache did not take it
@@ -435,7 +451,7 @@ func (r *revoker) owe(call credentialhost.RetireCall) bool {
 		notAfter: later(boundOf(later(call.Expiry, renewals.answered), now), renewals.bound), listed: false, done: nil, pending: nil, tries: 0, refused: 0, reason: reasonNone, nextAt: now,
 		parked: false, flying: false, cancel: nil, journaled: journaled, gone: false,
 		secret: &journalSecret{
-			protectedValue: protectedValue{}, handle: bytes.Clone(call.Handle), revision: max(call.Revision, 1), state: bytes.Clone(state),
+			protectedValue: protectedValue{}, handle: bytes.Clone(call.Handle), revision: max(call.Revision, 1), revocation: bytes.Clone(handle),
 			inputs: maps.Clone(call.Recipe.Inputs),
 		},
 	}
@@ -580,10 +596,16 @@ func (r *revoker) run(ctx context.Context, it *revokeItem) {
 	defer r.wg.Done()
 	defer it.cancel()
 	var verdict revokeVerdict
+	seq := r.adoptLate(it)
 	if it.pending != nil {
 		verdict = *it.pending
 	} else {
 		verdict = r.guarded(ctx, it)
+		if verdict.counted && r.lateSeq(it) != seq {
+			// A renewal answered after the lease was retired, and its handle came while this attempt was under way: what the issuer said of the
+			// handle that the attempt asked with settles nothing now. The item goes round again, with the handle that the lease has.
+			verdict = retry(reasonNotNow)
+		}
 	}
 	if verdict.refused {
 		it.refused++
@@ -654,7 +676,7 @@ func (r *revoker) attempt(ctx context.Context, it *revokeItem) revokeVerdict {
 	if !proceed {
 		return verdict
 	}
-	if it.secret == nil {
+	if r.heldSecret(it) == nil {
 		defer secret.wipe()
 	}
 	return r.ask(ctx, it, secret)
@@ -666,8 +688,8 @@ func storeVerdict() revokeVerdict { return retry(reasonStoreLocked).after(revoke
 // secretOf is what the lease is revoked by: what the cache retired it with, until the journal has that, and the journal's entry after
 // it. It answers a verdict, and false, when there is nothing to revoke by.
 func (r *revoker) secretOf(ctx context.Context, it *revokeItem) (*journalSecret, revokeVerdict, bool) {
-	if it.secret != nil {
-		return it.secret, dropped(), true
+	if held := r.heldSecret(it); held != nil {
+		return held, dropped(), true
 	}
 	entry, err := r.journal.read(ctx, it.operation)
 	switch {
@@ -675,9 +697,9 @@ func (r *revoker) secretOf(ctx context.Context, it *revokeItem) (*journalSecret,
 	case errors.Is(err, errLeaseNotJournaled) && it.listed:
 		// The entry is the journal's, and what it holds cannot be read by this host: nothing can be tried, which is said once.
 		written, stop := r.within(ctx, revokeRecordTimeout)
-		aerr := r.journal.abandon(written, it.operation)
+		_, aerr := r.abandoned(written, it)
 		stop()
-		if aerr == nil || errors.Is(aerr, errLeaseSettled) || errors.Is(aerr, errLeaseNotJournaled) {
+		if aerr == nil {
 			return nil, dropped(), false
 		}
 		return nil, storeVerdict(), false
@@ -720,8 +742,10 @@ func (r *revoker) ask(ctx context.Context, it *revokeItem, secret *journalSecret
 		return retry(reasonPluginNotRunning).waiting()
 	}
 	declared, ok := issuerDeclared(process.declarations, it.issuer)
-	if !ok || declared.Revocation != credential.Explicit || !declared.Revokes ||
+	if !ok || declared.Revocation != credential.Explicit || !declared.Revokes || !process.agrees(protocol.FeatureRevocationHandle) ||
 		(len(secret.inputs) != 0 && !process.agrees(protocol.FeatureLeaseInputs)) {
+		// The issuer does not revoke now, or the bind cannot name the lease: the plugin was replaced by a build that does not agree to the
+		// revocation handle, which is all that the host kept of the lease (a bind that agreed refuses a call that names it by its state).
 		return ended(leaseUnknown, reasonIssuerCannot)
 	}
 	operation, verdict, proceed := r.begin(ctx, it, process, secret.inputs)
@@ -740,8 +764,9 @@ func (r *revoker) ask(ctx context.Context, it *revokeItem, secret *journalSecret
 	callCtx, cancel := r.within(ctx, revokeAttemptTimeout)
 	defer cancel()
 	observed, err := process.issuer.Revoke(callCtx, credential.LeaseOperation{
-		IssuerID: declared.ID, OperationID: newRevokeOperation(), LeaseHandle: secret.handle, IssuerPrivateState: secret.state,
-		PendingHandle: nil, Revision: secret.revision, Silent: true, MaxTTL: 0, Inputs: sources, ProtectedPromptAnswer: nil,
+		IssuerID: declared.ID, OperationID: newRevokeOperation(), LeaseHandle: secret.handle, IssuerPrivateState: nil,
+		RevocationHandle: secret.revocation, PendingHandle: nil, Revision: secret.revision, Silent: true, MaxTTL: 0, Inputs: sources,
+		ProtectedPromptAnswer: nil,
 	})
 	return r.classify(callCtx, operation, observed, err)
 }
@@ -839,6 +864,9 @@ const (
 
 // record writes the verdict in the entry of the lease.
 func (r *revoker) record(ctx context.Context, it *revokeItem, v revokeVerdict, next time.Time) (recordOutcome, error) {
+	// A handle that a late renewal answer gave while the attempt was under way goes into the journal's entry with the verdict, in place of the one
+	// that the attempt asked with: the item's secret is what the entry is given.
+	r.adoptLate(it)
 	if v.drop {
 		return recordedGone, nil
 	}
@@ -846,7 +874,7 @@ func (r *revoker) record(ctx context.Context, it *revokeItem, v revokeVerdict, n
 	err := r.journal.update(ctx, it.operation, func(e *journalEntry) error {
 		if it.secret != nil && e.secret != nil {
 			e.secret.wipe()
-			e.secret.handle, e.secret.revision, e.secret.state = bytes.Clone(it.secret.handle), it.secret.revision, bytes.Clone(it.secret.state)
+			e.secret.handle, e.secret.revision, e.secret.revocation = bytes.Clone(it.secret.handle), it.secret.revision, bytes.Clone(it.secret.revocation)
 		}
 		if e.cause == "" {
 			e.cause, e.ended = it.cause, it.ended
@@ -869,15 +897,30 @@ func (r *revoker) record(ctx context.Context, it *revokeItem, v revokeVerdict, n
 	case err == nil:
 		return recordedEntry, nil
 	case errors.Is(err, errLeaseSettled) && it.secret != nil && v.state.live():
-		// The entry was settled when the lease was issued with no state (the issuer could not end it), and the lease has state now: a
-		// renewal brought it, and the journal could not take the entry back then (renewed: it was full, or the store could not be written).
-		// The lease is still owed, from what the cache retired it with.
+		// The entry was settled when the lease was issued with nothing to revoke it by (the issuer could not end it), and the lease has a
+		// revocation handle now: a renewal stated one, and the journal could not take the entry back then (renewed: it was full, or the
+		// store could not be written). The lease is still owed, from what the cache retired it with.
 		return recordedLoose, nil
 	case errors.Is(err, errLeaseSettled):
 		return recordedGone, nil
 	case errors.Is(err, errLeaseNotJournaled) && it.secret != nil:
 		return recordedLoose, nil
+	case errors.Is(err, errLeaseNotJournaled) && it.listed:
+		// The entry is the journal's and holds what this host cannot read (a layout that it does not read, or damage), so the verdict
+		// cannot be written in it: it is settled as one that nothing can be tried for, which erases what it holds, whatever the attempt
+		// came to.
+		return r.abandoned(ctx, it)
 	case errors.Is(err, errLeaseNotJournaled):
+		return recordedGone, nil
+	}
+	return recordedNone, err
+}
+
+// abandoned settles the entry of a listed lease whose secret this host cannot read as one that nothing can be tried for (abandon), which
+// erases the secret, and says where that leaves the item: gone from the engine, or tried again when the store cannot be written.
+func (r *revoker) abandoned(ctx context.Context, it *revokeItem) (recordOutcome, error) {
+	err := r.journal.abandon(ctx, it.operation)
+	if err == nil || errors.Is(err, errLeaseSettled) || errors.Is(err, errLeaseNotJournaled) {
 		return recordedGone, nil
 	}
 	return recordedNone, err
@@ -1159,16 +1202,66 @@ func (r *revoker) noteRaised(operation string, bound time.Time) {
 	r.renewals[operation] = noted
 }
 
-// noteRenewed says that the renewal answered well, with the expiry and the private state that the issuer gave: what it made of the lease is
-// known, and it is for the cache to take. The cache holds that expiry once it has taken the answer, and a lease that it retires with another
-// is one whose renewal it did not take (retired). A lease that was retired meanwhile is not noted again.
-func (r *revoker) noteRenewed(operation string, answered time.Time, state []byte) {
+// noteRenewed says that the renewal answered well, with the expiry and the revocation handle that the issuer gave (none when it stated the
+// lease unrevocable): what it made of the lease is known, and it is for the cache to take. The cache holds that expiry once it has taken the
+// answer, and a lease that it retires with another is one whose renewal it did not take (retired). A lease that was retired meanwhile is not
+// noted again, which is what false says: the answer is then late (lateHandle).
+func (r *revoker) noteRenewed(operation string, answered time.Time, handle []byte) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if noted, held := r.renewals[operation]; held {
-		noted.wipe()
-		r.renewals[operation] = renewal{protectedValue: protectedValue{}, bound: time.Time{}, answered: answered, state: bytes.Clone(state)}
+	noted, held := r.renewals[operation]
+	if !held {
+		return false
 	}
+	noted.wipe()
+	r.renewals[operation] = renewal{protectedValue: protectedValue{}, bound: time.Time{}, answered: answered, handle: bytes.Clone(handle)}
+	return true
+}
+
+// lateHandle gives the item that owes the lease the revocation handle that a renewal answered with after the lease was retired, for the next
+// attempt, and says whether such an item took it: an item that ended (the lease was revoked by the handle that the retirement had, and the
+// answer came after) does not.
+func (r *revoker) lateHandle(operation string, handle []byte) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	it, held := r.items[operation]
+	if !held || it.gone || it.done != nil {
+		return false
+	}
+	clear(it.late)
+	it.late = bytes.Clone(handle)
+	it.handleSeq++
+	return true
+}
+
+// adoptLate makes the handle that a late answer gave the one that the attempt that begins asks with, and returns the count of late answers
+// that the attempt is under. The journal's own entry, which an attempt reads when the item holds no secret, has the handle already.
+func (r *revoker) adoptLate(it *revokeItem) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if it.late != nil {
+		if held := it.secret; held != nil {
+			it.secret = &journalSecret{protectedValue: protectedValue{}, handle: held.handle, revision: held.revision, revocation: it.late, inputs: held.inputs}
+		} else {
+			clear(it.late)
+		}
+		it.late = nil
+	}
+	return it.handleSeq
+}
+
+// lateSeq is the count of the late answers that the item has had.
+func (r *revoker) lateSeq(it *revokeItem) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return it.handleSeq
+}
+
+// heldSecret is what the item holds of the lease's secret: what the cache retired it with, or the handle that a late answer gave.
+func (r *revoker) heldSecret(it *revokeItem) *journalSecret {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return it.secret
 }
 
 // hasRoom says whether the engine can hold one more lease. A lease that an issuer makes when it cannot is one that nothing could revoke if it
@@ -1216,6 +1309,7 @@ func wipeIssued(issued credentialhost.Issued) {
 		clear(value)
 	}
 	clear(issued.State)
+	clear(issued.RevocationHandle)
 }
 
 // leaseEntry is the entry of a lease that an issue of the call made, written down as served, or as one that the issuer cannot end.
@@ -1230,23 +1324,24 @@ func (b issuedBackend) leaseEntry(call credentialhost.IssueCall, issued credenti
 		typeID: call.Recipe.Type, label: call.Recipe.Label, created: now.UTC(), ended: time.Time{},
 		notAfter: boundOf(later(expiry, now.Add(call.MaxTTL)), now).UTC(), last: time.Time{}, next: time.Time{}, settled: time.Time{}, attempts: 0,
 		secret: &journalSecret{
-			protectedValue: protectedValue{}, handle: bytes.Clone(call.Handle), revision: 1, state: bytes.Clone(issued.State),
+			protectedValue: protectedValue{}, handle: bytes.Clone(call.Handle), revision: 1, revocation: bytes.Clone(issued.RevocationHandle),
 			inputs: maps.Clone(call.Recipe.Inputs),
 		},
 	}
 }
 
-// noted writes the lease that an issuer made down before the cache serves it. A lease that came with no state is not a duty: it is
-// recorded as one that the issuer cannot end, and served. A lease that cannot be written down is not served: it is revoked at once from
-// what the host holds, and the issue is answered as a failure that may end.
+// noted writes the lease that an issuer made down before the cache serves it. A lease that came with no revocation handle is not a duty:
+// it is recorded as one that the issuer cannot end (the issuer stated it unrevocable, or stated nothing to revoke it by), and served. A
+// lease that cannot be written down is not served: it is revoked at once from what the host holds, and the issue is answered as a failure
+// that may end. The private state that came with the lease is not written, and not given to the engine: the cache keeps it for the renewal.
 func (b issuedBackend) noted(ctx context.Context, call credentialhost.IssueCall, issued credentialhost.Issued) (credentialhost.Issued, error) {
 	now := b.revoker.clock.Now()
 	entry := b.leaseEntry(call, issued, now)
 	defer entry.wipe()
-	if len(issued.State) == 0 {
+	if len(issued.RevocationHandle) == 0 {
 		entry.secret.wipe()
 		entry.secret = nil
-		entry.settle(leaseUnknown, reasonNoState, now)
+		entry.settle(leaseUnknown, withoutHandle(issued), now)
 		_ = b.journal.create(ctx, entry) // A history that cannot be written is no reason to refuse a lease that is made.
 		b.revoker.tell(call.Operation)
 		return issued, nil
@@ -1261,7 +1356,8 @@ func (b issuedBackend) noted(ctx context.Context, call credentialhost.IssueCall,
 		b.logger.Warnw(ctx, "a lease could not be written down and is revoked at once", "pluginID", call.Recipe.Issuer.Plugin, "reason", "journal")
 		b.revoker.retired(credentialhost.RetireCall{
 			Recipe: call.Recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: call.Operation,
-			Cause: credentialhost.CauseDiscarded, Handle: call.Handle, Revision: 0, Expiry: expiry, State: issued.State,
+			Cause: credentialhost.CauseDiscarded, Handle: call.Handle, Revision: 0, Expiry: expiry, RevocationHandle: issued.RevocationHandle,
+			Unrevocable: false,
 		})
 		wipeIssued(issued)
 		return credentialhost.Issued{}, credentialhost.ErrUnavailable
@@ -1271,7 +1367,7 @@ func (b issuedBackend) noted(ctx context.Context, call credentialhost.IssueCall,
 }
 
 // mayHaveMade records an issue that the issuer was asked and that ended in a way that may have made a lease that the host never learned
-// of (a deadline, a lost connection, an answer that the SDK refused), as one that it cannot revoke: there is no handle and no state to
+// of (a deadline, a lost connection, an answer that the SDK refused), as one that it cannot revoke: there is no revocation handle to
 // revoke it by, and the history says that there may be a lease. It is recorded once for each recipe in revokeUnknownEvery.
 func (b issuedBackend) mayHaveMade(call credentialhost.IssueCall, err error) {
 	if !errors.Is(err, credentialhost.ErrUnavailable) && !errors.Is(err, credentialhost.ErrPermanent) {
@@ -1319,36 +1415,77 @@ func (b issuedBackend) raise(ctx context.Context, call credentialhost.RenewCall)
 	return err
 }
 
-// renewed keeps the private state that a renewal came back with, which is what the issuer needs to find the lease now, and says what the
-// renewal gave (noteRenewed). It is best effort: the lease cache retires the lease with the latest state, which is what the engine revokes
-// by first, and the engine revokes by its own copy of it when the cache did not take the answer. A lease that has no live entry, and that
-// the renewal gave a state, is written down as one that can be revoked (takeBack).
+// withoutHandle is why a lease that has no revocation handle has nothing to revoke it by: the issuer stated it unrevocable, which it says
+// of a lease that nothing ends before it expires, or it stated nothing, which the SDK refuses of an issuer that revokes and a test may not.
+func withoutHandle(issued credentialhost.Issued) leaseReason {
+	if issued.Unrevocable {
+		return reasonIssuerCannot
+	}
+	return reasonNoState
+}
+
+// renewed keeps the revocation handle that a renewal came back with, which is what the issuer needs to find the lease now (the statement of
+// a renewal replaces the earlier one), and says what the renewal gave (noteRenewed). It is best effort: the lease cache retires the lease
+// with the latest handle, which is what the engine revokes by first, and the engine revokes by its own copy of it when the cache did not
+// take the answer. A renewal that states the lease unrevocable ends the duty to revoke it: its entry is settled, with no handle. A lease
+// that has no live entry, and that the renewal gave a handle, is written down as one that can be revoked (takeBack). The private state that
+// came back is the cache's, for the next renewal, and is written nowhere.
 func (b issuedBackend) renewed(ctx context.Context, call credentialhost.RenewCall, issued credentialhost.Issued) {
+	retiredMeanwhile := false
 	if answered, finite := issued.Expiry.ExpiresAt(); finite {
-		b.revoker.noteRenewed(call.IssueOperation, answered, issued.State)
+		retiredMeanwhile = !b.revoker.noteRenewed(call.IssueOperation, answered, issued.RevocationHandle)
 	}
 	err := b.journal.update(ctx, call.IssueOperation, func(e *journalEntry) error {
-		if bytes.Equal(e.secret.state, issued.State) {
+		if len(issued.RevocationHandle) == 0 {
+			e.settle(leaseUnknown, withoutHandle(issued), b.revoker.clock.Now())
+			return nil
+		}
+		if bytes.Equal(e.secret.revocation, issued.RevocationHandle) {
 			return errLeaseUnchanged
 		}
-		clear(e.secret.state)
-		e.secret.state = bytes.Clone(issued.State)
+		clear(e.secret.revocation)
+		e.secret.revocation = bytes.Clone(issued.RevocationHandle)
 		return nil
 	})
-	if len(issued.State) != 0 && (errors.Is(err, errLeaseSettled) || errors.Is(err, errLeaseNotJournaled)) {
+	switch {
+	case err == nil && len(issued.RevocationHandle) == 0:
+		b.revoker.tell(call.IssueOperation) // The lease is no duty now.
+	case len(issued.RevocationHandle) != 0 && (errors.Is(err, errLeaseSettled) || errors.Is(err, errLeaseNotJournaled)):
 		if err = b.takeBack(ctx, call, issued); err == nil {
 			b.revoker.tell(call.IssueOperation) // The entry was history, or there was none, and the lease is served now.
 		}
 	}
+	if retiredMeanwhile && len(issued.RevocationHandle) != 0 {
+		b.lateAnswer(call, issued)
+	}
 	if err != nil && !errors.Is(err, errLeaseNotJournaled) && !errors.Is(err, errLeaseSettled) {
-		b.logger.Warnw(ctx, "the private state of a renewed lease could not be written down", "pluginID", call.Recipe.Issuer.Plugin, "reason", "journal")
+		b.logger.Warnw(ctx, "the revocation handle of a renewed lease could not be written down", "pluginID", call.Recipe.Issuer.Plugin, "reason", "journal")
 	}
 }
 
-// takeBack writes a lease down as one that is served, when the journal holds no live entry for it and a renewal gave it the private state: its
-// entry was settled because the issuer gave nothing to revoke it by, or there is none (the history of such a lease could not be written when it
-// was made, or was pruned since). The lease can be revoked now, and a host that is restarted before the cache retires it revokes it from the
-// journal. It is the engine's as any lease that was written down as served is. An entry that is settled for another reason stays as it is.
+// lateAnswer is what a renewal that answered after the lease was retired comes to: the handle that it gave is the one that finds the lease now,
+// and the lease that it made may live on. The item that owes the lease asks with it from its next attempt on (and an attempt that is under way
+// settles nothing), and a lease that no item owes any more, since it was revoked by the handle that the retirement had, is owed again from
+// memory: the journal settled it.
+func (b issuedBackend) lateAnswer(call credentialhost.RenewCall, issued credentialhost.Issued) {
+	if b.revoker.lateHandle(call.IssueOperation, issued.RevocationHandle) {
+		return
+	}
+	expiry, finite := issued.Expiry.ExpiresAt()
+	if !finite {
+		expiry = time.Time{}
+	}
+	b.revoker.retired(credentialhost.RetireCall{
+		Recipe: call.Recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: call.IssueOperation, Cause: credentialhost.CauseDiscarded,
+		Handle: call.Handle, Revision: call.Revision, Expiry: expiry, RevocationHandle: issued.RevocationHandle, Unrevocable: false,
+	})
+}
+
+// takeBack writes a lease down as one that is served, when the journal holds no live entry for it and a renewal gave it a revocation handle:
+// its entry was settled because the issuer gave nothing to revoke it by, or there is none (the history of such a lease could not be written
+// when it was made, or was pruned since). The lease can be revoked now, and a host that is restarted before the cache retires it revokes it
+// from the journal. It is the engine's as any lease that was written down as served is. An entry that is settled for another reason stays
+// as it is.
 func (b issuedBackend) takeBack(ctx context.Context, call credentialhost.RenewCall, issued credentialhost.Issued) error {
 	issue := credentialhost.IssueCall{
 		Recipe: call.Recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: call.IssueOperation, MaxTTL: call.MaxTTL, Handle: call.Handle,

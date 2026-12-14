@@ -17,18 +17,60 @@ import (
 
 // The vault is tested behind the SDK's own transports, as the plugin that it is: the declarations that the host admits, the checks that the SDK
 // makes of each lease, and the classes that a failure reaches the host as. The host that is scripted offers only what the Omniview host offers
-// (the material, the callbacks, the slots, the issuers, the parameters of an issuer, the AWS type, the inputs of a revocation and the presentation of declarations), so
+// (the material, the callbacks, the slots, the issuers, the parameters of an issuer, the AWS type, the inputs of a revocation, the revocation handle and the presentation of declarations), so
 // that nothing here needs an extension that the host does not negotiate.
 
 func mountVault(t *testing.T) (*credentialtest.Harness, *timeutil.FakeClock) {
 	t.Helper()
+	h, moving, _ := mountVaultOn(t, true)
+	return h, moving
+}
+
+// mountVaultOn mounts the vault behind a host that negotiates the revocation handle (credential.revocation-handle.v1) when handle is set, as the Omniview
+// host does, and behind one that does not when it is not, as every host did before it, and returns the vault as well.
+func mountVaultOn(t *testing.T, handle bool) (*credentialtest.Harness, *timeutil.FakeClock, *vault) {
+	t.Helper()
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
 	v.origin = "https://127.0.0.1:18200"
-	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer(), v.explicitIssuer()}, Slots: slots()},
-		credentialtest.WithClock(moving),
-		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience))
-	return h, moving
+	options := []credentialtest.Option{credentialtest.WithClock(moving), credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience)}
+	if handle {
+		options = append(options, credentialtest.WithFeatures(protocol.FeatureRevocationHandle))
+	}
+	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer(), v.explicitIssuer()}, Slots: slots()}, options...)
+	return h, moving, v
+}
+
+// The explicit issuer states the ID of its token as the revocation handle of the lease, and is revoked by it on a host that negotiated the handle,
+// which gives it nothing else to revoke by. On a host that did not, which is how every host named a lease before credential.revocation-handle.v1, the SDK
+// drops the handle and the host gives it the state, which is the ID too. Either way the vault ends the token, once, by its ID.
+func TestTheExplicitIssuerIsRevokedByItsHandleOnAHostThatNegotiatedItAndByItsStateOnOneThatDidNot(t *testing.T) {
+	for name, negotiated := range map[string]bool{"a host that negotiated the handle": true, "a host that did not": false} {
+		t.Run(name, func(t *testing.T) {
+			h, _, v := mountVaultOn(t, negotiated)
+			if _, err := h.Discover(t.Context(), explicitIssuerID); err != nil {
+				t.Fatal(err)
+			}
+			result, err := h.Issue(t.Context(), explicitIssuerID, "fixed", credentialtest.Attempt{MaxTTL: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			handle := h.RevocationHandle(result)
+			if negotiated != (len(handle) != 0) || h.Unrevocable(result) {
+				t.Fatalf("the lease has its handle on a host that negotiated it, and on none that did not: %q, unrevocable %t", handle, h.Unrevocable(result))
+			}
+
+			observed, err := h.Revoke(t.Context(), result)
+
+			if err != nil || observed.Outcome != credential.ObservationRevoked {
+				t.Fatalf("a revocation of the lease: %+v %v", observed, err)
+			}
+			revoked := v.listRevoked()
+			if len(revoked) != 1 || revoked[0].Candidate != "fixed" || (negotiated && revoked[0].ID != string(handle)) {
+				t.Fatalf("the vault ended the token that the lease is of, once: %+v (handle %q)", revoked, handle)
+			}
+		})
+	}
 }
 
 // The plugin describes itself with its words to a host that negotiated the presentation of declarations, as the Omniview host does since SDK

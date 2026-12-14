@@ -19,8 +19,11 @@ import (
 // The lease journal. A credential that an issuer makes, and that only a revocation ends (the issuer declares explicit revocation), is a
 // duty of the host from the moment the issuer has made it: the host owes the service a revocation once it stops using the lease, and it
 // must still owe it after a crash, an issuer that is stopped, a store that is locked or a restart. So the host writes every such lease
-// down, before it serves it, with what the issuer needs to revoke it by, and works from that record afterwards. A lease that came back
-// with nothing to revoke it by is not a duty and is not written down as one: it is recorded as one that the issuer cannot end.
+// down, before it serves it, with the handle that the issuer stated with it to revoke it by (credential.revocation-handle.v1), and works
+// from that record afterwards. A lease that came back with nothing to revoke it by (the issuer stated that nothing ends it before it
+// expires, or stated nothing) is not a duty and is not written down as one: it is recorded as one that the issuer cannot end. The host
+// never writes down what renews a lease, the issuer's private state: it may hold the credential itself, and the host holds it in memory,
+// for the renewal and nothing else.
 //
 // The record. A lease is one record of kind credentialstore.KindCredential, owned by credentialstore.HostOwner, as the recipes and the
 // credentials that were entered are, and not a kind of its own: the store's kinds are closed, and a record of another kind damages the
@@ -44,29 +47,33 @@ import (
 //	                 and a margin); last and next the last try to revoke it and the next; settled when the record reached an end.
 //	                 RFC 3339 with nanoseconds, in UTC, and empty when unset
 //	  attempts       how many times the host asked the issuer to revoke it
-//	secret    sealed with the record, and the only place that holds what the issuer gave: the layout byte, 1, then
-//	            u8 handle length, 16 | handle | u64 revision | u32 state length | the issuer's private state |
+//	secret    sealed with the record, and the only place that holds what the issuer gave: the layout byte, 2, then
+//	            u8 handle length, 16 | handle | u64 revision | u16 revocation handle length, 1 to 512 | revocation handle |
 //	            u8 count of inputs | for each, in the order of the names: u8 name length | name | u8 ID length | ID
-//	          The handle is the host's own and an address at the issuer, never an authority by itself. The state is what the issuer needs
-//	          to find the lease, and for a lease that can be renewed it may hold the credential itself: it is secret everywhere, held
+//	          The handle is the host's own and an address at the issuer, never an authority by itself. The revocation handle is what the
+//	          issuer stated with the lease, which a revocation names the lease by and a renewal replaces: it is secret everywhere, held
 //	          here only, and never in a log, an error, an event or the meta. The inputs are the credentials that the issuer signs in
-//	          with to revoke, by the name of its input: IDs, not material. The material of the lease is never kept.
+//	          with to revoke, by the name of its input: IDs, not material. The material of the lease is never kept, and neither is the
+//	          issuer's private state, which renews the lease and may hold the credential itself. Layout 1 held that state: this host reads
+//	          no entry in it, and abandons one that it finds, which erases its secret.
 //
 // States.
 //
 //	serving      written before the lease is served: the host owes a revocation once it stops using it
 //	owed         the host stopped using it (cause) and has not yet had the issuer confirm that it is ended
 //	revoked      the issuer confirmed it
-//	unknown      the host cannot say: the issuer cannot end this kind of lease, or gave nothing to revoke it by, or an attempt to make
-//	             the lease ended in a way that may have made one
+//	unknown      the host cannot say: the issuer cannot end this kind of lease, or this one (it stated it unrevocable), or gave nothing to
+//	             revoke it by, or its plugin no longer agrees to name a lease by a revocation handle, or an attempt to make the lease ended
+//	             in a way that may have made one
 //	failed       the host stopped trying: the issuer was removed, the login that revokes was deleted, the issuer refused for good, or the
 //	             lease ended of itself before it could be revoked
 //	not-needed   the lease reached its expiry
 //
 // An entry that is serving or owed is live, holds a secret and counts against the cap (journalLiveCap). The other three are settled:
 // they are rewritten with no secret at all, and kept as a history that a person can read after the recipe is gone, for a day and at most
-// journalHistoryCap of them, the oldest first. A settled entry is never changed again, but for one that was settled because the issuer gave
-// nothing to revoke the lease by: a renewal that brings the private state makes it live again (takeBack).
+// journalHistoryCap of them, the oldest first. A settled entry is never changed again, but for one that was written down, while its lease
+// is served, as one that the issuer cannot end because it stated nothing to revoke it by: a renewal that states a handle makes it live
+// again (takeBack), as the statement of a renewal replaces the earlier one.
 //
 // How it is written. Every change of the journal is one Put or Delete of the store, which is whole or not done, so that a crash leaves
 // an entry as it was or as it is to be, and never half of either. Every change that reads a record to write it back takes the gate of
@@ -83,8 +90,9 @@ const (
 	journalSource = "lease"
 	// journalIDPrefix begins the ID of every lease record.
 	journalIDPrefix = "lease-"
-	// journalSecretLayout is the first byte of the secret of a lease record.
-	journalSecretLayout byte = 1
+	// journalSecretLayout is the first byte of the secret of a lease record. Layout 1 held the issuer's private state, which no record of a
+	// lease may hold: this host reads no entry in it.
+	journalSecretLayout byte = 2
 	// The keys of the meta of a lease record, beside the ones that a recipe has too (storedMetaFormat, issuedMetaSource,
 	// storedMetaType, storedMetaLabel, storedMetaCreated, issuedMetaIssuerPlugin, issuedMetaIssuer): no others.
 	journalMetaState    = "state"
@@ -104,13 +112,14 @@ const (
 	journalLiveCap    = 128
 	journalHistoryCap = 32
 	journalHistoryAge = 24 * time.Hour
-	// maxJournalStateBytes is the most private state that the SDK admits of an issuer (credentialwire.MaxPrivateStateBytes), and
-	// maxJournalAttempts the most attempts that a record is read with.
-	maxJournalStateBytes = 16 << 10
-	maxJournalAttempts   = 1 << 20
-	// journalRevisionBytes is the size of a revision in the secret, and journalStateLenBytes the size of the length of the state.
-	journalRevisionBytes = 8
-	journalStateLenBytes = 4
+	// maxJournalHandleBytes is the most that a revocation handle has (credentialwire.MaxRevocationHandleBytes), and maxJournalAttempts
+	// the most attempts that a record is read with.
+	maxJournalHandleBytes = 512
+	maxJournalAttempts    = 1 << 20
+	// journalRevisionBytes is the size of a revision in the secret, and journalHandleLenBytes the size of the length of the revocation
+	// handle.
+	journalRevisionBytes  = 8
+	journalHandleLenBytes = 2
 	// causeRestart is why a lease is owed that the host found written down as served when it started: the host did not end cleanly, so
 	// it does not know whether the lease was still in use, and revokes it.
 	causeRestart credentialhost.RetireCause = "restart"
@@ -213,12 +222,13 @@ func validJournalCause(cause credentialhost.RetireCause) bool {
 type journalSecret struct {
 	protectedValue
 	// handle is the host's own handle of the lease, revision the revision that the lease was last served at (1 until it is retired,
-	// which is the least that the SDK admits), and state the issuer's private state. inputs are the credentials that the issuer signs in
-	// with to revoke the lease, by the name of its input.
-	handle   []byte
-	revision uint64
-	state    []byte
-	inputs   map[string]credentialhost.CredentialID
+	// which is the least that the SDK admits), and revocation the revocation handle that the issuer stated with the lease, which a
+	// renewal replaces and which a revocation names the lease by. inputs are the credentials that the issuer signs in with to revoke the
+	// lease, by the name of its input.
+	handle     []byte
+	revision   uint64
+	revocation []byte
+	inputs     map[string]credentialhost.CredentialID
 }
 
 // wipe overwrites the bytes that the secret holds.
@@ -227,12 +237,13 @@ func (s *journalSecret) wipe() {
 		return
 	}
 	clear(s.handle)
-	clear(s.state)
+	clear(s.revocation)
 }
 
 // valid says whether the secret is one that the journal writes.
 func (s *journalSecret) valid() bool {
-	if s == nil || len(s.handle) != storedHandleBytes || s.revision == 0 || len(s.state) > maxJournalStateBytes || len(s.inputs) > maxIssuerInputs {
+	if s == nil || len(s.handle) != storedHandleBytes || s.revision == 0 || len(s.revocation) == 0 || len(s.revocation) > maxJournalHandleBytes ||
+		len(s.inputs) > maxIssuerInputs {
 		return false
 	}
 	for name, id := range s.inputs {
@@ -416,12 +427,12 @@ func isJournalSummary(summary credentialstore.Summary) bool {
 
 // encodeJournalSecret is the secret of a live entry, which decodeJournalSecret reads.
 func encodeJournalSecret(s *journalSecret) []byte {
-	out := make([]byte, 0, 1+1+len(s.handle)+journalRevisionBytes+journalStateLenBytes+len(s.state)+1)
+	out := make([]byte, 0, 1+1+len(s.handle)+journalRevisionBytes+journalHandleLenBytes+len(s.revocation)+1)
 	out = append(out, journalSecretLayout, byte(len(s.handle))) //nolint:gosec // G115: the handle is storedHandleBytes long.
 	out = append(out, s.handle...)
 	out = binary.BigEndian.AppendUint64(out, s.revision)
-	out = binary.BigEndian.AppendUint32(out, uint32(len(s.state))) //nolint:gosec // G115: a state has at most maxJournalStateBytes bytes.
-	out = append(out, s.state...)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(s.revocation))) //nolint:gosec // G115: a revocation handle has at most maxJournalHandleBytes bytes.
+	out = append(out, s.revocation...)
 	out = append(out, byte(len(s.inputs))) //nolint:gosec // G115: an entry has at most maxIssuerInputs inputs.
 	for _, name := range slices.Sorted(maps.Keys(s.inputs)) {
 		id := s.inputs[name]
@@ -445,14 +456,14 @@ func decodeJournalSecret(secret []byte) (*journalSecret, bool) {
 	if raw := cur.take(journalRevisionBytes); len(raw) == journalRevisionBytes {
 		revision = binary.BigEndian.Uint64(raw)
 	}
-	state := bytes.Clone(cur.take(cur.u32()))
+	revocation := bytes.Clone(cur.take(bindingU16(&cur)))
 	count := cur.u8()
 	if cur.bad || count > maxIssuerInputs {
 		clear(handle)
-		clear(state)
+		clear(revocation)
 		return nil, false
 	}
-	decoded := &journalSecret{protectedValue: protectedValue{}, handle: handle, revision: revision, state: state, inputs: nil}
+	decoded := &journalSecret{protectedValue: protectedValue{}, handle: handle, revision: revision, revocation: revocation, inputs: nil}
 	if count > 0 {
 		decoded.inputs = make(map[string]credentialhost.CredentialID, count)
 	}
@@ -701,11 +712,13 @@ func (j *leaseJournal) update(ctx context.Context, operation string, change func
 	return nil
 }
 
-// takeBack makes an entry live again that was settled because the issuer gave nothing to revoke the lease by (reasonNoState), for a lease
-// that has something to revoke it by now: a renewal brought the private state. The entry is as one that is written before its lease is
-// served, with the secret, and its last instant is not before notAfter. Any other entry is refused with errLeaseSettled, as update refuses
-// a settled one: a live entry has nothing to take back, and an entry that reached an end for another reason is never changed again. It is
-// refused with errLeaseJournalFull when the journal holds as many live entries as it may. The secret stays the caller's to wipe.
+// takeBack makes an entry live again that was written down, while its lease was served, as one that the issuer cannot end because it stated
+// nothing to revoke it by (reasonNoState, or reasonIssuerCannot with no cause: the issuer stated the lease unrevocable), for a lease that has
+// something to revoke it by now: a renewal stated a revocation handle. The entry is as one that is written before its lease is served, with
+// the secret, and its last instant is not before notAfter. Any other entry is refused with errLeaseSettled, as update refuses a settled one:
+// a live entry has nothing to take back, and an entry that reached an end for another reason, one that has a cause among them (the host
+// stopped using the lease, and an attempt to revoke it said that the issuer cannot), is never changed again. It is refused with
+// errLeaseJournalFull when the journal holds as many live entries as it may. The secret stays the caller's to wipe.
 func (j *leaseJournal) takeBack(ctx context.Context, operation string, secret *journalSecret, notAfter time.Time) error {
 	ctx, view, leave, err := j.enter(ctx)
 	if err != nil {
@@ -716,7 +729,7 @@ func (j *leaseJournal) takeBack(ctx context.Context, operation string, secret *j
 	if err != nil {
 		return err
 	}
-	if entry.state != leaseUnknown || entry.reason != reasonNoState {
+	if entry.state != leaseUnknown || (entry.reason != reasonNoState && entry.reason != reasonIssuerCannot) || entry.cause != "" {
 		entry.wipe() // A live entry holds a secret that was read for this.
 		return errLeaseSettled
 	}

@@ -33,6 +33,9 @@ const (
 	revokeIssuerName = "vault"
 	// revokeCanary is text that an issuer says or holds and that must reach no log, error or rendering.
 	revokeCanary = "REVOKE-CANARY-4d2a91"
+	// revokeStatePrefix begins the private state that the scripted issuer returns with every lease, which renews it and may hold the credential
+	// itself: the host holds it in memory for a renewal, and it is in no record, no file, no call to revoke and no log.
+	revokeStatePrefix = "RENEWAL-STATE-5e71c3-"
 )
 
 // fakeRevokeClock is the engine's clock, which moves when a test says so and runs the calls that fall due.
@@ -258,7 +261,7 @@ func (rig *revokeRig) bindExplicit(plugin string) {
 	declared := process.declarations.Issuers[0]
 	declared.ID, declared.Revocation, declared.Revokes = rig.issuer, credential.Explicit, true
 	process.declarations.Issuers = []credential.IssuerDeclaration{declared}
-	process.agreed = []protocol.Feature{protocol.FeatureLeaseInputs}
+	process.agreed = []protocol.Feature{protocol.FeatureLeaseInputs, protocol.FeatureRevocationHandle}
 	rig.bindProcess(plugin, process)
 }
 
@@ -270,7 +273,9 @@ func (rig *revokeRig) issue(request credential.IssueRequest) (credential.IssueRe
 		return script(request)
 	}
 	lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(rig.clock.Now().Add(time.Hour)))
-	lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+	lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
+	// What renews the lease is the issuer's alone: the host holds it in memory for a renewal, and gives it to nothing else.
+	lease.IssuerPrivateState = []byte(revokeStatePrefix + request.OperationID)
 	return lease, nil
 }
 
@@ -288,6 +293,7 @@ func (rig *revokeRig) revoke(operation credential.LeaseOperation) (credential.Ob
 	call := revokeCall{at: rig.clock.Now(), op: operation}
 	call.op.LeaseHandle = bytes.Clone(operation.LeaseHandle)
 	call.op.IssuerPrivateState = bytes.Clone(operation.IssuerPrivateState)
+	call.op.RevocationHandle = bytes.Clone(operation.RevocationHandle)
 	rig.mu.Lock()
 	rig.calls = append(rig.calls, call)
 	answer := rig.answer
@@ -332,7 +338,7 @@ func (rig *revokeRig) retire(call credentialhost.IssueCall, issued credentialhos
 	expiry, _ := issued.Expiry.ExpiresAt()
 	rig.backend.Retire(credentialhost.RetireCall{
 		Recipe: call.Recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: call.Operation, Cause: cause, Handle: call.Handle,
-		Revision: 3, Expiry: expiry, State: issued.State,
+		Revision: 3, Expiry: expiry, RevocationHandle: issued.RevocationHandle, Unrevocable: issued.Unrevocable,
 	})
 }
 
@@ -397,9 +403,9 @@ func failing(err error) func(revokeCall) (credential.Observation, error) {
 	return func(revokeCall) (credential.Observation, error) { return credential.Observation{}, err }
 }
 
-// A lease of an issuer that revokes is written down before it is served, with what the issuer needs to find it by, and when the cache
-// retires it the issuer is asked to revoke it, with a fresh operation ID and what the entry holds, and the entry says that it is revoked,
-// with nothing of the issuer's left in it.
+// A lease of an issuer that revokes is written down before it is served, with the revocation handle that the issuer stated for it, and when
+// the cache retires it the issuer is asked to revoke it, with a fresh operation ID and the handle that the entry holds and no private state,
+// and the entry says that it is revoked, with nothing of the issuer's left in it.
 func TestALeaseOfAnIssuerThatRevokesIsWrittenDownBeforeItIsServedAndRevokedWhenItIsRetired(t *testing.T) {
 	rig := newRevokeRig(t)
 
@@ -408,7 +414,7 @@ func TestALeaseOfAnIssuerThatRevokesIsWrittenDownBeforeItIsServedAndRevokedWhenI
 	entry := rig.entry(call)
 	require.Equal(t, leaseServing, entry.state)
 	require.Equal(t, call.Handle, entry.secret.handle)
-	require.Equal(t, issued.State, entry.secret.state)
+	require.Equal(t, issued.RevocationHandle, entry.secret.revocation)
 	require.EqualValues(t, 1, entry.secret.revision)
 	require.Equal(t, issuerOne, entry.issuerPlugin)
 	require.Equal(t, issuedConsumer, entry.consumer)
@@ -421,7 +427,8 @@ func TestALeaseOfAnIssuerThatRevokesIsWrittenDownBeforeItIsServedAndRevokedWhenI
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1)
 	require.Equal(t, call.Handle, calls[0].op.LeaseHandle)
-	require.Equal(t, issued.State, calls[0].op.IssuerPrivateState)
+	require.Equal(t, issued.RevocationHandle, calls[0].op.RevocationHandle)
+	require.Empty(t, calls[0].op.IssuerPrivateState, "the state that renews the lease is never what names it to be revoked")
 	require.EqualValues(t, 3, calls[0].op.Revision, "the revision that the lease was served at")
 	require.True(t, calls[0].op.Silent)
 	require.Equal(t, rig.issuer, calls[0].op.IssuerID)
@@ -656,12 +663,16 @@ func TestALeaseThatEndedOfItselfIsNotRevokedAndAReplacedOneIsLeftAloneForAGrace(
 	})
 }
 
-// A lease that came back with no private state has nothing to revoke it by: it is served, and the history says that the issuer cannot end
-// it.
-func TestALeaseWithNoStateIsServedAndRecordedAsOneTheIssuerCannotEnd(t *testing.T) {
+// A lease whose issuer stated nothing to revoke it by (no revocation handle, and not that the lease is unrevocable) has nothing to revoke it
+// by: it is served, and the history says that the issuer gave nothing to end it by. The SDK refuses such a lease of an issuer that revokes, so
+// that this is what the host does with one that no peer admitted. The private state that comes with it is no handle: it is not what a
+// revocation names a lease by, and the host never writes it down.
+func TestALeaseWithNoRevocationHandleIsServedAndRecordedAsOneThatTheIssuerGaveNothingToEndBy(t *testing.T) {
 	rig := newRevokeRig(t)
-	rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
-		return credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour))), nil
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		lease := credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour)))
+		lease.IssuerPrivateState = []byte(revokeStatePrefix + request.OperationID)
+		return lease, nil
 	}
 
 	call, issued := rig.revokeAndSettle(1, credentialhost.CauseWithdrawn)
@@ -724,7 +735,8 @@ func TestALeaseThatCannotBeWrittenDownIsNotServedAndIsRevokedAtOnce(t *testing.T
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1, "the issuer is asked to end what it made")
 	require.Equal(t, call.Handle, calls[0].op.LeaseHandle)
-	require.Contains(t, string(calls[0].op.IssuerPrivateState), "state-of-"+call.Operation)
+	require.Equal(t, "handle-of-"+call.Operation, string(calls[0].op.RevocationHandle))
+	require.Empty(t, calls[0].op.IssuerPrivateState, "and no state that renews it")
 	entries, listErr := rig.issued.journal.list(t.Context())
 	require.NoError(t, listErr)
 	require.Empty(t, entries, "and there is no entry")
@@ -734,15 +746,19 @@ func TestALeaseThatCannotBeWrittenDownIsNotServedAndIsRevokedAtOnce(t *testing.T
 	require.Zero(t, held, "nothing is held once it is revoked")
 }
 
-// A renewal grows the journal's last instant for the lease before the issuer is asked, and keeps the state that it came back with. A
-// renewal that cannot be written down is not asked.
-func TestARenewalGrowsTheLastInstantBeforeItIsAskedAndKeepsTheNewState(t *testing.T) {
+// A renewal grows the journal's last instant for the lease before the issuer is asked, is given the private state of the lease and no
+// handle, and keeps the revocation handle that it came back with, which replaces the one before. A renewal that cannot be written down is
+// not asked.
+func TestARenewalGrowsTheLastInstantBeforeItIsAskedAndKeepsTheNewRevocationHandle(t *testing.T) {
 	rig := newRevokeRig(t)
 	call, issued := rig.lease(1)
 	before := rig.entry(call).notAfter
-	rig.onRenew = func(credential.LeaseOperation) (credential.IssueResult, error) {
+	rig.onRenew = func(operation credential.LeaseOperation) (credential.IssueResult, error) {
 		require.True(t, rig.entry(call).notAfter.After(before), "the instant grew before the issuer was asked")
+		require.Equal(t, issued.State, operation.IssuerPrivateState, "a renewal is given the state that renews the lease")
+		require.Empty(t, operation.RevocationHandle, "and never a handle")
 		lease := credential.Issued(credential.Material{"token": []byte("again")}, credential.Until(rig.clock.Now().Add(2*time.Hour)))
+		lease.RevocationHandle = []byte("handle-after-the-renewal")
 		lease.IssuerPrivateState = []byte("state-after-the-renewal")
 		return lease, nil
 	}
@@ -754,10 +770,11 @@ func TestARenewalGrowsTheLastInstantBeforeItIsAskedAndKeepsTheNewState(t *testin
 	renewed, err := rig.backend.Renew(t.Context(), renewal)
 
 	require.NoError(t, err)
-	require.Equal(t, []byte("state-after-the-renewal"), renewed.State)
+	require.Equal(t, []byte("handle-after-the-renewal"), renewed.RevocationHandle)
+	require.Equal(t, []byte("state-after-the-renewal"), renewed.State, "the cache keeps the state for the next renewal")
 	entry := rig.entry(call)
 	require.Equal(t, rig.clock.Now().Add(2*time.Hour+revokeMargin), entry.notAfter)
-	require.Equal(t, []byte("state-after-the-renewal"), entry.secret.state)
+	require.Equal(t, []byte("handle-after-the-renewal"), entry.secret.revocation, "the handle is replaced at the renewal")
 
 	rig.store.down.Store(true)
 	_, err = rig.backend.Renew(t.Context(), renewal)
@@ -831,11 +848,13 @@ func TestAPanicWhileRevokingIsContainedAndTheEngineGoesOn(t *testing.T) {
 	require.Equal(t, leaseRevoked, rig.entry(other).state)
 }
 
-// What an issuer gave is in the sealed entry and in the call to the issuer, and in no log, error or rendering of the engine's.
+// What an issuer gave is in the sealed entry and in the call to the issuer (the revocation handle), or in memory for a renewal (the private
+// state), and in no log, error or rendering of the engine's.
 func TestWhatAnIssuerGaveReachesNoLogErrorOrRendering(t *testing.T) {
 	rig := newRevokeRig(t)
 	rig.onIssue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("t-" + revokeCanary)}, credential.Until(rig.clock.Now().Add(time.Hour)))
+		lease.RevocationHandle = []byte("handle-" + revokeCanary)
 		lease.IssuerPrivateState = []byte("state-" + revokeCanary)
 		return lease, nil
 	}
@@ -880,7 +899,7 @@ func TestRevocationsAreCappedForAnIssuerAndInAll(t *testing.T) {
 	letGo := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(letGo)
 	rig.answering(func(call revokeCall) (credential.Observation, error) {
-		plugin := strings.SplitN(string(call.op.IssuerPrivateState), "|", 2)[0]
+		plugin := strings.SplitN(string(call.op.RevocationHandle), "|", 2)[0]
 		mu.Lock()
 		current++
 		perNow[plugin]++
@@ -904,7 +923,7 @@ func TestRevocationsAreCappedForAnIssuerAndInAll(t *testing.T) {
 			recipe.Issuer.Plugin = plugin
 			rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
 				lease := credential.Issued(credential.Material{"token": []byte("t")}, credential.Until(rig.clock.Now().Add(time.Hour)))
-				lease.IssuerPrivateState = []byte(plugin + "|" + request.OperationID)
+				lease.RevocationHandle = []byte(plugin + "|" + request.OperationID)
 				return lease, nil
 			}
 			call := rig.issueCall(n)
@@ -915,7 +934,7 @@ func TestRevocationsAreCappedForAnIssuerAndInAll(t *testing.T) {
 			expiry, _ := issued.Expiry.ExpiresAt()
 			rig.backend.Retire(credentialhost.RetireCall{
 				Recipe: recipe, Consumer: call.Consumer, Credential: call.Credential, Operation: call.Operation, Cause: credentialhost.CauseWithdrawn,
-				Handle: call.Handle, Revision: 2, Expiry: expiry, State: issued.State,
+				Handle: call.Handle, Revision: 2, Expiry: expiry, RevocationHandle: issued.RevocationHandle,
 			})
 		}
 	}
@@ -977,7 +996,7 @@ func TestARestartedHostRevokesWhatTheJournalHoldsAndLeavesWhatItServes(t *testin
 	calls := rig.revokeCalls()
 	require.Len(t, calls, 1)
 	require.Equal(t, left.Handle, calls[0].op.LeaseHandle, "from what the journal holds")
-	require.Equal(t, leftIssued.State, calls[0].op.IssuerPrivateState)
+	require.Equal(t, leftIssued.RevocationHandle, calls[0].op.RevocationHandle)
 	require.Equal(t, leaseServing, rig.entry(served).state, "a lease that this run serves is not touched")
 }
 
@@ -1214,7 +1233,7 @@ func TestEveryWayThatTheHostEndsALeaseTellsTheEngineWhy(t *testing.T) {
 			rig.attach()
 			rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
 				lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
-				lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+				lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
 				return lease, nil
 			}
 			rig.answering(failing(status.Error(codes.Unavailable, "")))
@@ -1288,7 +1307,7 @@ func TestDrainMakesTheRevocationsThatAreDueAndLetsAnIssueThatIsUnderWayLandAndBe
 		close(entered)
 		<-gate
 		lease := credential.Issued(credential.Material{"token": []byte("late")}, credential.Until(time.Now().Add(time.Hour)))
-		lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+		lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
 		return lease, nil
 	}
 	leased := make(chan error, 1)
@@ -1387,7 +1406,7 @@ func TestSettleIssuerAsksNowAndDoesNotWaitForWhatIsParked(t *testing.T) {
 	expiry, _ := parkedIssued.Expiry.ExpiresAt()
 	rig.backend.Retire(credentialhost.RetireCall{
 		Recipe: parkedCall.Recipe, Consumer: parkedCall.Consumer, Credential: parkedCall.Credential, Operation: parkedCall.Operation,
-		Cause: credentialhost.CauseWithdrawn, Handle: parkedCall.Handle, Revision: 2, Expiry: expiry, State: parkedIssued.State,
+		Cause: credentialhost.CauseWithdrawn, Handle: parkedCall.Handle, Revision: 2, Expiry: expiry, RevocationHandle: parkedIssued.RevocationHandle,
 	})
 	rig.quiet()
 	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
@@ -1665,7 +1684,7 @@ func issuingRig(t *testing.T) *revokeRig {
 	rig.attach()
 	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
 		lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
-		lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+		lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
 		return lease, nil
 	}
 	return rig
@@ -1791,7 +1810,7 @@ func TestARetirementThatIsUnderWayWhenTheIssuerIsErasedIsRefusedWhenItComesAndNo
 			rig.attach()
 			rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
 				lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
-				lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+				lease.RevocationHandle = []byte("handle-of-" + request.OperationID)
 				return lease, nil
 			}
 			paused := &pausedRetire{issuedBackend: rig.backend, entered: make(chan struct{}), proceed: make(chan struct{})}
@@ -2024,11 +2043,16 @@ func TestAReloadAndADisableDoNotFenceTheIssuer(t *testing.T) {
 }
 
 // An issuer is served by what it declares and by what its bind agreed to: one whose leases end of themselves; one that revokes, when it
-// implements the revocation and, where it takes inputs, agreed to be given them for it; and none that asks a person, or that also verifies.
+// implements the revocation, its bind agreed to name a lease by the revocation handle that the issuer states (which keeps the private state that
+// renews a lease out of the journal: an issuer that revokes is served on no other bind) and, where it takes inputs, agreed to be given them
+// for it; and none that asks a person, or that also verifies.
 func TestAnIssuerIsServedByWhatItDeclaresAndByWhatItsBindAgreedTo(t *testing.T) {
 	slot := []credential.Slot{{Name: "session", Accepts: []string{credential.TypeBearer}}}
-	agreed := credentialProcess{agreed: []protocol.Feature{protocol.FeatureLeaseInputs}}
+	handled := credentialProcess{agreed: []protocol.Feature{protocol.FeatureRevocationHandle}}
+	agreed := credentialProcess{agreed: []protocol.Feature{protocol.FeatureLeaseInputs, protocol.FeatureRevocationHandle}}
+	inputsOnly := credentialProcess{agreed: []protocol.Feature{protocol.FeatureLeaseInputs}}
 	var bare credentialProcess
+	revokes := credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true}
 	rows := []struct {
 		name     string
 		process  credentialProcess
@@ -2036,9 +2060,12 @@ func TestAnIssuerIsServedByWhatItDeclaresAndByWhatItsBindAgreedTo(t *testing.T) 
 		want     IssuerReason
 	}{
 		{"ends of itself", bare, credential.IssuerDeclaration{Revocation: credential.TTLBound}, IssuerReasonNone},
-		{"revokes", bare, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true}, IssuerReasonNone},
-		{"declares that it revokes and does not implement it", bare, credential.IssuerDeclaration{Revocation: credential.Explicit}, IssuerReasonRevokes},
+		{"revokes, and the bind agreed to the handle", handled, revokes, IssuerReasonNone},
+		{"revokes, and the bind did not agree to the handle", bare, revokes, IssuerReasonRevokes},
+		{"revokes, and the bind agreed to the inputs of a revocation and not to the handle", inputsOnly, revokes, IssuerReasonRevokes},
+		{"declares that it revokes and does not implement it", handled, credential.IssuerDeclaration{Revocation: credential.Explicit}, IssuerReasonRevokes},
 		{"revokes with an input, and the bind agreed", agreed, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true, Requires: slot}, IssuerReasonNone},
+		{"revokes with an input, and the bind agreed to the handle and not to the inputs", handled, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true, Requires: slot}, IssuerReasonRevokes},
 		{"revokes with an input, and the bind did not agree", bare, credential.IssuerDeclaration{Revocation: credential.Explicit, Revokes: true, Requires: slot}, IssuerReasonRevokes},
 		{"also verifies", agreed, credential.IssuerDeclaration{Revocation: credential.Verified, Revokes: true, Observes: true}, IssuerReasonRevokes},
 		{"asks a person", agreed, credential.IssuerDeclaration{Revocation: credential.TTLBound, Interaction: []credential.PromptKind{credential.KindDeviceCode}}, IssuerReasonAsksAPerson},

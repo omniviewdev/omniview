@@ -395,13 +395,13 @@ func TestAPluginThatAdvertisesTheCredentialCapabilityIsBoundBeforeItRuns(t *test
 	// set, so a successful answer says that the set the host offered is the one agreed: the host callback, the
 	// material, the slots whose sources the host attaches and the issuers, the target and the audience that the pin
 	// of a binding is decided from, the parameters of an issuer, the AWS credential type, the presentation of declarations
-	// and the prompts of its issuers, and nothing the plugin could have used without a bind.
+	// and the prompts of its issuers, the handle that an issuer that revokes states for each lease, and nothing the plugin could have used without a bind.
 	agreed, err := client.Negotiate(ctx, credentialOffer())
 	require.NoError(t, err)
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers,
 		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation, protocol.FeaturePrompt,
-		protocol.FeatureSlots, protocol.FeatureTarget,
+		protocol.FeatureRevocationHandle, protocol.FeatureSlots, protocol.FeatureTarget,
 	}, agreed)
 	inventory, err := client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
@@ -721,7 +721,7 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	require.ElementsMatch(t, []protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers, protocol.FeaturePrompt,
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
-		protocol.FeatureLeaseInputs,
+		protocol.FeatureLeaseInputs, protocol.FeatureRevocationHandle,
 	}, fake.offered)
 	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
@@ -859,11 +859,12 @@ func requireFailedCredentialLoad(t *testing.T, pm *pluginManager, err error, rea
 // lease: the host revokes the leases of the issuers that declare it, and an issuer that signs in to revoke is given the login that its
 // recipe names. Since v0.35.0 it offers the presentation of declarations as well (credential.presentation.v1), which it passes on to the
 // credential service, and the prompts of issuers (credential.prompt.v1), whose device code it presents for the sign-in of a connection
-// (credential_signin.go).
-func TestTheHostOffersTheTargetTheAudienceTheParametersTheAWSTypeThePresentationPromptsAndTheInputsOfARevocation(t *testing.T) {
+// (credential_signin.go). Since v0.43.0 it offers the revocation handle (credential.revocation-handle.v1), by which an issuer that revokes
+// names each lease and which is all that the host writes down of it, and serves such an issuer on no bind that did not agree it.
+func TestTheHostOffersTheTargetTheAudienceTheParametersTheAWSTypeThePresentationPromptsTheInputsOfARevocationAndTheRevocationHandle(t *testing.T) {
 	offered := []protocol.Feature{
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
-		protocol.FeaturePrompt, protocol.FeatureLeaseInputs,
+		protocol.FeaturePrompt, protocol.FeatureLeaseInputs, protocol.FeatureRevocationHandle,
 	}
 	for _, feature := range offered {
 		require.Contains(t, credentialOffer(), feature)
