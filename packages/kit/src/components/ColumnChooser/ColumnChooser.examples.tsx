@@ -1,4 +1,4 @@
-import { ColumnChooser, DataTable, IconButton, RovingGroup, Stack, tip, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
+import { ColumnChooser, DataTable, IconButton, RovingGroup, Stack, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 
 type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
@@ -113,12 +113,12 @@ export const Locked = () => (
 /**
  * In a column of tools, the vertical toolbar of a panel: one glyph in the square command of the column, named by its label (the tooltip says it too), and the same panel when it opens. The panel is placed against the trigger and kept inside the window.
  */
-export const InAColumnOfTools = () => {
+export const InToolColumn = () => {
   const [layout, setLayout] = useState<DataTableLayout>({});
   return (
     <Stack direction="row" gap={8} align="start">
       <RovingGroup label="Jobs tools" kind="column" role="toolbar" gap={4}>
-        <ColumnChooser label="Columns" iconOnly columns={JOB_COLUMNS} layout={layout} onLayoutChange={setLayout} {...tip('Columns')} />
+        <ColumnChooser label="Columns" iconOnly columns={JOB_COLUMNS} layout={layout} onLayoutChange={setLayout} data-ov-tip="Columns" />
       </RovingGroup>
       <DataTable label="Jobs" rows={JOBS} getRowKey={getJobKey} columns={JOB_COLUMNS} layout={layout} onLayoutChange={setLayout} maxHeight={260} />
     </Stack>
