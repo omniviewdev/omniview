@@ -1080,17 +1080,29 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 	return store.Put(ctx, record)
 }
 
-// issuerOwing says whether the metadata is a recipe's whose issuer is one of the plugins that were owed an erasure (settledOwing), and
-// which. Only the host's view holds recipes.
+// issuerOwing says whether the metadata is that of a recipe, or of a lease of the lease journal, whose issuer is one of the plugins that
+// were owed an erasure (settledOwing), and which. Only the host's view holds either.
 func (o *OwnerRecords) issuerOwing(owing []string, kind credentialstore.Kind, meta map[string]string) (string, bool) {
 	if len(owing) == 0 {
 		return "", false
 	}
-	recipe, issued := decodeIssuedMeta(kind, meta)
-	if !issued || !slices.Contains(owing, recipe.issuerPlugin) {
+	issuer, named := issuerNamedBy(kind, meta)
+	if !named || !slices.Contains(owing, issuer) {
 		return "", false
 	}
-	return recipe.issuerPlugin, true
+	return issuer, true
+}
+
+// issuerNamedBy is the plugin whose issuer made what the metadata of a record is of: the credential that a recipe says, or the lease that
+// an entry of the journal says. A record that is neither names none.
+func issuerNamedBy(kind credentialstore.Kind, meta map[string]string) (string, bool) {
+	if recipe, issued := decodeIssuedMeta(kind, meta); issued {
+		return recipe.issuerPlugin, true
+	}
+	if entry, journaled := decodeJournalMeta(kind, meta); journaled {
+		return entry.issuerPlugin, true
+	}
+	return "", false
 }
 
 // settleIssuersOf has the erasure made that each plugin is owed which a recipe among the summaries names as its issuer, and says whether
