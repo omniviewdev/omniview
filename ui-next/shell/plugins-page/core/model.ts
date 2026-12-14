@@ -4,7 +4,7 @@ import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PluginSource } from '../../../plugins/host/contributions';
 import { readUnloaded, type EventSource } from '../../../plugins/host/lifecycle';
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { DEFAULT_RAIL_ICON, railOf } from '../../../plugins/host/rail';
+import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../../plugins/host/rail';
 import { actionsOf, type Actions, type Availability } from './availability';
 import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';
@@ -168,7 +168,8 @@ const sameActions = (a: Actions, b: Actions): boolean => (['retry', 'reload', 'e
 const sameRow = (a: RowView, b: RowView): boolean =>
   a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.brand === b.tile.brand && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
 
-const NEUTRAL_TILE: Placed = { icon: DEFAULT_RAIL_ICON, accent: undefined };
+/** The tile of a plugin the window has never placed: the glyph of its category, else the host's generic one, and no colour. */
+const neutralTileOf = (category: string): Placed => ({ icon: categoryGlyphOf(category) ?? DEFAULT_RAIL_ICON, accent: undefined });
 
 /** The badge a plugin's state puts on its icon: the fault, work under way, a plugin that runs with errors. None for the rest: a plugin that runs, or that the person turned off, is its own icon and nothing more. */
 function badgeOf(state: State): StatusRole | undefined {
@@ -256,7 +257,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       tiles.set(id, placed);
     }
 
-    const { icon, accent } = placed ?? tiles.get(id) ?? NEUTRAL_TILE;
+    const { icon, accent } = placed ?? tiles.get(id) ?? neutralTileOf(installed.category);
     return {
       id,
       plugin: installed,

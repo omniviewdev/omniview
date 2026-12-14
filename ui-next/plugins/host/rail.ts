@@ -11,6 +11,40 @@ import type { PluginEntry } from './pluginStore';
 /** The glyph of an entry whose contribution names none, or names one the host's kit does not have: the host's own glyph for a plugin (the tab's, before its page says another). */
 export const DEFAULT_RAIL_ICON: IconName = 'package';
 
+/**
+ * The glyph a plugin's declared category stands for, in the one place the host says it: the manifest's `category` (free text of plugin.yaml, read case and spacing aside) names a kind of tool, and a plugin that has no image, no brand mark and
+ * names no glyph of its own is drawn by the glyph of its kind and not by the generic `DEFAULT_RAIL_ICON`. A category that is not here says nothing the host can draw, and the plugin keeps the default.
+ */
+const CATEGORY_GLYPHS: Readonly<Record<string, IconName>> = {
+  cloud: 'cloud',
+  container: 'container',
+  containers: 'container',
+  secret: 'key-round',
+  secrets: 'key-round',
+  credential: 'key-round',
+  credentials: 'key-round',
+  database: 'database',
+  databases: 'database',
+  vcs: 'git-branch',
+  'version-control': 'git-branch',
+  'source-control': 'git-branch',
+  monitoring: 'activity',
+  observability: 'activity',
+};
+
+/** The glyph of a manifest's `category`, or `undefined` for a category with none (an unknown word, empty, absent). */
+export function categoryGlyphOf(category: unknown): IconName | undefined {
+  if (typeof category !== 'string') {
+    return undefined;
+  }
+
+  const key = category.trim().toLowerCase().replaceAll(/[\s_]+/g, '-');
+  return Object.hasOwn(CATEGORY_GLYPHS, key) ? CATEGORY_GLYPHS[key] : undefined;
+}
+
+/** The glyph that draws a plugin when it names none of its own: its category's, else the host's generic one. */
+export const fallbackGlyphOf = (entry: { readonly categoryGlyph?: IconName | undefined }): IconName => entry.categoryGlyph ?? DEFAULT_RAIL_ICON;
+
 export type RailEntry = {
   /** The plugin's id: what is chosen, and what the shell is told. */
   readonly id: string;
@@ -39,7 +73,7 @@ const entryOf = (entry: PluginEntry & { readonly phase: 'ready' }): RailEntry =>
   return {
     id: entry.id,
     label: declared?.label ?? plugin.name,
-    icon: declared !== undefined && isIconName(declared.icon) ? declared.icon : DEFAULT_RAIL_ICON,
+    icon: declared !== undefined && isIconName(declared.icon) ? declared.icon : fallbackGlyphOf(entry),
     ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
     ...(entry.brand === undefined ? {} : { brand: entry.brand }),
     order: declared?.order,
@@ -107,7 +141,7 @@ export function inRailOrder(entries: readonly PluginEntry[]): readonly PluginEnt
  * still be there to find (a window with nothing saved opens empty, and a failure that only a page names would never be seen). The entry says what happened in its name and carries the cause in its
  * tip; it has no sidebar, so it is never the rail's current entry, and choosing it opens the plugin's page, which names the failure and offers the Retry where asking again can help. It is drawn as the
  * plugin's own icon with a badge on it for what happened, never as another glyph in its place: the error badge is for a fault, and a plugin that is starting again after a reload has the loader's (the
- * mock's starting plugin, ch16 S89: nothing failed). The glyph is the host's own (`DEFAULT_RAIL_ICON`) for the plugin that declares no image: its contribution, which names the glyph, is what did not load.
+ * mock's starting plugin, ch16 S89: nothing failed). The glyph is the one of the plugin's category, else the host's own (`DEFAULT_RAIL_ICON`), for the plugin that declares no image: its contribution, which names the glyph, is what did not load.
  */
 export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] {
   return entries
@@ -117,7 +151,7 @@ export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] 
       return {
         id: entry.id,
         label: `${entry.name}, ${words.label}`,
-        icon: DEFAULT_RAIL_ICON,
+        icon: fallbackGlyphOf(entry),
         ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
         ...(entry.brand === undefined ? {} : { brand: entry.brand }),
         order: undefined,
