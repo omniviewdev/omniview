@@ -141,6 +141,8 @@ type Setup = {
   /** The owner does not take what the table tells it (it keeps the layout it has). */
   readonly ignore?: boolean;
   readonly sorting?: boolean;
+  /** Another window changed the layout: the table is given this, over the layout its owner holds. */
+  readonly remote?: DataTableLayout | undefined;
 };
 
 const selection: DataTableProps<Item>['selection'] = { selected: new Set(), onToggle: () => undefined, label: (row) => `Select ${row.name}` };
@@ -154,7 +156,7 @@ function Harness({ setup, changes, onCommit }: { readonly setup: Setup; readonly
         rows={setup.rows ?? ROWS}
         getRowKey={getRowKey}
         columns={setup.columns ?? columns}
-        layout={layout}
+        layout={setup.remote ?? layout}
         {...(setup.readOnly === true
           ? {}
           : {
@@ -578,6 +580,79 @@ describe('a drag with the pointer', () => {
   it('cancels the press, as every handle of the kit does (base.css): the drag does not select the text beside it', () => {
     const table = mount();
     expect(press(handleOf(table.container, 'group'), 500).defaultPrevented).toBe(true);
+  });
+});
+
+describe('a drag whose column or pointer goes', () => {
+  const escapeOn = (target: EventTarget) => {
+    const seen = vi.fn();
+    document.body.addEventListener('keydown', seen);
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    document.body.removeEventListener('keydown', seen);
+    return seen;
+  };
+
+  it('ends when a commit hides the column in the middle of it (another window did): the widths written by hand go, nothing is told, and the next Escape on the page is not taken', () => {
+    const table = mount();
+    const handle = handleOf(table.container, 'group');
+    table.settle();
+    press(handle, 500);
+    moveTo(handle, 600);
+    expect(written(table.container).some((width) => width !== '')).toBe(true);
+
+    table.set({ remote: { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['group'] } });
+    expect(handle.isConnected).toBe(false);
+    expect(handles(table.container)).toEqual(['name', 'owner', 'count', 'note']);
+    expect(written(table.container).every((width) => width === '')).toBe(true);
+    expect(tableOf(table.container).style.width).toBe('');
+    expect(table.changes).toEqual([]);
+    expect(frames.size).toBe(0);
+
+    // The drag does not hold the Escape key any more: the next one goes where it was meant to.
+    expect(escapeOn(document.body)).toHaveBeenCalledTimes(1);
+    // Nor does a container that changes size find the old plan's widths: every column follows the commit.
+    resizeRegion(900);
+    expect(written(table.container).every((width) => width === '')).toBe(true);
+    expect(sum(drawn(table.container))).toBe(900);
+  });
+
+  it('ends when the browser takes the pointer from the handle (lostpointercapture): like a cancelled pointer, the table is as the last commit drew it and nothing is told', () => {
+    const table = mount();
+    const start = drawn(table.container);
+    const handle = handleOf(table.container, 'group');
+    table.settle();
+    press(handle, 500);
+    moveTo(handle, 620);
+    expect(shown(table.container)).not.toEqual(start);
+
+    pointer('lostpointercapture', handle, { clientX: 620 });
+    expect(shown(table.container)).toEqual(start);
+    expect(written(table.container).every((width) => width === '')).toBe(true);
+    expect(tableOf(table.container).style.width).toBe('');
+    expect(table.changes).toEqual([]);
+    expect(table.commits()).toBe(0);
+    expect(frames.size).toBe(0);
+
+    // What follows is not a drag: the handle moves nothing, and the next Escape on the page is not taken.
+    moveTo(handle, 700);
+    release(handle, 700);
+    expect(shown(table.container)).toEqual(start);
+    expect(table.changes).toEqual([]);
+    expect(escapeOn(document.body)).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not ended by the loss of the capture that follows its own release: the owner is told once', () => {
+    const table = mount();
+    const handle = handleOf(table.container, 'group');
+    table.settle();
+    press(handle, 500);
+    moveTo(handle, 620);
+    release(handle, 620);
+    pointer('lostpointercapture', handle, { clientX: 620 });
+    expect(table.changes).toHaveLength(1);
+    expect(table.commits()).toBe(1);
   });
 });
 
