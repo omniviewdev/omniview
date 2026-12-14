@@ -101,7 +101,7 @@ export function chainOf(plugins: readonly PluginFacts[], words: Presentation = N
       for (const input of issued.inputs) {
         const at = keyOf(issued.issuerPlugin, input.credential);
         const list = readers.get(at) ?? [];
-        list.push({ key: keyOf(plugin.id, credential.id), label: labelOf(credential), input: input.name, inputTitle: words.inputTitle(issued.issuerPlugin, issued.issuer, input.name), face: faceOf(credential) });
+        list.push({ key: keyOf(plugin.id, credential.id), credential: credential.id, label: labelOf(credential), input: input.name, inputTitle: words.inputTitle(issued.issuerPlugin, issued.issuer, input.name), face: faceOf(credential) });
         readers.set(at, list);
       }
     }

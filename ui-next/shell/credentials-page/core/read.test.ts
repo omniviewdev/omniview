@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bindAnswerOf, bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, statusOf } from './read';
+import { bindAnswerOf, bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, revocationsOf, statusOf } from './read';
 
 // What the page keeps of what the service answers: the members it names and no others, words as the host promised or `unknown`, text bounded and cleaned.
 
@@ -130,12 +133,13 @@ describe('pluginsOf and statusOf', () => {
   });
 });
 
-describe('eventOf: the five events of the host', () => {
-  it('reads a change of a credential, where a lease stands, a change of a binding, the new state of the store and a reset', () => {
+describe('eventOf: the six events of the host', () => {
+  it('reads a change of a credential, where a lease stands, a change of a binding, the new state of the store, an entry of the leases that are revoked and a reset', () => {
     expect(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'deleted' })).toEqual({ kind: 'changed', credential: 'c', change: 'deleted' });
     expect(eventOf(EVENTS.lease, { pluginID: 'p', credentialID: 'c' })).toEqual({ kind: 'lease', plugin: 'p', credential: 'c' });
     expect(eventOf(EVENTS.binding, { pluginID: 'p', connectionID: 'k', slot: 's', change: 'set' })).toEqual({ kind: 'binding', plugin: 'p', connection: 'k', slot: 's', change: 'set' });
     expect(eventOf(EVENTS.status, { usable: false, reason: 'damaged', recovery: 'user' })).toEqual({ kind: 'status', status: { usable: false, reason: 'damaged', recovery: 'user' } });
+    expect(eventOf(EVENTS.revocation, { id: 'op-1' })).toEqual({ kind: 'revocation', id: 'op-1' });
     expect(eventOf(EVENTS.reset, undefined)).toEqual({ kind: 'reset' });
   });
 
@@ -144,8 +148,18 @@ describe('eventOf: the five events of the host', () => {
     expect(eventOf(EVENTS.changed, { pluginID: 'p' })).toBeUndefined();
     expect(eventOf(EVENTS.binding, { connectionID: 'k', slot: 's', change: 'set' })).toBeUndefined();
     expect(eventOf(EVENTS.lease, null)).toBeUndefined();
+    expect(eventOf(EVENTS.revocation, {})).toBeUndefined();
+    expect(eventOf(EVENTS.revocation, { id: 7 })).toBeUndefined();
     expect(eventOf('credential/other', { pluginID: 'p' })).toBeUndefined();
     expect(JSON.stringify(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'created', label: SENTINEL, handle: SENTINEL }))).not.toContain(SENTINEL);
+    expect(JSON.stringify(eventOf(EVENTS.revocation, { id: 'op-1', label: SENTINEL, handle: SENTINEL, state: SENTINEL }))).not.toContain(SENTINEL);
+  });
+
+  it('names the host\'s events as the Go source spells them', () => {
+    const events = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/credential_service_events.go'), 'utf8');
+    for (const name of Object.values(EVENTS)) {
+      expect(events).toContain(`"${name}"`);
+    }
   });
 });
 
@@ -163,5 +177,53 @@ describe('bindAnswerOf: what the host answered of a change of a binding', () => 
     expect(bindAnswerOf('restarted')).toEqual({ result: 'unknown', stopped: false, restart: undefined });
     expect(JSON.stringify(bindAnswerOf({ result: 'next-start', stoppedMeanwhile: false, credential: SENTINEL, material: SENTINEL }))).not.toContain(SENTINEL);
     expect(Object.keys(bindAnswerOf({ result: 'next-start', secret: SENTINEL })).sort()).toEqual(['restart', 'result', 'stopped']);
+  });
+});
+
+const lease = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'op-1', issuerPlugin: 'delta-vault', issuer: 'tokens', consumer: 'atlas', credentialID: 'cr-1', label: 'deploy token', type: 'core.bearer/v1', state: 'owed', cause: 'replaced', reason: 'unreachable', attempts: 3,
+  created: '2026-12-07T09:00:00Z', ended: '2026-12-07T09:30:00Z', last: '2026-12-07T09:41:00Z', next: '2026-12-07T09:45:00Z', settled: '0001-01-01T00:00:00Z', notAfter: '2026-12-07T10:30:00Z', ...over,
+});
+
+describe('revocationsOf: the leases of the issuers that revoke', () => {
+  it('reads each lease by the members it names: ids, the label the person gave, the host\'s words, a count and instants, the zero time as none', () => {
+    expect(revocationsOf([lease()])).toEqual([
+      {
+        id: 'op-1', issuerPlugin: 'delta-vault', issuer: 'tokens', credential: 'cr-1', label: 'deploy token', state: 'owed', cause: 'replaced', reason: 'unreachable', attempts: 3,
+        ended: Date.parse('2026-12-07T09:30:00Z'), last: Date.parse('2026-12-07T09:41:00Z'), next: Date.parse('2026-12-07T09:45:00Z'), settled: undefined, notAfter: Date.parse('2026-12-07T10:30:00Z'),
+      },
+    ]);
+  });
+
+  it('keeps the order the host sent, once each by the id of the issue that made the lease, and nothing for a record that has none', () => {
+    const read = revocationsOf([lease({ id: 'b' }), lease({ id: 'a' }), lease({ id: 'b', label: 'again' }), lease({ id: '' }), lease({ id: 7 }), { state: 'owed' }, null, 'text']);
+    expect(read.map((entry) => [entry.id, entry.label])).toEqual([['b', 'deploy token'], ['a', 'deploy token']]);
+    expect(revocationsOf(null)).toEqual([]);
+    expect(revocationsOf({ id: 'a' })).toEqual([]);
+    expect(revocationsOf([])).toEqual([]);
+  });
+
+  it('says other for a state, a cause and a reason of a newer host, none for no reason, and nothing for a count or a time that is not one', () => {
+    const [odd] = revocationsOf([lease({ state: 'paused', cause: 'moved', reason: 'sulking', attempts: -1, ended: 'yesterday', notAfter: 7 })]);
+    expect(odd).toMatchObject({ state: 'other', cause: 'other', reason: 'other', attempts: 0, ended: undefined, notAfter: undefined });
+    expect(revocationsOf([lease({ reason: '' })])[0]?.reason).toBe('');
+    expect(revocationsOf([lease({ reason: undefined })])[0]?.reason).toBe('');
+    expect(revocationsOf([lease({ state: 'constructor', reason: '__proto__' })])[0]).toMatchObject({ state: 'other', reason: 'other' });
+  });
+
+  it('cleans and bounds the label, which is the host\'s record of what a person typed, and keeps no id that is absurdly long', () => {
+    const [read] = revocationsOf([lease({ label: `deploy\u0001 token ${'x'.repeat(400)}` })]);
+    expect(read?.label.length).toBeLessThanOrEqual(200);
+    expect(read?.label).not.toContain('\u0001');
+    expect(revocationsOf([lease({ id: 'o'.repeat(600) })])).toEqual([]);
+    expect(revocationsOf([lease({ credentialID: 'c'.repeat(600) })])[0]?.credential).toBe('');
+  });
+
+  it('keeps at most as many as the page can say, and drops every member it does not name', () => {
+    expect(revocationsOf(Array.from({ length: 600 }, (_, index) => lease({ id: `op-${String(index)}` })))).toHaveLength(512);
+    const read = revocationsOf([lease({ handle: SENTINEL, state_bytes: SENTINEL, privateState: SENTINEL, secret: SENTINEL, login: SENTINEL })]);
+    expect(JSON.stringify(read)).not.toContain(SENTINEL);
+    expect(JSON.stringify(read)).not.toContain('atlas');
+    expect(Object.keys(read[0] ?? {}).sort()).toEqual(['attempts', 'cause', 'credential', 'ended', 'id', 'issuer', 'issuerPlugin', 'label', 'last', 'next', 'notAfter', 'reason', 'settled', 'state']);
   });
 });

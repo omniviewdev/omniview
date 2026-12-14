@@ -73,6 +73,12 @@
 //                               secret-word      the word secret stands beside the label of a secret field, where its lock should be alone             -> scene.titles
 //                               rows-uneven      the secret fields of the form are a row taller than the fields over them                        -> layout.form
 //                               origin-hidden    the rows of the Type list do not say whose each type is: the words of the SDK's types are gone         -> scene.presented
+//                               revoke-green     a revocation that is not known is drawn with the healthy glyph                                -> revocations.card
+//                               until-hidden     a lease that cannot be revoked does not say until when it stays valid                         -> revocations.card
+//                               notice-hidden    the notice over the list of what is not revoked yet is not drawn                              -> revocations.notice
+//                               notice-over      the notice is taken out of the flow and covers the list's own header                          -> layout.revocations
+//                               orphan-unnamed   the sheet does not say that a lease belongs to a credential that was deleted                  -> revocations.sheet
+//                               delete-silent    the delete dialog says nothing of what cannot be revoked once the login is gone             -> revocations.dialogs
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -102,6 +108,11 @@
 //   scene.marks       the plugins are told apart by marks, the rail's own (the image the host serves for a plugin, else the glyph it names): in the Plugin column (16 to 24 px, beside the name), in the header and the facts of the detail (the same mark as the column's), in the options of the Plugin filter and in the rows of the plugin picker of a new credential
 //   scene.titles      no id of a type and no name of a field is read by a person: the list says a type by its title (Bearer token, Login), the type picker lists titles each with a mark (AWS credentials among them), the form of AWS credentials labels its fields as words (Access key ID, Secret access key, Session token) in the groups Credential, Values and Optional, and a secret has a lock beside its label and no word secret
 //   layout.actions    the detail's actions (Bind, Replace values, Rename credential, Delete) are one group named Actions whose buttons are 8 px apart or more, on a line or between lines, inside the detail, with Delete last and at the end, on a line that holds another action too (it does not wrap onto a line of its own)
+//   revocations.notice the notice over the list says how many leases are not revoked yet and how they stand ("4 leases are not revoked yet. 2 waiting, 2 could not be revoked."), as a warning where the host gave up on one, with the command Show
+//   layout.revocations that notice is inside the list's island and over its own header, with the panes beside it as tall as the page, the detail 360 px wide and nothing wider than the window
+//   revocations.card  the leases of an issued credential, in each state: the word and the glyph's role (only a revocation that was confirmed is healthy), the rows of that state (Valid until where it cannot be revoked), the leases not drawn in full by their words, inside the detail and uncut; none for a credential that was entered or made no lease
+//   revocations.sheet the sheet the notice opens is inside the window and lists each lease under its credential, a lease of a deleted one by its label and that it is gone
+//   revocations.dialogs the delete dialog of a login that issuers sign in with, and of an issued credential, and the reset dialog of a store that went bad, say what the host asks first and what cannot be revoked, and until when each lease stays valid
 //   layout.form       the fields of the form of a new credential are one rhythm: the distance from a field to the next in its group is the same for every field, whatever its control (a message lane stays under each one)
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
@@ -142,7 +153,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,presented,longwords,multiline,bind,connections,issued,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,presented,longwords,multiline,bind,connections,issued,revocations,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -524,6 +535,24 @@ Object.assign(CONTROLS, {
   'groups-hidden': { section: 'entry', named: 'entry.gallery', allowed: ['entry.gallery'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="group"] h3 { display: none !important; }') },
   // An issuer that its plugin gives no category is filed in the page's own group of issuers, and never in the category of a kind of what it makes: with that group's name changed to a kind's category, the issuers read as filed there.
   'issued-misfiled': { section: 'entry', named: 'entry.gallery', allowed: ['entry.gallery'], plant: reword('Issued', 'Cloud') },
+  // The leases of the issuers that revoke. A revocation the host cannot say is ended is information, never the healthy glyph: drawn as the healthy one, a lease that stays valid reads as settled.
+  'revoke-green': {
+    section: 'revocations',
+    stage: 'card',
+    named: 'revocations.card',
+    allowed: ['revocations.card'],
+    plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-lease="unknown"] [data-ov-role]')?.setAttribute('data-ov-role', 'healthy')),
+  },
+  // A lease that cannot be revoked says until when it stays valid, which is all a person can do with it: with the label gone, the line says that it failed and not for how long it matters.
+  'until-hidden': { section: 'revocations', stage: 'card', named: 'revocations.card', allowed: ['revocations.card'], plant: reword('Valid until', '') },
+  // What is not revoked yet is said over the list: with the notice gone, nothing on the page says that a lease is owed (a lease of a credential that was deleted is on no row).
+  'notice-hidden': { section: 'revocations', stage: 'notice', named: 'revocations.notice', allowed: ['revocations.notice', 'revocations.sheet'], plant: style('[data-cu-part="revocation-notice"] { display: none !important; }') },
+  // The notice stands over the list's own header, in the room of its own: taken out of the flow it covers the page's name and its commands.
+  'notice-over': { section: 'revocations', stage: 'notice', named: 'layout.revocations', allowed: ['layout.revocations'], plant: style('[data-cu-part="revocation-notice"] { position: absolute !important; inset-block-start: 12px !important; inset-inline: 12px !important; z-index: 5 !important; }') },
+  // A lease of a credential that was deleted is on no row: the sheet is the one place that says it, by the label the host kept and that the credential is gone.
+  'orphan-unnamed': { section: 'revocations', stage: 'sheet', named: 'revocations.sheet', allowed: ['revocations.sheet'], plant: reword(' \u00b7 Deleted credential', '') },
+  // What a delete does about the leases is said in the dialog that asks for it: with those words gone a person deletes the login that revokes a lease without being told it cannot be revoked after.
+  'delete-silent': { section: 'revocations', stage: 'delete', named: 'revocations.dialogs', allowed: ['revocations.dialogs'], plant: style('[data-cu-part="delete-revocations"] { display: none !important; }') },
   // The first credential is made where there is none: with New credential said otherwise, an empty store (and a store with no plugin, which keeps the same commands) offers none.
   'new-hidden': { section: 'scenes', named: 'scene.empty', allowed: ['scene.empty', 'scene.none'], plant: reword('New credential', 'Add') },
 });
@@ -928,7 +957,7 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
     const shownAgain = (await callsOf(page)).slice(third);
     const kinds = shownAgain.map((call) => call.split(':')[0]);
     const listed = shownAgain.filter((call) => call.startsWith('credentials:'));
-    if (kinds.filter((kind) => kind === 'status').length !== 1 || listed.length === 0 || new Set(listed).size !== listed.length || kinds.some((kind) => !['status', 'credentials', 'bindings'].includes(kind))) fail('idle.visible', `shown again after it was hidden the page made ${shownAgain.length} calls (${shownAgain.join(', ')}), wanted one read: the status once, each plugin's credentials once, and their bindings`);
+    if (kinds.filter((kind) => kind === 'status').length !== 1 || kinds.filter((kind) => kind === 'revocations').length !== 1 || listed.length === 0 || new Set(listed).size !== listed.length || kinds.some((kind) => !['status', 'credentials', 'bindings', 'revocations'].includes(kind))) fail('idle.visible', `shown again after it was hidden the page made ${shownAgain.length} calls (${shownAgain.join(', ')}), wanted one read: the status once, each plugin's credentials once, their bindings, and the leases that are revoked once`);
     // The page goes off the screen: another page of the window takes the tab.
     await page.evaluate(() => {
       window.location.hash = '#/host/blank';
@@ -1992,7 +2021,7 @@ async function issuedSection(browser, engine, viewportName, viewport, origin, pl
       const first = await read();
       const lacks = [];
       const issuers = first?.selects.find((select) => select.label.startsWith('Issuer'));
-      const want = [[ISSUER_TOKENS, false], ['Delta Vault \u00b7 certs \u00b7 X.509 certificate', false], ['Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)', true], ['Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes)', true]];
+      const want = [[ISSUER_TOKENS, false], ['Delta Vault \u00b7 certs \u00b7 X.509 certificate', false], ['Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)', true], ['Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes, in a way Omniview can\'t use yet)', true]];
       if (first === null || first.title !== 'New issued credential' || !inWindow(first) || first.frame.w !== 640) lacks.push(`the sheet is ${JSON.stringify(first?.frame)} in a window of ${first?.iw} x ${first?.ih}, titled "${first?.title}" (wanted New issued credential, 640 px wide, inside the window)`);
       if (JSON.stringify(issuers?.options.map((option) => [option.label, option.off])) !== JSON.stringify(want)) lacks.push(`the issuers are ${JSON.stringify(issuers?.options)} (wanted ${JSON.stringify(want)}: the two the host does not serve are listed with why and off)`);
       if (first?.createOff !== true) lacks.push('Create is on with nothing chosen (wanted off)');
@@ -2387,10 +2416,297 @@ async function deleteSection(browser, engine, viewportName, viewport, origin, pl
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// The leases of the issuers that revoke (scene `revoking`: the filled store with the host's journal of them): the notice over the list, the card of an issued credential, the sheet the notice opens and what the dialogs of a delete and a reset say of them.
+
+const SHEET = 'dialog[data-cu-part="revocations-sheet"]';
+
+/** The notice over the list as the page draws it, and the boxes that tell where it stands: in the list's island, over the list's own header, and the panes beside it as tall as the page. */
+const NOTICE_READ = () => {
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const rect = (el) => {
+    if (el === null) return null;
+    const box = el.getBoundingClientRect();
+    return { x: box.x, y: box.y, w: box.width, h: box.height, r: box.right, b: box.bottom };
+  };
+  const notice = document.querySelector('[data-cu-part="revocation-notice"]');
+  const part = notice?.querySelector('[data-ov-part="notice"]') ?? null;
+  const list = document.querySelector('[data-cu-part="list"]');
+  const header = document.querySelector('[data-cu-page] h1');
+  const region = document.querySelector('[role="region"][aria-label="Credentials"]');
+  return {
+    notice: notice === null || !notice.checkVisibility() ? null : { text: text(notice), tone: part?.getAttribute('data-ov-tone') ?? null, live: part?.getAttribute('role') ?? null, buttons: [...notice.querySelectorAll('button')].map((button) => text(button)), box: rect(notice) },
+    flagged: list?.hasAttribute('data-cu-notice') ?? false,
+    page: rect(document.querySelector('[data-cu-page]')),
+    list: rect(list),
+    detail: rect(document.querySelector('[data-cu-part="detail"]')),
+    header: rect(header),
+    table: rect(region),
+    doc: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
+  };
+};
+
+/** The card of the credential in the detail: each lease with the word and the role of its glyph, its rows, and whether it is inside the detail and uncut. */
+const CARD_READ = () => {
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  const card = detail?.querySelector('[data-cu-part="revocation"]') ?? null;
+  const unread = detail?.querySelector('[data-cu-part="revocation-unread"]') ?? null;
+  if (detail === null || card === null) return { card: null, unread: unread === null ? null : text(unread) };
+  const box = detail.getBoundingClientRect();
+  return {
+    unread: unread === null ? null : text(unread),
+    card: {
+      heading: text(card.querySelector('h3')),
+      earlier: text(card.querySelector('[data-cu-part="revocation-earlier"]')),
+      leases: [...card.querySelectorAll('[data-cu-part="lease-line"]')].map((block) => {
+        const rect = block.getBoundingClientRect();
+        const status = block.querySelector('[data-ov-role]');
+        return {
+          state: block.getAttribute('data-cu-lease'),
+          word: text(status),
+          role: status?.getAttribute('data-ov-role') ?? null,
+          rows: [...block.querySelectorAll('dl > div')].map((row) => [text(row.querySelector('dt')), text(row.querySelector('dd'))]),
+          inside: rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1,
+          cut: [...block.querySelectorAll('dt, dd')].some((el) => el.scrollWidth > el.clientWidth + 1),
+        };
+      }),
+    },
+  };
+};
+
+/** The sheet the notice opens: its frame in the window, its title and one entry for each lease, by the credential it names and the word of its state. */
+const SHEET_READ = (selector) => {
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    title: text(dialog.querySelector('h2')),
+    text: text(dialog),
+    entries: [...dialog.querySelectorAll('[data-cu-part="lease-line"]')].map((block) => ({
+      state: block.getAttribute('data-cu-lease'),
+      word: text(block.querySelector('[data-ov-role]')),
+      credential: text([...block.querySelectorAll('dl > div')].find((row) => text(row.querySelector('dt')) === 'Credential')?.querySelector('dd') ?? null),
+    })),
+  };
+};
+
+/** What a dialog says, as a person reads it (what is hidden is not said) and where its frame stands in the window. */
+const SAID_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    text: (dialog.innerText ?? '').replace(/\s+/g, ' ').trim(),
+  };
+};
+
+/** The time the page says for an instant: the same words in every zone (`stampOf`). */
+const stampOf = (iso) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+async function revocationsSection(browser, engine, viewportName, viewport, origin, plant, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'revoking');
+  const at = async (stage) => {
+    if (plant !== undefined && STAGE === stage) await plant(page);
+  };
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (read) => read.frame.w > 200 && read.frame.x >= -1 && read.frame.y >= -1 && read.frame.r <= read.iw + 1 && read.frame.b <= read.ih + 1;
+  const select = async (name) => {
+    if (!(await page.evaluate(SELECT, name))) return false;
+    await sleep(200);
+    return true;
+  };
+  try {
+    for (const error of errors) fail('page.error', `revocations: ${error}`);
+    const world = await page.evaluate(() => window.__twin.world().revocations);
+    const entry = (id) => world.find((candidate) => candidate.id === id);
+
+    // The notice: over the list, inside its island and over its own header, with the panes beside it as before.
+    await at('notice');
+    const first = await page.evaluate(NOTICE_READ);
+    const { notice, page: P, list: L, detail: D, header: H, table: T } = first;
+    if (notice === null) {
+      fail('revocations.notice', 'no notice over the list, where 2 leases wait and 2 could not be revoked');
+    } else {
+      const lacks = [];
+      if (!notice.text.includes('4 leases are not revoked yet. 2 waiting, 2 could not be revoked.')) lacks.push(`it says "${notice.text}" (wanted "4 leases are not revoked yet. 2 waiting, 2 could not be revoked.": the title is a sentence of its own)`);
+      if (notice.tone !== 'warning') lacks.push(`its tone is ${notice.tone} (wanted warning: the host gave up on a lease)`);
+      if (notice.live !== 'status') lacks.push(`its live region is ${notice.live} (wanted status)`);
+      if (JSON.stringify(notice.buttons) !== JSON.stringify(['Show'])) lacks.push(`its commands are ${JSON.stringify(notice.buttons)} (wanted Show)`);
+      if (!first.flagged) lacks.push('the list\'s island does not know it holds a notice');
+      if (lacks.length > 0) fail('revocations.notice', lacks.join('; '));
+      if (L === null || H === null || P === null || D === null || T === null) {
+        fail('layout.revocations', `the page, its list, its header, its table or its detail is not drawn (list ${String(L !== null)}, header ${String(H !== null)}, table ${String(T !== null)}, detail ${String(D !== null)})`);
+      } else {
+        const box = notice.box;
+        if (box.x < L.x - 1 || box.r > L.r + 1 || box.y < L.y - 1 || box.b > H.y + 1) fail('layout.revocations', `the notice is at ${Math.round(box.x)},${Math.round(box.y)} to ${Math.round(box.r)},${Math.round(box.b)}, the list's island ${Math.round(L.x)},${Math.round(L.y)} to ${Math.round(L.r)},${Math.round(L.b)} and the page's own header starts at ${Math.round(H.y)} (wanted the notice inside the island and over the header)`);
+        if (!near(D.w, 360) || !near(D.x - L.r, 5) || !near(L.h, D.h) || !near(L.h, P.h)) fail('layout.revocations', `with the notice the detail is ${D.w} px wide (wanted 360), ${D.x - L.r} px from the list (wanted 5), and the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal)`);
+        if (T.h < 150 || T.b > L.b + 1) fail('layout.revocations', `the table is ${Math.round(T.h)} px tall and ends at ${Math.round(T.b)}, the island at ${Math.round(L.b)} (wanted 150 px or more, inside the island)`);
+        if (first.doc.sw > first.doc.iw + 1) fail('layout.revocations', `the window scrolls sideways (${first.doc.sw} of ${first.doc.iw} px)`);
+      }
+    }
+
+    await shot('revocations-notice');
+
+    // The card of an issued credential, in each state a lease stands in.
+    const picks = [
+      ['deploy token', { states: ['serving', 'owed', 'revoked', 'revoked'], words: ['In use', 'Revocation pending', 'Revoked', 'Revoked'], roles: ['healthy', 'progress', 'healthy', 'healthy'], earlier: 'Earlier: 2 revoked, 1 ended by itself.', rows: { owed: ['State', 'Ended', 'Next try', 'Valid until', 'Tries', 'Why'] } }],
+      ['build token', { states: ['unknown'], words: ['Revocation unknown'], roles: ['info'], earlier: '', rows: { unknown: ['State', 'Ended', 'Valid until', 'Why'] } }],
+      ['nightly job', { states: ['failed'], words: ['Revocation failed'], roles: ['error'], earlier: '', rows: { failed: ['State', 'Ended', 'Valid until', 'Why'] } }],
+      ['release token', { states: ['failed'], words: ['Unreadable'], roles: ['error'], earlier: '', rows: { failed: ['State', 'Ended', 'Valid until', 'Why'] } }],
+      ['audit token', { states: ['not-needed'], words: ['Ended by itself'], roles: ['stopped'], earlier: '', rows: { 'not-needed': ['State', 'Ended'] } }],
+    ];
+    for (const [name, want] of picks) {
+      if (!(await select(name))) {
+        fail('revocations.card', `no row "${name}" to show in the detail`);
+        continue;
+      }
+
+      await at('card');
+      const { card } = await page.evaluate(CARD_READ);
+      if (card === null) {
+        fail('revocations.card', `${name}: no card of its leases in the detail`);
+        continue;
+      }
+
+      const lacks = [];
+      const seen = card.leases;
+      if (card.heading !== 'Revocation') lacks.push(`the section is titled "${card.heading}" (wanted Revocation)`);
+      if (JSON.stringify(seen.map((lease) => lease.state)) !== JSON.stringify(want.states)) lacks.push(`the leases are ${JSON.stringify(seen.map((lease) => lease.state))} (wanted ${JSON.stringify(want.states)})`);
+      if (JSON.stringify(seen.map((lease) => lease.word)) !== JSON.stringify(want.words)) lacks.push(`the words are ${JSON.stringify(seen.map((lease) => lease.word))} (wanted ${JSON.stringify(want.words)})`);
+      if (JSON.stringify(seen.map((lease) => lease.role)) !== JSON.stringify(want.roles)) lacks.push(`the glyphs are ${JSON.stringify(seen.map((lease) => lease.role))} (wanted ${JSON.stringify(want.roles)}: only a revocation that was confirmed is healthy)`);
+      if (card.earlier !== want.earlier) lacks.push(`the leases that are not drawn in full are "${card.earlier}" (wanted "${want.earlier}")`);
+      for (const [state, labels] of Object.entries(want.rows)) {
+        const lease = seen.find((candidate) => candidate.state === state);
+        const got = lease === undefined ? [] : lease.rows.map(([label]) => label);
+        if (JSON.stringify(got) !== JSON.stringify(labels)) lacks.push(`the ${state} lease has the rows ${JSON.stringify(got)} (wanted ${JSON.stringify(labels)})`);
+      }
+
+      for (const lease of seen) {
+        if (!lease.inside || lease.cut) lacks.push(`the ${lease.state} lease is ${lease.inside ? 'inside' : 'outside'} the detail and ${lease.cut ? 'cut' : 'not cut'} (wanted inside and uncut)`);
+      }
+
+      if (name === 'deploy token') {
+        const owed = seen.find((lease) => lease.state === 'owed');
+        const rows = new Map(owed?.rows ?? []);
+        if (!/^(in )?[0-9]+m/.test(rows.get('Next try') ?? '') || !(rows.get('Next try') ?? '').includes(stampOf(entry('op-active-6').next))) lacks.push(`its next try says "${rows.get('Next try')}" (wanted the time left and ${stampOf(entry('op-active-6').next)})`);
+        if (rows.get('Tries') !== '3 tries' || !(rows.get('Why') ?? '').startsWith('The issuer can\'t be reached.') || !(rows.get('Ended') ?? '').endsWith('A newer one took over.')) lacks.push(`its owed lease says tries "${rows.get('Tries')}", why "${rows.get('Why')}", ended "${rows.get('Ended')}"`);
+      }
+
+      if (name === 'build token' && !(new Map(seen[0]?.rows ?? []).get('Valid until') ?? '').includes(stampOf(entry('op-renewing-1').notAfter))) lacks.push(`its valid until says "${new Map(seen[0]?.rows ?? []).get('Valid until')}" (wanted ${stampOf(entry('op-renewing-1').notAfter)})`);
+      if (lacks.length > 0) fail('revocations.card', `${name}: ${lacks.join('; ')}`);
+      if (name === 'deploy token') {
+        await page.evaluate(() => document.querySelector('[data-cu-part="revocation"]')?.scrollIntoView({ block: 'start' }));
+        await sleep(100);
+        await shot('revocations-card');
+      }
+    }
+
+    // A credential that was entered has no card, and an issued one that made no lease has none either.
+    for (const name of ['ci-token', 'preview token']) {
+      if (await select(name)) {
+        const { card, unread } = await page.evaluate(CARD_READ);
+        if (card !== null || unread !== null) fail('revocations.card', `${name}: a card or a notice of leases is drawn for a credential that made none (${JSON.stringify({ card: card !== null, unread })})`);
+      }
+    }
+
+    // The sheet the notice opens: each lease under its credential, the deleted one by its label and that it is gone.
+    await at('sheet');
+    await page.locator('[data-cu-part="revocation-notice"] button', { hasText: 'Show' }).click({ timeout: 3000 }).catch(() => undefined);
+    const opened = await page.waitForSelector(`${SHEET}[open]`, { timeout: 3000 }).then(() => true, () => false);
+    if (!opened) fail('revocations.sheet', 'the sheet is not open after Show was pressed in the notice');
+    else {
+      await at('sheet');
+      const read = await page.evaluate(SHEET_READ, SHEET);
+      const names = read.entries.map((one) => one.credential);
+      const wantNames = ['deploy token', 'nightly job', 'release token', 'old robot \u00b7 Deleted credential'];
+      if (read.title !== 'Not revoked yet' || !inWindow(read) || JSON.stringify(names) !== JSON.stringify(wantNames) || JSON.stringify(read.entries.map((one) => one.word)) !== JSON.stringify(['Revocation pending', 'Revocation failed', 'Unreadable', 'Revocation pending'])) {
+        fail('revocations.sheet', `the sheet is titled "${read.title}", ${JSON.stringify(read.frame)} in a window of ${read.iw} x ${read.ih}, lists ${JSON.stringify(read.entries.map((one) => [one.credential, one.word]))} (wanted "Not revoked yet", inside the window, ${JSON.stringify(wantNames)} each with its state)`);
+      }
+
+      await shot('revocations-sheet');
+      const violations = await axeOf(page, axe);
+      if (violations.length > 0) fail('a11y.axe', `revocations, with the sheet open: ${violations.map((violation) => `${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`).join('; ')}`);
+      await page.locator(`${SHEET} button`, { hasText: 'Close' }).last().click({ timeout: 3000 }).catch(() => undefined);
+      await sleep(250);
+      if ((await page.evaluate(SHEET_READ, SHEET)) !== null) fail('revocations.sheet', 'the sheet is still open after Close was pressed');
+    }
+
+    // What a delete says of the leases: a login that issuers sign in with (what the host asks first, and what cannot be revoked once it is gone), and an issued credential.
+    const askDelete = async (name) => {
+      if (!(await select(name))) return false;
+      await page.locator('[data-cu-part="detail"] button', { hasText: /^Delete/ }).click({ timeout: 3000 }).catch(() => undefined);
+      return page.waitForSelector(`${DELETE_DIALOG}[open]`, { timeout: 3000 }).then(() => true, () => false);
+    };
+    if (!(await askDelete('vault login'))) fail('revocations.dialogs', 'the delete dialog of vault login is not open');
+    else {
+      await at('delete');
+      const read = await page.evaluate(SAID_READ, DELETE_DIALOG);
+      const lines = [
+        'Before it is deleted, Omniview asks the issuers to revoke 1 lease that is waiting to be, for up to 10 seconds. What is not revoked by then can\'t be once it is gone.',
+        `1 lease made with it can't be revoked once it is deleted. It stays valid until ${stampOf(entry('op-active-7').notAfter)} at the latest.`,
+        `1 lease could not be revoked. It stays valid until ${stampOf(entry('op-renewing-1').notAfter)} at the latest.`,
+      ];
+      const lacks = lines.filter((line) => read === null || !read.text.includes(line));
+      if (lacks.length > 0 || !inWindow(read)) fail('revocations.dialogs', `the delete dialog of vault login says "${read?.text}" (wanted ${lacks.map((line) => `"${line}"`).join(' and ')}, inside the window)`);
+      await shot('revocations-delete');
+      await page.locator(`${DELETE_DIALOG} button`, { hasText: 'Cancel' }).click({ timeout: 3000 }).catch(() => undefined);
+      await sleep(250);
+    }
+
+    if (!(await askDelete('deploy token'))) fail('revocations.dialogs', 'the delete dialog of deploy token is not open');
+    else {
+      await at('delete');
+      const read = await page.evaluate(SAID_READ, DELETE_DIALOG);
+      const lines = ['Omniview asks the issuer to revoke the lease it holds, once the credential is deleted.', '1 lease is still waiting to be revoked. Omniview keeps asking after the credential is gone.', 'The host drops the lease it holds of it.'];
+      const lacks = lines.filter((line) => read === null || !read.text.includes(line));
+      if (lacks.length > 0 || read.text.includes('is not revoked at the service')) fail('revocations.dialogs', `the delete dialog of deploy token says "${read?.text}" (wanted ${lacks.map((line) => `"${line}"`).join(' and ')}, and not that a lease already given is not revoked)`);
+      await page.locator(`${DELETE_DIALOG} button`, { hasText: 'Cancel' }).click({ timeout: 3000 }).catch(() => undefined);
+      await sleep(250);
+    }
+
+    // The reset is offered where the store went bad: the journal the page read while it could be used is what it says, and says that nothing can be revoked first.
+    await page.evaluate(() => {
+      const status = { usable: false, reason: 'damaged', recovery: 'user' };
+      window.__twin.set({ status });
+      window.__twin.emit({ kind: 'status', status });
+    });
+    await sleep(400);
+    await at('reset');
+    const opener = page.locator('[data-cu-state] button', { hasText: 'Reset store' });
+    await opener.click({ timeout: 3000 }).catch(() => undefined);
+    const resetOpen = await page.waitForSelector(`${DIALOG}[open]`, { timeout: 3000 }).then(() => true, () => false);
+    if (!resetOpen) fail('revocations.dialogs', 'the reset dialog is not open after Reset store was pressed');
+    else {
+      const read = await page.evaluate(SAID_READ, DIALOG);
+      const line = `The store can't be read, so 6 leases can't be revoked before it is erased. They stay valid until ${stampOf(entry('op-gone-1').notAfter)} at the latest.`;
+      if (read === null || !read.text.includes(line) || !inWindow(read)) fail('revocations.dialogs', `the reset dialog says "${read?.text}" (wanted "${line}", inside the window)`);
+      await shot('revocations-reset');
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 
 const dist = buildFixture();
 const { server, origin } = await serveFixtures(dist);
-const axe = wants('a11y') || wants('polish') || wants('bind') || wants('connections') || wants('issued') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const axe = wants('a11y') || wants('polish') || wants('bind') || wants('connections') || wants('issued') || wants('revocations') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
 const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
@@ -2930,6 +3246,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'issued') return issuedSection(browser, engine, viewportName, viewport, origin, plant, axe);
+  if (section === 'revocations') return revocationsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }

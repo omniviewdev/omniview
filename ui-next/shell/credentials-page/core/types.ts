@@ -48,6 +48,27 @@ export type WireBinding = {
 };
 
 /**
+ * One lease of an issuer that revokes, as `ListCredentialRevocations` answers it: ids, the label the person gave the credential (all there is to name one that was deleted by), fixed words and times. It holds nothing the issuer gave to find the lease by. A time the host
+ * knows none of is its zero time.
+ */
+export type WireRevocation = {
+  readonly id: string;
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly credentialID: string;
+  readonly label: string;
+  readonly state: string;
+  readonly cause: string;
+  readonly reason: string;
+  readonly attempts: number;
+  readonly ended?: string | null | undefined;
+  readonly last?: string | null | undefined;
+  readonly next?: string | null | undefined;
+  readonly settled?: string | null | undefined;
+  readonly notAfter?: string | null | undefined;
+};
+
+/**
  * A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name, whether its process runs, and what its manifest says of its mark: the glyph it names (`icon`, the SDK's name for it) and the address
  * where the host serves the image it ships (`iconUrl`). A plugin that is only a backend has no entry in the window's plugin store, so this is where the page reads its mark.
  */
@@ -59,6 +80,7 @@ export type CredentialEvent =
   | { readonly kind: 'lease'; readonly plugin: string; readonly credential: string }
   | { readonly kind: 'binding'; readonly plugin: string; readonly connection: string; readonly slot: string; readonly change: string }
   | { readonly kind: 'status'; readonly status: WireStatus }
+  | { readonly kind: 'revocation'; readonly id: string }
   | { readonly kind: 'reset' };
 
 /** A value a person may pick for a field, and the name a form shows for it (`credential.presentation.v1`). */
@@ -177,6 +199,8 @@ export type CredentialsClient = {
   readonly credentials: (plugin: string, signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
   /** `ListCredentialBindings`: the bindings of one plugin, or of one of its connections when `connection` is not empty. MAY raise the keychain prompt. */
   readonly bindings: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireBinding[] | null>;
+  /** `ListCredentialRevocations`: the leases of the issuers that revoke, newest first, where each stands in the host's journal. Reads no secret; answers the store's error where the store cannot be read. */
+  readonly revocations: (signal: AbortSignal) => Promise<readonly WireRevocation[] | null>;
   /** The plugins that declare the capability: the manifest's list, from the inventory. */
   readonly plugins: (signal: AbortSignal) => Promise<readonly CredentialPlugin[] | null>;
   /** Calls `listener` for each `credential/*` event. Answers the function that stops it. */
@@ -323,7 +347,7 @@ export type InputUse = {
 };
 
 /** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). `inputTitle` is what a person calls the input: its issuer's title for it, else its name. */
-export type ReadBy = { readonly key: string; readonly label: string; readonly input: string; readonly inputTitle: string; readonly face: Face };
+export type ReadBy = { readonly key: string; readonly credential: string; readonly label: string; readonly input: string; readonly inputTitle: string; readonly face: Face };
 
 /** How the last attempt to make a lease failed, or why the host stopped asking: a word, and one line of what is at fault and what helps. */
 export type FailureWords = { readonly label: string; readonly line: string };

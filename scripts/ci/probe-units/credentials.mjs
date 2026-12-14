@@ -15,7 +15,7 @@ export const units = [
     name: 'Probe the Credentials page in the real window',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-probe.json' },
-    seconds: 220,
+    seconds: 240,
   },
 
   // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds
@@ -119,5 +119,17 @@ export const units = [
     controls: ['reason-hidden', 'groups-hidden', 'issued-misfiled', 'plugin-asked'],
     plants: 'page',
     seconds: 40,
+  },
+  // The negative controls of what the page says of the leases of the issuers that revoke: a revocation that is not known drawn with the healthy glyph, and a lease that cannot be revoked that says nothing of until when it stays valid (`revocations.card`), the notice over
+  // the list that is not drawn (`revocations.notice`) or that covers the page's own header (`layout.revocations`), the sheet that does not say that a lease belongs to a credential that was deleted (`revocations.sheet`), and the delete dialog that says nothing of what cannot
+  // be revoked once the credential is gone (`revocations.dialogs`).
+  {
+    id: 'credentials-controls-revocations',
+    name: 'Probe that the Credentials page probe sees leases that are revoked and said wrongly: a revocation not known drawn as settled, no time a lease stays valid until, no notice, a notice over the header, a deleted credential not named, a delete that says nothing',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['revoke-green', 'until-hidden', 'notice-hidden', 'notice-over', 'orphan-unnamed', 'delete-silent'],
+    plants: 'page',
+    seconds: 60,
   },
 ];

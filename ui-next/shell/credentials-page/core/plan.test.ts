@@ -19,6 +19,14 @@ describe('wantsAfter', () => {
     }
   });
 
+  it('reads the list of the leases that are revoked, and nothing else, when an entry of the host\'s journal moved: no plugin owns it, and a burst of them is one read', () => {
+    expect(plain(apply([{ kind: 'revocation', id: 'op-1' }]))).toEqual({ ...plain(NOTHING), revocations: true });
+    expect(isNothing(apply([{ kind: 'revocation', id: 'op-1' }]))).toBe(false);
+    expect(plain(apply([{ kind: 'revocation', id: 'op-1' }, { kind: 'revocation', id: 'op-2' }, { kind: 'revocation', id: 'op-1' }]))).toEqual({ ...plain(NOTHING), revocations: true });
+    // What else is wanted is kept, and a read of everything holds the list among what it reads: it is the step's own, so the want stays for the one read that follows.
+    expect(plain(apply([{ kind: 'lease', plugin: 'p', credential: 'c' }, { kind: 'revocation', id: 'op-1' }]))).toEqual({ ...plain(NOTHING), credentials: ['p'], revocations: true });
+  });
+
   it('reads the credentials of a plugin whose lease moved, and its bindings when one of its bindings changed', () => {
     expect(plain(apply([{ kind: 'lease', plugin: 'p', credential: 'c' }]))).toEqual({ ...plain(NOTHING), credentials: ['p'] });
     expect(plain(apply([{ kind: 'binding', plugin: 'p', connection: 'k', slot: 's', change: 'set' }]))).toEqual({ ...plain(NOTHING), bindings: ['p'] });

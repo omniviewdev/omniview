@@ -9,8 +9,9 @@ import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
 import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { NO_WORDS, presentationOf, type Presentation } from './core/presentation';
-import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
+import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, revocationsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
+import type { RevocationFacts } from './core/revocations';
 import { BOUNDS, keyOf, plain } from './core/text';
 import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus, WireBindingResult, WireIssuedRequest } from './core/types';
 
@@ -64,6 +65,9 @@ export const WAIT_MS = 750;
 /** How long after the end of a lease the page asks the host again: a lease the host made again, or one it ended, at that very instant has been told by then, and the instant the host counts is not the page's to the millisecond. */
 export const END_SLACK_MS = 1000;
 
+/** What the page holds of the leases of the issuers that revoke: the list as it was read (newest first), whether a read ended well, whether the last one failed (what is held is then what the page had, which may be out of date, or nothing), and the window's clock, which a dialog counts what can still be valid against. */
+export type Revocations = { readonly entries: readonly RevocationFacts[]; readonly read: boolean; readonly failed: boolean; readonly now: () => number };
+
 export type CredentialsSnapshot = {
   /** The first read has ended, whatever it came to. Until then there is nothing to say of the credentials, and the page says it is loading. */
   readonly loaded: boolean;
@@ -109,6 +113,8 @@ export type CredentialsSnapshot = {
   readonly issuers: readonly IssuerFacts[];
   /** What a type, a slot, an issuer and an input are called to a person: the words a plugin declares first, the page's own after. */
   readonly words: Presentation;
+  /** The leases of the issuers that revoke, as the host's journal said at the last read. */
+  readonly revocations: Revocations;
   /** Every row, in the order the list opens in: filtering and sorting are the list's. */
   readonly rows: readonly Row[];
   /** The row the detail shows: the one the person chose while it is there, else the first row, and none once the person closed the detail. */
@@ -214,10 +220,12 @@ function namesOf(state: ConnectionsState): ConnectionNames {
   return { loaded: state.loaded, find: (plugin, key) => byKey.get(JSON.stringify([plugin, key])), of: (plugin) => byPlugin.get(plugin) ?? NO_CHOICES };
 }
 
-/** What one step of a read is: the list of plugins, the status and every plugin, the status alone, or the lists of one plugin. */
-type Step = 'inventory' | 'all' | 'status' | { readonly plugin: string; readonly credentials: boolean; readonly bindings: boolean };
+/** What one step of a read is: the list of plugins, the status and every plugin, the status alone, the leases that are revoked, or the lists of one plugin. */
+type Step = 'inventory' | 'all' | 'status' | 'revocations' | { readonly plugin: string; readonly credentials: boolean; readonly bindings: boolean };
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
+
+const NO_REVOCATIONS: readonly RevocationFacts[] = [];
 
 export function createCredentialsStore({ client, connections, schedule = timeout, shown = documentShown, now = Date.now, announce }: CredentialsStoreDeps): CredentialsStore {
   const listeners = new Set<() => void>();
@@ -265,6 +273,10 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let handled: number | undefined;
   /** The credentials the page knows were deleted, as `keyOf(plugin, id)` (`deletedAfterRead`): an id is never made again, so they stay deleted until a reset. */
   let gone: ReadonlySet<string> = NO_IDS;
+  /** The leases of the issuers that revoke, as the host's journal listed them: read with the credentials, and again when the host says an entry moved. */
+  let revocations: readonly RevocationFacts[] = NO_REVOCATIONS;
+  let revocationsRead = false;
+  let revocationsFailed = false;
   let revision = 0;
   let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
   let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
@@ -417,6 +429,34 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     return found;
   };
 
+  /**
+   * The leases of the issuers that revoke, from the host's journal: one list for the whole store, read where the store can be read and never to raise the keychain's prompt. A read that failed leaves what the page held and says so (a card that drew nothing would say there is
+   * nothing to revoke), and a refusal of the store reads its status, as the lists of a plugin do.
+   */
+  const readRevocations = async (run: number, signal: AbortSignal): Promise<void> => {
+    try {
+      const entries = revocationsOf(await awaiting(client.revocations(signal)));
+      if (run !== epoch) {
+        return;
+      }
+
+      revocations = entries;
+      revocationsRead = true;
+      revocationsFailed = false;
+      changed();
+    } catch (error) {
+      const failure = refused(error, run);
+      if (failure !== undefined && failure.kind !== 'cancelled') {
+        revocationsFailed = true;
+        if (failure.kind === 'store') {
+          wants = { ...wants, status: true };
+        }
+
+        changed();
+      }
+    }
+  };
+
   /** One plugin's credentials, then its bindings. A refusal of the credentials leaves the bindings (the same cause would refuse them); the plugins after it are read all the same. */
   const readPlugin = async (plugin: string, want: { readonly credentials: boolean; readonly bindings: boolean }, run: number, signal: AbortSignal): Promise<void> => {
     if (want.credentials) {
@@ -551,6 +591,10 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         await readPlugin(plugin, { credentials: true, bindings: true }, run, signal);
       }
 
+      if (run === epoch && !signal.aborted && status?.usable === true) {
+        await readRevocations(run, signal);
+      }
+
       if (run === epoch && !signal.aborted) {
         // Every list was asked for again and answered, so what a person stopped waiting for is no longer missing, and the notice of the stop goes. A read nobody asked for never raises the keychain's prompt (`person` is false): a locked store is read for its status alone.
         cancelled = false;
@@ -603,6 +647,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       wants = { ...wants, reset: false, all: true };
       plugins = plugins.map((plugin) => ({ ...plugin, credentials: undefined, bindings: undefined, damaged: [], problem: undefined }));
       gone = NO_IDS;
+      revocations = NO_REVOCATIONS;
+      revocationsRead = false;
+      revocationsFailed = false;
       watchEnd();
       selectedKey = undefined;
       changed();
@@ -614,13 +661,18 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
 
     if (wants.all) {
-      wants = { ...wants, all: false, status: false, credentials: NO_IDS, bindings: NO_IDS };
+      wants = { ...wants, all: false, status: false, revocations: false, credentials: NO_IDS, bindings: NO_IDS };
       return 'all';
     }
 
     if (wants.status) {
       wants = { ...wants, status: false };
       return 'status';
+    }
+
+    if (wants.revocations) {
+      wants = { ...wants, revocations: false };
+      return 'revocations';
     }
 
     let at = plugins.find(({ id }) => wants.credentials.has(id) || wants.bindings.has(id));
@@ -651,6 +703,11 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const now = await readStatus(run, signal);
       if (run === epoch && now?.usable === true && before !== undefined && !before.usable) {
         wants = { ...wants, all: true };
+      }
+    } else if (step === 'revocations') {
+      // The journal is sealed with the store's key: a store that is not usable is not asked, and a read nobody asked for never raises the keychain's prompt.
+      if (status?.usable === true) {
+        await readRevocations(run, signal);
       }
     } else if (status?.usable === true || person) {
       // The lists of a store that is not usable are read only for a person: a read that nobody asked for must not raise the keychain's prompt.
@@ -817,6 +874,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       declaredAll: plugins.every((plugin) => !plugin.running || declaredBy.has(plugin.id)),
       issuers: issuerList,
       words: presentation,
+      revocations: { entries: revocations, read: revocationsRead, failed: revocationsFailed, now },
       rows,
       selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],
     };

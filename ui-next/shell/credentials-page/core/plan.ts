@@ -9,20 +9,22 @@ import type { CredentialEvent, CredentialFacts, PluginFacts } from './types';
 // credential layer until it is answered (the status, every other plugin's reads, the start of a connection), so the page reads only when somebody has a reason to. A burst of events is one plan: this file only adds to what is wanted, the store
 // reads it once.
 
-/** What is wanted, as sets: `all` is the status and then every plugin; `status` and `inventory` are one read each; `credentials` and `bindings` are the plugins whose list is read again. */
+/** What is wanted, as sets: `all` is the status, then every plugin, then the leases of the issuers that revoke; `status`, `inventory` and `revocations` are one read each; `credentials` and `bindings` are the plugins whose list is read again. */
 export type Wants = {
   readonly inventory: boolean;
   readonly status: boolean;
   readonly all: boolean;
+  /** The host said that a lease moved in its journal: that list is read again. */
+  readonly revocations: boolean;
   /** A reset began: every list the page holds is stale and is dropped before everything is read again. */
   readonly reset: boolean;
   readonly credentials: ReadonlySet<string>;
   readonly bindings: ReadonlySet<string>;
 };
 
-export const NOTHING: Wants = Object.freeze({ inventory: false, status: false, all: false, reset: false, credentials: new Set<string>(), bindings: new Set<string>() });
+export const NOTHING: Wants = Object.freeze({ inventory: false, status: false, all: false, revocations: false, reset: false, credentials: new Set<string>(), bindings: new Set<string>() });
 
-export const isNothing = (wants: Wants): boolean => !wants.inventory && !wants.status && !wants.all && !wants.reset && wants.credentials.size === 0 && wants.bindings.size === 0;
+export const isNothing = (wants: Wants): boolean => !wants.inventory && !wants.status && !wants.all && !wants.revocations && !wants.reset && wants.credentials.size === 0 && wants.bindings.size === 0;
 
 /** What the page is told: the host's events, the inventory of plugins changing, the events connection coming back, and the window being shown again. */
 export type Occurrence = CredentialEvent | { readonly kind: 'inventory' } | { readonly kind: 'reconnect' } | { readonly kind: 'shown' };
@@ -30,7 +32,7 @@ export type Occurrence = CredentialEvent | { readonly kind: 'inventory' } | { re
 const added = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => new Set([...set, id]);
 
 /**
- * What an event adds to what is wanted. A change of a credential reads everything: a credential is the host's, the event names no plugin, and any plugin's list, and the bindings that name it, may be what it changed. Where a lease stands reads that plugin's credentials; a change of a binding reads that plugin's bindings.
+ * What an event adds to what is wanted. A change of a credential reads everything: a credential is the host's, the event names no plugin, and any plugin's list, and the bindings that name it, may be what it changed. Where a lease stands reads that plugin's credentials; a change of a binding reads that plugin's bindings; an entry that moved in the host's journal of the leases that are revoked reads that list, which no plugin owns.
  * The new state of the store (`status`) is not read at all: the event carries it, and the store acts on it. A reset reads everything. An events connection that came back reads the status, which never prompts: what
  * was told while it was down is lost, and the lists are only marked as possibly out of date. A window shown again reads everything, as the page does when it is shown (the status first, which never prompts, and the lists only where the store can be read): what the host
  * said while the window was hidden may never have been heard. It is one read with whatever was already wanted: a burst of events and a visibility change are one plan.
@@ -43,6 +45,8 @@ export function wantsAfter(wants: Wants, event: Occurrence): Wants {
       return { ...wants, credentials: added(wants.credentials, event.plugin) };
     case 'binding':
       return { ...wants, bindings: added(wants.bindings, event.plugin) };
+    case 'revocation':
+      return { ...wants, revocations: true };
     case 'reset':
       return { ...wants, reset: true };
     case 'inventory':

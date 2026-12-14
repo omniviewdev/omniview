@@ -113,6 +113,11 @@ export const credentialsClient: CredentialsClient = {
   // The reset sends the one value the host accepts (anything else erases nothing). A failed reset rejects with the error alone, so the page reads the status afterwards.
   reset: async () => CredentialService.ResetCredentialStore(CredentialStoreErasure.CredentialStoreEraseEverything),
   // The manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the installed plugin was declared to do.
+  // The leases of the issuers that revoke, from the host's journal (newest first): ids, the label the person gave the credential, fixed words and times, and nothing the issuer gave to find a lease by.
+  revocations: async (signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentialRevocations(), signal);
+  },
   plugins: async (signal) => {
     signal.throwIfAborted();
     return ((await PluginManager.ListPlugins()) ?? [])
