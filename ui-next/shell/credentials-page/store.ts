@@ -9,11 +9,11 @@ import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
 import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { NO_WORDS, presentationOf, type Presentation } from './core/presentation';
-import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, resetLossOf, revocationsOf, statusOf } from './core/read';
+import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, revocationsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import type { RevocationFacts } from './core/revocations';
 import { BOUNDS, keyOf, plain } from './core/text';
-import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, ResetLoss, Row, StorePanel, StoreStatus, WireBindingResult, WireIssuedRequest } from './core/types';
+import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus, WireBindingResult, WireIssuedRequest } from './core/types';
 
 // What the Credentials page holds: what the host said of the store and of every credential-capable plugin's credentials and bindings, what the person chose to see, and what is being read. A framework-free store over the credential service's seam
 // (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
@@ -254,8 +254,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let presentation: Presentation = NO_WORDS;
   let resetting = false;
   let reset: ResetOutcome | undefined;
-  /** What that reset could not revoke, where the host said so. */
-  let resetLoss: ResetLoss | undefined;
   /** A change of a binding is with the host now: one at a time. */
   let binding = false;
   let wants: Wants = NOTHING;
@@ -795,7 +793,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     epoch += 1;
     cancelled = false;
     reset = undefined;
-    resetLoss = undefined;
     person = false;
     stops = [
       client.onEvent(hear),
@@ -859,7 +856,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       inventory,
       status,
       panel,
-      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, reset, resetLoss, rows }),
+      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, reset, rows }),
       resetting,
       reset,
       canReset: canReset(status, reset),
@@ -900,7 +897,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
     cancelled = false;
     reset = undefined;
-    resetLoss = undefined;
     person = true;
     wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
     void drain();
@@ -1034,7 +1030,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
       cancelled = false;
       reset = undefined;
-      resetLoss = undefined;
       person = true;
       wants = { ...wants, inventory: true, all: true };
       const over = new Promise<void>((resolve) => {
@@ -1145,17 +1140,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const run = epoch;
       resetting = true;
       reset = undefined;
-      resetLoss = undefined;
       changed();
       try {
-        const answer = await client.reset();
-        const after = statusOf(answer);
+        const after = statusOf(await client.reset());
         if (run === epoch) {
-          // The answer is the status afterwards, and what the host could not revoke before it erased the store. What the page holds of the lists is stale: everything is read again.
+          // The answer is the status afterwards. What the page holds of the lists is stale: everything is read again.
           status = after;
           statusFailed = false;
           reset = 'done';
-          resetLoss = resetLossOf(answer);
           wants = { ...wantsAfter(wants, { kind: 'reset' }), inventory: true };
         }
       } catch {

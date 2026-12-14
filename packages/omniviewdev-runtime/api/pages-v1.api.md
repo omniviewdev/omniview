@@ -274,7 +274,7 @@ export type DetailPageViewV1 = {
     readonly scope?: readonly ShellScopeFace[] | undefined;
     readonly source: DetailSource;
     readonly resourceReference?: ResourceReference | undefined;
-    readonly actionRecord?: (() => HostRecord | undefined) | undefined;
+    readonly record?: (() => HostRecord | undefined) | undefined;
     readonly deleteTarget?: (() => ResourceDeleteTargetV1 | undefined) | undefined;
     readonly deleteGeneration?: string | undefined;
     readonly unsaved?: boolean | undefined;
@@ -499,10 +499,9 @@ export type ListPageViewV1<TRow> = {
     readonly summary?: ListSummaryV1 | undefined;
     readonly headerMenuOutlet?: MenuOutlet | undefined;
     readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
-    readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
-    readonly deleteTarget?: ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined;
-    readonly actionRecord?: ((row: TRow) => HostRecord | undefined) | undefined;
-    readonly actionTypeTarget?: TypeActionTarget | undefined;
+    readonly record?: ((row: TRow) => HostRecord | undefined) | undefined;
+    readonly typeTarget?: TypeActionTarget | undefined;
+    readonly delete?: true | ((row: TRow) => boolean) | undefined;
 };
 
 // @public

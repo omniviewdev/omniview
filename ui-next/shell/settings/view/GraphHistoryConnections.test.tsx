@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NOT_LIVE } from '../../core/history/NotLive';
 import { createFollowerDouble } from '../../../testing/followerDouble';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';

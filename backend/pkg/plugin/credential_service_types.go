@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
@@ -104,11 +103,6 @@ type CredentialStoreStatus struct {
 	Reason StoredReason `json:"reason"`
 	// Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
 	Recovery StoreRecovery `json:"recovery"`
-	// Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
-	// issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
-	// the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known).
-	Unrevoked      int        `json:"unrevoked,omitempty"`
-	UnrevokedUntil *time.Time `json:"unrevokedUntil,omitempty"`
 }
 
 // CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call

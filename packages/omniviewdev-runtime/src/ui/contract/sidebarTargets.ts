@@ -1,6 +1,6 @@
 import { DATA_COLORS, type DataColor, type StatusRole } from '@omniviewdev/kit';
 import type { ShellRowStatus, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { isVisualKey } from './visualRef';
+import { isVisualKey } from './visualRef.js';
 
 // What a sidebar leaf opens, which leaf is the page on screen, and what of its row the shell draws (KL5). A node is plugin data, and so is every answer of the sidebar's hook: the host's gate for those answers (`openable`, `admit.ts`), the admission of the
 // skeleton (`checkNodes`), the palette's rows (`host/palette.ts`) and what a press does (`host/PluginHost.tsx`) all read a leaf's members through these functions, so that they cannot disagree about what a leaf is. Nothing here trusts a type or throws: a

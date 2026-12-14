@@ -1,6 +1,6 @@
 import type { ExtensionEdge } from './extensionContract';
 
-// What a contributor's limit at a point (`SOURCE_LIMIT`) can leave out, as far as the declarations alone can tell, with no page and no facts (the catalogue is not made for one place: it is made from what plugins declare). A placement shows the first offers of a
+// What a contributor's limit at a point (the placement's `contributor` cap in `placements.v1.json`) can leave out, as far as the declarations alone can tell, with no page and no facts (the catalogue is not made for one place: it is made from what plugins declare). A placement shows the first offers of a
 // contributor, in the host's order, whose conditions hold for its facts, up to the limit. So an offer is out of a place wherever as many offers of its contributor as the limit come before it and hold there, and whether that is every place or some depends on their
 // conditions and its own, which are tests of the facts: two `equals` tests of one scalar fact for different values are never both true, so such offers never crowd each other, where two `includes` tests of one list can both hold.
 

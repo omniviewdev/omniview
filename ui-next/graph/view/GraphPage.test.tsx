@@ -14,7 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
-import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '../../testing/prose';
+import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 

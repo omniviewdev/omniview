@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { admitRow, admitRows, PALETTE_LIMITS, type RowRules } from './paletteRows';
+import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
+import { admitRow, admitRows, type RowRules } from './paletteRows';
 
 // What a plugin's provider answers is `unknown` until this says otherwise: each row is read one at a time, and one that is not valid is left out with a problem that names it. A row is data: words, a glyph the
 // kit has, and a route in the plugin's own pages or the id of one of its commands. Invented plugin (Acme, widgets); the host knows no plugin.

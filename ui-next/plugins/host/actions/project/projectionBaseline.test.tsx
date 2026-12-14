@@ -214,7 +214,7 @@ async function openWindow() {
   const dataReads = vi.fn(answering(rows));
   const cell = vi.fn((row: Widget) => row.name);
   const widgets = widgetPage('Widgets', function useWidgets(context) {
-    return { ...dataReads(context), actionTypeTarget: type, actionRecord: recordOf };
+    return { ...dataReads(context), typeTarget: type, record: recordOf };
   });
   const contribution = acme({ pages: {
     ...acme().pages,
@@ -267,7 +267,8 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   const bulk = screen.getByRole('button', { name: restart.label });
   expect(bulk).toBeEnabled();
   expect(screen.queryByRole('button', { name: inspect.label })).toBeNull();
-  expect(workspace.recordOf).not.toHaveBeenCalled();
+  // Selecting reads each pinned row's record once, for the identity the row is selected by.
+  expect(workspace.recordOf).toHaveBeenCalledTimes(2);
 
   workspace.report(0);
   fireEvent.click(screen.getByRole('button', { name: 'Panel' }));
@@ -299,7 +300,8 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
   expect(workspace.listWork()).toEqual(beforeOperationProgress);
   expect(screen.getByRole('button', { name: restart.label })).toBe(bulk);
   expect(workspace.selectAll).toBeChecked();
-  expect(workspace.recordOf).not.toHaveBeenCalled();
+  // Task progress reads no record again.
+  expect(workspace.recordOf).toHaveBeenCalledTimes(2);
   expect(workspace.traffic()).toEqual(calls);
 });
 

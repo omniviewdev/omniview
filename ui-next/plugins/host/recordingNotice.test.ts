@@ -3,7 +3,7 @@ import { makeNotices } from '../../shell/core/notices/testing';
 import { NOTICED_SETTING, createRecordedStore, type RecordedClient, type RecordedState } from '../../shell/settings/model/recordedConnections';
 import { category, recordedState, setting } from '../../shell/settings/model/testing';
 import type { HostCommit, HostSnapshot } from '../../shell/settings/model/types';
-import { wordsOf } from '../../testing/prose';
+import { wordsOf } from '@omniviewdev/runtime/ui/testing';
 import { RECORDING_NOTICE, watchRecordingNotice, type RecordingNoticeSource } from './recordingNotice';
 
 // A profile whose history records every connection is told once, in a notice of two words with one command, that recording began, and the host remembers that it was told. A person who chose their connections before there was a mode, one who

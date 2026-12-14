@@ -10,7 +10,6 @@ import { acme, answering, widgetPage, type Widget } from '../../testing';
 import type { ConnectionsApi } from '../connections/api';
 import { pluginSource, unusedVerbs } from '../homeTesting';
 import { PluginHost } from '../PluginHost';
-import { nativeWitness } from '../resourceDelete';
 
 const native = vi.hoisted(() => ({
   GetActions: vi.fn(),
@@ -79,7 +78,7 @@ function parent(state: TaskState, id = 'operation'): ActivityRecordLike {
   };
 }
 
-function scenario(rows: readonly Row[], descriptor = restart, witness: 'native' | 'opaque' | 'absent' = 'native') {
+function scenario(rows: readonly Row[], descriptor = restart) {
   native.GetActions.mockResolvedValue([descriptor, { ...descriptor, id: 'alpha', label: 'Single only', bulk: false }]);
   const listeners = new Set<() => void>();
   let view = { rows, refreshing: false };
@@ -90,18 +89,13 @@ function scenario(rows: readonly Row[], descriptor = restart, witness: 'native' 
 
   const snapshot = () => view;
   const recordOf = vi.fn((item: Widget): HostRecord | undefined => (item as Row).observed);
-  const selectionIdentity = witness === 'absent' ? undefined : (item: Widget) => {
-    const { reference } = (item as Row).observed.record;
-    return witness === 'native' ? reference : nativeWitness(reference) ?? item.key;
-  };
 
   const widgets = widgetPage('Deployments', function useDeployments(context) {
     const state = useSyncExternalStore(subscribe, snapshot);
     const list = answering(state.rows, 'Deployments')(context);
     return {
       ...list, source: { ...list.source, refreshing: state.refreshing },
-      actionTypeTarget: typeTarget, actionRecord: recordOf,
-      selectionIdentity,
+      typeTarget, record: recordOf,
     };
   });
   const entry = {
@@ -223,7 +217,8 @@ describe('list bulk actions', () => {
     await selectAll();
     expect(screen.getByRole('button', { name: 'Restart' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Single only' })).toBeNull();
-    expect(recordOf).not.toHaveBeenCalled();
+    // Selecting reads each pinned row's record once, for the identity the row is selected by; offering the action reads none.
+    expect(recordOf).toHaveBeenCalledTimes(deployments.length);
     expect(native.GetActions).toHaveBeenCalledTimes(discoveryCalls);
     run();
     fireEvent.click(await fillForm());
@@ -252,16 +247,17 @@ describe('list bulk actions', () => {
   });
 
   it.each([
-    { evidence: 'same incarnation', witness: 'native', clears: true },
-    { evidence: 'different incarnation', witness: 'native', clears: false },
-    { evidence: 'other connection', witness: 'native', clears: false },
-    { evidence: 'missing record', witness: 'native', clears: true },
-    { evidence: 'missing record', witness: 'opaque', clears: false },
-    { evidence: 'missing record', witness: 'absent', clears: false },
+    { evidence: 'same incarnation', incarnation: 'with', clears: true },
+    { evidence: 'different incarnation', incarnation: 'with', clears: false },
+    { evidence: 'other connection', incarnation: 'with', clears: false },
+    { evidence: 'missing record', incarnation: 'with', clears: true },
+    { evidence: 'missing record', incarnation: 'without', clears: false },
   ] as const)(
-    'only clears after a rollout if terminal identity is provable: $evidence, $witness witness',
-    async ({ evidence, witness, clears }) => {
-      const { recordOf, update, updateActivity } = scenario(deployments, restart, witness);
+    'only clears after a rollout if terminal identity is provable: $evidence, record $incarnation an incarnation',
+    async ({ evidence, incarnation, clears }) => {
+      // A record without an incarnation selects the row by its key only: it proves no identity once the record is gone.
+      const rows = incarnation === 'with' ? deployments : deployments.map(({ name }) => row(name, { incarnation: '' }));
+      const { recordOf, update, updateActivity } = scenario(rows);
       await selectAll();
       run();
       await admitted();
@@ -269,27 +265,52 @@ describe('list bulk actions', () => {
       updateActivity(parent('running'));
       recordOf.mockReturnValue(undefined);
       await act(async () => {
-        update({ rows: [...deployments] });
+        update({ rows: [...rows] });
       });
       expect(selected()).toBeChecked();
 
       if (evidence !== 'missing record') {
         const updated = row('api', { revision: '8' });
-        // A matching selection witness cannot override a conflicting terminal record.
+        // A terminal record of another incarnation is another resource: it does not complete the batch, and its row leaves the selection.
         const observed = evidence === 'different incarnation' ? row('api', { revision: '8', incarnation: 'replaced' }).observed
           : evidence === 'other connection' ? { ...updated.observed, route: { connection: 'other' } } : updated.observed;
         recordOf.mockImplementation(item => item.key === updated.key ? observed : (item as Row).observed);
-        update({ rows: [updated, ...deployments.slice(1)] });
+        update({ rows: [updated, ...rows.slice(1)] });
       }
 
       updateActivity(parent('succeeded'));
       if (clears) {
         expect(selected()).not.toBeChecked();
+      } else if (evidence === 'different incarnation') {
+        // The rows that were not replaced stay selected and nothing is cleared: the replaced one is no longer part of the selection.
+        expect(selected()).toBePartiallyChecked();
+        expect(screen.getByRole('checkbox', { name: 'Select api' })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Select worker' })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Select scheduler' })).toBeChecked();
       } else {
         expect(selected()).toBeChecked();
       }
     },
   );
+
+  it('does not let a replacement row that has no record stand for the row it replaced', async () => {
+    const { recordOf, update, updateActivity } = scenario(deployments);
+    await selectAll();
+    run();
+    await admitted();
+
+    updateActivity(parent('running'));
+    // The accepted write retired the displayed records, and the source then gave the first row as a new object: nothing proves that it is what was selected.
+    recordOf.mockReturnValue(undefined);
+    await act(async () => {
+      update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
+    });
+    updateActivity(parent('succeeded'));
+    expect(selected()).toBePartiallyChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select api' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select worker' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select scheduler' })).toBeChecked();
+  });
 
   it.each([1, 50])('runs %i selected resources as one accepted batch with cold connection readiness', async count => {
     native.withHostActionConnectionReady.mockImplementationOnce(async (_plugin, _route, dispatch) => {
@@ -309,12 +330,15 @@ describe('list bulk actions', () => {
   });
 
   it('explains the limit on 51 selections without resolving targets, splitting or clearing the selection', async () => {
-    const { recordOf } = scenario(Array.from({ length: 51 }, (_, index) => row(`item-${index}`)));
+    const rows = Array.from({ length: 51 }, (_, index) => row(`item-${index}`));
+    const { recordOf } = scenario(rows);
     await selectAll();
+    // Selecting read each row's record once, for its identity; activating the refused action reads none.
+    expect(recordOf).toHaveBeenCalledTimes(rows.length);
     expect(screen.getByRole('button', { name: 'Restart' })).toHaveAccessibleDescription('Select at most 50 resources for this action.');
     run();
     expect(screen.getByText('51 selected')).toBeVisible();
-    expect(recordOf).not.toHaveBeenCalled();
+    expect(recordOf).toHaveBeenCalledTimes(rows.length);
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 

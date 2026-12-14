@@ -2,7 +2,7 @@ import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionClear, GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { category, hostSnapshot, setting } from '../model/testing';
 import type { HostSnapshot } from '../model/types';
 import { mount, settle, teardown } from '../testing';

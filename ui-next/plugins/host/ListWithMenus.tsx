@@ -32,7 +32,7 @@ type Props<TRow> = {
 };
 
 function rowEvidence<TRow>(
-  resolve: ListPageViewV1<TRow>['actionRecord'],
+  resolve: ListPageViewV1<TRow>['record'],
   type: TypeActionTarget | undefined,
   row: TRow,
   connection: string,
@@ -82,9 +82,9 @@ function createMenuBinding<T>() {
 export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, children }: Props<TRow>) {
   const { entry, route, tabs, tabId, connections } = host;
   const actions = useActionHost();
-  const { actionRecord, actionTypeTarget } = view;
+  const { record: recordOf, typeTarget } = view;
   const readable = rows !== undefined;
-  const actionReady = visibleRows !== undefined && actionRecord !== undefined && actionTypeTarget !== undefined;
+  const actionReady = visibleRows !== undefined && recordOf !== undefined && typeTarget !== undefined;
   const scope = useMemo(() => readable ? { menuScope, entry, route, context } : undefined, [readable, menuScope, entry, route, context]);
   const actionScope = useMemo(() => actionReady && scope && actions && readIn !== undefined ? { scope, actions, connection: readIn } : undefined,
     [actionReady, scope, actions, readIn]);
@@ -92,14 +92,14 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly scope: NonNullable<typeof scope>;
     readonly verifyFilter: Props<TRow>['verifyFilter'];
     readonly actionScope: typeof actionScope;
-    readonly actionRecord: typeof actionRecord;
-    readonly actionTypeTarget: typeof actionTypeTarget;
+    readonly recordOf: typeof recordOf;
+    readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, actionRecord, actionTypeTarget, visibleRows });
-  }, [committed, scope, verifyFilter, actionScope, actionRecord, actionTypeTarget, visibleRows]);
+    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -133,7 +133,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       return menu;
     }
 
-    const evidence = rowEvidence(displayed.actionRecord, displayed.actionTypeTarget, row, connection);
+    const evidence = rowEvidence(displayed.recordOf, displayed.typeTarget, row, connection);
     if (evidence === undefined) {
       return menu;
     }
@@ -159,7 +159,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return false;
       }
 
-      const updated = rowEvidence(latest.actionRecord, latest.actionTypeTarget, row, connection);
+      const updated = rowEvidence(latest.recordOf, latest.typeTarget, row, connection);
       return updated?.key === key && updated.addressKey === addressKey && updated.targetId === targetId &&
         updated.record === recordPin.deref() && updated.record.sourceRevision === sourceRevision &&
         updated.record.reference.incarnation === incarnation && resourceKeyOf(updated.record.reference.address) === address;

@@ -2,7 +2,8 @@ import '@omniviewdev/kit/styles.css';
 import '#host/global.css';
 import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
-import type { ContextV1, ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { PluginHost } from '#host/plugins/host/PluginHost';
 import type { ConnectionsApi } from '#host/plugins/host/connections/api';
 import { listPage } from '#kube/kinds/list';
@@ -13,12 +14,12 @@ import { connection } from './source';
 
 const page = listPage(podDefinition, () => undefined);
 const calls = { target: 0, validTarget: 0, rowKey: 0 };
-type Resolver = (row: PodRow) => ResourceDeleteTargetV1 | undefined;
+type Resolver = (row: PodRow) => HostRecord | undefined;
 const instrumented = new WeakMap<Resolver, Resolver>();
 
 function usePage(context: ContextV1) {
   const view = page.usePage(context);
-  const resolver = view.deleteTarget;
+  const resolver = view.record;
   if (resolver === undefined) return view;
   let counted = instrumented.get(resolver);
   if (counted === undefined) {
@@ -30,7 +31,7 @@ function usePage(context: ContextV1) {
     };
     instrumented.set(resolver, counted);
   }
-  return { ...view, deleteTarget: counted };
+  return { ...view, record: counted };
 }
 
 const entries = [{

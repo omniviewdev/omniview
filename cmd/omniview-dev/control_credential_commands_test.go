@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
@@ -532,48 +531,6 @@ func TestCredentialResetNeedsBothConfirmations(t *testing.T) {
 	sent := credentialRequests(*requests)
 	if len(sent) != 2 || string(sent[0].Params) != `{"erase":""}` || string(sent[1].Params) != `{"erase":"every-stored-credential-and-binding-of-every-plugin"}` {
 		t.Fatalf("the name is forwarded as given: %+v", sent)
-	}
-}
-
-// A reset says what it could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and until
-// when the last can be valid. It says nothing when every lease was revoked, or there was none.
-func TestCredentialResetSaysWhatItCouldNotRevoke(t *testing.T) {
-	until := time.Date(2031, time.April, 5, 6, 7, 8, 0, time.UTC)
-	for name, tt := range map[string]struct {
-		status devcontrol.CredentialStoreStatus
-		said   string
-	}{
-		"nothing to say": {devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none"}, ""},
-		"one lease": {
-			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 1, UnrevokedUntil: &until},
-			"1 lease of an issuer that revokes could not be confirmed revoked before the store was erased, and nothing records it any more; the last can be valid until 2031-04-05T06:07:08Z\n",
-		},
-		"two leases": {
-			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 2, UnrevokedUntil: &until},
-			"2 leases of issuers that revoke could not be confirmed revoked before the store was erased, and nothing records them any more; the last can be valid until 2031-04-05T06:07:08Z\n",
-		},
-		"no instant known": {
-			devcontrol.CredentialStoreStatus{Usable: true, Reason: "", Recovery: "none", Unrevoked: 3, UnrevokedUntil: nil},
-			"3 leases of issuers that revoke could not be confirmed revoked before the store was erased, and nothing records them any more\n",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			route := newCredentialRoute()
-			route.results["credentials.reset"] = tt.status
-			root, _ := controlFixture(t, nil, route.handle)
-
-			stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "reset", "--yes", "--erase", devcontrol.CredentialEraseEverything)
-
-			if code != 0 || stderr != "" || !strings.Contains(stdout, "credential store reset: every stored credential and binding of every plugin was erased\n") {
-				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
-			if tt.said == "" && strings.Contains(stdout, "could not be confirmed revoked") {
-				t.Fatalf("it says what it did not lose: %q", stdout)
-			}
-			if tt.said != "" && !strings.Contains(stdout, tt.said) {
-				t.Fatalf("it does not say what it lost: %q", stdout)
-			}
-		})
 	}
 }
 

@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme, listedPlugin, startedOn } from '../testing';
 import { describePlugins, type InstalledPlugin } from './inventory';
 import { PluginHost } from './PluginHost';

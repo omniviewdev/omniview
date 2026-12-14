@@ -175,7 +175,7 @@ func ownedLinkDirectory(root, path string) error {
 }
 
 // kitLinked is whether the feature's own kit is a link target: under OMNIVIEW_UI=next, for a host that has one. A new-UI plugin builds against the kit (and
-// may vendor a tarball of it), and the build graph builds the kit under the same flavour, so an edit of the kit reaches the plugin. The protocol probe's
+// may vendor a tarball of it), and the build graph builds the kit (in either flavour), so an edit of the kit reaches the plugin. The protocol probe's
 // synthetic host has none: it checks pnpm, not the flavour. So has a host that left the kit's directory behind (ignored build output stays when a branch
 // without the kit is checked out): a directory with no package.json is no kit. A kit that is a symlink counts as present, so that the redirect is refused below.
 func kitLinked(host string) bool {

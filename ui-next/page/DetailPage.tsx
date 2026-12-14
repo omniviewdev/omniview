@@ -32,8 +32,8 @@ import type { RouteParams } from './detailIdentity';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
+import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
-import { SectionBoundary } from './SectionBoundary';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { useScrollMemory } from './useScrollMemory';
 
@@ -146,14 +146,21 @@ function SectionView({ section }: { readonly section: DetailSection }) {
 }
 
 /**
- * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card, and every other section, the summary and the header stay. Overviews and detail pages
- * share it.
+ * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card (`<title> failed to display.`, with the kit's failure notice and its Retry), and every other
+ * section, the summary and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
  */
 function Section({ section }: { readonly section: DetailSection }) {
+  // The plugin's own words for the section, when they are text: the fallback is drawn when the section is NOT what its type says, so it reads nothing else of it.
+  const id = typeof section.id === 'string' && section.id.trim() !== '' ? section.id : undefined;
+  const title = typeof section.title === 'string' && section.title.trim() !== '' ? section.title : undefined;
   return (
-    <SectionBoundary section={section}>
+    <PlacementBoundary placement={`section ${id ?? 'with no id'}`} resetKey={section} fallback={(retry) => (
+      <SectionCard title={title ?? 'Section'} pad data-detail-section={id}>
+        <ErrorBody title={`${title ?? 'This section'} failed to display.`} onRetry={retry} />
+      </SectionCard>
+    )}>
       <SectionView section={section} />
-    </SectionBoundary>
+    </PlacementBoundary>
   );
 }
 

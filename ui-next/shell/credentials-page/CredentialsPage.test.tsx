@@ -934,19 +934,6 @@ describe('resetting the credential store', () => {
     expect(resetCalls(twin)).toBe(0);
   });
 
-  it('says in the main area, when the host could not revoke a lease before it erased the store, how many and until when they may stay valid', async () => {
-    const until = new Date(NOW + 47 * 60_000).toISOString();
-    const { twin } = await drawn({ ...damaged(), resetLoss: { unrevoked: 1, unrevokedUntil: until } });
-    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
-    type(PHRASE);
-    fireEvent.click(confirmOf());
-    await flush();
-    expect(resetCalls(twin)).toBe(1);
-    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
-    expect(panelOf()).toHaveAttribute('data-cu-tone', 'warning');
-    expect(panelOf()).toHaveTextContent(`Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${stampOf(NOW + 47 * 60_000)} at the latest.`);
-  });
-
   it('keeps the dialog, busy and not dismissable, while the reset runs, and then says in the main area that the store was reset, reading everything again', async () => {
     const { twin } = await drawn(damaged());
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
@@ -3386,12 +3373,11 @@ describe('the leases of the issuers that revoke', () => {
 
     const said = (): string => squash(dialog().querySelector('[data-cu-part="delete-revocations"]'));
 
-    it('says of a credential that issuers sign in with that the host first ends the leases in use and the ones that are owed and asks the issuers to revoke them, what cannot be revoked once it is gone and until when each lease stays valid', async () => {
+    it('says of a credential that issuers sign in with what the host asks first, and what cannot be revoked once it is gone and until when each lease stays valid', async () => {
       await drawn(revoking(NOW));
       ask('vault login');
-      expect(said()).toContain(
-        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${stampOf(at(54))} at the latest.`,
-      );
+      expect(said()).toContain('Before it is deleted, Omniview asks the issuers to revoke 1 lease that is waiting to be, for up to 10 seconds. What is not revoked by then can\'t be once it is gone.');
+      expect(said()).toContain(`1 lease made with it can't be revoked once it is deleted. It stays valid until ${stampOf(at(47))} at the latest.`);
       expect(said()).toContain(`1 lease could not be revoked. It stays valid until ${stampOf(at(95))} at the latest.`);
     });
 
@@ -3423,7 +3409,7 @@ describe('the leases of the issuers that revoke', () => {
   });
 
   describe('in the dialog that resets the store', () => {
-    it('says, where the store went bad after the journal was read, that the host may not be able to revoke the leases before it is erased, and until when the last of them may stay valid', async () => {
+    it('says, where the store went bad after the journal was read, that no lease can be revoked before it is erased, and until when the last of them stays valid', async () => {
       const { twin } = await drawn(revoking(NOW));
       const bad = unusable('damaged', 'user');
       twin.set({ status: bad });
@@ -3432,7 +3418,7 @@ describe('the leases of the issuers that revoke', () => {
       });
       await flush();
       press('Reset store');
-      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${stampOf(at(120))} at the latest.`);
+      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so 6 leases can't be revoked before it is erased. They stay valid until ${stampOf(at(120))} at the latest.`);
     });
 
     it('says nothing of leases where the journal was never read, which is the store of a first reset', async () => {
@@ -3441,13 +3427,12 @@ describe('the leases of the issuers that revoke', () => {
       expect(dialogOf().querySelector('[data-cu-part="reset-revocations"]')).toBeNull();
     });
 
-    it('says, where the store can be used, that the host first ends the leases in use and the ones that are owed and asks the issuers to revoke them, and what it cannot revoke once the store is erased', () => {
+    it('says, where the store can be used, what the host asks first and what it cannot revoke once the store is erased', () => {
       const view = { entries: revocationsOf(revoking(NOW).revocations), read: true, failed: false, now: () => NOW };
       render(<ResetDialog revocations={view} usable pending={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
       const said = squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'));
-      expect(said).toContain(
-        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${stampOf(at(120))} at the latest.`,
-      );
+      expect(said).toContain('Before the store is erased, Omniview asks the issuers to revoke 2 leases that are waiting to be, for up to 15 seconds. What is not revoked by then can\'t be once the store is erased.');
+      expect(said).toContain(`1 lease in use can't be revoked after the reset. It stays valid until ${stampOf(at(47))} at the latest.`);
       expect(said).toContain(`3 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.`);
     });
   });

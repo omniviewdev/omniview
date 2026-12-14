@@ -123,7 +123,7 @@ const peerTools: ExtensionSource = { ...peer, manifest: manifest('peer', { offer
 
 type Row = { readonly key: string; readonly name: string; readonly tag: string; readonly record?: HostRecord };
 const ROWS: readonly Row[] = [{ key: 'a', name: 'alpha', tag: 'on' }, { key: 'b', name: 'beta', tag: 'off' }, { key: 'c', name: 'gamma', tag: 'on' }];
-const actionTypeTarget: TypeActionTarget = { provider: 'owner', authority: 'realm', type: nativeCatalog.type, scope: [] };
+const itemType: TypeActionTarget = { provider: 'owner', authority: 'realm', type: nativeCatalog.type, scope: [] };
 const actionBase = { description: '', icon: '', scope: 'instance', streaming: false, effect: 'read' } as const;
 const rowActions = [
   { ...actionBase, id: 'remove', label: 'Remove item', group: 'cleanup', effect: 'destructive', confirmation: { title: 'Remove item?', label: 'Remove' } },
@@ -155,8 +155,8 @@ const wailsCallCounts = () => ({
 
 function expectWarmRowCatalog() {
   expect(vi.mocked(Call.ByName).mock.calls.filter(([method, , , type]) =>
-    method === nativeCatalog.listPinned && type === actionTypeTarget.type)).toEqual([
-    [nativeCatalog.listPinned, 'owner', { connection: 'west' }, actionTypeTarget.type],
+    method === nativeCatalog.listPinned && type === itemType.type)).toEqual([
+    [nativeCatalog.listPinned, 'owner', { connection: 'west' }, itemType.type],
   ]);
 }
 
@@ -164,7 +164,7 @@ function observedRow(
   row: Row, incarnation = `observed-${row.key}`, connection = 'west', sourceRevision = '1',
   scope: HostRecord['record']['reference']['address']['scope'] = [],
 ): Row {
-  const { provider, authority, type } = actionTypeTarget;
+  const { provider, authority, type } = itemType;
   return { ...row, record: {
     key: row.key, addressKey: row.key, targetId: 'items-receipt', route: { connection },
     record: { reference: { address: { provider, authority, type, scope, id: row.name }, incarnation },
@@ -271,7 +271,7 @@ const listRenders = (baseline: BaselineCounts) => ({ listCellRenders: baseline.l
 
 type Options = {
   readonly rows?: readonly Row[];
-  readonly actionRecord?: (row: Row) => HostRecord | undefined;
+  readonly record?: (row: Row) => HostRecord | undefined;
   readonly typeTarget?: TypeActionTarget;
   readonly activity?: ActivityFeed;
   readonly baseline?: BaselineCounts;
@@ -291,7 +291,7 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, actionRecord, typeTarget = actionTypeTarget, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, record, typeTarget = itemType, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
   let rows = initialRows;
@@ -319,7 +319,7 @@ async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = R
     return {
       frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source,
       ...(header ? { headerMenuOutlet: HEADER_OUTLET } : {}),
-      ...(actionRecord === undefined ? {} : { actionRecord, actionTypeTarget: typeTarget }),
+      ...(record === undefined ? {} : { record, typeTarget }),
     };
   };
 
@@ -507,7 +507,7 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
 
 it('combines local and contributed items with ordered row actions, and keeps destructive actions last', async () => {
   serveRowActions(rowActions);
-  const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), actionRecord: row => row.record, filterList: true });
+  const { notices } = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true });
   await act(async () => undefined);
 
   openRow('beta');
@@ -535,7 +535,7 @@ it('combines local and contributed items with ordered row actions, and keeps des
 it('does not offer actions for address-only or foreign-connection row evidence', async () => {
   serveRowActions(rowActions);
   const rows = [observedRow(ROWS[0], ''), observedRow(ROWS[1], 'birth-b', 'east')];
-  await mount('list', { rows, actionRecord: row => row.record });
+  await mount('list', { rows, record: row => row.record });
   await act(async () => undefined);
 
   openRow('alpha');
@@ -551,8 +551,8 @@ it('does not show actions outside the page type target’s selected dimensions',
     observedRow(ROWS[1], undefined, undefined, undefined, [{ dimension: 'bay', value: '2' }]),
   ];
   await mount('list', {
-    rows, actionRecord: row => row.record,
-    typeTarget: { ...actionTypeTarget, scope: [
+    rows, record: row => row.record,
+    typeTarget: { ...itemType, scope: [
       { dimension: 'bay', match: 'oneOf', values: ['2'] },
       { dimension: 'acquisition-only', match: 'oneOf', values: ['north'] },
     ] },
@@ -568,7 +568,7 @@ it('does not show actions outside the page type target’s selected dimensions',
 it('dismisses an open row-only menu when its enabled evidence is replaced', async () => {
   serveRowActions(rowActions);
   const initial = observedRow(ROWS[0]);
-  const { set } = await mount('list', { rows: [initial], actionRecord: row => row.record, menu: false, outlet: false });
+  const { set } = await mount('list', { rows: [initial], record: row => row.record, menu: false, outlet: false });
   await act(async () => undefined);
   openRow('alpha');
   expect(screen.getByRole('menuitem', { name: 'Check item' })).not.toHaveAttribute('aria-disabled', 'true');
@@ -594,7 +594,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   });
   nativeActions.startResourceAction.mockReturnValue(Object.assign(admission.promise, { cancel }));
   const first = observedRow(ROWS[0]);
-  const { set } = await mount('list', { rows: [first], actionRecord: row => row.record, menu: false, outlet: false });
+  const { set } = await mount('list', { rows: [first], record: row => row.record, menu: false, outlet: false });
   await act(async () => undefined);
 
   openRow('alpha');
@@ -622,7 +622,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
 it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
   const report = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
   serveRowActions([report]);
-  await mount('list', { rows: [observedRow(ROWS[0])], actionRecord: row => row.record, menu: false, outlet: false });
+  await mount('list', { rows: [observedRow(ROWS[0])], record: row => row.record, menu: false, outlet: false });
   await act(async () => undefined);
 
   const check = vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
@@ -676,7 +676,7 @@ it.each(['replaced', 'revised in place', 'filtered out', 'on a retired visit'] a
     const other = observedRow(ROWS[1]);
     let current = original.record;
     const { set, tabs } = await mount('list', {
-      rows: [original, other], actionRecord: row => row === original ? current : row.record,
+      rows: [original, other], record: row => row === original ? current : row.record,
       filterList: true, menu: false, outlet: false, two: true,
     });
     await act(async () => undefined);
@@ -718,8 +718,8 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   const rows = Array.from({ length: 5_000 }, (_, index) => observedRow(ROWS[index] ?? {
     key: `row-${index}`, name: `Item ${index}`, tag: 'on',
   }));
-  const actionRecord = vi.fn((row: Row) => row.record);
-  await mount('list', { rows, actionRecord, menu: false, outlet: false });
+  const readRow = vi.fn((row: Row) => row.record);
+  await mount('list', { rows, record: readRow, menu: false, outlet: false });
   await act(async () => undefined);
   const renders = counts.usePage;
   const calls = wailsCallCounts();
@@ -739,13 +739,13 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   }
 
   expect([...ids]).toEqual([expect.any(String)]);
-  expect(actionRecord).not.toHaveBeenCalled();
+  expect(readRow).not.toHaveBeenCalled();
   expect(counts.usePage).toBe(renders);
 
   openRow(rows[rows.length - 1].name);
   expect(screen.getAllByRole('menu')).toHaveLength(1);
   expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeVisible();
-  expect(actionRecord.mock.calls.map(([row]) => row.key)).toEqual([rows[rows.length - 1].key]);
+  expect(readRow.mock.calls.map(([row]) => row.key)).toEqual([rows[rows.length - 1].key]);
   expect(wailsCallCounts()).toEqual(calls);
   expect(counts.usePage).toBe(renders);
 });
@@ -753,8 +753,8 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
 it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls or list renders', async (surface) => {
   serveRowActions(rowActions);
   const baseline = baselineCounts();
-  const actionRecord = vi.fn((row: Row) => row.record);
-  const { connectionReads } = await mount('list', { rows: ROWS.map(row => observedRow(row)), actionRecord, baseline });
+  const readRow = vi.fn((row: Row) => row.record);
+  const { connectionReads } = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: readRow, baseline });
   await act(async () => undefined);
 
   const header = more('Items');
@@ -797,7 +797,7 @@ it.each(['row', 'header'] as const)('opens 100 warm %s menus without Wails calls
   expect(baseline.rowMenuCalls).toBe(rowOpenings);
   expect(rowOutlet).toHaveBeenCalledTimes(rowOpenings);
   expect(rowLabel).toHaveBeenCalledTimes(rowOpenings);
-  expect(actionRecord).toHaveBeenCalledTimes(rowOpenings);
+  expect(readRow).toHaveBeenCalledTimes(rowOpenings);
 });
 
 const PROGRESS_UPDATES = 100;
@@ -839,10 +839,10 @@ it('shows all 100 activity progress messages without rendering list cells or dat
   serveRowActions(rowActions);
   const rows = performanceRows();
   rows[0] = observedRow(rows[0]);
-  const actionRecord = vi.fn((row: Row) => row.record);
+  const readRow = vi.fn((row: Row) => row.record);
   const baseline = baselineCounts();
   const { feed, report } = progressFixture();
-  const { connectionReads } = await mount('list', { rows, actionRecord, baseline, activity: feed });
+  const { connectionReads } = await mount('list', { rows, record: readRow, baseline, activity: feed });
   await act(async () => undefined);
   expectWarmRowCatalog();
 
@@ -855,7 +855,7 @@ it('shows all 100 activity progress messages without rendering list cells or dat
   const rendered = listRenders(baseline);
   expect(rendered.listCellRenders).toBeGreaterThan(0);
   expect(rendered.listDataRenders).toBeGreaterThan(0);
-  const rowReads = actionRecord.mock.calls.length;
+  const rowReads = readRow.mock.calls.length;
   expect(rowReads).toBeGreaterThan(0);
   const beforeCalls = wailsCallCounts();
   const beforeConnections = connectionReads();
@@ -872,7 +872,7 @@ it('shows all 100 activity progress messages without rendering list cells or dat
   expect(wailsCallCounts()).toEqual(beforeCalls);
   expect(connectionReads()).toBe(beforeConnections);
   expect(baseline.rowMenuCalls).toBe(beforeMenus);
-  expect(actionRecord).toHaveBeenCalledTimes(rowReads);
+  expect(readRow).toHaveBeenCalledTimes(rowReads);
 });
 
 function p95(samplesMs: readonly number[]): number {
@@ -891,8 +891,8 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: warm ro
   serveRowActions([...descriptors, ...headerDescriptors]);
   const pluginID = 'owner';
   const route = { connection: 'west' };
-  const { provider, authority, type } = actionTypeTarget;
-  const headerTarget: ActionTargetV1 = { pluginID, route, typeTarget: actionTypeTarget };
+  const { provider, authority, type } = itemType;
+  const headerTarget: ActionTargetV1 = { pluginID, route, typeTarget: itemType };
   const targets = Array.from({ length: 5_000 }, (_, index): ActionTargetV1 => ({
     pluginID, route,
     reference: { address: { provider, authority, type, scope: [], id: `item-${index}` }, incarnation: `birth-${index}` },
@@ -968,10 +968,10 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: warm ro
 it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy row menus, scroll and activity progress', async () => {
   serveRowActions(rowActions);
   const rows = performanceRows(observedRow);
-  const actionRecord = vi.fn((row: Row) => row.record);
+  const readRow = vi.fn((row: Row) => row.record);
   const baseline = baselineCounts();
   const { feed, report } = progressFixture();
-  const { connectionReads } = await mount('list', { rows, actionRecord, activity: feed, baseline });
+  const { connectionReads } = await mount('list', { rows, record: readRow, activity: feed, baseline });
   await act(async () => undefined);
   expectWarmRowCatalog();
   const list = screen.getByRole('region', { name: 'Items' });
@@ -982,7 +982,7 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy ro
     listDataRenders: counts.usePage,
     rowOutletCalls: rowOutlet.mock.calls.length,
     rowLabelCalls: rowLabel.mock.calls.length,
-    actionRecordReads: actionRecord.mock.calls.length,
+    recordReads: readRow.mock.calls.length,
     connectionStateReads: connectionReads(),
     ...wailsCallCounts(),
     extensionAssetReads: readAsset.mock.calls.length,
@@ -1026,7 +1026,7 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy ro
   expect(popups()).toHaveLength(0);
   expect(baseline.rowMenuCalls).toBe(0);
   expect(rowOutlet).not.toHaveBeenCalled();
-  expect(actionRecord).not.toHaveBeenCalled();
+  expect(readRow).not.toHaveBeenCalled();
   const scrollCounts = delta(initial.counts);
 
   // Use the bottom viewport, where the row lookup traverses almost the entire list. Time openings only.

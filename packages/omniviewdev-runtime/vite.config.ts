@@ -27,7 +27,12 @@ const externals = [
 
   // OMNIVIEW
   "@omniviewdev/base-ui",
+  // The contract's own checks read two functions of the kit (a glyph's name, a status refinement); the kit is the plugin's and the host's, not a copy of this package's.
+  "@omniviewdev/kit",
 ]
+
+// The entries written as a module only. The test entry imports the kit, which has an ES module and no CommonJS file: a `.cjs` of the entry would `require` a package that cannot be required, so none is written (its `exports` has no `require`).
+const moduleOnly: Record<string, true> = { "ui/testing": true };
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -43,6 +48,7 @@ export default defineConfig({
         runtime: resolve(__dirname, "src/runtime.ts"),
         "ui/v2": resolve(__dirname, "src/ui/v2.ts"),
         "ui/extensions/v1": resolve(__dirname, "src/ui/extensions/v1.ts"),
+        "ui/testing": resolve(__dirname, "src/ui/testing.ts"),
         "internal/extensions-v1": resolve(__dirname, "src/ui/extensions/wire.ts"),
       },
       name: "@omniview/runtime",
@@ -61,6 +67,20 @@ export default defineConfig({
     }
   },
   plugins: [
+    {
+      name: "module-only-entries",
+      generateBundle(options, bundle) {
+        if (options.format !== "cjs") {
+          return;
+        }
+
+        for (const [file, output] of Object.entries(bundle)) {
+          if (output.type === "chunk" && output.isEntry && moduleOnly[output.name] === true) {
+            delete bundle[file];
+          }
+        }
+      },
+    },
     react({ babel: { plugins: [["babel-plugin-react-compiler", { target: "19" }]] } }),
     dts({
       tsconfigPath: './tsconfig.app.json',
@@ -74,5 +94,7 @@ export default defineConfig({
     fsModuleCachePath: testCaches.fsModuleCachePath,
     globals: true,
     environment: 'jsdom',
+    // The contract's checks read the kit's own registry of glyphs and statuses. Its source is what a test here reads, as the kit's own tests read it, so that no build of the kit has to come first.
+    alias: { '@omniviewdev/kit': resolve(__dirname, '../kit/src/index.ts') },
   },
 });

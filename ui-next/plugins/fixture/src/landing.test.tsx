@@ -2,7 +2,7 @@ import { LinkProvider, MenuHost, type LinkHandler } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { admit, openable } from '../../contract/admit';
+import { admit, openable } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, ConnectionsViewV1, CustomPageContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { contributionV1 as withoutLanding } from './entry-connections';
 import { contributionV1 } from './entry-landing';

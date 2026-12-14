@@ -1,36 +1,11 @@
 import { isIconName, type IconName, type VisualRef } from '@omniviewdev/kit';
 import type { PaletteJsonV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { visualRefOf } from './visualRef';
+import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
+import { visualRefOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 
 // Admission of what a plugin's palette provider answers (C1c). A provider is plugin code and what it answers is `unknown` until this says otherwise: each row is read once, member by member, and becomes a clean copy
 // the plugin can no longer change, or a problem that names the row and the rule it broke. Nothing here throws on what a plugin hands over, and a row that is not valid costs the answer that row and no other. Pure: no
 // React, no registry, no I/O. What it cannot check, and who does: that the page a route names draws (the page's own boundary), and that a command does what its row says (the command's).
-
-/**
- * The bounds of the palette contract, in characters unless said otherwise. The declaration's (providers, ids, section) are read by `admit.ts` when a bundle loads; the rest by `admitRow` when a provider answers.
- * `matchRows` is how many rows are read from one `match` answer (a set larger than that is a `search` provider: the palette says it was cut), and `scanRows` how many of a `search` answer are looked at in all,
- * whatever it holds: the palette keeps 20 rows of an answer (the model's bound) and looking at five times that many leaves room for a few that are not valid.
- */
-export const PALETTE_LIMITS = Object.freeze({
-  providers: 4,
-  providerId: 64,
-  section: 40,
-  commandId: 64,
-  id: 256,
-  label: 120,
-  secondary: 160,
-  keywords: 200,
-  connection: 256,
-  params: 8,
-  paramName: 64,
-  paramValue: 256,
-  arg: 1024,
-  message: 160,
-  matchRows: 1000,
-  scanRows: 100,
-  /** The rows the palette keeps of one `search` answer: the model's own bound (`LIMITS.rowsPerProvider`), which a test holds this equal to. */
-  answerRows: 20,
-});
 
 /** Text longer than this is not read, whatever the field: a bound on the work, before the bound on the words. */
 const MAX_RAW = 4096;

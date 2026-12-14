@@ -92,10 +92,10 @@ func TestAResetThatBeganAndDidNotFinishLeavesTheRemovalOfAConnectionOwed(t *test
 	require.Equal(t, []string{bindingPluginA}, owners, "precondition: the plugin holds a record")
 	takeAway := plantAtStoreName(t, r.cf.svc.Root())
 
-	reset, err := r.pm.ResetCredentialStore(t.Context())
+	begun, err := r.pm.ResetCredentialStore(t.Context())
 
 	require.Error(t, err, "the reset did not finish")
-	require.True(t, reset.Began, "and it began")
+	require.True(t, begun, "and it began")
 	takeAway()
 	require.True(t, r.holdsBinding(r.removed), "precondition: the store still holds the record that the reset did not erase")
 
@@ -114,10 +114,10 @@ func TestAResetThatBeganAndDidNotFinishKeepsTheRemovalsOwed(t *testing.T) {
 	require.Equal(t, []string{removalOf(bindingPluginA, r.removed)}, unbindOnDisk(t, r.cf.svc.Root()), "precondition: the removal is owed")
 	takeAway := plantAtStoreName(t, r.cf.svc.Root())
 
-	reset, err := r.pm.ResetCredentialStore(t.Context())
+	begun, err := r.pm.ResetCredentialStore(t.Context())
 
 	require.Error(t, err, "the reset did not finish")
-	require.True(t, reset.Began, "and it began")
+	require.True(t, begun, "and it began")
 	require.Equal(t, []string{removalOf(bindingPluginA, r.removed)}, unbindOnDisk(t, r.cf.svc.Root()),
 		"what the reset did not erase is still owed what it was owed")
 	takeAway()

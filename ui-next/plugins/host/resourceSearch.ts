@@ -8,7 +8,7 @@ import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs'
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
 import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { isVisualKey } from '../contract/visualRef';
+import { isVisualKey } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { askedPage, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import { sameLoad, type PluginEntry } from './pluginStore';

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../palette/testing';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE } from '../../core/history/NotLive';
 import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';

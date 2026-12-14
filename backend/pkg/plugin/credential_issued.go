@@ -323,14 +323,10 @@ type IssuedCredentials struct {
 	// (credential_revoke.go).
 	journal *leaseJournal
 	revoker *revoker
-	// fencing guards fenced, closedInputs and closedAll. It is a leaf: nothing is called and no other lock is taken while it is held. fenced is,
-	// for each plugin whose removal is under way (drainIssuer), the generation of the bind that is being removed. closedInputs counts, for each
-	// credential that a person is deleting (settleLogin), the deletes under way, and closedAll the resets of the store that are (settleAll):
-	// no recipe that reads such a credential, or none at all, is issued or renewed meanwhile.
-	fencing      sync.Mutex
-	fenced       map[string]string
-	closedInputs map[credentialhost.CredentialID]int
-	closedAll    int
+	// fencing guards fenced: for each plugin whose removal is under way (drainIssuer), the generation of the bind that is being removed. It is
+	// a leaf: nothing is called and no other lock is taken while it is held.
+	fencing sync.Mutex
+	fenced  map[string]string
 	// signing guards signIns and signInsOf: the sign-ins of plugins' connections that are under way (credential_signin.go), by the
 	// operation ID of each and by its connection. It is a leaf: nothing is called and no other lock is taken while it is held.
 	signing   sync.Mutex
@@ -347,7 +343,6 @@ func newIssuedCredentials(
 	s := &IssuedCredentials{
 		records: records, processOf: processOf, cache: nil, types: types, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
 		asked: make(map[discoveryKey]*discovery), journal: journal, revoker: revoker, fencing: sync.Mutex{}, fenced: make(map[string]string),
-		closedInputs: make(map[credentialhost.CredentialID]int), closedAll: 0,
 		signing: sync.Mutex{}, signIns: make(map[string]*signIn), signInsOf: make(map[signInKey]*signIn),
 	}
 	s.cache = credentialhost.NewLeaseCache(s.backendOver(source), issuedBook{issued: s})
@@ -362,9 +357,9 @@ func newIssuedCredentials(
 func (s *IssuedCredentials) Cache() *credentialhost.LeaseCache { return s.cache }
 
 // backendOver is the backend of the lease cache, which reads the inputs of a recipe from source. Its calls see the plugins that issue as
-// issuing shows them, and the recipes that are not issued now (closed) as ones that cannot be.
+// issuing shows them.
 func (s *IssuedCredentials) backendOver(source func() credentialhost.LeaseSource) issuedBackend {
-	return issuedBackend{processOf: s.issuing, closed: s.closed, source: source, logger: s.records.logger, journal: s.journal, revoker: s.revoker}
+	return issuedBackend{processOf: s.issuing, source: source, logger: s.records.logger, journal: s.journal, revoker: s.revoker}
 }
 
 // issuing is the bind of the plugin's current process as the making of leases sees it: the recipe book and the backend's Issue and Renew. A
@@ -397,52 +392,6 @@ func (s *IssuedCredentials) fence(pluginID string) {
 	s.fencing.Lock()
 	s.fenced[pluginID] = process.generation
 	s.fencing.Unlock()
-}
-
-// closed says whether the recipe is not issued now, because a credential that it reads is being deleted or the store is being reset: the recipe
-// book and the backend's Issue and Renew answer credentialhost.ErrUnavailable for it, as for a plugin that does not run. The engine's
-// revocations are not stopped by it: they read the logins that the delete or the reset is about to take away, which is what it waits for.
-func (s *IssuedCredentials) closed(recipe credentialhost.Recipe) bool {
-	s.fencing.Lock()
-	defer s.fencing.Unlock()
-	if s.closedAll > 0 {
-		return true
-	}
-	for _, id := range recipe.Inputs {
-		if s.closedInputs[id] > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// closeInput stops the issue of every recipe that reads the credential, for the delete of the credential that is about to be made
-// (settleLogin), so that what the delete retires and waits for is all that those recipes will have made while the issuer can still sign in
-// with it. It returns the function that opens them again, which is called once the delete is over, whatever came of it.
-func (s *IssuedCredentials) closeInput(id credentialhost.CredentialID) func() {
-	s.fencing.Lock()
-	s.closedInputs[id]++
-	s.fencing.Unlock()
-	return sync.OnceFunc(func() {
-		s.fencing.Lock()
-		defer s.fencing.Unlock()
-		if s.closedInputs[id]--; s.closedInputs[id] <= 0 {
-			delete(s.closedInputs, id)
-		}
-	})
-}
-
-// closeAll stops the issue of every recipe, for the reset of the store that is about to be made (settleAll). It returns the function that opens
-// them again, which is called once the reset is over, whatever came of it.
-func (s *IssuedCredentials) closeAll() func() {
-	s.fencing.Lock()
-	s.closedAll++
-	s.fencing.Unlock()
-	return sync.OnceFunc(func() {
-		s.fencing.Lock()
-		s.closedAll--
-		s.fencing.Unlock()
-	})
 }
 
 // Reset ends the parking of a recipe that needs a person, and says whether it was parked (credentialhost.LeaseCache.Reset).
@@ -1457,9 +1406,6 @@ func (b issuedBook) Recipe(
 		return credentialhost.Recipe{}, credentialhost.ErrNotConfigured
 	}
 	recipe := meta.recipe()
-	if b.issued.closed(recipe) {
-		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
-	}
 	recipe.Revocation = declared.Revocation
 	return recipe, nil
 }
@@ -1475,9 +1421,7 @@ const issuerPanicked = "a call to an issuer plugin panicked, and is told as a fa
 // (credential_issued_inputs.go).
 type issuedBackend struct {
 	processOf func(pluginID string) (credentialProcess, bool)
-	// closed says that a recipe is not issued now (IssuedCredentials.closed), and is nil for a backend that has no recipe closed.
-	closed func(credentialhost.Recipe) bool
-	source func() credentialhost.LeaseSource
+	source    func() credentialhost.LeaseSource
 	// logger is told of a call that panicked (guarded).
 	logger logging.Logger
 	// journal and revoker are where the leases of the issuers that revoke are written down and revoked from (credential_revoke.go).
@@ -1488,7 +1432,7 @@ type issuedBackend struct {
 // issuer is the bind and the declaration of the issuer that a recipe names, as the issuer's current bind has them.
 func (b issuedBackend) issuer(recipe credentialhost.Recipe) (credentialProcess, credential.IssuerDeclaration, error) {
 	process, bound := b.processOf(recipe.Issuer.Plugin)
-	if !bound || process.issuer == nil || (b.closed != nil && b.closed(recipe)) {
+	if !bound || process.issuer == nil {
 		return credentialProcess{}, credential.IssuerDeclaration{}, credentialhost.ErrUnavailable
 	}
 	declared, ok := issuerDeclared(process.declarations, recipe.Issuer.Issuer)
@@ -1591,7 +1535,7 @@ func (b issuedBackend) Retire(call credentialhost.RetireCall) {
 	}
 }
 
-var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, closed: nil, source: nil, logger: nil, journal: nil, revoker: nil}
+var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, source: nil, logger: nil, journal: nil, revoker: nil}
 
 // errIssuedPending is the failure of an attempt that the issuer answered with a continuation: this host serves issuers that do
 // not ask a person, and a silent attempt that is not finished is not one that it can wait for.

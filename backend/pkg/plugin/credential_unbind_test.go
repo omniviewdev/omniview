@@ -1244,10 +1244,10 @@ func TestAResetOfTheCredentialStoreEndsTheRemovalsOwedAndWhatTheHostRemembersOfT
 	require.False(t, known, "the listing at the start could not be made")
 
 	restore() // the list could be written again; the reset ends what was kept in memory all the same
-	reset, err := r.pm.ResetCredentialStore(t.Context())
+	begun, err := r.pm.ResetCredentialStore(t.Context())
 
 	require.NoError(t, err)
-	require.True(t, reset.Began)
+	require.True(t, begun)
 	require.NoFileExists(t, filepath.Join(r.cf.svc.Root(), unbindFile), "no obligation survives")
 	require.NoFileExists(t, filepath.Join(r.cf.svc.Root(), storeFileName))
 	require.Zero(t, r.looseRemovals())

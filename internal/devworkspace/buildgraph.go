@@ -254,15 +254,13 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 	packageDeps := append([]string(nil), uiDeps...)
 	if w.Manifest.Links.HostPackages {
 		add("providers", filepath.Join(host, "packages/omniviewdev-providers"), version, "javascript")
-		runtimeDeps := append([]string{bindingsNode, "providers"}, uiDeps...)
+		// The kit is built in either UI flavour, before the runtime: the runtime's declarations and checks import the kit's built types (`task packages` builds it in the same order),
+		// and the new UI imports it as a built package. No other node builds it; the Taskfile's frontend recipe does, for a host built by hand.
+		add("kit", filepath.Join(host, "packages/kit"), version, "javascript")
+		runtimeDeps := append([]string{bindingsNode, "providers", "kit"}, uiDeps...)
 		add("runtime", filepath.Join(host, "packages/omniviewdev-runtime"), version, "javascript", runtimeDeps...)
 		add("vite-plugin", filepath.Join(host, "packages/omniviewdev-vite-plugin"), version, "javascript", "runtime")
-		packageDeps = append(packageDeps, "providers", "runtime", "vite-plugin")
-		if nextUI() {
-			// The new UI imports the kit as a built package and no other node builds it; the Taskfile's frontend recipe does, for a host built by hand.
-			add("kit", filepath.Join(host, "packages/kit"), version, "javascript")
-			packageDeps = append(packageDeps, "kit")
-		}
+		packageDeps = append(packageDeps, "providers", "kit", "runtime", "vite-plugin")
 	}
 	frontendDeps := append([]string(nil), packageDeps...)
 	for _, plugin := range w.Manifest.Plugins {

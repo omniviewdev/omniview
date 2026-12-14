@@ -87,7 +87,7 @@ export type DetailPlacement = 'main' | 'aside';
  * What every section has. A section that has nothing to say is not drawn: never an empty heading, never a placeholder (design 13 OVW1).
  *
  * No fake zeros: a section states loading, partial, failed or not available, in its own words, in its rows and cells, its `count` and its `action` (a Retry on the section); a plugin never draws a zero, a dash or `None` for a read that has not answered or has failed (the kit's `MissingValue` is the dash of a value that does not
- * apply). The page cannot know what a read is, so it cannot enforce this; what it does is contain a section that cannot be drawn: it says `<title> failed to display.` with a Retry in its own card, and the page and the other sections stay (`SectionBoundary`).
+ * apply). The page cannot know what a read is, so it cannot enforce this; what it does is contain a section that cannot be drawn: it says `<title> failed to display.` with a Retry in its own card, and the page and the other sections stay (`PlacementBoundary`).
  */
 export type DetailSectionBase = {
   /** Names the section in its column and keys it. */

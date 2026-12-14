@@ -35,7 +35,7 @@ func (c *CredentialRecords) status(ctx context.Context) (CredentialStoreStatus, 
 	// Not a person's request: it never prompts (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
 	if err := c.mu.enter(ctx); err != nil {
-		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Unrevoked: 0, UnrevokedUntil: nil}, 0, false
+		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, 0, false
 	}
 	defer c.mu.leave()
 	status, ok := c.statusLocked(ctx)
@@ -54,7 +54,7 @@ func (c *CredentialRecords) statusLocked(ctx context.Context) (CredentialStoreSt
 	store, err := c.storeFor(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
-			return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Unrevoked: 0, UnrevokedUntil: nil}, false
+			return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, false
 		}
 		return c.unusable(unavailableReason(err)), true
 	}
@@ -65,11 +65,11 @@ func (c *CredentialRecords) statusLocked(ctx context.Context) (CredentialStoreSt
 		}
 		if err = c.legacyLocked(ctx, store); err != nil {
 			if ctx.Err() != nil {
-				return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Unrevoked: 0, UnrevokedUntil: nil}, false
+				return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, false
 			}
 			return c.unusable(unavailableReason(err)), true
 		}
-		return CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone, Unrevoked: 0, UnrevokedUntil: nil}, true
+		return CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}, true
 	case credentialstore.LockedNoCustody:
 		return c.unusable(StoredReasonNoCustody), true
 	case credentialstore.LockedCustodyLocked:
@@ -97,5 +97,5 @@ func (c *CredentialRecords) unusable(reason StoredReason) CredentialStoreStatus 
 	case reason == StoredReasonNoCustody && c.custody != keycustody.KindUnavailable:
 		recovery = StoreRecoveryRetry
 	}
-	return CredentialStoreStatus{Usable: false, Reason: reason, Recovery: recovery, Unrevoked: 0, UnrevokedUntil: nil}
+	return CredentialStoreStatus{Usable: false, Reason: reason, Recovery: recovery}
 }

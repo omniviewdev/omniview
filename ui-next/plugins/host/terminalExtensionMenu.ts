@@ -1,5 +1,5 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
-import { subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { PanelStore } from '../../shell/core/panel';
 import type { NoticesStore } from '../../shell';
 import type { TabsStore } from '../../shell/core/tabs';
@@ -142,7 +142,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }
 
         const kind = authority.declaredPoint(d.action.point)?.declaration.placement;
-        const target = kind === 'sidebar' || kind === 'detail-tab' ? menuDestination(binding, authority.point(d.action.point), kind) : undefined;
+        const target = kind !== undefined && isPlacementOf('view', kind) ? menuDestination(binding, authority.point(d.action.point), kind) : undefined;
         // Once an authorized navigation starts, its owner page may still be loading. It must independently admit the target.
         if (!target || (binding === chosen && started)) {
           return target;

@@ -2,6 +2,7 @@
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
+export { PlacementBoundary } from './PlacementBoundary';
 export { MAX_OFFERED_LISTS, recallOffered, rememberOffered } from './offered';
 export type { OfferedAction } from './offered';
 export {
@@ -9,7 +10,6 @@ export {
   checkListFilterMemory,
   clearListFilterMemory,
   compileListFilter,
-  isListFilterCatalog,
   listFilterValueLabel,
   matchListFilter,
   prepareListFilterMemory,

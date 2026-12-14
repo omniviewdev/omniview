@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GraphHistoryGuide } from './GraphHistoryGuide';
 
 // The page keeps its sentences off the page; the guide is where they are, for the person who asks: what recording is, how far a connection's access reaches, and what each mark of the older details means.

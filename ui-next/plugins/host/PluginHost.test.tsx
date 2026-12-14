@@ -501,7 +501,7 @@ describe('the sidebar\'s hook', () => {
 
     expect(screen.getByRole('treeitem', { name: 'Widgets', selected: true })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[plugins] acme sidebar failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] acme sidebar failed to render', expect.any(Error), expect.any(String));
   });
 
   it('runs for the plugin on screen: another plugin\'s tab does not run this one\'s hook', async () => {
@@ -645,7 +645,7 @@ describe('a page that fails', () => {
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Open tabs' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[plugins] acme page widgets failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] acme page widgets failed to render', expect.any(Error), expect.any(String));
   });
 
   it('tries the page again on Retry, and shows it when the hook works this time', async () => {

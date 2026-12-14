@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 )
 
 const (
@@ -24,7 +25,6 @@ const (
 	commandFactListLimit      = 64
 	commandFactItemLimit      = 256
 	commandComparisonLimit    = 4
-	commandMenuKind           = "menu"
 )
 
 // Read only the installed manifest data that determines a command's question.
@@ -104,7 +104,7 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 	point := extensionCommandDeclarationOf(ownerManifest.Points, pointID)
 	offer := extensionCommandDeclarationOf(contributorManifest.Offers, offerID)
 	binding := extensionCommandBindingOf(contributorManifest.Bindings, request.Point, offerID)
-	if point == nil || offer == nil || binding == nil || point.Placement != "context-menu" ||
+	if point == nil || offer == nil || binding == nil || !extensionCommandPlacement(point.Placement) ||
 		len(point.Contract) == 0 || point.Contract[0] != '{' || !extensionCommandProtocol(point.Protocol, ownerID) || point.Protocol != offer.Protocol {
 		return denied, false
 	}
@@ -178,6 +178,12 @@ func extensionCommandBindingOf(bindings []extensionCommandBinding, point, offer 
 	return match
 }
 
+// extensionCommandPlacement reports whether a point's placement takes menu items: the catalogue says which placements do.
+func extensionCommandPlacement(placement string) bool {
+	entry, found := extplace.Lookup(placement)
+	return found && entry.Kind == extplace.KindMenu
+}
+
 func extensionCommandProtocol(protocol, owner string) bool {
 	endpoint, major, versioned := strings.Cut(protocol, "@")
 	provider, _, valid := readEndpoint(endpoint)
@@ -193,7 +199,7 @@ func extensionCommandProtocol(protocol, owner string) bool {
 }
 
 func (d *extensionCommandDeclaration) menuOptional() (map[string]bool, bool) {
-	if d.Kind != commandMenuKind || !extensionCommandText(d.Label, commandMenuLabelLimit) || d.Fields == nil || len(d.Fields) > commandManifestFieldLimit ||
+	if d.Kind != extplace.KindMenu || !extensionCommandText(d.Label, commandMenuLabelLimit) || d.Fields == nil || len(d.Fields) > commandManifestFieldLimit ||
 		len(d.Schema) != 0 || len(d.Read) != 0 || len(d.RequestRead) != 0 {
 		return nil, false
 	}

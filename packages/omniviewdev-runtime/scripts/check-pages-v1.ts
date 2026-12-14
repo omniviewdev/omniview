@@ -61,9 +61,13 @@ try {
   for (const name of ['react', '@types/react', '@tanstack/react-query']) {
     linkPackage(name, path.dirname(require.resolve(`${name}/package.json`)));
   }
-  const fixture = path.join(base, 'pages-v1-author.ts');
-  copyFileSync(path.join(import.meta.dirname, 'fixtures', 'pages-v1-author.ts'), fixture);
-  const program = ts.createProgram([fixture], {
+  // The contract's types and the test entry of the same pack: a plugin's code and its tests are one program.
+  const fixtures = ['pages-v1-author.ts', 'testing-author.ts'].map((name) => {
+    const fixture = path.join(base, name);
+    copyFileSync(path.join(import.meta.dirname, 'fixtures', name), fixture);
+    return fixture;
+  });
+  const program = ts.createProgram(fixtures, {
     target: ts.ScriptTarget.ES2023,
     lib: ['lib.es2023.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
     module: ts.ModuleKind.ESNext,
@@ -84,7 +88,7 @@ try {
       getNewLine: () => ts.sys.newLine,
     }));
   }
-  console.log('ui/pages/v1: packed runtime and Kit typecheck in a strict consumer');
+  console.log('ui/pages/v1 and ui/testing: packed runtime and Kit typecheck in a strict consumer');
 } finally {
   rmSync(base, { recursive: true, force: true });
 }

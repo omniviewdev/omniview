@@ -448,7 +448,7 @@ describe('an overview whose hook throws', () => {
     expect(screen.queryByText(/SECRET/)).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Open tabs' })).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[plugins] acme page overview failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] acme page overview failed to render', expect.any(Error), expect.any(String));
   });
 
   it('is contained to its tab: the other page of the plugin draws, and the overview draws again on Retry once the hook works', async () => {
@@ -496,8 +496,8 @@ describe('an overview with a section that fails to draw (S2)', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText(/This page failed to display/)).toBeNull();
     expect(document.body.textContent).not.toContain('SECRET');
-    expect(console.error).toHaveBeenCalledWith('[page] section widgets failed to render', expect.any(Error), expect.any(String));
-    expect(console.error).not.toHaveBeenCalledWith('[plugins] acme page overview failed to render', expect.anything(), expect.anything());
+    expect(console.error).toHaveBeenCalledWith('[placements] section widgets failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).not.toHaveBeenCalledWith('[placements] acme page overview failed to render', expect.anything(), expect.anything());
   });
 
   it('draws the table again on Retry, once the cell works, and the other sections are not drawn again', async () => {

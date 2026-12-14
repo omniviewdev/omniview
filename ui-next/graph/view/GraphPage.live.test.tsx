@@ -12,7 +12,7 @@ import { createContributions, type PluginSource } from '../../plugins/host/contr
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Published } from '../../plugins/host/published';
 import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
-import { expectNoProse } from '../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';

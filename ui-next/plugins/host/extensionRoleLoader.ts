@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -7,7 +8,8 @@ import type { ExtensionInput } from './extensionProjection';
 import { messageOf } from './extensionDiagnostics';
 import { contributorRuntime } from './extensionRuntime';
 
-type Surface = 'detail-tab' | 'sidebar';
+/** The placements a view is drawn at: the catalogue's, not a list of this file's. */
+type Surface = PlacementOf<'view'>;
 type Role = 'features' | 'views';
 type Callable = (...args: never[]) => unknown;
 /** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`). */

@@ -1,3 +1,4 @@
+import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
 import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
@@ -28,7 +29,7 @@ export type ExtensionMenuNavigation = {
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);
 
 /** Resolve the exact admitted destination. Never use the first matching label or expose a contributor page. */
-export function menuDestination(menu: ExtensionBinding, candidates: readonly ExtensionBinding[], placement: 'sidebar' | 'detail-tab'): ExtensionBinding | undefined {
+export function menuDestination(menu: ExtensionBinding, candidates: readonly ExtensionBinding[], placement: PlacementOf<'view'>): ExtensionBinding | undefined {
   const declaration = menu.declaration;
   if (menu.placement !== 'context-menu' || declaration.kind !== 'menu' || declaration.action.kind !== 'openView') {
     return undefined;

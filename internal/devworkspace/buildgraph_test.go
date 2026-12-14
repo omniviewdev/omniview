@@ -205,7 +205,7 @@ func TestBuildGraphOrdersRuntimeBeforeShimAndConsumers(t *testing.T) {
 	for i, n := range g.Nodes {
 		position[n.ID] = i
 	}
-	for _, pair := range [][2]string{{"base-ui", "ai-ui"}, {"base-ui", "editors"}, {"bindings", "runtime"}, {"providers", "runtime"}, {"runtime", "vite-plugin"}, {"vite-plugin", "plugin-ui:plugin"}, {"plugin-ui:plugin", "host-frontend"}, {"host-frontend", "host-backend"}} {
+	for _, pair := range [][2]string{{"base-ui", "ai-ui"}, {"base-ui", "editors"}, {"bindings", "runtime"}, {"providers", "runtime"}, {"kit", "runtime"}, {"runtime", "vite-plugin"}, {"vite-plugin", "plugin-ui:plugin"}, {"plugin-ui:plugin", "host-frontend"}, {"host-frontend", "host-backend"}} {
 		if position[pair[0]] >= position[pair[1]] {
 			t.Fatalf("%s must precede %s: %+v", pair[0], pair[1], g.Nodes)
 		}
@@ -220,58 +220,67 @@ func TestBuildGraphOrdersRuntimeBeforeShimAndConsumers(t *testing.T) {
 	}
 }
 
-// The new UI imports the kit as a built package, and in a managed workspace nothing but this graph builds it.
-func TestBuildGraphBuildsTheKitOnlyForTheNewUI(t *testing.T) {
+// The runtime's build reads the kit's built types and the new UI imports the kit as a built package, and in a managed workspace nothing but this graph builds it:
+// the kit is a node of every flavour's graph.
+func TestBuildGraphBuildsTheKitForEveryUIFlavour(t *testing.T) {
 	for _, flavour := range []string{"", "current", "next"} {
 		t.Run("OMNIVIEW_UI="+flavour, func(t *testing.T) {
 			t.Setenv("OMNIVIEW_UI", flavour)
 			g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
-			planned := slices.ContainsFunc(g.Nodes, func(n BuildNode) bool { return n.ID == "kit" })
-			if planned != (flavour == "next") {
-				t.Fatalf("kit planned = %t for the %q flavour: %+v", planned, flavour, g.Nodes)
+			if !slices.ContainsFunc(g.Nodes, func(n BuildNode) bool { return n.ID == "kit" }) {
+				t.Fatalf("no kit node for the %q flavour: %+v", flavour, g.Nodes)
 			}
 		})
 	}
 }
 
 func TestBuildGraphBuildsTheKitBeforeItsConsumers(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "next")
-	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
-	position := map[string]int{}
-	for i, n := range g.Nodes {
-		position[n.ID] = i
-	}
-	kit := outputGraphNode(t, g, "kit")
-	if kit.Kind != "javascript" || kit.Directory != filepath.Join(g.workspace.Root, "host/packages/kit") || kit.PNPMVersion != "12.14.0" {
-		t.Fatalf("the kit is not built as the host's package with the host's pin: %+v", kit)
-	}
-	for _, consumer := range []string{"plugin-ui:plugin", "host-frontend"} {
-		if position["kit"] >= position[consumer] || !slices.Contains(outputGraphNode(t, g, consumer).Dependencies, "kit") {
-			t.Fatalf("%s must wait for the kit: %+v", consumer, g.Nodes)
-		}
+	for _, flavour := range []string{"", "current", "next"} {
+		t.Run("OMNIVIEW_UI="+flavour, func(t *testing.T) {
+			t.Setenv("OMNIVIEW_UI", flavour)
+			g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+			position := map[string]int{}
+			for i, n := range g.Nodes {
+				position[n.ID] = i
+			}
+			kit := outputGraphNode(t, g, "kit")
+			if kit.Kind != "javascript" || kit.Directory != filepath.Join(g.workspace.Root, "host/packages/kit") || kit.PNPMVersion != "12.14.0" || len(kit.Dependencies) != 0 {
+				t.Fatalf("the kit is not built as the host's package with the host's pin, ahead of everything: %+v", kit)
+			}
+			for _, consumer := range []string{"runtime", "plugin-ui:plugin", "host-frontend"} {
+				if position["kit"] >= position[consumer] || !slices.Contains(outputGraphNode(t, g, consumer).Dependencies, "kit") {
+					t.Fatalf("%s must wait for the kit: %+v", consumer, g.Nodes)
+				}
+			}
+		})
 	}
 }
 
+// The runtime's declarations and checks read the kit's built types, so an edit of the kit builds the runtime again, and the Vite plugin whose shims read the runtime's exports, as well as what imports the kit.
 func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "next")
-	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
-	got, err := g.affected([]string{filepath.Join(g.workspace.Root, "host/packages/kit/src/table/Table.tsx")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ids := map[string]bool{}
-	for _, n := range got {
-		ids[n.ID] = true
-	}
-	for _, id := range []string{"kit", "plugin-ui:plugin", "host-frontend"} {
-		if !ids[id] {
-			t.Fatalf("a kit edit does not build %s: %+v", id, ids)
-		}
-	}
-	for _, id := range []string{"providers", "runtime", "vite-plugin", "bindings", "host-backend"} {
-		if ids[id] {
-			t.Fatalf("a kit edit builds %s, which does not consume the kit: %+v", id, ids)
-		}
+	for _, flavour := range []string{"", "next"} {
+		t.Run("OMNIVIEW_UI="+flavour, func(t *testing.T) {
+			t.Setenv("OMNIVIEW_UI", flavour)
+			g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+			got, err := g.affected([]string{filepath.Join(g.workspace.Root, "host/packages/kit/src/table/Table.tsx")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := map[string]bool{}
+			for _, n := range got {
+				ids[n.ID] = true
+			}
+			for _, id := range []string{"kit", "runtime", "vite-plugin", "plugin-ui:plugin", "host-frontend"} {
+				if !ids[id] {
+					t.Fatalf("a kit edit does not build %s: %+v", id, ids)
+				}
+			}
+			for _, id := range []string{"providers", "bindings", "host-backend"} {
+				if ids[id] {
+					t.Fatalf("a kit edit builds %s, which does not consume the kit: %+v", id, ids)
+				}
+			}
+		})
 	}
 }
 

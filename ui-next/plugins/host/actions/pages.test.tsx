@@ -78,17 +78,17 @@ it('warms acquisition-only scopes without reading rows and withdraws a revised f
   const { actions, options, stop } = windowHost();
   let shown = record('1');
   let filterOK = true;
-  const actionRecord = vi.fn(() => shown);
+  const readRow = vi.fn(() => shown);
   try {
     const { result } = renderHook(() => useListActionPage({
       ...options,
       getRowKey: (value: typeof row) => value.id,
-      view: { actionRecord, actionTypeTarget: type },
+      view: { record: readRow, typeTarget: type },
     }));
     await act(async () => {
       result.current.bind?.([row], 'applied', () => filterOK); 
     });
-    expect(actionRecord).not.toHaveBeenCalled();
+    expect(readRow).not.toHaveBeenCalled();
     act(() => {
       result.current.onRowFocus?.(row, row.id); 
     });
@@ -123,9 +123,9 @@ it('warms acquisition-only scopes without reading rows and withdraws a revised f
 
 it('does not start discovery on a mixed-list row press', async () => {
   const { actions, load, options, stop } = windowHost();
-  const actionRecord = vi.fn(() => record('1'));
+  const readRow = vi.fn(() => record('1'));
   try {
-    const { result } = renderHook(() => useListActionPage({ ...options, view: { actionRecord }, getRowKey: (value: typeof row) => value.id }));
+    const { result } = renderHook(() => useListActionPage({ ...options, view: { record: readRow }, getRowKey: (value: typeof row) => value.id }));
     await act(async () => {
       result.current.bind?.([row], undefined, undefined); 
     });
@@ -133,7 +133,7 @@ it('does not start discovery on a mixed-list row press', async () => {
       result.current.onRowFocus?.(row, row.id); 
     });
     expect(load.mock.calls.map(([, , type]) => type)).toEqual(['', '']);
-    expect(actionRecord).not.toHaveBeenCalled();
+    expect(readRow).not.toHaveBeenCalled();
     expect(actions.active()).toEqual([]);
   } finally {
     stop();
@@ -146,7 +146,7 @@ it('does not retire a detail when only a connection action observed an idle gene
   const shown = record('1');
   const view: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
-    actionRecord: () => shown,
+    record: () => shown,
   };
   try {
     await act(async () => {
@@ -173,7 +173,7 @@ it('rechecks committed detail evidence when its reader withdraws or revises with
   let read = (): HostRecord | undefined => shown;
   const detail: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
-    actionRecord: () => read(),
+    record: () => read(),
   };
   try {
     const { result } = renderHook(() => useDetailActionPage(options, detail));
@@ -205,15 +205,15 @@ it('restores detail evidence only after a fresh native publication, even at the 
   const resolve = vi.fn(() => shown);
   const detail: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
-    actionRecord: resolve,
+    record: resolve,
   };
   try {
-    const initialProps: { refreshing: boolean; actionRecord: DetailPageViewV1['actionRecord'] } = { refreshing: true, actionRecord: resolve };
-    const { result, rerender } = renderHook(({ refreshing, actionRecord }) =>
-      useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing }, actionRecord }), { initialProps });
+    const initialProps: { refreshing: boolean; record: DetailPageViewV1['record'] } = { refreshing: true, record: resolve };
+    const { result, rerender } = renderHook(({ refreshing, record: displayed }) =>
+      useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing }, record: displayed }), { initialProps });
     expect(resolve).not.toHaveBeenCalled();
     await act(async () => {
-      rerender({ refreshing: false, actionRecord: resolve });
+      rerender({ refreshing: false, record: resolve });
     });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
@@ -233,21 +233,21 @@ it('restores detail evidence only after a fresh native publication, even at the 
     expect(result.current.readDisplayed()).toBeUndefined();
 
     act(() => {
-      rerender({ refreshing: true, actionRecord: undefined });
+      rerender({ refreshing: true, record: undefined });
     });
     act(() => {
-      rerender({ refreshing: false, actionRecord: () => shown });
+      rerender({ refreshing: false, record: () => shown });
     });
     expect(result.current.readDisplayed()).toBeUndefined();
     expect(actions.active()).toEqual([]);
     act(() => {
-      rerender({ refreshing: false, actionRecord: () => record('8') });
+      rerender({ refreshing: false, record: () => record('8') });
     });
     expect(result.current.readDisplayed()).toBeUndefined();
 
     const read = result.current.readDisplayed;
     act(() => {
-      rerender({ refreshing: false, actionRecord: resolve });
+      rerender({ refreshing: false, record: resolve });
     });
     expect(read()).toBeUndefined();
     native.publish('fresh', rows);
@@ -275,7 +275,7 @@ it.each(['following', 'finished'] as const)('restores %s detail evidence after a
   const observation: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
     resourceReference: shown.record.reference,
-    ...(mode === 'following' ? { actionRecord: () => shown } : {
+    ...(mode === 'following' ? { record: () => shown } : {
       deleteTarget: () => ({ name: 'a', kind: 'Widget', reference: shown.record.reference, expectedRevision: '7' }),
     }),
   };

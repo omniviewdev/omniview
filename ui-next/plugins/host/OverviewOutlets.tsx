@@ -1,3 +1,4 @@
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
 import { useEffect } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { DetailFocus } from './DetailFocus';
@@ -18,7 +19,7 @@ export function OverviewOutlets({ scope, overview: { requests, duplicate }, stri
   const cards: Array<{ point: DetailPoint; row: ExtensionBinding }> = [];
   for (const point of points) {
     for (const row of point.bindings) {
-      if (cards.length === 4) {
+      if (cards.length === PLACEMENTS['overview-section'].caps.surface) {
         break;
       }
 

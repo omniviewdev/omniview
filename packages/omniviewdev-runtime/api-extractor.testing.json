@@ -1,0 +1,18 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  "extends": "./api-extractor.json",
+  "mainEntryPointFilePath": "<projectFolder>/dist/ui-v2/ui/testing.d.ts",
+  "compiler": {
+    "overrideTsconfig": {
+      "compilerOptions": {
+        "paths": {
+          "@omniviewdev/runtime/ui/pages/v1": ["../../node_modules/@omniviewdev/runtime/pages-v1/index.d.ts"]
+        }
+      },
+      "files": ["dist/ui-v2/ui/testing.d.ts"]
+    }
+  },
+  "apiReport": {
+    "reportFileName": "testing.api.md"
+  }
+}

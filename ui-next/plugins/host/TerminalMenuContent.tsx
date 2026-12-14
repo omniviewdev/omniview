@@ -1,5 +1,5 @@
 import { Suspense, useContext, useLayoutEffect, useSyncExternalStore } from 'react';
-import { ContributionBoundary } from './ContributionBoundary';
+import { PlacementBoundary } from '../../page';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { TerminalExtensionMenu, TerminalMenuOpening } from './terminalExtensionMenu';
 import styles from '../../shell/panel/Panel.module.css';
@@ -34,9 +34,9 @@ export function TerminalMenuContent({ menu }: { readonly menu: TerminalExtension
 
   const { opening, status } = state;
   return <>
-    <ContributionBoundary key={opening.key} name="terminal menu" fallback={() => <Unavailable opening={opening} />}>
+    <PlacementBoundary key={opening.key} placement="terminal menu" fallback={() => <Unavailable opening={opening} />}>
       <Suspense fallback={<Unavailable opening={opening} />}><OwnerOutlet opening={opening} /></Suspense>
-    </ContributionBoundary>
+    </PlacementBoundary>
     <div role="status" aria-label={`Terminal information: ${opening.title}`} aria-live="polite" aria-atomic="true" className={status === undefined ? undefined : styles.menuStatus}>
       {status !== undefined && <><strong>{opening.title}: </strong><span>{status}</span></>}
     </div>
