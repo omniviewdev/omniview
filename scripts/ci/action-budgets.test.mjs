@@ -49,10 +49,10 @@ function invocation(t, { baseline = baselineOutput, candidate = baseline, requir
   const warning = benchstatDiagnostic ? `printf '%s\\n' '${benchstatDiagnostic}' >&2\n` : '';
   writeFileSync(join(cwd, 'benchstat'), `#!/bin/sh\nprintf '%s\\n' '${benchstatReport}'\n${warning}exit ${benchstatExit}\n`, { mode: 0o755 });
 
-  return (disableRelative = false) => {
-    const entry = disableRelative
+  return (disableRelative = false, disableLogs = false) => {
+    const entry = disableRelative || disableLogs
       ? ['--input-type=module', '-e', `import { main } from ${JSON.stringify(script.href)};
-process.exitCode = main(process.argv.slice(1), () => undefined);`]
+process.exitCode = main(process.argv.slice(1), ${disableRelative ? '() => undefined' : 'undefined'}, ${disableLogs ? '() => undefined' : 'undefined'});`]
       : [fileURLToPath(script)];
     const result = spawnSync(process.execPath, [...entry, ...files], {
       cwd, encoding: 'utf8', env: { ...process.env, PATH: cwd }, timeout: 5000,
@@ -187,6 +187,70 @@ test('the comparison cannot pass when benchstat fails', (t) => {
   const result = invocation(t, { benchstatExit: 7 })();
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /benchstat failed \(exit 7\)/);
+});
+
+// Logs rows allow no regression at all. Their rows are named by package (the host's logsv2, the SDK's v2 logs) and by
+// the logs operation of the telemetry tool.
+const LOGS_HOST = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2';
+const LOGS_SDK = 'github.com/omniviewdev/plugin-sdk/pkg/v2/logs';
+const LOGS_LEAF = 'BenchmarkWindowAppend/plain-120B';
+const TOOL_LOGS = 'BenchmarkTelemetryTool/logs/lines=200';
+const TOOL_EVENTS = 'BenchmarkTelemetryTool/events/limit=50';
+const logsRequired = `${LOGS_HOST} ${LOGS_LEAF}\n${LOGS_SDK} ${LOGS_LEAF}\n${RELAY} ${TOOL_LOGS}\n${RELAY} ${TOOL_EVENTS}\n${HOST} ${LEAF}\n${RELAY} ${MCP}\n`;
+const flat = ['100', '101', '102', '103', '104'];
+// Every sample slower than every baseline sample, the median by under 5%: a change the +10% budget lets by.
+const slower = ['105', '106', '107', '108', '109'];
+
+function logsOutput({ logs = flat, sdk = flat, logsTool = flat, events = flat, host = flat } = {}) {
+  return block(LOGS_HOST, samples(LOGS_LEAF, logs)) + block(LOGS_SDK, samples(LOGS_LEAF, sdk))
+    + block(RELAY, [...samples(TOOL_LOGS, logsTool), ...samples(TOOL_EVENTS, events), ...samples(MCP, repeat('2000000'))])
+    + block(HOST, samples(LEAF, host));
+}
+
+for (const [label, candidate, row] of [
+  ['the host logsv2 rows', logsOutput({ logs: slower }), `${LOGS_HOST} ${LOGS_LEAF}`],
+  ['the SDK v2 logs rows', logsOutput({ sdk: slower }), `${LOGS_SDK} ${LOGS_LEAF}`],
+  ['the logs operation of the telemetry tool', logsOutput({ logsTool: slower }), `${RELAY} ${TOOL_LOGS}`],
+]) {
+  test(`${label} fail when every sample is slower, by under 5%, where +10% would pass them`, (t) => {
+    const run = invocation(t, { baseline: logsOutput(), candidate, required: logsRequired });
+    const result = run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stderr.trim(),
+      `Action benchmark budget: ${row}: logs row slower than the baseline (median ns/op 102 -> 107, p=0.008; no regression allowed)`);
+
+    // Rule 28: replay the same files with only the logs check removed.
+    const control = run(false, true);
+    assert.equal(control.status, 0, control.stderr);
+  });
+}
+
+test('rows that are not logs rows are held to +10% only', (t) => {
+  const result = invocation(t, {
+    baseline: logsOutput(), candidate: logsOutput({ events: slower, host: slower }), required: logsRequired,
+  })();
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a logs row whose samples overlap the baseline is not a regression, and nor is a faster one', (t) => {
+  const baseline = logsOutput({ logs: ['100', '104', '108', '112', '116'], sdk: ['100', '101', '102', '103', '104'] });
+  const candidate = logsOutput({ logs: ['102', '106', '110', '114', '118'], sdk: ['90', '91', '92', '93', '94'] });
+  const result = invocation(t, { baseline, candidate, required: logsRequired })();
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a logs row slower than +10% still fails on the +10% rule when its samples overlap', (t) => {
+  const baseline = logsOutput({ logs: ['100', '104', '108', '112', '116'] });
+  const candidate = logsOutput({ logs: ['100', '120', '124', '112', '128'] });
+  const result = invocation(t, { baseline, candidate, required: logsRequired })();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /median ns\/op 108 -> 120 \(\+11\.11…%; limit \+10%\)/);
+});
+
+test('a run measured once for both snapshots has no regression to report on a logs row', (t) => {
+  const same = logsOutput({ logs: ['103', '101', '109', '100', '107'] });
+  const result = invocation(t, { baseline: same, candidate: same, required: logsRequired })();
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('the comparison fails when benchstat drops a sample but exits zero', (t) => {

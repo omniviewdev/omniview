@@ -19,7 +19,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
-func fixtureProvider(t *testing.T, endpoint string) *Provider {
+func fixtureProvider(t testing.TB, endpoint string) *Provider {
 	t.Helper()
 	dir := t.TempDir()
 	p := NewProvider(func() (*os.Root, error) { return os.OpenRoot(dir) })

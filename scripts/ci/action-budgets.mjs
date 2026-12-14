@@ -7,6 +7,16 @@ import { pathToFileURL } from 'node:url';
 
 const USAGE = 'Usage: node scripts/ci/action-budgets.mjs BASELINE CANDIDATE REQUIRED_BENCHMARKS';
 const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay BenchmarkMCPProjection';
+// Logs rows allow no regression at all, not +10%: logs v2 is deleted only when signals is no slower on any of them
+// (docs/signals/budgets.md). A logs row fails when its samples are slower than the baseline's at the level benchstat
+// calls significant (its Mann-Whitney U test at alpha 0.05), however small the difference, besides the +10% every
+// row is held to. No row is listed under these names until the pinned baseline of the nightly run has them.
+const LOGS_PACKAGES = [
+  'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2',
+  'github.com/omniviewdev/plugin-sdk/pkg/v2/logs',
+];
+const LOGS_TOOL = 'github.com/omniviewdev/omniview/internal/mcprelay BenchmarkTelemetryTool/logs/';
+const LOGS_ALPHA = 0.05;
 const SAMPLE_COUNT = 5;
 const BENCHMARK_NAME = /^Benchmark(?:\p{Lu}\S*)?$/u;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -136,18 +146,20 @@ function readMedians(file, required) {
   }
 
   const medians = new Map();
+  const numbers = new Map();
   for (const key of required) {
     const values = samples.get(key)?.values;
     if (values?.length !== SAMPLE_COUNT) {
       throw new Error(`${file}: ${key}: expected ${SAMPLE_COUNT} samples, found ${values?.length ?? 0}`);
     }
+    numbers.set(key, values.map((value) => Number(value.text)));
     values.sort((a, b) => {
       const diff = a.numerator * b.denominator - b.numerator * a.denominator;
       return diff < 0n ? -1 : Number(diff > 0n);
     });
     medians.set(key, values[2]);
   }
-  return { platform, cpu, medians };
+  return { platform, cpu, medians, numbers };
 }
 
 function relativeFailure(key, baseline, candidate) {
@@ -162,9 +174,58 @@ function relativeFailure(key, baseline, candidate) {
   return `${key}: median ns/op ${baseline.text} -> ${candidate.text} (+${increase}%; limit +10%)`;
 }
 
-// The negative-control test replaces only the relative check. The CLI always
+const isLogsRow = (key) => LOGS_PACKAGES.some((pkg) => key.startsWith(`${pkg} `)) || key.startsWith(LOGS_TOOL);
+
+// Ranks of the values, a tie sharing the mean of the ranks it covers.
+function midRanks(values) {
+  const order = values.map((value, index) => [value, index]).sort((a, b) => a[0] - b[0]);
+  const ranks = new Array(values.length);
+  for (let first = 0; first < order.length;) {
+    let last = first;
+    while (last + 1 < order.length && order[last + 1][0] === order[first][0]) last += 1;
+    for (let k = first; k <= last; k += 1) ranks[order[k][1]] = (first + last) / 2 + 1;
+    first = last + 1;
+  }
+  return ranks;
+}
+
+// The two-sided p-value of the Mann-Whitney U test, counted exactly: the share of the ways to split the pooled samples
+// in two that put the rank sum of the first group as far from its expectation as it is. Five samples and five make 252
+// ways, so nothing is approximated, and ties are those of the data.
+function mannWhitneyP(first, second) {
+  const pooled = [...first, ...second];
+  const ranks = midRanks(pooled);
+  const size = first.length;
+  const expected = (size * (pooled.length + 1)) / 2;
+  const observed = Math.abs(ranks.slice(0, size).reduce((sum, rank) => sum + rank, 0) - expected);
+  let splits = 0;
+  let asFar = 0;
+  const walk = (from, chosen, sum) => {
+    if (chosen === size) {
+      splits += 1;
+      if (Math.abs(sum - expected) >= observed - 1e-9) asFar += 1;
+      return;
+    }
+    for (let i = from; i <= pooled.length - (size - chosen); i += 1) walk(i + 1, chosen + 1, sum + ranks[i]);
+  };
+  walk(0, 0, 0);
+  return asFar / splits;
+}
+
+function logsFailure(key, before, after) {
+  if (!isLogsRow(key)) return;
+  const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  const was = median(before);
+  const now = median(after);
+  if (now <= was) return;
+  const p = mannWhitneyP(before, after);
+  if (p >= LOGS_ALPHA) return;
+  return `${key}: logs row slower than the baseline (median ns/op ${was} -> ${now}, p=${p.toFixed(3)}; no regression allowed)`;
+}
+
+// The negative-control test replaces only the relative check, or only the logs check. The CLI always
 // uses the fixed budget, with no flag or environment variable to turn it off.
-export function main(argv, checkRelative = relativeFailure) {
+export function main(argv, checkRelative = relativeFailure, checkLogs = logsFailure) {
   if (argv.length !== 3) {
     console.error(USAGE);
     return 2;
@@ -200,6 +261,11 @@ export function main(argv, checkRelative = relativeFailure) {
       const issue = checkRelative(key, baseline.medians.get(key), median);
       if (issue) {
         console.error(`Action benchmark budget: ${issue}`);
+        failed = true;
+      }
+      const slower = checkLogs(key, baseline.numbers.get(key), candidate.numbers.get(key));
+      if (slower) {
+        console.error(`Action benchmark budget: ${slower}`);
         failed = true;
       }
     }

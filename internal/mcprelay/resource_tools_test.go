@@ -162,7 +162,7 @@ func (source *generatedNativeSource) Mutate(_ context.Context, request resourcev
 	record.Reference.Incarnation = source.mutationIncarnation
 	return record, nil
 }
-func generatedController(t *testing.T) (resource.Controller, *generatedNativeSource) {
+func generatedController(t testing.TB) (resource.Controller, *generatedNativeSource) {
 	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
@@ -183,7 +183,7 @@ func generatedTools(t *testing.T, ctrl resource.Service) []ToolInfo {
 	require.NoError(t, err)
 	return tools
 }
-func findGenerated(t *testing.T, tools []ToolInfo, route, operation string) ToolInfo {
+func findGenerated(t testing.TB, tools []ToolInfo, route, operation string) ToolInfo {
 	t.Helper()
 	for _, tool := range tools {
 		if tool.Resource.Route.Connection == route && tool.Resource.Operation == operation {
