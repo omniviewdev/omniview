@@ -11,35 +11,35 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 )
 
-// GetMarketplaceThemePresentation reads the gallery for the selected registry release.
-func (s *MarketplaceRegistryService) GetMarketplaceThemePresentation(ctx context.Context, source, pluginID, version, checksum string) (*registry.ThemePresentation, error) {
+// GetRegistryThemePresentation reads the gallery for the selected registry release.
+func (s *RegistryService) GetRegistryThemePresentation(ctx context.Context, source, pluginID, version, checksum string) (*registry.ThemePresentation, error) {
 	client, err := s.client(ctx, source)
 	if err != nil {
-		return nil, marketplaceThemeSourceError(err)
+		return nil, registryThemeSourceError(err)
 	}
 	presentation, err := client.GetThemePresentation(ctx, pluginID, version, source, checksum)
-	unlock, sourceErr := s.set.pm.lockMarketplaceSource(ctx, source)
+	unlock, sourceErr := s.set.pm.lockRegistrySource(ctx, source)
 	if sourceErr != nil {
-		return nil, marketplaceThemeSourceError(sourceErr)
+		return nil, registryThemeSourceError(sourceErr)
 	}
 	defer unlock()
-	return presentation, marketplaceThemeReadError(err)
+	return presentation, registryThemeReadError(err)
 }
 
-// GetMarketplaceThemeImage returns a verified PNG data URI for the selected registry release.
-func (s *MarketplaceRegistryService) GetMarketplaceThemeImage(ctx context.Context, source, pluginID, version, checksum, family, variant, imageChecksum string) (string, error) {
+// GetRegistryThemeImage returns a verified PNG data URI for the selected registry release.
+func (s *RegistryService) GetRegistryThemeImage(ctx context.Context, source, pluginID, version, checksum, family, variant, imageChecksum string) (string, error) {
 	client, err := s.client(ctx, source)
 	if err != nil {
-		return "", marketplaceThemeSourceError(err)
+		return "", registryThemeSourceError(err)
 	}
 	data, err := client.GetThemeImage(ctx, pluginID, version, source, checksum, family, variant, imageChecksum)
-	unlock, sourceErr := s.set.pm.lockMarketplaceSource(ctx, source)
+	unlock, sourceErr := s.set.pm.lockRegistrySource(ctx, source)
 	if sourceErr != nil {
-		return "", marketplaceThemeSourceError(sourceErr)
+		return "", registryThemeSourceError(sourceErr)
 	}
 	defer unlock()
 	if err != nil {
-		return "", marketplaceThemeReadError(err)
+		return "", registryThemeReadError(err)
 	}
 	const prefix = "data:image/png;base64,"
 	var uri strings.Builder
@@ -52,23 +52,23 @@ func (s *MarketplaceRegistryService) GetMarketplaceThemeImage(ctx context.Contex
 	return uri.String(), nil
 }
 
-func marketplaceThemeSourceError(err error) error {
-	if errors.Is(err, registry.ErrMarketplaceChanged) {
-		return marketplaceDownloadError(err)
+func registryThemeSourceError(err error) error {
+	if errors.Is(err, registry.ErrRegistryChanged) {
+		return registryDownloadError(err)
 	}
 	return err
 }
 
-func marketplaceThemeReadError(err error) error {
+func registryThemeReadError(err error) error {
 	switch {
-	case errors.Is(err, registry.ErrMarketplaceChanged):
-		return marketplaceDownloadError(err)
-	case errors.Is(err, registry.ErrMarketplaceThemeUnsupported):
-		return apperror.WrapWithDetail(registry.ErrMarketplaceThemeUnsupported, apperror.TypeValidation, http.StatusUnprocessableEntity,
+	case errors.Is(err, registry.ErrRegistryChanged):
+		return registryDownloadError(err)
+	case errors.Is(err, registry.ErrRegistryThemeUnsupported):
+		return apperror.WrapWithDetail(registry.ErrRegistryThemeUnsupported, apperror.TypeValidation, http.StatusUnprocessableEntity,
 			"Theme unavailable on this platform", "Choose a release that supports this platform.")
-	case errors.Is(err, registry.ErrMarketplaceThemeImageInvalid):
-		return registry.ErrMarketplaceThemeImageInvalid
+	case errors.Is(err, registry.ErrRegistryThemeImageInvalid):
+		return registry.ErrRegistryThemeImageInvalid
 	default:
-		return marketplaceRegistryReadError(err)
+		return registryReadError(err)
 	}
 }

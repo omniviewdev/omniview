@@ -79,5 +79,5 @@ Archive rollback remains conditional on successful restoration of the captured i
 Focused backend smoke command:
 
 ```sh
-GOWORK=off go test ./backend/pkg/plugin -run 'TestMarketplaceArchive_|TestArchiveCommitBoundary_|TestInstallPluginFromPath_' -count=1
+GOWORK=off go test ./backend/pkg/plugin -run 'TestRegistryArchive_|TestArchiveCommitBoundary_|TestInstallPluginFromPath_' -count=1
 ```

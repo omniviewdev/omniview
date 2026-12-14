@@ -78,7 +78,7 @@ export function runtimeWindowClient(): SettingsWindowClient {
       void Events.Emit(FIND_MORE_THEMES_EVENT, null)
         .then(async () => WindowClient.Focus(MAIN_WINDOW))
         .catch((error: unknown) => {
-          console.error('[settings] could not open the theme marketplace', error);
+          console.error('[settings] could not open the theme registry', error);
         });
     },
   };

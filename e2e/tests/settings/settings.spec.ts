@@ -19,16 +19,16 @@ test.describe('Settings', () => {
 
   test('saves a text setting to the backend and shows it after a reload', async ({ appPage }) => {
     const settings = await openSettingsCategory(appPage, 'Developer Settings');
-    const input = settingRow(settings, 'developer.marketplace_url').getByRole('textbox');
-    await input.fill('https://marketplace.e2e.test');
+    const input = settingRow(settings, 'developer.registry_url').getByRole('textbox');
+    await input.fill('https://registry.e2e.test');
     await saveSettings(settings);
 
-    expect(await storedValue(settings, 'developer.marketplace_url')).toBe('https://marketplace.e2e.test');
+    expect(await storedValue(settings, 'developer.registry_url')).toBe('https://registry.e2e.test');
 
     await settings.reload();
     await settings.getByRole('option', { name: 'Developer Settings', exact: true }).click();
-    await expect(settingRow(settings, 'developer.marketplace_url').getByRole('textbox'))
-      .toHaveValue('https://marketplace.e2e.test');
+    await expect(settingRow(settings, 'developer.registry_url').getByRole('textbox'))
+      .toHaveValue('https://registry.e2e.test');
   });
 
   test('saves a number setting as a number', async ({ appPage }) => {

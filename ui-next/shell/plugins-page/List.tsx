@@ -1,10 +1,10 @@
 import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, otherRegistry, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type MarketplaceRegistryRef, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, registryInstallation, otherRegistry, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type RegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
-import type { Catalog } from './marketplace';
+import type { Catalog } from './registry';
 import styles from './List.module.css';
 import { Row } from './Row';
 import rowStyles from './Row.module.css';
@@ -49,8 +49,8 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
   next?.focus();
 }
 
-const MarketRow = memo(function MarketRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: MarketplaceRegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
-  const row = marketplaceInstallation(useRow(model, plugin.id), registry);
+const RegistryRow = memo(function RegistryRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: RegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
+  const row = registryInstallation(useRow(model, plugin.id), registry);
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
   const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
@@ -86,22 +86,22 @@ type ListProps = {
   readonly model: PluginsModel;
   readonly catalog: Catalog;
   readonly source: Source;
-  readonly registry?: MarketplaceRegistryRef | undefined;
+  readonly registry?: RegistryRef | undefined;
   readonly registryPicker?: {
-    readonly registries: readonly MarketplaceRegistryRef[];
+    readonly registries: readonly RegistryRef[];
     readonly selected: string;
     readonly onSelect: (id: string) => void;
     readonly onManage?: (() => void) | undefined;
   } | undefined;
   readonly onSource: (source: Source) => void;
   readonly onClearThemeFilter?: (() => void) | undefined;
-  readonly marketChoice: string | null;
-  readonly onMarketChoice: (id: string) => void;
+  readonly listingChoice: string | null;
+  readonly onListingChoice: (id: string) => void;
   readonly releaseChangingId?: string | undefined;
   readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
 };
 
-export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, marketChoice, onMarketChoice, releaseChangingId, onLocalPick }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, listingChoice, onListingChoice, releaseChangingId, onLocalPick }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -119,7 +119,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
   const filters = filtersBySource[source] ?? CLOSED_FILTERS;
   const sort = sortBySource[source] ?? 'name';
   const filtered = filterCount(filters) + (onClearThemeFilter === undefined ? 0 : 1);
-  const browse = source === 'marketplace';
+  const browse = source === 'registry';
   const total = browse ? entries.size : ids.length;
   const active = query.trim() !== '' || filtered !== 0 || sort !== 'name';
   const watchRows = browse ? (filters.status?.length ?? 0) !== 0 : active;
@@ -190,24 +190,24 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
   const count = listed.length;
   const loading = browse ? catalog.loading && catalog.fetchedAt === 0 : status === 'loading';
   const failed = browse ? catalog.failed && catalog.fetchedAt === 0 : status === 'failed';
-  const label = browse ? 'Marketplace plugins' : 'Installed plugins';
+  const label = browse ? 'Registry plugins' : 'Installed plugins';
   const hasQuery = query.trim() !== '' || filtered !== 0;
   let body: ReactNode;
   if (failed) {
-    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the marketplace' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
+    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the registry' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
   } else if (loading) {
     body = <div data-pl-part="list-loading"><LoadingBody label={label.toLocaleLowerCase()} columns={2} /></div>;
   } else if (count === 0) {
     body = (
       <div data-pl-part="list-empty">
         <EmptyBody
-          title={hasQuery ? 'No matching plugins' : browse ? 'The marketplace is empty' : 'No plugins installed'}
+          title={hasQuery ? 'No matching plugins' : browse ? 'The registry is empty' : 'No plugins installed'}
           hint={onClearThemeFilter !== undefined && entries.size === 0 ? 'No compatible releases in this catalog declare themes.'
             : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
         />
         {hasQuery ? <Button onClick={clear}>Clear search and filters</Button> : browse ? null : <Button onClick={() => {
-          onSource('marketplace');
-        }}>Browse the marketplace</Button>}
+          onSource('registry');
+        }}>Browse the registry</Button>}
       </div>
     );
   } else {
@@ -215,7 +215,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
       <RovingGroup label="Plugin list" kind="column">
         {browse ? listed.map((id) => {
           const plugin = entries.get(id);
-          return plugin === undefined ? null : <MarketRow key={id} model={model} plugin={plugin} registry={registry} selected={id === marketChoice} choose={onMarketChoice} releaseBusy={id === releaseChangingId} />;
+          return plugin === undefined ? null : <RegistryRow key={id} model={model} plugin={plugin} registry={registry} selected={id === listingChoice} choose={onListingChoice} releaseBusy={id === releaseChangingId} />;
         }) : listed.map((id) => {
           const listing = entries.get(id);
           const catalogEntry = listing !== undefined && otherRegistry(model.row(id), registry) === undefined ? listing : undefined;
@@ -227,7 +227,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
 
   const segmented = [
     { value: 'installed', label: status === 'ready' ? `Installed ${ids.length.toLocaleString('en-US')}` : 'Installed' },
-    { value: 'marketplace', label: catalog.fetchedAt === 0 ? 'Marketplace' : `Marketplace ${entries.size.toLocaleString('en-US')}` },
+    { value: 'registry', label: catalog.fetchedAt === 0 ? 'Registry' : `Registry ${entries.size.toLocaleString('en-US')}` },
   ] as const;
 
   return (
@@ -236,7 +236,7 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
         <SegmentedControl label="Plugin source" value={source} options={segmented} onValueChange={onSource} data-pl-part="list-source" />
         {!browse || registryPicker === undefined ? null : (
           <div className={styles.registryPicker}>
-            <Field label="Marketplace registry" layout="stacked">
+            <Field label="Registry" layout="stacked">
               <Select options={registryPicker.registries.map(({ id, name }) => ({ value: id, label: name }))}
                 value={registryPicker.selected} width="fill" onValueChange={registryPicker.onSelect} />
             </Field>
@@ -250,14 +250,14 @@ export function List({ model, catalog, source, registry, registryPicker, onSourc
           </Button>
           <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
           <span className={styles.refresh}>
-            <IconButton label="Refresh the marketplace" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the marketplace…' : undefined} onClick={catalog.refresh} />
+            <IconButton label="Refresh the registry" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the registry…' : undefined} onClick={catalog.refresh} />
             {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" {...menuTrigger(localMenu)} />}
           </span>
         </RovingGroup>
       </div>
       {browse ? (
         <div className={styles.lane} role="status">
-          {catalog.fetching ? 'Refreshing the marketplace…' : failed ? 'Marketplace unavailable' : catalog.failed ? `Can’t reach the marketplace. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Marketplace updated ${formatTime.format(catalog.fetchedAt)}.`}
+          {catalog.fetching ? 'Refreshing the registry…' : failed ? 'Registry unavailable' : catalog.failed ? `Can’t reach the registry. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Registry updated ${formatTime.format(catalog.fetchedAt)}.`}
         </div>
       ) : null}
       <div className={styles.scroll} data-pl-part="list-scroll" onKeyDownCapture={browse ? undefined : moveInstalledFocus}>{body}</div>

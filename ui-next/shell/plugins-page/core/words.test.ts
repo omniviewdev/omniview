@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { uninstallWords } from './words';
 
-// What the Uninstall confirm says. Each sentence is checked against what the host does (docs/plugin-development.md, "Uninstalling a plugin"): the plugin's whole directory goes, with the connection profiles and the credentials the
+// What the Uninstall confirm says. Each sentence is checked against what the host does (`backend/pkg/plugin/installer.go`; the SDK's `docs/plugins/layout.md`, "What the host reserves"): the plugin's whole directory goes, with the connection profiles and the credentials the
 // host saved in it, the credential-class settings are erased, the settings the plugin declares are kept, and the host's call has no option, so the confirm offers none. The mock's confirm has a box that deletes the settings and
 // profiles too and says the settings are kept; the host has neither, and the confirm says only what is true.
 

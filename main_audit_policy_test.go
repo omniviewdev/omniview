@@ -272,7 +272,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ServiceWrapper.InstallInDevMode",
 		plugin + ".ServiceWrapper.InstallFromPathPrompt",
 		plugin + ".ServiceWrapper.InstallPluginVersion",
-		plugin + ".ServiceWrapper.InstallMarketplaceRelease",
+		plugin + ".ServiceWrapper.InstallRegistryRelease",
 		plugin + ".ServiceWrapper.PickNewLocalPlugin",
 		plugin + ".ServiceWrapper.InstallNewLocalPlugin",
 		plugin + ".ServiceWrapper.LoadPlugin",

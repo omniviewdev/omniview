@@ -82,7 +82,7 @@ export type ReleaseHistory = { readonly versions: readonly Release[]; readonly e
 export type InstalledRelease = { readonly version: string; readonly channel: string; readonly revision: string };
 export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
 
-export type MarketplaceRegistryRef = {
+export type RegistryRef = {
   readonly id: string;
   readonly name: string;
   readonly url: string;
@@ -90,8 +90,8 @@ export type MarketplaceRegistryRef = {
   readonly builtin: boolean;
 };
 
-export type Marketplace = {
-  readonly registry?: MarketplaceRegistryRef | undefined;
+export type RegistryClient = {
+  readonly registry?: RegistryRef | undefined;
   readonly catalog: () => Promise<readonly CatalogPlugin[]>;
   readonly releases: (id: string, channel: string, page: number, signal: AbortSignal) => Promise<ReleaseHistory>;
   readonly channels: (id: string) => Promise<readonly string[]>;
@@ -102,7 +102,7 @@ export type Marketplace = {
   readonly install: (id: string, release: Release, explicitChannel: boolean, previous: InstalledRelease | undefined) => Promise<unknown>;
 };
 
-export type Source = 'installed' | 'marketplace';
+export type Source = 'installed' | 'registry';
 export type Sort = 'name' | 'status' | 'downloads' | 'rating' | 'updated';
 export type Facet = 'category' | 'status' | 'publisher' | 'origin' | 'themeScheme' | 'themeContrast' | 'themeContract';
 export type Filters = Readonly<Partial<Record<Facet, readonly string[]>>>;
@@ -174,20 +174,20 @@ export const releaseId = (release: Release): string => `${channelOf(release)}:${
 export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
 export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available === true && release.artifact_checksum !== '';
 
-export function otherRegistry(row: RowView | undefined, registry: MarketplaceRegistryRef | undefined): string | undefined {
+export function otherRegistry(row: RowView | undefined, registry: RegistryRef | undefined): string | undefined {
   const receipt = row?.plugin.archiveProvenance;
   return registry === undefined || receipt?.kind !== 'registry' ||
     (receipt.registryID === registry.id && receipt.registryURL === registry.url)
     ? undefined : receipt.registryName ?? 'another registry';
 }
 
-/** Only an installed archive from this registry participates in its marketplace view. */
-export function marketplaceInstallation(row: RowView | undefined, registry?: MarketplaceRegistryRef): RowView | undefined {
+/** Only an installed archive from this registry participates in its registry view. */
+export function registryInstallation(row: RowView | undefined, registry?: RegistryRef): RowView | undefined {
   return row === undefined || row.plugin.revision === '' || row.plugin.builtin || row.plugin.devMode ||
     otherRegistry(row, registry) !== undefined ? undefined : row;
 }
 
-export function releaseChangeBlocked(row: RowView | undefined, registry?: MarketplaceRegistryRef): string | undefined {
+export function releaseChangeBlocked(row: RowView | undefined, registry?: RegistryRef): string | undefined {
   if (row === undefined) {
     return undefined;
   }
@@ -197,8 +197,8 @@ export function releaseChangeBlocked(row: RowView | undefined, registry?: Market
     return `This plugin is installed from ${origin}. Manage that installation in Installed.`;
   }
 
-  if (marketplaceInstallation(row) === undefined) {
-    return row.plugin.revision === '' ? 'Wait for the host to report the installed package.' : 'This plugin is not managed as a marketplace package.';
+  if (registryInstallation(row) === undefined) {
+    return row.plugin.revision === '' ? 'Wait for the host to report the installed package.' : 'This plugin is not managed as a registry package.';
   }
 
   if (row.op !== null || row.state.busy) {
@@ -245,7 +245,7 @@ export function blockedRelease(release: Release): string | undefined {
 }
 
 export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlugin | undefined): boolean {
-  const installed = marketplaceInstallation(row)?.plugin;
+  const installed = registryInstallation(row)?.plugin;
   if (installed === undefined || plugin === undefined) {
     return false;
   }
@@ -259,7 +259,7 @@ export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlu
 
 export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>> = {
   installed: [{ id: 'name', label: 'Name' }, { id: 'status', label: 'Status' }, { id: 'updated', label: 'Recently updated' }],
-  marketplace: [{ id: 'name', label: 'Name' }, { id: 'downloads', label: 'Most downloaded' }, { id: 'rating', label: 'Highest rated' }, { id: 'updated', label: 'Recently updated' }],
+  registry: [{ id: 'name', label: 'Name' }, { id: 'downloads', label: 'Most downloaded' }, { id: 'rating', label: 'Highest rated' }, { id: 'updated', label: 'Recently updated' }],
 };
 const FACETS = [
   { id: 'category', label: 'Category' },
@@ -301,7 +301,7 @@ export function listEntry(id: string, installed: RowView | undefined, catalog: C
     category: local?.category ?? catalog?.category ?? '',
     publisher: local?.publisher ?? catalog?.publisher_name ?? '',
     tags: local?.tags ?? catalog?.tags ?? null,
-    installed: source === 'marketplace' ? marketplaceInstallation(installed) : installed,
+    installed: source === 'registry' ? registryInstallation(installed) : installed,
     catalog,
   };
 }
@@ -309,7 +309,7 @@ export function listEntry(id: string, installed: RowView | undefined, catalog: C
 function statusValues(entry: ListEntry, source: Source): string[] {
   const result: string[] = [];
   const row = entry.installed;
-  if (source === 'marketplace') {
+  if (source === 'registry') {
     result.push(row === undefined ? 'Not installed' : 'Installed');
   } else if (row !== undefined) {
     if (row.state.kind === 'running') {
@@ -339,13 +339,13 @@ export function facetValues(entry: ListEntry, source: Source, facet: Facet): rea
     case 'origin': return source === 'installed' && entry.installed !== undefined ? [originOf(entry.installed.plugin)] : [];
     case 'status': return statusValues(entry, source);
     case 'themeScheme': {
-      const schemes = source === 'marketplace' ? entry.catalog?.theme_summary?.schemes : undefined;
+      const schemes = source === 'registry' ? entry.catalog?.theme_summary?.schemes : undefined;
       return schemes?.flatMap((scheme) => scheme === 'dark' ? ['Dark'] : scheme === 'light' ? ['Light'] : []) ?? [];
     }
 
-    case 'themeContrast': return source === 'marketplace' && entry.catalog?.theme_summary?.high_contrast === true ? ['High contrast'] : [];
+    case 'themeContrast': return source === 'registry' && entry.catalog?.theme_summary?.high_contrast === true ? ['High contrast'] : [];
     case 'themeContract': {
-      const contracts = source === 'marketplace' ? entry.catalog?.theme_summary?.contracts : undefined;
+      const contracts = source === 'registry' ? entry.catalog?.theme_summary?.contracts : undefined;
       if (contracts == null || contracts.length === 0) {
         return [];
       }

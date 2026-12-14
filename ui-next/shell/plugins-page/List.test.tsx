@@ -8,7 +8,7 @@ import { catalogEntry, harness, inventoryEntry, settle } from './core/testing';
 import type { InventoryEntry } from './core/types';
 import type { Source } from './core/catalog';
 import { List as PluginList } from './List';
-import type { Catalog } from './marketplace';
+import type { Catalog } from './registry';
 
 // The Installed list over the page's real model and an invented inventory: its rows in order, the one selected, the keys, what it says when it has no rows to show, and what a change of one plugin costs. jsdom has no
 // layout: the geometry and the paint are the probe's.
@@ -21,7 +21,7 @@ const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost 
 function List({ model, catalog = blankCatalog }: { readonly model: PluginsModel; readonly catalog?: Catalog }) {
   const [source, setSource] = useState<Source>('installed');
   const [choice, setChoice] = useState<string | null>(null);
-  return <PluginList model={model} source={source} onSource={setSource} catalog={catalog} marketChoice={choice} onMarketChoice={setChoice} />;
+  return <PluginList model={model} source={source} onSource={setSource} catalog={catalog} listingChoice={choice} onListingChoice={setChoice} />;
 }
 
 const four = [inventoryEntry('delta', { phase: 'Stopped' }), inventoryEntry('alpha'), inventoryEntry('gamma', { phase: 'Failed' }), inventoryEntry('beta', { enabled: false })];
@@ -59,7 +59,7 @@ describe('the pane', () => {
     const region = screen.getByRole('region', { name: 'Installed plugins' });
     expect(region).toHaveAttribute('data-pl-part', 'list');
     expect(within(region).getByRole('radio', { name: 'Installed 4' })).toBeChecked();
-    expect(within(region).getByRole('radio', { name: 'Marketplace 0' })).not.toBeChecked();
+    expect(within(region).getByRole('radio', { name: 'Registry 0' })).not.toBeChecked();
     expect(region.querySelector('[data-pl-part="list-scroll"]')).toContainElement(rows()[0] ?? null);
   });
 
@@ -265,15 +265,15 @@ describe('when there are no rows to show', () => {
     warn.mockRestore();
   });
 
-  it('offers the marketplace when no plugins are installed', async () => {
+  it('offers the registry when no plugins are installed', async () => {
     const { model } = await opened([]);
     const alpha = catalogEntry('alpha');
     const { container } = render(<List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />);
 
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('No plugins installed');
     expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('Plugins add pages, tools and connections to Omniview.');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the marketplace' }));
-    expect(screen.getByRole('radio', { name: 'Marketplace 1' })).toBeChecked();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the registry' }));
+    expect(screen.getByRole('radio', { name: 'Registry 1' })).toBeChecked();
     expect(names()).toEqual(['Alpha']);
     expect(container.querySelector('[data-pl-part="list-foot"]')).toHaveTextContent('1 plugin');
   });

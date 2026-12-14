@@ -29,7 +29,8 @@ import (
 )
 
 const (
-	primaryMarketplaceID = "marketplace"
+	// primaryRegistryID is the id of the built-in registry. A plugin installed from it records this id in its provenance.
+	primaryRegistryID    = "registry"
 	registrySettingsFile = "plugin-registries.json"
 	maxPrivateRegistries = 16
 	maxRegistryFileBytes = 64 << 10
@@ -47,7 +48,7 @@ var (
 	errRegistryLimit    = errors.New("Remove a registry before adding another one (maximum 16).")
 	errRegistryName     = errors.New("Enter a registry name of 1 to 80 characters.")
 	errRegistryURL      = errors.New("Enter an HTTPS registry URL without credentials, a query, or a fragment. HTTP is allowed only on loopback IP addresses.")
-	errRegistryKey      = errors.New("Enter a 64-character hexadecimal Ed25519 public key, or leave it blank to use Omniview's marketplace keys.")
+	errRegistryKey      = errors.New("Enter a 64-character hexadecimal Ed25519 public key, or leave it blank to use Omniview's registry keys.")
 	errRegistryExists   = errors.New("A registry already uses that URL.")
 	errRegistryEdited   = errors.New("The registry changed. Reopen its settings and try again.")
 	errRegistryToken    = errors.New("Enter a valid bearer token (up to 2048 characters).")
@@ -56,9 +57,9 @@ var (
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
 )
 
-// MarketplaceRegistry describes a configured source without returning its token.
+// Registry describes a configured source without returning its token.
 // ID survives restarts; Source fences requests to one client and trust policy.
-type MarketplaceRegistry struct {
+type Registry struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	URL       string `json:"url"`
@@ -68,7 +69,7 @@ type MarketplaceRegistry struct {
 	Source    string `json:"source"`
 }
 
-type marketplaceRegistryConfig struct {
+type registryConfig struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	URL       string `json:"url"`
@@ -76,7 +77,7 @@ type marketplaceRegistryConfig struct {
 	HasToken  bool   `json:"hasToken"`
 }
 
-func (c marketplaceRegistryConfig) account() string {
+func (c registryConfig) account() string {
 	// Both the endpoint and the independently assigned ID must match before
 	// a client can retrieve the token, even if the profile's file is edited.
 	sum := sha256.Sum256([]byte(c.ID + "\n" + c.URL))
@@ -84,19 +85,19 @@ func (c marketplaceRegistryConfig) account() string {
 }
 
 type configuredRegistry struct {
-	config marketplaceRegistryConfig
+	config registryConfig
 	client *registry.Client
 }
 
-func (entry configuredRegistry) description() MarketplaceRegistry {
+func (entry configuredRegistry) description() Registry {
 	cfg := entry.config
 	source, _ := entry.client.SourceSnapshot()
-	return MarketplaceRegistry{
+	return Registry{
 		ID: cfg.ID, Name: cfg.Name, URL: cfg.URL, PublicKey: cfg.PublicKey, HasToken: cfg.HasToken, Builtin: false, Source: source,
 	}
 }
 
-type marketplaceRegistrySet struct {
+type registrySet struct {
 	pm     *pluginManager
 	tokens keycustody.RegistryTokenStore
 
@@ -107,9 +108,9 @@ type marketplaceRegistrySet struct {
 	loadErr error
 }
 
-func newMarketplaceRegistrySet(pm *pluginManager, tokens keycustody.RegistryTokenStore) *marketplaceRegistrySet {
-	configs, loadErr := readMarketplaceRegistries(pm.stateRoot)
-	s := &marketplaceRegistrySet{
+func newRegistrySet(pm *pluginManager, tokens keycustody.RegistryTokenStore) *registrySet {
+	configs, loadErr := readRegistries(pm.stateRoot)
+	s := &registrySet{
 		pm: pm, tokens: tokens, editMu: sync.Mutex{}, mu: sync.RWMutex{}, listed: nil, loadErr: loadErr,
 	}
 	for _, cfg := range configs {
@@ -118,7 +119,7 @@ func newMarketplaceRegistrySet(pm *pluginManager, tokens keycustody.RegistryToke
 	return s
 }
 
-func (s *marketplaceRegistrySet) entry(cfg marketplaceRegistryConfig) configuredRegistry {
+func (s *registrySet) entry(cfg registryConfig) configuredRegistry {
 	var read func(context.Context) (string, error)
 	if cfg.HasToken {
 		account := cfg.account()
@@ -141,55 +142,55 @@ func (s *marketplaceRegistrySet) entry(cfg marketplaceRegistryConfig) configured
 	return configuredRegistry{config: cfg, client: client}
 }
 
-func (s *marketplaceRegistrySet) snapshot() []configuredRegistry {
+func (s *registrySet) snapshot() []configuredRegistry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.listed // Published slices and clients are never mutated.
 }
 
-func (s *marketplaceRegistrySet) publish(entries []configuredRegistry) error {
-	configs := make([]marketplaceRegistryConfig, len(entries))
+func (s *registrySet) publish(entries []configuredRegistry) error {
+	configs := make([]registryConfig, len(entries))
 	for i, entry := range entries {
 		configs[i] = entry.config
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := writeMarketplaceRegistries(s.pm.stateRoot, configs); err != nil {
+	if err := writeRegistries(s.pm.stateRoot, configs); err != nil {
 		return err
 	}
 	s.listed = entries
 	return nil
 }
 
-func (s *marketplaceRegistrySet) save(source, name, endpoint, publicKey string) (MarketplaceRegistry, error) {
-	cfg, err := marketplaceRegistryOf(name, endpoint, publicKey)
+func (s *registrySet) save(source, name, endpoint, publicKey string) (Registry, error) {
+	cfg, err := registryConfigOf(name, endpoint, publicKey)
 	if err != nil {
-		return MarketplaceRegistry{}, err
+		return Registry{}, err
 	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	if s.loadErr != nil {
-		return MarketplaceRegistry{}, s.loadErr
+		return Registry{}, s.loadErr
 	}
-	primary := s.pm.primaryMarketplace()
+	primary := s.pm.primaryRegistry()
 	if cfg.URL == primary.URL {
-		return MarketplaceRegistry{}, errRegistryExists
+		return Registry{}, errRegistryExists
 	}
 	current := s.snapshot()
 	index := indexOfRegistrySource(current, source)
 	if source != "" && index < 0 {
-		return MarketplaceRegistry{}, errRegistryEdited
+		return Registry{}, errRegistryEdited
 	}
 	for i, entry := range current {
 		if i != index && entry.config.URL == cfg.URL {
-			return MarketplaceRegistry{}, errRegistryExists
+			return Registry{}, errRegistryExists
 		}
 	}
 	next := slices.Clone(current)
 	switch source {
 	case "":
 		if len(current) >= maxPrivateRegistries {
-			return MarketplaceRegistry{}, errRegistryLimit
+			return Registry{}, errRegistryLimit
 		}
 		cfg.ID = uuid.NewString()
 		next = append(next, s.entry(cfg))
@@ -197,7 +198,7 @@ func (s *marketplaceRegistrySet) save(source, name, endpoint, publicKey string) 
 	default:
 		old := current[index].config
 		if cfg.URL != old.URL {
-			return MarketplaceRegistry{}, errors.New("Add a new registry to use a different URL. Tokens stay with their original registry.") //nolint:revive,staticcheck // Shown as a complete instruction in registry settings.
+			return Registry{}, errors.New("Add a new registry to use a different URL. Tokens stay with their original registry.") //nolint:revive,staticcheck // Shown as a complete instruction in registry settings.
 		}
 		cfg.ID, cfg.HasToken = old.ID, old.HasToken
 		next[index] = s.entry(cfg)
@@ -205,7 +206,7 @@ func (s *marketplaceRegistrySet) save(source, name, endpoint, publicKey string) 
 	return next[index].description(), s.publish(next)
 }
 
-func (s *marketplaceRegistrySet) setToken(ctx context.Context, source, value string) error {
+func (s *registrySet) setToken(ctx context.Context, source, value string) error {
 	if value != "" && !validRegistryToken(value) {
 		return errRegistryToken
 	}
@@ -249,7 +250,7 @@ func (s *marketplaceRegistrySet) setToken(ctx context.Context, source, value str
 	return nil
 }
 
-func (s *marketplaceRegistrySet) remove(ctx context.Context, source string) error {
+func (s *registrySet) remove(ctx context.Context, source string) error {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	current, index, err := s.edited(ctx, source)
@@ -265,7 +266,7 @@ func (s *marketplaceRegistrySet) remove(ctx context.Context, source string) erro
 	return s.publish(slices.Delete(slices.Clone(current), index, index+1))
 }
 
-func (s *marketplaceRegistrySet) edited(ctx context.Context, source string) ([]configuredRegistry, int, error) {
+func (s *registrySet) edited(ctx context.Context, source string) ([]configuredRegistry, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -287,39 +288,39 @@ func indexOfRegistrySource(entries []configuredRegistry, source string) int {
 	})
 }
 
-func (pm *pluginManager) primaryMarketplace() MarketplaceRegistry {
+func (pm *pluginManager) primaryRegistry() Registry {
 	pm.syncRegistryURL()
 	source, endpoint := pm.registryClient.SourceSnapshot()
-	return MarketplaceRegistry{
-		ID: primaryMarketplaceID, Name: "Omniview Marketplace", URL: marketplaceDisplayURL(endpoint),
+	return Registry{
+		ID: primaryRegistryID, Name: "Omniview Registry", URL: registryDisplayURL(endpoint),
 		PublicKey: "", HasToken: false, Builtin: true, Source: source,
 	}
 }
 
-func (pm *pluginManager) marketplaceClientForSource(ctx context.Context, source string) (*registry.Client, MarketplaceRegistry, error) {
+func (pm *pluginManager) registryClientForSource(ctx context.Context, source string) (*registry.Client, Registry, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, MarketplaceRegistry{}, err
+		return nil, Registry{}, err
 	}
-	primary := pm.primaryMarketplace()
+	primary := pm.primaryRegistry()
 	if source == "" || source == primary.Source {
 		return pm.registryClient, primary, nil
 	}
-	if pm.marketplaceRegistries != nil {
-		for _, entry := range pm.marketplaceRegistries.snapshot() {
+	if pm.registries != nil {
+		for _, entry := range pm.registries.snapshot() {
 			if desc := entry.description(); desc.Source == source {
 				return entry.client, desc, nil
 			}
 		}
 	}
-	return nil, MarketplaceRegistry{}, registry.ErrMarketplaceChanged
+	return nil, Registry{}, registry.ErrRegistryChanged
 }
 
-// lockMarketplaceSource fences durable publication against removing or changing
+// lockRegistrySource fences durable publication against removing or changing
 // the reviewed source. Acquire it before recordsMu and release it before emitting
 // events. For the primary source, Developer settings commits publish to the
 // provider independently. This applies one coherent provider snapshot at lease
 // entry and fences later client reconfiguration, not the provider's disk write.
-func (pm *pluginManager) lockMarketplaceSource(ctx context.Context, source string) (func(), error) {
+func (pm *pluginManager) lockRegistrySource(ctx context.Context, source string) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -331,7 +332,7 @@ func (pm *pluginManager) lockMarketplaceSource(ctx context.Context, source strin
 	}
 	pm.registrySettingsMu.Unlock()
 
-	if set := pm.marketplaceRegistries; set != nil {
+	if set := pm.registries; set != nil {
 		set.mu.RLock()
 		for _, entry := range set.listed {
 			stamp, _ := entry.client.SourceSnapshot()
@@ -341,12 +342,12 @@ func (pm *pluginManager) lockMarketplaceSource(ctx context.Context, source strin
 		}
 		set.mu.RUnlock()
 	}
-	return nil, registry.ErrMarketplaceChanged
+	return nil, registry.ErrRegistryChanged
 }
 
-func (pm *pluginManager) marketplaceClientForPlugin(ctx context.Context, pluginID string) (*registry.Client, MarketplaceRegistry, error) {
+func (pm *pluginManager) registryClientForPlugin(ctx context.Context, pluginID string) (*registry.Client, Registry, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, MarketplaceRegistry{}, err
+		return nil, Registry{}, err
 	}
 	pm.recordsMu.RLock()
 	var id, endpoint string
@@ -354,42 +355,42 @@ func (pm *pluginManager) marketplaceClientForPlugin(ctx context.Context, pluginI
 		id, endpoint = record.ArchiveProvenance.RegistryID, record.ArchiveProvenance.RegistryURL
 	}
 	pm.recordsMu.RUnlock()
-	if id == "" || id == primaryMarketplaceID {
-		client, primary, err := pm.marketplaceClientForSource(ctx, "")
+	if id == "" || id == primaryRegistryID {
+		client, primary, err := pm.registryClientForSource(ctx, "")
 		if err == nil && id != "" && endpoint != primary.URL {
-			return nil, MarketplaceRegistry{}, registry.ErrMarketplaceChanged
+			return nil, Registry{}, registry.ErrRegistryChanged
 		}
 		return client, primary, err
 	}
-	if pm.marketplaceRegistries != nil {
-		for _, entry := range pm.marketplaceRegistries.snapshot() {
+	if pm.registries != nil {
+		for _, entry := range pm.registries.snapshot() {
 			if entry.config.ID == id && entry.config.URL == endpoint {
 				return entry.client, entry.description(), nil
 			}
 		}
 	}
-	return nil, MarketplaceRegistry{}, registry.ErrMarketplaceChanged
+	return nil, Registry{}, registry.ErrRegistryChanged
 }
 
-func marketplaceRegistryOf(name, endpoint, publicKey string) (marketplaceRegistryConfig, error) {
+func registryConfigOf(name, endpoint, publicKey string) (registryConfig, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxRegistryName || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
-		return marketplaceRegistryConfig{}, errRegistryName
+		return registryConfig{}, errRegistryName
 	}
-	endpoint, err := normalizeMarketplaceURL(endpoint)
+	endpoint, err := normalizeRegistryURL(endpoint)
 	if err != nil {
-		return marketplaceRegistryConfig{}, err
+		return registryConfig{}, err
 	}
 	publicKey = strings.ToLower(strings.TrimSpace(publicKey))
 	if publicKey != "" {
 		if decoded, decodeErr := hex.DecodeString(publicKey); decodeErr != nil || len(decoded) != ed25519.PublicKeySize {
-			return marketplaceRegistryConfig{}, errRegistryKey
+			return registryConfig{}, errRegistryKey
 		}
 	}
-	return marketplaceRegistryConfig{ID: "", Name: name, URL: endpoint, PublicKey: publicKey, HasToken: false}, nil
+	return registryConfig{ID: "", Name: name, URL: endpoint, PublicKey: publicKey, HasToken: false}, nil
 }
 
-func normalizeMarketplaceURL(endpoint string) (string, error) {
+func normalizeRegistryURL(endpoint string) (string, error) {
 	endpoint = strings.TrimSpace(endpoint)
 	if len(endpoint) > maxRegistryURL || strings.ContainsAny(endpoint, "#?\\") {
 		return "", errRegistryURL
@@ -404,7 +405,7 @@ func normalizeMarketplaceURL(endpoint string) (string, error) {
 	if u.Scheme == registryHTTP && !loopbackRegistryHost(host) {
 		return "", errRegistryURL
 	}
-	port, err := normalizeMarketplacePort(u)
+	port, err := normalizeRegistryPort(u)
 	if err != nil {
 		return "", err
 	}
@@ -432,7 +433,7 @@ func loopbackRegistryHost(host string) bool {
 	return err == nil && ip.Zone() == "" && ip.Unmap().IsLoopback()
 }
 
-func normalizeMarketplacePort(u *url.URL) (string, error) {
+func normalizeRegistryPort(u *url.URL) (string, error) {
 	port := u.Port()
 	if port == "" {
 		if strings.HasSuffix(u.Host, ":") {
@@ -450,14 +451,14 @@ func normalizeMarketplacePort(u *url.URL) (string, error) {
 	return strconv.FormatUint(number, 10), nil
 }
 
-func marketplaceDisplayURL(endpoint string) string {
+func registryDisplayURL(endpoint string) string {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Hostname() == "" || (u.Scheme != registryHTTPS && u.Scheme != registryHTTP) {
 		return ""
 	}
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	display := u.String()
-	if normalized, normalizeErr := normalizeMarketplaceURL(display); normalizeErr == nil {
+	if normalized, normalizeErr := normalizeRegistryURL(display); normalizeErr == nil {
 		return normalized
 	}
 	return display
@@ -487,7 +488,7 @@ func registryKeychainError(err error) error {
 	}
 }
 
-func readMarketplaceRegistries(root *appstate.ScopedRoot) ([]marketplaceRegistryConfig, error) {
+func readRegistries(root *appstate.ScopedRoot) ([]registryConfig, error) {
 	file, err := root.OpenFile(registrySettingsFile, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -503,13 +504,13 @@ func readMarketplaceRegistries(root *appstate.ScopedRoot) ([]marketplaceRegistry
 	if err != nil || len(data) > maxRegistryFileBytes {
 		return nil, errRegistrySettings
 	}
-	var configs []marketplaceRegistryConfig
+	var configs []registryConfig
 	if json.Unmarshal(data, &configs) != nil || len(configs) > maxPrivateRegistries {
 		return nil, errRegistrySettings
 	}
 	ids, endpoints := make(map[string]bool, len(configs)), make(map[string]bool, len(configs))
 	for _, cfg := range configs {
-		fields, fieldErr := marketplaceRegistryOf(cfg.Name, cfg.URL, cfg.PublicKey)
+		fields, fieldErr := registryConfigOf(cfg.Name, cfg.URL, cfg.PublicKey)
 		if fieldErr != nil || fields.Name != cfg.Name || fields.URL != cfg.URL || fields.PublicKey != cfg.PublicKey ||
 			uuid.Validate(cfg.ID) != nil || ids[cfg.ID] || endpoints[cfg.URL] {
 			return nil, errRegistrySettings
@@ -519,7 +520,7 @@ func readMarketplaceRegistries(root *appstate.ScopedRoot) ([]marketplaceRegistry
 	return configs, nil
 }
 
-func writeMarketplaceRegistries(root *appstate.ScopedRoot, configs []marketplaceRegistryConfig) error {
+func writeRegistries(root *appstate.ScopedRoot, configs []registryConfig) error {
 	data, err := json.Marshal(configs)
 	if err != nil {
 		return errRegistrySettings

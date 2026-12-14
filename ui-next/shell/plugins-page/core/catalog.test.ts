@@ -9,13 +9,13 @@ function installedVersion(version: string) {
   return createPluginsModel(harness(seed, { seed: () => seed }).deps).row('alpha');
 }
 
-it('lists only current-contract themes as supported in the marketplace', () => {
+it('lists only current-contract themes as supported in the registry', () => {
   const entry = (contracts: readonly number[]) => listEntry('palette', undefined, catalogEntry('palette', {
     theme_summary: { contracts, schemes: ['dark'], high_contrast: false },
-  }), 'marketplace');
-  expect(facetValues(entry([THEME_FAMILY_CONTRACT]), 'marketplace', 'themeContract')).toEqual(['Supported by this version']);
-  expect(facetValues(entry([2]), 'marketplace', 'themeContract')).toEqual(['Not supported by this version']);
-  expect(facetValues(entry([THEME_FAMILY_CONTRACT, 2]), 'marketplace', 'themeContract')).toEqual(['Not supported by this version']);
+  }), 'registry');
+  expect(facetValues(entry([THEME_FAMILY_CONTRACT]), 'registry', 'themeContract')).toEqual(['Supported by this version']);
+  expect(facetValues(entry([2]), 'registry', 'themeContract')).toEqual(['Not supported by this version']);
+  expect(facetValues(entry([THEME_FAMILY_CONTRACT, 2]), 'registry', 'themeContract')).toEqual(['Not supported by this version']);
 });
 
 describe('choosing a published release', () => {

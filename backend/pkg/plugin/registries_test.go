@@ -123,10 +123,10 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	vault := &registryTestVault{items: make(map[string]string)}
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(public.URL)
-	pm.marketplaceRegistries = newMarketplaceRegistrySet(pm, vault)
+	pm.registries = newRegistrySet(pm, vault)
 	type callerKey struct{}
 	authorize := func(ctx context.Context) bool { return ctx.Value(callerKey{}) == true }
-	service := &MarketplaceRegistryService{set: pm.marketplaceRegistries, authorize: authorize}
+	service := &RegistryService{set: pm.registries, authorize: authorize}
 	ctx := context.WithValue(t.Context(), callerKey{}, true)
 	_, err := service.ListRegistries(t.Context())
 	require.Error(t, err)
@@ -151,7 +151,7 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	require.ErrorIs(t, service.SetRegistryToken(ctx, oldSource, ""), errRegistryEdited)
 	require.ErrorIs(t, service.RemoveRegistry(ctx, oldSource), errRegistryEdited)
 	_, err = service.ListRegistryPlugins(ctx, oldSource)
-	require.ErrorIs(t, err, registry.ErrMarketplaceChanged)
+	require.ErrorIs(t, err, registry.ErrRegistryChanged)
 	privateCatalog, err := service.ListRegistryPlugins(ctx, team.Source)
 	require.NoError(t, err)
 	require.Len(t, privateCatalog, 1)
@@ -173,13 +173,13 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	listed := history.Versions[0]
 	require.Equal(t, team.Source, listed.RegistrySource)
 	require.Equal(t, checksum, listed.ArtifactChecksum)
-	selection := MarketplaceRelease{Version: listed.Version, Channel: "stable", RegistrySource: listed.RegistrySource, ArtifactChecksum: listed.ArtifactChecksum}
-	binding := &ServiceWrapper{Mgr: pm, AuthorizePrivateMarketplace: authorize}
+	selection := RegistryRelease{Version: listed.Version, Channel: "stable", RegistrySource: listed.RegistrySource, ArtifactChecksum: listed.ArtifactChecksum}
+	binding := &ServiceWrapper{Mgr: pm, AuthorizePrivateRegistry: authorize}
 	reads := vault.reads.Load()
-	_, err = binding.InstallMarketplaceRelease(t.Context(), themeOwner, selection)
+	_, err = binding.InstallRegistryRelease(t.Context(), themeOwner, selection)
 	require.Error(t, err)
 	require.Equal(t, reads, vault.reads.Load(), "an unauthorized install cannot try the token")
-	_, err = binding.InstallMarketplaceRelease(ctx, themeOwner, selection)
+	_, err = binding.InstallRegistryRelease(ctx, themeOwner, selection)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, artifactRequests.Load())
 	require.Len(t, pm.ListThemeFamilies().Owners, 1)
@@ -194,7 +194,7 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot, restarted.pidTracker = pm.stateRoot, pm.pluginsRoot, pm.pidTracker
 	restarted.registryClient = registry.NewClient(public.URL)
-	restarted.marketplaceRegistries = newMarketplaceRegistrySet(restarted, vault)
+	restarted.registries = newRegistrySet(restarted, vault)
 	require.NoError(t, restarted.Initialize(ctx))
 	proof := listedPlugin(t, restarted, themeOwner).ArchiveProvenance
 	require.Equal(t, plugintypes.ArchiveRegistry, proof.Kind)
@@ -202,13 +202,13 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	require.Equal(t, "Team themes", proof.RegistryName)
 	require.Equal(t, team.URL, proof.RegistryURL)
 	require.Equal(t, checksum, proof.VerifiedSHA256)
-	client, source, err := restarted.marketplaceClientForPlugin(ctx, themeOwner)
+	client, source, err := restarted.registryClientForPlugin(ctx, themeOwner)
 	require.NoError(t, err)
 	require.Equal(t, team.ID, source.ID)
 	require.NotEqual(t, team.Source, source.Source)
-	require.NoError(t, restarted.marketplaceRegistries.remove(ctx, source.Source))
-	_, _, err = restarted.marketplaceClientForPlugin(ctx, themeOwner)
-	require.ErrorIs(t, err, registry.ErrMarketplaceChanged)
+	require.NoError(t, restarted.registries.remove(ctx, source.Source))
+	_, _, err = restarted.registryClientForPlugin(ctx, themeOwner)
+	require.ErrorIs(t, err, registry.ErrRegistryChanged)
 	_, err = client.ListPlugins(ctx)
 	require.ErrorIs(t, err, errRegistryNoToken)
 	require.Equal(t, proof, listedPlugin(t, restarted, themeOwner).ArchiveProvenance)
@@ -232,7 +232,7 @@ func TestRegistryCredentialsRequireHTTPSBeyondLoopback(t *testing.T) {
 		"https://registry.example.com?token=secret", "https://registry.example.com/#secret", "https://registry.example.com/tenant/../other",
 		"https://registry.example.com/tenant%5Cother",
 	} {
-		_, err := normalizeMarketplaceURL(url)
+		_, err := normalizeRegistryURL(url)
 		require.ErrorIs(t, err, errRegistryURL)
 	}
 	for input, expected := range map[string]string{
@@ -240,7 +240,7 @@ func TestRegistryCredentialsRequireHTTPSBeyondLoopback(t *testing.T) {
 		"http://[::1]:57113/":                      "http://[::1]:57113",
 		"https://REGISTRY.example.com:443/tenant/": "https://registry.example.com/tenant",
 	} {
-		got, err := normalizeMarketplaceURL(input)
+		got, err := normalizeRegistryURL(input)
 		require.NoError(t, err)
 		require.Equal(t, expected, got)
 	}

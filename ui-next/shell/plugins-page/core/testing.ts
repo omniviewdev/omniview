@@ -2,7 +2,7 @@ import { vi, type Mock } from 'vitest';
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
 import type { PluginSource } from '../../../plugins/host/contributions';
 import { fakeEvents, type FakeEvents } from '../../../plugins/testing';
-import type { CatalogPlugin, Marketplace, Release } from './catalog';
+import type { CatalogPlugin, RegistryClient, Release } from './catalog';
 import type { ActionFailure, PluginActions, PluginsModelDeps } from './model';
 import type { InventoryEntry } from './types';
 
@@ -54,7 +54,7 @@ export function publishedRelease(version: string, patch: Partial<Release> = {}):
   };
 }
 
-export function marketplaceFixture(patch: Partial<Marketplace> = {}): Marketplace {
+export function registryFixture(patch: Partial<RegistryClient> = {}): RegistryClient {
   return {
     catalog: async () => [],
     releases: async () => ({ versions: [], effectiveChannel: 'stable' }),

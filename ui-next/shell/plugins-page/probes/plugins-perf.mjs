@@ -266,7 +266,7 @@ export async function perf({ browser, engine, viewportName, viewport, production
     for (const key of ['mount', 'mountStale', 'mountCatalog']) {
       const current = key !== 'mountStale';
       const coldCatalog = key === 'mountCatalog';
-      await section(key, A.mount, development.origin, `count=${COUNT}${coldCatalog ? '&catalog=pending&marketplace=1' : ''}`, '', {}, async (page) => {
+      await section(key, A.mount, development.origin, `count=${COUNT}${coldCatalog ? '&catalog=pending&registry=1' : ''}`, '', {}, async (page) => {
         await windowReady(page);
         if (current) {
           const reads = await page.evaluate(() => window.__world.reads());
@@ -314,10 +314,10 @@ export async function perf({ browser, engine, viewportName, viewport, production
         await quiet(page, () => window.__commits.length + window.__world.reads(), 700);
         let beforeCatalog;
         if (coldCatalog) {
-          await page.getByRole('radio', { name: 'Marketplace', exact: true }).waitFor();
+          await page.getByRole('radio', { name: 'Registry', exact: true }).waitFor();
           beforeCatalog = await page.evaluate(() => window.__pageCommits.slice(window.__before.page).map((commit) => commit.phase));
           await page.evaluate(() => window.__resolveCatalog());
-          await page.getByRole('radio', { name: 'Marketplace 1', exact: true }).waitFor();
+          await page.getByRole('radio', { name: 'Registry 1', exact: true }).waitFor();
           await quiet(page, () => window.__commits.length + window.__world.reads(), 700);
         }
 

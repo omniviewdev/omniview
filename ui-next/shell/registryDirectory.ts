@@ -1,12 +1,12 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import * as RegistryService from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/marketplaceregistryservice';
-import type { MarketplaceRegistryList as RegistryDirectory } from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+import * as RegistryService from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
+import type { RegistryList as RegistryDirectory } from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 
-export type { MarketplaceRegistry as ConfiguredRegistry, MarketplaceRegistryList as RegistryDirectory } from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+export type { Registry as ConfiguredRegistry, RegistryList as RegistryDirectory } from '../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 
-export const REGISTRY_DIRECTORY_KEY = ['marketplace-registry-directory'] as const;
+export const REGISTRY_DIRECTORY_KEY = ['registry-directory'] as const;
 export const REGISTRIES_CHANGED = 'plugin/registries_changed';
-export const DEFAULT_REGISTRY_ID = 'marketplace';
+export const DEFAULT_REGISTRY_ID = 'registry';
 export const REGISTRY_SETTINGS_TARGET = '/settings?category=extensions';
 
 export const readRegistryDirectory = RegistryService.ListRegistries;

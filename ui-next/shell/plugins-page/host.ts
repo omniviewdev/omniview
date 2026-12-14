@@ -1,11 +1,11 @@
 import { DevServerManager, PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
-import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/marketplaceregistryservice';
+import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { INVENTORY_KEY } from '../../plugins/host/useInstalledPlugins';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
-import { channelOf, isPortableTheme, type Marketplace, type ReleaseHistory } from './core/catalog';
+import { channelOf, isPortableTheme, type RegistryClient, type ReleaseHistory } from './core/catalog';
 import type { PluginActions } from './core/model';
 import type { InventoryEntry } from './core/types';
 import type { DevelopmentClient } from './Development';
@@ -40,11 +40,12 @@ async function readReleaseHistory(call: Promise<ReleaseHistory> & { cancel: () =
   return { ...history, versions: history.versions ?? [] };
 }
 
-const marketplace: Marketplace = {
+/** The built-in registry's client; a configured registry's client is made from it by `registryClientFor`. */
+const primary: RegistryClient = {
   catalog: async () => (await PluginManager.ListAvailablePlugins()) ?? [],
   releases: async (id, channel, page, signal) => {
     signal.throwIfAborted();
-    return readReleaseHistory(PluginManager.GetMarketplaceReleaseHistory(id, channel, page), signal);
+    return readReleaseHistory(PluginManager.GetBuiltinRegistryReleaseHistory(id, channel, page), signal);
   },
   channels: async (id) => {
     const { channels } = await PluginManager.GetPluginReleaseState(id);
@@ -54,14 +55,14 @@ const marketplace: Marketplace = {
   reviews: async (id, page) => (await PluginManager.GetPluginReviews(id, page)) ?? [],
   themePresentation: async (id, release, signal) => {
     signal.throwIfAborted();
-    return readBound(RegistryService.GetMarketplaceThemePresentation(release.registry_source, id, release.version, release.artifact_checksum), signal);
+    return readBound(RegistryService.GetRegistryThemePresentation(release.registry_source, id, release.version, release.artifact_checksum), signal);
   },
   themeImage: async (id, release, family, variant, signal) => {
     signal.throwIfAborted();
-    return readBound(RegistryService.GetMarketplaceThemeImage(release.registry_source, id, release.version,
+    return readBound(RegistryService.GetRegistryThemeImage(release.registry_source, id, release.version,
       release.artifact_checksum, family, variant.id, variant.preview_sha256), signal);
   },
-  install: async (id, release, explicitChannel, previous) => PluginManager.InstallMarketplaceRelease(id, {
+  install: async (id, release, explicitChannel, previous) => PluginManager.InstallRegistryRelease(id, {
     version: release.version,
     channel: channelOf(release),
     registrySource: release.registry_source,
@@ -74,14 +75,14 @@ const marketplace: Marketplace = {
   }),
 };
 
-function marketplaceFor(registry: ConfiguredRegistry): Marketplace {
+function registryClientFor(registry: ConfiguredRegistry): RegistryClient {
   if (registry.builtin) {
-    return { ...marketplace, registry };
+    return { ...primary, registry };
   }
 
   const { source } = registry;
   return {
-    ...marketplace,
+    ...primary,
     registry,
     catalog: async () => (await RegistryService.ListRegistryPlugins(source)) ?? [],
     releases: async (id, channel, page, signal) => {
@@ -111,8 +112,8 @@ const development: DevelopmentClient = {
 };
 
 export const productionDeps: PluginsPageDeps = {
-  read, actions, events: Events, seed, marketplace, development,
-  registries: { list: readRegistryDirectory, client: marketplaceFor },
+  read, actions, events: Events, seed, registry: primary, development,
+  registries: { list: readRegistryDirectory, client: registryClientFor },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {
     pick: async (kind) => PluginManager.PickNewLocalPlugin(kind === 'folder'),

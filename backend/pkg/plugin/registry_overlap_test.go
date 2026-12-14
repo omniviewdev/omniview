@@ -16,20 +16,20 @@ import (
 	regclient "github.com/omniviewdev/registry"
 )
 
-func TestMarketplaceInstallKeepsReviewedArtifact(t *testing.T) {
+func TestRegistryInstallKeepsReviewedArtifact(t *testing.T) {
 	t.Run("disable waits for a signed update with unchanged trust", func(t *testing.T) {
-		testMarketplaceInstall(t, false, false)
+		testRegistryInstall(t, false, false)
 	})
 	t.Run("key revoked during signed download", func(t *testing.T) {
-		testMarketplaceInstall(t, false, true)
+		testRegistryInstall(t, false, true)
 	})
 	t.Run("same version republished with different signed bytes", func(t *testing.T) {
-		testMarketplaceInstall(t, true, false)
+		testRegistryInstall(t, true, false)
 	})
 }
 
 //nolint:gocognit // This test drives the publication and refusal outcomes of a real signed transaction.
-func testMarketplaceInstall(t *testing.T, republished, revoked bool) {
+func testRegistryInstall(t *testing.T, republished, revoked bool) {
 	pm := newTestManager(t)
 	const id = "flux"
 	installExtension(t, pm, id)
@@ -83,18 +83,18 @@ func testMarketplaceInstall(t *testing.T, republished, revoked bool) {
 	}()
 	pm.registryClient = registry.NewClient(server.URL)
 	pm.registryClient.Configure(server.URL, key)
-	history, historyErr := pm.GetMarketplaceReleaseHistory(t.Context(), id, "", 1)
+	history, historyErr := pm.GetBuiltinRegistryReleaseHistory(t.Context(), id, "", 1)
 	require.NoError(t, historyErr)
 	require.Len(t, history.Versions, 1)
-	selection := MarketplaceRelease{Version: "2.0.0", Channel: "stable", RegistrySource: history.Versions[0].RegistrySource,
+	selection := RegistryRelease{Version: "2.0.0", Channel: "stable", RegistrySource: history.Versions[0].RegistrySource,
 		ArtifactChecksum: history.Versions[0].ArtifactChecksum,
 		PreviousVersion:  &current.Metadata.Version, PreviousRevision: current.Revision}
 	if republished {
-		_, err := pm.InstallMarketplaceRelease(id, selection)
+		_, err := pm.InstallRegistryRelease(id, selection)
 		var problem *apperror.AppError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
-		require.Equal(t, "Marketplace package changed", problem.Title)
+		require.Equal(t, "Registry package changed", problem.Title)
 		after, snapshotErr := pm.GetPlugin(id)
 		require.NoError(t, snapshotErr)
 		require.Equal(t, current.Revision, after.Revision)
@@ -104,7 +104,7 @@ func testMarketplaceInstall(t *testing.T, republished, revoked bool) {
 	}
 	installed, disabled := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := pm.InstallMarketplaceRelease(id, selection)
+		_, err := pm.InstallRegistryRelease(id, selection)
 		installed <- err
 	}()
 	select {

@@ -24,7 +24,7 @@ import (
 // Leave room for tar framing in addition to the bounded data members.
 const maxRegistryThemeArchive = derived.MaxDataPackArchiveBytes + 8<<20
 
-// RegistryThemeSelection identifies the exact artifact displayed in Marketplace.
+// RegistryThemeSelection identifies the exact artifact displayed in the registry.
 type RegistryThemeSelection struct {
 	Version          string `json:"version"`
 	Channel          string `json:"channel"`
@@ -35,7 +35,7 @@ type RegistryThemeSelection struct {
 // PreviewRegistryTheme returns admitted theme data to the local window without installing the package.
 func (s *ThemeService) PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error) {
 	if s.AuthorizeUserThemes == nil || !s.AuthorizeUserThemes(ctx) {
-		return nil, apperror.Forbidden("Theme preview is unavailable", "Open the marketplace in a local Omniview window to try a theme.")
+		return nil, apperror.Forbidden("Theme preview is unavailable", "Open the registry in a local Omniview window to try a theme.")
 	}
 	return s.Mgr.PreviewRegistryTheme(ctx, pluginID, selection)
 }
@@ -45,9 +45,9 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 		!validChannelVersion(selection.Channel, selection.Version) || selection.RegistrySource == "" ||
 		!registry.IsArtifactChecksum(selection.ArtifactChecksum) {
 		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
-			"Invalid marketplace selection", "Choose a published theme release before previewing it.")
+			"Invalid registry selection", "Choose a published theme release before previewing it.")
 	}
-	client, _, err := pm.marketplaceClientForSource(ctx, selection.RegistrySource)
+	client, _, err := pm.registryClientForSource(ctx, selection.RegistrySource)
 	if err != nil {
 		return nil, themePreviewDownloadError(err)
 	}
@@ -60,23 +60,23 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	}
 	if digest != selection.ArtifactChecksum {
 		return nil, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
-			"Marketplace package changed", "Refresh and review the newly published theme before previewing it.")
+			"Registry package changed", "Refresh and review the newly published theme before previewing it.")
 	}
 	families, err := registryThemeFamilies(ctx, archive, digest, pluginID, selection.Version)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if errors.Is(err, errArchiveDigestMismatch) {
-		return nil, marketplaceDownloadError(err)
+		return nil, registryDownloadError(err)
 	}
 	if err != nil {
 		return nil, apperror.WrapWithDetail(err, apperror.TypeValidation, http.StatusUnprocessableEntity,
 			"Theme package cannot be previewed", "This release is not a valid data-only theme package.")
 	}
 	// A trust change during the download or parse revokes the reviewed source.
-	unlock, err := pm.lockMarketplaceSource(ctx, selection.RegistrySource)
+	unlock, err := pm.lockRegistrySource(ctx, selection.RegistrySource)
 	if err != nil {
-		return nil, marketplaceDownloadError(err)
+		return nil, registryDownloadError(err)
 	}
 	defer unlock()
 	return families, nil
@@ -91,12 +91,12 @@ func themePreviewDownloadError(err error) error {
 		return apperror.Cancelled()
 	}
 	var problem *apperror.AppError
-	if mapped := marketplaceDownloadError(err); errors.As(mapped, &problem) {
+	if mapped := registryDownloadError(err); errors.As(mapped, &problem) {
 		return mapped
 	}
 	// Transport errors can include private artifact URLs.
 	return apperror.WrapWithDetail(err, apperror.TypeInternal, http.StatusBadGateway,
-		"Couldn’t download the theme", "Check that the marketplace is reachable and try again.")
+		"Couldn’t download the theme", "Check that the registry is reachable and try again.")
 }
 
 func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, version string) ([]json.RawMessage, error) {

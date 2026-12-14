@@ -178,7 +178,7 @@ func boundServiceTypes() []any {
 		(*processinfo.Service)(nil),
 		(*settingsservice.Binding)(nil),
 		(*plugin.ServiceWrapper)(nil),
-		(*plugin.MarketplaceRegistryService)(nil), // next UI only
+		(*plugin.RegistryService)(nil), // next UI only
 		(*plugin.ThemeService)(nil),
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
@@ -203,7 +203,7 @@ func checkAuditPolicy(instances ...any) error {
 // twice. Services that are conditional on the build or runtime may be absent.
 func compareServiceTypes(declared, registered []any) error {
 	return compareServiceTypesWith(declared, registered, []any{
-		(*plugin.MarketplaceRegistryService)(nil), (*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil),
+		(*plugin.RegistryService)(nil), (*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil),
 	})
 }
 
@@ -959,14 +959,14 @@ func main() {
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
-	var marketplaceRegistries *plugin.MarketplaceRegistryService
+	var registryService *plugin.RegistryService
 	if themeBootEnabled {
 		authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
-		pluginManagerSvc.AuthorizePrivateMarketplace = authorizeLocalWindow
+		pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
 		pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
 			return ctx.Value(loopbackToolCallerKey{}) == true
 		}
-		marketplaceRegistries = plugin.NewMarketplaceRegistryService(pluginManager, authorizeLocalWindow)
+		registryService = plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
 		userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
 		if themeErr != nil {
 			log.Warnw(context.Background(), "could not load user themes", "error", themeErr)
@@ -1111,8 +1111,8 @@ func main() {
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
 	}
 
-	if marketplaceRegistries != nil {
-		services = append(services, application.NewService(marketplaceRegistries))
+	if registryService != nil {
+		services = append(services, application.NewService(registryService))
 	}
 	if pluginLogManager != nil {
 		services = append(

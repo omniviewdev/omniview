@@ -93,8 +93,8 @@ describe('a field is the id a commit takes, and its kind follows what the host d
 
   it('draws text that picks a file as a path, in the code face, and plain text as text', () => {
     expect(fieldOf('developer.gopath')).toMatchObject({ kind: 'path', mono: true, constraints: { pathKind: 'file' } });
-    expect(kindOf('developer.marketplace_url')).toBe('text');
-    expect(fieldOf('developer.marketplace_url')?.mono).toBeUndefined();
+    expect(kindOf('developer.registry_url')).toBe('text');
+    expect(fieldOf('developer.registry_url')?.mono).toBeUndefined();
   });
 
   it('says a folder when the host allows folders', () => {
@@ -115,7 +115,7 @@ describe('a field is the id a commit takes, and its kind follows what the host d
   it('is asked of the host when it is typed (text, path, number) and never when it is chosen', () => {
     expect(fieldOf('developer.pprof_port')?.validate).toEqual({ remote: 'host' });
     expect(fieldOf('developer.gopath')?.validate).toEqual({ remote: 'host' });
-    expect(fieldOf('developer.marketplace_url')?.validate).toEqual({ remote: 'host' });
+    expect(fieldOf('developer.registry_url')?.validate).toEqual({ remote: 'host' });
     expect(fieldOf('editor.folding')?.validate).toBeUndefined();
     expect(fieldOf('general.language')?.validate).toBeUndefined();
     expect(fieldOf('telemetry.auth_value')?.validate).toBeUndefined();

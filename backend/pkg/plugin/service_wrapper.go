@@ -15,18 +15,18 @@ import (
 // Initialize, Run, Shutdown) are excluded to avoid binding warnings from
 // interface/function-type parameters.
 type ServiceWrapper struct {
-	Mgr                         Manager
-	AuthorizePrivateMarketplace func(context.Context) bool
-	AuthorizeLocalInstall       func(context.Context) bool
+	Mgr                      Manager
+	AuthorizePrivateRegistry func(context.Context) bool
+	AuthorizeLocalInstall    func(context.Context) bool
 }
 
-func (s *ServiceWrapper) permitsPrivateMarketplace(ctx context.Context) bool {
-	return s.AuthorizePrivateMarketplace != nil && s.AuthorizePrivateMarketplace(ctx)
+func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
+	return s.AuthorizePrivateRegistry != nil && s.AuthorizePrivateRegistry(ctx)
 }
 
 // The legacy host has no registry directory or per-window caller policy.
 func (s *ServiceWrapper) localAccess(ctx context.Context) bool {
-	return s.AuthorizePrivateMarketplace == nil || s.AuthorizePrivateMarketplace(ctx)
+	return s.AuthorizePrivateRegistry == nil || s.AuthorizePrivateRegistry(ctx)
 }
 
 func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
@@ -77,15 +77,15 @@ func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string)
 }
 func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginVersion(pluginID, version, s.permitsPrivateMarketplace(ctx))
+		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx))
 	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
-func (s *ServiceWrapper) InstallMarketplaceRelease(ctx context.Context, pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installMarketplaceRelease(pluginID, selection, s.permitsPrivateMarketplace(ctx))
+		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx))
 	}
-	return s.Mgr.InstallMarketplaceRelease(pluginID, selection)
+	return s.Mgr.InstallRegistryRelease(pluginID, selection)
 }
 func (s *ServiceWrapper) PickNewLocalPlugin(ctx context.Context, dev bool) (*LocalPluginPreview, error) {
 	if !s.allowLocalInstall(ctx) {
@@ -171,7 +171,7 @@ func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]r
 }
 func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateMarketplace(ctx))
+		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx))
 	}
 	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }
@@ -184,6 +184,6 @@ func (s *ServiceWrapper) GetPluginDownloadStats(pluginID string) (*registry.Down
 func (s *ServiceWrapper) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	return s.Mgr.GetPluginReleaseHistory(pluginID)
 }
-func (s *ServiceWrapper) GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
-	return s.Mgr.GetMarketplaceReleaseHistory(ctx, pluginID, channel, page)
+func (s *ServiceWrapper) GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
+	return s.Mgr.GetBuiltinRegistryReleaseHistory(ctx, pluginID, channel, page)
 }

@@ -30,14 +30,14 @@ import * as config$0 from "../../../../plugin-sdk/pkg/config/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function GetInstalledPluginReadme(id: string, revision: string): $CancellablePromise<string> {
-    return $Call.ByID(3159743895, id, revision);
-}
-
-export function GetMarketplaceReleaseHistory(pluginID: string, channel: string, page: number): $CancellablePromise<$models.MarketplaceReleaseHistory> {
-    return $Call.ByID(1228577688, pluginID, channel, page).then(($result: any) => {
+export function GetBuiltinRegistryReleaseHistory(pluginID: string, channel: string, page: number): $CancellablePromise<$models.RegistryReleaseHistory> {
+    return $Call.ByID(636960759, pluginID, channel, page).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+export function GetInstalledPluginReadme(id: string, revision: string): $CancellablePromise<string> {
+    return $Call.ByID(3159743895, id, revision);
 }
 
 export function GetPlugin(id: string): $CancellablePromise<types$0.PluginInfo> {
@@ -122,12 +122,6 @@ export function InstallInDevMode(): $CancellablePromise<config$0.PluginMeta | nu
     });
 }
 
-export function InstallMarketplaceRelease(pluginID: string, selection: $models.MarketplaceRelease): $CancellablePromise<config$0.PluginMeta | null> {
-    return $Call.ByID(3277427195, pluginID, selection).then(($result: any) => {
-        return $$createType13($result);
-    });
-}
-
 export function InstallNewLocalPlugin(token: string): $CancellablePromise<void> {
     return $Call.ByID(2264677073, token);
 }
@@ -146,6 +140,12 @@ export function InstallPluginFromPath(path: string): $CancellablePromise<config$
 
 export function InstallPluginVersion(pluginID: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(2004740384, pluginID, version).then(($result: any) => {
+        return $$createType13($result);
+    });
+}
+
+export function InstallRegistryRelease(pluginID: string, selection: $models.RegistryRelease): $CancellablePromise<config$0.PluginMeta | null> {
+    return $Call.ByID(3539013069, pluginID, selection).then(($result: any) => {
         return $$createType13($result);
     });
 }
@@ -233,7 +233,7 @@ export function UnlinkDevPlugin(id: string): $CancellablePromise<types$0.PluginI
 }
 
 // Private type creation functions
-const $$createType0 = $models.MarketplaceReleaseHistory.createFrom;
+const $$createType0 = $models.RegistryReleaseHistory.createFrom;
 const $$createType1 = types$0.PluginInfo.createFrom;
 const $$createType2 = registry$0.VersionInfo.createFrom;
 const $$createType3 = $Create.Array($$createType2);

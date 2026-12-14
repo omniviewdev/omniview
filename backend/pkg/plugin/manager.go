@@ -89,7 +89,7 @@ type Manager interface {
 	InstallFromPathPrompt() (*config.PluginMeta, error)
 	InstallPluginFromPath(path string) (*config.PluginMeta, error)
 	InstallPluginVersion(pluginID string, version string) (*config.PluginMeta, error)
-	InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error)
+	InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error)
 	PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error)
 	InstallNewLocalPlugin(token string) error
 
@@ -137,7 +137,7 @@ type Manager interface {
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
-	GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error)
+	GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error)
 
 	HandlePluginCrash(pluginID string)
 
@@ -286,31 +286,31 @@ type pluginManager struct {
 	retiredThemePaint    map[string]struct{} // recordsMu; revoke these variant and parent receipts before publishing new paint
 	themePaintMu         sync.RWMutex        // serializes receipt I/O across stores; never acquire while holding recordsMu
 
-	linkedThemeWatches    map[string]*linkedThemeWatch // recordsMu protects linked theme lifetimes
-	themeWatchesClosed    bool                         // recordsMu; shutdown does not admit new watchers
-	themeProblemsChanged  func(string)                 // set with the dev server manager before the host starts
-	connlessControllers   map[sdktypes.Capability]plugintypes.Controller
-	connfullControllers   map[sdktypes.Capability]plugintypes.LifecycleController
-	settingsProvider      pkgsettings.Provider
-	registryClient        *registry.Client
-	marketplaceRegistries *marketplaceRegistrySet
-	managers              map[string]plugintypes.PluginManager
-	devServerCheck        DevServerChecker
-	devServerMgr          managedDevServers
-	pidTracker            *PIDTracker
-	healthChecker         *HealthChecker
-	pluginLogMgr          *pluginlog.Manager
-	pluginStateRelease    func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget    time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
-	uninstallObservers    []UninstallObserver
-	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
-	emitter               resource.EventEmitter
-	telemetryConfigFn     func(string) (TelemetryEnvConfig, error)
-	pluginPprofEnabled    bool // immutable startup snapshot; changes require a host restart
-	sharing               *sharingState
-	activities            *activityBinding
-	credentialBinds       credentialBinds
-	visualPacks           *visualPacks
+	linkedThemeWatches   map[string]*linkedThemeWatch // recordsMu protects linked theme lifetimes
+	themeWatchesClosed   bool                         // recordsMu; shutdown does not admit new watchers
+	themeProblemsChanged func(string)                 // set with the dev server manager before the host starts
+	connlessControllers  map[sdktypes.Capability]plugintypes.Controller
+	connfullControllers  map[sdktypes.Capability]plugintypes.LifecycleController
+	settingsProvider     pkgsettings.Provider
+	registryClient       *registry.Client
+	registries           *registrySet
+	managers             map[string]plugintypes.PluginManager
+	devServerCheck       DevServerChecker
+	devServerMgr         managedDevServers
+	pidTracker           *PIDTracker
+	healthChecker        *HealthChecker
+	pluginLogMgr         *pluginlog.Manager
+	pluginStateRelease   func(pluginID string) // set by SetPluginStateReleaser
+	startupEraseBudget   time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers   []UninstallObserver
+	backendFactory       func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	emitter              resource.EventEmitter
+	telemetryConfigFn    func(string) (TelemetryEnvConfig, error)
+	pluginPprofEnabled   bool // immutable startup snapshot; changes require a host restart
+	sharing              *sharingState
+	activities           *activityBinding
+	credentialBinds      credentialBinds
+	visualPacks          *visualPacks
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -1056,13 +1056,13 @@ func (pm *pluginManager) ListPluginMetas() []config.PluginMeta {
 	return metas
 }
 
-// GetPluginVersions fetches version info for a marketplace plugin.
+// GetPluginVersions fetches version info for a registry plugin.
 func (pm *pluginManager) GetPluginVersions(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
 }
 
-// syncRegistryURL checks if marketplace URL or public key settings have changed.
+// syncRegistryURL checks if registry URL or public key settings have changed.
 func (pm *pluginManager) syncRegistryURL() {
 	pm.registrySettingsMu.Lock()
 	defer pm.registrySettingsMu.Unlock()
@@ -1077,7 +1077,7 @@ func (pm *pluginManager) syncRegistryURLLocked() {
 	if err != nil {
 		return
 	}
-	endpoint, ok := developer["marketplace_url"].(string)
+	endpoint, ok := developer["registry_url"].(string)
 	if !ok {
 		endpoint = pm.registryClient.BaseURL()
 	}
@@ -1088,58 +1088,59 @@ func (pm *pluginManager) syncRegistryURLLocked() {
 	}
 }
 
-// ListAvailablePlugins returns all available marketplace plugins.
+// ListAvailablePlugins returns all available registry plugins.
 func (pm *pluginManager) ListAvailablePlugins() ([]registry.AvailablePlugin, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.ListPlugins(context.Background())
 }
 
-// SearchPlugins searches the marketplace with filters.
+// SearchPlugins searches the registry with filters.
 func (pm *pluginManager) SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.SearchPlugins(context.Background(), query, category, sort)
 }
 
-// GetPluginReadme fetches the README for a marketplace plugin.
+// GetPluginReadme fetches the README for a registry plugin.
 func (pm *pluginManager) GetPluginReadme(pluginID string) (string, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginReadme(context.Background(), pluginID)
 }
 
-// GetPluginReviews fetches reviews for a marketplace plugin.
+// GetPluginReviews fetches reviews for a registry plugin.
 func (pm *pluginManager) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginReviews(context.Background(), pluginID, page)
 }
 
-// GetPluginDownloadStats fetches download statistics for a marketplace plugin.
+// GetPluginDownloadStats fetches download statistics for a registry plugin.
 func (pm *pluginManager) GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginDownloadStats(context.Background(), pluginID)
 }
 
-// GetPluginReleaseHistory fetches version history for a marketplace plugin.
+// GetPluginReleaseHistory fetches version history for a registry plugin.
 func (pm *pluginManager) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
 }
 
-// MarketplaceReleaseHistory keeps effective selection policy independent of channel discovery.
-type MarketplaceReleaseHistory struct {
+// RegistryReleaseHistory keeps effective selection policy independent of channel discovery.
+type RegistryReleaseHistory struct {
 	Versions            []registry.VersionInfo `json:"versions"`
 	EffectiveChannel    string                 `json:"effectiveChannel"`
 	ShowFeatureChannels bool                   `json:"showFeatureChannels"`
 	More                bool                   `json:"more"`
 }
 
-func (pm *pluginManager) GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+// GetBuiltinRegistryReleaseHistory reads the built-in registry; RegistryService.GetRegistryReleaseHistory reads any configured source.
+func (pm *pluginManager) GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
 	pm.syncRegistryURL()
-	return pm.marketplaceReleaseHistory(ctx, pm.registryClient, pluginID, channel, page)
+	return pm.registryReleaseHistory(ctx, pm.registryClient, pluginID, channel, page)
 }
 
-func (pm *pluginManager) marketplaceReleaseHistory(ctx context.Context, client *registry.Client, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+func (pm *pluginManager) registryReleaseHistory(ctx context.Context, client *registry.Client, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
 	if page < 0 {
-		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release page")
+		return RegistryReleaseHistory{}, errors.New("invalid registry release page")
 	}
 	effective := pm.effectiveReleaseChannel(pluginID)
 	showFeatures := false
@@ -1150,8 +1151,8 @@ func (pm *pluginManager) marketplaceReleaseHistory(ctx context.Context, client *
 	case channel == "":
 		channel = effective
 	case channel != releasechannel.Stable && (!showFeatures || !releasechannel.IsFeature(channel)):
-		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release channel")
+		return RegistryReleaseHistory{}, errors.New("invalid registry release channel")
 	}
 	versions, more, err := client.GetPluginVersionsPage(ctx, pluginID, channel, page)
-	return MarketplaceReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
+	return RegistryReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
 }

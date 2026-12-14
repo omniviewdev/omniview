@@ -69,7 +69,7 @@ async function statesPart(env) {
   const where = `${env.engine}@${env.viewportName} sheet`;
   // What a row can say: the host's refusal on a number, a restart note, a Reset, a secret that is saved.
   {
-    const { page, context } = await openSettings(env, 'sheet', { values: JSON.stringify({ 'developer.show_feature_channels': true, 'developer.marketplace_url': 'https://mkt.example.test' }), stored: JSON.stringify({ 'telemetry.auth_value': true }) });
+    const { page, context } = await openSettings(env, 'sheet', { values: JSON.stringify({ 'developer.show_feature_channels': true, 'developer.registry_url': 'https://mkt.example.test' }), stored: JSON.stringify({ 'telemetry.auth_value': true }) });
     try {
       await goToPage(page, 'developer');
       await plant(env, page);

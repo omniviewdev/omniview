@@ -71,7 +71,7 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Signature', value: signatureOf(installed) },
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.dependencies.join(', ') ?? '' },
-    { label: 'Source', value: installed === undefined ? 'Marketplace' : sourceOf(installed) },
+    { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
     { label: 'Channel', value: channel },
     { label: 'Provides', value: installed === undefined ? '' : [...new Set(installed.capabilities.map(capabilityWord))].join(', ') },

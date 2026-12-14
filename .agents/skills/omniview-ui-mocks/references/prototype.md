@@ -4,7 +4,7 @@ One `index.html` (+ generated `icons.js`), no build step, loadable from `file://
 
 ## Architecture
 
-- **CSS variables** at `:root` for sampled colors, base-ui radius/duration/ease values and real layout sizes; the app's font stack and 13px base size.
+- **CSS variables** at `:root` for sampled colors, kit radius/duration/easing values (`--ov-radius-*`, `--ov-duration-short`, `--ov-easing-standard`) and real layout sizes; the app's font stack and 13px base size.
 - **State machine** in plain JS (`state` object: windows, tabs, menu, palette, held modifiers). Render functions read state only.
 - **Two roots:** the shell renders into `#main`; overlays (menus, tooltips, palette) render into a separate `#layer` above it. Re-rendering the shell then never restarts overlay animations.
 - **Class toggles for fast updates:** moving a highlight or showing a modifier hint toggles classes on existing nodes; do not re-render the overlay (it would replay its entry animation).
@@ -25,7 +25,7 @@ One `index.html` (+ generated `icons.js`), no build step, loadable from `file://
 :root {
   --content-bg: #0e0f11; --chrome-bg: #141517; --border: #343840; /* sampled */
   --fg: #cccccc; --muted: #9d9d9d; --accent: #89a7ee;
-  --ease: cubic-bezier(0.2, 0, 0, 1); --duration-panel: 160ms;      /* base-ui tokens */
+  --ease: cubic-bezier(0.2, 0, 0, 1); --duration-panel: 160ms;      /* kit tokens */
   --header-h: 38px; --status-h: 24px; --rail-w: 48px;                /* WorkspaceShell */
   font: 13px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; color: var(--fg);
 }

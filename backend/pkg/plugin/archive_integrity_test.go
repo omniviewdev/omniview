@@ -132,7 +132,7 @@ func TestRegistryIntegrityNeverPublishesRejectedTheme(t *testing.T) {
 				lock := pm.installOpsLock(themeOwner)
 				lock.Lock()
 				defer lock.Unlock()
-				path, verified, err := pm.downloadMarketplaceArchive(t.Context(), themeOwner, "2.0.0", nil, true)
+				path, verified, err := pm.downloadRegistryArchive(t.Context(), themeOwner, "2.0.0", nil, true)
 				require.NoError(t, err)
 				defer os.Remove(path)
 				require.NoError(t, os.WriteFile(path, other.data, 0600))
@@ -226,30 +226,30 @@ func TestReviewedReleaseCannotReplaceAnotherRegistrysSignedTheme(t *testing.T) {
 	b, downloads := serveIntegrityReleases(t, map[string]integrityRelease{"2.0.0": second})
 	pm.registryClient = registry.NewClient(a.URL)
 	pm.registryClient.Configure(a.URL, keyA)
-	pm.marketplaceRegistries = newMarketplaceRegistrySet(pm, keycustody.NewRegistryTokenStore())
-	sourceB, err := pm.marketplaceRegistries.save("", "Second registry", b.URL, keyB)
+	pm.registries = newRegistrySet(pm, keycustody.NewRegistryTokenStore())
+	sourceB, err := pm.registries.save("", "Second registry", b.URL, keyB)
 	require.NoError(t, err)
 	_, err = pm.InstallPluginVersion(themeOwner, "1.0.0")
 	require.NoError(t, err)
 	before := listedPlugin(t, pm, themeOwner)
 	active := pm.ListThemeFamilies()
 	bytesBefore := archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath(""))
-	clientB, _, err := pm.marketplaceClientForSource(t.Context(), sourceB.Source)
+	clientB, _, err := pm.registryClientForSource(t.Context(), sourceB.Source)
 	require.NoError(t, err)
 	releases, _, err := clientB.GetPluginVersionsPage(t.Context(), themeOwner, "stable", 0)
 	require.NoError(t, err)
 	require.Len(t, releases, 1)
 	review := releases[0]
 	require.Equal(t, second.checksum, review.ArtifactChecksum)
-	selection := MarketplaceRelease{
+	selection := RegistryRelease{
 		Version: review.Version, Channel: "stable", RegistrySource: review.RegistrySource, ArtifactChecksum: review.ArtifactChecksum,
 		PreviousVersion: &before.Metadata.Version, PreviousRevision: before.Revision,
 	}
-	_, err = pm.installMarketplaceRelease(themeOwner, selection, false)
+	_, err = pm.installRegistryRelease(themeOwner, selection, false)
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, http.StatusForbidden, problem.Status, "a non-host caller cannot acquire B’s private release")
-	_, err = pm.InstallMarketplaceRelease(themeOwner, selection)
+	_, err = pm.InstallRegistryRelease(themeOwner, selection)
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
 	require.Contains(t, problem.Title, "another registry")
@@ -259,7 +259,7 @@ func TestReviewedReleaseCannotReplaceAnotherRegistrysSignedTheme(t *testing.T) {
 	require.Equal(t, bytesBefore, archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath("")))
 }
 
-func reviewedIntegrityPair(t *testing.T, pm *pluginManager, private bool, candidate string) (MarketplaceRegistry, MarketplaceRelease, MarketplaceRelease) {
+func reviewedIntegrityPair(t *testing.T, pm *pluginManager, private bool, candidate string) (Registry, RegistryRelease, RegistryRelease) {
 	t.Helper()
 	pub, key, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
@@ -270,17 +270,17 @@ func reviewedIntegrityPair(t *testing.T, pm *pluginManager, private bool, candid
 	}
 	server, _ := serveIntegrityReleases(t, releases)
 	pm.registryClient = registry.NewClient(server.URL + "/unused-primary")
-	var origin MarketplaceRegistry
+	var origin Registry
 	if private {
-		pm.marketplaceRegistries = newMarketplaceRegistrySet(pm, keycustody.NewRegistryTokenStore())
-		origin, err = pm.marketplaceRegistries.save("", "Private fixture", server.URL, hex.EncodeToString(pub))
+		pm.registries = newRegistrySet(pm, keycustody.NewRegistryTokenStore())
+		origin, err = pm.registries.save("", "Private fixture", server.URL, hex.EncodeToString(pub))
 		require.NoError(t, err)
 	} else {
 		pm.registryClient.Configure(server.URL, hex.EncodeToString(pub))
-		origin = pm.primaryMarketplace()
+		origin = pm.primaryRegistry()
 	}
-	review := func(version string) MarketplaceRelease {
-		return MarketplaceRelease{Version: version, Channel: "stable", RegistrySource: origin.Source,
+	review := func(version string) RegistryRelease {
+		return RegistryRelease{Version: version, Channel: "stable", RegistrySource: origin.Source,
 			ArtifactChecksum: releases[version].checksum, DataOnlyTheme: true}
 	}
 	return origin, review("1.0.0"), review("2.0.0")
@@ -291,7 +291,7 @@ func TestTrustRevokedDuringCandidateStartupCannotPublish(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			pm := newTestManager(t)
 			origin, old, update := reviewedIntegrityPair(t, pm, kind == "private", themeArchive(t, "2.0.0", themeFamily("#375DA1")))
-			_, err := pm.InstallMarketplaceRelease(themeOwner, old)
+			_, err := pm.InstallRegistryRelease(themeOwner, old)
 			require.NoError(t, err)
 			previous := listedPlugin(t, pm, themeOwner)
 			update.PreviousVersion, update.PreviousRevision = &previous.Metadata.Version, previous.Revision
@@ -312,12 +312,12 @@ func TestTrustRevokedDuringCandidateStartupCannotPublish(t *testing.T) {
 				}
 				revoked = true // The candidate has started, but is not durably committed.
 				if kind == "private" {
-					revokeErr = pm.marketplaceRegistries.remove(t.Context(), origin.Source)
+					revokeErr = pm.registries.remove(t.Context(), origin.Source)
 				} else {
 					pm.registryClient.Configure(origin.URL, "revoked key")
 				}
 			})
-			_, err = pm.InstallMarketplaceRelease(themeOwner, update)
+			_, err = pm.InstallRegistryRelease(themeOwner, update)
 			require.True(t, revoked)
 			require.NoError(t, revokeErr)
 			var problem *apperror.AppError
@@ -352,7 +352,7 @@ func TestReviewedDataOnlyThemeRejectsSignedMixedPackage(t *testing.T) {
 				files := archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath(""))
 				themes := pm.ListThemeFamilies()
 				inventory := pm.ListPlugins()
-				_, err := pm.InstallMarketplaceRelease(themeOwner, update)
+				_, err := pm.InstallRegistryRelease(themeOwner, update)
 				var problem *apperror.AppError
 				require.ErrorAs(t, err, &problem)
 				require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
@@ -362,7 +362,7 @@ func TestReviewedDataOnlyThemeRejectsSignedMixedPackage(t *testing.T) {
 				require.Equal(t, inventory, pm.ListPlugins())
 			}
 			attempt() // No prior installation.
-			_, err := pm.InstallMarketplaceRelease(themeOwner, old)
+			_, err := pm.InstallRegistryRelease(themeOwner, old)
 			require.NoError(t, err)
 			previous := listedPlugin(t, pm, themeOwner)
 			update.PreviousVersion, update.PreviousRevision = &previous.Metadata.Version, previous.Revision
@@ -375,7 +375,7 @@ func TestReviewedDataOnlyThemeRejectsSignedMixedPackage(t *testing.T) {
 			require.Equal(t, previous, listedPlugin(t, pm, themeOwner))
 			require.Equal(t, files, archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath("")))
 			update.DataOnlyTheme = false // Control: a user explicitly agreed to plugin code.
-			_, err = pm.InstallMarketplaceRelease(themeOwner, update)
+			_, err = pm.InstallRegistryRelease(themeOwner, update)
 			require.NoError(t, err)
 			require.FileExists(t, pm.pluginsRoot.ResolvePath(themeOwner+"/assets/entry.js"))
 			require.Equal(t, update.ArtifactChecksum, listedPlugin(t, pm, themeOwner).ArchiveProvenance.VerifiedSHA256)

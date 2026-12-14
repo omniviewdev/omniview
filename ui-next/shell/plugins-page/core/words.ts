@@ -18,7 +18,7 @@ export const SENTENCES = {
   build: 'The development build failed, so the plugin can\'t start.',
 } as const;
 
-/** What the Uninstall confirm says (ch16 S136), word for word the host's, and TRUE of what the host does (`backend/pkg/plugin/installer.go`, `docs/plugin-development.md` on uninstall): the plugin's whole directory is removed, with the connection profiles and the credentials the host saved there; the credential-class settings are erased from the host's settings store; the settings the plugin declares stay. There is no option on the host's call, so there is no choice to offer. */
+/** What the Uninstall confirm says (ch16 S136), word for word the host's, and TRUE of what the host does (`backend/pkg/plugin/installer.go`; the SDK's `docs/plugins/layout.md`, "What the host reserves"): the plugin's whole directory is removed, with the connection profiles and the credentials the host saved there; the credential-class settings are erased from the host's settings store; the settings the plugin declares stay. There is no option on the host's call, so there is no choice to offer. */
 export type UninstallWords = {
   readonly title: string;
   /** The primary button: what the person is doing. */

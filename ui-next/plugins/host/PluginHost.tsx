@@ -72,7 +72,7 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
 import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
 import type { OpenSubject } from '../../shell/panel/subject';
-import { openThemeMarketplace, pluginsPage } from '../../shell/plugins-page';
+import { openThemeRegistry, pluginsPage } from '../../shell/plugins-page';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
@@ -729,7 +729,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
-    findMoreThemes: () => openThemeMarketplace(tabs).status === 'done',
+    findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
   });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
@@ -2657,7 +2657,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           host.settings.findMoreThemes?.();
         }
       }).catch((error: unknown) => {
-        console.error('[plugins] could not identify the workspace for the theme marketplace', error);
+        console.error('[plugins] could not identify the workspace for the theme registry', error);
       });
     });
     return () => {

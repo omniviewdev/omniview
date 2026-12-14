@@ -25,7 +25,7 @@ func (m receiptInventory) ListPlugins() []plugintypes.PluginInfo {
 func TestRemoteRegistryReceiptPrivacy(t *testing.T) {
 	receipt := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveRegistry, RegistryName: "Team", RegistryID: "private-source", RegistryURL: "https://registry.example.test", VerifiedSHA256: "digest"}
 	local := false
-	wrapper := ServiceWrapper{Mgr: receiptInventory{receipt: receipt}, AuthorizePrivateMarketplace: func(context.Context) bool { return local }}
+	wrapper := ServiceWrapper{Mgr: receiptInventory{receipt: receipt}, AuthorizePrivateRegistry: func(context.Context) bool { return local }}
 	ctx := t.Context()
 	for _, access := range []bool{false, true} {
 		local = access
@@ -41,7 +41,7 @@ func TestRemoteRegistryReceiptPrivacy(t *testing.T) {
 }
 
 func TestRemoteCannotInstallLocalArchives(t *testing.T) {
-	wrapper := ServiceWrapper{AuthorizePrivateMarketplace: func(context.Context) bool { return false }}
+	wrapper := ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return false }}
 	ctx := t.Context()
 	_, err := wrapper.InstallDevPluginFromPath(ctx, "path")
 	require.ErrorIs(t, err, errLocalInstallOnly)

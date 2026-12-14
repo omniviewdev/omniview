@@ -2,22 +2,22 @@ import { skipToken, useInfiniteQuery, useQuery, useQueryClient, type QueryClient
 import { useCallback, useMemo } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY } from '../registryDirectory';
-import { releaseId, type CatalogPlugin, type Marketplace, type MarketplaceRegistryRef } from './core/catalog';
+import { releaseId, type CatalogPlugin, type RegistryClient, type RegistryRef } from './core/catalog';
 
 const FRESH_FOR = 5 * 60_000;
-export const marketplaceReadOptions = { staleTime: FRESH_FOR, retry: false, refetchOnWindowFocus: false, networkMode: 'always' } as const;
-export const marketplaceKey = ['plugins-marketplace'] as const;
-export const catalogKey = [...marketplaceKey, 'catalog'] as const;
-const IDLE_CATALOG = ['plugins-marketplace-idle', 'catalog'] as const;
+export const registryReadOptions = { staleTime: FRESH_FOR, retry: false, refetchOnWindowFocus: false, networkMode: 'always' } as const;
+export const registryKey = ['plugins-registry'] as const;
+export const catalogKey = [...registryKey, 'catalog'] as const;
+const IDLE_CATALOG = ['plugins-registry-idle', 'catalog'] as const;
 
-export function registryQueryScope(registry: MarketplaceRegistryRef | undefined) {
-  return registry === undefined || registry.builtin ? marketplaceKey : [...marketplaceKey, 'registry', registry.source] as const;
+export function registryQueryScope(registry: RegistryRef | undefined) {
+  return registry === undefined || registry.builtin ? registryKey : [...registryKey, 'registry', registry.source] as const;
 }
 
 const EMPTY_CATALOG: ReadonlyMap<string, CatalogPlugin> = new Map();
 // A disabled observer must not attach to the previous listing's populated cache entry.
-const IDLE_RECOMMENDATION = ['plugins-marketplace-idle', 'recommendation'] as const;
-const IDLE_HISTORY = ['plugins-marketplace-idle', 'versions'] as const;
+const IDLE_RECOMMENDATION = ['plugins-registry-idle', 'recommendation'] as const;
+const IDLE_HISTORY = ['plugins-registry-idle', 'versions'] as const;
 
 export type Catalog = {
   readonly entries: ReadonlyMap<string, CatalogPlugin>;
@@ -29,7 +29,7 @@ export type Catalog = {
 };
 
 /** Cache ownership follows the window, including when the Plugins tab is closed. */
-export function watchMarketplaceCache(queryClient: QueryClient, events: EventSource): () => void {
+export function watchRegistryCache(queryClient: QueryClient, events: EventSource): () => void {
   const refreshDirectory = () => {
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   };
@@ -39,7 +39,7 @@ export function watchMarketplaceCache(queryClient: QueryClient, events: EventSou
   const stopRegistries = events.On(REGISTRIES_CHANGED, refreshDirectory);
   const stopSettings = events.On('settings/changed', ({ data }) => {
     if (typeof data === 'object' && data !== null && 'kind' in data && data.kind === 'host') {
-      void queryClient.resetQueries({ queryKey: marketplaceKey });
+      void queryClient.resetQueries({ queryKey: registryKey });
       refreshDirectory();
     }
   });
@@ -49,12 +49,12 @@ export function watchMarketplaceCache(queryClient: QueryClient, events: EventSou
   };
 }
 
-export function useMarketplace(client: Marketplace | undefined, capability?: string): Catalog {
+export function useRegistryCatalog(client: RegistryClient | undefined, capability?: string): Catalog {
   const queryClient = useQueryClient();
   const scope = registryQueryScope(client?.registry);
   const { data, isPending, isFetching, isError, dataUpdatedAt } = useQuery({
-    ...marketplaceReadOptions,
-    queryKey: client === undefined ? IDLE_CATALOG : scope === marketplaceKey ? catalogKey : [...scope, 'catalog'],
+    ...registryReadOptions,
+    queryKey: client === undefined ? IDLE_CATALOG : scope === registryKey ? catalogKey : [...scope, 'catalog'],
     queryFn: client === undefined ? skipToken : client.catalog,
   });
   const entries = useMemo(() => {
@@ -72,23 +72,23 @@ export function useMarketplace(client: Marketplace | undefined, capability?: str
     return matches;
   }, [data, capability]);
   const refresh = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: marketplaceKey }, { cancelRefetch: false });
+    void queryClient.invalidateQueries({ queryKey: registryKey }, { cancelRefetch: false });
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   }, [queryClient]);
   return { entries, loading: client !== undefined && isPending, fetching: isFetching, failed: isError, fetchedAt: dataUpdatedAt, refresh };
 }
 
-export function useRecommendation(client: Marketplace | undefined, id: string, installedChannel: string) {
+export function useRecommendation(client: RegistryClient | undefined, id: string, installedChannel: string) {
   return useQuery({
-    ...marketplaceReadOptions,
+    ...registryReadOptions,
     queryKey: client === undefined ? IDLE_RECOMMENDATION : [...registryQueryScope(client.registry), 'recommendation', id, installedChannel],
     queryFn: client === undefined ? skipToken : async ({ signal }) => client.releases(id, '', 0, signal),
   });
 }
 
-export function useReleaseHistory(client: Marketplace | undefined, id: string, installedChannel: string, channel = '') {
+export function useReleaseHistory(client: RegistryClient | undefined, id: string, installedChannel: string, channel = '') {
   return useInfiniteQuery({
-    ...marketplaceReadOptions,
+    ...registryReadOptions,
     queryKey: client === undefined ? IDLE_HISTORY : [...registryQueryScope(client.registry), 'versions', id, installedChannel, channel],
     queryFn: client === undefined ? skipToken : async ({ pageParam, signal }) => client.releases(id, channel, pageParam, signal),
     initialPageParam: 1,
@@ -122,6 +122,6 @@ export function useReleaseHistory(client: Marketplace | undefined, id: string, i
   });
 }
 
-export function usePluginReadme(client: Marketplace, id: string) {
-  return useQuery({ ...marketplaceReadOptions, queryKey: [...registryQueryScope(client.registry), 'readme', id], queryFn: async () => client.readme(id) });
+export function usePluginReadme(client: RegistryClient, id: string) {
+  return useQuery({ ...registryReadOptions, queryKey: [...registryQueryScope(client.registry), 'readme', id], queryFn: async () => client.readme(id) });
 }

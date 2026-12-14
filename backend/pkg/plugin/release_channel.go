@@ -93,7 +93,7 @@ func followsHostChannel(record *plugintypes.PluginRecord) bool {
 }
 
 func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string, plugin hostChannelCandidate) error {
-	client, origin, err := pm.marketplaceClientForPlugin(ctx, plugin.id)
+	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
 	if err != nil {
 		return err
 	}
@@ -116,13 +116,13 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 			continue
 		}
 		if version.RegistrySource != origin.Source {
-			return registry.ErrMarketplaceChanged
+			return registry.ErrRegistryChanged
 		}
 		if semver.Compare("v"+strings.TrimPrefix(version.Version, "v"), installed) <= 0 {
 			return nil
 		}
 		if !registry.IsArtifactChecksum(version.ArtifactChecksum) {
-			return registry.ErrMarketplaceChanged // Retry the newest compatible release, never a lower one.
+			return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
 		}
 		return pm.installHostChannelRelease(plugin, version)
 	}
@@ -142,7 +142,7 @@ func (pm *pluginManager) installHostChannelRelease(plugin hostChannelCandidate, 
 	if !eligible {
 		return nil
 	}
-	selection := MarketplaceRelease{
+	selection := RegistryRelease{
 		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
 		Version: version.Version, Channel: version.Channel, PinChannel: false,
 		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
@@ -182,7 +182,7 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 		}
 		if err := pm.syncHostChannelPlugin(ctx, host, plugin); err != nil {
 			failed = true
-			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", marketplaceRegistryReadError(err))
+			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", registryReadError(err))
 		}
 	}
 	if failed || ctx.Err() != nil {
