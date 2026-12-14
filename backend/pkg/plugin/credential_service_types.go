@@ -106,9 +106,13 @@ type CredentialStoreStatus struct {
 	Recovery StoreRecovery `json:"recovery"`
 	// Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
 	// issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
-	// the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known).
-	Unrevoked      int        `json:"unrevoked,omitempty"`
-	UnrevokedUntil *time.Time `json:"unrevokedUntil,omitempty"`
+	// the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and
+	// UnrevocableUntil are the same of the leases that could never be revoked (the issuer states that it cannot revoke them, or the host gave
+	// up on them), which Unrevoked does not count: they can be valid until they expire all the same.
+	Unrevoked        int        `json:"unrevoked,omitempty"`
+	UnrevokedUntil   *time.Time `json:"unrevokedUntil,omitempty"`
+	Unrevocable      int        `json:"unrevocable,omitempty"`
+	UnrevocableUntil *time.Time `json:"unrevocableUntil,omitempty"`
 }
 
 // CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call

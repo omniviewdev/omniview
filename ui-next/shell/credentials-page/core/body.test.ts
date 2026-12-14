@@ -46,7 +46,7 @@ describe('bodyOf', () => {
   });
 
   it('says in the panel of a reset what it could not revoke, as a warning, and keeps the panel as it was where it says none', () => {
-    const lost = { count: 2, until: Date.UTC(2031, 3, 5, 6, 7, 8) };
+    const lost = { count: 2, until: Date.UTC(2031, 3, 5, 6, 7, 8), unrevocable: 0, unrevocableUntil: undefined };
     expect(bodyOf(facts({ reset: 'done', resetLoss: lost, rows: [] }))).toEqual({
       kind: 'panel',
       panel: {
@@ -61,6 +61,15 @@ describe('bodyOf', () => {
       },
     });
     expect(bodyOf(facts({ reset: 'done', resetLoss: undefined, rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'reset', tone: 'info', line: 'Every stored credential is erased.' } });
+    // A reset that lost no revocation says the leases that could never be revoked all the same.
+    expect(bodyOf(facts({ reset: 'done', resetLoss: { count: 0, until: undefined, unrevocable: 1, unrevocableUntil: undefined }, rows: [] }))).toMatchObject({
+      kind: 'panel',
+      panel: {
+        id: 'reset',
+        tone: 'warning',
+        line: 'Every stored credential is erased. 1 lease that could never be revoked (the issuer cannot revoke it, or Omniview gave up on it) is not counted as lost, and may stay valid until it expires.',
+      },
+    });
     // Said of a reset that is done: what a credential that is there, or the store's own state, says takes the place of the panel.
     expect(bodyOf(facts({ reset: 'done', resetLoss: lost }))).toEqual({ kind: 'list' });
     expect(bodyOf(facts({ reset: 'failed', resetLoss: lost, store: damaged, rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'resetFailed' } });

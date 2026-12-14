@@ -53,11 +53,12 @@ export function statusOf(wire: unknown): StoreStatus {
   return { usable: status.usable === true, reason: plain(status.reason, 64), recovery: wordOf(status.recovery, RECOVERIES) ?? 'unknown' };
 }
 
-/** What the answer of a reset says that it could not revoke: nothing where it says none, or says nothing (a host that does not tell it, and every status that is not the answer of a reset). */
+/** What the answer of a reset says that it could not revoke, and, apart from that, the leases that could never be revoked: nothing where it says none of either, or says nothing (a host that does not tell it, and every status that is not the answer of a reset). */
 export function resetLossOf(wire: unknown): ResetLoss | undefined {
   const answer = looseOf(wire);
   const count = countOf(answer.unrevoked);
-  return count === 0 ? undefined : { count, until: instantOf(answer.unrevokedUntil) };
+  const unrevocable = countOf(answer.unrevocable);
+  return count === 0 && unrevocable === 0 ? undefined : { count, until: instantOf(answer.unrevokedUntil), unrevocable, unrevocableUntil: instantOf(answer.unrevocableUntil) };
 }
 
 function leaseOf(wire: unknown): LeaseFacts {

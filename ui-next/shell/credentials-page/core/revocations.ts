@@ -284,9 +284,26 @@ const askedSaid = (stakes: RevocationStakes, when: string, seconds: number, gone
   };
 };
 
-/** What a reset that is done says it could not revoke: it was erased with the journal that recorded it, so nothing asks the issuers any more. */
-export const resetLossSaid = (loss: ResetLoss): string =>
-  `${leases(loss.count)} could not be confirmed revoked before the store was erased, and nothing records ${loss.count === 1 ? 'it' : 'them'} any more.${until(loss.count, loss.until, true)}`;
+/**
+ * What a reset that is done says of the leases that it could not revoke: how many were not confirmed revoked before the store was erased, which nothing records any more, and, apart from them, how many could never be revoked (the issuer cannot revoke them, or Omniview gave up on
+ * them), which are not counted as lost and may stay valid until they expire. A reset that lost no revocation says the second alone, so that a count of none is not read as none that stays valid.
+ */
+export const resetLossSaid = (loss: ResetLoss): string => {
+  const said: string[] = [];
+  if (loss.count > 0) {
+    said.push(`${leases(loss.count)} could not be confirmed revoked before the store was erased, and nothing records ${loss.count === 1 ? 'it' : 'them'} any more.${until(loss.count, loss.until, true)}`);
+  }
+
+  if (loss.unrevocable > 0) {
+    const them = loss.unrevocable === 1 ? 'it' : 'them';
+    const last = loss.unrevocableUntil === undefined ? '' : `, ${stampOf(loss.unrevocableUntil)} at the latest`;
+    said.push(
+      `${leases(loss.unrevocable)} that could never be revoked (the issuer cannot revoke ${them}, or Omniview gave up on ${them}) ${loss.unrevocable === 1 ? 'is' : 'are'} not counted as lost, and may stay valid until ${loss.unrevocable === 1 ? 'it expires' : 'they expire'}${last}.`,
+    );
+  }
+
+  return said.join(' ');
+};
 
 /** The leases that could not be revoked, said once for every dialog. */
 const unrevokedSaid = (stakes: RevocationStakes): readonly RevocationSaid[] =>
