@@ -269,6 +269,10 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	require.NotNil(t, view)
 	require.NotNil(t, interest)
 	t.Cleanup(func() { ctrl.RetireSourceOwner(view.owner) })
+	// The view's delivery loop hands a denied snapshot over and then, holding the session, takes the view to see whether the provider moved on. Holding the view while
+	// the loop is on that way would have the loop wait for the view while the close below waits for the session. The loop takes a wake-up only when it has nothing in hand.
+	view.signal()
+	require.Eventually(t, func() bool { return len(view.wake) == 0 }, time.Second, time.Millisecond)
 	// Pause public Close after view removal, then pause old session teardown.
 	// New explicit acquisition must not inherit that failed, unowned session.
 	view.mu.Lock()

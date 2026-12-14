@@ -529,7 +529,10 @@ it('renders the rows a released view still holds in the first commit of a remoun
   expect(commits[0].resources.isSuccess).toBe(true);
   expect(commits[0].acquired?.page.records).toBe(records);
   expect(second.result.current.acquired?.page.records).toBe(records);
-  await waitFor(() => expect(second.result.current.isLive).toBe(true));
+  // The first commit is live already (it reports the view's status), so waiting for that waits for nothing. The refetch below needs the view the effect publishes, and the query that comes with it replaces the rows
+  // the first commit had on loan: wait for them to be the query's own.
+  await waitFor(() => expect(second.result.current.resources.isPlaceholderData).toBe(false));
+  expect(second.result.current.isLive).toBe(true);
   expect(native.open).toHaveBeenCalledTimes(1);
   expect(view.close).not.toHaveBeenCalled();
   // The page the view holds is the page rendered: nothing is written back, and it keeps its identity.
