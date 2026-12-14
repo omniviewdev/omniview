@@ -149,8 +149,8 @@ export class Harness {
   private opTypes: string[] = [];
   private widthWatch: { readonly observer: ResizeObserver; readonly samples: Array<[number, number]> } | undefined;
 
-  /** React's own count of what it rendered (the profiling build; the normal build leaves it at zero): commits by phase and their durations. */
-  readonly profile: { commits: number; mount: number; update: number; 'nested-update': number; actualMs: number; baseMs: number; log: Array<[string, number, number]> } = { commits: 0, mount: 0, update: 0, 'nested-update': 0, actualMs: 0, baseMs: 0, log: [] };
+  /** React's own count of what it rendered (the profiling build; the normal build leaves it at zero): commits by phase and their durations; `log` is each commit as the Profiler saw it: [phase, actual ms, base ms, render start, commit time] (times on the page's clock). */
+  readonly profile: { commits: number; mount: number; update: number; 'nested-update': number; actualMs: number; baseMs: number; log: Array<[string, number, number, number, number]> } = { commits: 0, mount: 0, update: 0, 'nested-update': 0, actualMs: 0, baseMs: 0, log: [] };
   failure: string | undefined;
 
   /** Resolves with the page's facts once a row is on screen. */
@@ -523,9 +523,14 @@ export class Harness {
     await nextFrame();
   }
 
-  /** Put the columns back as the page opened them, and wait for the frames that draw it. */
+  /**
+   * Put the columns back as the page opened them, and wait for the frames that draw it. A reset sets states to what they already hold, from outside any event (a default-priority call): React drops such an
+   * update at once but keeps it in the state's queue with the priority it was made at, and the next render of the owner at another priority (the release of a drag, a press: discrete) skips it and renders the
+   * owner once more at the default one, a second commit of the owner alone (0 ms, no table, no row) after the first action of a run. A render of the page at the default priority takes the queues up.
+   */
   async resetColumns() {
     this.columns?.reset();
+    this.rerender?.();
     await nextFrame();
     await nextFrame();
   }

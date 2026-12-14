@@ -35,6 +35,10 @@
 //   --net-px     where a CR drag ends, from where it began (default 0: out +400 and back, as specified, so the column ends the width it began and the commit at
 //                the release changes nothing visible). `--net-px 150` ends 150 px wider: a strategy that commits once at the end then has a real width to lay out
 //   --drop       CO-DRAG: end the drag at the far point instead of back at the press, so that the release drops the column and the table commits once (the drop)
+//   --trace      with --count: the diagnostic page (page/trace.ts, built without minifying): every state setter called, store notification and ResizeObserver callback of the run, in
+//                order, in the trial file's `trace`, beside the Profiler's commits (`commitLog`). Answers who asked for a commit; never a timing page (.dist-columns-trace)
+//   --pages      name=dist[,name=dist]: more built pages to take configs from, written `config@name` (`s@before`): kits built at different times measured in the same rounds, so that what a run does to a page
+//                (its load, its order, its neighbours) is shared. A page of an earlier kit is built with OV_BENCH_KIT_DIR (vite.config.ts) and is campaign 1's (its `s` is the caller's `columns` array)
 //   --css        a stylesheet put into the page once it is open, before anything is measured: to find which rule a cost comes from (`--css '[data-ov-resize]{display:none}'` takes the handles out of the
 //                painted table without changing what React renders)
 //   --max-load   1-minute load average above which a trial waits (bounded) and is repeated (default 12; the load is recorded with every trial)
@@ -137,6 +141,8 @@ const { values: args } = parseArgs({
     toggle: { type: 'string' },
     move: { type: 'string' },
     css: { type: 'string' },
+    pages: { type: 'string' },
+    trace: { type: 'boolean', default: false },
     'max-load': { type: 'string', default: '12' },
     tag: { type: 'string' },
     dist: { type: 'string' },
@@ -178,6 +184,10 @@ if (cpu !== 1 && engine !== 'chromium') {
 
 const smoke = args.smoke;
 const counting = args.count;
+if (args.trace && !counting) {
+  throw new Error('--trace is read beside the Profiler\'s commits: it needs --count');
+}
+
 const number = (name, full, quick) => Number(args[name] ?? (smoke ? quick : full));
 const spec = {
   dragPx: number('drag-px', 400, 200),
@@ -213,26 +223,48 @@ const KNOWN = {
 };
 const FLAGS = { cv: { cv: 'row' }, cvc: { cv: 'cell' }, sync: { flush: 'sync' } };
 const configs = args.configs.split(',').map((token) => {
-  const [base, ...flags] = token.split('+');
+  const [spec, page = ''] = token.split('@');
+  const [base, ...flags] = spec.split('+');
   const known = KNOWN[base];
   if (known === undefined || flags.some((flag) => !(flag in FLAGS))) {
-    throw new Error(`bad config ${token}: ${Object.keys(KNOWN).join(', ')} with +${Object.keys(FLAGS).join(' +')}`);
+    throw new Error(`bad config ${token}: ${Object.keys(KNOWN).join(', ')} with +${Object.keys(FLAGS).join(' +')}, and @page for a page of --pages`);
   }
 
-  return { name: token, ...known, ...Object.assign({}, ...flags.map((flag) => FLAGS[flag])) };
+  return { name: token, page, ...known, ...Object.assign({}, ...flags.map((flag) => FLAGS[flag])) };
 });
 
 /** The column CR drags. */
 const resizeId = args.column === 'flex' ? (args.cols === 'narrow' ? 'name' : 'namespace') : args.column === 'identity' ? 'name' : args.column;
 
-const dist = path.resolve(args.dist ?? path.join(here, counting ? '.dist-columns-profiling' : '.dist-columns-normal'));
+const dist = path.resolve(args.dist ?? path.join(here, args.trace ? '.dist-columns-trace' : counting ? '.dist-columns-profiling' : '.dist-columns-normal'));
 if (!args['no-build']) {
-  buildPage({ react: counting ? 'profiling' : 'normal', dist });
+  buildPage({ react: counting ? 'profiling' : 'normal', dist, trace: args.trace });
 }
 
 const corpus = ensureCorpus();
 const kit = pageIdentity(dist);
-const server = await serve(dist);
+// The pages a run takes its configs from: the main one (`dist`), and any a config names with `@name`.
+const pageDirs = new Map([['', dist]]);
+for (const entry of (args.pages ?? '').split(',').filter((token) => token !== '')) {
+  const [name, directory] = entry.split('=');
+  if (name === undefined || name === '' || directory === undefined || directory === '') {
+    throw new Error(`bad --pages entry ${entry}: name=dist`);
+  }
+
+  pageDirs.set(name, path.resolve(directory));
+}
+
+for (const config of configs) {
+  if (!pageDirs.has(config.page)) {
+    throw new Error(`config ${config.name} names the page ${config.page}: --pages ${config.page}=<built page>`);
+  }
+}
+
+const pages = Object.fromEntries([...pageDirs].filter(([name]) => name !== '').map(([name, directory]) => [name, pageIdentity(directory)]));
+const servers = new Map();
+for (const [name, directory] of pageDirs) {
+  servers.set(name, await serve(directory));
+}
 
 const pageUrl = (config) => {
   const query = new URLSearchParams({ variant: config.variant, rows: args.rows, cells: args.cells, cols: args.cols, count: counting ? '1' : '0' });
@@ -248,7 +280,7 @@ const pageUrl = (config) => {
     }
   }
 
-  return `${server.url}?${query}`;
+  return `${servers.get(config.page).url}?${query}`;
 };
 
 /** Wait (bounded) for the machine to be quieter than `maxLoad` before a trial starts. */
@@ -428,7 +460,7 @@ async function trial(browser, config, round, order) {
     }
 
     const facts = await page.evaluate(() => window.__bench.columns?.facts() ?? null);
-    const base = { engine, workload, cpu, config: config.name, variant: config.variant, resize: config.resize ?? null, cols: args.cols, cells: args.cells, rows: args.rows, count: counting, smoke, spec, round, order, info, facts };
+    const base = { engine, workload, cpu, config: config.name, page: config.page, variant: config.variant, resize: config.resize ?? null, cols: args.cols, cells: args.cells, rows: args.rows, count: counting, smoke, spec, round, order, info, facts };
     const finish = (extra) => ({ ...base, ...extra, load: { before: loadStart, started: before.started, waitedMs: before.waited, after: load1() }, problems });
 
     // The workloads that drag need a handle: the built kit and the fork without one have none.
@@ -556,6 +588,8 @@ async function trial(browser, config, round, order) {
     const profile = counting ? profileDelta(profileBefore, await profileOf(page)) : null;
     // Each commit of the window as the Profiler saw it: [phase, actual ms, base ms]
     const commitLog = counting ? await page.evaluate((index) => window.__bench.profile.log.slice(index), profileBefore.entries) : null;
+    // With --trace: everything the page recorded of who asked for what (the whole run; `t` is the page's clock, as the log's times and the ops' `arrival` are).
+    const trace = args.trace ? await page.evaluate(() => window.__trace ?? null) : null;
     const heapAfter = counting ? null : await heapUsed(cdp);
     const widthEnd = isResize ? await page.evaluate((id) => window.__bench.headerWidth(id), resizeId) : null;
     const idsAfter = await page.evaluate(() => window.__bench.columns?.ids() ?? []);
@@ -602,6 +636,7 @@ async function trial(browser, config, round, order) {
       heap: heapBefore === null || heapAfter === null ? null : { before: heapBefore, after: heapAfter, deltaUsed: heapAfter.usedSize - heapBefore.usedSize },
       counts: profile === null ? null : { ...profile, ...commitsAround(ops, profileBefore.commits, profile.commits) },
       commitLog,
+      trace,
       cellCalls: record.cellCalls,
       cellRenders: record.cellRenders,
       updates: ledger,
@@ -704,7 +739,9 @@ for (let round = 0; round < rounds; round += 1) {
   await browser.close();
 }
 
-await server.close();
+for (const server of servers.values()) {
+  await server.close();
+}
 
 const summary = summarize(trials, configs.map((config) => config.name));
 writeFileSync(path.join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
@@ -714,7 +751,7 @@ writeFileSync(
   path.join(out, 'meta.json'),
   `${JSON.stringify({
     tag, started, finished: new Date().toISOString(), command: `node bench/table/columns.mjs ${process.argv.slice(2).join(' ')}`,
-    args, spec, resizeId, configs, kit, corpus: corpus.sources, environment: environment({ [engine]: trials[0]?.browserVersion }), trials: trials.length,
+    args, spec, resizeId, configs, kit, pages, corpus: corpus.sources, environment: environment({ [engine]: trials[0]?.browserVersion }), trials: trials.length,
   }, null, 2)}\n`,
 );
 process.stdout.write(`${tag}: done, ${trials.length} trials in ${out}\n`);

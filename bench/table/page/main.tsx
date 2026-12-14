@@ -12,6 +12,7 @@
 import { Profiler, useEffect, useState, type ProfilerOnRenderCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Harness, type Row } from './harness';
+import type * as Trace from './trace';
 import type { VariantModule, VariantProps } from './variant';
 
 const params = new URLSearchParams(window.location.search);
@@ -54,15 +55,24 @@ async function load(): Promise<VariantModule> {
   return import('./variants/Kit');
 }
 
-const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration) => {
+// A page built with OV_BENCH_TRACE=1 also records who asked for each commit (`trace.ts`); the module is loaded before React renders anything.
+let trace: typeof Trace | undefined;
+
+const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
   harness.profile.commits += 1;
   harness.profile[phase] += 1;
   harness.profile.actualMs += actualDuration;
   harness.profile.baseMs += baseDuration;
-  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100]);
+  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100, Math.round(startTime * 100) / 100, Math.round(commitTime * 100) / 100]);
+  trace?.note({ k: 'commit', phase, actual: Math.round(actualDuration * 100) / 100, start: Math.round(startTime * 100) / 100, commit: Math.round(commitTime * 100) / 100 });
 };
 
 async function start() {
+  if (import.meta.env.BENCH_TRACE === '1') {
+    // Dynamic on purpose: a static import would put the trace's hold on React into every page, and it is wanted in the diagnostic build only.
+    trace = await import('./trace');
+  }
+
   const response = await fetch(`/corpus/rows-${rowsName}.json`);
   const rows = (await response.json()) as Row[];
   const module = await load();

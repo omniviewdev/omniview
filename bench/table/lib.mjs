@@ -28,19 +28,19 @@ export const series = (values, digits = 1) => summarizeSeries(values, digits);
  * kit's dist, the commit, whether the sources were clean) is written beside the page, so a run made later from the same directory names
  * what it measured even if the kit was rebuilt since.
  */
-export function buildPage({ react = 'normal', dist }) {
-  const identity = kitIdentity();
+export function buildPage({ react = 'normal', dist, trace = false, kit }) {
+  const identity = kitIdentity(kit);
   try {
     execFileSync('pnpm', ['exec', 'vite', 'build', '--config', 'bench/table/vite.config.ts', '--logLevel', 'warn'], {
       cwd: repo,
-      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist },
+      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist, OV_BENCH_TRACE: trace ? '1' : '0', ...(kit === undefined ? {} : { OV_BENCH_KIT_DIR: path.resolve(kit) }) },
       stdio: 'pipe',
     });
   } catch (error) {
     throw new Error(`the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`, { cause: error });
   }
 
-  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, builtAt: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, trace, builtAt: new Date().toISOString() }, null, 2)}\n`);
 }
 
 /** What a built page was made of: `identity.json` of its directory. */
@@ -48,17 +48,18 @@ export function pageIdentity(dist) {
   return JSON.parse(readFileSync(path.join(dist, 'identity.json'), 'utf8'));
 }
 
-/** The kit the page is built against: the file the page imports, hashed, and the commit of the working tree. */
-export function kitIdentity() {
-  const file = path.join(repo, 'packages/kit/dist/index.js');
+/** The kit the page is built against: the file the page imports (`kit`: the built directory it was told to use instead of `packages/kit/dist`), hashed, and the commit of the working tree. */
+export function kitIdentity(kit) {
+  const file = path.join(kit === undefined ? path.join(repo, 'packages/kit/dist') : path.resolve(kit), 'index.js');
   if (!existsSync(file)) {
-    throw new Error('packages/kit/dist is missing: run `pnpm --filter @omniviewdev/kit run build` first');
+    throw new Error(`${file} is missing: run \`pnpm --filter @omniviewdev/kit run build\` first`);
   }
 
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
   return {
     kitDistSha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
     kitDistBytes: statSync(file).size,
+    kitDir: kit === undefined ? null : path.resolve(kit),
     commit: git('rev-parse', 'HEAD'),
     dirty: git('status', '--porcelain', '--', 'packages/kit/src', 'bench/table', ':!bench/table/results').length > 0,
   };
