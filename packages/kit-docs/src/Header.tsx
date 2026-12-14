@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DENSITIES, Icon, IconButton, KeyHint, Popover, RovingGroup, SegmentedControl, TEXT_SIZES, THEMES, menuTrigger, useMenu,
   type Density, type MenuItem, type TextSize,
 } from '@omniviewdev/kit';
 import { setAppearance, useAppearance } from './appearance';
+import { PageLink } from './PageLink';
+import { isPagePath } from './router';
 import { isApple } from './search/useSearch';
+import { siteHref } from './site';
 import { ThemeSwatch } from './ThemeSwatch';
 import './header.css';
 
-export type SiteLink = { id: string; label: string; href: string; current: boolean };
+/** A section of the site: `to` is under the site root, a page of the app or a file. */
+export type SiteLink = { id: string; label: string; to: string; current: boolean };
 
 /** Every address the header and the narrow-screen drawer point at. A part's page has its own; the rest are the site's. */
 export type SiteLinks = {
@@ -25,24 +29,16 @@ export type SiteLinks = {
   markdown?: string;
 };
 
-const openInTab = (href: string) => window.open(new URL(href, document.baseURI), '_blank', 'noopener');
+// The addresses in `SiteLinks` are absolute (a path from the host's root, or a URL), so they mean the same on every page.
+const openInTab = (href: string) => window.open(href, '_blank', 'noopener');
 
 /** The sections of the site as links. A link to a page of this app changes the page without a reload. */
-export function PrimaryNav({ links, onGo, className }: { links: readonly SiteLink[]; onGo: (href: string) => void; className: string }) {
+export function PrimaryNav({ links, className }: { links: readonly SiteLink[]; className: string }) {
   return (
     <nav className={className} aria-label="Sections">
-      {links.map(({ id, label, href, current }) => (
-        <a
-          key={id}
-          href={href}
-          aria-current={current ? 'page' : undefined}
-          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-            if (!href.startsWith('?') || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-            event.preventDefault();
-            onGo(href);
-          }}
-        >{label}</a>
-      ))}
+      {links.map(({ id, label, to, current }) => isPagePath(to)
+        ? <PageLink key={id} to={to} aria-current={current ? 'page' : undefined}>{label}</PageLink>
+        : <a key={id} href={siteHref(to)} aria-current={current ? 'page' : undefined}>{label}</a>)}
     </nav>
   );
 }
@@ -119,26 +115,25 @@ type HeaderProps = {
   revision: string;
   version: string;
   links: SiteLinks;
-  onGo: (href: string) => void;
   onSearch: () => void;
   /** The pointer or the focus reached for search: load what it needs. */
   onWarmSearch: () => void;
   onOpenNav: () => void;
 };
 
-export function Header({ revision, version, links, onGo, onSearch, onWarmSearch, onOpenNav }: HeaderProps) {
+export function Header({ revision, version, links, onSearch, onWarmSearch, onOpenNav }: HeaderProps) {
   return (
     <header className="site-header">
       <div className="shell header-bar">
         <span className="header-nav-toggle"><IconButton icon="list" label="Open navigation" variant="ghost" onClick={onOpenNav} /></span>
-        <a className="brand" href="./" aria-label="Omniview Kit home">
+        <PageLink className="brand" to="" aria-label="Omniview Kit home">
           <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
             <path d="M4 7.5h20v13H4zM13.9 7.5v13M4 13.8h9.9" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
           <span>Omniview <strong>Kit</strong></span>
-        </a>
+        </PageLink>
         {revision && <VersionChip revision={revision} version={version} links={links} />}
-        <PrimaryNav className="primary-nav" links={links.primary} onGo={onGo} />
+        <PrimaryNav className="primary-nav" links={links.primary} />
         <button
           type="button"
           className="search-button"

@@ -95,6 +95,19 @@ test('categories carry their label, description and slug; hidden carries through
   assert.equal(charts?.parts[0]?.hidden, 'nav');
 });
 
+test('previews sit as the part says, else as its category says, else centered', () => {
+  const nav = resolveNav([
+    part('Spark', { tag: 'Charts' }),
+    part('PageHeader', { tag: 'Charts' }),
+    part('OkButton', { tag: 'Actions' }),
+  ], {
+    ...base,
+    categories: { ...base.categories, Charts: { ...base.categories?.Charts, layout: 'fill' } },
+    components: { PageHeader: { layout: 'padded' } },
+  });
+  assert.deepEqual(nav.parts.map(({ part: name, layout }) => [name, layout]), [['Spark', 'fill'], ['PageHeader', 'padded'], ['OkButton', 'centered']]);
+});
+
 test('slugs split camel case and keep acronyms together', () => {
   assert.equal(slugify('DataTable'), 'data-table');
   assert.equal(slugify('KeyHint'), 'key-hint');

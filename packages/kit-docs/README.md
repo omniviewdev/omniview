@@ -12,9 +12,11 @@ pnpm --filter @omniviewdev/kit-docs build
 pnpm --filter @omniviewdev/kit-docs preview --host 127.0.0.1
 ```
 
-Open the URL printed by Vite. Press `⌘K` (`Ctrl+K`) or `/` to search components, examples, props, exports, tokens, icons, themes and guides; the sidebar, whose categories collapse, has a field that narrows the list of components where it stands. Open Source, Tokens, Props, or Usage directly from the component heading; these views are linkable, for example `./?component=DataTable#props`, and so are an example (`#example-two-lines`), a prop (`#prop-onRowActivate`) and a token (`#token-ov-accent`), which is where search points. The playground opens first when no section is specified.
+Open the URL printed by Vite. Press `⌘K` (`Ctrl+K`) or `/` to search components, examples, props, exports, tokens, icons, themes and guides; the sidebar, whose categories collapse, has a field that narrows the list of components where it stands.
 
-The header's appearance menu sets the theme, density and text size of the whole page and of every preview. The choice is kept in `localStorage`; `?theme=light` shows one link in one theme without keeping it. Preview token changes are local experiments, not a persisted Kit theme.
+A component is one page that scrolls, at `/components/<slug>/` (`/components/data-table/`): its first example and the import, then Examples, Props, Tokens, Usage and Related parts, with a table of contents beside it (from 1280 px). An example runs in a frame that is built when it comes near the viewport and dropped when it is far from it, and its code is folded to a few lines until it is expanded. Each section and each example has an anchor, and so does a prop (`#prop-onRowActivate`) and a token (`#token-ov-accent`), which is where search points: `/components/data-table/#prop-onRowActivate`. A link of the older form, `./?component=DataTable#props`, in any case, goes to the page's own address and keeps its hash. The Tokens table sets a token for every preview on the page (✎), and gives the CSS of what was set (Copy CSS). Parity examples (`DataTableParity`, `LogViewParity`) are Storybook's, under `QA/`; the page does not show them.
+
+The header's appearance menu sets the theme, density and text size of the whole page and of every preview; each preview also has its own theme, density and width. The choice is kept in `localStorage`; `?theme=light` shows one link in one theme without keeping it. Preview token changes are local experiments, not a persisted Kit theme.
 
 For tools that do not render JavaScript, start at `./llms.txt`. Follow its pinned links to find component guidance, API declarations, examples, and token data for the same Kit revision.
 
@@ -23,12 +25,16 @@ For authoring, run `pnpm --filter @omniviewdev/kit-docs dev` for the page or `pn
 ## Maintain the reference
 
 - Document public props where they are declared. The generator follows public component exports and reads their TypeScript signatures and JSDoc. The full API report remains authoritative for relationships between props in discriminated unions.
-- Put the caption for a named example in the JSDoc immediately above its export in `*.examples.tsx`. No comment means no caption.
-- Change token usage in the component or its styles, not in a second documentation list. Inspector evidence identifies the selector, property, and source file. Static usage describes a possible state, not necessarily the currently active declaration.
-- Keep the summary and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts.
+- Put the caption for a named example in the JSDoc immediately above its export in `*.examples.tsx`. No comment means no caption. The same JSDoc says how the page shows the example: `@layout centered|padded|fill` (where it sits in its frame: `fill` is the whole frame, which is 480 px tall and which the reader may drag), `@height 480` (a frame of that many pixels, from 120 to 1200), and `@hidden` (Storybook only: the page and the search leave it out). A tag that does not parse fails the build. An example with no `@layout` takes the layout of its part, else of its category: `layout` in `content/nav.ts` (`fill` for Page structure, Tables & lists, Logs & history and Editors; the parts that are a line or two tall are `padded`).
+- Change token usage in the component or its styles, not in a second documentation list. The Tokens table identifies the selector, property, and source file of every use. Static usage describes a possible state, not necessarily the currently active declaration.
+- Keep the summary and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts. The page shows five bullets of the advice and folds the rest, makes the names of parts links and the names of props code, and turns a sentence of the form "Use X when…" into a related part with its reason, so write that sentence when one part is the answer to another's limit.
 - Put a new component in a category with `@category <Name>` in the JSDoc of its main export (`<Part>`, else `<Part>Host`, else `use<Part>`), next to its description. The categories are the ones `content/nav.ts` lists; an unlisted name fails the build.
 - Edit `content/nav.ts` only to add or reorder a category, relabel or describe one, move a part against its tag (`components.<Part>.category`), relabel a part, pin its `order` inside the category, or hide it (`hidden: 'nav' | 'all'`). Its `rules` are a fallback for an untagged part: a part placed by a rule or by nothing makes `node scripts/generate.ts --check` fail.
 - Run `node scripts/generate.ts --explain-nav` to see each part's category, which layer placed it (override, tag, export shape, rule or none) and why. The sidebar, `llms.txt`, `nav.json` and the Storybook tree (`Kit/<Category>/<Part>`, parity examples under `QA/`) all read that result.
+
+## What the page loads
+
+`nav.json` (the sidebar, the header, titles and summaries) loads first. The page of a part then loads `parts/<Part>.json` (its examples, props, token uses and advice, without whitespace) and, for each example that comes near the viewport, the example's own files from `revisions/<revision>/examples/`. A catalog that holds every part in one file is no longer written for the page; the one pinned to the revision, which agents read, still is, and Storybook reads it for its stories.
 
 ## Search
 
@@ -48,3 +54,13 @@ The **Kit documentation** workflow (`.github/workflows/kit-docs.yml`) syncs `pac
 Infrastructure lives in `tf-infra-registry` (`global/storybook_cdn.tf`, module `kit_docs_cdn`). The workflow reads the repository variables `KIT_DOCS_AWS_ROLE_ARN`, `KIT_DOCS_S3_BUCKET`, `KIT_DOCS_PROD_CF_DISTRIBUTION_ID` and `KIT_DOCS_PREVIEW_CF_DISTRIBUTION_ID`. Pull requests from forks do not publish.
 
 To look at a build locally, serve `dist/` over HTTP, not `file://`: `python3 -m http.server 4173 --bind 127.0.0.1`.
+
+### Routes and where the site is served from
+
+The host has no fallback to the root page: it answers `/components/data-table` and `/components/data-table/` with `components/data-table/index.html`, and a path with no file is a 403. So the build writes a page for every route (`scripts/routes.ts`, which `pnpm build` runs after `vite build`), from the page Vite built, with a `<title>` and a description of its own. To add a route, add it to `routesFromNav`.
+
+One build is served from the root of `kit.omniview.dev` and from `kit-preview.omniview.dev/pr-<N>/`, so it knows no prefix:
+
+- A route page reaches `assets/` by climbing out of its own directory (`../../assets/…`). The inline script at the top of `index.html` settles the trailing slash first (`/x` becomes `/x/`), because the same relative URL means a different directory under each. Without the slash, the browser asks for the assets of a page below a prefix at the wrong place before the script has run; those requests are aborted and the page is unaffected.
+- The app finds the site root from where its own chunks are (`src/site.ts`: the directory above `assets/`, or above `src/` under the dev server), and every address it reads or writes goes through `siteURL` and `siteHref`. Never write a URL that is relative to the page.
+- `scripts/routes.ts` fails the build if the entry is not directly in `assets/`.

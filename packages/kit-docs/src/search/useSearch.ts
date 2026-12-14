@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { siteURL } from '../site';
 import { KINDS, loadShard, type ShardName, type Shards, type Stored } from './engine';
 import { searchShortcut } from './shortcut';
 
@@ -24,7 +25,7 @@ export function loadSearch(revision: string, name: ShardName) {
   if (store.shards[name] || requested.has(key)) return;
   requested.add(key);
   if (store.failed.includes(name)) publish({ ...store, failed: store.failed.filter((failed) => failed !== name) });
-  fetch(`./search/${revision}/${name}.json`)
+  fetch(siteURL(`search/${revision}/${name}.json`))
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.text();

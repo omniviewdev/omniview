@@ -3,14 +3,16 @@
  * this file decides, and `content/nav.ts` holds the editorial layer.
  */
 
+import type { PreviewLayout } from './exampleSources.ts';
+
 export type NavSource = 'override' | 'tag' | 'export' | 'rule' | 'none';
 
 export const UNCATEGORIZED = 'Uncategorized';
 
 export type NavConfig = {
   sections: readonly { id: string; label: string; categories: readonly string[] }[];
-  /** Relabel or describe a category without touching its members. */
-  categories?: Readonly<Record<string, { label?: string; description?: string }>>;
+  /** Relabel or describe a category without touching its members; `layout` is how its parts' previews sit in their frames unless a part or an example says otherwise. */
+  categories?: Readonly<Record<string, { label?: string; description?: string; layout?: PreviewLayout }>>;
   /** Fallback for parts without `@category`. First match wins. */
   rules: readonly (readonly [RegExp, string])[];
   /** Editorial overrides. Keys must be public parts. */
@@ -21,6 +23,8 @@ export type NavConfig = {
     order?: number;
     /** `nav`: no sidebar entry; `all`: no page and no search record. */
     hidden?: 'nav' | 'all';
+    /** How the part's previews sit in their frames, where its category's default does not suit it. An example's `@layout` still wins. */
+    layout?: PreviewLayout;
   }>>;
 };
 
@@ -41,6 +45,8 @@ export type ResolvedPart = {
   reason: string;
   order?: number;
   hidden?: 'nav' | 'all';
+  /** How its examples' previews sit in their frames: the override, else the category's, else `centered`. */
+  layout: PreviewLayout;
 };
 
 export type NavCategory = {
@@ -62,6 +68,11 @@ export type ResolvedNav = {
   /** Fail `--check`: a part placed by rule or by nothing, an empty category, a duplicate order. */
   warnings: string[];
 };
+
+/** The export a part is known by: the one named like it, else `<Part>Host`, else `use<Part>`, else the first its barrel has. */
+export function mainExport(part: string, exports: readonly string[]): string {
+  return [part, `${part}Host`, `use${part}`].find((name) => exports.includes(name)) ?? exports[0] ?? part;
+}
 
 export function slugify(text: string): string {
   return text
@@ -134,6 +145,7 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig): Reso
       category: placed.category,
       source: placed.source,
       reason: placed.reason,
+      layout: override?.layout ?? config.categories?.[placed.category]?.layout ?? 'centered',
       ...(override?.order !== undefined ? { order: override.order } : {}),
       ...(override?.hidden ? { hidden: override.hidden } : {}),
     };

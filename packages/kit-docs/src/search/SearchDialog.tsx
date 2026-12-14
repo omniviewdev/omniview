@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { Icon, KeyHint, isIconName, type IconName } from '@omniviewdev/kit';
 import type { PartPlacement } from '../LibraryFinder';
 import { ThemeSwatch } from '../ThemeSwatch';
+import { siteURL } from '../site';
 import { SCOPES, highlight, matchTerms, search, suggest, type GroupId, type ScopeId, type Stored } from './engine';
 import { KIND_ICON, KIND_LABEL, hrefOf, payloadOf } from './targets';
 import { isApple, loadSearch, readRecents, rememberRecent, useShards } from './useSearch';
@@ -135,8 +136,8 @@ type Props = {
   onClose: () => void;
   revision: string;
   placements: ReadonlyMap<string, PartPlacement>;
-  /** Go to an address of the site without leaving the page. */
-  onGo: (href: string) => void;
+  /** Go to a page or a file of the site, by its path under the site root. */
+  onGo: (path: string) => void;
 };
 
 export function SearchDialog({ open, onClose, ...props }: Props) {
@@ -252,7 +253,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
 
   function open(hit: Stored, mode: 'same' | 'tab' | 'copy') {
     const href = hrefOf(hit, revision);
-    const absolute = new URL(href, document.baseURI).href;
+    const absolute = siteURL(href).href;
     if (mode === 'copy') {
       const payload = payloadOf(hit, absolute);
       navigator.clipboard.writeText(payload).then(

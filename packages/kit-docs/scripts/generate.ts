@@ -13,6 +13,7 @@ import { nav } from '../content/nav.ts';
 import { synonyms, unusedTokenPart } from '../content/search.ts';
 import { exampleSources, kitInputs, type ExampleSource, type SourceFile } from './exampleSources.ts';
 import { resolveNav, type NavFile, type NavFilePart, type NavSource, type ResolvedNav, type ResolvedPart } from './nav.ts';
+import { buildPartFile, isShown } from './partFile.ts';
 import { readProps } from './props.ts';
 import { searchShards, type ExportKind, type SearchExport, type SearchGuide, type SearchToken } from './searchIndex.ts';
 import { readTokenUsage, type TokenUse } from './tokenUsage.ts';
@@ -386,7 +387,8 @@ function generate(check: boolean) {
   };
   const page = (part: string) => `components/${part.toLowerCase()}.md`;
   const pinned = `Kit source revision: [\`${revision}\`](https://github.com/omniviewdev/omniview/tree/${revision}/packages/kit).`;
-  const catalogue = (prefix: string) => JSON.stringify({
+  // The catalogue agents read, pinned to the revision. The page does not: it loads `parts/<Part>.json` for the part it shows.
+  const catalogue = () => JSON.stringify({
     revision,
     parts: Object.fromEntries([...examplesByPart].map(([part, list]) => [
       part,
@@ -394,7 +396,7 @@ function generate(check: boolean) {
         propGroups: propGroups[part],
         tokenUsage: tokenUsage[part],
         examples: list.map((example) => ({
-          group: example.group, name: example.name, caption: example.caption, source: `${prefix}${examplePath(example)}`,
+          group: example.group, name: example.name, caption: example.caption, source: examplePath(example),
         })),
       },
     ])),
@@ -454,7 +456,7 @@ function generate(check: boolean) {
       category: categoryLabels.get(placement.get(part)!.category)!,
       summary: guidance[part].summary,
       exports: barrelValues(`src/components/${part}/index.ts`),
-      examples: examplesByPart.get(part)!.filter(({ group }) => group === part).map(({ name, caption }) => ({ name, caption })),
+      examples: examplesByPart.get(part)!.filter((example) => isShown(example, part)).map(({ name, caption }) => ({ name, caption })),
       usage: guidance[part].guidance,
       props: propGroups[part].flatMap(({ name, props }) => props.filter((prop) => !prop.name.startsWith('[')).map((prop) => ({
         name: prop.name, variant: name.split(' — ')[1] ?? '', type: prop.type, description: prop.description,
@@ -498,26 +500,45 @@ function generate(check: boolean) {
   files.set('tokens.json', tokens.json);
   files.set('api.md', report);
 
-  files.set('catalog.json', catalogue(''));
-  const stale: string[] = [];
-  for (const directory of ['components', 'examples']) {
-    const path = join(output, revisionPath, directory);
-    if (!existsSync(path)) continue;
-    const extension = directory === 'components' ? '.md' : '.json';
-    for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith(extension)) continue;
-      const artifact = relative(join(output, revisionPath), join(entry.parentPath, entry.name));
-      if (!files.has(artifact)) stale.push(`${revisionPath}/${artifact}`);
-    }
-  }
+  files.set('catalog.json', catalogue());
   const outputs = [...files].map(([path, text]): [string, string] => [`${revisionPath}/${path}`, text]);
   outputs.push(['llms.txt', index(`${revisionPath}/`)]);
-  outputs.push(['catalog.json', catalogue(`${revisionPath}/`)]);
   outputs.push([`search/${revision}/core.json`, shards.core], [`search/${revision}/api.json`, shards.api]);
   outputs.push(['nav.json', navJson(resolved, new Map(parts.map((part) => [part, {
     summary: guidance[part].summary,
-    examples: examplesByPart.get(part)!.filter(({ group }) => group === part).length,
+    examples: examplesByPart.get(part)!.filter((example) => isShown(example, part)).length,
   }])))]);
+  // One file per part, which its page loads when it opens: compact, because nobody reads it but the page.
+  for (const part of parts) {
+    const { layout, hidden } = placement.get(part)!;
+    if (hidden === 'all') continue;
+    const file = buildPartFile({
+      part,
+      preferred: curated[part],
+      examples: examplesByPart.get(part)!,
+      layout,
+      bundle: (example) => `${revisionPath}/${examplePath(example)}`,
+      exports: barrelValues(`src/components/${part}/index.ts`),
+      usage: guidance[part].guidance,
+      propGroups: propGroups[part],
+      tokenUsage: tokenUsage[part],
+    });
+    outputs.push([`parts/${part}.json`, JSON.stringify(file)]);
+  }
+  // What an earlier run wrote and this one does not is stale: a part that is gone, an example that was renamed.
+  const wanted = new Set(outputs.map(([path]) => path));
+  const stale: string[] = [];
+  for (const [directory, extension] of [[`${revisionPath}/components`, '.md'], [`${revisionPath}/examples`, '.json'], ['parts', '.json']] as const) {
+    const path = join(output, directory);
+    if (!existsSync(path)) continue;
+    for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(extension)) continue;
+      const artifact = relative(output, join(entry.parentPath, entry.name));
+      if (!wanted.has(artifact)) stale.push(artifact);
+    }
+  }
+  // The catalogue of every part in one file, which the page read before it had `parts/`: nothing loads it now, and a build would still deploy it.
+  if (existsSync(join(output, 'catalog.json'))) stale.push('catalog.json');
   for (const [path, text] of outputs) {
     const target = join(output, path);
     if (existsSync(target) && readFileSync(target, 'utf8') === text) continue;

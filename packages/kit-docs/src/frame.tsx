@@ -10,14 +10,14 @@ const parent = window.parent;
 const origin = window.location.origin;
 
 function ExampleCanvas({ update }: { update: PreviewUpdate }) {
-  const { group, name, appearance, overrides, revision, tokenNames } = update;
+  const { group, name, appearance, overrides, revision, tokenNames, layout } = update;
   const Example = groups[group]?.[name];
   const stage = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    // Tell the page how tall the example is, so its frame fits it.
+    // Tell the page how tall the example is, so its frame fits it. A frame that fills has the height the page gave it: its stage is that tall.
     const element = stage.current;
-    if (!element) return;
+    if (!element || layout === 'fill') return;
     let last = -1;
     const observer = new ResizeObserver(() => {
       const height = Math.ceil(element.getBoundingClientRect().height);
@@ -28,7 +28,7 @@ function ExampleCanvas({ update }: { update: PreviewUpdate }) {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [layout]);
 
   useLayoutEffect(() => {
     // Put overrides on the document root so portals inherit them too.
@@ -38,13 +38,16 @@ function ExampleCanvas({ update }: { update: PreviewUpdate }) {
       if (value !== undefined) root.style.setProperty(token, value);
     }
 
-    const styles = getComputedStyle(root);
-    const values: TokenValues = {};
-    for (const token of tokenNames) {
-      values[token] = styles.getPropertyValue(token).trim();
+    // Only the frame that the page reads the tokens of is asked to.
+    if (tokenNames.length > 0) {
+      const styles = getComputedStyle(root);
+      const values: TokenValues = {};
+      for (const token of tokenNames) {
+        values[token] = styles.getPropertyValue(token).trim();
+      }
+      const reading: PreviewReading = { type: 'kit-preview:reading', revision, values };
+      parent.postMessage(reading, origin);
     }
-    const reading: PreviewReading = { type: 'kit-preview:reading', revision, values };
-    parent.postMessage(reading, origin);
 
     return () => {
       for (const [token] of entries) root.style.removeProperty(token);
@@ -53,7 +56,7 @@ function ExampleCanvas({ update }: { update: PreviewUpdate }) {
 
   return (
     <ThemeProvider themeId={appearance.theme} density={appearance.density} textSize={appearance.textSize}>
-      <main className="canvas-content">
+      <main className="canvas-content" data-layout={layout}>
         <div className="canvas-stage" ref={stage}>
           <MenuHost>{Example ? <Example key={`${group}/${name}`} /> : <p>Example not found.</p>}</MenuHost>
         </div>

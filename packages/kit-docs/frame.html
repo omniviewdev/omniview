@@ -6,7 +6,8 @@
     <title>Omniview Kit live preview</title>
     <style>
       body { margin: 0; }
-      /* The frame is as tall as .canvas-stage. The main element fills any extra height the page gives the frame, in the same surface. */
+      /* The frame is as tall as .canvas-stage unless the page fixes its height. The main element fills any extra height the page gives the frame, in the same surface.
+         How the example sits in it is the example's layout: centered (this), padded, or fill. */
       .canvas-content {
         box-sizing: border-box;
         min-height: 100vh;
@@ -24,6 +25,14 @@
         text-align: center;
       }
       .canvas-stage > * { margin-inline: auto; text-align: start; vertical-align: middle; }
+      /* padded: at the top and the start of the frame, with room around it. */
+      [data-layout='padded'] { justify-content: flex-start; }
+      [data-layout='padded'] .canvas-stage { padding: 16px; text-align: start; }
+      [data-layout='padded'] .canvas-stage > * { margin-inline: 0; }
+      /* fill: the example is the frame's whole area, as the view it is a part of would be. */
+      [data-layout='fill'] { justify-content: flex-start; }
+      [data-layout='fill'] .canvas-stage { display: flex; flex-direction: column; height: 100vh; padding: 0; text-align: start; }
+      [data-layout='fill'] .canvas-stage > * { flex: 1 1 auto; min-height: 0; margin: 0; }
     </style>
   </head>
   <body>

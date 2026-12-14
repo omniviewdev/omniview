@@ -7,6 +7,7 @@ import MiniSearch from 'minisearch';
 import { displayName } from '../src/exampleName.ts';
 import { withoutUndefined } from '../src/propType.ts';
 import { encodeShard, indexOptions, SHARD_KINDS, type SearchDoc, type ShardName } from '../src/search/engine.ts';
+import { mainExport } from './nav.ts';
 
 export type SearchPart = {
   /** The public name: the key of the page and of `?component=`. */
@@ -100,7 +101,7 @@ export function searchDocs(input: SearchInput): Record<ShardName, SearchDoc[]> {
   // The row of a component shows its category and summary, which navigation already carries; the shard keeps only what it must.
   for (const entry of input.parts) {
     const alias = [...new Set([entry.part, ...entry.exports])].filter((name) => name !== entry.label).join(' ');
-    const main = [entry.part, `${entry.part}Host`, `use${entry.part}`].find((name) => entry.exports.includes(name)) ?? entry.exports[0] ?? entry.part;
+    const main = mainExport(entry.part, entry.exports);
     core.push({
       k: 'component', n: entry.label, p: entry.part, ...(main === entry.part ? {} : { a: main }),
       alias, keywords: keywords(entry.part), text: `${entry.category} ${plain(entry.summary)}`,

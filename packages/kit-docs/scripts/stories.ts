@@ -7,8 +7,9 @@ interface Catalog {
 
 /** Materialize static CSF exports before Storybook indexes the workshop. */
 export function writeStories(docs: URL) {
-  const catalog: Catalog = JSON.parse(readFileSync(new URL('public/catalog.json', docs), 'utf8'));
   const nav: NavFile = JSON.parse(readFileSync(new URL('public/nav.json', docs), 'utf8'));
+  // Every example, parity cases and those the page hides included: the page shows a part's own, Storybook shows them all.
+  const catalog: Catalog = JSON.parse(readFileSync(new URL(`public/revisions/${nav.revision}/catalog.json`, docs), 'utf8'));
   const placed = new Map(nav.sections.flatMap(({ categories }) => categories.flatMap(
     ({ label, parts }) => parts.map((entry) => [entry.part, { category: label, label: entry.label }] as const),
   )));
@@ -38,7 +39,7 @@ export function writeStories(docs: URL) {
     ));
     const layout = group === 'Button' ? ', parameters: { layout: "centered" }' : '';
     writeFileSync(new URL(`${group}.stories.ts`, output), [
-      '// Generated from public/catalog.json and public/nav.json. Do not edit.',
+      '// Generated from the pinned catalog.json and public/nav.json. Do not edit.',
       "import type { Meta, StoryObj } from '@storybook/react-vite';",
       "import { groups } from '../../content/registry.ts';",
       '',

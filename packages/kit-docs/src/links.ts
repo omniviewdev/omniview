@@ -1,7 +1,7 @@
 import { exampleSlug } from './exampleName.ts';
 
-/** The page of a part, at an anchor of it when given. */
-export const componentHref = (part: string, anchor?: string) => `?component=${encodeURIComponent(part)}${anchor ? `#${anchor}` : ''}`;
+/** The page of a part by its slug, under the site root, at an anchor of it when given: `components/data-table/#props`. */
+export const componentPath = (slug: string, anchor?: string) => `components/${slug}/${anchor ? `#${anchor}` : ''}`;
 
 /**
  * The anchors of a component page. Search links to them and the page reads them, so a record points at the same place whatever

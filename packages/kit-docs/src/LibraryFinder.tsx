@@ -1,17 +1,18 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
 import type { NavFile } from '../scripts/nav';
-import { componentHref } from './links';
+import { componentPath } from './links';
+import { PageLink } from './PageLink';
 
 export const noNav: NavFile = { revision: '', version: '', sections: [] };
 
-export type PartPlacement = { section: string; sectionId: string; category: string; categoryId: string; label: string; summary: string };
+export type PartPlacement = { section: string; sectionId: string; category: string; categoryId: string; label: string; summary: string; slug: string };
 
 /** Where each part sits in the sidebar: its section, category and display name. */
 export function indexNav(nav: NavFile): Map<string, PartPlacement> {
   return new Map(nav.sections.flatMap((section) => section.categories.flatMap((category) => category.parts.map((entry) => [
     entry.part,
-    { section: section.label, sectionId: section.id, category: category.label, categoryId: category.id, label: entry.label, summary: entry.summary },
+    { section: section.label, sectionId: section.id, category: category.label, categoryId: category.id, label: entry.label, summary: entry.summary, slug: entry.slug },
   ] as const))));
 }
 
@@ -47,6 +48,19 @@ const subscribeOpen = (listener: () => void) => {
   openListeners.add(listener);
   return () => void openListeners.delete(listener);
 };
+
+/** Open a category in the sidebar (or in the drawer, where there is no sidebar) and bring it into view. */
+export function revealCategory(id: string, drawer: HTMLDialogElement | null) {
+  setCategoryOpen(id, true);
+  const sidebar = window.matchMedia('(min-width: 901px)').matches;
+  if (!sidebar) openNavDrawer(drawer);
+  // The category's list is drawn once it is open.
+  requestAnimationFrame(() => {
+    const toggle = document.querySelector<HTMLElement>(`${sidebar ? '.library-rail' : '.library-finder-dialog'} [data-category="${CSS.escape(id)}"]`);
+    toggle?.scrollIntoView({ block: 'nearest' });
+    toggle?.focus({ preventScroll: true });
+  });
+}
 
 // Scroll the list, and only the list, so the current component is in view. A link already in view stays where it is.
 function revealCurrent(results: Element | null) {
@@ -103,12 +117,6 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
   const activeOpen = activeCategory === undefined || expanded(activeCategory);
   useEffect(() => revealCurrent(results.current), [part, activeOpen]);
 
-  function select(event: MouseEvent<HTMLAnchorElement>, name: string) {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    event.preventDefault();
-    onSelect(name);
-  }
-
   return (
     <nav className="library-finder" aria-label="Components">
       {heading}
@@ -139,6 +147,7 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
                     <button
                       type="button"
                       className="library-finder-toggle"
+                      data-category={category.id}
                       aria-expanded={isOpen}
                       aria-controls={listId}
                       onClick={() => setCategoryOpen(category.id, !isOpen)}
@@ -150,7 +159,7 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
                   </h3>
                   <ul className="library-finder-links" id={listId} hidden={!isOpen} role="list" aria-label={category.label}>
                     {shown.map((entry) => <li key={entry.part}>
-                      <a href={componentHref(entry.part)} aria-current={part === entry.part ? 'page' : undefined} onClick={(event) => select(event, entry.part)}>{entry.label}</a>
+                      <PageLink to={componentPath(entry.slug)} aria-current={part === entry.part ? 'page' : undefined}>{entry.label}</PageLink>
                     </li>)}
                   </ul>
                 </div>

@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { locate, resolveLocation, type PageEntry } from '../src/router.ts';
+
+const pages: PageEntry[] = [
+  { part: 'DataTable', slug: 'data-table' },
+  { part: 'Button', slug: 'button' },
+  { part: 'TabTooltip', slug: 'tab-tooltip', hidden: 'nav' },
+  { part: 'Retired', slug: 'retired', hidden: 'all' },
+];
+
+const at = (path: string, search = '', hash = '') => resolveLocation({ path, search, hash }, pages, 'Button');
+
+test('an address is read below the site root, whatever prefix the site is served under', () => {
+  const root = locate(new URL('https://kit.omniview.dev/components/data-table/#props'), new URL('https://kit.omniview.dev/'));
+  const preview = locate(new URL('https://kit-preview.omniview.dev/pr-12/components/data-table/?theme=light#props'), new URL('https://kit-preview.omniview.dev/pr-12/'));
+  assert.deepEqual(root, { path: 'components/data-table/', search: '', hash: '#props' });
+  assert.deepEqual(preview, { path: 'components/data-table/', search: '?theme=light', hash: '#props' });
+  assert.equal(locate(new URL('https://kit-preview.omniview.dev/pr-12/'), new URL('https://kit-preview.omniview.dev/pr-12/')).path, '');
+});
+
+test('a component page is its slug, and a page the sidebar hides is still a page', () => {
+  assert.deepEqual(at('components/data-table/'), { kind: 'component', part: 'DataTable' });
+  assert.deepEqual(at('components/data-table'), { kind: 'component', part: 'DataTable' });
+  assert.deepEqual(at('components/tab-tooltip/'), { kind: 'component', part: 'TabTooltip' });
+});
+
+test('an older ?component= link goes to the page, in any case, keeping the hash and the other parameters', () => {
+  assert.deepEqual(at('', '?component=DataTable', '#props'), { kind: 'redirect', to: 'components/data-table/#props' });
+  assert.deepEqual(at('', '?component=datatable&theme=light', '#prop-onRowActivate'), { kind: 'redirect', to: 'components/data-table/?theme=light#prop-onRowActivate' });
+  assert.deepEqual(at('', '?theme=light&component=data-table'), { kind: 'redirect', to: 'components/data-table/?theme=light' });
+});
+
+test('a slug in the wrong case goes to the page\'s own address', () => {
+  assert.deepEqual(at('components/Data-Table/', '', '#usage'), { kind: 'redirect', to: 'components/data-table/#usage' });
+});
+
+test('the root opens the home part, with the query and the hash it came with', () => {
+  assert.deepEqual(at('', '?theme=light'), { kind: 'redirect', to: 'components/button/?theme=light' });
+  assert.deepEqual(resolveLocation({ path: '', search: '', hash: '' }, pages, undefined), { kind: 'redirect', to: 'components/data-table/' });
+});
+
+test('a name that is no component, and a part with no page, are missing', () => {
+  assert.deepEqual(at('', '?component=Dialog'), { kind: 'missing', name: 'Dialog' });
+  assert.deepEqual(at('components/dialog/'), { kind: 'missing', name: 'dialog' });
+  assert.deepEqual(at('components/retired/'), { kind: 'missing', name: 'retired' });
+  assert.deepEqual(at('', '?component=Retired'), { kind: 'missing', name: 'Retired' });
+  assert.deepEqual(at('foundations/tokens/'), { kind: 'missing', name: 'foundations/tokens/' });
+});

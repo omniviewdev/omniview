@@ -3,9 +3,58 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 export type SourceFile = { name: string; code: string };
-export type ExampleSource = { group: string; name: string; caption?: string; files: SourceFile[]; path: string; line: number };
+
+/** How a preview sits in its frame: `centered` in it, `padded` at its top, or `fill`ing it (no padding, a frame of its own height). */
+export const PREVIEW_LAYOUTS = ['centered', 'padded', 'fill'] as const;
+export type PreviewLayout = (typeof PREVIEW_LAYOUTS)[number];
+
+/** The frame heights an example may ask for with `@height`, in pixels. */
+export const PREVIEW_HEIGHTS = { min: 120, max: 1200 } as const;
+
+export type ExampleSource = {
+  group: string;
+  name: string;
+  caption?: string;
+  files: SourceFile[];
+  path: string;
+  line: number;
+  /** `@layout fill|centered|padded`: where the part's category has none, this is the example's own. */
+  layout?: PreviewLayout;
+  /** `@height 480`: the frame is this tall, whatever the example's content is. */
+  height?: number;
+  /** `@hidden`: the example is for Storybook only; the page and the search leave it out. */
+  hidden?: true;
+};
 
 type Input = { group: string; path: string; exportName?: string; name?: string };
+
+/** What the JSDoc of an example says of how the page shows it. A tag that does not parse fails the build: it would otherwise be a silent no-op. */
+export function previewTags(tags: readonly ts.JSDocTag[], where: string): Pick<ExampleSource, 'layout' | 'height' | 'hidden'> {
+  const found: { layout?: PreviewLayout; height?: number; hidden?: true } = {};
+  for (const tag of tags) {
+    const value = ts.getTextOfJSDocComment(tag.comment)?.trim() ?? '';
+    switch (tag.tagName.text) {
+      case 'layout': {
+        const layout = PREVIEW_LAYOUTS.find((candidate) => candidate === value);
+        if (!layout) throw new Error(`${where}: @layout takes ${PREVIEW_LAYOUTS.join(', ')}; it has "${value}"`);
+        found.layout = layout;
+        break;
+      }
+      case 'height': {
+        const height = /^\d+$/.test(value) ? Number(value) : NaN;
+        if (!(height >= PREVIEW_HEIGHTS.min && height <= PREVIEW_HEIGHTS.max)) {
+          throw new Error(`${where}: @height takes a whole number of pixels from ${PREVIEW_HEIGHTS.min} to ${PREVIEW_HEIGHTS.max}; it has "${value}"`);
+        }
+        found.height = height;
+        break;
+      }
+      case 'hidden':
+        found.hidden = true;
+        break;
+    }
+  }
+  return found;
+}
 
 function hasExport(node: ts.Node) {
   return ts.canHaveModifiers(node) && ts.getModifiers(node)?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword);
@@ -172,6 +221,7 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
         group, name: name ?? identifier, files, path,
         line: ast.getLineAndCharacterOfPosition(statement.getStart(ast)).line + 1,
         ...(caption ? { caption } : {}),
+        ...previewTags(ts.getJSDocTags(statement), `${group}.${name ?? identifier}`),
       };
     });
   });

@@ -1,23 +1,28 @@
 import type { IconName } from '@omniviewdev/kit';
-import { anchors, componentHref } from '../links.ts';
+import { slugify } from '../../scripts/nav.ts';
+import { anchors, componentPath } from '../links.ts';
 import type { SearchKind, Stored } from './engine.ts';
 
+const page = (part: string, anchor?: string) => componentPath(slugify(part), anchor);
+
 /**
- * Where choosing a record goes. A part's page takes the anchors of `links.ts`; the pages the reference does not have yet (a
- * guide, an export no part owns) open the pinned Markdown that agents read, which is also what they are generated from.
+ * Where choosing a record goes, under the site root (`components/data-table/#prop-selection`). A part's page takes the anchors of
+ * `links.ts`; the pages the reference does not have yet (a guide, an export no part owns) open the pinned Markdown that agents
+ * read, which is also what they are generated from.
  */
 export function hrefOf(hit: Stored, revision: string): string {
   const part = hit.p ?? '';
   switch (hit.k) {
-    case 'component': return componentHref(part);
-    case 'example': return componentHref(part, anchors.example(hit.n));
-    case 'prop': return componentHref(part, anchors.prop(hit.n));
-    case 'usage': return componentHref(part, 'usage');
+    case 'component': return page(part);
+    case 'example': return page(part, anchors.example(hit.n));
+    case 'prop': return page(part, anchors.prop(hit.n));
+    case 'usage': return page(part, 'usage');
     // A token no part reads has nothing to inspect: open the part that shows it in a theme.
-    case 'token': return componentHref(part, hit.u ? anchors.token(hit.n) : undefined);
-    case 'icon': return componentHref('Icon', anchors.example('All Glyphs'));
-    case 'theme': return componentHref('ThemeGallery', anchors.example(hit.n));
-    case 'export': return part ? componentHref(part) : `revisions/${revision}/api.md`;
+    case 'token': return page(part, hit.u ? anchors.token(hit.n) : undefined);
+    case 'icon': return page('Icon', anchors.example('All Glyphs'));
+    // The gallery has an example for some of the themes and not for the rest: a theme opens the gallery, where they all are.
+    case 'theme': return page('ThemeGallery');
+    case 'export': return part ? page(part) : `revisions/${revision}/api.md`;
     case 'guide': return hit.a ?? '';
   }
 }
