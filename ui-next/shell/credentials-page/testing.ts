@@ -182,7 +182,7 @@ export type World = {
   /** The leases of the issuers that revoke, newest first, as the host's journal lists them; absent, none. */
   readonly revocations?: readonly WireRevocation[] | undefined;
   /** What a reset says that it could not revoke before it erased the store (the answer of the reset, and no other status, carries it). */
-  readonly resetLoss?: { readonly unrevoked: number; readonly unrevokedUntil?: string | undefined } | undefined;
+  readonly resetLoss?: { readonly unrevoked?: number; readonly unrevokedUntil?: string; readonly unrevocable?: number; readonly unrevocableUntil?: string } | undefined;
   /** The issuers the plugins that run declare; absent, the twin's own table. */
   readonly issuers?: readonly WireIssuer[] | undefined;
   /** What each issuer offers, by `plugin/issuer`; absent, the twin's own table. */

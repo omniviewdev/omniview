@@ -1021,6 +1021,25 @@ describe('the reset of the credential store', () => {
     expect(snapshot(store).body).not.toMatchObject({ kind: 'panel', panel: { id: 'reset' } });
   });
 
+  it('says the leases that could never be revoked in the panel of a reset that lost no revocation, so that nothing is not read as nothing that stays valid', async () => {
+    const { store, show } = setup({ ...damaged(), resetLoss: { unrevocable: 2 } });
+    show();
+    await idle(store);
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({
+      reset: 'done',
+      body: {
+        kind: 'panel',
+        panel: {
+          id: 'reset',
+          tone: 'warning',
+          line: 'Every stored credential is erased. 2 leases that could never be revoked (the issuer cannot revoke them, or Omniview gave up on them) are not counted as lost, and may stay valid until they expire.',
+        },
+      },
+    });
+  });
+
   it('says a build with no keychain was reset, though its status is what it was, and shows that status again once a person reads', async () => {
     const { store, show } = setup({ ...filled(NOW), status: unusable('no-custody', 'user') });
     show();

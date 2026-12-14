@@ -973,6 +973,16 @@ nothing records them any more; the last can be valid until TIME` (`unrevoked` an
 there was none). A store that cannot be read gives no login to sign in with, so a
 lease that is revoked by one is among them.
 
+The count is of the revocations that the reset lost, so a lease that could never be
+revoked is not in it: one whose issuer states that it cannot revoke it, and one that
+the host gave up on (`unknown`, or `failed` in `credentials revocations`). Such a lease
+can be valid until it expires all the same, so the command says them apart, even when
+no revocation was lost: `N leases that could never be revoked (the issuer cannot
+revoke them, or the host gave up on them) are not counted as lost, and can be valid
+until they expire; the last can be valid until TIME` (`unrevocable` and
+`unrevocableUntil` of the answer). They are counted from the journal, while it is
+there, and a journal that cannot be read tells none.
+
 `credentials delete` of a credential that an issuer signs in with does the same for
 that credential, for at most ten seconds, before it deletes it: the leases that were
 made with it are ended and revoked while it still exists. What the issuer did not

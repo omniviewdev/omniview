@@ -265,12 +265,25 @@ describe('what a delete and a reset leave', () => {
 
 describe('resetLossSaid', () => {
   it('says how many leases could not be confirmed revoked before the store was erased, that nothing records them, and until when they may stay valid', () => {
-    expect(resetLossSaid({ count: 2, until: at(60) })).toBe(
+    expect(resetLossSaid({ count: 2, until: at(60), unrevocable: 0, unrevocableUntil: undefined })).toBe(
       `2 leases could not be confirmed revoked before the store was erased, and nothing records them any more. They may stay valid until ${stampOf(at(60))} at the latest.`,
     );
-    expect(resetLossSaid({ count: 1, until: at(5) })).toBe(
+    expect(resetLossSaid({ count: 1, until: at(5), unrevocable: 0, unrevocableUntil: undefined })).toBe(
       `1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${stampOf(at(5))} at the latest.`,
     );
-    expect(resetLossSaid({ count: 3, until: undefined })).toBe('3 leases could not be confirmed revoked before the store was erased, and nothing records them any more.');
+    expect(resetLossSaid({ count: 3, until: undefined, unrevocable: 0, unrevocableUntil: undefined })).toBe('3 leases could not be confirmed revoked before the store was erased, and nothing records them any more.');
+  });
+
+  it('says, apart from them, the leases that could never be revoked, which are not counted as lost, and alone where no revocation was lost: a count of none is not read as none that stays valid', () => {
+    expect(resetLossSaid({ count: 0, until: undefined, unrevocable: 2, unrevocableUntil: at(90) })).toBe(
+      `2 leases that could never be revoked (the issuer cannot revoke them, or Omniview gave up on them) are not counted as lost, and may stay valid until they expire, ${stampOf(at(90))} at the latest.`,
+    );
+    expect(resetLossSaid({ count: 0, until: undefined, unrevocable: 1, unrevocableUntil: undefined })).toBe(
+      '1 lease that could never be revoked (the issuer cannot revoke it, or Omniview gave up on it) is not counted as lost, and may stay valid until it expires.',
+    );
+    expect(resetLossSaid({ count: 1, until: at(5), unrevocable: 1, unrevocableUntil: at(9) })).toBe(
+      `1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${stampOf(at(5))} at the latest. ` +
+        `1 lease that could never be revoked (the issuer cannot revoke it, or Omniview gave up on it) is not counted as lost, and may stay valid until it expires, ${stampOf(at(9))} at the latest.`,
+    );
   });
 });
