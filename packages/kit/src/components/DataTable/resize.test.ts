@@ -42,6 +42,43 @@ describe('the plan while a column is dragged', () => {
   });
 });
 
+// The pins hold across a run of widths, and the width the column has is in it: both ends are searched outward from there. A column declared before the identity is pinned with it only while the two together
+// stay within half of the container, so narrowing a wide identity can add a pin as widening it can drop one.
+describe('how far a column may be dragged where narrowing it pins more', () => {
+  const kind = fixed('kind', 60);
+  const inputs = [select, kind, identity(400), text('group', 200), text('owner', 240)];
+  const NAME = 2;
+  const limits = (available: number, slot = NAME) => widthLimits({ inputs, plan: planFit(inputs, available), available }, slot);
+
+  it('keeps the pins the plan has at the width it has: the selection column and the identity, and not the column between them', () => {
+    expect(planFit(inputs, 900).pinned).toEqual([true, false, true, false, false]);
+  });
+
+  it('is held to the run of widths where those pins hold, and not to the floor the first pin that narrowing adds would leave it: 345 to 758 px of 900', () => {
+    const resting = planFit(inputs, 900);
+    const { floor, ceiling } = limits(900);
+
+    // The selection column, the column before the identity and the identity take half of 900 px at 344: it is pinned with them from there down.
+    expect(floor).toBe(345);
+    expect(planWith(inputs, NAME, floor, 900).pinned).toEqual(resting.pinned);
+    expect(planWith(inputs, NAME, floor - 1, 900).pinned).toEqual([true, true, true, false, false]);
+    // The selection column and the identity leave 96 px of the 900 for the rest at 758: past it nothing is pinned.
+    expect(ceiling).toBe(758);
+    expect(planWith(inputs, NAME, ceiling, 900).pinned).toEqual(resting.pinned);
+    expect(planWith(inputs, NAME, ceiling + 1, 900).pinned.some((pinned) => pinned)).toBe(false);
+    expect(floor).toBeLessThanOrEqual(resting.widths[NAME] ?? 0);
+    expect(ceiling).toBeGreaterThanOrEqual(resting.widths[NAME] ?? 0);
+  });
+
+  it('is held to the floor, as before, where narrowing it adds no pin', () => {
+    // The column before the identity is wide: the identity can only be pinned with the selection column, narrow or wide.
+    const wide = [select, fixed('kind', 300), identity(400), text('group', 200), text('owner', 240)];
+    const plan = planFit(wide, 900);
+    expect(plan.pinned).toEqual([true, false, true, false, false]);
+    expect(widthLimits({ inputs: wide, plan, available: 900 }, NAME).floor).toBe(160);
+  });
+});
+
 describe('how far a column may be dragged', () => {
   const limits = (inputs: readonly FitInput[], slot: number, available: number) => widthLimits({ inputs, plan: planFit(inputs, available), available }, slot);
 

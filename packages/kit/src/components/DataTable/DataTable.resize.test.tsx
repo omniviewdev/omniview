@@ -772,6 +772,42 @@ describe('the identity column', () => {
   });
 });
 
+describe('the identity column, with a column before it that narrowing it would pin', () => {
+  const kind: DataTableColumn<Item> = { id: 'kind', header: 'Kind', fit: 'fixed', width: 60, cell: () => 'k' };
+  const lead = [kind, name, group, owner, count, actions];
+  // The selection column, then the column before the identity, then the identity.
+  const NAME = 2;
+  // 900 px: the selection column, 60 px of kind and 400 px of identity are over half of it, so only the selection column and the identity are pinned.
+  const wide = () => {
+    regionWidth = 900;
+    return mount({ columns: lead, selection: true, layout: { widths: { name: 400 } } });
+  };
+
+  it('is sized from the width it has: a key moves it 8 px, it is not snapped to 160', () => {
+    const table = wide();
+    expect(pinsOf(table.container).slice(0, 4)).toEqual(['0', null, '2', null]);
+    const handle = handleOf(table.container, 'name');
+    table.settle();
+    key(handle, 'ArrowRight');
+    key(handle, 'ArrowLeft', { shiftKey: true });
+    expect(table.changes.map(widthsOf)).toEqual([{ name: 408 }, { name: 376 }]);
+  });
+
+  it('is dragged from the width it has, and stops where narrowing it would pin the column before it: not at 160', () => {
+    const table = wide();
+    const handle = handleOf(table.container, 'name');
+    press(handle, 600);
+    moveTo(handle, 580);
+    expect(shown(table.container)[NAME]).toBe(380);
+    moveTo(handle, -400);
+    // Half of 900 px holds the selection column, the 60 px column and the identity down to 345 px.
+    expect(shown(table.container)[NAME]).toBe(345);
+    release(handle, -400);
+    expect(table.changes.map(widthsOf)).toEqual([{ name: 345 }]);
+    expect(pinsOf(table.container).slice(0, 4)).toEqual(['0', null, '2', null]);
+  });
+});
+
 // The owner files what it is told column by column, and a column it names is one the person has SEEN: the table draws the ones it names first, in the order it names them, and the ones it does not name after the
 // column declared before them. A width that names a column without the order names it first among the ones the person has seen, and the next column sized is put after it: sizing two columns moved them.
 describe('a width is not a place', () => {
