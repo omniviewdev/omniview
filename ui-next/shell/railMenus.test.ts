@@ -30,6 +30,13 @@ describe('overflowItems', () => {
     expect(hide).toHaveBeenLastCalledWith('b', false);
   });
 
+  it('says the brand of each entry in both lists, so that the menu draws the mark the rail draws', () => {
+    const branded = [{ ...entry('a'), brand: 'postgresql' }, entry('b', true)];
+    const items = overflowItems(branded, [branded[1], branded[0]], { select: vi.fn(), hide: vi.fn() });
+    expect(((group(items, 'more')?.items ?? []) as MenuAction[]).map((item) => item.brand)).toEqual([undefined, 'postgresql']);
+    expect(((group(items, 'show')?.items ?? []) as MenuCheckbox[]).map((item) => item.brand)).toEqual(['postgresql', undefined]);
+  });
+
   it('has only the checkboxes when every entry fits, and only the choices where the rail cannot be arranged', () => {
     const select = vi.fn();
     expect(overflowItems(list, [], { select, hide: vi.fn() }).map((item) => item.kind)).toEqual(['group']);
@@ -84,10 +91,11 @@ describe('menuRevision', () => {
     expect(menuRevision([a, b, c, d].map((one) => ({ ...one, status: 'error' as const, problem: 'It did not load.' })), [b])).toBe(first);
   });
 
-  it('changes with the order, a name, a glyph, whether an entry is on the rail, and which entries the overflow menu lists', () => {
+  it('changes with the order, a name, a glyph, a brand, whether an entry is on the rail, and which entries the overflow menu lists', () => {
     expect(menuRevision([c, a, b, d], [b])).not.toBe(first);
     expect(menuRevision([{ ...a, label: 'Another' }, b, c, d], [b])).not.toBe(first);
     expect(menuRevision([{ ...a, icon: 'layers' }, b, c, d], [b])).not.toBe(first);
+    expect(menuRevision([{ ...a, brand: 'postgresql' }, b, c, d], [b])).not.toBe(first);
     expect(menuRevision([a, { ...b, hidden: false }, c, d], [b])).not.toBe(first);
     expect(menuRevision([a, b, c, d], [b, d])).not.toBe(first);
   });

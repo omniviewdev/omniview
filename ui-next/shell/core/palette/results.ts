@@ -36,6 +36,8 @@ export type Cand = {
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;
+  /** The brand mark of the row (`Candidate.brand`), or that of its plugin where the row has no glyph of its own. */
+  readonly brand: string | undefined;
   /** What the row is about, for its glyph (`Candidate.subject`), read: a closed, bounded copy, or none. */
   readonly subject: VisualSubject | undefined;
   readonly noun: string;
@@ -201,6 +203,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     aliases,
     icon: nonEmpty(raw.icon) ?? owner.pluginIcon ?? '',
     tone: isTone(raw.tone) ? raw.tone : 'neutral',
+    brand: nonEmpty(raw.brand) ?? (nonEmpty(raw.icon) === undefined ? owner.pluginBrand : undefined),
     subject: normaliseSubject(raw.subject),
     noun: nonEmpty(raw.noun) ?? NOUNS[kind],
     route,
@@ -287,7 +290,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
     ...(cand.resourceContext === undefined ? {} : { resourceContext: cand.resourceContext }),
-    tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }) }),
+    tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }), ...(cand.brand === undefined ? {} : { brand: cand.brand }) }),
     plugin: cand.plugin,
     route: cand.route,
     action: Object.freeze(actionOf(cand)),
