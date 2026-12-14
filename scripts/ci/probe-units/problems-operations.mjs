@@ -33,14 +33,15 @@ export const units = [
   },
 
   // The negative controls of the page: rows a third of a row high and a region that cannot scroll (the rows mounted and the last row reached), a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px
-  // down, a count in another colour, an ellipsis taken from every cell, the cut taken from the fixed columns, long words in one column only (the premise of the layout), a button with no name, buttons that are no Tab stop, a row that
-  // opens twice, a shift-click that opens another subject, and a scene that throws (an error of the scene is no detection by the assertion the scene is for).
+  // down, a count in another colour, an ellipsis taken from every cell, the cut taken from the fixed columns, a Columns command 4 px out of its place in the column of tools (`geometry.rail`), a table wider than its room (`layout.fit`),
+  // long words in one column only (the premise of the layout), a button with no name, buttons that are no Tab stop, a row that opens twice, a shift-click that opens another subject, and a scene that throws (an error of the scene is no
+  // detection by the assertion the scene is for).
   {
     id: 'problems-operations-controls-page',
     name: 'Probe that the Problems and Operations probe sees a page that is wrong',
     script: 'ui-next/shell/probes/problems-operations-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'count-colour', 'clip-off', 'spill', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
+    controls: ['tiny-rows', 'no-scroll', 'tall-rows', 'footer-up', 'footer-words', 'dot-down', 'count-colour', 'clip-off', 'spill', 'rail-moved', 'fit-overflow', 'long-one', 'no-name', 'no-stop', 'open-twice', 'shift-other', 'scene-throws'],
     plants: 'page',
     seconds: 120,
   },

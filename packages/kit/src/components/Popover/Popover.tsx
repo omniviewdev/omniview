@@ -25,6 +25,8 @@ export type PopoverProps = {
   readonly align?: 'start' | 'end' | undefined;
   /** Work is under way (a capture, a transfer): the glyph that starts the face turns, where motion is allowed. Reduced motion stills it. It is for the eye only: `aria-busy` tells a screen reader to wait for the button, so it is not set; say the state in `description`. */
   readonly busy?: boolean | undefined;
+  /** The trigger is the square icon command of a toolbar (28 px, the size of `IconButton`) and `face` is one glyph, where the default is the quiet 24 px row command that holds glyphs and short values. The name is `label` either way. */
+  readonly iconOnly?: boolean | undefined;
   /** What the panel holds. It is drawn only while the panel is open, so a closed popover holds nothing. */
   readonly children?: ReactNode;
 } & ExpandState &
@@ -36,7 +38,7 @@ export type PopoverProps = {
  * inert, and the panel goes when something else is used (a press or the focus elsewhere). The focus moves into it when it opens; Escape closes it and gives the focus back to the trigger. Controlled (`open` and `onOpenChange`) or
  * uncontrolled (`defaultOpen`). Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
  */
-export function Popover({ label, description, face, width = 'standard', align = 'start', busy, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
+export function Popover({ label, description, face, width = 'standard', align = 'start', busy, iconOnly, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const trigger = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
@@ -57,7 +59,8 @@ export function Popover({ label, description, face, width = 'standard', align = 
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="ghost"
         data-ov-tone="neutral"
-        data-ov-size="row"
+        data-ov-size={iconOnly === true ? 'standard' : 'row'}
+        data-ov-shape={iconOnly === true ? 'icon' : undefined}
         data-ov-part="popover-trigger"
         data-ov-busy={busy === true ? 'true' : undefined}
         aria-label={label}

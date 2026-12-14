@@ -1,0 +1,65 @@
+# TC-host-tables: column choices for the host's own tables
+
+Goal: the Operations and Problems tools of the panel, the Extensions page and the Credentials and Connections lists get the column features of #1121 (kit `layout`/`onLayoutChange`, `ColumnChooser`, the per-scope `ColumnLayoutStore`). They have no owner plugin, so the store needed an owner and a place to keep its document that are not a plugin's.
+Worktree: `/Users/joshuapare/Repos/omniviewdev/worktrees/host-table-columns`. Branch: `host-table-columns` (from origin/main ae58f7ae6). Part of the TC row (`TC-columns.md`, `TC-columns-plan.md`).
+
+## Log
+- 2026-12-14: surfaces read, route for the host's persistence chosen (below), red tests committed (4a7bb8aea), kit icon command, backend, hooks, five surfaces committed (a60540ad9). Real host (browser server mode, Chromium) driven by hand: the Extensions page and the two panel tools.
+- 2026-12-14: real host driven again in WebKit (browser server mode): the same Extensions run (hide a column, widen one by key, one write per burst to `states.main.columns`, a reload draws it).
+- 2026-12-14: PT1 probe (`problems-operations-probe.mjs`) gained the section `rail` (`geometry.rail`, `layout.fit`) over a fixture that keeps the store (`?columns=1`), with the controls `rail-moved` and `fit-overflow`; both engines pass, both controls are detected by their own assertion alone and pass undetected with it off.
+- 2026-12-14: the Operations body's one-cell grid kept as the box beside the column of tools (the failure notice centres itself in the height it is given); a guard that a changed record draws one row with the choices on the screen (fails when the layout is a new object at each render).
+- 2026-12-14: checks. Unit tests (`ui-next/shell/panel`, `credentials-page`, `plugins/host`, `page`: 316 files, 9567 passed, 3 skipped), `task check:ui-typecheck`, the kit `verify` (generate check, typecheck, CSS lint, tests, build, API check), eslint over the touched directories, `lint:ui-policy`, `lint:css`, the React Compiler guard test: pass. Probes `problems-operations,credentials,kit` (14 units, both engines): the Credentials unit and its nine control units pass; PT1 and the kit probe fail exactly as at the merge base ae58f7ae6 (below). Seam `problems-operations`: the phase and its 26 controls pass in both engines; seam `extensions` and `session`: pass in both engines. The seam `connections` phase fails at the merge base too.
+
+## Where the host keeps the choices (decision, with the routes looked at)
+The store is the plugins' (`page/columnLayout/store.ts`: snapshot per scope, optimistic overlay, one write per burst, conflict re-read, no write before a read), under its own owner (`HOST_OWNER`, which no plugin id can equal: it has a colon). What is new is the backend it reads and writes through (`plugins/host/windowColumnLayout.ts`).
+
+| Route | Verdict |
+|---|---|
+| A plugin's saved data (`pluginData`, `<state root>/plugins/<id>/data/<key>.json`, revision swap, `plugin/data/changed`) with the owner `host` | Not used. The key would live in `plugins/host/data/`, a directory that the plugin manager's startup scan treats as a plugin to load (`planPluginLoads`, `backend/pkg/plugin/manager.go`; [INFERENCE: not run]). It would need Go to reserve the id. |
+| The host's settings service (`internal/settings`, a category in Go) | Not used. A category, a validator and `task bindings` for a document the page owns, and no revision to swap over. |
+| `localStorage` | Not used. `shell/session/README.md` says why: the origin is shared by every instance and channel, and the state root's isolation does not apply. |
+| The window service's slots (`backend/window`: `GetState`, `SaveState`, persisted to `windows.json`) | Used, in the main window's slots (below). The session, the notices and the scope choices are there already. No Go. |
+
+**windows.json is per window, so the slot is the main window's.** `states` in `windows.json` is `window name -> slot -> JSON`, and a window's slots are its own. A slot in each window's own state would not follow a person into a window they tear a tab off to (the plugins' lists do: their document is the plugin's, in the state root). The main window is the one name every window can name and the service accepts a write for any registered name, so the `columns` slot is `states.main.columns`, read and written by every window. Checked against `backend/window/service.go`: the main window is registered at start with `session.States["main"]`, `SaveState` stores any registered window's slot and schedules the write, `GetState('main')` from another window releases no restore (the gate is the name of the window whose frontend just loaded).
+
+Two differences from the plugins' lists, both written in `windowColumnLayout.ts` and the `ui-next/page` README:
+- The window service tells no window that a slot changed (the plugins' data has `plugin/data/changed`). A window reads the slot when it starts and sees another window's later choice when it next starts or when it writes (the store re-applies its own write over what is there). An open second window does not follow the first live.
+- A swap is a read and a write, not one call under the host's lock. Two windows writing within one round trip can lose the earlier choice. [INFERENCE: the interleaving is read from the code, not stressed.] The store already re-applies a write that loses a revision check; this is the same choice made twice within a few milliseconds.
+
+## What was built
+- Kit: `Popover` and `ColumnChooser` take `iconOnly` (the 28 px icon command of a column of tools, named by the label, tooltip from the caller's `data-ov-tip`). Example `InToolColumn`, API report.
+- `page/columnLayout/hostColumns.tsx`: `HOST_OWNER`, `HOST_SCOPES`, `useHostColumnLayout(scope)` (the binding a list page takes), `useHostColumns(scope, columns, seat)` (layout, `onLayoutChange`, the Columns command for its seat, `waiting`).
+- `plugins/host/windowColumnLayout.ts`, `columnLayouts.ts`: the backend over the slot; `productionColumnLayouts` routes the host's owner to it; `activateColumnLayouts` starts the host's store with the window.
+- `shell/panel/ToolColumn.tsx`: the mock's `.panel__tools` column (40 px, 28 px commands 4 px apart), used by Operations and Problems. Logs and Terminal draw theirs themselves and are not touched.
+- PT1 probe: the fixture takes `?columns=1` (the window's store over the production backend, its slot in memory), and the section `rail` reads the column against the mock's numbers (width, where the first command stands and its size, where the data view starts and its width) and that the table does not scroll sideways at the sizes of the window. Controls `rail-moved` (a command 4 px out of its place: `geometry.rail`) and `fit-overflow` (a table of 2400 px: `layout.fit`) are in the unit `problems-operations-controls-page` and the manifest.
+- The five surfaces. Scopes: `host:operations`, `host:problems`, `host:extensions`, `host:credentials`, `host:connections`.
+
+## Columns, required, defaultHidden
+- The identity column of each table is required by the kit's own rule (the first `fit: 'id'` is required without saying so), and the trailing commands column is neither listed nor movable. Nothing more was marked, except the Extensions page's `On` switch: `required` and `resizable: false` (it is the page's one control on a row, at 64 px).
+- No column is `defaultHidden` and no data column was added. Every existing column of the six tables is in the mock or in the page's design, and a column that is not there would be a new design (the connection's key, for one, is never drawn on the Connections list). Candidates a later row could offer hidden: Credentials Created, Revision, Issuer; Connections Plugin; Operations the cause of a failure; Problems the full sentence.
+
+## Mock deviations
+- The panel's Problems and Operations bodies had no column of tools. The mock draws one at the left of every tool's body (`.panel__tools`, `shell-regions.js` 314-320; `mock-problems-operations.json`: rail `[5, 639, 40, 229]`, first command `[11, 643, 28, 28]`, content `[45, 639, 1390, 229]` at 1440 x 900, in the empty and the row states), with Filter and Copy (Problems) and Filter, Sort and Clear (Operations), none of them built. Columns is the first command of that column, so the table now starts 40 px in and is 1390 px wide, which is the mock's own content box; before, it was 1430 px, 40 px wider than the mock's. The mock has no Columns command. Measured in the real host, Chromium 1440 x 900: the command is at `[11, 643, 28, 28]` in both tools.
+- Put in a toolbar lane under the panel header instead, the command would have added a row of 28 px to a body 229 px high (the mock's lanes are the filter row and the toolbar of the tool, neither built), so the column of tools was the better seat. The mock's `Panel options` menu (after Hide panel) holds session commands and Reset layout, not columns.
+- Extensions: the toolbar lane now has an end group (Columns), so it takes the rest of the line where a lane with a search alone is as wide as the search (280 px; kit `DataView`/`WorkspaceToolbar`). The page is the host's own and has no mock.
+
+## Narrow panels
+Resize floors (kit): 160 px for the identity, 72 px for a text column, the header or the declared width for a fixed one, and a fixed column only grows. With the 40 px column of tools the Operations table needs 160 + 128 + 160 + 152 + 144 + 104 + 76 = 924 px against 1230 at 1280 x 800 (1270 less 40) and 1390 at 1440; Problems needs 160 + 144 + 200 + 48 = 552. Both fit at the supported viewports with room to give. At 800 x 600 (not a supported size: the native minimum is 1280 x 800, decision A15) Operations needs 924 against 750 and scrolls sideways with its identity column pinned, as it did at 790 before.
+
+## Dev tools
+- `/tmp/htc-live.mjs` (not committed): drives the real host in browser server mode with Playwright (`HOME=<temp> OMNIVIEW_CHANNEL=feature-ui-next WAILS_SERVER_PORT=34321 bin/Omniview-server`, built with `OMNIVIEW_UI=next task build:server`): the Extensions page, the panel tools, `windows.json`, a reload.
+
+## Backend catalog
+- TANGENTIAL, `backend/window` (`service.go` `SaveState`/`GetState`): no compare-and-swap on a slot and no change event. With either, the host's tables would follow across windows live and swap atomically, as a plugin's lists do. Interim: the swap checks the text it read; a window reads at its start.
+
+## Failing at the merge base too (ae58f7ae6, built in a throwaway worktree and run the same way)
+- Kit probe (`kit`): 343 failure lines in both (the error colour `rgb(251, 131, 137)` against the mock's `rgb(245, 126, 132)`, borders, `MiddleEllipsis` selection copies, a 404 for a plugin icon), the same count in the same families. Nothing of it is in a component this branch touches.
+- PT1 probe: the same 11 failures in both, word for word: `commits.arrive` in WebKit for both tools (two commits where one is wanted), a `ResizeObserver loop` page error in WebKit, `geometry.tab` (the Operations error dot's colour) at the three sizes in both engines, `layout.overlap` at 800 x 600 (not a size of the window) in both. The three geometry controls of its page unit (`tall-rows`, `footer-up`, `footer-words`) fail only through that `geometry.tab` red ("1 other failures"), at the base as here.
+- Seam phase `connections`: `timed out after 15000 ms waiting for the window to ask the host to start south` (`seam.check.mjs` 5017, the command palette), in both engines at the base and here. The `problems-operations` phase after it passes here in both engines.
+
+## Not verified
+- Native WKWebView (the host's own window): the real host was driven in browser server mode, Chromium and WebKit, on the Extensions page and the two panel tools in their empty state. Rows in the two tools, the Credentials list and the Connections list are unit-tested (and the two tools' rows, rail and fit are probed with a store in memory); the real host had no keychain (`No keychain`), so the Credentials list did not draw.
+- Two windows at once (the slot shared across them, a swap lost between them), and a window closed within about one round trip of a choice (the write may not have gone). [INFERENCE: read from the code, not stressed.]
+- The Credentials page probe draws no store, so the Columns seat of the Credentials and Connections lists is as `ListPage` already draws it and is not probed here.
+- The PT1 units were run twice: once in the 14-unit run (before the `rail` section's controls were added to the unit) and the section and both new controls by hand afterwards; the unit with the new controls was started again and stopped before it finished, to free the machine.
+- Not run: the full root `pnpm test` and `pnpm lint` (a whole-tree eslint does not fit in 4 GB here: the touched directories were linted), the table, fonts, tooltip, shell, strip, rail and detail probes (CI-equivalents of rule 17 that no file of this branch is in), the Pods cluster check, and the native wkperf. Windows and Linux engines.

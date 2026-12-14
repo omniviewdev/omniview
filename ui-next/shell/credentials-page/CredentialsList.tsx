@@ -2,6 +2,7 @@ import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status,
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
+import { HOST_SCOPES, useColumnLayoutWait, useHostColumnLayout } from '../../page/columnLayout';
 import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
@@ -190,6 +191,13 @@ export function CredentialsList({ snapshot, store, memory, commands }: ListProps
   const filters = filtersOf(pluginChoicesOf(snapshot.rows, marks));
   const definition = useMemo<ListFilterDefinition<Row>>(() => ({ ...DEFINITION, filters, commands }), [filters, commands]);
   const choice = useMemo<Choice>(() => ({ selected: snapshot.selected?.key, select: store.select, retry: store.retry }), [snapshot.selected?.key, store]);
+  // The columns the person chose are the host's own: its store, under this list's scope. The list is not drawn while the host's first read of them is out (at most `FIRST_READ_MS`), so that it is never drawn with the columns it declares and then moved.
+  const columnLayout = useHostColumnLayout(HOST_SCOPES.credentials);
+  const choosing = useColumnLayoutWait(columnLayout);
+  if (choosing) {
+    return null;
+  }
+
   return (
     <ChoiceContext value={choice}>
       <ListPage<Row>
@@ -198,6 +206,7 @@ export function CredentialsList({ snapshot, store, memory, commands }: ListProps
         source={source}
         memory={memory}
         ownerKey={OWNER}
+        columnLayout={columnLayout}
         onRowActivate={(row) => {
           store.select(row.key);
         }}

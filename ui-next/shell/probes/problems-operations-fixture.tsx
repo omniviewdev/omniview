@@ -7,6 +7,8 @@
 //   ?tool=problems   the tool on screen at the start: problems (default), operations, terminal or logs (the last two are tools with no sessions, so the panel says so: they stand for "another tool")
 //   ?open=1          whether the panel is open at the start (default 1); `0` is a hidden panel
 //   ?read=hold       what the host's `markRead` does: `hold` (default) records the call and leaves the record as it was, so a dot stays; `apply` is the host's: the record comes back read
+//   ?columns=1       the window keeps the person's choices of columns, as the real one does (`PluginHostScreen`): the host's store over the production backend (`slotBackend`), its slot kept in memory where the host keeps it in the
+//                    window service, started with the window. Each tool then draws its column of tools with the Columns command (default 0: the bodies as a window with no store draws them, which is what the other sections read)
 //   ?control=...     the probe's perturbations, each the fault one of its assertions is there to see (the others are made in the loaded page, by the probe, as stylesheets and one-off scripts):
 //                      per-record      what arrives, arrives one record at a time with a task between two (`arrive`): a producer that hands its records over as they come and not as one list
 //                      all-rows        the Operations snapshot is made of new row objects after the first change: a body that gives every row a new object on every change (a tick renders every row in view)
@@ -27,9 +29,12 @@ import '../../global.css';
 import { ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ColumnLayoutsContext, createColumnLayouts, HOST_OWNER, type ColumnLayouts } from '../../page/columnLayout';
 import { badgesOf } from '../../plugins/host/panelTools';
+import { slotBackend } from '../../plugins/host/windowColumnLayout';
 import type { ToolInput } from '../core/panel';
 import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
+import { browserLifecycle } from '../session';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
 import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import type { OpenSubject, Subject } from '../panel/subject';
@@ -43,6 +48,25 @@ const CONTROL = params.get('control') ?? '';
 const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
+const KEEPS_COLUMNS = params.get('columns') === '1';
+
+/** The window's stores of column choices, as `PluginHostScreen` makes them for the host's own tables: the production backend over a slot that is kept in memory (where the host keeps it in the window service), started with the window. */
+function hostLayouts(): ColumnLayouts | undefined {
+  if (!KEEPS_COLUMNS) {
+    return undefined;
+  }
+
+  let text: string | undefined;
+  const slot = {
+    read: async (): Promise<string | undefined> => text,
+    write: async (next: string): Promise<void> => {
+      text = next;
+    },
+  };
+  const layouts = createColumnLayouts({ backend: () => slotBackend(slot), lifecycle: browserLifecycle() });
+  layouts.activate(HOST_OWNER);
+  return layouts;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the window knows of plugins and connections: invented names. Two plugins with short names, and one whose name and connection are longer than any column.
@@ -539,17 +563,20 @@ if (CONTROL === 'all-rows') {
 
 Reflect.set(window, '__po', api);
 
+const layouts = hostLayouts();
 const root = createRoot(document.getElementById('root')!);
 root.render(
   <ThemeProvider>
-    <Profiler
-      id="window"
-      onRender={(_id, phase, actualDuration) => {
-        commits.push({ phase, actualDuration });
-      }}
-    >
-      <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
-    </Profiler>
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <Profiler
+        id="window"
+        onRender={(_id, phase, actualDuration) => {
+          commits.push({ phase, actualDuration });
+        }}
+      >
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
+      </Profiler>
+    </ColumnLayoutsContext.Provider>
     <TooltipHost />
   </ThemeProvider>,
 );

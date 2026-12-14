@@ -35,7 +35,11 @@
 //   geometry.head    the header row is the mock's 25 px
 //   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer at its bottom (it was below it, out of the panel, with 200 rows)
 //   geometry.foot    the footer is the mock's 33 px, says `N problems` / `N operations`, its words 12 px in and 9 px down, 16 px high, in the mock's colour, size and weight
+//   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
+//                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
 //   geometry.tab     a count on a tab is plain muted text 4 px after the label, in the mock's colour and size; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the mock's warning and error colours
+//   layout.fit       with the column of tools the table of each tool still fits the room it has at the sizes of the window (1440 x 900 and 1280 x 800, decision A15): the table's region does not scroll sideways. At 800 x 600, which is no size
+//                    of the window, the Operations table is wider than its room and scrolls with its identity column pinned, as it did before the column; the scene says so in the report and asserts nothing there
 //   layout.clip      a word that does not fit its cell is cut WITH an ellipsis (a cell says "..." where it cuts), at 1440 x 900, 1280 x 800 and 800 x 600, in every column of both tools
 //   layout.overlap   no cell's content is under another cell (the mock's Progress text ran under Started), and no two cells of a row overlap: the count of overlapping pairs is 0
 //   layout.premise   the scene did what it says: words that are longer than their cell were in the table, in EACH column the premise names (the Condition, Source and Target of Problems; the Operation, Source, Target and Progress of
@@ -61,7 +65,7 @@ import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 }, '800x600': { width: 800, height: 600 } };
-const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'layout', 'a11y', 'keyboard'];
+const SECTION_NAMES = ['commits', 'hidden', 'subscribers', 'virtual', 'geometry', 'rail', 'layout', 'a11y', 'keyboard'];
 /** The sections that count commits: they read React's development build (its Profiler calls nothing in a production build). Every other section reads the production build. */
 const DEV_SECTIONS = ['commits', 'hidden', 'subscribers'];
 /** The sections whose numbers do not depend on the size of the window: they run at the first viewport of the run (the counts of commits are the same at every viewport). */
@@ -111,7 +115,7 @@ const check = (assertion, where, ok, what) => {
 };
 const round = (value) => Math.round(value * 100) / 100;
 const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 300);
-const report = { commits: {}, hidden: {}, subscribers: {}, virtual: {}, geometry: {}, layout: {}, a11y: {}, keyboard: {}, notes: [] };
+const report = { commits: {}, hidden: {}, subscribers: {}, virtual: {}, geometry: {}, rail: {}, layout: {}, a11y: {}, keyboard: {}, notes: [] };
 
 /** Compares two numbers within `tolerance` px (the numbers of a stylesheet are the same in every engine and on every machine, so the default is half a pixel, not the repository's 1 px for text). */
 function near(assertion, where, label, want, got, tolerance = 0.5) {
@@ -139,7 +143,11 @@ const MOCK = (() => {
   const [cx, cy, , ch] = countTab.count.rect;
   const [lx, ly, lw] = countTab.label;
   const footer = rows.footer;
+  // The column of tools, from the body's own corner: its width, where its first command stands and how big it is, and where the data view starts.
+  const [bodyX, bodyY] = rows.body;
+  const [button] = rows.rail.buttons;
   return {
+    rail: { width: rows.rail.rect[2], buttonX: round(button.rect[0] - bodyX), buttonY: round(button.rect[1] - bodyY), button: button.rect[2], contentX: round(rows.content[0] - bodyX) },
     row: rows.firstRow.rect[3],
     head: rows.headRow[3],
     foot: { height: footer.rect[3], dx: footer.count.rect[0] - footer.rect[0], dy: footer.count.rect[1] - footer.rect[1], textHeight: footer.count.rect[3], paint: mock.styles[rows.paint.footerCount] },
@@ -174,6 +182,9 @@ const PERTURBATIONS = {
   // The words of a cell: an ellipsis taken away from every cell that draws one, and the cut of the fixed columns taken away (their words run under the next cell).
   'clip-off': { sections: ['layout'], css: 'td, td * { text-overflow: clip !important; }', expected: /^layout\.clip\b/ },
   'spill': { sections: ['layout'], css: 'td:not([data-ov-flexible]) > span, td:not([data-ov-flexible]) [data-ov-clip] { overflow: visible !important; }', expected: /^layout\.overlap\b/ },
+  // The column of tools: a command 4 px out of its place (the toolbar moved), and a table with more columns than its room (a table too wide for the window).
+  'rail-moved': { sections: ['rail'], css: '[role="toolbar"][aria-label$=" tools"] { transform: translate(4px, 4px); }', expected: /^geometry\.rail\b/ },
+  'fit-overflow': { sections: ['rail'], css: '[role="region"] > table { min-width: 2400px !important; }', expected: /^layout\.fit\b/ },
   // A control of a row with no name, a button that is not a Tab stop, a row that is opened twice.
   'no-name': { sections: ['a11y'], page: () => document.querySelector('tbody button')?.removeAttribute('aria-label'), expected: /^a11y\b/ },
   'no-stop': { sections: ['keyboard'], page: () => { for (const button of document.querySelectorAll('tbody button')) { button.tabIndex = -1; } }, expected: /^keys\.stops\b/ },
@@ -711,6 +722,77 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
   }
 }
 
+/** What the column of tools of a tool looks like: the body, the column, its first command and the data view, and how far the table's region scrolls sideways. */
+const READ_RAIL = (label) => {
+  const round2 = (value) => Math.round(value * 100) / 100;
+  const rect = (element) => {
+    if (element === null || element === undefined) return null;
+    const box = element.getBoundingClientRect();
+    return [round2(box.x), round2(box.y), round2(box.width), round2(box.height)];
+  };
+  const deck = document.querySelector('[data-shell-part="panelDeck"]');
+  const toolbar = deck.querySelector(`[role="toolbar"][aria-label="${label}"]`);
+  const command = toolbar?.querySelector('button') ?? null;
+  const region = deck.querySelector('table')?.parentElement ?? null;
+  return {
+    deck: rect(deck),
+    column: rect(toolbar?.parentElement),
+    command: rect(command),
+    name: command?.getAttribute('aria-label') ?? null,
+    view: rect(deck.querySelector('[data-ov-view]')),
+    scroll: region === null ? null : { width: region.scrollWidth, room: region.clientWidth },
+  };
+};
+
+/**
+ * The column of tools (the mock's `.panel__tools`) that the window's store of column choices gives each tool, where the mock puts it, and the table beside it fitting its room. The fixture is told `columns=1` (the window keeps the store, as the real one
+ * does): the sections above read the bodies of a window with none, which draw no column. The Columns command is the first of the column.
+ */
+async function railSection({ browser, engine, vpName, viewport, production }) {
+  const where = `${engine} ${vpName}`;
+  for (const kind of KINDS) {
+    await scene({
+      browser,
+      origin: production.origin,
+      viewport,
+      where,
+      assertion: 'geometry.rail',
+      name: `${kind} column of tools`,
+      query: `tool=${kind}&columns=1`,
+      body: async (page) => {
+        await page.evaluate(([name, many]) => window.__po.arrive(name, many), [kind, 30]);
+        await page.waitForSelector(regionOf(kind), { timeout: WAIT });
+        await quiet(page, SETTLED, 500);
+        await plant(page, 'read');
+        await quiet(page, SETTLED, 300);
+        const read = await page.evaluate(READ_RAIL, `${LABEL[kind]} tools`);
+        report.rail[`${where} ${kind}`] = read;
+        const [bodyX, bodyY, bodyWidth, bodyHeight] = read.deck;
+        check('geometry.rail', where, read.column !== null && read.command !== null && read.view !== null, () => `${kind}: the body draws no column of tools, or no command in it, or no data view beside it`);
+        if (read.column === null || read.command === null || read.view === null) return;
+        check('geometry.rail', where, read.name === 'Columns', () => `${kind}: the first command of the column is named ${JSON.stringify(read.name)}, wanted "Columns"`);
+        near('geometry.rail', where, `${kind} column of tools, width`, MOCK.rail.width, read.column[2]);
+        near('geometry.rail', where, `${kind} column of tools, from the body's start`, 0, read.column[0] - bodyX);
+        near('geometry.rail', where, `${kind} column of tools, from the body's top`, 0, read.column[1] - bodyY);
+        near('geometry.rail', where, `${kind} column of tools, height against the body's`, bodyHeight, read.column[3]);
+        near('geometry.rail', where, `${kind} Columns command, from the body's start`, MOCK.rail.buttonX, read.command[0] - bodyX);
+        near('geometry.rail', where, `${kind} Columns command, from the body's top`, MOCK.rail.buttonY, read.command[1] - bodyY);
+        near('geometry.rail', where, `${kind} Columns command, width`, MOCK.rail.button, read.command[2]);
+        near('geometry.rail', where, `${kind} Columns command, height`, MOCK.rail.button, read.command[3]);
+        near('geometry.rail', where, `${kind} data view, from the body's start`, MOCK.rail.contentX, read.view[0] - bodyX);
+        near('geometry.rail', where, `${kind} data view, width (the body's less the column of tools)`, bodyWidth - MOCK.rail.contentX, read.view[2]);
+        // The table fits its room at the sizes of the window (A15), where a sideways scroll would hide the commands at the end of a row.
+        if (vpName === '800x600') {
+          report.notes.push(`${where} ${kind}: the table is ${String(read.scroll?.width)} px wide in ${String(read.scroll?.room)} px (800 x 600 is no size of the window: nothing is asserted)`);
+          return;
+        }
+
+        check('layout.fit', where, read.scroll !== null && read.scroll.width <= read.scroll.room + 1, () => `${kind}: the table is ${String(read.scroll?.width)} px wide in a region of ${String(read.scroll?.room)} px and scrolls sideways`);
+      },
+    });
+  }
+}
+
 /** The tab strip in the states of the mock's `tab-badges`: a count of errors, a dot for warnings, a dot for a failure nobody read. */
 async function tabs(page, where) {
   const settle = () => quiet(page, SETTLED, 300);
@@ -1075,7 +1157,7 @@ for (const engine of engineNames) {
   for (const vpName of viewportNames) {
     const viewport = VIEWPORTS[vpName];
     const context = { browser, engine, vpName, viewport, production, dev: development, axe };
-    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection };
+    const sections = { commits: commitsSection, hidden: hiddenSection, subscribers: subscribersSection, virtual: virtualSection, geometry: geometrySection, rail: railSection, layout: layoutSection, a11y: a11ySection, keyboard: keyboardSection };
     for (const [name, run] of Object.entries(sections)) {
       if (!wants(name) || (FIRST_VIEWPORT_ONLY.includes(name) && vpName !== viewportNames[0])) continue;
       const from = Date.now();

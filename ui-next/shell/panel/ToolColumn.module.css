@@ -1,0 +1,21 @@
+@layer ov.shell {
+  /* The column of a tool's commands (the mock's `.panel__tools`: shell.css 127 `flex: 0 0 40px`, 28 px commands centred, 4 px apart, 4 px above and below; shell-panel.css 177 `overflow-y: auto` with the bar hidden), the same box as the Logs tool's
+     (./logs/LogsBody.module.css, `.tools`). A body too short for every command scrolls it with no bar, as the mock does; the panel of a command that opens one is in the top layer, so this box does not cut it. */
+  .tools {
+    display: flex;
+    flex: 0 0 40px;
+    flex-direction: column;
+    align-items: center;
+    box-sizing: border-box;
+    inline-size: 40px;
+    min-block-size: 0;
+    padding-block: var(--ov-spacing-4);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .tools::-webkit-scrollbar {
+    display: none;
+  }
+}

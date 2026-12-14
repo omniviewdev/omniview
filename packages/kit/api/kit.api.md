@@ -499,6 +499,7 @@ export type ColumnChooserProps = {
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
     readonly disabledReason?: string | undefined;
+    readonly iconOnly?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -3192,6 +3193,7 @@ export type PopoverProps = {
     readonly width?: PopoverWidth | undefined;
     readonly align?: 'start' | 'end' | undefined;
     readonly busy?: boolean | undefined;
+    readonly iconOnly?: boolean | undefined;
     readonly children?: ReactNode;
 } & ExpandState & DataAttributes;
 

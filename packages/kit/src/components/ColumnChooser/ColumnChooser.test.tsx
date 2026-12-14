@@ -178,6 +178,34 @@ describe('ColumnChooser: closed', () => {
   });
 });
 
+describe('ColumnChooser: as a command of a column of tools', () => {
+  it('is one square icon command named by its label, with no word drawn, and the labelled one stays the quiet row command', () => {
+    const { unmount } = render(<Chooser />);
+    expect(trigger()).toHaveProperty('dataset.ovSize', 'row');
+    expect(trigger().hasAttribute('data-ov-shape')).toBe(false);
+    unmount();
+
+    render(<ColumnChooser label="Columns" iconOnly columns={columns} onLayoutChange={() => undefined} />);
+    const button = trigger();
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.textContent).toBe('');
+    expect(button.querySelector('svg[data-ov-glyph="columns"]')).not.toBeNull();
+    expect(button).toHaveProperty('dataset.ovShape', 'icon');
+    expect(button).toHaveProperty('dataset.ovSize', 'standard');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button.tabIndex).toBe(0);
+  });
+
+  it('opens the same panel, and gives the tooltip its caller wrote with the other data attributes', () => {
+    render(<ColumnChooser label="Columns" iconOnly columns={columns} onLayoutChange={() => undefined} data-ov-tip="Columns" />);
+    expect(trigger().getAttribute('data-ov-tip')).toBe('Columns');
+
+    open();
+    expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
+    expect(box('Node').checked).toBe(false);
+  });
+});
+
 describe('ColumnChooser: the list', () => {
   it('lists every column, in the order the table keeps them, each a native checkbox named by its header and checked when the table draws it', () => {
     render(<Chooser />);
@@ -867,6 +895,7 @@ const MATRIX: Readonly<Record<string, Matrix>> = {
   Unavailable: { rows: ['name', 'group', 'created', 'state', 'attempts', 'retired'], search: false, groups: ['Unavailable'], reset: true },
   Offered: { rows: ['name', 'group', 'state', 'label:team', 'label:tier', 'label:region'], search: false, groups: ['Labels'], reset: false },
   Locked: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
+  InToolColumn: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
   Searchable: { rows: ['name', ...['owner', 'region', 'tier', 'phase', 'queue', 'runtime', 'build'].map((id) => `field:${id}`), ...['team', 'env', 'cost-centre', 'release', 'canary', 'priority', 'tracker', 'on-call'].map((id) => `tag:${id}`)], search: true, groups: ['Fields', 'Tags'], reset: false },
 };
 
