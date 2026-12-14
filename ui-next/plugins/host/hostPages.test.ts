@@ -6,7 +6,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
+import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type HostPageProps, type RailBadge, type RailBadgeSource } from './hostPages';
 import { createHostPalette, type HostPalette } from './palette';
 import type * as Host from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -527,5 +527,68 @@ describe('the host pages that ask for an entry in the rail', () => {
     expect(told[0]).toBe(told[1]);
     expect(openHostPage(tabs, hostPageOf(route('rail-told-off'))!, 'rail').status).toBe('refused');
     expect(told).toHaveLength(2);
+  });
+});
+
+describe('the badges of the rail\'s entries of the host pages', () => {
+  /** A source a test drives: what it says now, and who listens to it. */
+  function source(first: RailBadge | undefined) {
+    let said = first;
+    const listeners = new Set<() => void>();
+    const made: RailBadgeSource = {
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      getSnapshot: () => said,
+    };
+    return { made, listening: () => listeners.size, say: (next: RailBadge | undefined) => {
+      said = next;
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    } };
+  }
+
+  it('reads the source each page that asks for a badge makes for the window, once, with the window\'s own services, and none from a page that does not ask', () => {
+    const { made } = source({ count: 2, label: '2 need your action' });
+    const asked: unknown[] = [];
+    registerHostPage({ ...page('badge-asks', 'Asks'), rail: { order: 10, badge: (window) => {
+      asked.push(window);
+      return made;
+    } } });
+    registerHostPage({ ...page('badge-silent', 'Silent'), rail: { order: 11 } });
+    const window = { connections: undefined, notices: { notify: vi.fn() } };
+
+    const badges = railBadgesOf(window);
+
+    expect(asked).toEqual([window]);
+    expect([...badges.getSnapshot()]).toEqual([['badge-asks', { count: 2, label: '2 need your action' }]]);
+  });
+
+  it('listens to a source for as long as it is listened to, and says the same map until a badge changes, so that a store of it does not draw again for nothing', () => {
+    const driven = source(undefined);
+    registerHostPage({ ...page('badge-driven', 'Driven'), rail: { order: 12, badge: () => driven.made } });
+    const badges = railBadgesOf({});
+    const told = vi.fn();
+
+    const stop = badges.subscribe(told);
+    expect(driven.listening()).toBe(1);
+    const empty = badges.getSnapshot();
+    expect(badges.getSnapshot()).toBe(empty);
+
+    const one: RailBadge = { count: 1, label: '1 needs your action' };
+    driven.say(one);
+    expect(told).toHaveBeenCalledTimes(1);
+    const lit = badges.getSnapshot();
+    expect(lit.get('badge-driven')).toBe(one);
+    expect(badges.getSnapshot()).toBe(lit);
+
+    driven.say(undefined);
+    expect(badges.getSnapshot().has('badge-driven')).toBe(false);
+    stop();
+    expect(driven.listening()).toBe(0);
   });
 });

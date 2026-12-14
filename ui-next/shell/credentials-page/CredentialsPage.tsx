@@ -19,6 +19,7 @@ import { IssuedSheet } from './IssuedSheet';
 import { MarksProvider, usePluginMarks } from './marks';
 import { ResetDialog } from './ResetDialog';
 import { RevocationBanner, RevocationsSheet } from './Revocations';
+import { createRailBadge } from './railBadge';
 import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type CredentialsStore, type Schedule } from './store';
 
@@ -230,7 +231,8 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     icon: 'key-round',
     layout: 'split',
     // The rail's bottom group (CU7): the page is one click from every window.
-    rail: { order: 0 },
+    // The count of what needs a person, made for the window and not from the page's store: the rail is on screen when the page is not (`railBadge.ts`).
+    rail: { order: 0, badge: ({ connections }) => createRailBadge({ client: deps.client, connections: connections?.store ?? NO_CONNECTIONS, schedule: deps.schedule }) },
     // The key that names the page, pressed while the page is on its Connections side, is the page's front again.
     opened: (tabs, tab) => {
       // The page is being opened in this tab now, so its memory is the current one.

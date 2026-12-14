@@ -6,6 +6,8 @@ import { credentialsClient } from './service';
 
 // The page's calls that change the store go out as the host accepts them: the generated constant of the reset, the host's two words for when a change of a binding applies, and nothing a person typed. The binding is replaced, so that no call leaves the test; the Go source is read, so that the values are the host's.
 
+vi.unmock('./service');
+
 const reset = vi.hoisted(() => vi.fn());
 const set = vi.hoisted(() => vi.fn());
 const clear = vi.hoisted(() => vi.fn());
@@ -147,6 +149,23 @@ describe('the calls that keep a credential', () => {
     await expect(credentialsClient.credentials('atlas', (() => {
       const ended = new AbortController(); ended.abort(); return ended.signal; 
     })())).rejects.toThrow();
+  });
+});
+
+describe('the host\'s credentials, all at once', () => {
+  it('are one call of the host\'s list, with no declarations and no issuers asked, and a signal that has ended starts none', async () => {
+    declared.mockClear();
+    issuers.mockClear();
+    listAll.mockClear();
+    listAll.mockResolvedValue([{ id: 'a', type: '' }, { id: 'b', type: 'core.bearer/v1' }]);
+    expect((await credentialsClient.allCredentials(new AbortController().signal))?.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(listAll).toHaveBeenCalledTimes(1);
+    expect(declared).not.toHaveBeenCalled();
+    expect(issuers).not.toHaveBeenCalled();
+    const ended = new AbortController();
+    ended.abort();
+    await expect(credentialsClient.allCredentials(ended.signal)).rejects.toBeDefined();
+    expect(listAll).toHaveBeenCalledTimes(1);
   });
 });
 

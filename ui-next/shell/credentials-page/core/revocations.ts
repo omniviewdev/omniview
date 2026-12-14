@@ -208,8 +208,11 @@ export function revocationTally(entries: readonly RevocationFacts[]): string {
 // ---------------------------------------------------------------------------------------------------------------------------
 // The page: what is not revoked yet.
 
+/** The host gave up revoking the lease, and it did not end by itself before it could be revoked: the issuer may still hold it live. */
+export const revocationFailedForGood = (entry: RevocationFacts): boolean => entry.state === 'failed' && entry.reason !== 'expired-first';
+
 /** What is not revoked yet: a revocation that is owed, and one the host gave up on (one that ended by itself before it could be revoked is over). */
-export const notRevoked = (entry: RevocationFacts): boolean => entry.state === 'owed' || (entry.state === 'failed' && entry.reason !== 'expired-first');
+export const notRevoked = (entry: RevocationFacts): boolean => entry.state === 'owed' || revocationFailedForGood(entry);
 
 export type RevocationNotice = { readonly tone: 'info' | 'warning'; readonly title: string; readonly line: string; readonly entries: readonly RevocationFacts[] };
 

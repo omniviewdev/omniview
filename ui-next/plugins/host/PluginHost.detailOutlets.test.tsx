@@ -20,6 +20,8 @@ import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
 
+
+
 // Everything from manifest decoding through named System.register dispatch and the real page/kit is live.
 const readAsset = vi.fn();
 const confirmation = vi.hoisted(() => vi.fn());

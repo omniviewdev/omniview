@@ -190,7 +190,7 @@ export type World = {
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'bindings' | 'revocations' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
+  readonly name: 'status' | 'credentials' | 'allCredentials' | 'bindings' | 'revocations' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -353,6 +353,16 @@ export function createTwin(initial: World): Twin {
       }
 
       return state === 'empty' ? [] : [...(world.credentials[plugin] ?? [])];
+    }),
+    // The host lists every credential once: the twin's plugins each hold the records they show, and a record several plugins show (an unreadable one) is one record.
+    allCredentials: async (signal) => serve({ name: 'allCredentials' }, signal, () => {
+      const state = readable();
+      if (state === 'no') {
+        throw storeError(world.status.reason);
+      }
+
+      const everything = state === 'empty' ? [] : Object.values(world.credentials).flat();
+      return everything.filter((credential, at) => everything.findIndex((other) => other.id === credential.id) === at);
     }),
     bindings: async (plugin, connection, signal) => serve({ name: 'bindings', plugin, connection }, signal, () => {
       const state = readable();
