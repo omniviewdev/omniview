@@ -29,7 +29,7 @@ type laneService struct {
 	healthCalls int
 }
 
-func newLaneService(t *testing.T, ctrl resource.Controller) *laneService {
+func newLaneService(t testing.TB, ctrl resource.Controller) *laneService {
 	t.Helper()
 	observer, ok := ctrl.(catalogObserver)
 	require.True(t, ok)
@@ -122,7 +122,7 @@ func (m *fakeMetricReader) GetProvidersForResource(resourceType string) []hostme
 	}
 }
 
-func laneTools(t *testing.T, service resource.Service, readers ResourceReaders) []ToolInfo {
+func laneTools(t testing.TB, service resource.Service, readers ResourceReaders) []ToolInfo {
 	t.Helper()
 	routes := []ResourceRoute{
 		{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}},
@@ -144,7 +144,7 @@ func laneReference(tool ToolInfo, resourceType string) map[string]any {
 	return map[string]any{"address": address}
 }
 
-func laneCall(t *testing.T, service resource.Service, tool ToolInfo, args map[string]any) (any, error) {
+func laneCall(t testing.TB, service resource.Service, tool ToolInfo, args map[string]any) (any, error) {
 	t.Helper()
 	return DispatchResource(invocation.HostContext(context.Background()), service, tool, mustJSON(t, args))
 }
@@ -339,7 +339,7 @@ func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 	require.True(t, got[0].OpenWorld)
 }
 
-func mustJSON(t *testing.T, value any) []byte {
+func mustJSON(t testing.TB, value any) []byte {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
