@@ -530,9 +530,11 @@ func main() {
 			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
+			coresettings.Layout.ID:          coresettings.MigrateLayout(stateDir.Root()),
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.LayoutDocument:               coresettings.GuardLayout(),
 		},
 		Logger: nil,
 	})

@@ -11,6 +11,7 @@ import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
 import { GraphHistoryGuide } from './GraphHistoryGuide';
 import { GraphHistoryOlderDetails } from './GraphHistoryOlderDetails';
+import { LayoutSettings } from './LayoutSettings';
 import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
@@ -71,6 +72,8 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
           {rows}
           <ResourceVisualSettings level={level} />
         </>
+      ) : page.branch === 'core' && page.id === 'layout' ? (
+        <LayoutSettings />
       ) : page.branch === 'core' && page.id === 'extensions' ? (
         <>
           {rows}

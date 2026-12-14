@@ -139,7 +139,7 @@ describe('what is not drawn, and why', () => {
   });
 
   it('omits settings that have dedicated controls instead of exposing their wire text', () => {
-    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration', 'graphHistory.connections', 'graphHistory.excluded', 'graphHistory.record', 'graphHistory.noticed']);
+    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration', 'graphHistory.connections', 'graphHistory.excluded', 'graphHistory.record', 'graphHistory.noticed', 'layout.document']);
     expect(kindOf('terminal.nativeApplication')).toBeUndefined();
     expect(reason('terminal.nativeApplication')).toBe('picker');
   });
@@ -168,6 +168,17 @@ describe('what is not drawn, and why', () => {
     expect(visualModel.pages.slice(0, 3).map(page => page.id)).toEqual(['appearance', 'resourceVisuals', 'general']);
     expect(visualModel.pages[1]?.fields).toEqual([]);
     expect(visualModel.initial['resourceVisuals.configuration']).toBeUndefined();
+  });
+
+  it('offers the layout page with its one command and without the document as a field', () => {
+    const layout = category('layout', 'Layout', '', 'LuLayoutTemplate', [setting('document', 'text', 'Layout', '', '{"version":1,"revision":0}')]);
+    const layoutModel = modelOf({ categories: { ...REAL.categories, layout } });
+    expect(layoutModel.pages.map(page => page.id)).toContain('layout');
+    expect(layoutModel.pages.find(page => page.id === 'layout')).toMatchObject({ title: 'Layout', icon: 'LuLayoutTemplate', fields: [] });
+    expect(layoutModel.initial['layout.document']).toBeUndefined();
+    expect(layoutModel.notDrawn).toContainEqual({ id: 'layout.document', reason: 'elsewhere' });
+    const theirs = modelOf({ categories: { plugin: category('plugin', 'Acme', '', '', [setting('document', 'text', 'Their own', '', 'a')]) } }, { kind: 'plugin', pluginId: 'acme' });
+    expect(theirs.pages[0]?.fields).toEqual(['document']);
   });
 
   it('leaves out a setting that is for developers: none of the host\'s core settings is, and no flag says developer mode is on here', () => {

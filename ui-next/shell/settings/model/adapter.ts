@@ -37,6 +37,7 @@ export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Objec
   'graphHistory.excluded': 'elsewhere',
   'graphHistory.record': 'elsewhere',
   'graphHistory.noticed': 'elsewhere',
+  'layout.document': 'elsewhere',
 });
 
 export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';
@@ -252,7 +253,8 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
     }
 
     const visualEditor = host && entry.id === 'resourceVisuals' && entry.settings.configuration !== undefined;
-    if (fields.length === 0 && !visualEditor) {
+    const layoutReset = host && entry.id === 'layout' && entry.settings.document !== undefined;
+    if (fields.length === 0 && !visualEditor && !layoutReset) {
       continue;
     }
 

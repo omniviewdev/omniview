@@ -47,8 +47,9 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
 });
 const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
 
-const SCOPE = 'host:problems';
-const OTHER = 'host:operations';
+// The names the document files the host's tables under: the owner of the host's own tables, a slash and the table's scope.
+const SCOPE = 'host:tables/host:problems';
+const OTHER = 'host:tables/host:operations';
 
 const condition = (key: string, over: Partial<Condition> = {}): Condition => ({
   key,

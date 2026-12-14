@@ -653,48 +653,145 @@ describe('following the host', () => {
   });
 });
 
-describe('a window\'s stores', () => {
-  it('makes the store of a plugin when it is first asked for, once, and starts reading it only when the plugin activates', () => {
-    const made = new Map<string, ReturnType<typeof fakeBackend>>();
-    const backend = vi.fn((plugin: string) => {
-      const one = fakeBackend(DOC);
-      made.set(plugin, one);
-      return one;
-    });
+const OWNED = {
+  version: 1,
+  lists: { 'acme/a': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] }, 'bolt/a': { columns: [{ id: 'x' }] } },
+};
+
+function windowLayouts(stored?: unknown) {
+  const backend = fakeBackend(stored);
+  const layouts = createColumnLayouts({ backend, lifecycle: lifecycle(), report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  return { backend, layouts };
+}
+
+describe('a window\'s store', () => {
+  it('is ONE store for the window: it follows the document once, however many owners ask for a view, and gives each owner the same view every time', () => {
+    const backend = fakeBackend(OWNED);
     const layouts = createColumnLayouts({ backend, lifecycle: lifecycle(), report: vi.fn() });
-    const store = layouts.of('acme');
-    expect(layouts.of('acme')).toBe(store);
-    expect(backend).toHaveBeenCalledTimes(1);
-    expect(made.get('acme')?.followers()).toBe(0);
-    layouts.activate('acme');
-    layouts.activate('acme');
-    expect(made.get('acme')?.followers()).toBe(1);
-    expect(store.waiting()).toBe(true);
-    expect(layouts.of('other')).not.toBe(store);
-    expect(backend).toHaveBeenCalledTimes(2);
-    expect(made.get('other')?.followers()).toBe(0);
+    const acme = layouts.of('acme');
+    expect(layouts.of('acme')).toBe(acme);
+    expect(layouts.of('bolt')).not.toBe(acme);
+    expect(layouts.detailsOf('acme')).toBe(layouts.detailsOf('acme'));
+    expect(backend.followers()).toBe(0);
+    layouts.activate();
+    layouts.activate();
+    expect(backend.followers()).toBe(1);
+    expect(acme.waiting()).toBe(true);
   });
 
-  it('disposes every store it made: what each owes is written and each lets go of the host', async () => {
-    const backends = new Map<string, ReturnType<typeof fakeBackend>>();
-    const layouts = createColumnLayouts({
-      backend: (plugin) => {
-        const one = fakeBackend(DOC);
-        backends.set(plugin, one);
-        return one;
-      },
-      lifecycle: lifecycle(),
-      report: vi.fn(),
-    });
-    for (const plugin of ['one', 'two']) {
-      layouts.activate(plugin);
-      backends.get(plugin)?.answer();
-      layouts.of(plugin).writer('a')({ order: ['name'] });
+  it('files an owner\'s scopes under its name: it reads its own and no other owner\'s, and writes beside the others\' as they were', async () => {
+    const { backend, layouts } = windowLayouts(OWNED);
+    expect(layouts.of('acme').snapshot('a').layout).toEqual({ order: ['name', 'age'], hidden: ['age'] });
+    expect(layouts.of('bolt').snapshot('a').layout).toEqual({ order: ['x'] });
+    expect(layouts.of('other').snapshot('a').layout).toBeUndefined();
+    layouts.of('other').writer('a')({ order: ['id'] });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps[0]?.value).toEqual({ version: 1, lists: { ...OWNED.lists, 'other/a': { columns: [{ id: 'id' }] } } });
+  });
+
+  it('gives a view that is not one owner nothing to read and nothing to write: an owner with a slash would reach another owner\'s scopes', async () => {
+    const { backend, layouts } = windowLayouts(OWNED);
+    for (const owner of ['acme/a', '', 'acme/']) {
+      const view = layouts.of(owner);
+      expect(view.snapshot('x')).toEqual({ layout: undefined, writable: false });
+      view.writer('x')({ order: ['name'] });
     }
 
+    expect(layouts.of('acme/a').snapshot('')).toEqual({ layout: undefined, writable: false });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toEqual([]);
+  });
+
+  it('disposes the one store: what it owes is written and it lets go of the host', async () => {
+    const { backend, layouts } = windowLayouts(OWNED);
+    layouts.of('acme').writer('a')({ order: ['name'] });
+    layouts.detailsOf('acme').writer('a')({ tabs: [{ id: 'logs' }], sections: [] });
     layouts.dispose();
     await settle();
-    expect([...backends.values()].map((backend) => backend.swaps.length)).toEqual([1, 1]);
-    expect([...backends.values()].map((backend) => backend.followers())).toEqual([0, 0]);
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.followers()).toBe(0);
+  });
+});
+
+describe('detail pages and bars in the same document', () => {
+  const DETAILS = {
+    version: 1,
+    lists: {},
+    details: { 'acme/pods': { tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }] } },
+    chrome: { statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }] },
+    note: 'left by a later build',
+  };
+
+  it('reads a scope\'s tabs and sections and the bars\' items, the same object until they change', async () => {
+    const { backend, layouts } = windowLayouts(DETAILS);
+    const pods = layouts.detailsOf('acme').snapshot('pods');
+    expect(pods).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }], writable: true });
+    expect(layouts.detailsOf('acme').snapshot('pods')).toBe(pods);
+    expect(layouts.detailsOf('acme').snapshot('nodes')).toEqual({ tabs: [], sections: [], writable: true });
+    const bars = layouts.chrome.snapshot();
+    expect(bars).toEqual({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [], writable: true });
+    backend.remote({ ...DETAILS, lists: { 'acme/x': { columns: [{ id: 'a' }] } } });
+    expect(layouts.detailsOf('acme').snapshot('pods')).toBe(pods);
+    expect(layouts.chrome.snapshot()).toBe(bars);
+  });
+
+  it('writes the choices of lists, detail pages and bars made in one burst as ONE write, and keeps what it does not own: ids nothing offers, other members, other scopes', async () => {
+    const { backend, layouts } = windowLayouts(DETAILS);
+    layouts.detailsOf('acme').writer('pods')({ tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }] });
+    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [{ id: 'taints', hidden: true }] });
+    layouts.chrome.writer()({ statusBar: [{ id: 'sync' }, { id: 'clock' }], topBar: [{ id: 'search', hidden: true }] });
+    layouts.of('acme').writer('pods')({ order: ['name'], widths: { name: 120 } });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.swaps[0]?.value).toEqual({
+      version: 1,
+      lists: { 'acme/pods': { columns: [{ id: 'name', width: 120 }] } },
+      details: {
+        'acme/pods': { tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }] },
+        'acme/nodes': { sections: [{ id: 'taints', hidden: true }] },
+      },
+      chrome: { statusBar: [{ id: 'sync' }, { id: 'clock' }], topBar: [{ id: 'search', hidden: true }] },
+      note: 'left by a later build',
+    });
+    expect(layouts.detailsOf('acme').snapshot('pods').tabs.map(({ id }) => id)).toEqual(['events', 'ghost', 'logs']);
+  });
+
+  it('takes a scope out of the document when its arrangement says nothing, and leaves the members of the entry it does not write', async () => {
+    const stored = { ...DETAILS, details: { 'acme/pods': { tabs: [{ id: 'logs' }], sections: [], pinned: true }, 'acme/nodes': { tabs: [{ id: 'a' }] } } };
+    const { backend, layouts } = windowLayouts(stored);
+    layouts.detailsOf('acme').writer('pods')({ tabs: [{ id: 'logs' }, { id: 'events' }], sections: [] });
+    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [] });
+    await settle(SAVE_DELAY_MS);
+    const written = backend.swaps[0]?.value;
+    expect(written).toMatchObject({ details: { 'acme/pods': { tabs: [{ id: 'logs' }, { id: 'events' }], pinned: true } } });
+    expect(written).not.toMatchObject({ details: { 'acme/nodes': expect.anything() as unknown } });
+  });
+
+  it('refuses more items than a group keeps, and ids that are not ids, and writes nothing for a layout that changes nothing', async () => {
+    const report = vi.fn();
+    const backend = fakeBackend(DETAILS);
+    const layouts = createColumnLayouts({ backend, lifecycle: lifecycle(), report });
+    layouts.activate();
+    backend.answer();
+    const tabs = Array.from({ length: 513 }, (_, index) => ({ id: `t${String(index)}` }));
+    layouts.detailsOf('acme').writer('pods')({ tabs, sections: [] });
+    layouts.detailsOf('acme').writer('pods')({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }, { id: '' }, { id: 'labels' }] });
+    layouts.chrome.writer()({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [] });
+    await settle(SAVE_DELAY_MS);
+    expect(report).toHaveBeenCalledWith('This choice cannot be kept: its scope or its items are out of bounds', undefined);
+    expect(backend.swaps).toEqual([]);
+  });
+
+  it('keeps the arrangements read-only while the host\'s document is a later build\'s, and unreadable', async () => {
+    const { backend, layouts } = windowLayouts({ version: 2, details: { 'acme/pods': { tabs: [{ id: 'logs' }] } } });
+    expect(layouts.detailsOf('acme').snapshot('pods')).toEqual({ tabs: [], sections: [], writable: false });
+    expect(layouts.chrome.snapshot().writable).toBe(false);
+    expect(layouts.chrome.unreadable()).toBe(true);
+    layouts.detailsOf('acme').writer('pods')({ tabs: [{ id: 'events' }], sections: [] });
+    layouts.chrome.writer()({ statusBar: [{ id: 'clock' }], topBar: [] });
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps).toEqual([]);
   });
 });

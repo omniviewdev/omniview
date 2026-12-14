@@ -1,33 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { fitsLimit, layoutOf, LAYOUT_LIMIT, listOf, MAX_COLUMNS, readDocument, sameList, writeDocument, type StoredColumn, type StoredList } from './document';
+import { entryFrom, entryOf, fitsLimit, layoutOf, LAYOUT_LIMIT, listOf, MAX_COLUMNS, readDocument, sameEntry, writeDocument, type StoredColumn, type StoredList } from './document';
 
-// What the host keeps of a person's column choices is text a person, an older build or a newer one wrote: it is read for each column, and a column that is not one is dropped alone.
+// What the host keeps of a person's arrangements is text a person, an older build or a newer one wrote: it is read for each item, and an item that is not one is dropped alone.
 
-const doc = (lists: unknown) => ({ version: 1, lists });
+const doc = (lists: unknown, more: Record<string, unknown> = {}) => ({ version: 1, lists, ...more });
 const list = (...columns: StoredColumn[]): StoredList => ({ columns });
+const NOTHING = { lists: new Map(), details: new Map(), chrome: undefined };
 
 describe('readDocument', () => {
-  it('reads nothing stored as no lists, written as the first write', () => {
-    expect(readDocument(undefined)).toEqual({ lists: new Map(), foreign: false, dropped: 0 });
+  it('reads nothing stored as nothing, written as the first write', () => {
+    expect(readDocument(undefined)).toEqual({ ...NOTHING, foreign: false, dropped: 0 });
   });
 
   it('reads the columns of each scope in document order: the id, hidden only when it is true, and the width', () => {
     const read = readDocument(doc({
-      'type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'node', hidden: true, width: 90 }] },
-      'page:gadgets': { columns: [{ id: 'name' }] },
+      'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'node', hidden: true, width: 90 }] },
+      'acme/page:gadgets': { columns: [{ id: 'name' }] },
     }));
     expect(read.foreign).toBe(false);
     expect(read.dropped).toBe(0);
-    expect([...read.lists.keys()]).toEqual(['type:acme/res:/widgets', 'page:gadgets']);
-    expect(read.lists.get('type:acme/res:/widgets')).toEqual(list({ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'node', hidden: true, width: 90 }));
+    expect([...read.lists.keys()]).toEqual(['acme/type:acme/res:/widgets', 'acme/page:gadgets']);
+    expect(read.lists.get('acme/type:acme/res:/widgets')).toEqual(list({ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'node', hidden: true, width: 90 }));
   });
 
-  it('drops a column that is not an id with its members, and counts it: a number, an empty or an over-long id, a repeated id', () => {
+  it('reads the tabs and sections of each detail page and the items of the bars, the same way: an id, and hidden when it is true', () => {
+    const read = readDocument(doc({}, {
+      details: { 'acme/pods': { tabs: [{ id: 'logs' }, { id: 'events', hidden: true, width: 90 }], sections: [{ id: 'labels', hidden: true }] }, 'acme/nodes': { sections: [{ id: 'taints' }] } },
+      chrome: { statusBar: [{ id: 'clock' }, { id: 'sync', hidden: 'yes' }], topBar: [] },
+    }));
+    expect(read.dropped).toBe(0);
+    expect(read.details.get('acme/pods')).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels', hidden: true }] });
+    expect(read.details.get('acme/nodes')).toEqual({ sections: [{ id: 'taints' }] });
+    expect(read.chrome).toEqual({ statusBar: [{ id: 'clock' }, { id: 'sync' }] });
+  });
+
+  it('drops an item that is not an id with its members, and counts it: a number, an empty or an over-long id, a repeated id', () => {
     const read = readDocument(doc({
       list: { columns: [{ id: 'name' }, { id: 7 }, { id: '' }, { id: 'x'.repeat(257) }, { id: 'name', width: 90 }, 'age', null, { id: 'status' }] },
-    }));
+    }, { details: { page: { tabs: [{ id: 'a' }, { id: 'a' }, 3] } } }));
     expect(read.lists.get('list')).toEqual(list({ id: 'name' }, { id: 'status' }));
-    expect(read.dropped).toBe(6);
+    expect(read.details.get('page')).toEqual({ tabs: [{ id: 'a' }] });
+    expect(read.dropped).toBe(8);
   });
 
   it('keeps hidden for the value true only, and a width only when it is a finite positive number, rounded', () => {
@@ -48,21 +61,38 @@ describe('readDocument', () => {
     ));
   });
 
-  it('reads a list that holds no readable column as no list, and counts the part that is not a list', () => {
-    const read = readDocument(doc({ none: { columns: [] }, bad: { columns: 'name' }, worse: 4, ok: { columns: [{ id: 'name' }] } }));
+  it('reads an entry that holds no readable item as no entry, and counts the part that is not an entry', () => {
+    const read = readDocument(doc({ none: { columns: [] }, bad: { columns: 'name' }, worse: 4, ok: { columns: [{ id: 'name' }] } }, { details: { empty: {}, odd: 'text' }, chrome: 'text' }));
     expect([...read.lists.keys()]).toEqual(['ok']);
+    expect(read.details.size).toBe(0);
+    expect(read.chrome).toBeUndefined();
+    expect(read.dropped).toBe(4);
+  });
+
+  it('drops a name that is empty or longer than an owner, a slash and a scope can be', () => {
+    const named = (name: string): [string, unknown] => [name, { columns: [{ id: 'a' }] }];
+    const read = readDocument(doc(Object.fromEntries([named(''), named('x'.repeat(1230)), named('x'.repeat(1229))])));
+    expect([...read.lists.keys()]).toEqual(['x'.repeat(1229)]);
     expect(read.dropped).toBe(2);
   });
 
   it('reads a document of another version as foreign, and reads nothing of it: it is what a newer build wrote', () => {
     const read = readDocument({ version: 2, lists: { list: { columns: [{ id: 'name' }] } } });
-    expect(read).toEqual({ lists: new Map(), foreign: true, dropped: 0 });
+    expect(read).toEqual({ ...NOTHING, foreign: true, dropped: 0 });
   });
 
-  it('reads what is not a document of this build as no lists that the first write replaces: a text, a list, a null, an object with no version', () => {
+  it('reads what is not a document of this build as nothing that the first write replaces: a text, a list, a null, an object with no version', () => {
     for (const value of ['text', ['a'], null, 4, { lists: {} }]) {
-      expect(readDocument(value)).toEqual({ lists: new Map(), foreign: false, dropped: 1 });
+      expect(readDocument(value)).toEqual({ ...NOTHING, foreign: false, dropped: 1 });
     }
+  });
+
+  it('finds an entry by the key the store files it under', () => {
+    const read = readDocument(doc({ a: { columns: [{ id: 'x' }] } }, { details: { a: { tabs: [{ id: 'y' }] } }, chrome: { topBar: [{ id: 'z' }] } }));
+    expect(entryOf(read, 'lists/a')).toEqual(list({ id: 'x' }));
+    expect(entryOf(read, 'details/a')).toEqual({ tabs: [{ id: 'y' }] });
+    expect(entryOf(read, 'chrome')).toEqual({ topBar: [{ id: 'z' }] });
+    expect(entryOf(read, 'lists/b')).toBeUndefined();
   });
 });
 
@@ -98,42 +128,66 @@ describe('layoutOf and listOf', () => {
   });
 });
 
-describe('sameList', () => {
-  it('is true for the same columns in the same order alike in hidden and width, and for no list on both sides', () => {
-    expect(sameList(list({ id: 'a' }, { id: 'b', hidden: true, width: 90 }), list({ id: 'a' }, { id: 'b', hidden: true, width: 90 }))).toBe(true);
-    expect(sameList(undefined, undefined)).toBe(true);
+describe('entryFrom', () => {
+  it('stores the groups a person arranged as items, with no group that has none, and nothing for a person who arranged nothing', () => {
+    expect(entryFrom({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }, { id: 'logs' }, { id: '' }], sections: [] })).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }] });
+    expect(entryFrom({ tabs: [], sections: [] })).toBeUndefined();
+  });
+});
+
+describe('sameEntry', () => {
+  it('is true for the same items in the same order alike in hidden and width, and for no entry on both sides', () => {
+    expect(sameEntry(list({ id: 'a' }, { id: 'b', hidden: true, width: 90 }), list({ id: 'a' }, { id: 'b', hidden: true, width: 90 }))).toBe(true);
+    expect(sameEntry(undefined, undefined)).toBe(true);
+    expect(sameEntry({ tabs: [{ id: 'a' }] }, { tabs: [{ id: 'a' }], sections: [] })).toBe(true);
   });
 
-  it('is false when the order, a hidden mark or a width differs, or one side has no list', () => {
-    expect(sameList(list({ id: 'a' }, { id: 'b' }), list({ id: 'b' }, { id: 'a' }))).toBe(false);
-    expect(sameList(list({ id: 'a' }), list({ id: 'a', hidden: true }))).toBe(false);
-    expect(sameList(list({ id: 'a', width: 90 }), list({ id: 'a', width: 91 }))).toBe(false);
-    expect(sameList(list({ id: 'a' }), undefined)).toBe(false);
-    expect(sameList(list({ id: 'a' }), list({ id: 'a' }, { id: 'b' }))).toBe(false);
+  it('is false when the order, a hidden mark, a width or a group differs, or one side has no entry', () => {
+    expect(sameEntry(list({ id: 'a' }, { id: 'b' }), list({ id: 'b' }, { id: 'a' }))).toBe(false);
+    expect(sameEntry(list({ id: 'a' }), list({ id: 'a', hidden: true }))).toBe(false);
+    expect(sameEntry(list({ id: 'a', width: 90 }), list({ id: 'a', width: 91 }))).toBe(false);
+    expect(sameEntry(list({ id: 'a' }), undefined)).toBe(false);
+    expect(sameEntry(list({ id: 'a' }), list({ id: 'a' }, { id: 'b' }))).toBe(false);
+    expect(sameEntry({ tabs: [{ id: 'a' }] }, { sections: [{ id: 'a' }] })).toBe(false);
   });
 });
 
 describe('writeDocument', () => {
-  it('sets the lists that changed, takes out the ones that are null, and writes every other list as it was read, those it could not read too', () => {
+  it('sets the entries that changed, takes out the ones that are null, and writes every other entry as it was read, those it could not read too', () => {
     const stored = {
       version: 1,
-      lists: { keep: { columns: [{ id: 'a', pinned: true }] }, odd: 'not a list', gone: { columns: [{ id: 'a' }] }, change: { columns: [{ id: 'a' }] } },
+      revision: 4,
+      lists: { keep: { columns: [{ id: 'a', pinned: true }] }, odd: 'not a list', gone: { columns: [{ id: 'a' }] }, change: { columns: [{ id: 'a' }], panelsOpen: true } },
       note: 'left by a later build',
     };
-    const next = writeDocument(stored, new Map([['gone', null], ['change', list({ id: 'b', width: 90 })], ['fresh', list({ id: 'c' })]]));
+    const next = writeDocument(stored, new Map([['lists/gone', null], ['lists/change', list({ id: 'b', width: 90 })], ['lists/fresh', list({ id: 'c' })]]));
     expect(next).toEqual({
       version: 1,
-      lists: { keep: { columns: [{ id: 'a', pinned: true }] }, odd: 'not a list', change: { columns: [{ id: 'b', width: 90 }] }, fresh: { columns: [{ id: 'c' }] } },
+      revision: 4,
+      lists: { keep: { columns: [{ id: 'a', pinned: true }] }, odd: 'not a list', change: { columns: [{ id: 'b', width: 90 }], panelsOpen: true }, fresh: { columns: [{ id: 'c' }] } },
       note: 'left by a later build',
     });
+  });
+
+  it('sets the detail pages and the bars, and leaves their members alone when it writes none', () => {
+    const stored = { version: 1, lists: {}, details: { page: { tabs: [{ id: 'a' }], sections: [{ id: 's' }], extra: 1 } }, chrome: { statusBar: [{ id: 'x' }], topBar: [{ id: 'y' }], extra: 2 } };
+    expect(writeDocument(stored, new Map())).toEqual(stored);
+    const next = writeDocument(stored, new Map([['details/page', { tabs: [{ id: 'b' }] }], ['details/other', { sections: [{ id: 't', hidden: true }] }], ['chrome', { statusBar: [{ id: 'z' }] }]]));
+    expect(next).toEqual({
+      version: 1,
+      lists: {},
+      details: { page: { tabs: [{ id: 'b' }], extra: 1 }, other: { sections: [{ id: 't', hidden: true }] } },
+      chrome: { statusBar: [{ id: 'z' }], extra: 2 },
+    });
+    expect(writeDocument(stored, new Map([['chrome', null], ['details/page', null]]))).toEqual({ version: 1, lists: {}, details: {}, chrome: {} });
   });
 
   it('starts again over something that is not this document, and does not change what it was given', () => {
     const stored = { version: 1, lists: { a: { columns: [{ id: 'x' }] } } };
     const before = JSON.stringify(stored);
-    writeDocument(stored, new Map([['a', null]]));
+    writeDocument(stored, new Map([['lists/a', null]]));
     expect(JSON.stringify(stored)).toBe(before);
-    expect(writeDocument('text', new Map([['a', list({ id: 'x' })]]))).toEqual({ version: 1, lists: { a: { columns: [{ id: 'x' }] } } });
+    expect(writeDocument('text', new Map([['lists/a', list({ id: 'x' })]]))).toEqual({ version: 1, lists: { a: { columns: [{ id: 'x' }] } } });
     expect(writeDocument(undefined, new Map())).toEqual({ version: 1, lists: {} });
   });
 });
@@ -146,7 +200,7 @@ describe('limits', () => {
     expect(fitsLimit(wide)).toBe(false);
   });
 
-  it('reads at most MAX_COLUMNS columns of a list', () => {
+  it('reads at most MAX_COLUMNS items of a group', () => {
     const columns = Array.from({ length: MAX_COLUMNS + 5 }, (_, index) => ({ id: `c${String(index)}` }));
     expect(readDocument(doc({ list: { columns } })).lists.get('list')?.columns).toHaveLength(MAX_COLUMNS);
   });

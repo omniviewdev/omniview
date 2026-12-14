@@ -95,3 +95,28 @@ The prose helpers have the names and signatures of the copy a plugin kept in its
 ## Documentation
 
 `docs/ui-next/decisions.md`, rows R10 and A29, named `@omniviewdev/runtime/ui/v1`. The curated entry is `@omniviewdev/runtime/ui/v2`; the loader still refuses a bundle that imports `ui/v1`.
+
+## Layout store
+
+Every arrangement a person makes of a kind of resource is one host-owned document, the settings category `layout` (`internal/settings/layout.go`), kept by one store for the window (`ui-next/plugins/host/layout/`, over `ui-next/shell/settings/hostDocument.ts`). It replaces the interim column store of host #1121 to #1128 and Kubernetes #396, which kept each plugin's choices in the key `host.table-layout.v1` of its saved data and the host's own tables' in the `columns` slot of the main window's saved state.
+
+| You used | Now use |
+| --- | --- |
+| The key `host.table-layout.v1` of a plugin's saved data, and `LAYOUT_KEY` | `layout.document`, filed `<plugin id>/<scope>` (`lists`) |
+| The `columns` slot of the main window in `windows.json`, `COLUMNS_SLOT`, `columnsSlot`, `slotBackend` | `layout.document`, filed `host:tables/<scope>` |
+| `productionColumnLayouts`, `activateColumnLayouts` (one store for each plugin, started when the plugin's interface came up) | `createWindowLayouts`: one store for the window, started by `PluginHostScreen` with the window |
+| `createColumnLayouts({ backend: (owner) => … })`, `layouts.activate(plugin)` | `createColumnLayouts({ backend })`, `layouts.activate()`; `layouts.of(owner)` is the owner's view of the one store |
+| `LayoutBackend = Pick<PluginData, 'subscribe' \| 'getSnapshot' \| 'swap'>` | the page package's own `LayoutBackend` (`LayoutSnapshot`, `LayoutSwap`): it imports nothing from the runtime's `pluginData` |
+
+`ColumnLayoutStore`, `ColumnLayoutBinding`, `useColumnLayout`, `useHostColumns`, `ColumnLayoutsContext`, `layoutScope`, `ColumnLayoutsHostV1` and `CustomPageContextV1.columns` keep their members. The same document holds the tabs and sections of detail pages (`details`) and the order of the bars' items (`chrome`); a later phase adds members by id with no version change.
+
+### Choices people already made
+
+Moved once, in Go, and never read from the old places again. `MigrateLayout` is a migration of the `layout` category. The settings service runs it at startup, before any window reads, and only while `layout.document` holds no document. It reads `<state root>/plugins/<id>/data/host.table-layout.v1.json` of every plugin directory and the `columns` slot of the main window in `<state root>/windows.json`, files every list under `<owner>/<scope>` (the plugin id, or `host:tables`), and writes the new document, so after the first start the category holds a document whether or not anything was moved. It deletes nothing: the old key and the slot stay, unread. No TypeScript reads either. If the owner prefers to drop the choices made since Dec 14 instead of moving them, remove `MigrateLayout` from the `Migrations` map in `main.go` (and delete `internal/settings/layout_move.go`) and say so here: every column choice made on a build from `main` would reset.
+
+### Breaking: what is dropped
+
+- The Kubernetes connections table's own saved columns, `table.v1`, are not read. The plan decides this (placements plan Q24: people choose its columns again); Kubernetes #396, merged after the plan, carried `table.v1` into the host store, and that carry-over is deleted. A person whose choice #396 already carried keeps it: it is in the host store, and moves with the rest.
+- A document of another version is not converted.
+- A column or scope the document's rules refuse is dropped, as the store drops it when it reads: more than 512 columns in a list, an id over 256 characters, a scope over 1,100 characters, a repeated id, a width that is not a positive whole number (a width over 8,192 is cut to it).
+- The moved document is at most 256 KiB: a list that does not fit is dropped, the last key first.

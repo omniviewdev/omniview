@@ -17,6 +17,7 @@ func TestNextFlavourDeclaresTheExtensionsCategory(t *testing.T) {
 		require.Contains(t, ids, Extensions.ID)
 		require.Contains(t, ids, ResourceVisuals.ID)
 		require.Contains(t, ids, GraphHistory.ID)
+		require.Contains(t, ids, Layout.ID)
 	}
 }
 

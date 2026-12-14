@@ -3,24 +3,23 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { ColumnLayoutsContext, createColumnLayouts, SAVE_DELAY_MS, type ColumnLayouts } from '../../page/columnLayout';
+import { ColumnLayoutsContext, createColumnLayouts, SAVE_DELAY_MS } from '../../page/columnLayout';
 import { fakeBackend, type FakeBackend } from '../../page/columnLayout/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
-import { activateColumnLayouts } from './columnLayouts';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
 
-// A plugin's custom page through the host with the person's column choices (TC6b): the page draws its own table, and the choices for it are kept where a list page's are: in its owner's store (`page/columnLayout`), which the page is
-// given as `context.columns`. The plugin is invented (Acme, and Bolt for another owner); what is under test is what the HOST gives the page of its store, and what the page can and cannot do with it.
+// A plugin's custom page through the host with the person's column choices (TC6b): the page draws its own table, and the choices for it are kept where a list page's are: in its owner's view of the window's layout store
+// (`page/columnLayout`), which the page is given as `context.columns`. The plugin is invented (Acme, and Bolt for another owner); what is under test is what the HOST gives the page of its store, and what the page can and cannot do with it.
 
 const TYPE = 'type:acme/res:/widgets';
 const OTHER = 'type:acme/res:/gadgets';
 
 const WIDGETS = { columns: [{ id: 'name' }, { id: 'count', hidden: true }, { id: 'note', width: 90 }] };
 const GADGETS = { columns: [{ id: 'name' }] };
-const DOCUMENT = { version: 1, lists: { [TYPE]: WIDGETS, [OTHER]: GADGETS } };
+const DOCUMENT = { version: 1, lists: { [`acme/${TYPE}`]: WIDGETS, [`acme/${OTHER}`]: GADGETS } };
 
 const FIRST: DataTableLayout = { order: ['count', 'name', 'note'] };
 const CHOSEN: DataTableLayout = { order: ['note', 'name', 'count'], hidden: ['count'], widths: { note: 140 } };
@@ -86,13 +85,14 @@ function sessionOf(plugin: string): LoadedSession | undefined {
 }
 
 /**
- * The window as the screen builds it: one store of choices for each plugin, over a stand-in for the host's data, and the plugin store that tells them when a plugin is up. The tab is at the board of `open`; every plugin's interface
+ * The window as the screen builds it: the window's one store of choices, over a stand-in for the host's document and started with the window, and the plugin store. The tab is at the board of `open`; every plugin's interface
  * is loading when the host is mounted, as it is in a window.
  */
-function mount(open: string, documents: Readonly<Record<string, unknown>>) {
-  const ids = Object.keys(documents);
-  const backends: Record<string, FakeBackend> = Object.fromEntries(ids.map((id) => [id, fakeBackend(documents[id])]));
-  const layouts: ColumnLayouts = createColumnLayouts({ backend: (plugin) => backends[plugin] ?? fakeBackend(), lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+function mount(open: string, document: unknown) {
+  const ids = ['acme', 'bolt'];
+  const backend: FakeBackend = fakeBackend(document);
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
   let entries = ids.map((id) => entry(id, 'loading'));
   const listeners = new Set<() => void>();
   const plugins = {
@@ -110,14 +110,13 @@ function mount(open: string, documents: Readonly<Record<string, unknown>>) {
       <PluginHost {...props} />
     </ColumnLayoutsContext.Provider>,
   );
-  const stop = activateColumnLayouts(plugins, layouts);
   act(() => {
     entries = ids.map((id) => entry(id, 'ready'));
     for (const listener of [...listeners]) {
       listener();
     }
   });
-  return { backends, stop };
+  return { backend };
 }
 
 const choices = () => JSON.parse(screen.getByLabelText('Choices').textContent) as { has: boolean; waiting: boolean; writable: boolean; layout: DataTableLayout | undefined };
@@ -136,10 +135,10 @@ afterEach(() => {
 
 describe('a plugin\'s custom page through the host: the choices of its owner\'s store', () => {
   it('gives the page its owner\'s store: it waits for the first read, then reads the layout filed under its scope', () => {
-    const { backends } = mount('acme', { acme: DOCUMENT });
+    const { backend } = mount('acme', DOCUMENT);
     expect(choices()).toEqual({ has: true, waiting: true, writable: false });
     act(() => {
-      backends.acme?.answer();
+      backend.answer();
     });
     expect(choices()).toEqual({
       has: true,
@@ -150,48 +149,48 @@ describe('a plugin\'s custom page through the host: the choices of its owner\'s 
   });
 
   it('files what the page chose under its scope as a list page\'s choice is filed: shown at once, written once for the burst, every other list as it was', async () => {
-    const { backends } = mount('acme', { acme: DOCUMENT });
+    const { backend } = mount('acme', DOCUMENT);
     act(() => {
-      backends.acme?.answer();
+      backend.answer();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Choose first' }));
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
     expect(choices().layout).toEqual(CHOSEN);
-    expect(backends.acme?.swaps).toHaveLength(0);
+    expect(backend.swaps).toHaveLength(0);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
-    expect(backends.acme?.swaps).toHaveLength(1);
-    expect(backends.acme?.swaps[0]?.value).toEqual({
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.swaps[0]?.value).toEqual({
       version: 1,
-      lists: { [TYPE]: { columns: [{ id: 'note', width: 140 }, { id: 'name' }, { id: 'count', hidden: true }] }, [OTHER]: GADGETS },
+      lists: { [`acme/${TYPE}`]: { columns: [{ id: 'note', width: 140 }, { id: 'name' }, { id: 'count', hidden: true }] }, [`acme/${OTHER}`]: GADGETS },
     });
   });
 
   it('draws the page again for a change of its own list alone: not for another list\'s, and not for the echo of the same content', () => {
-    const { backends } = mount('acme', { acme: DOCUMENT });
+    const { backend } = mount('acme', DOCUMENT);
     act(() => {
-      backends.acme?.answer();
+      backend.answer();
     });
     const settled = drawn.length;
     act(() => {
-      backends.acme?.remote({ ...DOCUMENT, lists: { ...DOCUMENT.lists, [OTHER]: { columns: [{ id: 'name' }, { id: 'age' }] } } });
+      backend.remote({ ...DOCUMENT, lists: { ...DOCUMENT.lists, [`acme/${OTHER}`]: { columns: [{ id: 'name' }, { id: 'age' }] } } });
     });
     act(() => {
-      backends.acme?.remote(JSON.parse(JSON.stringify(DOCUMENT)));
+      backend.remote(JSON.parse(JSON.stringify(DOCUMENT)));
     });
     expect(drawn).toHaveLength(settled);
     act(() => {
-      backends.acme?.remote({ ...DOCUMENT, lists: { ...DOCUMENT.lists, [TYPE]: { columns: [{ id: 'note' }, { id: 'name' }] } } });
+      backend.remote({ ...DOCUMENT, lists: { ...DOCUMENT.lists, [`acme/${TYPE}`]: { columns: [{ id: 'note' }, { id: 'name' }] } } });
     });
     expect(drawn).toHaveLength(settled + 1);
     expect(choices().layout).toEqual({ order: ['note', 'name'] });
   });
 
   it('is one object for as long as the page is drawn, so a page that follows it is not subscribed again when its parameters change', () => {
-    const { backends } = mount('acme', { acme: DOCUMENT });
+    const { backend } = mount('acme', DOCUMENT);
     act(() => {
-      backends.acme?.answer();
+      backend.answer();
     });
     const first = drawn[0]?.columns;
     expect(first).toBeDefined();
@@ -203,7 +202,7 @@ describe('a plugin\'s custom page through the host: the choices of its owner\'s 
   });
 
   it('gives the page no way to start, stop or write out the store: those are the window\'s', () => {
-    mount('acme', { acme: DOCUMENT });
+    mount('acme', DOCUMENT);
     const columns = drawn[0]?.columns;
     expect(columns).toBeDefined();
     expect(Object.keys(columns ?? {}).sort()).toEqual(['snapshot', 'subscribe', 'unreadable', 'waiting', 'writer']);
@@ -212,11 +211,10 @@ describe('a plugin\'s custom page through the host: the choices of its owner\'s 
     }
   });
 
-  it('gives a page the store of its own plugin and no other\'s', async () => {
-    const { backends } = mount('bolt', { acme: DOCUMENT, bolt: undefined });
+  it('gives a page the view of its own plugin and no other\'s: it reads none of Acme\'s choices, and what it writes is filed under its own name beside them', async () => {
+    const { backend } = mount('bolt', DOCUMENT);
     act(() => {
-      backends.acme?.answer();
-      backends.bolt?.answer();
+      backend.answer();
     });
     expect(drawn.every(({ plugin }) => plugin === 'bolt')).toBe(true);
     expect(choices()).toEqual({ has: true, waiting: false, writable: true });
@@ -224,8 +222,11 @@ describe('a plugin\'s custom page through the host: the choices of its owner\'s 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
-    expect(backends.bolt?.swaps).toHaveLength(1);
-    expect(backends.acme?.swaps).toHaveLength(0);
+    expect(backend.swaps).toHaveLength(1);
+    expect(backend.swaps[0]?.value).toEqual({
+      version: 1,
+      lists: { ...DOCUMENT.lists, [`bolt/${TYPE}`]: { columns: [{ id: 'note', width: 140 }, { id: 'name' }, { id: 'count', hidden: true }] } },
+    });
   });
 
   it('gives the page no store in a window that keeps no choices: it draws the columns it declares', () => {

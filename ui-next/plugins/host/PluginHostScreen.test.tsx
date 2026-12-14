@@ -603,7 +603,13 @@ describe('the switches of extension points that the screen tells the authority (
       expect(offers()).toEqual(['peer/detail', 'peer/more']);
     });
     world.settings.mockResolvedValue(turned(true, ['peer/more']));
-    world.on.mock.calls.find(([name]) => name === 'settings/changed')?.[1]({ data: { kind: 'host' } });
+    // The host tells every window part that listens (the layout store listens too): whoever asked is told.
+    for (const [name, listener] of world.on.mock.calls) {
+      if (name === 'settings/changed') {
+        listener({ data: { kind: 'host' } });
+      }
+    }
+
     await waitFor(() => {
       expect(offers()).toEqual(['peer/detail']);
     });

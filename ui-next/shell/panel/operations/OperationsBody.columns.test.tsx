@@ -51,8 +51,9 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
 const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
 
 const NOW = T0 + 30_000;
-const SCOPE = 'host:operations';
-const OTHER = 'host:problems';
+// The names the document files the host's tables under: the owner of the host's own tables, a slash and the table's scope.
+const SCOPE = 'host:tables/host:operations';
+const OTHER = 'host:tables/host:problems';
 
 const records = (count: number): ActivityRecordLike[] => Array.from({ length: count }, (_, index) => task(`t${String(index)}`, { title: `Task ${String(index)}`, at: index }));
 const stored = (columns: unknown) => ({ version: 1, lists: { [SCOPE]: { columns }, [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] } } });
