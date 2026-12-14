@@ -125,14 +125,14 @@ const KNOWN_DEVIATIONS = [
     cases: /^pods-/,
     path: /^th\.\d+\.pad$/,
     when: (mock) => mock === '0px 24px 0px 10px',
-    reason: 'The header cells of the mock\'s Pods list reserve 24 px at their end for the column menu of a managed column (`column-header`). The kit table has no managed columns, no column menu and no resize handle yet.',
+    reason: 'The header cells of the mock\'s Pods list reserve 24 px at their end for the column menu of a managed column (`column-header`). The kit has no per-column menu (the Columns chooser shows, hides and orders the columns), and the handle that sizes a column is drawn over the end edge of its header cell, not in room of its own, and only for a table that keeps a layout (`onLayoutChange`): no example this probe reads does, so their headers have neither the reserve nor a handle.',
   },
   {
     id: 'managed-column-header',
     cases: /^pods-/,
     path: /^th\.\d+\.arrow$/,
     when: (mock, kit) => mock === 'present' && kit === 'absent',
-    reason: 'See managed-column-header: a text column of the mock\'s Pods list holds, beside its sort button, a resize handle and a sort arrow that is there at rest with opacity 0 and appears under the pointer; the kit\'s header cell holds an arrow only on the column that is sorted.',
+    reason: 'See managed-column-header: a text column of the mock\'s Pods list holds, beside its sort button, a sort arrow that is there at rest with opacity 0 and appears under the pointer; the kit\'s header cell holds an arrow only on the column that is sorted.',
   },
   {
     id: 'identifier-ends-with-an-ellipsis',
@@ -152,7 +152,7 @@ const NOT_COMPARED = [
   'the text inside a cell\'s own spans (a monospaced ready count): the cell\'s box is compared and the span is not a named part; the fonts are the real ones on both sides, so a width that differs shows in the rectangle.',
   'the middle cut of an identifier (the prefix and suffix halves, `--identifier-prefix-size`, the mock\'s measure): the kit has no part for an identifier; the cut of a NAME is compared (the halves, their clip, colour and font, and where the kept end sits).',
   'the shape of the check and dash glyphs inside the 16 px mark: the mock draws an 11 px svg, the kit draws with borders; their colour and the box and paint of the mark itself are compared.',
-  'the text of the cells of the two-line list (its data are the fixture\'s, not the mock\'s), its wide column set (CPU and Memory metric cells), the mock\'s column menu and resize handles, row expansion and grouping. The mock\'s `cell-text` case (its Image cell is a clip slot, `.cell-clip`, which caps what its column asks for at 240 px in the mock\'s measure: base.css 1271) stays in mock-table.json and is not probed, because the kit has no clip slot; `cell-text-plain` (the same table with plain text cells) is.',
+  'the text of the cells of the two-line list (its data are the fixture\'s, not the mock\'s), its wide column set (CPU and Memory metric cells), the mock\'s column menu and the resize handle of its headers (the kit draws one only for a table that keeps a layout, and no example this probe reads does), row expansion and grouping. The mock\'s `cell-text` case (its Image cell is a clip slot, `.cell-clip`, which caps what its column asks for at 240 px in the mock\'s measure: base.css 1271) stays in mock-table.json and is not probed, because the kit has no clip slot; `cell-text-plain` (the same table with plain text cells) is.',
   'the 16 px mark\'s values come from the live mock (base.css `.cb::before`: 16 px, radius 4, island fill and --int-border-raised edge off, --int-accent on), because mock-table.json holds no pseudo-element.',
   'scroll region sizes and the page around the table (`wrap`, `scroll`): the page or the viewport sets them.',
 ];
