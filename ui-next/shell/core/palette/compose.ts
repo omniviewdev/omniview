@@ -232,6 +232,7 @@ function recentSection(input: ComposeInput): Section | undefined {
         aliases: '',
         icon: said?.icon ?? recent.icon,
         tone: recent.tone,
+        brand: undefined,
         subject: aboutNow(normaliseSubject(said?.subject), recent.subject),
         noun: recent.noun,
         route: recent.route,

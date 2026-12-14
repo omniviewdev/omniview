@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { fallbackOf } from '../../shared/visualRef';
+import { BrandMark } from '../BrandMark';
+import { isBrandMarkId } from '../BrandMark/marks';
 import { Count } from '../Count';
 import { countText } from '../Count/Count';
 import { Icon } from '../Icon';
@@ -45,7 +47,11 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
-      {entry.visual === undefined ? (entry.icon === undefined ? null : (
+      {isBrandMarkId(entry.brand) ? (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
+        </span>
+      ) : entry.visual === undefined ? (entry.icon === undefined ? null : (
         <span className={styles.icon} data-ov-menu-icon="">
           <Icon name={entry.icon} />
         </span>

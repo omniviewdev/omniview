@@ -129,6 +129,26 @@ describe('ResourceGlyph', () => {
     expect(container.textContent).toBe('Acme State Metrics');
   });
 
+  it('draws the mark of its brand in place of the fallback glyph, and what the store resolves for it before the mark', () => {
+    const { container, unmount } = render(<ResourceGlyph visual="res:a" fallback="box" brand="postgresql" size={16} />);
+    expect(container.querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(glyphs(container)).toEqual([]);
+    unmount();
+
+    const host = source({ 'res:a': { icon: 'database', tone: 'teal' } });
+    const resolved = render(<VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" fallback="box" brand="postgresql" /></VisualSourceProvider>);
+    expect(resolved.container.querySelector('[data-ov-brand]')).toBeNull();
+    expect(glyphs(resolved.container)).toEqual(['database']);
+
+    host.set('res:a', undefined);
+    expect(resolved.container.querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    resolved.unmount();
+
+    const unknown = render(<ResourceGlyph fallback="box" brand="unlisted-brand" />);
+    expect(unknown.container.querySelector('[data-ov-brand]')).toBeNull();
+    expect(glyphs(unknown.container)).toEqual(['box']);
+  });
+
   it('passes data-* attributes to its tile and nothing else', () => {
     const { container } = render(<ResourceGlyph fallback="box" data-testid="probe" />);
     expect(container.firstElementChild?.getAttribute('data-testid')).toBe('probe');

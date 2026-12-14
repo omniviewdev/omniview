@@ -163,6 +163,16 @@ describe('what a change keeps', () => {
     expect(after.groups[0]?.rows[0]).toBe(rowsOf(before)[1]);
   });
 
+  it('wears the brand of its plugin, and is made again when the plugin\'s brand changed', () => {
+    const staging = connection('acme', 'a1', 'staging');
+    const before = homeConnectionsOf([acme], [staging], []);
+    const after = homeConnectionsOf([{ ...acme, brand: 'postgresql' }], [staging], []);
+
+    expect(before.groups[0]?.rows[0]).not.toHaveProperty('brand');
+    expect(after.groups[0]?.rows[0]).not.toBe(before.groups[0]?.rows[0]);
+    expect(after.groups[0]?.rows[0]).toMatchObject({ brand: 'postgresql' });
+  });
+
   it('makes the rows again when the plugin\'s glyph or colour changed: the row wears them', () => {
     const staging = connection('acme', 'a1', 'staging');
     const before = homeConnectionsOf([acme], [staging], []);
