@@ -642,3 +642,26 @@ it('clears both timers when the owner detaches while pending, and re-arms QUIET_
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('asks the host for each cell\'s latest value by default, and for its trend over the window it is given', () => {
+  const current = renderTable();
+  act(() => { current.result.current.register(first); vi.advanceTimersByTime(120); });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'current', duration_ms: 0, step_ms: 0 });
+  current.unmount();
+  const trend = renderTable({ ...base, shape: 'range', durationMs: 10_800_000, stepMs: 300_000 });
+  act(() => { trend.result.current.register(first); vi.advanceTimersByTime(120); });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'range', duration_ms: 10_800_000, step_ms: 300_000 });
+});
+
+it('loads a cell answered without a sample again when the window changes: an answer over one window says nothing of another', () => {
+  const hour = { ...base, shape: 'range', durationMs: 3_600_000, stepMs: 60_000 } as const;
+  const { result, rerender } = renderTable(hour);
+  act(() => { result.current.register(first); vi.advanceTimersByTime(120); });
+  act(() => transport.leases[0].receive(frame([])));
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(false);
+  rerender({ ...hour, durationMs: 10_800_000, stepMs: 300_000 });
+  expect(transport.leases[transport.leases.length - 1].spec).toMatchObject({ shape: 'range', duration_ms: 10_800_000, step_ms: 300_000 });
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(true);
+  act(() => transport.leases[transport.leases.length - 1].receive(frame([])));
+  expect(result.current.isLoadingFor(first, 'cpu')).toBe(false);
+});

@@ -1272,6 +1272,93 @@ export interface LogStreamStats {
 }
 
 // @public
+export interface MetricCatalog {
+    // (undocumented)
+    readonly max_sample_age: number;
+    // (undocumented)
+    readonly max_targets: number;
+    // (undocumented)
+    readonly metrics: readonly MetricDescriptor[];
+    // (undocumented)
+    readonly source: MetricSource;
+}
+
+// @public
+export interface MetricDescriptor {
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly range_reuse?: boolean;
+    // (undocumented)
+    readonly range_to_current?: boolean;
+    // (undocumented)
+    readonly resource_key: string;
+    // (undocumented)
+    readonly shapes: readonly string[];
+    // (undocumented)
+    readonly source?: MetricSource | null;
+    // (undocumented)
+    readonly unit: string;
+}
+
+// @public
+export interface MetricObservation {
+    // (undocumented)
+    readonly catalog: MetricCatalog | null;
+    readonly domain: {
+        readonly startMs: number | null;
+        readonly endMs: number | null;
+    } | null;
+    // (undocumented)
+    readonly error: Error | null;
+    // (undocumented)
+    readonly isFetching: boolean;
+    // (undocumented)
+    readonly isLoading: boolean;
+    readonly isPartial: boolean;
+    readonly refresh: () => Promise<void>;
+    readonly results: readonly PreparedMetricResult[];
+    // (undocumented)
+    readonly stepMs: number | null;
+}
+
+// @public
+export interface MetricSource {
+    // (undocumented)
+    readonly connection_id: string;
+    // (undocumented)
+    readonly datasource_kind: string;
+    // (undocumented)
+    readonly datasource_uid: string;
+    // (undocumented)
+    readonly native?: boolean;
+    // (undocumented)
+    readonly plugin_id: string;
+}
+
+// @public
+export interface MetricTarget {
+    // (undocumented)
+    readonly reference: MetricTargetReference;
+    // (undocumented)
+    readonly route: AccessRoute;
+    // (undocumented)
+    readonly token: string;
+}
+
+// @public
+export interface MetricTargetReference {
+    // (undocumented)
+    readonly address: ResourceAddress;
+    // (undocumented)
+    readonly incarnation?: string | null;
+}
+
+// @public
 export interface NativeAuthorityHint {
     // (undocumented)
     continuity: 'connectionLocal' | 'stableNative';
@@ -1342,6 +1429,86 @@ export type PluginDataSwap = {
 
 // @public
 export const populationOf: (address: ResourceAddress) => string;
+
+// @public
+export interface PreparedMetricPoint {
+    // (undocumented)
+    readonly timeMs: number;
+    // (undocumented)
+    readonly value: number | null;
+}
+
+// @public
+export interface PreparedMetricReference {
+    // (undocumented)
+    readonly address: {
+        readonly provider: string;
+        readonly authority: string;
+        readonly type: string;
+        readonly id: string;
+        readonly scope: ReadonlyArray<{
+            readonly dimension: string;
+            readonly value: string;
+        }>;
+    };
+    // (undocumented)
+    readonly incarnation?: string | undefined;
+}
+
+// @public (undocumented)
+export interface PreparedMetricResult {
+    // (undocumented)
+    readonly dimensions: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly freshness: 'fresh' | 'delayed' | 'unknown';
+    // (undocumented)
+    readonly freshUntilMs: number | null;
+    // (undocumented)
+    readonly id: string;
+    readonly identityScope: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly metricID: string;
+    // (undocumented)
+    readonly observedAt: number | null;
+    // (undocumented)
+    readonly points: readonly PreparedMetricPoint[];
+    // (undocumented)
+    readonly resourceIdentity: string;
+    readonly resourceReference: PreparedMetricReference;
+    // (undocumented)
+    readonly resourceRoute: Readonly<AccessRoute>;
+    // (undocumented)
+    readonly resourceToken: string;
+    // (undocumented)
+    readonly source: MetricSource | null;
+    // (undocumented)
+    readonly status: string;
+    // (undocumented)
+    readonly unit: PreparedMetricUnit | null;
+    // (undocumented)
+    readonly value: number | null;
+    // (undocumented)
+    readonly windowMs: number;
+}
+
+// @public
+export type PreparedMetricUnit = {
+    readonly kind: 'cpu';
+    readonly base: 'cores' | 'millicores';
+} | {
+    readonly kind: 'bytes';
+    readonly display: 'binary' | 'decimal';
+} | {
+    readonly kind: 'duration';
+    readonly base: 'seconds' | 'milliseconds';
+} | {
+    readonly kind: 'ratio' | 'percent' | 'count' | 'number';
+} | {
+    readonly kind: 'rate';
+    readonly numerator: 'count' | 'bytes';
+};
 
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
@@ -1600,6 +1767,22 @@ export interface SourcePage {
 // @public (undocumented)
 export type SourceSessionState = 'opening' | 'snapshotting' | 'following' | 'finished' | 'resetRequired' | 'failed' | 'closed';
 
+// @public (undocumented)
+export interface TableMetricObservation {
+    // (undocumented)
+    error: unknown;
+    // (undocumented)
+    isFetching: boolean;
+    isLoading: boolean;
+    isLoadingFor: (body: object, metricID: string) => boolean;
+    // (undocumented)
+    metrics: ReadonlyMap<string, ReadonlyMap<string, PreparedMetricResult>>;
+    // (undocumented)
+    refresh: () => Promise<void>;
+    register: (body: object) => () => void;
+    tokenFor: (body: object) => string | undefined;
+}
+
 // @public
 export interface TypeActionTarget {
     // (undocumented)
@@ -1659,6 +1842,44 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useMetricCatalog(options: UseMetricCatalogOptions): UseQueryResult<MetricCatalog | null>;
+
+// @public
+export type UseMetricCatalogOptions = Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'enabled'>;
+
+// @public
+export function useMetricObservation(options: UseMetricObservationOptions): MetricObservation;
+
+// @public
+export interface UseMetricObservationOptions {
+    bindingID?: string;
+    durationMs?: number;
+    // (undocumented)
+    enabled?: boolean;
+    // (undocumented)
+    endTime?: string;
+    intervalMs?: number;
+    // (undocumented)
+    metricIDs: readonly string[];
+    // (undocumented)
+    ownerConnectionID: string;
+    // (undocumented)
+    ownerPluginID: string;
+    // (undocumented)
+    resourceKey: string;
+    // (undocumented)
+    shape?: 'current' | 'range';
+    // (undocumented)
+    source?: MetricSource | null;
+    // (undocumented)
+    startTime?: string;
+    // (undocumented)
+    stepMs?: number;
+    // (undocumented)
+    targets: readonly MetricTarget[];
+}
 
 // @public
 export function useResolvedResourceTarget(input: ResolveTargetRequest & {
@@ -1862,6 +2083,21 @@ export const useResourceTypes: (input: {
 }) => {
     resourceTypes: UseQueryResult<readonly ResourceType[], Error>;
 };
+
+// @public
+export function useTableMetricObservation(options: UseTableMetricObservationOptions): TableMetricObservation;
+
+// @public (undocumented)
+export interface UseTableMetricObservationOptions extends Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'metricIDs' | 'intervalMs' | 'enabled'> {
+    // (undocumented)
+    durationMs?: number;
+    error?: unknown;
+    loading?: boolean;
+    recordsByBody: WeakMap<object, HostRecord>;
+    shape?: 'current' | 'range';
+    // (undocumented)
+    stepMs?: number;
+}
 
 // @public
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;

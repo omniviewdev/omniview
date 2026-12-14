@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { HostRecord } from '../../resource/v2/host';
-import { useMetricObservation, type PreparedMetricResult, type ResourceMetricTarget, type UseMetricObservationOptions } from './useMetricObservation';
+import { useMetricObservation, type PreparedMetricResult, type UseMetricObservationOptions } from './useMetricObservation';
 import { targetIdentity } from './targetIdentity';
+import type { MetricTarget } from './types';
 
 /** Cell demand publishes once it has been still for this long... */
 const QUIET_MS = 120;
@@ -10,6 +11,13 @@ const MAX_WAIT_MS = 250;
 
 export interface UseTableMetricObservationOptions extends Pick<UseMetricObservationOptions,
   'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'metricIDs' | 'intervalMs' | 'enabled'> {
+  /**
+   * `current` (the default) asks for each cell's latest value; `range` for its trend over a moving window of `durationMs` that the host ends at a
+   * whole `stepMs` and resolves again at every collection.
+   */
+  shape?: 'current' | 'range';
+  durationMs?: number;
+  stepMs?: number;
   /**
    * Current admitted membership, indexed by presentation body. Replace this map when records or
    * membership change, never mutate it in place. Demand published before a replacement keeps
@@ -77,9 +85,9 @@ function subscribeVisibility(listener: () => void) {
   };
 }
 
-const targetsByRecord = new WeakMap<HostRecord, ResourceMetricTarget>();
+const targetsByRecord = new WeakMap<HostRecord, MetricTarget>();
 /** The target an admitted record asks the host for: its host token, reference and route, never anything reconstructed from a body. */
-function targetOf(record: HostRecord): ResourceMetricTarget {
+function targetOf(record: HostRecord): MetricTarget {
   let target = targetsByRecord.get(record);
   if (!target) {
     target = { token: record.key, reference: record.record.reference, route: record.route };
@@ -217,7 +225,7 @@ class DemandRegistry {
 
 /** What the host is asked for: each admitted record once, under its host token. */
 interface AdmittedTargets {
-  readonly targets: readonly ResourceMetricTarget[];
+  readonly targets: readonly MetricTarget[];
   /** Host token to the admitted identity it is requested under. */
   readonly requested: ReadonlyMap<string, string>;
 }
@@ -227,7 +235,7 @@ interface AdmittedTargets {
  * until the next publication, but never for another owner's table.
  */
 function resolveTargets(published: PublishedDemand, records: WeakMap<object, HostRecord>, owner: string): AdmittedTargets {
-  const resolved: ResourceMetricTarget[] = [];
+  const resolved: MetricTarget[] = [];
   const requested = new Map<string, string>();
   for (const [body, retained] of published.members) {
     const record = records.get(body) ?? (published.owner === owner ? retained : undefined);
@@ -321,7 +329,8 @@ function isAwaiting(inputs: CellInputs, record: HostRecord, hasSample: boolean, 
 
 
 /**
- * Headless current-metric observation for any resource table. Cells register presentation
+ * Headless metric observation for any resource table: each cell's latest value, or its trend
+ * over a moving window (`shape: 'range'`). Cells register presentation
  * bodies; only admitted HostRecords supply references and routes. Demand publishes after
  * 120 ms without change, and at the latest 250 ms after its first unpublished change, so
  * continuous scrolling still publishes. Published demand outlives a replaced `recordsByBody`
@@ -343,7 +352,7 @@ function isAwaiting(inputs: CellInputs, record: HostRecord, hasSample: boolean, 
  * prepared results.
  */
 export function useTableMetricObservation(options: UseTableMetricObservationOptions): TableMetricObservation {
-  const { ownerPluginID, ownerConnectionID, resourceKey, bindingID, source, recordsByBody, metricIDs, loading } = options;
+  const { ownerPluginID, ownerConnectionID, resourceKey, bindingID, source, recordsByBody, metricIDs, loading, shape = 'current', durationMs, stepMs } = options;
   const visible = useSyncExternalStore(subscribeVisibility, readVisibility, serverVisibility);
   const owner = JSON.stringify([ownerPluginID, ownerConnectionID, resourceKey]);
   const [published, setPublished] = useState(NO_DEMAND);
@@ -362,7 +371,7 @@ export function useTableMetricObservation(options: UseTableMetricObservationOpti
   const allowed = options.enabled !== false && !!ownerConnectionID && metricIDs.length > 0;
   const enabled = allowed && visible && !options.error && admittedTargets.length > 0;
   const observation = useMetricObservation({ ownerPluginID, ownerConnectionID, resourceKey, bindingID, source,
-    targets: admittedTargets, metricIDs, shape: 'current', intervalMs: options.intervalMs ?? 30_000, enabled });
+    targets: admittedTargets, metricIDs, shape, durationMs, stepMs, intervalMs: options.intervalMs ?? 30_000, enabled });
   const metrics = useMemo(() => {
     const map = new Map<string, Map<string, PreparedMetricResult>>();
     for (const result of observation.results) {
@@ -377,8 +386,8 @@ export function useTableMetricObservation(options: UseTableMetricObservationOpti
   const selected = useMemo(() => new Set<string>(JSON.parse(selectedKey) as string[]), [selectedKey]);
   const error = options.error ?? observation.error;
   const isFetching = observation.isFetching;
-  // Plugin, connection, resource type, binding and source. Nothing answered carries across a change of any.
-  const scope = useMemo(() => JSON.stringify([owner, bindingID ?? null, source ?? null]), [owner, bindingID, source]);
+  // Plugin, connection, resource type, binding, source and what is asked of each cell (its latest value, or its trend over which window). Nothing answered carries across a change of any.
+  const scope = useMemo(() => JSON.stringify([owner, bindingID ?? null, source ?? null, shape, durationMs ?? null, stepMs ?? null]), [owner, bindingID, source, shape, durationMs, stepMs]);
   const requestKey = useMemo(() => JSON.stringify([scope, selectedKey,
     [...requested].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]), [scope, selectedKey, requested]);
   // A request is answered once, when its first answer arrives with collection idle, and that answer is

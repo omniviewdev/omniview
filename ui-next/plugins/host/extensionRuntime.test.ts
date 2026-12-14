@@ -8,7 +8,8 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogSession', 'listConnections'];
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'useMetricCatalog', 'useMetricObservation',
+  'useTableMetricObservation', 'openLogSession', 'listConnections'];
 const PASSED = ['connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
@@ -47,6 +48,14 @@ describe('the curated entry as a contributor sees it', () => {
     }
 
     expect(Object.getOwnPropertyDescriptor(tricky, 'pluginID')?.get).toBeTypeOf('function');
+  });
+
+  it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
+    const { copy: seen, spies } = copy();
+    for (const name of ['useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation']) {
+      seen[name]({ ownerPluginID: OWNER, ownerConnectionID: 'c', resourceKey: 'thing' });
+      expect(spies[name], name).toHaveBeenCalledWith({ ownerPluginID: CONTRIBUTOR, ownerConnectionID: 'c', resourceKey: 'thing' });
+    }
   });
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {

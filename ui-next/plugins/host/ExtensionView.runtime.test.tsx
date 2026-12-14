@@ -20,7 +20,7 @@ const wire = await vi.hoisted(async () => {
   const path = await import('node:path');
   // The generated bindings call by id: the names of the methods the page can ask are read from them.
   const ids = new Map<number, string>();
-  for (const service of ['resource', 'logs', 'logsv2']) {
+  for (const service of ['resource', 'logs', 'logsv2', 'metric']) {
     const text = readFileSync(path.resolve(process.cwd(), `packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/${service}/servicewrapper.ts`), 'utf8');
     for (const [, name, id] of text.matchAll(/export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g)) {
       ids.set(Number(id), String(name));
@@ -122,8 +122,16 @@ async function host(contributor: ExtensionSource = peerSource()) {
 }
 
 const recordOf = (authority: ExtensionAuthority, key: string) => authority.diagnostics.getSnapshot().records.get(key);
-/** The plugins that the calls were addressed to: a session is closed by its own ID, which is not a plugin's. */
-const addressed = () => [...new Set(wire.calls.filter(call => call.method !== 'CloseSession').map(call => call.args[0]))];
+/** The calls that name what they act on by its own ID, which is not a plugin's: a log session, and a metric observation after it is open. */
+const BY_ID: readonly string[] = ['CloseSession', 'AttachMetricsObservation', 'RefreshMetricsObservation', 'CloseMetricsObservation'];
+/** The plugin a call is addressed to: the first argument of a resource or log call, the owner that a metric request names. */
+const addresseeOf = ({ args: [first] }: WireCall): unknown => {
+  const request = typeof first === 'object' && first !== null ? first as { owner_plugin_id?: unknown; spec?: { owner_plugin_id?: unknown } } : undefined;
+  return request === undefined ? first : request.owner_plugin_id ?? request.spec?.owner_plugin_id;
+};
+
+/** The plugins that the calls were addressed to. */
+const addressed = () => [...new Set(wire.calls.filter(call => !BY_ID.includes(call.method)).map(addresseeOf))];
 /** The methods whose arguments say `text` anywhere. */
 const mentions = (text: string) => wire.calls.filter(call => JSON.stringify(call.args, (_key, value: unknown) => typeof value === 'bigint' ? String(value) : value).includes(text)).map(call => call.method);
 
@@ -169,13 +177,17 @@ describe('the runtime entry a contributor’s view imports', () => {
       rt.useResourceTypes({ ...named, route: route });
       rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
       rt.useResources({ ...named, request: { targetId: 't', request: { target: { route: route, type: 'thing' } } } });
+      var measured = { ownerPluginID: '${OWNER}', ownerConnectionID: 'owner-connection', resourceKey: 'thing' };
+      rt.useMetricCatalog(measured);
+      rt.useMetricObservation({ ...measured, metricIDs: ['load'], targets: [{ token: 't', reference: { address: { provider: '${PEER}', authority: 'a', type: 'thing', id: 'i', scope: [] } }, route: route }] });
       if (__seen.length === 0) __seen.push(rt.openLogSession({ ...named, connection: 'owner-connection', origins: [{ resourceKey: 'k', resourceId: 'i' }] }));
       return jsx('p', { children: 'matrix' });`)));
     const h = await host();
     render(h.frame(children => withProviders(new QueryClient())(<PluginContext.Provider value={ownerContext}>{children}</PluginContext.Provider>)));
     expect(await screen.findByText('matrix')).toBeVisible();
     await waitFor(() => {
-      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources']));
+      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Enumerate', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources',
+        'GetResourceMetricsCatalog', 'OpenMetricsObservation']));
     });
     expect(addressed()).toEqual([PEER]);
     expect(mentions(OWNER)).toEqual([]);

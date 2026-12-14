@@ -1,13 +1,13 @@
-import type { ResourceMetricTarget } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/metric/models';
+import type { MetricTarget } from './types';
 
-const identities = new WeakMap<ResourceMetricTarget, string>();
+const identities = new WeakMap<MetricTarget, string>();
 
 /**
  * Canonical admitted identity of a target: route, address, scope set and incarnation, never the
  * caller's token. A target is immutable admitted identity, so each target object is serialized
  * once and every later comparison, sort and lookup reuses that string.
  */
-export function targetIdentity(target: ResourceMetricTarget): string {
+export function targetIdentity(target: MetricTarget): string {
   let identity = identities.get(target);
   if (identity === undefined) {
     const address = target.reference.address;
