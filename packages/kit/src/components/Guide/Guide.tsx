@@ -20,6 +20,7 @@ export type GuideProps = {
  * The one details popover of a surface: the small `i` at the end of its toolbar, and behind it the words the surface does not carry (what each glyph and hatch means, what a limit is, what is not known and why), for the person who wants
  * the explanation and nobody else. A surface has one: the page keeps its sentences out of sight and out of the way, here and in the tips and accessible names of its marks. The button is a `Popover` trigger, so the panel is a named dialog in
  * the top layer, the focus moves into it, and Escape gives the focus back. Props are closed: no `className`, no `style`; `data-*` goes to the button.
+ * @category Overlays
  */
 export function Guide({ label, width = 'wide', align = 'end', children, ...rest }: GuideProps) {
   return (

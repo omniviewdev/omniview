@@ -59,6 +59,7 @@ export function shares(values: readonly number[], total: number): number[] {
  * 11 nodes (35%); …"), and each segment's tip says the same; the legend repeats every part as text with its mark, so no part is told by colour alone. A part of
  * zero has no segment and keeps its item of the legend; parts that add up to zero draw an empty track. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
+ * @category Charts & metrics
  */
 export function StackBar({ label, parts, max, size = 'standard', legend, ...rest }: StackBarProps) {
   // The figure of a part is the same words in the bar's name, in its segment's tip and in the legend.

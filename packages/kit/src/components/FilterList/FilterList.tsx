@@ -95,6 +95,7 @@ function Row({ group, item, onChange }: RowProps) {
  * (the name, the note and the count), so the text takes the click. A choice that cannot be changed stays focusable and says why (`disabledReason`). The list is the caller's data and keeps no state: a group is a `fieldset` named by its
  * heading, and the whole list is a group named by `label`. A group with no choice is left out, and a list with none draws nothing. Use `QuickFilters` for one choice among a few states of a list, and `ListFilterBar` for the filters of a table.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the root.
+ * @category Filters
  */
 export function FilterList({ label, groups, onChange, ...rest }: FilterListProps) {
   const drawn = groups.filter((group) => group.items.length > 0);

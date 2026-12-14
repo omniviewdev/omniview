@@ -224,6 +224,7 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
  * three or four round ticks (from zero unless given), time ticks on round instants of the zone, and a key. It is one image named by `label` and each series' latest, lowest and highest
  * value; a tip over each instant says its time and every series' value there. Points are the runtime's prepared metric points as they are; a `null` is a gap, never a zero. With no
  * value at all the plot says so. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
  */
 export function LineChart({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local', ...rest }: LineChartProps) {
   const timeZone = resolveZone(zone, undefined);

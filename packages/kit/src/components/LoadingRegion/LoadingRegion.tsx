@@ -15,6 +15,7 @@ const barWidth = (line: number) => 40 + ((line * 37 + 7 * 53) % 51);
  * The placeholder of a region whose content waits for data and has no table: static bars where the content will be, in a busy status named for what loads, after 250 ms so that a fast read never flashes one (at once under
  * reduced motion). Put it in the body of a view and keep the view's header, tabs and commands outside it, drawn in every state: only what waits for data is a loading state. A table loads through `DataTable` and `DataView`
  * instead, which keep their header. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Status & feedback
  */
 export function LoadingRegion({ label, lines = 5, ...rest }: LoadingRegionProps) {
   return (

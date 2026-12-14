@@ -49,5 +49,6 @@ function BrandMarkBox({ brand, icon, tone, size = 20, plate = false, ...rest }: 
  * The mark of a brand, in the box of a kind's tile: the owner's own artwork, unaltered, in the version that suits the theme, or the tile of the kind's glyph where the kit has no mark for the brand.
  * It says that a kind is of that brand and nothing more: it is decoration, hidden from assistive technology, because the kind's name stands beside it; and it is the secondary mark beside the name, never larger than a glyph.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Icons & identity
  */
 export const BrandMark = memo(BrandMarkBox);

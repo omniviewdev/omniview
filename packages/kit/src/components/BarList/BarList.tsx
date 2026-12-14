@@ -80,6 +80,7 @@ function segmentsOf(parts: readonly BarListPart[], percentOf: (value: number) =>
  * the track is hidden from assistive technology. A row in parts draws them one after the other, and its track is an image named by each part's words and figure.
  * An amount that is not a number is an empty track; one beyond `max` fills the track. A row with `to` is a link.
  * A native list named by `label`; no row draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
  */
 export function BarList({ label, rows, max, mono = false, ...rest }: BarListProps) {
   if (rows.length === 0) {

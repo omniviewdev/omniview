@@ -17,7 +17,10 @@ export type TextProps = {
   readonly children?: ReactNode;
 } & DataAttributes;
 
-/** Text in one of the closed type roles. Props are closed: no `className`, no `style`; `data-*` passes through. */
+/**
+ * Text in one of the closed type roles. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Text
+ */
 export function Text({ as = 'span', variant = 'body', tone = 'default', selectable = false, children, ...rest }: TextProps) {
   const Element = as;
   return (

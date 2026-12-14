@@ -60,6 +60,7 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
  * A mark with a name and no text: a glyph, a number, or both (`Not observed`, `250+`), for what the page used to say in a sentence. It is one image named by `label` (and described by `detail`), and the window's tooltip shows
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
  * the edge and fill of a chip. A status uses its role's glyph and tint instead. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Chips & badges
  */
 export function Badge(input: BadgeProps) {
   return renderBadge(input, useId());

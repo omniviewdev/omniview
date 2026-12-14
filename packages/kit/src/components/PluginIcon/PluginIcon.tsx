@@ -102,5 +102,6 @@ function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph,
  * The icon of a plugin: the image the plugin declares for itself, else the mark of its brand, else a glyph, in a fixed square, with the state the plugin is in as a badge on its corner. Whatever happens to the plugin (it fails, it starts again, it needs a look) the
  * icon stays and the badge says it, so a plugin is found by its own mark in a state as in any other. The box is the same whether the image has loaded, failed or not arrived yet, and the badge is outside the layout: nothing moves.
  * The icon is decoration unless it has a `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Icons & identity
  */
 export const PluginIcon = memo(Mark);

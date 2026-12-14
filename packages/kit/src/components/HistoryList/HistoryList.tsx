@@ -32,6 +32,7 @@ export type HistoryListProps = HistoryListFrame & DataAttributes & (HistoryListR
  * the gap. Space marks the row as end A of a comparison, then B, and a third mark moves A (Escape clears them; Command-click does the same for a pointer).
  * Command-C copies the row under the focus as one line of text. Every row is named in full: the words it draws, in the order it draws them, and the ones it keeps for its tip. Nothing here offers
  * to open a thing that was removed: a row can show history and nothing else. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Logs & history
  */
 export function HistoryList(props: HistoryListProps) {
   return <TimelineList variant="versions" list={props} />;

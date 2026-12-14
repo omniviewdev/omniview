@@ -56,7 +56,10 @@ const descriptions = {
   commands: { label: 'Editor commands', icon: 'square-terminal' },
 } as const satisfies Record<EditorCommand, { label: string; icon: IconName }>;
 
-/** One command lane for source, optional form and review. Editor children publish only capabilities, never source. */
+/**
+ * One command lane for source, optional form and review. Editor children publish only capabilities, never source.
+ * @category Editors
+ */
 export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
   const [scope] = useState<EditorScope>(() => ({}));
   const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));

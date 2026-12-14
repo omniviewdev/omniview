@@ -842,6 +842,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
  */
 export function GraphCanvas(props: GraphCanvasProps) {
   const { label, time = 'live', overlay, overlayAt = 'top', ...rest } = props;

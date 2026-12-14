@@ -44,6 +44,7 @@ export type ToolHeaderProps = {
  * The compact header of a side tool: a title and, at the end, a cluster of icon buttons. Props are closed: no `className`, no
  * `style`; `data-*` passes through. The actions are hidden by opacity until the pointer or the focus is in the header, so a button
  * stays reachable by keyboard and by assistive technology at rest.
+ * @category Page structure
  */
 export function ToolHeader({ label, title, actions = [], ...rest }: ToolHeaderProps) {
   return (

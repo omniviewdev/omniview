@@ -14,7 +14,10 @@ export type ProgressBarProps = {
   readonly indeterminateMotion?: 'stripe' | 'sweep' | undefined;
 } & DataAttributes;
 
-/** A 4 px progress track. Props are closed: no className, style or children; data-* passes through. */
+/**
+ * A 4 px progress track. Props are closed: no className, style or children; data-* passes through.
+ * @category Status & feedback
+ */
 export function ProgressBar({ label, value, valueText, paused, indeterminateMotion = 'stripe', ...rest }: ProgressBarProps) {
   const percent = value === 'indeterminate' || Number.isNaN(value) ? undefined : Math.min(100, Math.max(0, value));
   const indeterminate = percent === undefined;

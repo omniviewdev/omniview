@@ -136,6 +136,7 @@ function CollectionEmpty<TRow>({ label, state, table }: {
  * body never changes with them, save that a failure with no rows draws no footer and leaves the pane 12 px short of its parent's bottom. Showing cards instead
  * of the table is one prop (`cards` for `table`): the frame stays, and only the body is drawn again. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
+ * @category Tables & lists
  */
 export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLayout, applied, table, cards, footer, hideFooter, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
   const root = useRef<HTMLDivElement>(null);

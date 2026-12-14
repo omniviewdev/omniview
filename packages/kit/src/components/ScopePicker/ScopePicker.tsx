@@ -131,7 +131,10 @@ function Label({ text, ranges }: { readonly text: string; readonly ranges: reado
   return runs;
 }
 
-/** A searchable single- or multi-selection popup. Mount it only while open; `useScopePicker` can manage the trigger. */
+/**
+ * A searchable single- or multi-selection popup. Mount it only while open; `useScopePicker` can manage the trigger.
+ * @category Pickers
+ */
 export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopePickerProps) {
   const ids = useId();
   const root = useRef<HTMLDivElement>(null);

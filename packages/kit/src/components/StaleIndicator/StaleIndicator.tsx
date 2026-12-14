@@ -40,6 +40,7 @@ function neighbour(mark: HTMLElement): HTMLElement | undefined {
  * text. It appears once it has stayed mounted for `graceMs` and disappears with the element, so a caller draws it for as long as the data is out of date and nothing more; a data change that is over before the grace is never seen.
  * The page's rows are never replaced by it. It is a Tab stop so that a keyboard can show its tip; when it goes while it holds the focus, the focus passes to the control after it (in a page header, Refresh), never to the document.
  * It is not a live region: a glyph that appears is not announced, so the page says its label once in its own status (the page header's operation slot is announced the same way). Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Status & feedback
  */
 export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
   if (label.trim() === '') {

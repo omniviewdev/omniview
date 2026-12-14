@@ -41,6 +41,7 @@ export type ButtonProps = {
 /**
  * A command in a native button: a label, an optional icon before it and chevron after it, three variants, a danger tone, three sizes. Props are closed: no
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
+ * @category Actions
  */
 export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, onKeyDown, onPointerDown, ...rest }: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });

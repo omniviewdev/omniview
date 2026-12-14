@@ -29,6 +29,7 @@ export type SparklineProps = {
 /**
  * A line of recent samples, small enough to sit in a row of text: the trend of a value, with a dot on the newest sample. It is an image named by `label` and takes no focus. Props are closed: no `className`, no `style`; `data-*` passes
  * through. With no sample it draws only its baseline, so a row keeps its shape while it waits for data.
+ * @category Charts & metrics
  */
 export function Sparkline({ label, values, scale = 'zero', max, capacity, tone = 'neutral', width = 48, ...rest }: SparklineProps) {
   const { line, last } = geometry(values, width, scale, max, capacity);

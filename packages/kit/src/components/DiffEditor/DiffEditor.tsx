@@ -17,7 +17,10 @@ function DiffSurface({ input: props }: { readonly input: DiffEditorProps }) {
   );
 }
 
-/** A comparison with inline and split layouts and keyboard-accessible change navigation. The baseline is always read-only. */
+/**
+ * A comparison with inline and split layouts and keyboard-accessible change navigation. The baseline is always read-only.
+ * @category Editors
+ */
 export function DiffEditor(props: DiffEditorProps) {
   const workspace = useContext(EditorWorkspaceContext);
   return workspace ? <DiffSurface input={props} /> : (

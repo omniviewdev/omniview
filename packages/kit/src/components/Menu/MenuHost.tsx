@@ -20,6 +20,7 @@ const closed = () => null;
  * The menu enters the top layer in its trigger's theme, inside any containing dialog or popover. Mark a region with `data-ov-menu-scope`
  * to keep native events inside it. Escape closes one level at a time. Selection and Tab close the tree. Focus returns before an
  * action runs, and never returns to a virtual trigger that has changed context key.
+ * @category Overlays
  */
 export function MenuHost({ menus, children }: MenuHostProps): ReactElement {
   const id = useId();

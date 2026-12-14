@@ -14,6 +14,7 @@ export type MissingValueProps = {
  * A value that is missing or does not apply: the muted dash of the design (13 D7, V7, SR2), never zero, an invented value or a phrase
  * such as Unknown, Not applicable or Not reported. It reads as an image named by what is missing and, when there is one, why. Props
  * are closed: no `className`, no `style`; `data-*` passes through. The dash takes the type of the cell it sits in.
+ * @category Text
  */
 export function MissingValue({ name, reason, ...rest }: MissingValueProps) {
   const what = name === undefined || name.trim() === '' ? DEFAULT_NAME : name;

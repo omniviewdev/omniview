@@ -94,6 +94,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
  * what it counts, and plain text, in the order given, with a muted dot between them that assistive technology skips. It is 24 px high
  * at least, wraps when the line is long, and is a group named by the caller. A tone colours a value or a text; the words still say what
  * it is. With no items it draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Status & feedback
  */
 export function StatusSummary({ label, items, ...rest }: StatusSummaryProps): ReactElement | null {
   if (items.length === 0) {

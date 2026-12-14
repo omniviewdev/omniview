@@ -78,6 +78,7 @@ function joinOf(index: number, count: number): 'before' | 'after' | 'both' | und
  * the groups and wrap, Home and End go to the ends, a letter goes to the next entry whose label starts with it (typed fast, to the one that starts with all of them), and an entry that gets the focus this way is selected.
  * A group may be a sequence, whose entries are numbered steps joined by a line. A row is as high as a row of a list (a second line for a detail makes it taller). Pair it with a `TabPanel` of the same `id`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Navigation
  */
 export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavListProps): ReactElement | null {
   const typed = useRef({ text: '', at: 0 });

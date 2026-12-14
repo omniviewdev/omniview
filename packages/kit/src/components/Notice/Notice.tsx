@@ -57,6 +57,7 @@ const GLYPHS: Readonly<Record<NoticeTone, IconName>> = {
  * An inline message in a box tinted by its tone: a 16 px status glyph, 13/16 text (a bold title and the message) and the commands at
  * the end. It is a live region only when asked (`live`). `details` holds back the rest of the message behind a disclosure button, and
  * `dismiss` adds a close button. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Status & feedback
  */
 export function Notice({ tone = 'info', icon, title, children, description, live, actions, details, dismiss, ...rest }: NoticeProps) {
   const descriptionId = useId();

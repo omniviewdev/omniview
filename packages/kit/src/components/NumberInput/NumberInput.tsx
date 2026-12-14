@@ -51,6 +51,7 @@ const ONE: Decimal = { digits: 1n, scale: 0 };
  * The arithmetic is exact (`./decimal.ts`): whether a number is on the grid of its step, and the next number, are read from its digits, with no
  * tolerance, so 10000000.03 is on the grid of 0.01 and 10000000.035 is not, and 0.1 + 0.2 is 0.3. Numbers are written as plain decimals.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the group.
+ * @category Inputs
  */
 export function NumberInput({
   value,

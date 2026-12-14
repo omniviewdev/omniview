@@ -45,6 +45,7 @@ const panelId = (base: string) => `${base}-panel`;
  * nothing. The segmented variant draws its selection as one thumb under the faces, placed from the selected face's layout and moved
  * with the motion tokens; before there is a layout (the first paint, an engine with none) the selected face paints itself. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
+ * @category Navigation
  */
 export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', ...rest }: TabsProps): ReactElement | null {
   const strip = useRef<HTMLDivElement>(null);

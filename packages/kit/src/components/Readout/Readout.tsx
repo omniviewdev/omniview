@@ -16,6 +16,7 @@ export type ReadoutProps = {
  * A number in a slot of fixed width, for a column of values or a row of lines: its figures are tabular and it ends at the end edge of its slot, so the values of a column line up by their last digit whatever their length, and
  * what follows each of them starts at the same place. The text is the body type of `Text`. Put it before the Sparkline it belongs to, so the number is read first. It is not interactive. Props are closed: no `className`, no
  * `style`; `data-*` passes through.
+ * @category Text
  */
 export function Readout({ children, width = 'short', ...rest }: ReadoutProps) {
   return (

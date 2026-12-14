@@ -68,6 +68,7 @@ const HEADINGS = { 3: 'h3', 4: 'h4' } as const;
  * It is for a gallery that is the whole of a step (a kind to make, a template to start from): the list of cards is the caller's, so a search is the caller's too (give the groups that match, and say so when none does).
  * For a short choice among options that are only words use `SegmentedControl` or `Select`; for a choice inside a form's lane, whose options carry a mark, use `RichSelect`. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
+ * @category Pickers
  */
 export function ChoiceCards({ label, groups, value, onValueChange, onActivate, level = 3, ...rest }: ChoiceCardsProps) {
   const base = useId();

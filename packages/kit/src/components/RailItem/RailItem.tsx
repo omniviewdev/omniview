@@ -31,6 +31,7 @@ export type RailItemProps = {
  * cell is the target and the paint: the neutral fill under the pointer, and the accent fill, with the active glyph, for the item whose place is shown, whatever has the focus. A tip
  * names it, and opens at once, as a tool of a stripe does. It is a member of a `RovingGroup` as any button is, and the item of `useSortable` when given `sortableItem(id)`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Navigation
  */
 export function RailItem({ label, icon, brand, image, status, current, problem, 'aria-haspopup': hasPopup, onClick, ...rest }: RailItemProps) {
   const imageMask = current === true && isLocalSource(image) ? `url("${image}")` : undefined;

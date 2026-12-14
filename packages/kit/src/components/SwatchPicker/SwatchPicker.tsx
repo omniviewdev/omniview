@@ -30,6 +30,7 @@ export type SwatchPickerProps = {
  * arrows, Home and End move the focus along the row and wrap, and Enter or Space (or a click) chooses: moving never chooses. A swatch that is
  * unavailable for a reason stays reachable. Inside a `Field` it is named, described and locked by the Field. Props are closed: no `className`,
  * no `style`; `data-*` passes through.
+ * @category Pickers
  */
 export function SwatchPicker({ label, options, value, onValueChange, ...rest }: SwatchPickerProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason: undefined });

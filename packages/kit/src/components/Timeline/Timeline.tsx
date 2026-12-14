@@ -161,6 +161,7 @@ function nameOf(row: TimelineRow): string {
  * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image named by its label and everything it draws, so the numbers are read once, by words. Nothing outside the domain is
  * drawn outside the lane. A `now` line crosses every row. A window is on the line of the ticks and the marks of its row, and a mark that stands at its end caps it: the line ends in the glyph. A `caption` is the name of the group, in the empty cell of the axis row. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
  */
 export function Timeline({ label, caption, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const scale = scaleOf(domain);

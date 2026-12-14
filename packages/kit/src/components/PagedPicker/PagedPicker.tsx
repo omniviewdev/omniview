@@ -14,6 +14,7 @@ import styles from './PagedPicker.module.css';
  * The choice is a selection (rules, rows named, rows left out). The dialog edits a draft of the caller's selection and reports it on Apply, or when it is closed by a press or the focus outside it or by its button;
  * Escape and Cancel report nothing and give the focus back to the button. Every control is a Tab stop, and the list is one of them (the arrows, Home, End and Page move the active row, Space and Enter choose
  * it). Props are closed: no `className`, no `style`; `data-*` passes through to the button.
+ * @category Pickers
  */
 export function PagedPicker(props: PagedPickerProps) {
   const { trigger: text, onOpenChange } = props;

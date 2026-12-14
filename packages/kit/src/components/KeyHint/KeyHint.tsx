@@ -10,7 +10,10 @@ export type KeyHintProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-/** Plain keyboard text in the surrounding type and color. It does not bind keys or make a control. */
+/**
+ * Plain keyboard text in the surrounding type and color. It does not bind keys or make a control.
+ * @category Text
+ */
 export function KeyHint({ keys, spokenKeys, label, ...rest }: KeyHintProps) {
   const text = spokenKeys === undefined ? keys : (
     <>

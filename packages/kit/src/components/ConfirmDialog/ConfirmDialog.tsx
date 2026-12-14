@@ -67,6 +67,7 @@ export type ConfirmDialogProps = ConfirmBase &
  * destructive tier asks for the name, and whose footer is a `FormActions` with Cancel and the verb. A confirm command that is busy, or that waits for the name, does nothing and says why. Where the focus starts is the
  * dialog's decision, taken in the effects of its own content, never of the surface it is shown on: the name field, else Cancel for a danger tone, else the confirm command. Mounting is opening and unmounting is closing, so
  * the caller owns whether it is open, and what is typed goes with the dialog. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
+ * @category Overlays
  */
 export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabel, tone = 'neutral', details, phase, busy, error, onConfirm, onCancel, ...rest }: ConfirmDialogProps) {
   const messageId = useId();

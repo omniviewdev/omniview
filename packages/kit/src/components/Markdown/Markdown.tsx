@@ -13,7 +13,10 @@ export type MarkdownProps = {
 
 const Content = /* @__PURE__ */ lazy(async () => import('./MarkdownContent'));
 
-/** Renders CommonMark and GitHub-flavored Markdown with code copying. Supports absolute HTTP(S) links and document footnotes. */
+/**
+ * Renders CommonMark and GitHub-flavored Markdown with code copying. Supports absolute HTTP(S) links and document footnotes.
+ * @category Text
+ */
 export function Markdown({ source, label, onOpenLink, ...rest }: MarkdownProps) {
   return (
     <section {...dataAttributes(rest)} aria-label={label} className={styles.root} data-ov-selectable="">

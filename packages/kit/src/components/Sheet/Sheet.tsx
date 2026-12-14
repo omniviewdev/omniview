@@ -45,6 +45,7 @@ export type SheetProps = {
  * The control that opened the sheet gets the focus back when it closes, if it is still in the document and the focus is lost; the caller decides where it goes otherwise. It must hold the focus when it opens the
  * sheet (a Mac browser does not focus a button that was pressed, so the opener takes it itself). The part picks no field to focus: when nothing in the body takes the focus (a field that focuses itself in its own
  * effect wins, as `TextInput` does with `autoFocus`), the first control, Close, has it. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
+ * @category Overlays
  */
 export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, footer, describedBy, ...rest }: SheetProps) {
   const titleId = useId();

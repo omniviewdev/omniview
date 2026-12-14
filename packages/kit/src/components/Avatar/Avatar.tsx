@@ -168,6 +168,7 @@ function Stored({ name, size, shape, color, label, visual, icon, image, ...rest 
  * A small box that stands for someone or something: the initials of its name, a glyph or a picture, in a tint chosen by the name or in a
  * solid hue of the data palette, or, with a `visual` key, what the host's visual store draws for it (a connection's or a folder's picture or glyph). The box has a fixed size, so it never shifts the layout, and it is decoration unless it has a `label`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Icons & identity
  */
 export function Avatar({ name, size, shape, color, label, visual, icon, image, ...rest }: AvatarProps) {
   return visual === undefined ? (

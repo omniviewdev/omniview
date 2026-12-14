@@ -27,6 +27,7 @@ export type WizardStepsProps = {
  * The steps of a wizard in a row (the mock's `H.steps`): an ordered list named by `label`, each step a numbered marker and its name, the step on screen marked as the current step
  * (`aria-current="step"`), those before it done, with a check. A step `onSelect` reaches is a button and a Tab stop; the others are text. The wizard's actions are not here: they are
  * the form's (`FormActions`). Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Navigation
  */
 export function WizardSteps({ label, steps, current, onSelect, reach = 'done', ...rest }: WizardStepsProps) {
   const at = steps.findIndex((step) => step.id === current);

@@ -42,6 +42,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * lane has no room for the title and the commands, the commands go under the title. A body with `pad` sits
  * on the 12 px inset; a table sits flush. A command in the lane keeps the lane at its height when it is a `row` size button (24 px): the lane
  * takes the button's padding back. With `collapse` the body unmounts while closed. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Layout
  */
 export function SectionCard({ title, level = 2, count, meta, actions, pad, collapse, children, ...rest }: SectionCardProps) {
   const Heading = HEADINGS[level];

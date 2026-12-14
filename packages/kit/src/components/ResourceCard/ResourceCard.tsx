@@ -53,6 +53,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * The card holds one `menu` trigger as attributes and registers nothing: Shift+F10 and the Menu key on the title or a command, and a
  * secondary click anywhere on the card, open the owning view's menu for this card's `key`. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
+ * @category Tables & lists
  */
 export function ResourceCard({ title, to, lead, status, meta, metrics, tone, actions, menu, ...rest }: ResourceCardProps) {
   if (metrics !== undefined && metrics.length > MAX_METRICS) {

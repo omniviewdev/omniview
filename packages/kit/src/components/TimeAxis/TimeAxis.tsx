@@ -109,6 +109,7 @@ const ENDS_PAIR: readonly TimeEnd[] = ['value', 'compareWith'];
  * part reports where it is. Every fact the strip draws is also text: a summary the handle is described by, a value in words, a live region after
  * a commit, and, on request, the coverage and the busiest times as a list. Instants are decimal microseconds since the Unix epoch, as text, and
  * the part never reads a clock. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Pickers
  */
 export function TimeAxis(props: TimeAxisProps) {
   const { label, range, bands, density, bucketMinutes, size = 'standard', collapsed = false, onCollapsedChange, ...rest } = props;
