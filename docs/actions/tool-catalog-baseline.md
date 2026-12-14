@@ -49,7 +49,7 @@ What each one covers:
 
 ### Not re-measured
 
-- **Whole-host idle CPU.** The record is 0.49 s of CPU per 65 s idle, before and after the discovery change (`docs/performance-profiling-2026-11-02.md`, `docs/ui-next/optimisations.md` HGO-45: 3.89 s before). It needs the running desktop app with plugins and a cluster, and the container has no GTK, so this phase quotes it and does not claim a new figure. `BenchmarkRelayIdleCPU` is the relay's share of it and is what a later phase can repeat.
+- **Whole-host idle CPU.** The record is 0.49 s of CPU per 65 s idle after the discovery change; it was 3.89 s before it (`docs/performance-profiling-2026-11-02.md`, `docs/ui-next/optimisations.md` HGO-45). 0.49 s is the baseline a later phase compares with. It needs the running desktop app with plugins and a cluster, and the container has no GTK, so this phase quotes it and does not claim a new figure. `BenchmarkRelayIdleCPU` is the relay's share of it and is what a later phase can repeat.
 - **Policy update through the real RPC.** The HGO-45 record has p50 9.11 ms through the Wails runtime endpoint with a real approval; the section 10 budget (p50 at most 10 ms) is stated against that. `BenchmarkPolicyUpdate` times the service method only, so its 37.8 µs is not comparable with 9.11 ms. It is the figure a change in the projection or the document shows up in.
 
 ### Against the plan's earlier figures

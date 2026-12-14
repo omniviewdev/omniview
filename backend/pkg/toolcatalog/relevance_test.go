@@ -3,7 +3,9 @@ package toolcatalog
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +71,7 @@ func loadRelevanceCorpus(tb testing.TB) relevanceCorpus {
 	decoder.DisallowUnknownFields()
 	var corpus relevanceCorpus
 	require.NoError(tb, decoder.Decode(&corpus))
+	require.ErrorIs(tb, decoder.Decode(&struct{}{}), io.EOF, "the corpus is one JSON object and nothing follows it")
 	return corpus
 }
 
@@ -116,21 +119,61 @@ func TestRelevanceCorpusParses(t *testing.T) {
 		if query.Context != nil {
 			require.Contains(t, entries, entryOfType(corpus, query.Context["type"]), "%s: context names a type with no entry", query.ID)
 		}
-		if query.ExpectNone {
-			require.Nil(t, query.Top1, query.ID)
-			require.Empty(t, query.Top3, query.ID)
-			continue
-		}
-		require.NotNil(t, query.Top1, "%s needs a top1 or expectNone", query.ID)
-		require.Contains(t, entries, *query.Top1, query.ID)
-		require.Contains(t, query.Top3, *query.Top1, "%s: top1 is among the top 3", query.ID)
 		if query.KitAgrees {
 			// The kit's scorer takes words only: no filters, no hint.
 			require.NotContains(t, query.Query, ":", query.ID)
 			require.NotContains(t, query.Query, "-", query.ID)
 			require.Nil(t, query.Context, query.ID)
 		}
+		if query.ExpectNone {
+			require.Nil(t, query.Top1, query.ID)
+			require.Empty(t, query.Top3, query.ID)
+			require.Empty(t, query.InResults, "%s expects no rows, so nothing can be in the results", query.ID)
+			require.Empty(t, query.RequireAll, query.ID)
+			continue
+		}
+		require.NotNil(t, query.Top1, "%s needs a top1 or expectNone", query.ID)
+		require.Contains(t, entries, *query.Top1, query.ID)
+		require.Contains(t, query.Top3, *query.Top1, "%s: top1 is among the top 3", query.ID)
+		require.LessOrEqual(t, len(distinct(query.Top3)), 3, "%s: no scorer fits more than three entries in the first three rows", query.ID)
+		for key := range query.RequireAll {
+			require.Contains(t, requireAllKeys, key, "%s: requireAll key", query.ID)
+		}
+		for _, id := range append(append([]string{*query.Top1}, query.Top3...), query.InResults...) {
+			for key, want := range query.RequireAll {
+				require.True(t, entrySatisfies(entries[id], key, want), "%s: %s does not satisfy requireAll %s=%q", query.ID, id, key, want)
+			}
+		}
 	}
+}
+
+// requireAllKeys are the predicates a query's requireAll may state.
+var requireAllKeys = []string{"effect", "lane", "category", "type", "connection"}
+
+// entrySatisfies reports whether an entry meets one requireAll predicate; the
+// list-valued fields (categories, connections) match by membership.
+func entrySatisfies(entry corpusEntry, key, want string) bool {
+	switch key {
+	case "effect":
+		return entry.Effect == want
+	case "lane":
+		return entry.Lane == want
+	case "type":
+		return entry.Resource != nil && entry.Resource.Type == want
+	case "category":
+		return entry.Resource != nil && slices.Contains(entry.Resource.Categories, want)
+	case "connection":
+		return slices.Contains(entry.Connections, want)
+	}
+	return false
+}
+
+func distinct(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
 }
 
 // entryOfType is the id of one entry of a resource type, or "" when there is none.

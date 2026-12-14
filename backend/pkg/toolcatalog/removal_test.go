@@ -35,7 +35,7 @@ type removalGate struct {
 
 const removalTestFile = "backend/pkg/toolcatalog/removal_test.go"
 
-//nolint:exhaustruct,lll // A table: each row names what it forbids and leaves unset the fields it does not use.
+//nolint:lll // A table: each row names what it forbids and leaves unset the fields it does not use.
 func removalGates() []removalGate {
 	return []removalGate{
 		{
@@ -113,12 +113,13 @@ func scanGate(tb testing.TB, root string, gate removalGate) []string {
 	}
 	var hits []string
 	for _, dir := range dirs {
-		walkErr := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+		start := filepath.Join(root, dir)
+		walkErr := filepath.WalkDir(start, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if entry.IsDir() {
-				if skippedDirs()[entry.Name()] {
+				if path != start && skippedDirs()[entry.Name()] {
 					return filepath.SkipDir
 				}
 				return nil
@@ -211,5 +212,20 @@ func TestScanGate(t *testing.T) {
 	}, scanGate(t, root, gate))
 
 	gate.dirs = []string{"internal/mcprelay"}
+	require.Equal(t, []string{"internal/mcprelay/relay.go:3: const name = \"alpha_list_connections\""}, scanGate(t, root, gate))
+}
+
+// A checkout whose own directory is named like a skipped one is still scanned; only what is below it is skipped.
+func TestScanGateRootNamedLikeASkippedDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "build")
+	write := func(path, text string) {
+		path = filepath.Join(root, filepath.FromSlash(path))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	}
+	write("internal/mcprelay/relay.go", "package mcprelay\n\nconst name = \"alpha_list_connections\"\n")
+	write("build/generated.go", "package generated\n\nconst name = \"alpha_list_connections\"\n")
+
+	gate := removalGate{name: "scan", phase: "TC5", pattern: regexp.MustCompile(`_list_connections`), found: "", clean: "", on: true, dirs: nil}
 	require.Equal(t, []string{"internal/mcprelay/relay.go:3: const name = \"alpha_list_connections\""}, scanGate(t, root, gate))
 }
