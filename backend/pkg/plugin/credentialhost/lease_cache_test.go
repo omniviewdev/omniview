@@ -146,7 +146,7 @@ type issuerCall struct {
 	ctx       context.Context
 	// given is the very slice that an issue was given as its handle, to see that the cache wipes it when the call returns.
 	given []byte
-	// consumer and credential are whom an issue says the lease is made for and of which recipe, and issueOperation the issue that a
+	// consumer and credential are whom an issue or a renewal says the lease is for and of which recipe, and issueOperation the issue that a
 	// renewal says made the lease that it extends.
 	consumer       string
 	credential     CredentialID
@@ -223,7 +223,7 @@ func (s *scriptedIssuer) Issue(ctx context.Context, call IssueCall) (Issued, err
 
 func (s *scriptedIssuer) Renew(ctx context.Context, call RenewCall) (Issued, error) {
 	return s.answer(ctx, issuerCall{
-		renew: true, operation: call.Operation, recipe: call.Recipe, maxTTL: call.MaxTTL, ctx: ctx,
+		renew: true, operation: call.Operation, recipe: call.Recipe, maxTTL: call.MaxTTL, ctx: ctx, consumer: call.Consumer, credential: call.Credential,
 		revision: call.Revision, handle: append([]byte(nil), call.Handle...), state: string(call.State), issueOperation: call.IssueOperation,
 	})
 }

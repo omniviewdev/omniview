@@ -58,7 +58,7 @@ func (pm *pluginManager) CredentialIssuers() []CredentialIssuer {
 	issuers := make([]CredentialIssuer, 0)
 	for pluginID, process := range b.processes {
 		for _, declared := range process.declarations.Issuers {
-			reason := unservedReason(declared)
+			reason := process.unservedReason(declared)
 			issuers = append(issuers, CredentialIssuer{
 				Plugin: pluginID, Issuer: declared.ID, Produces: declared.Produces, Serving: reason == IssuerReasonNone, Reason: reason,
 				Title: declared.Title, Description: declared.Description, Category: declared.Category, Icon: declared.Icon,

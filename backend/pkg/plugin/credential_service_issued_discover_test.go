@@ -51,6 +51,10 @@ func (*discoveryScript) Renew(context.Context, credential.LeaseOperation) (crede
 	return nil, errors.New("not scripted")
 }
 
+func (*discoveryScript) Revoke(context.Context, credential.LeaseOperation) (credential.Observation, error) {
+	return credential.Observation{}, errors.New("not scripted")
+}
+
 // then is what the issuer answers from now on.
 func (c *discoveryScript) then(answer func(context.Context) ([]credential.Candidate, error)) {
 	c.mu.Lock()
@@ -168,6 +172,10 @@ func (*realIssuer) Issue(context.Context, credential.IssueRequest) (credential.I
 
 func (*realIssuer) Renew(context.Context, credential.LeaseOperation) (credential.IssueResult, error) {
 	return nil, errors.New("not asked")
+}
+
+func (*realIssuer) Revoke(context.Context, credential.LeaseOperation) (credential.Observation, error) {
+	return credential.Observation{}, errors.New("not scripted")
 }
 
 // candidatesAnswer is what the listing of an issuer's candidates answered.

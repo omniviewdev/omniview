@@ -350,7 +350,7 @@ func (pm *pluginManager) bindingsAdmitted(
 		default:
 			// The issuer renamed an input and kept their number: it serves no recipe that names the old one, which every lease would be
 			// refused for, so that the start is refused as well.
-			if declared, declares := issuerDeclared(process.declarations, found.recipe.issuer); !declares || !recipeServed(declared, found.recipe) {
+			if declared, declares := issuerDeclared(process.declarations, found.recipe.issuer); !declares || !recipeServed(process, declared, found.recipe) {
 				admitted = false
 			}
 		}
