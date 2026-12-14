@@ -43,6 +43,19 @@ describe('Popover', () => {
     expect(screen.queryByText('Detail')).toBeNull();
   });
 
+  it('is the square icon command of a toolbar when it is asked to be, and the quiet row command when it is not', () => {
+    const { unmount } = render(<Sync />);
+    expect(trigger()).toHaveProperty('dataset.ovSize', 'row');
+    expect(trigger().hasAttribute('data-ov-shape')).toBe(false);
+    unmount();
+
+    render(<Sync iconOnly face={<Icon name="refresh" />} />);
+    expect(trigger()).toHaveProperty('dataset.ovSize', 'standard');
+    expect(trigger()).toHaveProperty('dataset.ovShape', 'icon');
+    expect(trigger().textContent).toBe('');
+    expect(trigger().getAttribute('aria-label')).toBe('Sync');
+  });
+
   it('opens a named dialog that the trigger controls when it is pressed, takes the focus into it, and closes on a second press', () => {
     render(<Sync />);
 
