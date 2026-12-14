@@ -7,12 +7,13 @@ import {
 } from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import { guidance } from '../content/catalog';
+import { storyPrefix, storyTitle, type NavFile } from '../scripts/nav';
 import type { PropGroup } from '../scripts/props';
 import type { TokenUse } from '../scripts/tokenUsage';
 import { HighlightedCode } from './HighlightedCode';
 import { Preview, type Appearance, type TokenValues } from './Preview';
 import { PropsReference } from './PropsReference';
-import { ComponentRail, LibraryFinder, componentHref } from './LibraryFinder';
+import { ComponentRail, LibraryFinder, componentHref, indexNav, noNav, type PartPlacement } from './LibraryFinder';
 import './docs.css';
 import './component-surface.css';
 import './library-finder.css';
@@ -293,8 +294,9 @@ function useComponentSection() {
   return { section, navigateSection };
 }
 
-function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }: {
+function ComponentDoc({ part, placement, revision, catalogPart, appearance, setAppearance }: {
   part: string;
+  placement: PartPlacement;
   revision: string;
   catalogPart: CatalogPart;
   appearance: Appearance;
@@ -313,7 +315,7 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
   const [overrides, setOverrides] = useState<TokenValues>({});
   const [resolved, setResolved] = useState<TokenValues>({});
   const example = examples[exampleIndex];
-  const story = `kit-${example.group.toLowerCase()}--${displayName(example.name).toLowerCase().replaceAll(' ', '-')}`;
+  const story = `${storyPrefix(storyTitle(placement.category, placement.label, example.group !== part))}--${displayName(example.name).toLowerCase().replaceAll(' ', '-')}`;
   const revisionPath = `./revisions/${revision}`;
   const exampleOptions = examples
     .map(({ group, name }, index) => ({
@@ -326,8 +328,8 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
   return (
     <article className="doc component-doc">
       <header className="component-heading">
-        <p className="eyebrow"><span>Components</span> <span className="divider" aria-hidden="true">/</span> {guide.category}</p>
-        <h1 id="component-title" tabIndex={-1}>{part}</h1>
+        <p className="eyebrow"><span>{placement.section}</span> <span className="divider" aria-hidden="true">/</span> {placement.category}</p>
+        <h1 id="component-title" tabIndex={-1}>{placement.label}</h1>
         <p className="summary">{guide.summary}</p>
         <details className="references-disclosure">
           <summary>References</summary>
@@ -450,8 +452,12 @@ function NotFound({ name, parts, onSelect }: { name: string; parts: string[]; on
 }
 
 function App() {
-  const result = useJSON<Catalog>('./catalog.json');
-  const catalog = result && 'data' in result ? result.data : undefined;
+  const catalogResult = useJSON<Catalog>('./catalog.json');
+  const navResult = useJSON<NavFile>('./nav.json');
+  const loaded = catalogResult && navResult;
+  const catalog = catalogResult && 'data' in catalogResult ? catalogResult.data : undefined;
+  const nav = navResult && 'data' in navResult ? navResult.data : undefined;
+  const placements = useMemo(() => indexNav(nav ?? noNav), [nav]);
   const [requested, setRequested] = useState(readComponent);
   const [appearance, setAppearance] = useState(defaultAppearance);
   const moveFocus = useRef(false);
@@ -471,8 +477,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.title = part ? `${part} · Omniview Kit` : missing ? 'Component not found · Omniview Kit' : 'Omniview Kit';
-  }, [part, missing]);
+    document.title = part ? `${placements.get(part)?.label ?? part} · Omniview Kit` : missing ? 'Component not found · Omniview Kit' : 'Omniview Kit';
+  }, [part, missing, placements]);
 
   useEffect(() => {
     // Show the name the page uses, not the case the link had.
@@ -520,14 +526,14 @@ function App() {
             <a href="./storybook/">Storybook <span aria-hidden="true">↗</span></a>
             <a href="./llms.txt">llms.txt <span aria-hidden="true">↗</span></a>
           </nav>
-          <LibraryFinder rail={rail} parts={parts} part={part} onSelect={navigate} />
+          <LibraryFinder rail={rail} nav={nav ?? noNav} part={part} onSelect={navigate} />
         </div>
       </header>
       <main id="main" className="shell main-shell" tabIndex={-1}>
-        <ComponentRail railRef={rail} parts={parts} part={part} onSelect={navigate} />
-        {!result ? <p className="load-status" role="status">Loading the component catalog…</p>
-          : catalog && missing !== undefined ? <NotFound name={missing} parts={parts} onSelect={navigate} />
-          : catalog && part && selectedPart ? <ComponentDoc key={part} part={part} revision={catalog.revision} catalogPart={selectedPart} appearance={appearance} setAppearance={setAppearance} />
+        <ComponentRail railRef={rail} nav={nav ?? noNav} part={part} onSelect={navigate} />
+        {!loaded ? <p className="load-status" role="status">Loading the component catalog…</p>
+          : catalog && nav && missing !== undefined ? <NotFound name={missing} parts={parts} onSelect={navigate} />
+          : catalog && nav && part && selectedPart ? <ComponentDoc key={part} part={part} placement={placements.get(part)!} revision={catalog.revision} catalogPart={selectedPart} appearance={appearance} setAppearance={setAppearance} />
           : <p className="load-status" role="alert">Component catalog unavailable.</p>}
       </main>
     </>

@@ -2,7 +2,6 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   DataTable: {
-    category: 'Collections',
     summary: 'Compare records in a virtualized native table with sticky headers, predictable row heights, and optional sorting and selection.',
     guidance: [
       'Name the scroll region with label. Use stable getRowKey values and keep the columns array stable across renders.',
@@ -15,7 +14,6 @@ export const entries = {
     ],
   },
   DataView: {
-    category: 'Collections',
     summary: 'Compose a collection workspace with fixed controls and counts around one scrolling results body.',
     guidance: [
       'Use a plural label such as “Jobs.” It names the scroll region and appears in loading, empty, and failure messages.',
@@ -26,7 +24,6 @@ export const entries = {
     ],
   },
   LogView: {
-    category: 'Collections',
     summary: 'Follow a bounded stream of log lines with find, level filtering, and a status strip for stream state and dropped lines.',
     guidance: [
       'Give each session a distinct label and a stable LogFeed with one reader. Replacing the feed starts with an empty buffer.',
@@ -37,7 +34,6 @@ export const entries = {
     ],
   },
   CollectionFooter: {
-    category: 'Collections',
     summary: 'Show the result count, optional selection count, and a note when available width hides columns.',
     guidance: [
       'Pass shown after filtering, with exact for a known whole count, estimate for an approximation, or unknown for a partially loaded collection.',
@@ -47,7 +43,6 @@ export const entries = {
     ],
   },
   ListRows: {
-    category: 'Collections',
     summary: 'Present a short list of titles with optional detail, leading glyphs, and aligned trailing metadata.',
     guidance: [
       'Give the list a label such as “Recent warnings” and each row a stable id. The component renders nothing for an empty array.',
@@ -57,7 +52,6 @@ export const entries = {
     ],
   },
   ProblemList: {
-    category: 'Collections',
     summary: 'List the problems a tool found in one thing: the severity, what is wrong in the tool’s words, and where it is.',
     guidance: [
       'Give the list a label such as “Problems of orders-api” and each problem a stable id: a row is kept by it, so a problem that is still there keeps its row and its text selection when the list is read again.',
@@ -67,7 +61,6 @@ export const entries = {
     ],
   },
   KindTile: {
-    category: 'Collections',
     summary: 'Mark a resource kind with a decorative glyph beside its visible name.',
     guidance: [
       'Map each kind to its icon and tone in the owning view. Use distinct glyphs so kinds do not differ by color alone.',
@@ -76,7 +69,6 @@ export const entries = {
     ],
   },
   BrandMark: {
-    category: 'Collections',
     summary: 'Mark a kind that is one brand’s product with the brand’s own mark, or with its glyph where the kit has no mark for the brand.',
     guidance: [
       'Pass the brand id the view maps the kind to as brand, and the kind’s icon and tone as the fallback. An id the kit has no mark for, or none, draws the same tile as KindTile, so a kind is never left without a visual.',
@@ -86,7 +78,6 @@ export const entries = {
     ],
   },
   PluginIcon: {
-    category: 'Collections',
     summary: 'Draw a plugin by its own image, with a fallback glyph and the state it is in as a badge on the icon.',
     guidance: [
       'Pass the address the host serves the plugin’s icon at as src, and the glyph that stands for the plugin until it has an image as fallback. A missing or unloadable image draws the fallback in the same box.',
@@ -96,7 +87,6 @@ export const entries = {
     ],
   },
   ResourceGlyph: {
-    category: 'Collections',
     summary: 'Draw the glyph the host resolved for a resource, its type, a connection, or a folder, with a fixed icon as the fallback.',
     guidance: [
       'Pass the object key as visual, its type key as type, and an icon as fallback. The object visual wins, then the type default, then the fallback.',
@@ -106,7 +96,6 @@ export const entries = {
     ],
   },
   QuickFilters: {
-    category: 'Collections',
     summary: 'Offer a short, mutually exclusive set of counted filters, with an automatic All option.',
     guidance: [
       'Name the group for what it filters, such as “Job state.” Use user-facing labels for filters and set selected to null for All.',
@@ -117,7 +106,6 @@ export const entries = {
     ],
   },
   FilterList: {
-    category: 'Collections',
     summary: 'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',
     guidance: [
       'Pass groups, each with an id, a heading and its choices, and name the whole list with label. The caller owns every checked state: onChange reports the group, the choice and the state asked for, and nothing changes until the caller says so.',
@@ -127,7 +115,6 @@ export const entries = {
     ],
   },
   KeyValue: {
-    category: 'Collections',
     summary: 'Show labeled facts about one item in a native description list that reflows with its own width.',
     guidance: [
       'Use columns for up to three pairs across and wide for a value that needs the full width. Use mono for IDs or selectors.',
@@ -137,7 +124,6 @@ export const entries = {
     ],
   },
   Matrix: {
-    category: 'Collections',
     summary: 'Rows and columns are things, and each cell is one mark of how a row relates to a column.',
     guidance: [
       'Give the matrix a label for what it relates and a corner that names the rows. Rows and columns are headers with stable ids, and cell is called with the two ids for every pair on every render, so keep it cheap and free of effects.',
@@ -147,7 +133,6 @@ export const entries = {
     ],
   },
   PathTree: {
-    category: 'Collections',
     summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [
       'Give the tree a label and rows that have absolute paths. A line is drawn for each segment of a path, nested and indented under its parent with a guide for each level; nothing is folded into one label. A row that names the root (“/”) puts the whole tree under it, and the whole path of a line is its tip.',
@@ -157,7 +142,6 @@ export const entries = {
     ],
   },
   SectionGrid: {
-    category: 'Collections',
     summary: 'Lay the sections of a page out in as many columns as the width holds, and stack them where it is narrow.',
     guidance: [
       'Pass the sections in order, each with an id and its content (a SectionCard, a table). The sections that take one column share the width in columns of 20 rem at the least, so two split it in half and three in thirds; a section with span="full" takes a row of its own between them.',
@@ -166,7 +150,6 @@ export const entries = {
     ],
   },
   WorkspaceToolbar: {
-    category: 'Collections',
     summary: 'Arrange search and view commands in one wrapping lane, with an optional trailing group.',
     guidance: [
       'Place search and active filter actions in children. Pass secondary view commands such as Columns to end.',
@@ -175,7 +158,6 @@ export const entries = {
     ],
   },
   IdentityCell: {
-    category: 'Collections',
     summary: 'The identity of a row: a lead, the name, marks, and a muted detail line.',
     guidance: [
       'Use it as the cell of the fit="id" column of a DataTable. A detail line needs lines={2} on the table.',
@@ -185,7 +167,6 @@ export const entries = {
     ],
   },
   ResourceCard: {
-    category: 'Collections',
     summary: 'The card for one thing in a collection: identity, up to three facts, and commands.',
     guidance: [
       'Give it a title, an optional lead, a status, and one muted meta line. Add up to three metrics, each with a label and a value.',
@@ -196,7 +177,6 @@ export const entries = {
     ],
   },
   CardGrid: {
-    category: 'Collections',
     summary: 'A responsive grid of cards, optionally in titled groups.',
     guidance: [
       'Pass items or groups, a stable getKey for each item, and a renderCard that returns a ResourceCard. Name the list with label.',
@@ -206,7 +186,6 @@ export const entries = {
     ],
   },
   HistoryList: {
-    category: 'Collections',
     summary: 'Read the versions of one thing over time, newest first, with every stretch in which nothing was observed kept in line.',
     guidance: [
       'Pass rows in the order to be read, newest first. The list never sorts. Instants are TimeInstant text, as the host’s history client returns them (decimal microseconds since the epoch); from a Date, use instantFromDate.',
@@ -219,7 +198,6 @@ export const entries = {
     ],
   },
   ChangeList: {
-    category: 'Collections',
     summary: 'Scan the changes of many things in a window, grouped by day, with the same gap and truncation rows as HistoryList.',
     guidance: [
       'Each row names its subject (a type and a name) and says what changed; a row’s visual takes the same visual reference a resource glyph takes.',
@@ -230,7 +208,6 @@ export const entries = {
     ],
   },
   DiffView: {
-    category: 'Collections',
     summary: 'Compare two versions of one thing as groups of added, removed and changed facts, with unchanged facts counted and listed on request.',
     guidance: [
       'Compare each group’s two records with diffRecords: objects key by key, lists as sequences, and the kind of a value must match (1 and "1" are different). Pass the result as a group and add a note to a row for what you know that the records do not say.',
@@ -241,7 +218,6 @@ export const entries = {
     ],
   },
   GraphCanvas: {
-    category: 'Collections',
     summary: 'Draw the nodes and connections around one centre, with pan and zoom, a keyboard model, a text alternative, a key, and room for the host’s banners.',
     guidance: [
       'Pass nodes, edges, a kinds record (label, hue and glyph for each kind key), nouns (what a node and a connection are called, in lower case, once and for several: “resource”, “resources”), centreId and an accessible label that says what is drawn, how much, around what and when. Keep the arrays stable; the layout is made again only when they change.',

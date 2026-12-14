@@ -8,7 +8,9 @@ import {
   DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DEFAULT_THEME_ID, DENSITIES, TEXT_SIZES, THEMES, TOKEN_NAMES,
 } from '../../kit/src/generated/tokenNames.ts';
 import { guidance } from '../content/catalog.ts';
+import { nav } from '../content/nav.ts';
 import { exampleSources, kitInputs, type ExampleSource, type SourceFile } from './exampleSources.ts';
+import { resolveNav, type NavFile, type NavFilePart, type NavSource, type ResolvedNav, type ResolvedPart } from './nav.ts';
 import { readProps } from './props.ts';
 import { readTokenUsage } from './tokenUsage.ts';
 
@@ -50,6 +52,52 @@ function barrelExports(path: string) {
     }
     return statement.exportClause.elements.map(({ name }) => name.text);
   });
+}
+
+/** The names a barrel exports as values; types are left out. */
+function barrelValues(path: string) {
+  return read(path).statements.flatMap((statement) => {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) return [];
+    return statement.exportClause.elements.filter(({ isTypeOnly }) => !isTypeOnly).map(({ name }) => name.text);
+  });
+}
+
+function readNav(parts: readonly string[]) {
+  const { propGroups, categoryTags } = readProps(kit, parts);
+  const resolved = resolveNav(
+    parts.map((part) => ({ part, exports: barrelValues(`src/components/${part}/index.ts`), tag: categoryTags[part] })),
+    nav,
+  );
+  return { propGroups, resolved };
+}
+
+function explainNav() {
+  const { resolved } = readNav(publicParts());
+  const rows = [['Part', 'Category', 'Source', 'Reason'], ...resolved.parts.map(({ part, category, source, reason }) => [part, category, source, reason])];
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
+  for (const row of rows) console.log(row.map((cell, column) => cell.padEnd(widths[column])).join('  ').trimEnd());
+  const counts = new Map<NavSource, number>();
+  for (const { source } of resolved.parts) counts.set(source, (counts.get(source) ?? 0) + 1);
+  console.log(`\n${resolved.parts.length} parts: ${[...counts].map(([source, count]) => `${count} ${source}`).join(', ')}`);
+  for (const error of resolved.errors) console.error(`error: ${error}`);
+  for (const warning of resolved.warnings) console.warn(`warning: ${warning}`);
+  if (resolved.errors.length) process.exitCode = 1;
+}
+
+function navJson(resolved: ResolvedNav, summaries: ReadonlyMap<string, { summary: string; examples: number }>) {
+  const entry = ({ part, slug, label, source, hidden }: ResolvedPart): NavFilePart => ({
+    part, slug, label, ...summaries.get(part)!, source, ...(hidden ? { hidden } : {}),
+  });
+  return JSON.stringify({
+    revision,
+    sections: resolved.sections.map(({ id, label, categories }) => ({
+      id,
+      label,
+      categories: categories.map(({ id: categoryId, label: categoryLabel, description, parts }) => ({
+        id: categoryId, label: categoryLabel, ...(description ? { description } : {}), parts: parts.map(entry),
+      })),
+    })),
+  } satisfies NavFile, null, 2) + '\n';
 }
 
 function apiDeclarations(report: string) {
@@ -184,7 +232,13 @@ function generate(check: boolean) {
   const files = new Map<string, string>();
   const snippets = new Map<string, SourceFile[]>([['styling', [{ name: 'App.tsx', code: appExample }]]]);
   const parts = publicParts();
-  const propGroups = readProps(kit, parts);
+  const { propGroups, resolved } = readNav(parts);
+  for (const error of resolved.errors) console.error(`error: ${error}`);
+  if (resolved.errors.length) throw new Error('Kit navigation has errors; run node scripts/generate.ts --explain-nav.');
+  for (const warning of resolved.warnings) console.warn(`warning: ${warning}`);
+  if (check && resolved.warnings.length) throw new Error('Kit navigation has warnings; run node scripts/generate.ts --explain-nav.');
+  const placement = new Map(resolved.parts.map((entry) => [entry.part, entry]));
+  const categoryLabels = new Map(resolved.sections.flatMap(({ categories }) => categories.map(({ name, label }) => [name, label] as const)));
   const tokenUsage = readTokenUsage(kit, parts);
   const revisionPath = `revisions/${revision}`;
   const foundations = join(docs, 'content', 'foundations.tsx');
@@ -262,6 +316,7 @@ function generate(check: boolean) {
     const lines = [
       `# ${part}`,
       pinned,
+      `Category: ${categoryLabels.get(placement.get(part)!.category)}.`,
       guide.summary,
       `## Usage\n\n${guide.guidance.map((line) => `- ${line}`).join('\n')}`,
     ];
@@ -284,7 +339,11 @@ function generate(check: boolean) {
   }
 
   typecheck(snippets);
-  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names and groups.\n- [Public API report](${prefix}api.md): exact exported declarations.\n- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n## Components\n\n${parts.map((part) => `- [${part}](${prefix}${page(part)})`).join('\n')}\n`;
+  const components = resolved.sections.flatMap(({ categories }) => categories).flatMap(({ label, parts: members }) => {
+    const listed = members.filter(({ hidden }) => hidden !== 'all');
+    return listed.length ? [{ label, parts: listed }] : [];
+  });
+  const index = (prefix: string) => `# Omniview Kit\n\n> Public components, styling and typed examples for @omniviewdev/kit.\n\n${pinned}\n\n## Reference\n\n- [Styling guide](${prefix}styling.md): stylesheet, theme provider and cascade.\n- [Token index](${prefix}tokens.md): CSS custom property names.\n- [Machine-readable tokens](${prefix}tokens.json): token names and groups.\n- [Public API report](${prefix}api.md): exact exported declarations.\n- [Machine-readable example catalog](${prefix}catalog.json): component groups and copyable source bundles.\n\n${components.map(({ label, parts: members }) => `## ${label}\n\n${members.map(({ part }) => `- [${part}](${prefix}${page(part)})`).join('\n')}`).join('\n\n')}\n`;
   const tokens = tokenArtifacts();
   files.set('llms.txt', index(''));
   files.set('styling.md', stylingGuide());
@@ -307,6 +366,10 @@ function generate(check: boolean) {
   const outputs = [...files].map(([path, text]): [string, string] => [`${revisionPath}/${path}`, text]);
   outputs.push(['llms.txt', index(`${revisionPath}/`)]);
   outputs.push(['catalog.json', catalogue(`${revisionPath}/`)]);
+  outputs.push(['nav.json', navJson(resolved, new Map(parts.map((part) => [part, {
+    summary: guidance[part].summary,
+    examples: examplesByPart.get(part)!.filter(({ group }) => group === part).length,
+  }])))]);
   for (const [path, text] of outputs) {
     const target = join(output, path);
     if (existsSync(target) && readFileSync(target, 'utf8') === text) continue;
@@ -323,7 +386,8 @@ function generate(check: boolean) {
 }
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {
-  throw new Error('Usage: node scripts/generate.ts [--check]');
+if (args.length > 1 || (args.length === 1 && args[0] !== '--check' && args[0] !== '--explain-nav')) {
+  throw new Error('Usage: node scripts/generate.ts [--check | --explain-nav]');
 }
-generate(args[0] === '--check');
+if (args[0] === '--explain-nav') explainNav();
+else generate(args[0] === '--check');

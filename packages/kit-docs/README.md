@@ -12,7 +12,7 @@ pnpm --filter @omniviewdev/kit-docs build
 pnpm --filter @omniviewdev/kit-docs preview --host 127.0.0.1
 ```
 
-Open the URL printed by Vite. Use the component finder (`⌘K` or `Ctrl+K`) to switch components. Open Source, Tokens, Props, or Usage directly from the component heading; these views are linkable, for example `./?component=DataTable#props`. The playground opens first when no section is specified. Preview token changes are local experiments, not a persisted Kit theme.
+Open the URL printed by Vite. Use the component finder (`⌘K` or `Ctrl+K`) or the sidebar, whose categories collapse, to switch components. Open Source, Tokens, Props, or Usage directly from the component heading; these views are linkable, for example `./?component=DataTable#props`. The playground opens first when no section is specified. Preview token changes are local experiments, not a persisted Kit theme.
 
 For tools that do not render JavaScript, start at `./llms.txt`. Follow its pinned links to find component guidance, API declarations, examples, and token data for the same Kit revision.
 
@@ -23,7 +23,10 @@ For authoring, run `pnpm --filter @omniviewdev/kit-docs dev` for the page or `pn
 - Document public props where they are declared. The generator follows public component exports and reads their TypeScript signatures and JSDoc. The full API report remains authoritative for relationships between props in discriminated unions.
 - Put the caption for a named example in the JSDoc immediately above its export in `*.examples.tsx`. No comment means no caption.
 - Change token usage in the component or its styles, not in a second documentation list. Inspector evidence identifies the selector, property, and source file. Static usage describes a possible state, not necessarily the currently active declaration.
-- Keep category, summary, and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts.
+- Keep the summary and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts.
+- Put a new component in a category with `@category <Name>` in the JSDoc of its main export (`<Part>`, else `<Part>Host`, else `use<Part>`), next to its description. The categories are the ones `content/nav.ts` lists; an unlisted name fails the build.
+- Edit `content/nav.ts` only to add or reorder a category, relabel or describe one, move a part against its tag (`components.<Part>.category`), relabel a part, pin its `order` inside the category, or hide it (`hidden: 'nav' | 'all'`). Its `rules` are a fallback for an untagged part: a part placed by a rule or by nothing makes `node scripts/generate.ts --check` fail.
+- Run `node scripts/generate.ts --explain-nav` to see each part's category, which layer placed it (override, tag, export shape, rule or none) and why. The sidebar, `llms.txt`, `nav.json` and the Storybook tree (`Kit/<Category>/<Part>`, parity examples under `QA/`) all read that result.
 
 ## Publish
 

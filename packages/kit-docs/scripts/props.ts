@@ -118,7 +118,13 @@ function signatureGroups(
   });
 }
 
-export function readProps(kit: string, parts: readonly string[]): Record<string, PropGroup[]> {
+export type PartSource = {
+  propGroups: Record<string, PropGroup[]>;
+  /** `@category` of each part's main export: `<Part>`, else `<Part>Host`, else `use<Part>`. */
+  categoryTags: Record<string, string | undefined>;
+};
+
+export function readProps(kit: string, parts: readonly string[]): PartSource {
   const formatHost: ts.FormatDiagnosticsHost = {
     ...ts.sys,
     getCanonicalFileName: (file) => file,
@@ -145,6 +151,7 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
     .map((symbol) => [symbol.name, resolveAlias(checker, symbol)]));
   const requested = new Set(parts);
   const result: Record<string, PropGroup[]> = Object.fromEntries(parts.map((part) => [part, []]));
+  const categoryTags: Record<string, string | undefined> = {};
 
   for (const statement of root.statements) {
     if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.moduleSpecifier
@@ -162,6 +169,10 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
         })
         : []
       : checker.getExportsOfModule(module);
+    const mainName = [part, `${part}Host`, `use${part}`].find((name) => publicExports.some((exported) => exported.name === name));
+    const main = publicExports.find((exported) => exported.name === mainName);
+    const tag = main && resolveAlias(checker, main).getJsDocTags(checker).find(({ name }) => name === 'category');
+    categoryTags[part] ??= tag ? ts.displayPartsToString(tag.text).trim() || undefined : undefined;
     for (const exported of publicExports) {
       const symbol = resolveAlias(checker, exported);
       if (publicNames.get(exported.name) !== symbol || !(symbol.flags & ts.SymbolFlags.Value)
@@ -182,5 +193,5 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
       }
     }
   }
-  return result;
+  return { propGroups: result, categoryTags };
 }

@@ -1,0 +1,217 @@
+/**
+ * Where each public part sits in the reference. Pure: the generator reads the facts (`PartFacts`) from Kit source,
+ * this file decides, and `content/nav.ts` holds the editorial layer.
+ */
+
+export type NavSource = 'override' | 'tag' | 'export' | 'rule' | 'none';
+
+export const UNCATEGORIZED = 'Uncategorized';
+
+export type NavConfig = {
+  sections: readonly { id: string; label: string; categories: readonly string[] }[];
+  /** Relabel or describe a category without touching its members. */
+  categories?: Readonly<Record<string, { label?: string; description?: string }>>;
+  /** Fallback for parts without `@category`. First match wins. */
+  rules: readonly (readonly [RegExp, string])[];
+  /** Editorial overrides. Keys must be public parts. */
+  components?: Readonly<Record<string, {
+    category?: string;
+    label?: string;
+    /** Position inside the category: lower first, then alphabetical. */
+    order?: number;
+    /** `nav`: no sidebar entry; `all`: no page and no search record. */
+    hidden?: 'nav' | 'all';
+  }>>;
+};
+
+export type PartFacts = {
+  part: string;
+  /** Value exports of the part's barrel (types left out). */
+  exports: readonly string[];
+  /** `@category` of the part's main export. */
+  tag?: string | undefined;
+};
+
+export type ResolvedPart = {
+  part: string;
+  slug: string;
+  label: string;
+  category: string;
+  source: NavSource;
+  reason: string;
+  order?: number;
+  hidden?: 'nav' | 'all';
+};
+
+export type NavCategory = {
+  id: string;
+  /** The key used in `@category`, overrides and rules. */
+  name: string;
+  label: string;
+  description?: string;
+  parts: ResolvedPart[];
+};
+
+export type NavSection = { id: string; label: string; categories: NavCategory[] };
+
+export type ResolvedNav = {
+  sections: NavSection[];
+  parts: ResolvedPart[];
+  /** Fail every run: unknown override key, a category no section lists, duplicate slug or category. */
+  errors: string[];
+  /** Fail `--check`: a part placed by rule or by nothing, an empty category, a duplicate order. */
+  warnings: string[];
+};
+
+export function slugify(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/&/g, ' and ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+const compare = (left: string, right: string) => {
+  const [a, b] = [left.toLowerCase(), right.toLowerCase()];
+  return a < b ? -1 : a > b ? 1 : left < right ? -1 : left > right ? 1 : 0;
+};
+
+function fromExports(facts: PartFacts): { category: string; reason: string } | undefined {
+  if (facts.exports.length === 0) return;
+  if (facts.exports.some((name) => name === `${facts.part}Host`)) {
+    return { category: 'Overlays', reason: `host export (${facts.part}Host)` };
+  }
+  if (facts.exports.every((name) => /^[a-z]/.test(name))) {
+    return { category: 'Behaviors', reason: `no component export (${facts.exports.join(', ')})` };
+  }
+}
+
+export function resolveNav(parts: readonly PartFacts[], config: NavConfig): ResolvedNav {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const listed = new Map<string, string>();
+  for (const section of config.sections) {
+    for (const category of section.categories) {
+      const owner = listed.get(category);
+      if (owner !== undefined) errors.push(`Category "${category}" is listed in sections "${owner}" and "${section.id}"`);
+      else listed.set(category, section.id);
+    }
+  }
+  const overrides = config.components ?? {};
+  const known = new Set(parts.map(({ part }) => part));
+  for (const key of Object.keys(overrides)) {
+    if (!known.has(key)) errors.push(`content/nav.ts overrides "${key}", which is not a public part`);
+  }
+
+  const resolved = parts.map((facts): ResolvedPart => {
+    const { part } = facts;
+    const override = overrides[part];
+    let placed: { category: string; source: NavSource; reason: string };
+    if (override?.category !== undefined) {
+      placed = { category: override.category, source: 'override', reason: 'content/nav.ts override' };
+    } else if (facts.tag) {
+      placed = { category: facts.tag.trim(), source: 'tag', reason: '@category tag' };
+    } else {
+      const shape = fromExports(facts);
+      const rule = config.rules.find(([pattern]) => pattern.test(part));
+      if (shape) placed = { ...shape, source: 'export' };
+      else if (rule) placed = { category: rule[1], source: 'rule', reason: `rule ${rule[0]}` };
+      else {
+        placed = { category: UNCATEGORIZED, source: 'none', reason: 'add @category or a content/nav.ts override' };
+      }
+    }
+    if (placed.source === 'rule') warnings.push(`${part} is placed by ${placed.reason}: add @category ${placed.category}`);
+    if (placed.source === 'none') warnings.push(`${part} has no category: add @category or a content/nav.ts override`);
+    if (placed.source !== 'none' && !listed.has(placed.category)) {
+      errors.push(`${part} names category "${placed.category}" (${placed.reason}), which no section lists`);
+    }
+    return {
+      part,
+      slug: slugify(part),
+      label: override?.label ?? part,
+      category: placed.category,
+      source: placed.source,
+      reason: placed.reason,
+      ...(override?.order !== undefined ? { order: override.order } : {}),
+      ...(override?.hidden ? { hidden: override.hidden } : {}),
+    };
+  });
+
+  const slugs = new Map<string, string>();
+  for (const { part, slug } of resolved) {
+    const other = slugs.get(slug);
+    if (other !== undefined) errors.push(`Parts "${other}" and "${part}" share the slug "${slug}"`);
+    else slugs.set(slug, part);
+  }
+
+  const byCategory = new Map<string, ResolvedPart[]>();
+  for (const part of resolved) {
+    const list = byCategory.get(part.category);
+    if (list) list.push(part);
+    else byCategory.set(part.category, [part]);
+  }
+  for (const list of byCategory.values()) {
+    list.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || compare(a.label, b.label));
+    const seen = new Map<number, string>();
+    for (const { part, order } of list) {
+      if (order === undefined) continue;
+      const other = seen.get(order);
+      if (other !== undefined) warnings.push(`${other} and ${part} share order ${order} in ${list[0]?.category}`);
+      else seen.set(order, part);
+    }
+  }
+
+  const category = (name: string): NavCategory => {
+    const { label, description } = config.categories?.[name] ?? {};
+    return {
+      id: slugify(name),
+      name,
+      label: label ?? name,
+      ...(description !== undefined ? { description } : {}),
+      parts: byCategory.get(name) ?? [],
+    };
+  };
+  const sections: NavSection[] = config.sections.map(({ id, label, categories }) => ({
+    id,
+    label,
+    categories: categories.map((name) => {
+      const entry = category(name);
+      if (entry.parts.length === 0) warnings.push(`Category "${name}" is listed but has no parts`);
+      return entry;
+    }),
+  }));
+  if (byCategory.has(UNCATEGORIZED)) {
+    sections.push({ id: 'uncategorized', label: UNCATEGORIZED, categories: [category(UNCATEGORIZED)] });
+  }
+  return { sections, parts: resolved, errors, warnings };
+}
+
+export type NavFilePart = { part: string; slug: string; label: string; summary: string; examples: number; source: NavSource; hidden?: 'nav' | 'all' };
+
+/** The shape of `public/nav.json`. */
+export type NavFile = {
+  revision: string;
+  sections: {
+    id: string;
+    label: string;
+    categories: {
+      id: string;
+      label: string;
+      description?: string;
+      parts: NavFilePart[];
+    }[];
+  }[];
+};
+
+/** Storybook title of a part's examples; its parity examples are QA, not reference. */
+export const storyTitle = (categoryLabel: string, partLabel: string, parity: boolean) =>
+  parity ? `QA/${partLabel} parity` : `Kit/${categoryLabel}/${partLabel}`;
+
+/** The id prefix Storybook derives from a title (its own `sanitize`). */
+export const storyPrefix = (title: string) => title
+  .toLowerCase()
+  .replace(/[ ’–—―′¿'`~!@#$%^&*()_|+\-=?;:'",.<>{}[\]\\/]/g, '-')
+  .replace(/-+/g, '-')
+  .replace(/^-+|-+$/g, '');

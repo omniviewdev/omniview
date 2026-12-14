@@ -1,10 +1,7 @@
 import type { Guide } from './catalog.ts';
 
-const category = 'Controls';
-
 export const entries = {
   Button: {
-    category,
     summary: 'Button triggers an action. Use Link for navigation and IconButton for an action presented without visible text.',
     guidance: [
       'Use a short label that says what the action does.',
@@ -17,7 +14,6 @@ export const entries = {
     ],
   },
   IconButton: {
-    category,
     summary: 'Use an icon-only command for a familiar toolbar or row action. Use Button if visible text is needed.',
     guidance: [
       'Provide a label that names the action and its target, such as “Copy name.” The glyph is not the accessible name.',
@@ -28,7 +24,6 @@ export const entries = {
     ],
   },
   Field: {
-    category,
     summary: 'Pair one Kit form control with a persistent label, help, and a message lane. Field does not own the value.',
     guidance: [
       'Use aligned for side-by-side forms, stacked for long controls, and row for settings. Only row accepts a trailing command or status slot.',
@@ -41,7 +36,6 @@ export const entries = {
     ],
   },
   TextInput: {
-    category,
     summary: 'Edit a single line of text. Keep draft and applied values separate when edits need an explicit commit.',
     guidance: [
       'Provide Field or a standalone label; placeholder is a hint, not a name.',
@@ -51,7 +45,6 @@ export const entries = {
     ],
   },
   TextArea: {
-    category,
     summary: 'Edit several lines of text, such as a certificate chain or notes. Keep draft and applied values separate when edits need an explicit commit.',
     guidance: [
       'Provide Field or a standalone label; placeholder is a hint, not a name.',
@@ -61,7 +54,6 @@ export const entries = {
     ],
   },
   NumberInput: {
-    category,
     summary: 'Edit a number with a single-tab-stop spinbutton and pointer step controls. Keep the draft as a string so incomplete input stays editable.',
     guidance: [
       'Provide Field or a standalone label. Set min, max, and step for the valid grid, anchored at min or zero. Use unit for a suffix such as “px.”',
@@ -71,7 +63,6 @@ export const entries = {
     ],
   },
   Slider: {
-    category,
     summary: 'Adjust one number within a bounded range. Use NumberInput when users need to type an exact value.',
     guidance: [
       'Give the slider a Field or a standalone label. Set min, max, and step for the allowed values. Use unit to include the unit in the visible and spoken readout.',
@@ -82,7 +73,6 @@ export const entries = {
     ],
   },
   TimeAxis: {
-    category,
     summary: 'Choose a moment on a bounded range, or two to compare, on a strip that shows when changes happened and when nothing was observed. TimeRange chooses a window with two grips on the same strip.',
     guidance: [
       'Pass label, range, now and value. Instants are decimal-microsecond strings, as the host’s history client returns them; from a Date, use instantFromDate. The part never reads a clock: now is yours, and a value of "live" follows it.',
@@ -97,7 +87,6 @@ export const entries = {
     ],
   },
   SecretInput: {
-    category,
     summary: 'Set or replace a password, key, or token without loading the saved secret into the input.',
     guidance: [
       'Pass presence as set or unset, never the saved secret. Replace opens an empty input; Show reveals only the newly typed text.',
@@ -109,7 +98,6 @@ export const entries = {
     ],
   },
   SensitiveValue: {
-    category,
     summary: 'A stored value that the page does not hold until a person asks for it: a fixed mask and its size, then Reveal, Hide and Copy.',
     guidance: [
       'Give the value a label, the name of what is stored, and a resetKey that holds everything the read depends on: where it is read from (the connection and the scope), which stored thing it is (its name and its identity, so that one made again under the same name is another), which entry of it, its version, and the context it is read for. A value that is shown is kept for as long as the key stays the same, so a part of the read that is left out of the key leaves the old value on the screen beside the new source. The names of Reveal, Hide and Copy are built from the label; a new key or another label covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.',
@@ -123,7 +111,6 @@ export const entries = {
     ],
   },
   SearchField: {
-    category,
     summary: 'Search from a toolbar with a controlled query, a clear action, and an optional in-content match count.',
     guidance: [
       'Give label a target, such as “Search items.” The placeholder defaults to that label. Keep query state and any debounce in the caller.',
@@ -134,7 +121,6 @@ export const entries = {
     ],
   },
   Select: {
-    category,
     summary: 'Choose one value from a short list of text options. The browser supplies the menu and keyboard behavior.',
     guidance: [
       'Use Field or a standalone label. Pass options with distinct string values and plain-text labels; pass disabled on options users cannot choose.',
@@ -145,7 +131,6 @@ export const entries = {
     ],
   },
   RichSelect: {
-    category,
     summary: 'Choose one value from a short list whose options carry a glyph or an image, so a person knows each by its mark.',
     guidance: [
       'Use it where a plain text option would lose what tells the options apart, such as a plugin by its icon or a kind of credential by its glyph. Use Select for options that are only text.',
@@ -159,7 +144,6 @@ export const entries = {
     ],
   },
   Toggle: {
-    category,
     summary: 'Use a switch for a binary setting that applies immediately.',
     guidance: [
       'Keep checked in the model and apply onCheckedChange immediately. Keep the Field label or standalone label the same in both states.',
@@ -168,7 +152,6 @@ export const entries = {
     ],
   },
   SegmentedControl: {
-    category,
     summary: 'Choose one option from a few joined buttons, such as a view mode.',
     guidance: [
       'Name the choice with label. Own value and update it in onValueChange. Give each option a stable value.',
@@ -178,7 +161,6 @@ export const entries = {
     ],
   },
   SwatchPicker: {
-    category,
     summary: 'Choose one color from a short row of data-palette swatches.',
     guidance: [
       'Give each option a color from the data palette and a name such as “Blue” as its label. Name the group with label, or put it in a Field.',
@@ -188,7 +170,6 @@ export const entries = {
     ],
   },
   ChoiceCards: {
-    category,
     summary: 'Choose one thing among many from a gallery of cards in titled groups, each card a tile, a title and one line.',
     guidance: [
       'Use it where the choice is the whole of a step and a plain list would lose what tells the options apart: a kind to make, a template to start from. For a few options that are only words use SegmentedControl or Select; for a choice inside a form with a mark on each option use RichSelect.',
@@ -199,7 +180,6 @@ export const entries = {
     ],
   },
   Checkbox: {
-    category,
     summary: 'A native checkbox for a choice that is kept with a form’s other values.',
     guidance: [
       'Own checked and apply onCheckedChange. A click on a mixed box asks for true. Use "mixed" for a choice that covers some of a set.',
@@ -209,7 +189,6 @@ export const entries = {
     ],
   },
   FileButton: {
-    category,
     summary: 'A button that opens the system file picker.',
     guidance: [
       'Label it with a verb in sentence case, such as “Import image…”. It is one Tab stop and reads like a button.',
@@ -219,7 +198,6 @@ export const entries = {
     ],
   },
   ScopePicker: {
-    category,
     summary: 'Search and switch the active scope of a workspace or view from its toolbar.',
     guidance: [
       'Use useScopePicker to connect your trigger to the popup. Mount ScopePicker only while the hook supplies popup props.',
@@ -229,7 +207,6 @@ export const entries = {
     ],
   },
   ValuePicker: {
-    category,
     summary: 'Choose several values from a list that may be long, with a trigger, a search field, and checkable options.',
     guidance: [
       'Name what is chosen with label. Own value, the chosen values in the order they were chosen, and replace it in onValueChange. Each change applies at once and the popup stays open.',
@@ -240,7 +217,6 @@ export const entries = {
     ],
   },
   ListFilterBar: {
-    category,
     summary: 'Search and filter a list from one row, with a shared panel for editing several fields at once.',
     guidance: [
       'Give each field a stable ID and a readable label. Use a visual or a description when it helps people distinguish fields or choices.',
@@ -251,7 +227,6 @@ export const entries = {
     ],
   },
   PagedPicker: {
-    category,
     summary: 'Choose some of the rows of a catalog too big to hold, from a button that opens a dialog that asks for one page of rows at a time.',
     guidance: [
       'Name what is chosen from with label, and say the choice in trigger, such as “20 of 340 items”. Own selection, and replace it in onApply: the draft is reported on Apply, and when the dialog closes by a press or the focus leaving it, never on Escape or Cancel.',
@@ -262,7 +237,6 @@ export const entries = {
     ],
   },
   SourceChips: {
-    category,
     summary: 'A strip of toggle chips for the sources of a log, one for each while they fit the row, and one summary button that opens a picker when they do not.',
     guidance: [
       'Give sources and shown, the ids that are on, and answer onShownChange by changing shown at once. A press is reported 300 ms after the last as the net change, on and off; Show only this and Show all report at once, with an action that says which.',
@@ -272,7 +246,6 @@ export const entries = {
     ],
   },
   FormActions: {
-    category,
     summary: 'The lane of commands at the end of a dialog, drawer, or form.',
     guidance: [
       'Pass the form’s main command as primary, up to two secondary commands, and cancel. They render in that order, with the primary last and filled.',

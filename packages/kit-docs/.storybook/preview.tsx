@@ -68,7 +68,24 @@ const preview: Preview = {
       },
     },
   },
-  parameters: { layout: 'padded' },
+  parameters: {
+    layout: 'padded',
+    options: {
+      // Storybook reads storySort statically, so the categories are listed here as content/nav.ts lists them
+      // (the generator fails when one is missing). Parts then follow in file order, and QA comes last.
+      storySort: {
+        order: [
+          'Kit',
+          [
+            'Theming', 'Layout', 'Page structure', 'Text', 'Actions', 'Inputs', 'Pickers', 'Filters', 'Tables & lists',
+            'Logs & history', 'Charts & metrics', 'Status & feedback', 'Chips & badges', 'Icons & identity',
+            'Navigation', 'Overlays', 'Editors', 'Behaviors & hooks',
+          ],
+          'QA',
+        ],
+      },
+    },
+  },
   decorators: [
     (Story, { globals }) => (
       <ThemeProvider
