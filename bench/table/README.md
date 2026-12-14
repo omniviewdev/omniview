@@ -64,11 +64,12 @@ node bench/table/columns-report.mjs cam1-chromium-cr0,cam1-chromium-cv          
 | `cr1` | The same drag while the seeded sparse live updates of W1 run (5 events a second, 2 rows each). |
 | `cv` | Visibility: one column hidden and shown 20 times by pressing a control (a real click), 500 ms apart. |
 | `co` | Reorder: one column moved 5 positions along the row and back, 20 presses, 500 ms apart (`--distance`, `--move`). |
+| `co-drag` | Header reorder: a real-mouse drag of one column's header (`--move`, Status by default) across 5 positions (`--distance`) along the header row and back to where it was pressed, over 2 s at 60 moves a second; the table at rest. Released there nothing moves, so the run measures the drag alone; `--drop` ends it at the far point, so that the release drops the column and the table commits once. Only `s` has a draggable header; the trial records whether the engine held a lifted header, the marker and the row's sorting mark while the button was down. |
 | `ch` | Horizontal scroll of the wide set: wheel deltaX at 1,200 px/s for 5 s; the direction turns at each end of the scroll range (it is a few hundred px, so one direction would end in under a second). |
 
 | Config | What it is |
 |---|---|
-| `s` | The built kit's `DataTable`: the BEFORE. Visibility and order are the only way it takes them today, a new memoised `columns` array from the caller. It has no resize handle. |
+| `s` | The built kit's `DataTable`: the BEFORE of CV and CO, where visibility and order are a new memoised `columns` array from the caller. Its layout holds the widths and `onLayoutChange`, so its headers end in resize handles (CR) and can be dragged to another place (CO-DRAG). |
 | `r` | The old table (`@omniviewdev/base-ui`), with TanStack's own column state and `columnResizing` (the old-UI reference for resize). |
 | `p0` | The fork of the kit's table that the prototypes are made in, with no handle: a control for the fork (read it against `s`). |
 | `pa` | P-A: widths are React state of the table, set once per animation frame; the rows memo-bail. `+sync` commits inside the frame (`flushSync`). |

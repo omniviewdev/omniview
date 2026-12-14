@@ -3,6 +3,7 @@ import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
 import styles from './DataTable.module.css';
+import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
@@ -91,6 +92,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
  * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
  * A table that is given `onLayoutChange` ends each column the person may size in a resize handle: a drag renders no row and commits once, at the release (`resize.ts`).
+ * It also lets the person drag a header to another place between the identity and the trailing commands: the drag moves that header alone, renders no row and commits nothing, and the release tells
+ * the owner the whole next order once (`headerReorder.ts`).
  * The `layout` also chooses which of the declared columns are drawn and in what order; a column that is not drawn never mounts, and the
  * row model still has it, so a table sorted by a column the person hid stays in that order. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
@@ -157,6 +160,8 @@ export function DataTable<TRow>({
   const resizing = onLayoutChange !== undefined;
   const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
   const { table: resizeRef, status: statusRef } = useResize({ columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
+  // A header the person may move, where the table can keep the order: the drag is the header row's own and the table holds nothing of it (`headerReorder.ts`).
+  const reorder = useMemo(() => (onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange)), [columns, layout, onLayoutChange]);
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
@@ -329,6 +334,7 @@ export function DataTable<TRow>({
           }}
           pins={pins}
           sizable={sizable}
+          reorder={reorder}
         />
         <TableBody
           rows={sorted}

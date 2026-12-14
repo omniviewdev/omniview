@@ -30,6 +30,11 @@ export type SortableOptions = {
    * with a drag or a click of its own (the grip that resizes a column header, a button that fits it) works as it does outside a sortable. A key is not a press: Alt with the arrows still moves the item. Absent: every press on an item can begin a drag.
    */
   readonly ignore?: string | undefined;
+  /**
+   * `false`: no key moves an item, and Alt with the arrows is left alone, neither taken nor answered, for whoever listens above the list: for a list whose items hold controls with keys of their own and whose keyboard way to move them is somewhere
+   * else (a table's headers: the column chooser moves the columns). A drag is as it is. Absent: the keys are on.
+   */
+  readonly keys?: boolean | undefined;
 };
 
 /** The attribute that makes an element an item: its value is the item's id, unique in the container. */
@@ -344,7 +349,7 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const options = read();
     const item = event.target instanceof Element ? event.target.closest<HTMLElement>(ITEM) : null;
     const id = idOf(item);
-    if (options.enabled === false || id === undefined || item === null || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) {
+    if (options.enabled === false || options.keys === false || id === undefined || item === null || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) {
       return;
     }
 

@@ -121,11 +121,12 @@ export type DataTableProps<TRow> = {
    */
   readonly layout?: DataTableLayout | undefined;
   /**
-   * Called with the whole next layout when the person changes it through a control of the table: today, the width of a column, by dragging the end edge of its header or with the keys of the
-   * handle that stands there (Left and Right, Shift for more; Enter, Home or a double click fit the column to its content and drop the width). A drag tells the owner once, when the pointer
-   * is let go, and Escape ends it with nothing told. The owner applies the layout it is told in the same event, to the `layout` it gives back (state, or a store that notifies at once): the
-   * table draws the dragged width until the commit that follows and then draws the layout, so a layout that is kept for later or refused shows the table as it was. A table without it draws
-   * no such control, and `layout` is only read.
+   * Called with the whole next layout when the person changes it through a control of the table: the width of a column, by dragging the end edge of its header or with the keys of the
+   * handle that stands there (Left and Right, Shift for more; Enter, Home or a double click fit the column to its content and drop the width), and the place of a column, by dragging its header
+   * to another place between the identity column and the trailing commands (the `order` told is the whole order, as the column chooser writes it; a header has no key to move it, the chooser is the
+   * keyboard's way). A drag tells the owner once, when the pointer is let go, and Escape ends it with nothing told. The owner applies the layout it is told in the same event, to the `layout` it
+   * gives back (state, or a store that notifies at once): the table draws the dragged width until the commit that follows and then draws the layout, so a layout that is kept for later or
+   * refused shows the table as it was. A table without it draws no such control, and `layout` is only read.
    */
   readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */

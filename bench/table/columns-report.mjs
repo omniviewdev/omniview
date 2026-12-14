@@ -65,6 +65,8 @@ for (const tag of tags) {
 
   const chromium = trials.some((trial) => trial.cdp !== null && trial.cdp !== undefined);
   const dragging = trials.some((trial) => trial.resize !== null && trial.resize !== undefined);
+  // A drag of a header (CO-DRAG) has moves to read, and no width to follow.
+  const moving = dragging || trials.some((trial) => trial.reorder !== null && trial.reorder !== undefined);
   const acting = trials.some((trial) => Object.keys(trial.ops ?? {}).length > 0);
   const header = ['config', 'trials'];
   if (acting) {
@@ -90,7 +92,7 @@ for (const tag of tags) {
 
     const cells = [name, String(list.length)];
     if (acting) {
-      const kind = dragging ? 'pointermove' : 'click';
+      const kind = moving ? 'pointermove' : 'click';
       const latencies = list.flatMap((trial) => (trial.opRecords ?? []).filter((op) => op.type === kind && op.doneFrame >= 0).map((op) => op.done - op.arrival));
       const stats = pct(latencies);
       cells.push(String(stats.n), f(stats.p50), f(stats.p95), f(stats.p99), f(stats.max));

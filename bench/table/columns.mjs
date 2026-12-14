@@ -8,6 +8,9 @@
 //                cr1  the same drag while the seeded sparse live updates (W1) run: 5 events a second, 2 rows each
 //                cv   visibility: one column hidden and shown again, 20 presses of a control, 500 ms apart
 //                co   reorder: one column moved 5 positions along the row and back, 20 presses, 500 ms apart
+//                co-drag  header reorder: a pointer drag (real mouse input) of one column's header across 5 positions along the header row and back to where it
+//                     was pressed, over 2 s at 60 moves a second, the table at rest; released there, nothing moves (`--drop` ends the drag at the far point instead:
+//                     the column is dropped 5 places along). The built kit (`s`) is the only config with a draggable header
 //                ch   horizontal scroll of the wide set: wheel deltaX at 1,200 px/s for 5 s (the direction turns at each end)
 //   --configs    comma list of `config[+flag...]`:
 //                s    the built kit's DataTable (the BEFORE): visibility and order as the caller's memoised `columns` array; no resize handle
@@ -28,6 +31,7 @@
 //   --drag-px --drag-ms --ops --gap-ms --scroll-ms --distance --toggle --move   the workloads' own numbers (the defaults above)
 //   --net-px     where a CR drag ends, from where it began (default 0: out +400 and back, as specified, so the column ends the width it began and the commit at
 //                the release changes nothing visible). `--net-px 150` ends 150 px wider: a strategy that commits once at the end then has a real width to lay out
+//   --drop       CO-DRAG: end the drag at the far point instead of back at the press, so that the release drops the column and the table commits once (the drop)
 //   --max-load   1-minute load average above which a trial waits (bounded) and is repeated (default 12; the load is recorded with every trial)
 //   --cpu        CPU throttle rate (Chromium only)
 //   --tag --dist --no-build   as in run.mjs; the page is built to .dist-columns-normal (.dist-columns-profiling with --count)
@@ -36,7 +40,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ENGINES, SPARSE, buildPage, calibrateX, cdpMetrics, dragSchedule, driveMoves, drivePresses, ensureCorpus, environment, heapUsed, here, load1, metricsDelta, openPage, pageIdentity, pointerOverTable, pressSchedule, serve, series, sleep, wheelX,
+  ENGINES, SPARSE, VIEWPORT, buildPage, calibrateX, cdpMetrics, dragSchedule, driveMoves, drivePresses, ensureCorpus, environment, heapUsed, here, load1, metricsDelta, openPage, pageIdentity, pointerOverTable, pressSchedule, serve, series, sleep, wheelX,
 } from './lib.mjs';
 
 const round1 = (value) => Math.round(value * 10) / 10;
@@ -119,6 +123,7 @@ const { values: args } = parseArgs({
     count: { type: 'boolean', default: false },
     'drag-px': { type: 'string' },
     'net-px': { type: 'string', default: '0' },
+    drop: { type: 'boolean', default: false },
     'drag-ms': { type: 'string' },
     ops: { type: 'string' },
     'gap-ms': { type: 'string' },
@@ -152,8 +157,8 @@ if (!(engine in ENGINES)) {
 }
 
 const workload = args.workload;
-if (!['cr0', 'cr1', 'cv', 'co', 'ch'].includes(workload)) {
-  throw new Error('--workload must be cr0, cr1, cv, co or ch');
+if (!['cr0', 'cr1', 'cv', 'co', 'co-drag', 'ch'].includes(workload)) {
+  throw new Error('--workload must be cr0, cr1, cv, co, co-drag or ch');
 }
 
 if (!['wide', 'narrow'].includes(args.cols)) {
@@ -424,6 +429,14 @@ async function trial(browser, config, round, order) {
       return finish({ skipped: `${config.name} turns the dragged column into a fixed one: not for the identity column` });
     }
 
+    // CO-DRAG drags a header: only the built kit, given `onLayoutChange`, makes one draggable (its facts say so).
+    const isHeaderDrag = workload === 'co-drag';
+    if (isHeaderDrag && facts?.headerDrag !== true) {
+      return finish({ skipped: `${config.name} has no draggable header` });
+    }
+
+    const isDrag = isResize || isHeaderDrag;
+
     const idle = await page.evaluate((ms) => window.__bench.idle(ms), spec.idleMs);
     await pointerOverTable(page);
     let scale = 1;
@@ -435,7 +448,7 @@ async function trial(browser, config, round, order) {
     }
 
     const sparse = workload === 'cr1';
-    const types = isResize ? ['pointerdown', 'pointermove', 'pointerup'] : ['click'];
+    const types = isDrag ? ['pointerdown', 'pointermove', 'pointerup'] : ['click'];
     let widthStart = null;
 
     /** One run of the workload from the page as it is; `scaleBy` and `ops` shorten it for the warm-up. */
@@ -451,6 +464,30 @@ async function trial(browser, config, round, order) {
         const drive = await driveMoves(page, dragSchedule({ fromX: handle.x, dxPx: dragPx, durationMs: dragMs, hz: spec.hz, netPx }), handle.y);
         await page.mouse.up();
         return { drive };
+      }
+
+      if (isHeaderDrag) {
+        // Press on the word of the header that moves, not on the handle at its end edge, and go on to just past the middle of the header `distance` places along: a release there is a drop after it.
+        const ids = await page.evaluate(() => window.__bench.columns.ids());
+        const target = ids[Math.min(ids.length - 1, ids.indexOf(facts.move) + facts.distance)];
+        const grab = await page.evaluate((id) => window.__bench.box('header', id), facts.move);
+        const far = await page.evaluate((id) => window.__bench.box('header', id), target);
+        const pressX = grab.left + Math.min(24, grab.width / 3);
+        const farX = Math.min(VIEWPORT.width - 4, far.x + 8);
+        await page.mouse.move(pressX, grab.y);
+        await sleep(60);
+        await page.evaluate((armed) => window.__bench.armOps(armed), types);
+        await page.mouse.down();
+        const reach = farX - pressX;
+        const drive = await driveMoves(page, dragSchedule({ fromX: pressX, dxPx: reach, durationMs: dragMs, hz: spec.hz, netPx: args.drop ? reach : netPx }), grab.y);
+        // What the page shows while the button is still down: a header lifted, the row marked as sorting, the marker of the drop in the top layer.
+        const held = await page.evaluate(() => {
+          const row = document.querySelector('[data-bench-scroller] thead tr');
+          const lifted = row?.querySelector('[data-ov-sortable-dragging]');
+          return { sorting: row?.hasAttribute('data-ov-sorting') ?? false, lifted: lifted !== null && lifted !== undefined, translate: lifted?.style.translate ?? null, marker: document.querySelector('[popover]') !== null };
+        });
+        await page.mouse.up();
+        return { drive, held, reorder: { id: facts.move, target, pressX, farX, reach, drop: args.drop } };
       }
 
       if (workload === 'ch') {
@@ -495,7 +532,7 @@ async function trial(browser, config, round, order) {
       await page.evaluate((updates) => window.__bench.startUpdates(updates), SPARSE);
     }
 
-    const { drive } = await perform({ dragPx: spec.dragPx, dragMs: spec.dragMs, netPx: spec.netPx, presses: spec.ops, gapMs: spec.gapMs, scrollMs: spec.scrollMs });
+    const { drive, held, reorder } = await perform({ dragPx: spec.dragPx, dragMs: spec.dragMs, netPx: spec.netPx, presses: spec.ops, gapMs: spec.gapMs, scrollMs: spec.scrollMs });
     // A commit that React schedules at the release lands a frame or two later, and the last frames are recorded after it.
     await sleep(spec.settleMs);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
@@ -512,7 +549,7 @@ async function trial(browser, config, round, order) {
     const scrollLeftEnd = await page.evaluate(() => window.__bench.scrollLeft());
 
     const all = frameStats(record, span(1, record.frames - 1));
-    const active = frameStats(record, workload === 'ch' ? scrollFrames(record) : isResize ? drawnFrames(record, ops.filter((op) => op.type !== 'pointerdown'), from) : pressFrames(record, ops, from));
+    const active = frameStats(record, workload === 'ch' ? scrollFrames(record) : isDrag ? drawnFrames(record, ops.filter((op) => op.type !== 'pointerdown'), from) : pressFrames(record, ops, from));
     const longTasks = record.longTasks.map((task) => task.duration);
     const widths = widthSamples.map(([, width]) => width);
     return finish({
@@ -537,6 +574,8 @@ async function trial(browser, config, round, order) {
           follow: followLag(ops, widthSamples),
         }
         : null,
+      // The header that was dragged, where the pointer went, and what the page showed while the button was still down.
+      reorder: isHeaderDrag ? { ...reorder, held, positions: facts.distance } : null,
       scroll: workload === 'ch' ? { range: info.scrollRangeX, endLeft: scrollLeftEnd, frames: scrollFrames(record).length } : null,
       // What the page believes is shown, and what its header cells say (the selection column's cell is empty).
       columns: { before: idsBefore, after: idsAfter, headersBefore, headersAfter },
@@ -587,6 +626,12 @@ const describe = (result) => {
   } else {
     const { counts } = result;
     parts.push(`commits ${counts.commits} (update ${counts.update})${counts.duringDrag === undefined ? ` per op ${counts.perOp} (before the first press ${counts.beforeFirst}, from the last press on ${counts.afterLast})` : `: during the drag ${counts.duringDrag} of ${counts.moves} moves, after the release ${counts.afterRelease}`}; rows rendered ${counts.rows}, cell renders ${counts.cells}`);
+  }
+
+  // CO-DRAG: the header that was dragged, and whether the engine held it while the button was down (a run that dragged nothing would show 0 commits too).
+  if (result.reorder !== null) {
+    const { held, id, target, drop } = result.reorder;
+    parts.push(`${id} dragged toward ${target}${drop ? ' and dropped' : ' and back'}; held: lifted ${held.lifted}, sorting ${held.sorting}, marker ${held.marker}, translate ${held.translate}; place ${result.columns.before.indexOf(id)} -> ${result.columns.after.indexOf(id)}`);
   }
 
   return parts.join('; ');

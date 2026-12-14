@@ -129,6 +129,19 @@
     padding-block: 0;
   }
 
+  /* The header a drag has hold of (`useSortable` on the header row, `headerReorder.ts`) follows the pointer over the others, on a fill of its own so that they do not show through it, and above the pinned ones; the others stay
+     where they are and the body does not move. */
+  .head[data-ov-sortable-dragging] {
+    z-index: 4;
+    background-color: var(--ov-surface-sheet-raised);
+    opacity: 0.8;
+  }
+
+  [data-ov-sorting] > .head,
+  [data-ov-sorting] > .head .sort {
+    cursor: grabbing;
+  }
+
   /* The handle on the end edge of a header cell (the mock's `column-resize`: 6 px wide, as tall as the header, 1 px in from the edge): a native button, so
      that it is a Tab stop with a name. The header cell is sticky, so it is the handle's containing block. The cursor is the handle's and nothing else's: a
      drag holds the pointer with the handle (pointer capture), so the page and its body keep the cursor they have (B7), and a touch on it is not a scroll. */

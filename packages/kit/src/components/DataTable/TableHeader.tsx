@@ -1,6 +1,9 @@
 import type { MouseEvent } from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
+import { sortableItem, useSortable } from '../Sortable';
 import styles from './DataTable.module.css';
+import type { HeaderReorder } from './headerReorder';
 import { RESIZE_HINT } from './resize';
 import type { Pins } from './Row';
 import type { DataTableColumn, DataTableSelection, DataTableSort } from './types';
@@ -18,6 +21,8 @@ type HeaderProps<TRow> = {
   readonly pins: Pins;
   /** Present only when the table can keep a width: for each column, whether the person may size it, and so whether its header ends in a handle. */
   readonly sizable: readonly boolean[] | undefined;
+  /** Present only when the table can keep an order: which headers the person may drag to another place, and what a drop says. */
+  readonly reorder: HeaderReorder | undefined;
 };
 
 type AllProps = {
@@ -67,12 +72,24 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
  * A column that has `hideHeader` and cannot be sorted names itself in a visually hidden word: no ink, and the name stays for assistive technology.
  * A column the person may size ends in a handle, a native button after the word and its sort button: it is a Tab stop with a name and a hint of its own
  * keys, and what it does is done from the table's one listener (`resize.ts`), not from here.
+ * Where the table can keep an order, the row is a sortable list along the inline axis and each header the person may move is an item of it (`headerReorder.ts`): a drag of 6 px or more
+ * lifts the header, which then follows the pointer with one write of its `translate` and nothing else moves, and the release tells the owner once. A press on a handle is the handle's own, and
+ * one that does not travel is a click on the sort button. A header has no key to move it and is no new Tab stop.
  */
-export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable }: HeaderProps<TRow>) {
+export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable, reorder }: HeaderProps<TRow>) {
   const shift = selection === undefined ? 0 : 1;
+  const dragRef = useSortable({
+    axis: 'inline',
+    // The edge handle has a drag of its own, and a header has no key to move it: the column chooser is the keyboard's way, and Alt with the arrows is left to the page.
+    ignore: '[data-ov-resize]',
+    keys: false,
+    onMove: (id, before) => {
+      reorder?.onMove(id, before);
+    },
+  });
   return (
     <thead>
-      <tr aria-rowindex={1}>
+      <tr ref={reorder === undefined ? undefined : dragRef} aria-rowindex={1}>
         {selection === undefined ? null : (
           <th
             scope="col"
@@ -102,6 +119,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               aria-sort={sortable ? (direction ?? 'none') : undefined}
               // The handle is in the cell, and a cell is named from what is in it: the cell keeps the name of its column, not "Group Resize Group column".
               aria-label={sized ? column.header : undefined}
+              {...dataAttributes(reorder?.draggable.has(column.id) === true ? sortableItem(column.id) : {})}
             >
               {sortable ? (
                 <button

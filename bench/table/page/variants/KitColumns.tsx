@@ -1,10 +1,11 @@
 // The kit's DataTable as it is built (the package `ui-next` ships), given visibility and order the only way a caller that owns its columns gives
 // them: a new, memoised `columns` array. Its widths are the table's own: a layout that holds the widths and `onLayoutChange` (so the header ends in
-// resize handles, P-B: the drag writes the plan to the `<col>`s and renders no row), kept in state here as an owner keeps it. The old table
-// (`ReferenceColumns`, `?variant=rc`) is the resize workloads' reference. The same table is measured on the narrow set (`?cols=narrow`) and on the
-// wide one (the default), in plain or real cells.
+// resize handles, P-B: the drag writes the plan to the `<col>`s and renders no row), kept in state here as an owner keeps it. The same `onLayoutChange` makes
+// the headers draggable (CO-DRAG): a drop writes an `order` into that layout, and the table draws it, so the order the page tells the runner is read from the
+// layout the table was given. The old table (`ReferenceColumns`, `?variant=rc`) is the resize workloads' reference. The same table is measured on the narrow
+// set (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
 import '@omniviewdev/kit/styles.css';
-import { DataTable, ThemeProvider, type DataTableLayout, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
+import { DataTable, resolveColumns, ThemeProvider, type DataTableLayout, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
 import { useCallback, useMemo, useState } from 'react';
 import { BenchControls } from '../BenchControls';
 import { columnTargets, createColumnSet, useColumnLayout } from '../columnsWide';
@@ -55,19 +56,22 @@ export default function KitColumnsVariant({ rows, cells, count, tick }: VariantP
     }),
     [selected],
   );
+  // What the table draws: the caller's columns as the layout it was given chooses them (a drop of a header writes an `order`).
+  const drawn = useMemo(() => resolveColumns(layout.columns, owned).map((column) => column.id), [layout.columns, owned]);
   const api = useMemo<ColumnsApi>(
     () => ({
-      ids: () => layout.ids,
+      ids: () => drawn,
       // The selection column leads: its header is the first cell.
-      header: (id) => headerAt(layout.ids.indexOf(id) + 1),
+      header: (id) => headerAt(drawn.indexOf(id) + 1),
       handle: (id) => document.querySelector<HTMLElement>(`[data-bench-scroller] thead [data-ov-resize="${id}"]`),
       reset: () => {
         layout.reset();
         setOwned(NO_WIDTHS);
       },
-      facts: () => ({ variant: 'kit', strategy: 'dom', set: targets.set, columns: layout.ids.length }),
+      // CO-DRAG drags the header of `move` across `distance` places: the runner reads which, here, from the same query string the page was given.
+      facts: () => ({ variant: 'kit', strategy: 'dom', set: targets.set, columns: drawn.length, headerDrag: true, move: targets.move, distance: targets.distance }),
     }),
-    [layout],
+    [layout, drawn],
   );
   useColumnsApi(api);
   return (
