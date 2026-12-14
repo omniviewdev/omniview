@@ -48,6 +48,7 @@ const (
 	credentialsList         = "credentials.list"
 	credentialsTypes        = "credentials.types"
 	credentialsUses         = "credentials.uses"
+	credentialsRevocations  = "credentials.revocations"
 	credentialsCreate       = "credentials.create"
 	credentialsReplace      = "credentials.replace"
 	credentialsRename       = "credentials.rename"
@@ -113,6 +114,10 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 		leaf.Short = "Show the credential types a plugin accepts and the slots of its connections"
 	case credentialsList:
 		leaf.Short = "List the credentials of the host, stored and issued, without their material"
+	case credentialsRevocations:
+		leaf.Short = "List the leases of issuers that revoke: where each stands, why, and how many times the issuer was asked"
+		leaf.Long = leaf.Short + ".\n\nA lease that an issuer makes and that only a revocation ends is revoked when the host stops using it. " +
+			"It is owed until the issuer confirms that it ended; the reason says what it waits for. Newest first. Nothing that the issuer gave is shown."
 	case credentialsTypes:
 		leaf.Short = "List the credential types that a credential can be stored of now, with their fields"
 		leaf.Long = leaf.Short + ".\n\nThey are the types that the plugins that run declare and take, whichever plugin declares each."
@@ -250,7 +255,7 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 // addressed without is there, and nothing else: the credential service validates every value in its own words.
 func credentialParams(operation string, f *credentialFlags, in io.Reader) (any, error) {
 	switch operation {
-	case credentialsStatus, credentialsIssuers, credentialsList, credentialsTypes:
+	case credentialsStatus, credentialsIssuers, credentialsList, credentialsTypes, credentialsRevocations:
 		return devcontrol.EmptyParams{}, nil
 	case credentialsUses:
 		if err := requireCredentialID(f); err != nil {
@@ -628,6 +633,8 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 		return renderResult(response, func(declarations devcontrol.CredentialDeclarations) { printDeclarations(out, declarations) })
 	case credentialsList:
 		return renderResult(response, func(infos []devcontrol.CredentialInfo) { printCredentialList(out, infos) })
+	case credentialsRevocations:
+		return renderResult(response, func(revocations []devcontrol.CredentialRevocation) { printCredentialRevocations(out, revocations) })
 	case credentialsTypes:
 		return renderResult(response, func(types []devcontrol.CredentialTypeDeclaration) { printCredentialTypes(out, types) })
 	case credentialsUses:
@@ -855,6 +862,30 @@ func printCredentialUses(out io.Writer, params any, uses []devcontrol.Credential
 	for _, use := range uses {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(use.Plugin), printable(use.Kind), dash(printable(use.Connection)), printable(use.Slot),
 			dash(printable(use.Recipe)), printable(use.Status))
+	}
+	_ = table.Flush()
+}
+
+// revocationTime is the instant that a lease is next asked for, or a dash for one that is not: it is settled, or waits for a wake.
+func revocationTime(at time.Time) string {
+	if at.IsZero() {
+		return "-"
+	}
+	return at.UTC().Format(time.RFC3339)
+}
+
+// printCredentialRevocations prints the leases of the issuers that revoke, newest first.
+func printCredentialRevocations(out io.Writer, revocations []devcontrol.CredentialRevocation) {
+	if len(revocations) == 0 {
+		fmt.Fprintln(out, "no leases of issuers that revoke")
+		return
+	}
+	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
+	fmt.Fprintln(table, "ID\tISSUER\tFOR\tLABEL\tSTATE\tWHY\tASKED\tNEXT")
+	for _, revocation := range revocations {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", printable(revocation.ID), printable(revocation.IssuerPlugin+"/"+revocation.Issuer),
+			printable(revocation.Consumer), printable(revocation.Label), printable(revocation.State), dash(printable(revocation.Reason)),
+			revocation.Attempts, revocationTime(revocation.Next))
 	}
 	_ = table.Flush()
 }

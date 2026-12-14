@@ -194,13 +194,25 @@ export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialI
 }
 
 /**
+ * ListCredentialRevocations lists the leases of the issuers that revoke, newest first: where each stands (serving, owed, revoked, unknown,
+ * failed or not needed), why, how many times the issuer was asked, and when. A lease that is owed is revoked by the host when it can be:
+ * the issuer may be unreachable, its plugin may not run, a login that it signs in with may need a person, or the store may be locked. What
+ * the issuer gave to find the lease by is never in the answer.
+ */
+export function ListCredentialRevocations(): $CancellablePromise<$models.CredentialRevocation[]> {
+    return $Call.ByID(3712538364).then(($result: any) => {
+        return $$createType12($result);
+    });
+}
+
+/**
  * ListCredentialTypes says what a credential can be entered of now, with the fields of each type, in the order of the types' IDs: the types
  * that the plugins that run declare and take, whichever plugin declares each (CreateCredentialRequest names one). A type that a plugin
  * declares and no slot takes is not listed, and neither is one whose declarer does not run. A host with none running has an empty list.
  */
 export function ListCredentialTypes(): $CancellablePromise<$models.CredentialTypeDeclaration[]> {
     return $Call.ByID(2978400480).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType14($result);
     });
 }
 
@@ -212,7 +224,7 @@ export function ListCredentialTypes(): $CancellablePromise<$models.CredentialTyp
  */
 export function ListCredentialUses(credentialID: string): $CancellablePromise<$models.CredentialUse[]> {
     return $Call.ByID(2045162203, credentialID).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType16($result);
     });
 }
 
@@ -227,7 +239,7 @@ export function ListCredentialUses(credentialID: string): $CancellablePromise<$m
  */
 export function ListCredentials(): $CancellablePromise<$models.CredentialInfo[]> {
     return $Call.ByID(4224960456).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType17($result);
     });
 }
 
@@ -295,7 +307,7 @@ export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $Ca
  */
 export function ResetIssuedCredential(credentialID: string): $CancellablePromise<$models.IssuedCredentialReset> {
     return $Call.ByID(1493728205, credentialID).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType18($result);
     });
 }
 
@@ -332,9 +344,11 @@ const $$createType7 = $models.CredentialCandidate.createFrom;
 const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = $models.CredentialIssuer.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $models.CredentialTypeDeclaration.createFrom;
+const $$createType11 = $models.CredentialRevocation.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = $models.CredentialUse.createFrom;
+const $$createType13 = $models.CredentialTypeDeclaration.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = $Create.Array($$createType1);
-const $$createType16 = $models.IssuedCredentialReset.createFrom;
+const $$createType15 = $models.CredentialUse.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = $Create.Array($$createType1);
+const $$createType18 = $models.IssuedCredentialReset.createFrom;

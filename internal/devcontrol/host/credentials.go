@@ -46,6 +46,11 @@ func (c *credentials) Uses(ctx context.Context, p devcontrol.CredentialUsesParam
 	return uses, refusal(err)
 }
 
+func (c *credentials) Revocations(ctx context.Context) (any, error) {
+	revocations, err := c.service.ListCredentialRevocations(ctx)
+	return revocations, refusal(err)
+}
+
 func (c *credentials) Create(ctx context.Context, p devcontrol.CredentialCreateParams) (any, error) {
 	material, err := serviceMaterial(p.Material)
 	if err != nil {

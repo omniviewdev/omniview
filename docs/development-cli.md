@@ -781,6 +781,7 @@ that token, as installing a plugin does.
 | `credentials status` | none | Whether a credential can be stored now, and why not |
 | `credentials declarations` | `--plugin ID` | The credential types the plugin accepts, with their fields, and the slots of its connections |
 | `credentials list` | none | The credentials of the host, entered and issued: ID, kind, type, label, status, issuer, lease state and expiry (of an issued one), revision, time of the last change, the values of the issuer's typed parameters and the credentials that it reads (of an issued one), and, of an issued one, where its lease stands for each plugin that reads it (READ BY) |
+| `credentials revocations` | none | The leases of issuers that revoke, newest first: ID, issuer, the plugin it was served to, the recipe's label, where it stands (serving, owed, revoked, unknown, failed, not-needed), why, how many times the issuer was asked, and when it is asked next. Nothing that the issuer gave is shown |
 | `credentials types` | none | The credential types that a credential can be stored of now, with their fields: what the plugins that run declare and take |
 | `credentials uses` | `--credential ID` | Where a credential is used: the bindings that name it, by plugin, connection and slot, and the issued credentials that read it as an input |
 | `credentials create` | `--type TYPE --label LABEL --material-file FILE` | Store a credential |

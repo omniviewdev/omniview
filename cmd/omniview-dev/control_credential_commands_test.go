@@ -85,6 +85,7 @@ func TestCredentialCommandParameters(t *testing.T) {
 		{[]string{"credentials", "status"}, "", "credentials.status", `{}`},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "", "credentials.declarations", `{"pluginID":"kubernetes"}`},
 		{[]string{"credentials", "list"}, "", "credentials.list", `{}`},
+		{[]string{"credentials", "revocations"}, "", "credentials.revocations", `{}`},
 		{[]string{"credentials", "types"}, "", "credentials.types", `{}`},
 		{[]string{"credentials", "uses", "--credential", "c1"}, "", "credentials.uses", `{"credentialID":"c1"}`},
 		{[]string{"credentials", "create", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-"}, material,

@@ -78,6 +78,14 @@ func (f *recordingCredentials) Uses(_ context.Context, p CredentialUsesParams) (
 	return []CredentialUse{{Kind: "binding", Plugin: "p", Connection: "k-1", Slot: "access", Recipe: "", Status: "ready"}}, f.take("uses", p)
 }
 
+func (f *recordingCredentials) Revocations(context.Context) (any, error) {
+	return []CredentialRevocation{{
+		ID: "op-1", IssuerPlugin: "p", Issuer: "i", Consumer: "c", CredentialID: "issue-1", Label: "l", Type: "t", State: "owed", Cause: "withdrawn",
+		Reason: "unreachable", Attempts: 1, Created: time.Time{}, Ended: time.Time{}, Last: time.Time{}, Next: time.Time{}, Settled: time.Time{},
+		NotAfter: time.Time{},
+	}}, f.take("revocations", EmptyParams{})
+}
+
 func (f *recordingCredentials) Create(_ context.Context, p CredentialCreateParams) (any, error) {
 	return fixtureInfo(), f.take("create", p)
 }
