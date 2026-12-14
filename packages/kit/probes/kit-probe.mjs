@@ -884,7 +884,7 @@ async function chartPaint(page, where, onlyPart) {
     ['LineChart/Default', part('grid-line'), 'stroke', 'chart-grid'],
     ['LineChart/Default', part('baseline'), 'stroke', 'chart-axis'],
     ['LineChart/Default', part('value-tick'), 'color', 'chart-axis'],
-    ['LineChart/Threshold', `${part('series')}${tone('error')} ${part('threshold')}`, 'stroke', 'error-fg'],
+    ['LineChart/Threshold', `${tone('error')} ${part('threshold')}`, 'stroke', 'error-fg'],
     ['Heatmap/History', `${part('cell')}${tone('success')}`, 'background-color', 'success-fg'],
     ['Heatmap/History', `${part('cell')}${tone('error')}`, 'background-color', 'error-fg'],
     ['Heatmap/Blocks', `${part('cell')}[data-ov-step="0"]`, 'background-color', 'progress-track'],
