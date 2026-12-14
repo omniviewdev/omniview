@@ -30,7 +30,7 @@ function ringOf(step: number): number {
  * The model of a graph. A node whose id was already seen is dropped (the first stays); so is an edge whose id was, one whose ends are not nodes, and one that starts and ends at the same node. The centre is the node named by
  * `centreId`, else the one on the lowest ring. Only the centre is on ring 0.
  */
-export function buildModel(nodes: readonly GraphNode[], edges: readonly GraphEdge[], centreId: string | undefined): GraphModel {
+export function buildModel(nodes: readonly GraphNode[], edges: readonly GraphEdge[], centreId: string | undefined, pick = true): GraphModel {
   const seen = new Map<string, GraphNode>();
   for (const node of nodes) {
     if (!seen.has(node.id)) {
@@ -39,7 +39,8 @@ export function buildModel(nodes: readonly GraphNode[], edges: readonly GraphEdg
   }
 
   let centre = centreId === undefined ? undefined : seen.get(centreId);
-  if (centre === undefined) {
+  // A flow has no centre but the one it names (`pick` false).
+  if (centre === undefined && pick) {
     for (const node of seen.values()) {
       if (centre === undefined || node.step < centre.step || (node.step === centre.step && compare(node.id, centre.id) < 0)) {
         centre = node;

@@ -8,6 +8,8 @@ import {
   Notice,
   VisualSourceProvider,
   type GraphEngine,
+  type GraphFlowDirection,
+  type GraphGroup,
   type GraphKind,
   type GraphLayoutKind,
   type GraphLegend,
@@ -18,7 +20,7 @@ import {
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, growingGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
+import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, growingGraph, neighbourhoodGraph, networkGraph, reachGraph, statesGraph, trustGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -261,6 +263,69 @@ export const Layers = () => <Explore graph={chainGraph()} label="Graph, centred 
 /** The graph of a thing seen from its page: the chain through it in layers (owners above, what it runs on beside), connections that can be picked by pointer, by `C` or in the list, and a pill that says that nothing depends on it. */
 export const Topology = () => (
   <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
+);
+
+/** A flow on a stage, with the selection and the view held in state: no centre, ranks in a direction, and the frames of its groups. */
+function Flow({ graph, label, direction, groups }: { readonly graph: SampleGraph; readonly label: string; readonly direction: GraphFlowDirection; readonly groups?: readonly GraphGroup[] | undefined }) {
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<GraphView>('graph');
+  return (
+    <div className={styles.column}>
+      <GraphViewToggle label="View" view={view} onViewChange={setView} />
+      <div className={`${styles.stage} ${styles.tall}`}>
+        <GraphCanvas
+          state="ready"
+          label={label}
+          nodes={graph.nodes}
+          edges={graph.edges}
+          kinds={FLOW_KINDS}
+          nouns={SAMPLE_NOUNS}
+          layout="flow"
+          direction={direction}
+          groups={groups}
+          selectedId={selectedId}
+          selectedEdgeId={selectedEdge}
+          view={view}
+          onSelect={setSelectedId}
+          onSelectEdge={setSelectedEdge}
+          onViewChange={setView}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** A flow drawn when it is asked for, as the large graphs are: the page of parts draws every example at once, and a flow of twenty or thirty nodes would be paid by all of it. */
+function OnRequest({ what, children }: { readonly what: string; readonly children: ReactNode }) {
+  const [drawn, setDrawn] = useState(false);
+  return drawn ? (
+    <>{children}</>
+  ) : (
+    <Button
+      onClick={() => {
+        setDrawn(true);
+      }}
+    >
+      {`Draw ${what}`}
+    </Button>
+  );
+}
+
+const NETWORK = networkGraph();
+
+/** A flow from the internet down, in frames: the network, its zones as columns through the tiers of subnets, and the subnets with what runs in them. The ranks are given; the frames nest by `parentId`. */
+export const NetworkFlow = () => (
+  <OnRequest what="the network">
+    <Flow graph={NETWORK} groups={NETWORK.groups} direction="down" label="Graph of network prod-main, 2 zones and 6 subnets, from the internet down." />
+  </OnRequest>
+);
+
+/** A flow left to right with no frames: identities, the roles they assume and the services the roles reach. The ranks come from the connections. */
+export const TrustFlow = () => (
+  <OnRequest what="the trust map">
+    <Flow graph={trustGraph()} direction="right" label="Trust map: 10 identities, the roles they assume and the services the roles reach." />
+  </OnRequest>
 );
 
 /**

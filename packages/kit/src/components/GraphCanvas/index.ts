@@ -21,6 +21,7 @@ export type {
   GraphRect,
   GraphScene,
   GraphSceneEdge,
+  GraphSceneGroup,
   GraphSceneIcon,
   GraphSceneNode,
   GraphSceneRing,
@@ -28,10 +29,13 @@ export type {
   GraphSize,
 } from './engine';
 export type {
+  GraphCanvasPlacement,
   GraphCanvasProps,
   GraphCanvasReady,
   GraphEdge,
   GraphEdgeState,
+  GraphFlowDirection,
+  GraphGroup,
   GraphKind,
   GraphLayoutKind,
   GraphLegend,

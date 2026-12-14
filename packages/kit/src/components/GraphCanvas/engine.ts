@@ -94,12 +94,27 @@ export type GraphSceneSlot = {
   readonly label: string;
 };
 
+/** The frame of a group in a `flow` graph, in the graph's units: drawn under the connections and the nodes, its label at its top-left (`labelAt`, the baseline's start), cut to the frame. */
+export type GraphSceneGroup = {
+  readonly id: string;
+  readonly label: string;
+  /** Drawn after the label when the frame has room for both. */
+  readonly sublabel: string | undefined;
+  readonly hue: GraphSceneNode['hue'] | undefined;
+  /** 0 for a group in none, 1 for one inside it, and so on. */
+  readonly depth: number;
+  readonly box: GraphRect;
+  readonly labelAt: GraphPoint;
+};
+
 /** The laid-out graph. The same input always gives the same scene, and the part gives the engine the same object until the graph changes, so an engine may tell a changed scene from an unchanged one by identity. */
 export type GraphScene = {
   readonly nodes: readonly GraphSceneNode[];
   readonly edges: readonly GraphSceneEdge[];
   readonly rings: readonly GraphSceneRing[];
   readonly slots: readonly GraphSceneSlot[];
+  /** `flow` only: the frames of the groups, outer before inner. An engine that does not draw them leaves them out; the list and the descriptions still name each node's groups. */
+  readonly groups?: readonly GraphSceneGroup[] | undefined;
   readonly centreId: string | undefined;
   /** Everything the scene draws, in the graph's units. */
   readonly bounds: GraphRect;

@@ -43,6 +43,7 @@ export type GraphListProps = {
 export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
   const words = wordsFor(nouns);
   const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
+  const grouped = rows.some((row) => row.group !== undefined);
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list">
       <p className={styles.summary}>{words.listSummary(rows.length, connections)}</p>
@@ -52,6 +53,7 @@ export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeI
             <tr>
               <th scope="col">{words.listResource}</th>
               <th scope="col">{words.listKind}</th>
+              {grouped ? <th scope="col">{words.listGroup}</th> : null}
               <th scope="col">{words.listState}</th>
               <th scope="col">{words.listConnections}</th>
             </tr>
@@ -78,6 +80,7 @@ export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeI
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
                   </th>
                   <td>{row.kind}</td>
+                  {grouped ? <td>{row.group ?? ''}</td> : null}
                   <td>{row.mark === undefined ? row.state : `${row.state} · ${row.mark}`}</td>
                   <td>
                     {row.connections.length === 0 && row.slots.length === 0 ? (

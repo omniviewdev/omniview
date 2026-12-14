@@ -9,4 +9,83 @@
     overflow: hidden;
     pointer-events: none;
   }
+
+  /* The frame of a group in a flow: a rounded outline in the colour of a control's border, dashed inside another, its label at its top-left in 12/16 semibold, a muted second word after it; both in the group's hue when it has one. */
+  .frame {
+    fill: none;
+    stroke: var(--ov-border-control);
+    stroke-width: 1;
+  }
+
+  .group[data-ov-nested] .frame {
+    stroke-dasharray: 4 3;
+  }
+
+  .groupLabel {
+    fill: var(--ov-fg-secondary);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+  }
+
+  .groupNote {
+    fill: var(--ov-fg-muted);
+    font-weight: 400;
+  }
+
+  .group[data-ov-hue='blue'] .frame {
+    stroke: var(--ov-data-blue);
+  }
+
+  .group[data-ov-hue='green'] .frame {
+    stroke: var(--ov-data-green);
+  }
+
+  .group[data-ov-hue='amber'] .frame {
+    stroke: var(--ov-data-amber);
+  }
+
+  .group[data-ov-hue='red'] .frame {
+    stroke: var(--ov-data-red);
+  }
+
+  .group[data-ov-hue='purple'] .frame {
+    stroke: var(--ov-data-purple);
+  }
+
+  .group[data-ov-hue='cyan'] .frame {
+    stroke: var(--ov-data-cyan);
+  }
+
+  .group[data-ov-hue='gray'] .frame {
+    stroke: var(--ov-data-gray);
+  }
+
+  .group[data-ov-hue='blue'] .groupLabel {
+    fill: var(--ov-data-blue);
+  }
+
+  .group[data-ov-hue='green'] .groupLabel {
+    fill: var(--ov-data-green);
+  }
+
+  .group[data-ov-hue='amber'] .groupLabel {
+    fill: var(--ov-data-amber);
+  }
+
+  .group[data-ov-hue='red'] .groupLabel {
+    fill: var(--ov-data-red);
+  }
+
+  .group[data-ov-hue='purple'] .groupLabel {
+    fill: var(--ov-data-purple);
+  }
+
+  .group[data-ov-hue='cyan'] .groupLabel {
+    fill: var(--ov-data-cyan);
+  }
+
+  .group[data-ov-hue='gray'] .groupLabel {
+    fill: var(--ov-data-gray);
+  }
 }

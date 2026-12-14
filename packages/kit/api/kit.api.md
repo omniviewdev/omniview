@@ -1310,6 +1310,19 @@ export type GaugeSize = 120 | 160;
 // @public
 export function GraphCanvas(props: GraphCanvasProps): JSX.Element;
 
+// @public
+export type GraphCanvasPlacement = {
+    readonly layout?: GraphLayoutKind | undefined;
+    readonly centreId: string;
+    readonly direction?: undefined;
+    readonly groups?: undefined;
+} | {
+    readonly layout: 'flow';
+    readonly centreId?: string | undefined;
+    readonly direction?: GraphFlowDirection | undefined;
+    readonly groups?: readonly GraphGroup[] | undefined;
+};
+
 // Warning: (ae-forgotten-export) The symbol "GraphCanvasShared" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -1332,17 +1345,15 @@ export type GraphCanvasProps = (GraphCanvasShared & {
 }) | (GraphCanvasShared & GraphCanvasReady);
 
 // @public
-export type GraphCanvasReady = {
+export type GraphCanvasReady = GraphCanvasPlacement & {
     readonly state: 'ready';
     readonly nodes: readonly GraphNode[];
     readonly edges: readonly GraphEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
-    readonly centreId: string;
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
-    readonly layout?: GraphLayoutKind | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
@@ -1477,6 +1488,18 @@ export type GraphEngineReport = {
 };
 
 // @public
+export type GraphFlowDirection = 'right' | 'down';
+
+// @public
+export type GraphGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly sublabel?: string | undefined;
+    readonly parentId?: string | undefined;
+    readonly hue?: DataColor | undefined;
+};
+
+// @public
 export function GraphKey(input: GraphKeyProps): JSX.Element;
 
 // @public (undocumented)
@@ -1559,6 +1582,8 @@ export type GraphNode = {
     readonly hiddenConnections?: number | undefined;
     readonly live?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly groupId?: string | undefined;
+    readonly rank?: number | undefined;
 };
 
 // Warning: (ae-forgotten-export) The symbol "Shape" needs to be exported by the entry point index.d.ts
@@ -1650,6 +1675,7 @@ export type GraphRow = {
     readonly mark: string | undefined;
     readonly hidden: number;
     readonly slots: readonly string[];
+    readonly group?: string | undefined;
     readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -1673,6 +1699,7 @@ export type GraphScene = {
     readonly edges: readonly GraphSceneEdge[];
     readonly rings: readonly GraphSceneRing[];
     readonly slots: readonly GraphSceneSlot[];
+    readonly groups?: readonly GraphSceneGroup[] | undefined;
     readonly centreId: string | undefined;
     readonly bounds: GraphRect;
     readonly content: GraphRect;
@@ -1696,6 +1723,17 @@ export type GraphSceneEdge = {
     readonly state: GraphEdgeState;
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
+};
+
+// @public
+export type GraphSceneGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly sublabel: string | undefined;
+    readonly hue: GraphSceneNode['hue'] | undefined;
+    readonly depth: number;
+    readonly box: GraphRect;
+    readonly labelAt: GraphPoint;
 };
 
 // @public

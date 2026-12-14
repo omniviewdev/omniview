@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphKind, GraphNode, GraphNouns } from '@omniviewdev/kit';
+import type { GraphEdge, GraphGroup, GraphKind, GraphNode, GraphNouns } from '@omniviewdev/kit';
 
 // The graphs of the examples and of the tests: neutral (an application, its releases and instances, its settings and credential, the host an instance runs on) and made without a random number, so that a graph is the same on every
 // visit and in every run. Development only: this module is in the examples entry's graph and never in the root entry.
@@ -260,4 +260,101 @@ export function growingGraph(present: readonly number[]): SampleGraph {
   }
 
   return { nodes, edges };
+}
+
+/** The kinds of the flow samples: a network's parts, and identities, roles and services. */
+export const FLOW_KINDS: Readonly<Record<string, GraphKind>> = {
+  internet: { label: 'Internet', hue: 'gray', glyph: 'globe' },
+  gateway: { label: 'Gateway', hue: 'purple', glyph: 'waypoints' },
+  translator: { label: 'Address translator', hue: 'amber', glyph: 'route' },
+  balancer: { label: 'Balancer', hue: 'purple', glyph: 'split' },
+  host: { label: 'Host', hue: 'amber', glyph: 'server' },
+  pool: { label: 'Pool', hue: 'cyan', glyph: 'boxes' },
+  store: { label: 'Store', hue: 'blue', glyph: 'database' },
+  identity: { label: 'Identity', hue: 'amber', glyph: 'box' },
+  role: { label: 'Role', hue: 'red', glyph: 'key-round' },
+  service: { label: 'Service', hue: 'green', glyph: 'cloud' },
+};
+
+/** A graph with the frames it is drawn in. */
+export type FlowGraph = SampleGraph & { readonly groups: readonly GraphGroup[] };
+
+const member = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<GraphNode> = {}): GraphNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
+
+/**
+ * A network as its topology page draws it, from the internet down: the internet and a transit hub over the network's gateway and the hub's attachment, then the network's two zones as columns, each with a public, a private and a data
+ * subnet, and what runs in them. The ranks are given (the tiers of subnets); the frames nest network, zone, subnet.
+ */
+export function networkGraph(): FlowGraph {
+  const zones = ['1a', '1b'] as const;
+  const groups: GraphGroup[] = [
+    { id: 'net', label: 'prod-main', sublabel: '10.0.0.0/16' },
+    ...zones.flatMap((zone, index): GraphGroup[] => [
+      { id: `zone-${zone}`, label: `zone-${zone}`, parentId: 'net' },
+      { id: `public-${zone}`, label: `prod-public-${zone}`, sublabel: `10.0.${String(index)}.0/24`, parentId: `zone-${zone}`, hue: 'green' },
+      { id: `private-${zone}`, label: `prod-private-${zone}`, sublabel: `10.0.${String(16 + index * 16)}.0/20`, parentId: `zone-${zone}`, hue: 'blue' },
+      { id: `data-${zone}`, label: `prod-data-${zone}`, sublabel: `10.0.${String(64 + index)}.0/24`, parentId: `zone-${zone}`, hue: 'purple' },
+    ]),
+  ];
+  const nodes: GraphNode[] = [
+    member('internet', 'internet', 'Internet', undefined, { rank: 0 }),
+    member('transit', 'gateway', 'core-transit', 'Transit hub', { rank: 0 }),
+    member('igw', 'gateway', 'Internet gateway', 'igw-0c41ae79d3', { rank: 1 }),
+    member('attach', 'gateway', 'transit-attach', 'subnets 1a · 1b', { rank: 1 }),
+    ...zones.flatMap((zone): GraphNode[] => [
+      member(`nat-${zone}`, 'translator', `nat-gw-${zone}`, zone === '1a' ? '54.211.38.9' : '3.231.104.62', { rank: 2, groupId: `public-${zone}` }),
+      member(`alb-${zone}`, 'balancer', 'public-alb', zone === '1a' ? '10.0.0.41' : '10.0.1.57', { rank: 2, groupId: `public-${zone}` }),
+      member(`nodes-${zone}`, 'pool', 'nodes ×6', 'm6i.2xlarge', { rank: 3, groupId: `private-${zone}` }),
+      member(`tasks-${zone}`, 'pool', 'tasks ×8', 'checkout', { rank: 3, groupId: `private-${zone}` }),
+      member(`db-${zone}`, 'store', 'orders-db', zone === '1a' ? 'writer' : 'reader', { rank: 4, groupId: `data-${zone}` }),
+      member(`cache-${zone}`, 'store', 'orders-sessions', zone === '1a' ? 'primary' : 'replica', { rank: 4, groupId: `data-${zone}` }),
+    ]),
+    member('bastion', 'host', 'bastion', 't3.small', { rank: 2, groupId: 'public-1a' }),
+  ];
+  const edges: GraphEdge[] = [
+    edge('in', 'internet', 'igw', '1.84 Gb/s in'),
+    edge('hub', 'transit', 'attach', undefined, { directed: false }),
+    ...zones.flatMap((zone): GraphEdge[] => [
+      edge(`out-${zone}`, `nat-${zone}`, 'igw', zone === '1a' ? '236 Mb/s out' : '214 Mb/s out'),
+      edge(`lb-${zone}`, 'igw', `alb-${zone}`, undefined),
+      edge(`serve-${zone}`, `alb-${zone}`, `tasks-${zone}`, undefined),
+      edge(`egress-${zone}`, `nodes-${zone}`, `nat-${zone}`, undefined),
+      edge(`read-${zone}`, `tasks-${zone}`, `db-${zone}`, undefined),
+      edge(`session-${zone}`, `tasks-${zone}`, `cache-${zone}`, undefined),
+    ]),
+  ];
+  return { nodes, edges, groups };
+}
+
+/** Who assumes what and reaches what, as a trust map draws it, left to right: identities (with the space they run in), the roles they assume, and the services the roles reach. The ranks come from the connections. */
+export function trustGraph(): SampleGraph {
+  const identities: ReadonlyArray<readonly [string, string, string]> = [
+    ['checkout-api', 'checkout', 'assets'],
+    ['payments-worker', 'checkout', 'events'],
+    ['cart-service', 'cart', 'sessions'],
+    ['orders-api', 'orders', 'orders'],
+    ['search-indexer', 'search', 'assets'],
+    ['balancer-controller', 'system', 'balancer'],
+    ['volume-driver', 'system', 'volumes'],
+    ['metrics-agent', 'monitoring', 'metrics'],
+    ['dns-sync', 'platform', 'names'],
+    ['cert-manager', 'platform', 'names'],
+  ];
+  const services: ReadonlyArray<readonly [string, string, string]> = [
+    ['assets', 'Object store', 'prod-assets'],
+    ['events', 'Queue', 'payments-events'],
+    ['sessions', 'Table', 'cart-sessions'],
+    ['orders', 'Database', 'orders-prod'],
+    ['balancer', 'Balancer', 'prod-public'],
+    ['volumes', 'Volumes', 'block volumes'],
+    ['metrics', 'Metrics', 'logs · metrics'],
+    ['names', 'Name zone', 'example.com'],
+  ];
+  return {
+    nodes: [
+      ...identities.flatMap(([name, space]): GraphNode[] => [member(`id-${name}`, 'identity', name, space), member(`role-${name}`, 'role', `${name}-role`, undefined)]),
+      ...services.map(([id, label, sublabel]) => member(`svc-${id}`, 'service', label, sublabel)),
+    ],
+    edges: identities.flatMap(([name, , service]): GraphEdge[] => [edge(`assume-${name}`, `id-${name}`, `role-${name}`, 'assumes'), edge(`reach-${name}`, `role-${name}`, `svc-${service}`, 'reaches')]),
+  };
 }

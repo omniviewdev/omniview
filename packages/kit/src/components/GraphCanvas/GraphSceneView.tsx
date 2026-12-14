@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, type ReactElement } from 'react';
-import type { GraphEngineFrame, GraphScene } from './engine';
+import type { GraphEngineFrame, GraphScene, GraphSceneGroup } from './engine';
 import { GraphDefs } from './GraphDefs';
 import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
 import { GraphNodeShape } from './GraphNodeShape';
@@ -34,6 +34,20 @@ type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'time'> & {
   readonly masks: ReadonlyMap<string, string>;
 };
 
+/** The frame of a group: a rounded outline, dashed inside another, its label at its top-left; both in the group's hue when it has one. */
+function GraphGroupShape({ group }: { readonly group: GraphSceneGroup }) {
+  const { box } = group;
+  return (
+    <g className={styles.group} data-ov-part="group" data-ov-hue={group.hue} data-ov-nested={group.depth > 0 ? 'true' : undefined}>
+      <rect className={styles.frame} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} rx={8} />
+      <text className={styles.groupLabel} x={group.labelAt.x} y={group.labelAt.y}>
+        {group.label}
+        {group.sublabel === undefined ? null : <tspan className={styles.groupNote}>{`  ${group.sublabel}`}</tspan>}
+      </text>
+    </g>
+  );
+}
+
 /** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
 function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, inGap, onImageError, hatchId, masks }: ContentProps) {
   const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
@@ -62,6 +76,13 @@ function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdg
 
   return (
     <>
+      {scene.groups === undefined ? null : (
+        <g>
+          {scene.groups.map((group) => (
+            <GraphGroupShape key={group.id} group={group} />
+          ))}
+        </g>
+      )}
       <g>
         {scene.rings.map((ring) => (
           <GraphRingShape key={ring.step} ring={ring} />

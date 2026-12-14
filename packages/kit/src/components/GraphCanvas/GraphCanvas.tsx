@@ -14,7 +14,7 @@ import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
-import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
+import { layoutGraph, type FlowOptions, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel, type GraphModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { buildScene } from './scene';
@@ -151,7 +151,7 @@ function LoadingBody({ label }: { readonly label: string }) {
 }
 
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
-  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', direction, groups, steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const time = canvas.time ?? 'live';
   const viewportProp = canvas.viewport;
   // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
@@ -160,18 +160,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgeNoun = nouns.edge.noun;
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
-  const model = useMemo(() => buildModel(nodes, edges, centreId), [nodes, edges, centreId]);
+  const model = useMemo(() => buildModel(nodes, edges, centreId, layout !== 'flow'), [nodes, edges, centreId, layout]);
+  const flow = useMemo((): FlowOptions => ({ direction: direction ?? 'right', groups: groups ?? [] }), [direction, groups]);
   // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
   // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
-  const fitKey = `${model.centre?.id ?? ''}|${layout}|${fitCause ?? ''}`;
+  const fitKey = `${model.centre?.id ?? ''}|${layout}|${direction ?? ''}|${fitCause ?? ''}`;
   const layoutKey = `${fitKey}|${steps}`;
-  const [laid, setLaid] = useState<{ readonly model: GraphModel; readonly key: string; readonly layout: GraphLayout } | undefined>(undefined);
+  const [laid, setLaid] = useState<{ readonly model: GraphModel; readonly key: string; readonly layout: GraphLayout; readonly flow: FlowOptions } | undefined>(undefined);
   let placed: GraphLayout;
-  if (laid?.model === model && laid.key === layoutKey) {
+  if (laid?.model === model && laid.key === layoutKey && laid.flow === flow) {
     placed = laid.layout;
   } else {
-    placed = layoutGraph(model, layout, steps, laid?.key === layoutKey ? laid.layout : undefined);
-    setLaid({ model, key: layoutKey, layout: placed });
+    placed = layoutGraph(model, layout, steps, laid?.key === layoutKey ? laid.layout : undefined, flow);
+    setLaid({ model, key: layoutKey, layout: placed, flow });
   }
 
   const { icons, onImageError } = useNodeIcons(model, kinds);
@@ -353,8 +354,8 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
 
     // The tool tidies as well as fits: the layout is made whole again, and the view shows all of it.
-    const whole = layoutGraph(model, layout, steps);
-    setLaid({ model, key: layoutKey, layout: whole });
+    const whole = layoutGraph(model, layout, steps, undefined, flow);
+    setLaid({ model, key: layoutKey, layout: whole, flow });
     glide(fitContent(buildScene(model, whole, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots).content, size, false), false);
   };
 
