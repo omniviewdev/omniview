@@ -16,7 +16,7 @@ import (
 // declares and no slot takes is not one, and neither is a type whose declarer does not run.
 func TestTheTypesThatACredentialCanBeEnteredOfAreWhatRunningPluginsDeclareAndTakeWhicheverPluginDeclaresThem(t *testing.T) {
 	f := newBindingFixture(t)
-	service := NewCredentialService(f.pm, &testRecordingEmitter{}, nil)
+	service := NewCredentialService(f.pm, &testRecordingEmitter{}, nil, nil)
 	require.NotNil(t, service.ListCredentialTypes(), "a list is a list on the wire, with no plugin running too")
 	require.Empty(t, service.ListCredentialTypes(), "no plugin runs")
 

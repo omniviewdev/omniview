@@ -126,7 +126,7 @@ func TestAPluginThatDeclaresPresentationReachesTheCredentialServiceWithAllOfItIn
 	pm, _, _ := newCredentialBindManager(t)
 	installCredentialPlugin(t, pm, credentialModePresentation)
 	loadCredentialPlugin(t, pm)
-	service := NewCredentialService(pm, &testRecordingEmitter{}, nil)
+	service := NewCredentialService(pm, &testRecordingEmitter{}, nil, nil)
 	login, token := presentedExpectations(t)
 
 	declared := service.GetCredentialDeclarations(credentialPluginID)
@@ -205,7 +205,7 @@ func TestAPluginThatPredatesPresentationStillLoadsAndIsToldWithNoWordsOfItsOwn(t
 	installCredentialPlugin(t, pm, credentialModePresentation)
 	predateCredentialPresentation(pm)
 	loadCredentialPlugin(t, pm)
-	service := NewCredentialService(pm, &testRecordingEmitter{}, nil)
+	service := NewCredentialService(pm, &testRecordingEmitter{}, nil, nil)
 	login, token := presentedExpectations(t)
 
 	client := requireBoundCredential(t, pm, credentialPluginID).client

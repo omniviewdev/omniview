@@ -56,6 +56,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * CancelSignIn ends the sign-in that the windows were told under the id (SignInPrompt.ID), and says whether one was under way. The call
+ * that started it answers as cancelled.
+ */
+export function CancelSignIn(id: string): $CancellablePromise<boolean> {
+    return $Call.ByID(3569043698, id);
+}
+
+/**
  * ClearCredentialBinding binds the slot of the plugin's connection to nothing, and says what became of the connection, as
  * SetCredentialBinding does. A slot that is bound to nothing is left as it is, and so is one that the plugin no longer declares: it can
  * be cleared whatever the plugin declares, while it runs with credential support. Clearing the slot of a connection that runs on it,
@@ -331,6 +339,20 @@ export function SetCredentialBinding(pluginID: string, connectionID: string, slo
     return $Call.ByID(2385724176, pluginID, connectionID, slot, credentialID, apply).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+/**
+ * SignInConnection signs the connection of the plugin in, as `aws sso login` does for an AWS SSO profile: through the plugin's issuer
+ * that signs in its connections (credential_signin.go). The host opens the issuer's sign-in page in the system's browser with its
+ * opener, and tells the windows the code that the page shows (EventCredentialSignInPrompted), for the window's sign-in dialog. It answers
+ * when the sign-in is over: nil once the person approved it, and the window then starts the connection again. A connection that has no
+ * sign-in that the host can run is refused as CREDENTIAL_SIGN_IN_UNAVAILABLE, before anything is presented; one whose sign-in is under
+ * way as CREDENTIAL_SIGN_IN_BUSY; a sign-in that the person denied or did not approve in time as CREDENTIAL_SIGN_IN_NOT_APPROVED; one
+ * that was cancelled (CancelSignIn, or the caller gave up) as a cancellation; and a failure of the issuer as the issuer's codes say.
+ * Every sign-in that began is told to have ended (EventCredentialSignInEnded).
+ */
+export function SignInConnection(pluginID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(1772524564, pluginID, connectionID);
 }
 
 // Private type creation functions

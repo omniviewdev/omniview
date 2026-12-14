@@ -38,7 +38,7 @@ func TestOneCredentialOfTheHostIsReadByTwoConsumerProcessesAndTheUninstallOfOneL
 	c := newBindingChain(t)
 	loadSecondConsumer(t, c.pm)
 	events, approver := &testRecordingEmitter{}, &answeringApprover{answer: nil}
-	svc := NewCredentialService(c.pm, events, approver)
+	svc := NewCredentialService(c.pm, events, approver, nil)
 	ctx := c.hostContext()
 	plugins := []string{credentialPluginID, secondConsumer}
 	var seen []string

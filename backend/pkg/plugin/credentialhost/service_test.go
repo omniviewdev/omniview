@@ -397,7 +397,7 @@ func (s earlySource) Subscribe(
 func TestAWatchKeepsOnlyWhatIsNewerThanItsSnapshot(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 4, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, earlySource{source})
+	gen := NewGeneration(testPlugin, earlySource{source}, nil)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 
 	first, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
@@ -451,7 +451,7 @@ func (s floodingSource) Subscribe(
 func TestAWatchThatOverflowsBeforeItIsReturnedIsRefusedWithTheClassOfAnOverflow(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, floodingSource{source})
+	gen := NewGeneration(testPlugin, floodingSource{source}, nil)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 	ref := set.Sources()[0].Ref
 
@@ -603,7 +603,7 @@ func goroutinesBackTo(t *testing.T, before int, what string) {
 func TestSubscribingAndRevokingTwoHundredTimesLeavesNoGoroutineAndNoSubscription(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	slots := map[string]CredentialID{"api": "cred"}
 	before := runtime.NumGoroutine()
 
@@ -643,7 +643,7 @@ func TestSubscribingAndRevokingTwoHundredTimesLeavesNoGoroutineAndNoSubscription
 func TestRetiringAGenerationEndsEveryOpenWatchAndTheirSubscriptions(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	var streams []credential.ReplacementStream
 	for i := range 5 {
 		set := prepareAndCommit(t, gen, fmt.Sprintf("conn-%d", i), map[string]CredentialID{"api": "cred"})
@@ -668,10 +668,10 @@ func TestAHandlerParkedInASourceDoesNotHoldUpAnythingElse(t *testing.T) {
 	source := newFakeSource()
 	source.set("slow", 1, "h-slow", "m-slow")
 	source.set("fast", 1, "h-fast", "m-fast")
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	slow := prepareAndCommit(t, gen, "slow-conn", map[string]CredentialID{"api": "slow"})
 	fast := prepareAndCommit(t, gen, "fast-conn", map[string]CredentialID{"api": "fast"})
-	elsewhere := NewGeneration(testPlugin, source)
+	elsewhere := NewGeneration(testPlugin, source, nil)
 	other := prepareAndCommit(t, elsewhere, "slow-conn", map[string]CredentialID{"api": "fast"})
 
 	parked := newGate()
@@ -954,7 +954,7 @@ func TestAWatchWhoseContextEndsAfterTheSourceRegisteredItReleasesTheRegistration
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
 	ctx, cancel := context.WithCancel(t.Context())
-	gen := NewGeneration(testPlugin, cancellingSource{fakeSource: source, cancel: cancel})
+	gen := NewGeneration(testPlugin, cancellingSource{fakeSource: source, cancel: cancel}, nil)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 	ref := set.Sources()[0].Ref
 

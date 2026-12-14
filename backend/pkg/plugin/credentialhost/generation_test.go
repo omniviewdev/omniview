@@ -63,7 +63,7 @@ func refsOf(set *Attachment) [][]byte {
 func TestReferencesAreUniqueOverTenThousandMints(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	seen := make(map[string]struct{})
 	slots := map[string]CredentialID{"api": "cred", "registry": "cred", "extra": "cred"}
 	for len(seen) < 10000 {
@@ -82,7 +82,7 @@ func TestReferencesAreUniqueOverTenThousandMints(t *testing.T) {
 func TestAReferenceIsNeverReusedAcrossReplaceRemoveAndRecreate(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	slots := map[string]CredentialID{"api": "cred"}
 	var all [][]byte
 
@@ -158,7 +158,7 @@ func TestAReferenceOfAnotherGenerationIsRefused(t *testing.T) {
 func TestAReferenceThatIsNotCommittedIsNotUsable(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	set := prepare(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 
 	requireRefusesEverywhere(t, gen, set.Sources()[0].Ref, "a reference that nothing has acknowledged")
@@ -184,7 +184,7 @@ func TestARevisionOnlyGoesUp(t *testing.T) {
 	source := newFakeSource()
 	source.set("a", 1, "ha", "ma")
 	source.set("b", 1, "hb", "mb")
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	var revisions []uint64
 	next := func(connection string, credentialID CredentialID, commit bool) {
 		set := prepare(t, gen, connection, map[string]CredentialID{"api": credentialID})
@@ -216,7 +216,7 @@ func TestARevisionOnlyGoesUp(t *testing.T) {
 
 func TestARevisionIsSpentOnlyByASetThatWasMinted(t *testing.T) {
 	source := newFakeSource()
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	_, err := gen.Prepare("", map[string]CredentialID{"api": "cred"})
 	require.ErrorIs(t, err, ErrInvalidBinding)
 	_, err = gen.Prepare("conn", map[string]CredentialID{"": "cred"})
@@ -239,7 +239,7 @@ func TestARevisionIsSpentOnlyByASetThatWasMinted(t *testing.T) {
 func TestOnlyOnePrepareIsInFlightForAConnection(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	slots := map[string]CredentialID{"api": "cred"}
 
 	first := prepare(t, gen, "conn", slots)
@@ -266,7 +266,7 @@ func TestOnlyOnePrepareIsInFlightForAConnection(t *testing.T) {
 
 func TestTheRevisionsAGenerationRemembersAreBounded(t *testing.T) {
 	source := newFakeSource()
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	for i := range maxConnections {
 		set, err := gen.Prepare(fmt.Sprintf("conn-%d", i), nil)
 		require.NoError(t, err)
@@ -292,7 +292,7 @@ func TestTheRevisionsAGenerationRemembersAreBounded(t *testing.T) {
 func TestARevokedSetLeavesNothingInTheGenerationButItsRevision(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	slots := map[string]CredentialID{"api": "cred", "registry": "cred"}
 
 	set := prepare(t, gen, "conn", slots)
@@ -314,7 +314,7 @@ func TestARevokedSetLeavesNothingInTheGenerationButItsRevision(t *testing.T) {
 }
 
 func TestAGenerationWithoutALeaseSourceBindsNothing(t *testing.T) {
-	gen := NewGeneration(testPlugin, nil)
+	gen := NewGeneration(testPlugin, nil, nil)
 
 	_, err := gen.Prepare("conn", map[string]CredentialID{"api": "cred"})
 	require.ErrorIs(t, err, ErrNoLeaseSource)
@@ -326,7 +326,7 @@ func TestAGenerationWithoutALeaseSourceBindsNothing(t *testing.T) {
 // A set of no slots binds nothing, so it needs no lease source: it is what a connection that is bound to nothing is
 // attached, which a host that has no lease source must still be able to do.
 func TestAGenerationWithoutALeaseSourcePreparesTheEmptySetAndNothingElse(t *testing.T) {
-	gen := NewGeneration(testPlugin, nil)
+	gen := NewGeneration(testPlugin, nil, nil)
 
 	empty, err := gen.Prepare("conn", nil)
 	require.NoError(t, err)
@@ -390,7 +390,7 @@ func TestClosingAGenerationFencesItCompletely(t *testing.T) {
 func TestRemoveLiveRevokesOnlyTheCommittedSetOfItsRevision(t *testing.T) {
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	old := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 	next := prepare(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 

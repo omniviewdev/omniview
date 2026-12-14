@@ -377,7 +377,7 @@ func bindOne(t *testing.T) *bound {
 	t.Helper()
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	set, err := gen.Prepare("conn", map[string]CredentialID{"api": "cred"})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)

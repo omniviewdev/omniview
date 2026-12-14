@@ -92,7 +92,7 @@ import { createOperationRetry } from './actions/project/operations';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
-import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
+import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, reachOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
 import { askedPage, askedParams, connectionOf, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, OVERVIEW_SUBJECT, overviewAsDetail, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
@@ -330,7 +330,7 @@ function makeConnections(api: ConnectionsApi | undefined, tabs: TabsStore, plugi
   const store = createConnectionsStore(api, { plugins: () => plugins.getSnapshot().map((entry) => entry.id), onPlugins: (listener) => plugins.subscribe(listener) });
   const recents = createRecents();
   recents.seed(usesOf(tabs.getSnapshot()));
-  return { store, recents, actions: createConnectionActions({ tabs, plugins, connections: store, viewBinding, askDiscard }) };
+  return { store, recents, actions: createConnectionActions({ tabs, plugins, connections: store, viewBinding, askDiscard }), signIns: createSignIns(api) };
 }
 
 /**
@@ -2818,6 +2818,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {navigationDialog}
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
+      {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
       <WindowActionDialogs actions={host.actions} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </WindowProviders>

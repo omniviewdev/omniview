@@ -1,7 +1,11 @@
 import { GraphHistoryClient, ResourceClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { AppError } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
+// The credential service's binding is the host's own, not exported from the runtime that plugins import: it is imported by its path, as the Credentials page imports it (`shell/credentials-page/service.ts`).
+import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
+import { openExternal } from '../openExternal';
 import { clearOffered } from './history';
+import { SIGN_IN_EVENTS, signInNoticeOf, type SignInSource } from './signIn';
 
 // What the connection store (`store.ts`) and the verbs (`verbs.ts`) ask of the host, as far as they ask it: the state of every plugin's connections, a start, a check, a stop, a removal, a load of a plugin's connections, and the two events that say a state may have changed. The store is written over this
 // type and its tests over a table of promises; `productionApi` is the one binding to the runtime, and it adapts and decides nothing.
@@ -22,6 +26,13 @@ export type StateRecord = {
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
 export type StartStatus = { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined };
 
+/** What a sign-in came to (`ConnectionsApi.signIn`): the person approved it; the connection has none that the host can run; a person cancelled it; or it ended otherwise, with the host's error. */
+export type SignInResult =
+  | { readonly status: 'signed-in' }
+  | { readonly status: 'unavailable' }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'ended'; readonly error: unknown };
+
 /** What a removal asks of the host about the history of the connection it removes (`verbs.ts`): whether to offer to clear it, and the clearing. */
 export type ConnectionHistoryApi = {
   /** Whether the removal offers to clear the history the connection recorded into: the host knows one, that no other connection has, and it is not being cleared already. Rejects when the host cannot say; the removal is then asked without the offer. */
@@ -30,7 +41,12 @@ export type ConnectionHistoryApi = {
   readonly clear: (plugin: string, key: string) => Promise<unknown>;
 };
 
-export type ConnectionsApi = {
+export type ConnectionsApi = SignInSource & {
+  /**
+   * Signs a connection in through its plugin's issuer that signs in its connections (`CredentialService.SignInConnection`): the host opens the sign-in page in the browser and tells every window the code (`signIn.ts`). Resolves when the sign-in
+   * is over, and never rejects. Absent: the host offers no sign-in.
+   */
+  readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
   /** Starts a connection. Resolves with the status the host gave, rejects with its error. */
@@ -74,4 +90,34 @@ export const productionApi: ConnectionsApi = {
     offer: async (plugin, key) => clearOffered(await GraphHistoryClient.ListClearable(), plugin, key),
     clear: async (plugin, key) => GraphHistoryClient.ClearHistory({ target: { pluginID: plugin, route: { connection: key } }, also: [] }),
   },
+  signIn: async (plugin, key) => {
+    try {
+      await CredentialService.SignInConnection(plugin, key);
+      return { status: 'signed-in' };
+    } catch (error) {
+      const envelope = parseAppError(error);
+      if (envelope.code === 'CREDENTIAL_SIGN_IN_UNAVAILABLE') {
+        return { status: 'unavailable' };
+      }
+
+      return envelope.type === 'omniview:cancelled' ? { status: 'cancelled' } : { status: 'ended', error };
+    }
+  },
+  onSignIn: (listener) => {
+    const stops = Object.values(SIGN_IN_EVENTS).map((name) =>
+      Events.On(name, ({ data }) => {
+        const notice = signInNoticeOf(name, data);
+        if (notice !== undefined) {
+          listener(notice);
+        }
+      }),
+    );
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  },
+  cancelSignIn: async (id) => CredentialService.CancelSignIn(id),
+  openAddress: openExternal,
 };

@@ -324,7 +324,7 @@ func aLoginTwoPluginsTake(t *testing.T) (*bindingFixture, *CredentialService, cr
 		}
 	}
 	f.install(bindingPluginB, inventoryB)
-	return f, NewCredentialService(f.pm, &testRecordingEmitter{}, &answeringApprover{}), f.createLogin(bindingPluginA)
+	return f, NewCredentialService(f.pm, &testRecordingEmitter{}, &answeringApprover{}, nil), f.createLogin(bindingPluginA)
 }
 
 // bindAt binds the slot api of the plugin's connection to the credential, at the next start, and requires that it is bound.
@@ -393,7 +393,7 @@ func TestTheGrantThatARecipeRecordsIsItsIssuersAndNoOtherPlugins(t *testing.T) {
 	f.issuing()
 	session := f.createToken(issuerTwo, "session-secret")
 	approver := &answeringApprover{}
-	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver)
+	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver, nil)
 	_, err := svc.CreateIssuedCredential(t.Context(), chainedRequest(map[string]string{"session": string(session)}))
 	require.NoError(t, err)
 	inventory := bindingInventory("bound-c")

@@ -179,7 +179,7 @@ func newCredentialFixture(t *testing.T) (*credentialManager, *recordingEmitter, 
 	t.Helper()
 	manager := &credentialManager{}
 	emitter := &recordingEmitter{}
-	service := plugin.NewCredentialService(manager, emitter, nil)
+	service := plugin.NewCredentialService(manager, emitter, nil, nil)
 	return manager, emitter, service, startCredentialRoute(t, service)
 }
 

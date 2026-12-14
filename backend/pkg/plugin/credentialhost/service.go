@@ -307,7 +307,24 @@ func (g *Generation) open(ctx context.Context, ref []byte) (*binding, *watch) {
 	return b, w
 }
 
-// Prompt is refused: the host has no surface to present a challenge on, and did not negotiate the prompt feature.
-func (*Generation) Prompt(context.Context, string, credential.Prompt) (credential.PromptDisposition, error) {
-	return "", errDenied()
+// Prompter presents the prompts of a bind's issuers: the host's surface for a challenge, which decides whether the operation that
+// a prompt names is one that the host started of that plugin and asked a person about, and presents it or refuses it. The SDK has
+// admitted the prompt (a declared kind, an interactive operation of the issuer that the host started with that ID, and a wire
+// shape) before it gets here; that is no grant. Present must not wait for the person: it answers once the challenge is presented,
+// and the issuer waits for the outcome upstream. An operation that is not one the Prompter knows of the plugin is refused with
+// PermissionDenied.
+type Prompter interface {
+	Present(ctx context.Context, plugin, operation string, prompt credential.Prompt) (credential.PromptDisposition, error)
+}
+
+// Prompt is presented by the Prompter that the host gave the Generation, for the plugin of this bind, and refused when it gave none
+// or the Generation is closed: a prompt that arrives after the bind was retired names no operation that is still the host's.
+func (g *Generation) Prompt(ctx context.Context, operation string, prompt credential.Prompt) (credential.PromptDisposition, error) {
+	g.mu.Lock()
+	closed := g.closed
+	g.mu.Unlock()
+	if closed || g.prompts == nil {
+		return "", errDenied()
+	}
+	return g.prompts.Present(ctx, g.plugin, operation, prompt)
 }

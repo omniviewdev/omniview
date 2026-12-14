@@ -565,7 +565,7 @@ func TestAnAttachTheSDKAnswersUnauthenticatedFailsOnlyTheStart(t *testing.T) {
 func TestAnUnauthenticatedAnswerAfterTheBindWasReplacedLeavesTheBindThatReplacedIt(t *testing.T) {
 	f := newAttachFixture(t, api)
 	old := f.generation()
-	successor := credentialhost.NewGeneration(credentialPluginID, f.book)
+	successor := credentialhost.NewGeneration(credentialPluginID, f.book, nil)
 	f.fake.attach = func(context.Context, string, uint64, []credential.SourceRef) error {
 		f.pm.credentialBinds.mu.Lock()
 		process := f.pm.credentialBinds.processes[credentialPluginID]

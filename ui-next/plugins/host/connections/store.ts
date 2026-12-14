@@ -373,9 +373,32 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
-  /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended. */
+  /**
+   * A start that needed a sign-in, signed in by the host when the connection's plugin signs its connections in (`api.signIn`: the host opens the sign-in page in the browser and every window shows the code, `signIn.ts`), and started again once the
+   * person approved it, still marked as connecting. A host that offers no sign-in, a connection that has none and a sign-in that a person cancelled leave the start's own answer; one that was not approved, or failed, says why, as a sign-in that
+   * is still needed.
+   */
+  const signedIn = async (plugin: string, key: string, needed: Extract<ConnectOutcome, { readonly status: 'failed' }>): Promise<ConnectOutcome> => {
+    if (api.signIn === undefined) {
+      return needed;
+    }
+
+    const result = await api.signIn(plugin, key).catch((error: unknown) => ({ status: 'ended', error }) as const);
+    switch (result.status) {
+      case 'signed-in':
+        return ended(plugin, key);
+      case 'unavailable':
+      case 'cancelled':
+        return needed;
+      case 'ended':
+        return { ...needed, reason: failureOf(result.error).reason };
+    }
+  };
+
+  /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string): Promise<ConnectOutcome> => {
-    const outcome = await ended(plugin, key);
+    const first = await ended(plugin, key);
+    const outcome = first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
     // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
     version += 1;
     await refresh();

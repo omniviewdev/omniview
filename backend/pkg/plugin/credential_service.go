@@ -61,6 +61,9 @@ type CredentialService struct {
 	approver GrantApprover
 	// grants says which (credential, plugin) pairs have a grant on record, and so need no question.
 	grants credentialGrants
+	// open opens an address in the system's browser through the host's opener and its checks, and says whether it did: the address of a
+	// sign-in (credential_service_signin.go). Nil opens nothing, and the sign-in dialog offers the address to open.
+	open func(address string) bool
 
 	mu sync.Mutex
 	// told is the status of the store that the service last observed, which it tells again when it changes. It is nil before the first.
@@ -75,9 +78,13 @@ type CredentialService struct {
 // nobody to ask, and refuses it. The manager's credential records must be wired (SetCredentialRecords) before the service is made: it is
 // told there of each change to a stored credential, whoever makes it, and of each change of where the lease of an issued credential
 // stands.
-func NewCredentialService(manager Manager, emitter resource.EventEmitter, approver GrantApprover) *CredentialService {
+//
+// open is what opens the address of a sign-in in the system's browser (SignInConnection): the host's opener, with its checks.
+func NewCredentialService(
+	manager Manager, emitter resource.EventEmitter, approver GrantApprover, open func(address string) bool,
+) *CredentialService {
 	s := &CredentialService{
-		manager: manager, emitter: emitter, approver: approver, grants: recordedGrants{manager: manager}, mu: sync.Mutex{}, told: nil,
+		manager: manager, emitter: emitter, approver: approver, grants: recordedGrants{manager: manager}, open: open, mu: sync.Mutex{}, told: nil,
 		published: 0,
 	}
 	if stored := manager.StoredCredentials(); stored != nil {

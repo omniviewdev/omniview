@@ -29,7 +29,7 @@ func newOperationRig(t *testing.T) *operationRig {
 	t.Helper()
 	source := newFakeSource()
 	source.set("cred", 1, canaryHandle, canaryMaterial)
-	gen := NewGeneration(testPlugin, source)
+	gen := NewGeneration(testPlugin, source, nil)
 	op, err := gen.BeginOperation(map[string]CredentialID{"vault": "cred"})
 	require.NoError(t, err)
 	t.Cleanup(op.End)
@@ -178,7 +178,7 @@ func TestTheGenerationThatIsClosedBeginsNoOperationAndEndsTheOnesThatAreOpen(t *
 }
 
 func TestAnOperationIsRefusedForTheInputsThatCannotBeBound(t *testing.T) {
-	gen := NewGeneration(testPlugin, newFakeSource())
+	gen := NewGeneration(testPlugin, newFakeSource(), nil)
 	tooMany := make(map[string]CredentialID)
 	for i := range maxOperationInputs + 1 {
 		tooMany[fmt.Sprintf("input-%d", i)] = "cred"
@@ -193,7 +193,7 @@ func TestAnOperationIsRefusedForTheInputsThatCannotBeBound(t *testing.T) {
 			require.ErrorIs(t, err, ErrInvalidBinding)
 		})
 	}
-	_, err := NewGeneration(testPlugin, nil).BeginOperation(map[string]CredentialID{"vault": "cred"})
+	_, err := NewGeneration(testPlugin, nil, nil).BeginOperation(map[string]CredentialID{"vault": "cred"})
 	require.ErrorIs(t, err, ErrNoLeaseSource, "a generation with no lease source binds nothing")
 }
 

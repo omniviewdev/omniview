@@ -278,6 +278,23 @@ func otherWords(code string) credentialText {
 				"the issuer plugin: update it, or report it to its author.",
 			named: "",
 		}
+	case "CREDENTIAL_SIGN_IN_UNAVAILABLE":
+		return credentialText{
+			kind: apperror.TypeResourceNotFound, status: http.StatusNotFound, code: code, title: "Sign-in not available",
+			detail: "The connection has no sign-in that Omniview can run: its plugin does not sign in its connections, or not this one.",
+			named:  "",
+		}
+	case "CREDENTIAL_SIGN_IN_BUSY":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Sign-in under way",
+			detail: "A sign-in of this connection is waiting for you already. Finish it in your browser or cancel it, then try again.",
+			named:  "",
+		}
+	case "CREDENTIAL_SIGN_IN_NOT_APPROVED":
+		return credentialText{
+			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Sign-in not approved",
+			detail: "The sign-in was denied, or was not approved before its code expired. Connect again to sign in.", named: "",
+		}
 	case "CREDENTIAL_STORE_FULL":
 		return credentialText{
 			kind: apperror.TypeResourceLimit, status: http.StatusTooManyRequests, code: code, title: "Credential store full",
@@ -405,6 +422,12 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_ACCESS_REQUIRED"), "")
 	case errors.Is(err, ErrCredentialIssuerAnswerInvalid):
 		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_ANSWER_INVALID"), "")
+	case errors.Is(err, ErrSignInUnavailable):
+		return credentialAppError(err, otherWords("CREDENTIAL_SIGN_IN_UNAVAILABLE"), "")
+	case errors.Is(err, ErrSignInBusy):
+		return credentialAppError(err, otherWords("CREDENTIAL_SIGN_IN_BUSY"), "")
+	case errors.Is(err, ErrSignInNotApproved):
+		return credentialAppError(err, otherWords("CREDENTIAL_SIGN_IN_NOT_APPROVED"), "")
 	case errors.Is(err, ErrCredentialLimit):
 		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
 	case errors.Is(err, ErrCredentialResetNotConfirmed):

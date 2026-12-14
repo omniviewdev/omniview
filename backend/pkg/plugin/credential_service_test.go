@@ -284,7 +284,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 			for _, cleared := range []bool{false, true} {
 				manager := &scriptedManager{outcome: row.outcome, err: row.err}
 				events := &testRecordingEmitter{}
-				service := NewCredentialService(manager, events, nil)
+				service := NewCredentialService(manager, events, nil, nil)
 				service.grants = allGrants{}
 				var result CredentialBindingResult
 				var err error
@@ -317,7 +317,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 	}
 
 	manager := &scriptedManager{outcome: BindingOutcome{Applied: BindingRestarted, Restart: restart}}
-	service := NewCredentialService(manager, &testRecordingEmitter{}, nil)
+	service := NewCredentialService(manager, &testRecordingEmitter{}, nil, nil)
 	service.grants = allGrants{}
 	result, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", BindingApplyModeNow)
 	require.NoError(t, err)
@@ -333,7 +333,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 // A choice of when a binding applies that is not one of the two is refused before the manager is asked.
 func TestAChoiceOfWhenABindingAppliesThatIsNotOneOfTheTwoIsRefused(t *testing.T) {
 	manager := &scriptedManager{}
-	service := NewCredentialService(manager, &testRecordingEmitter{}, &answeringApprover{answer: nil})
+	service := NewCredentialService(manager, &testRecordingEmitter{}, &answeringApprover{answer: nil}, nil)
 	for _, apply := range []BindingApplyMode{"", "later", "NOW"} {
 		_, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", apply)
 		require.Equal(t, "CREDENTIAL_BINDING_APPLY_INVALID", asAppError(t, err).Code)
@@ -382,7 +382,7 @@ func TestTheTypesThatHoldMaterialPrintNoneOfIt(t *testing.T) {
 // already told, and that gets to be told later, says nothing new. It is told to nobody, and it does not replace what was told.
 func TestAStatusThatWasReadBeforeOneThatWasToldIsNeverToldAfterIt(t *testing.T) {
 	events := &testRecordingEmitter{}
-	service := NewCredentialService(&scriptedManager{}, events, &answeringApprover{answer: nil})
+	service := NewCredentialService(&scriptedManager{}, events, &answeringApprover{answer: nil}, nil)
 	usable := CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}
 	locked := CredentialStoreStatus{Usable: false, Reason: StoredReasonCustodyLocked, Recovery: StoreRecoveryRetry}
 

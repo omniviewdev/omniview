@@ -33,6 +33,13 @@ const (
 	// down, stopped using it, asked the issuer to revoke it, or settled it. It carries the entry's ID only, which is no secret, and a window
 	// reads the list again (ListCredentialRevocations).
 	EventCredentialRevocationChanged = "credential/revocation_changed" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialSignInPrompted is told when a sign-in of a connection presents a challenge (credential_signin.go): the address that
+	// the host opened in the system's browser and the code to compare or to type there, for the window's sign-in dialog. It carries a
+	// SignInPrompt, and is told to no remote browser.
+	EventCredentialSignInPrompted = "credential/sign_in_prompted" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialSignInEnded is told when a sign-in of a connection is over, however it ended, so that every window takes its dialog
+	// down. It carries a SignInEnded.
+	EventCredentialSignInEnded = "credential/sign_in_ended" //nolint:gosec // G101: the name of an event, not a credential.
 )
 
 // CredentialChangeKind says what was done to a stored credential.

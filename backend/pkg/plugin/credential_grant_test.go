@@ -100,7 +100,7 @@ func newGrantHost(t *testing.T) *grantHost {
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	events, approver := &testRecordingEmitter{}, &answeringApprover{}
-	svc := NewCredentialService(f.pm, events, approver)
+	svc := NewCredentialService(f.pm, events, approver, nil)
 	return &grantHost{bindingFixture: f, svc: svc, events: events, approver: approver, token: f.createToken(bindingPluginA, grantSecret)}
 }
 
@@ -303,7 +303,7 @@ func TestTheCredentialsAnIssuerReadsAreAllowedByAPersonBeforeARecipeIsMadeOfThem
 	f.issuing()
 	session, backup := f.createToken(issuerTwo, grantSecret), f.createToken(issuerTwo, "backup-secret")
 	approver := &answeringApprover{answer: ErrCredentialGrantDenied}
-	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver)
+	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver, nil)
 	svc.grants = noGrants{}
 	recipesBefore := func() []credentialhost.CredentialID {
 		listed, err := svc.ListCredentials(t.Context())
@@ -484,7 +484,7 @@ func TestAFailedLookupOfTheGrantsRefusesTheCallAndNothingIsAskedOrWritten(t *tes
 	} {
 		t.Run(name, func(t *testing.T) {
 			yes := &answeringApprover{}
-			svc := NewCredentialService(f.pm, &testRecordingEmitter{}, yes)
+			svc := NewCredentialService(f.pm, &testRecordingEmitter{}, yes, nil)
 			svc.grants = failingGrants{err: row.failure}
 
 			_, bindErr := svc.SetCredentialBinding(t.Context(), bindingPluginA, "conn-1", api, string(token), BindingApplyModeNextStart)

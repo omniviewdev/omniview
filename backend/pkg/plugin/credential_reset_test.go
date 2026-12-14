@@ -154,7 +154,7 @@ func newResetFixture(t *testing.T) *resetFixture {
 		return &resetProbe{recordStore: store, hooks: hooks}, nil
 	}
 	events := &testRecordingEmitter{}
-	return &resetFixture{bindingFixture: f, svc: NewCredentialService(f.pm, events, nil), events: events, hooks: hooks}
+	return &resetFixture{bindingFixture: f, svc: NewCredentialService(f.pm, events, nil, nil), events: events, hooks: hooks}
 }
 
 // stored is what a person has when the reset is asked for: two credentials of the plugin bound to two connections, a watcher on the
@@ -963,7 +963,7 @@ func TestAResetOfAHostWithNoKeychainAndNothingStoredChangesNothingOnTheDisk(t *t
 func TestAResetOfAManagerThatHasNoCredentialRecordsIsRefusedAndNobodyIsTold(t *testing.T) {
 	pm := newTestManager(t)
 	events := &testRecordingEmitter{}
-	svc := NewCredentialService(pm, events, nil)
+	svc := NewCredentialService(pm, events, nil, nil)
 
 	_, err := svc.ResetCredentialStore(t.Context(), CredentialStoreEraseEverything)
 

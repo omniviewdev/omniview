@@ -431,7 +431,7 @@ func startRegistryHarness(t *testing.T, source credentialhost.LeaseSource) *regi
 	require.NoError(t, err)
 	_, err = client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
-	gen := credentialhost.NewGeneration(credentialPluginID, source)
+	gen := credentialhost.NewGeneration(credentialPluginID, source, nil)
 	service := &countingService{HostService: gen}
 	stop, err := client.ServeCredentials(ctx, service)
 	require.NoError(t, err)

@@ -394,14 +394,14 @@ func TestAPluginThatAdvertisesTheCredentialCapabilityIsBoundBeforeItRuns(t *test
 	// The plugin advertises every role and the prompt. The SDK refuses a second offer that does not agree the same
 	// set, so a successful answer says that the set the host offered is the one agreed: the host callback, the
 	// material, the slots whose sources the host attaches and the issuers, the target and the audience that the pin
-	// of a binding is decided from, the parameters of an issuer, the AWS credential type and the presentation of declarations,
-	// and nothing the plugin could have used without a bind.
+	// of a binding is decided from, the parameters of an issuer, the AWS credential type, the presentation of declarations
+	// and the prompts of its issuers, and nothing the plugin could have used without a bind.
 	agreed, err := client.Negotiate(ctx, credentialOffer())
 	require.NoError(t, err)
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers,
-		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation, protocol.FeatureSlots,
-		protocol.FeatureTarget,
+		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation, protocol.FeaturePrompt,
+		protocol.FeatureSlots, protocol.FeatureTarget,
 	}, agreed)
 	inventory, err := client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
@@ -450,7 +450,7 @@ func TestTheHostsCallbackServiceRefusesWhatABoundPluginAsksOfIt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
-	service := &recordedPrompts{HostService: credentialhost.NewGeneration(credentialPluginID, nil)}
+	service := &recordedPrompts{HostService: credentialhost.NewGeneration(credentialPluginID, nil, nil)}
 	stop, err := client.ServeCredentials(ctx, service)
 	require.NoError(t, err)
 	defer stop()
@@ -461,7 +461,7 @@ func TestTheHostsCallbackServiceRefusesWhatABoundPluginAsksOfIt(t *testing.T) {
 }
 
 func TestTheHostsCallbackServiceRefusesEveryCallWithThePermissionDeniedClassWhenItHoldsNothing(t *testing.T) {
-	service := credentialhost.NewGeneration(credentialPluginID, nil)
+	service := credentialhost.NewGeneration(credentialPluginID, nil, nil)
 	_, err := service.Get(t.Context(), []byte("reference"), nil)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	require.Equal(t, codes.PermissionDenied, status.Code(service.Invalidate(t.Context(), []byte("reference"), []byte("handle"), 1, credential.TargetRejected)))
@@ -719,7 +719,7 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	require.Equal(t, []string{"negotiate", "declarations", "serve"}, fake.called(), "in the order the SDK needs")
 	require.Equal(t, credentialPluginID, fake.owner, "the declarations are pinned to the plugin that was installed")
 	require.ElementsMatch(t, []protocol.Feature{
-		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
+		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers, protocol.FeaturePrompt,
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
 		protocol.FeatureLeaseInputs,
 	}, fake.offered)
@@ -858,11 +858,12 @@ func requireFailedCredentialLoad(t *testing.T, pm *pluginManager, err error, rea
 // parameters of an issuer, which a recipe holds and every issue is given, the AWS credential type, and the inputs of the revocation of a
 // lease: the host revokes the leases of the issuers that declare it, and an issuer that signs in to revoke is given the login that its
 // recipe names. Since v0.35.0 it offers the presentation of declarations as well (credential.presentation.v1), which it passes on to the
-// credential service.
-func TestTheHostOffersTheTargetTheAudienceTheParametersTheAWSTypeThePresentationAndTheInputsOfARevocation(t *testing.T) {
+// credential service, and the prompts of issuers (credential.prompt.v1), whose device code it presents for the sign-in of a connection
+// (credential_signin.go).
+func TestTheHostOffersTheTargetTheAudienceTheParametersTheAWSTypeThePresentationPromptsAndTheInputsOfARevocation(t *testing.T) {
 	offered := []protocol.Feature{
 		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
-		protocol.FeatureLeaseInputs,
+		protocol.FeaturePrompt, protocol.FeatureLeaseInputs,
 	}
 	for _, feature := range offered {
 		require.Contains(t, credentialOffer(), feature)
@@ -1081,7 +1082,7 @@ func TestRetiringABindDoesNotWaitForItsStop(t *testing.T) {
 	pm.credentialBinds.processes = map[string]credentialProcess{credentialPluginID: {
 		generation:  "generation",
 		client:      &credentialClientFake{},
-		credentials: credentialhost.NewGeneration(credentialPluginID, nil),
+		credentials: credentialhost.NewGeneration(credentialPluginID, nil, nil),
 		stop: func() {
 			stops.Add(1)
 			_, _ = boundCredentialOf(pm, credentialPluginID)
