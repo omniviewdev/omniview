@@ -66,7 +66,13 @@ export const isTone = (value: unknown): value is Tone => typeof value === 'strin
  * What draws before a label: a glyph from the kit's registry in a tone (the `KindTile`). A name the kit does not have draws the host's own glyph, as a tab's does. A row that is about a resource says so in `subject`: the view draws the
  * resource as the window's visual store has it (its own visual, else its type's), and the glyph is what stands until the store has one.
  */
-export type Tile = { readonly icon: string; readonly tone: Tone; readonly subject?: VisualSubject | undefined };
+export type Tile = {
+  readonly icon: string;
+  readonly tone: Tone;
+  readonly subject?: VisualSubject | undefined;
+  /** The brand mark the row draws in place of `icon` (the kit's brand mark ids): the plugin's own, for a row that says its plugin or has no glyph of its own. */
+  readonly brand?: string | undefined;
+};
 
 /** The command a row runs: a registry id, never supplied code (S68). `arg` and `target` are plain data, copied and frozen. */
 export type CommandRef = {
@@ -130,6 +136,8 @@ export type Candidate = TextMatchFields & {
   readonly resourceContext?: ResourceContext | undefined;
   readonly icon?: string | undefined;
   readonly tone?: Tone | undefined;
+  /** The brand the row stands for (the kit's brand mark ids): the row draws its mark in place of `icon`. Absent: the row draws the brand of its plugin when it has no `icon` of its own, else `icon`. */
+  readonly brand?: string | undefined;
   /** What the row is about, for its glyph: the keys of a resource and of its type in the visual store (`VisualSubject`). The row draws the resource as the store has it; `icon` stands until then. Absent: the row draws `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** What the kind is called in the row's accessible name ("Resource", "Workload"). Default: the kind's own word. */

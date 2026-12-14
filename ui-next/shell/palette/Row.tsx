@@ -1,4 +1,4 @@
-import { Icon, KeyHint, KindTile, ResourceGlyph, chordGlyphs, isIconName, tip, type IconName } from '@omniviewdev/kit';
+import { BrandMark, Icon, KeyHint, KindTile, ResourceGlyph, chordGlyphs, isBrandMarkId, isIconName, tip, type IconName } from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -13,9 +13,13 @@ import styles from './Palette.module.css';
 const FALLBACK_GLYPH: IconName = 'box';
 export const glyphOf = (name: string): IconName => (isIconName(name) ? name : FALLBACK_GLYPH);
 
-/** What draws before a row's words: the resource as the window's visual store has it, when the row is about one (its own visual, else its type's, the glyph standing until the store says more); else the glyph, in its tone when it has one. */
+/** What draws before a row's words: the resource as the window's visual store has it, when the row is about one (its own visual, else its type's, the glyph standing until the store says more); else the mark of the brand the row stands for; else the glyph, in its tone when it has one. */
 function Tile({ tile }: { readonly tile: NonNullable<RowData['tile']> }) {
   const icon = glyphOf(tile.icon);
+  if (tile.subject === undefined && isBrandMarkId(tile.brand)) {
+    return <BrandMark brand={tile.brand} icon={icon} tone={tile.tone} size={16} />;
+  }
+
   if (tile.subject !== undefined) {
     return <SubjectGlyph icon={icon} subject={tile.subject} tone={tile.tone} size={16} />;
   }

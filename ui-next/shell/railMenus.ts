@@ -16,7 +16,7 @@ export type RailMenuActions = {
  * name and glyph of each entry and whether it is on the rail, in the order of the rail, which is what Move up and Move down act on, and which entries the overflow menu lists. What the rail draws and the menus do not (a badge, a tip) is not in it.
  */
 export function menuRevision(entries: readonly ShellRailEntry[], more: readonly ShellRailEntry[]): string {
-  const each = ({ id, label, icon, hidden }: ShellRailEntry) => `${id}\u0000${label}\u0000${icon}\u0000${hidden === true ? '1' : '0'}`;
+  const each = ({ id, label, icon, brand, hidden }: ShellRailEntry) => `${id}\u0000${label}\u0000${icon}\u0000${brand ?? ''}\u0000${hidden === true ? '1' : '0'}`;
   return `${entries.map(each).join('\u0001')}\u0002${more.map(({ id }) => id).join('\u0001')}`;
 }
 
@@ -30,7 +30,7 @@ export function overflowItems(entries: readonly ShellRailEntry[], more: readonly
     items.push({
       kind: 'group',
       id: 'more',
-      items: more.map((entry) => ({ kind: 'action', id: `open:${entry.id}`, label: entry.label, icon: entry.icon, onSelect: () => {
+      items: more.map((entry) => ({ kind: 'action', id: `open:${entry.id}`, label: entry.label, icon: entry.icon, brand: entry.brand, onSelect: () => {
         actions.select(entry.id); 
       } })),
     });
@@ -46,7 +46,7 @@ export function overflowItems(entries: readonly ShellRailEntry[], more: readonly
       kind: 'group',
       id: 'show',
       label: 'Show on rail',
-      items: entries.map((entry) => ({ kind: 'checkbox', id: `show:${entry.id}`, label: entry.label, icon: entry.icon, checked: entry.hidden !== true, onChange: (checked) => {
+      items: entries.map((entry) => ({ kind: 'checkbox', id: `show:${entry.id}`, label: entry.label, icon: entry.icon, brand: entry.brand, checked: entry.hidden !== true, onChange: (checked) => {
         hide(entry.id, !checked); 
       } })),
     });

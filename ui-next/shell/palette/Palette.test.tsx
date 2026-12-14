@@ -564,6 +564,25 @@ describe('what a row says', () => {
     expect(toggle.querySelector('kbd')).toBeNull();
   });
 
+  it('draws the mark of the plugin\'s brand on a row that has no glyph of its own, and the row\'s own glyph on one that has', () => {
+    const m = mount({ register: false });
+    m.f.palette.registerProvider({
+      id: 'cloud:pages',
+      plugin: 'cloud',
+      pluginIcon: 'server',
+      pluginBrand: 'postgresql',
+      section: 'goto',
+      match: () => [
+        { id: 'a', kind: 'page' as const, title: 'Alpha', route: { plugin: 'cloud', contribution: 'alpha' } },
+        { id: 'b', kind: 'page' as const, title: 'Bravo', icon: 'database', route: { plugin: 'cloud', contribution: 'bravo' } },
+      ],
+    });
+    open(m, { kind: 'goto' });
+    expect(optionOf('Alpha').querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(optionOf('Bravo').querySelector('[data-ov-brand]')).toBeNull();
+    expect(optionOf('Bravo').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
+  });
+
   it('says a row that opens to a recovery page as a word, with the reason as its tip', () => {
     const m = mount({ register: false });
     m.f.palette.registerProvider({

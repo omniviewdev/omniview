@@ -1153,3 +1153,24 @@ describe('an item that names a visual', () => {
     expect(item('Two').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
   });
 });
+
+describe('an item that names a brand', () => {
+  it('draws the brand\'s mark in place of its icon, and its icon for a brand the kit has no mark for', () => {
+    const items: MenuItem[] = [
+      { kind: 'action', id: 'one', label: 'One', icon: 'box', brand: 'postgresql', onSelect: () => undefined },
+      { kind: 'checkbox', id: 'two', label: 'Two', icon: 'box', brand: 'github', checked: true, onChange: () => undefined },
+      { kind: 'action', id: 'three', label: 'Three', icon: 'box', brand: 'unlisted-brand', onSelect: () => undefined },
+    ];
+    render(
+      <MenuHost menus={{ root: items }}>
+        <button {...menuTrigger('root')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
+    expect(item('One').querySelector('[data-ov-menu-icon] [data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(item('One').querySelector('[data-ov-menu-icon] svg')).toBeNull();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Two' }).querySelector('[data-ov-menu-icon] [data-ov-brand]')?.getAttribute('data-ov-brand')).toBe('github');
+    expect(item('Three').querySelector('[data-ov-menu-icon] [data-ov-brand]')).toBeNull();
+    expect(item('Three').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
+  });
+});
