@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { DataTableLayout, IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
@@ -295,6 +295,16 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // draws the list without its summary and leaves out a section of a kind it does not know (`hasContent`: nothing to show, not a crash), never a wrong figure. The host that ships them draws the summary between the list's page header and its toolbar,
 // only once the source has rows or has listed them all, and for a structured list only while its rows are readable (it draws no figure from rows that nothing vouches for); it says "Of the N <nouns> loaded so far" under it while the set is not whole,
 // and holds it in a boundary of its own, so a summary that cannot be drawn takes nothing else with it. It draws a `stats` or a `bar` section in the kit's section card, as it draws the others, in either column.
+//
+// The columns a person chose for a custom page's tables (TC6b) are minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the HOST fills in, `columns` (`ColumnLayoutsHostV1`), and the types of what it hands over are NEW. (1) Nothing that exists is removed, renamed or given another
+// meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `openPage`: admission never refused a member it does not know, so a host that predates it leaves `columns` absent from the Body's context, which a page that offers its table's columns
+// to the person tests for: where it is absent the page draws the columns it declares, with no chooser and no resize, as it did. `columns` is the plugin's own store of those choices, the one its list pages draw from and write to (one document for each plugin in its saved data, one list for each SCOPE: the exact type a table shows, as the key of its
+// visual (`typeVisualKey`, at most 1,024 bytes), else a name of the page's own, `page:<page id>` for the only table of a page), as an external store: the page reads its table's choice with `useSyncExternalStore(columns.subscribe, () => columns.snapshot(scope))`, draws the kit's `DataView` or `DataTable` with the snapshot's `layout` and `columns.writer(scope)` as
+// `layout` and `onLayoutChange`, and the kit's `ColumnChooser` with the same two. It is drawn again only for a change of THAT scope's choice: another list's change, a remote write that leaves this list as it was and the echo of this window's own write give the same snapshot object. A choice is applied in the call that makes it (the listeners are told before
+// the writer returns, which the table's resize asks of its owner), shown from then on, and written once for each burst of choices, 300 ms after the last, and at once when the page is hidden; the write is a compare-and-swap over a document that keeps every other list as it was read. Nothing is written before the host has read what it holds, or over a document of another
+// build, and `writable` says so: while it is false the writer does nothing and the page offers no change. While the host's first read is out, `waiting()` is true, for at most 150 ms: a page that applies the choices holds the first draw of its table until it is false, so that its columns are the person's from the first frame, and draws the columns it declares
+// when the host did not answer in time (the answer is applied when it comes). `unreadable()` is true when the host cannot read the choices (its read failed, or it holds a document of another build): the page draws the columns it declares and says why it offers no change. The handle is bound to the plugin whose page it is given to, so a page reads and writes
+// the choices of its own plugin's lists and of no other's, and it is the same object for as long as the page is drawn. It has no way to start, stop or write out the store, which are the window's. A contributor never has it (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body.
 //
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -696,6 +706,33 @@ export type ConnectionSettingsV1 = {
 };
 
 /**
+ * What the person chose for one table of a custom page (TC6b), in the kit table's words: `layout` is what `DataTable.layout` and `ColumnChooser.layout` take, and `undefined` is nothing chosen, so that the table draws the columns it declares. It is the same object for as long as THAT list's choice
+ * and `writable` are the same, so a page that reads it as an external store is drawn again for a change of its own list alone.
+ */
+export type ColumnLayoutSnapshotV1 = {
+  readonly layout: DataTableLayout | undefined;
+  /** Whether a choice can be kept now: the host has read what it holds, and what it holds is a document of this build. Until then the writer does nothing, and the page offers no change (the chooser's `disabledReason`). */
+  readonly writable: boolean;
+};
+
+/**
+ * The columns a person chose for the tables a custom page draws itself (TC6b): the plugin's own store of them, as the host's list pages read it, with no way to start, stop or write out the store. A SCOPE names one table: text of 1 to 1,100 characters, the key of the visual of the exact type the table shows
+ * (`typeVisualKey`), else a name of the page's own (`page:<page id>` for the only table of a page); a choice filed under a scope that is empty or longer is not kept, and the host says so once in the console. The handle is bound to the plugin it is given to and is the same object for as long as the page is drawn.
+ */
+export type ColumnLayoutsHostV1 = {
+  /** Calls `listener` when the store changes (any list's choice, whether choices can be kept, the wait for the first read) and for the echo of a write, which changes nothing a snapshot says, and answers what stops it. Read a table's choice with `useSyncExternalStore(subscribe, () => snapshot(scope))`: the snapshot is the same object while that scope's choice is the same, so the page is drawn again for its own table's change and for nothing else. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** The choice for the table filed under `scope`. */
+  readonly snapshot: (scope: string) => ColumnLayoutSnapshotV1;
+  /** Whether the host's first read of the plugin's choices is out and has not run out of time (at most 150 ms): the page holds the first draw of its table until it is false, so that the columns drawn are the person's from the first frame. */
+  readonly waiting: () => boolean;
+  /** Whether the choices cannot be read: the host's read failed, or it holds a document of another build. A read that has not answered yet is late, and not unreadable. */
+  readonly unreadable: () => boolean;
+  /** The function a table calls with the whole layout the person chose (`DataTable.onLayoutChange`, `ColumnChooser.onLayoutChange`): one for each scope, the same function every time. The choice is applied before it returns, and it does nothing while the scope is not `writable`. */
+  readonly writer: (scope: string) => (next: DataTableLayout) => void;
+};
+
+/**
  * What a custom page's Body is told: the context every hook of the plugin gets, and the plugin's connections. The route names a page, its parameters (`route.params`: the route's, as text; empty when it names none) and, for a page of scope `connection`, the connection; for a page of scope `plugin`, `route.connection` is
  * `undefined`. A change of the parameters alone keeps the Body (KL7): the place a tab is at is still its page and its parameters (it is saved with the tab, and a tab that shows it is shown), but the page host draws a custom page again from scratch only when its page, its connection or the tab's generation changes,
  * and otherwise gives the same Body the new `context`. Two tabs of one page with different parameters are two pages: each keeps its own.
@@ -740,6 +777,12 @@ export type CustomPageContextV1 = ContextV1 & {
   readonly extensions?: {
     readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
   } | undefined;
+  /**
+   * The person's choices of columns for the tables this page draws itself (TC6b): the plugin's own store of them, the one its list pages draw from, so that a table of a custom page has what a list page's has: the Columns chooser (the kit's `ColumnChooser`), the width of a column the person dragged, the order they gave, and all of it kept
+   * for the next time. A table is filed under a scope (`ColumnLayoutsHostV1`: the key of the visual of the type it shows, else `page:<page id>`), so each table of a page, and each type a page shows, keeps its own; hand the table the snapshot's `layout` and `columns.writer(scope)` as `layout` and `onLayoutChange`. Absent on a host that predates it and in a window that keeps no
+   * choices: a page that offers the chooser tests for it, and draws the columns it declares where it is absent. Written once, in the paragraph at the head of this file and in `ColumnLayoutsHostV1`.
+   */
+  readonly columns?: ColumnLayoutsHostV1 | undefined;
 };
 
 /**

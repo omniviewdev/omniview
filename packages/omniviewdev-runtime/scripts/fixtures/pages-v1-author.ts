@@ -61,9 +61,32 @@ const detail = {
   }),
 } satisfies PagesV1.DetailPageV1;
 
+// A custom page that draws its own table follows the person's choices of its columns where the host keeps them, and draws what it declares where the context has no store.
+const board = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: 'Board',
+  icon: 'box',
+  Body: ({ context }) => {
+    const { columns } = context;
+    if (columns === undefined) {
+      return null;
+    }
+
+    const stop = columns.subscribe(() => undefined);
+    const { layout, writable } = columns.snapshot('page:board');
+    if (writable && !columns.waiting() && !columns.unreadable()) {
+      columns.writer('page:board')({ ...layout, hidden: ['name'] });
+    }
+
+    stop();
+    return null;
+  },
+} satisfies PagesV1.CustomPageV1;
+
 export const contributionV1 = {
   plugin: { name: 'Items', accent: 'blue' },
   sidebar: { label: 'Workspace navigation', title: 'Workspace', nodes: [node] },
-  pages: { items: list, item: detail },
+  pages: { items: list, item: detail, board },
   home: 'items',
 } satisfies PagesV1.ContributionV1;

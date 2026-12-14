@@ -5,7 +5,7 @@ import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLa
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
-import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding } from '../../page/columnLayout';
+import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
 import { perfMark } from '../../perf/perfMark';
 import {
@@ -78,7 +78,7 @@ import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
 import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
-import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { ActionShortcutSettingsProvider } from './actions/actionShortcutSettingsProvider';
@@ -1502,6 +1502,11 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
   return null;
 }
 
+/** What a custom page is given of its owner's store of column choices (`CustomPageContextV1.columns`): what the store reads and writes, and none of what starts, stops or writes it out, which are the window's. */
+function columnsOf({ subscribe, snapshot, waiting, unreadable, writer }: ColumnLayoutStore): ColumnLayoutsHostV1 {
+  return { subscribe, snapshot, waiting, unreadable, writer };
+}
+
 type CustomProps = {
   readonly entry: PluginEntry & { readonly phase: 'ready' };
   readonly route: Route;
@@ -1538,6 +1543,7 @@ type CustomProps = {
  * `replace` (the default) takes the tab's history entry, `push` adds one (`navigate` and `replace` of the tab model, which decide the rest: the unsaved-changes question, the singleton rule, the page memory). A call is held to the page instance that made it: this plugin, this page and this connection of this tab, from the commit that draws the instance to the commit that takes it away, so a callback a page left behind (the page of another connection, a page drawn again by a reload of the tab or a return to it, a plugin that came back) changes nothing, and neither does a call from a page that is not on screen (a hidden page's effects are released).
  * The same instance holds `openPage` and `settings.open` (LH1), which are made here and for this plugin alone: `openPage` opens a page of the plugin as a link to it does (`createLinkHandler`: the tab model decides where it lands, and its answer is not the page's to report), and a target that names a page the plugin does not have is ignored, with one line in the console; `settings.open` asks the window's Settings for the page of this plugin, which the host names.
  * The same instance holds `inspector.show` (LH4c): the record is admitted (`askedRecord`), held for this tab as the instance's own (`inspectors.ts`) and drawn by the window in the shell's right region (`QuickView`), and the cleanup of the instance below drops it. Its lifecycle is written once, at the head of `contract/v1.ts`.
+ * The context also holds `columns` (TC6b): the owner's store of the columns a person chose (`page/columnLayout`), narrowed to what a page reads and writes (`columnsOf`), for the tables the page draws itself, as a list page's table is drawn from the same store (`ListData`).
  * The tab's face is the route's and the definition's (`describeCustom`), the same before this component has run.
  */
 function CustomContribution({ entry, route, page: pageId, frames, names, tabs, tabId, panelHost, historyHosts, connections, connectionSettings, hostConnections, entries, settings: settingsControl, inspectors, selection, readIn }: CustomProps) {
@@ -1663,10 +1669,13 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     [inspectors, tabId, owner, entry.id, pageId, standing],
   );
   const extensions = useCustomMenus({ entry, route, tabs, tabId, connections: hostConnections?.store }, entries, page.scope === 'plugin', page.title);
+  // The columns a person chose for the tables this page draws itself (TC6b): the owner's store, which its list pages draw from (`ListData`), as one handle for as long as the page is. A window with no store of choices gives none.
+  const layouts = useContext(ColumnLayoutsContext);
+  const columns = useMemo(() => layouts === undefined ? undefined : columnsOf(layouts.of(entry.id)), [layouts, entry.id]);
   const history = useHistory(historyHosts, entry.id, readIn);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), connections, setParams, openPage, settings, inspector, extensions, ...(chosen === undefined ? {} : { scope: chosen }) }),
-    [entry.id, pageId, connection, params, panelHost, history, connections, setParams, openPage, settings, inspector, extensions, chosen],
+    () => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), connections, setParams, openPage, settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
+    [entry.id, pageId, connection, params, panelHost, history, connections, setParams, openPage, settings, inspector, extensions, columns, chosen],
   );
   const { Body } = page;
   return (
