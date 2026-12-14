@@ -104,7 +104,7 @@ import { ExtensionView } from './ExtensionView';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
-import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registerHostPage } from './hostPages';
+import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
@@ -291,6 +291,8 @@ type Host = {
   readonly palette: HostPalette;
   /** What a person's intent to open a page warms in this window (`createWarmup`): the prefetcher, how an intent reaches it, and what the palette, the tabs and the plugins do to it. */
   readonly warmup: Warmup;
+  /** What the rail's entries of the host's pages say of what needs a person behind them (`HostPageRail.badge`): listened to for as long as the window lives, because the rail is on screen when the page is not. */
+  readonly railBadges: RailBadges;
   /** The window's toasts: the store the shell draws, and the one source that feeds it, a plugin's command that failed (`notices.ts`). The window attaches it to the models once it is on screen. */
   readonly notices: HostNotices;
   /** The window's slot overlay switch: whether it numbers the places plugins may extend, which the Extensions page, the palette and the chord turn. Off at start, and kept nowhere (`slotSwitch.ts`). */
@@ -804,6 +806,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     problemActionOwners: createProblemActionOwners(),
     operations,
     toolBadges: badgesOf(problems, operations),
+    railBadges: railBadgesOf({ connections }),
     feed,
     resolve,
     openers: {
@@ -852,6 +855,8 @@ type FrameInputs = {
   readonly nodes: readonly SidebarNodeV1[] | null | undefined;
   /** The sidebar is that of a page read in no connection (KL5): what the hook answered for it is the whole sidebar, with no skeleton under it, and none is drawn while it answers none. */
   readonly bare: boolean;
+  /** What the host pages' entries of the rail's bottom group say of what needs a person behind them, by the page's id. */
+  readonly badges: ReadonlyMap<string, RailBadge>;
   /** The scope lane the page on screen published, as the shell draws it: its connection face a control when the window knows the plugin's connections (HM1; `connectionName.ts`, `laneFor`). */
   readonly lane: readonly ShellLaneFace[] | undefined;
   /** The quick view the custom page on screen shows (LH4c), as the shell's right region takes it: absent when the page shows none. Only a custom page's registration has it. */
@@ -904,7 +909,7 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
  * plugin has settled once they are held (`held`): reserved empty, chosen when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn. With no plugin
  * that contributes there is nothing to reserve for and nothing to show: the frame is bare.
  */
-function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, hidden, railPlugin, nodes, bare, group }: FrameInputs): ShellRegistration {
+function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, hidden, railPlugin, nodes, bare, group, badges }: FrameInputs): ShellRegistration {
   const active = route === undefined ? undefined : entries.find((candidate) => candidate.id === route.plugin);
   const loading = entries.find((candidate) => candidate.phase === 'loading');
 
@@ -937,7 +942,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
   // The host's own pages that ask for an entry (`HostPageDefinition.rail`): the rail's bottom group, with the page on screen current.
   const pages = railPages();
   const hostOnScreen = route?.kind !== 'extension-view' && route?.plugin === HOST_PLUGIN ? route.contribution : undefined;
-  const footer: ShellRailFooter | undefined = pages.length === 0 ? undefined : { label: 'Pages', entries: pages.map(({ id, title, icon }) => ({ id, label: title, icon })), current: hostOnScreen };
+  const footer: ShellRailFooter | undefined = pages.length === 0 ? undefined : { label: 'Pages', entries: pages.map(({ id, title, icon }) => ({ id, label: title, icon, ...(badges.has(id) ? { badge: badges.get(id) } : {}) })), current: hostOnScreen };
   const railData: ShellRail | undefined =
     held || listed.length === 0
       ? undefined
@@ -2216,6 +2221,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useLayoutEffect(() => authority ? watchViewFaces(tabs, authority, [host.connections?.store, nodes, host.pluginScopeNodes]) : undefined, [tabs, authority, host, nodes]);
   // The connections the window knows (HM1): the scope lane's picker, Home and the palette are made from them, and a link that names no connection waits for them (below).
   const hostConnections = host.connections;
+  const railBadges = useSyncExternalStore(host.railBadges.subscribe, host.railBadges.getSnapshot);
   const knownConnections = useSyncExternalStore(hostConnections?.store.subscribe ?? ABSENT.subscribe, hostConnections?.store.getSnapshot ?? ABSENT.getSnapshot);
   const ordinaryLink = link.kind === undefined ? link : undefined;
   const linkKey = link.kind === 'extension-view' ? routeKey(link) : ordinaryLink?.plugin === undefined ? undefined : JSON.stringify([ordinaryLink.plugin, ordinaryLink.page, ordinaryLink.connection, ordinaryLink.params]);
@@ -2771,7 +2777,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       ) : null}
       <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
       <Shell
-        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
+        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group, badges: railBadges })}
         tabs={userTabs}
         pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
         renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'

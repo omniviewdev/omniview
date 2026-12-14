@@ -95,6 +95,7 @@ describe('RailItem paint', () => {
 type Row = { readonly group: string; readonly items: ReadonlyArray<{ readonly name: string; readonly tip: string }>; readonly current?: string };
 const MATRIX: Readonly<Record<string, Row>> = {
   Rail: { group: 'Tools', items: [{ name: 'Layers', tip: 'Layers' }, { name: 'Boxes', tip: 'Boxes' }, { name: 'Servers', tip: 'Servers' }], current: 'Layers' },
+  WithCount: { group: 'Pages', items: [{ name: 'Credentials, 3 need your action', tip: 'Credentials, 3 need your action' }, { name: 'Credentials, 12 need your action', tip: 'Credentials, 12 need your action' }], current: 'Credentials, 12 need your action' },
   WithProblem: { group: 'Tools', items: [{ name: 'Servers, did not load', tip: 'Servers, did not load\nThe interface could not be read.' }] },
 };
 
@@ -170,5 +171,40 @@ describe('RailItem brand', () => {
     rerender(<RailItem icon="package" label="Alpha" brand="postgresql" image="/_/plugins/alpha/icon?v=1" />);
     expect(container.querySelector('[data-ov-brand]')).toBeNull();
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/alpha/icon?v=1');
+  });
+});
+
+describe('RailItem badge', () => {
+  const countOf = (container: HTMLElement) => container.querySelector('[data-ov-part="rail-count"]');
+
+  it('draws how many need a person as a number in the corner, hidden from assistive technology, and says it in the name and the tip', () => {
+    const { container } = render(<RailItem icon="key-round" label="Credentials" badge={{ count: 3, label: '3 need your action' }} />);
+    expect(countOf(container)?.textContent).toBe('3');
+    expect(countOf(container)?.getAttribute('aria-hidden')).toBe('true');
+    const button = screen.getByRole('button', { name: 'Credentials, 3 need your action' });
+    expect(button.getAttribute('data-ov-tip')).toBe('Credentials, 3 need your action');
+  });
+
+  it('caps the number it draws at 9+ and keeps the whole count in the name', () => {
+    const { container, rerender } = render(<RailItem icon="key-round" label="Credentials" badge={{ count: 9, label: '9 need your action' }} />);
+    expect(countOf(container)?.textContent).toBe('9');
+    rerender(<RailItem icon="key-round" label="Credentials" badge={{ count: 10, label: '10 need your action' }} />);
+    expect(countOf(container)?.textContent).toBe('9+');
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Credentials, 10 need your action');
+    rerender(<RailItem icon="key-round" label="Credentials" badge={{ count: 4200, label: '4200 need your action' }} />);
+    expect(countOf(container)?.textContent).toBe('9+');
+  });
+
+  it('draws nothing and keeps its own name for no badge and for a count of none', () => {
+    const { container, rerender } = render(<RailItem icon="key-round" label="Credentials" />);
+    expect(countOf(container)).toBeNull();
+    rerender(<RailItem icon="key-round" label="Credentials" badge={{ count: 0, label: '0 need your action' }} />);
+    expect(countOf(container)).toBeNull();
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Credentials');
+  });
+
+  it('puts the problem under the name that carries the count', () => {
+    render(<RailItem icon="key-round" label="Credentials" problem="The store is locked." badge={{ count: 1, label: '1 needs your action' }} />);
+    expect(screen.getByRole('button').getAttribute('data-ov-tip')).toBe('Credentials, 1 needs your action\nThe store is locked.');
   });
 });

@@ -199,6 +199,8 @@ export type CredentialsClient = {
   readonly status: (signal: AbortSignal) => Promise<WireStatus>;
   /** `ListCredentials`: the host's credentials, stored and issued, that the plugin's page shows (the types that its slots and its issuers' inputs take, and the ones it declares), oldest first. MAY raise the keychain prompt. */
   readonly credentials: (plugin: string, signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
+  /** `ListCredentials`: every credential of the host in one call, each record once, whatever plugin shows it. What the rail's badge counts from: the page asks for the lists of a plugin (`credentials`). MAY raise the keychain prompt. */
+  readonly allCredentials: (signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
   /** `ListCredentialBindings`: the bindings of one plugin, or of one of its connections when `connection` is not empty. MAY raise the keychain prompt. */
   readonly bindings: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireBinding[] | null>;
   /** `ListCredentialRevocations`: the leases of the issuers that revoke, newest first, where each stands in the host's journal. Reads no secret; answers the store's error where the store cannot be read. */
