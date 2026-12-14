@@ -13,7 +13,10 @@
 //                     the column is dropped 5 places along). The built kit (`s`) is the only config with a draggable header
 //                ch   horizontal scroll of the wide set: wheel deltaX at 1,200 px/s for 5 s (the direction turns at each end)
 //   --configs    comma list of `config[+flag...]`:
-//                s    the built kit's DataTable (the BEFORE): visibility and order as the caller's memoised `columns` array; no resize handle
+//                s    the built kit's DataTable: visibility and order as the caller's memoised `columns` array, the widths and `onLayoutChange` in a layout the page keeps (so the header
+//                     ends in resize handles and can be dragged); in campaign 1 (before the column work) it had no layout and no handle
+//                sl   `s` with visibility and order kept in that layout, as the Columns chooser writes them (the table is handed every column): the path a person's choice takes in the product
+//                sn   `s` with no layout and no `onLayoutChange`: no handle, no draggable header, as a caller that uses none of the column features gives the table (the BEFORE's `s` on the built kit)
 //                r    the old table (@omniviewdev/base-ui) with TanStack's own column state and resizing (the old-UI reference)
 //                p0   the fork of the kit's DataTable the prototypes are made in, with no handle: a control for the fork
 //                pa   P-A  widths are React state, one set per animation frame
@@ -195,6 +198,8 @@ mkdirSync(out, { recursive: true });
 
 const KNOWN = {
   s: { variant: 'kc' },
+  sl: { variant: 'kc', via: 'layout' },
+  sn: { variant: 'kc', via: 'none' },
   r: { variant: 'rc' },
   p0: { variant: 'pf', resize: 'none' },
   pa: { variant: 'pf', resize: 'state' },
@@ -228,7 +233,7 @@ const server = await serve(dist);
 
 const pageUrl = (config) => {
   const query = new URLSearchParams({ variant: config.variant, rows: args.rows, cells: args.cells, cols: args.cols, count: counting ? '1' : '0' });
-  for (const key of ['resize', 'flush', 'cv']) {
+  for (const key of ['resize', 'flush', 'cv', 'via']) {
     if (config[key] !== undefined) {
       query.set(key, config[key]);
     }

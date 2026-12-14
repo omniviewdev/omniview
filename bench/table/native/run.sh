@@ -21,6 +21,7 @@
 #   NTC_PROVENANCE  the provenance file copied into the capture (default $NTC_STAGE/provenance.json)
 #   NTC_TOOLS     where wkperf and wkperf-wails are (default /tmp/perf-tools/bin)
 #   RECORD_FLAGS  more flags for `wkperf-wails record` (for example `--native-sample --presentation`); the default is none, so the captures of two builds are alike
+#   NTC_CONFIG    a JSON object merged into the script's `NTC` settings (see the `cfg` of pods.wkperf.js), for example '{"columns":"all"}': every column shown before the phases run
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -95,8 +96,10 @@ out=$(cd "$out_root" && pwd)/$tag
 [ ! -e "$out" ] || die "$out exists"
 scratch=$(mktemp -d "$NTC_STAGE/run-$tag.XXXXXX")
 script=$scratch/script.js
+ntc_config=${NTC_CONFIG:-}
+[ -n "$ntc_config" ] || ntc_config='{}'
 {
-  printf 'const NTC = %s;\n' "$(jq -cn --arg c "$connection" '{ connection: $c }')"
+  printf 'const NTC = %s;\n' "$(jq -cn --arg c "$connection" --argjson extra "$ntc_config" '{ connection: $c } + $extra')"
   cat "$script_file"
 } >"$script"
 

@@ -12,6 +12,7 @@ Measures the kit's `DataTable` in WebKit and Chromium on the real Pod rows of `c
 | `run.mjs` | The timing matrix: interleaved paired trials of the configs of one engine and workload. |
 | `analyze.mjs`, `figures.mjs`, `sweep.mjs`, `report.mjs` | Apply the committed decision rule to the trials and print every figure with its spread; the overscan and step sweep; fill a baseline file's tables from the analysis. |
 | `columns.mjs`, `columns-smoke.sh`, `columns-campaign.sh`, `columns-report.mjs` | The COLUMN workloads (CR resize, CV visibility, CO reorder, CH horizontal scroll) on the wide and the narrow column set, for the built kit, the old table and the resize prototypes; the smoke of every workload against every config in one engine; the timing campaign of one engine; markdown tables from the trial files. See "Column workloads" below. |
+| `columns-after.sh`, `after-report.mjs`, `native/compare.mjs` | The AFTER of the column work (`docs/ui-next/baseline/columns/AFTER.md`): the campaign that runs the table bench's set 2 and the column workloads of campaign 1 against the page frozen after the work; the tables that set those runs beside their BEFORE (the same figures computed the same way from the trial files, the change of the medians and a Mann-Whitney p); the same for the native captures (`native/`). |
 | `page/columnsWide.tsx`, `page/BenchControls.tsx`, `page/columnsApi.ts`, `page/variants/KitColumns.tsx`, `page/variants/ReferenceColumns.tsx`, `page/variants/KitColumnsProto.tsx`, `page/proto/` | The page side of the column workloads: the 16-column set, the two buttons CV and CO press, the variants (`?variant=kc|rc|pf`), and `proto/`, the fork of the kit's table the resize strategies are made in. |
 | `a11y.mjs` | The accessibility veto: aria snapshot, the Chromium tree, Tab stops, axe-core (`AXE=<axe.min.js>`). |
 | `counts.mjs` | The exact counts in a real engine (elements, listeners, commits, root writes). |
@@ -69,7 +70,9 @@ node bench/table/columns-report.mjs cam1-chromium-cr0,cam1-chromium-cv          
 
 | Config | What it is |
 |---|---|
-| `s` | The built kit's `DataTable`: the BEFORE of CV and CO, where visibility and order are a new memoised `columns` array from the caller. Its layout holds the widths and `onLayoutChange`, so its headers end in resize handles (CR) and can be dragged to another place (CO-DRAG). |
+| `s` | The built kit's `DataTable`: visibility and order are a new memoised `columns` array from the caller (what the BEFORE of CV and CO did). Its layout holds the widths and `onLayoutChange`, so its headers end in resize handles (CR) and can be dragged to another place (CO-DRAG). |
+| `sl` | `s` with visibility and order kept in that layout (`hidden`, `order`), as the Columns chooser writes them, and the table handed every column: the path a person's choice takes in the product. |
+| `sn` | `s` with no layout and no `onLayoutChange`: no handle and no draggable header, as a caller that uses none of the column features gives the table (the BEFORE's `s`, on the built kit). |
 | `r` | The old table (`@omniviewdev/base-ui`), with TanStack's own column state and `columnResizing` (the old-UI reference for resize). |
 | `p0` | The fork of the kit's table that the prototypes are made in, with no handle: a control for the fork (read it against `s`). |
 | `pa` | P-A: widths are React state of the table, set once per animation frame; the rows memo-bail. `+sync` commits inside the frame (`flushSync`). |

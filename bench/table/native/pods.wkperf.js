@@ -10,7 +10,15 @@
 //             floors, scrolls sideways), then the region scrolled across at cfg.hspeed px/s, 1.5 s of warm-up and 5 s measured.
 //   sweep     the window width swept from the narrow width up to the wide one and back in cfg.sweepStep px steps, each step a native resize and two animation frames: the closest
 //             native analogue of dragging a column's edge (every step re-plans every column width, and the rows keep their identity). Measured: the frames and the time of each step.
-//   The window ends at its starting size. It needs a window wide enough that the table, at cfg.narrowWidth, has to scroll sideways (the script throws when it does not).
+//   The window ends at its starting size. It needs a window wide enough that the table, at cfg.narrowWidth, has to scroll sideways (the script throws when it does not; with
+//   cfg.requireOverflow false the hscroll phase is skipped instead, for a table of the default columns, which fits).
+//   resize    (a table with resize handles: the kit's since the column work) a press on the cfg.resizeColumn header's resize handle, a drag of it out cfg.resizePx px and back over cfg.resizeMs at cfg.resizeHz
+//             moves a second, and the release: pointer events dispatched on the handle from a timer, so the table's own handler and its own frames do the work. The closest native analogue
+//             of the table bench's CR0. Skipped, with a mark, on a table that has no handle.
+//   chooser   (a table with the Columns chooser) the panel opened, cfg.chooserColumn shown and hidden cfg.chooserPresses times, cfg.chooserGapMs apart, the panel closed: the table bench's CV.
+//             Skipped, with a mark, on a table without the chooser.
+//   cfg.columns 'all' first shows every declared column the chooser lists as hidden (Node, IP, Containers, Controlled By, QoS), so that the measured phases run on the same eleven columns a table with
+//   no chooser draws (the build before the column work ignores `defaultHidden` and draws them all); 'default' leaves the table as the host draws it.
 //
 // Marks (window.__omniviewWKPerf.mark: label [a-zA-Z0-9._-]{1,80}, a detail of at most 8 numbers, so the stats are numbers):
 //   ntc.<phase>.start     before the phase, 150 ms ahead of it so that the probe's own flush of the mark is over when it begins
@@ -21,6 +29,11 @@
 //   ntc.open.stats        { firstRowMs (from the press on Pods to its first rows), rows, mounted }
 //   ntc.prelude.ready     { preludeMs (the plugin, its connection, the sidebar), openMs (from the press on Pods to the last change of its row count), rows, mounted, regionW, regionH, scrollH,
 //                         scrollW }
+//   ntc.columns           { headers (cells of the header row, the selection cell included), revealed (columns shown from the chooser; -1: no chooser), withChooser (0 or 1) }
+//   ntc.resize.stats      { moves, frames, p50, p95, max, over20, workp95, peak (width the dragged header reached, px) } (the frames of the drag and its release)
+//   ntc.resize.follow     { lagP50, lagP95 (ms from a move to the frame whose ResizeObserver saw the width it asked), missed (moves whose width was never drawn), startW, peakW, endW }
+//   ntc.chooser.stats     { presses, pressP50, pressP95, pressMax (ms from the click on the box to the macrotask after the first frame after it), frames, p95, max, over20 (of the window's frames) }
+//   ntc.<phase>.skipped   a phase that could not run on this build (resize, chooser, hscroll): { present: 0 }
 //   ntc.done              { totalMs }
 // and, around the exact window of ntc.open, ntc.vscroll, ntc.hscroll and ntc.sweep, a `console.profile('ntc.<phase>')` and its `console.profileEnd`: while the recorder runs, WebKit's Timeline
 // keeps them as an interval marker (webkit.json `markers`, type `console-profile-recorded`, the title and the end time; `console.timeStamp` labels are dropped by the recorder unless they
@@ -39,6 +52,15 @@ const cfg = {
   sweepStep: 32,
   sweepDwellMs: 60,
   settleMs: 1500,
+  requireOverflow: true,
+  columns: 'default',
+  resizeColumn: 'namespace',
+  resizePx: 400,
+  resizeMs: 2000,
+  resizeHz: 60,
+  chooserColumn: 'node',
+  chooserPresses: 10,
+  chooserGapMs: 500,
   ...(typeof NTC === 'undefined' ? {} : NTC),
 };
 
@@ -111,6 +133,56 @@ const windowCall = async (method, args) => {
   return response.json();
 };
 const setWidth = (width, height) => windowCall(33, { width, height });
+
+// The Columns chooser and the resize handles of the table's header, where the build has them. A press is the click a person's does; the box is a native checkbox, so `click()` toggles it.
+const columnsButton = () => [...document.querySelectorAll('button')].find((button) => nameOf(button) === 'Columns');
+const choice = (id) => document.querySelector(`li[data-ov-column="${id}"] input[type=checkbox]`);
+const closeChooser = async (trigger) => {
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  await pause(300);
+  if (trigger.getAttribute('aria-expanded') === 'true') {
+    press(trigger);
+    await pause(300);
+  }
+};
+// Shows the declared columns the table hides by default; returns how many it showed (-1: the build has no chooser, so its table draws every column already).
+const revealColumns = async () => {
+  const trigger = columnsButton();
+  if (trigger === undefined) {
+    return -1;
+  }
+
+  press(trigger);
+  await until(() => document.querySelector('li[data-ov-column]'), 5000, 'the chooser panel');
+  let revealed = 0;
+  for (const item of document.querySelectorAll('li[data-ov-column]')) {
+    const id = item.getAttribute('data-ov-column') ?? '';
+    const box = item.querySelector('input[type=checkbox]');
+    // A declared column is `movable` and has a plain id; the keys of labels and annotations the panel also offers are `labels:...` and `annotations:...`.
+    if (box !== null && !box.checked && item.getAttribute('data-ov-kind') === 'movable' && !id.includes(':')) {
+      box.click();
+      revealed += 1;
+      await pause(200);
+    }
+  }
+
+  await closeChooser(trigger);
+  return revealed;
+};
+// A pointer event of the mouse (WebKit's pointer 1 is always an active pointer, so the handle's setPointerCapture is granted to the events of a script).
+const pointer = (target, type, x, y) => {
+  target.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, composed: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y,
+  }));
+};
+// The macrotask after the frame that follows: where the table bench closes an action.
+const afterFrame = () => new Promise((resolve) => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    resolve();
+  };
+  channel.port2.postMessage(0);
+});
 
 // Statistics of the animation frames of one measured window. Nearest-rank percentiles, as the table bench takes them.
 const rank = (sorted, q) => (sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))]);
@@ -211,6 +283,85 @@ const scrollPhase = async (region, axis, speed, ms) => {
   return { ...stats, px: Math.round(travelled) };
 };
 
+// The drag of one header's handle: out and back, net zero, as the table bench's CR0. Every move is sent from a timer on its due time; the width each move asks for is looked for in the
+// ResizeObserver's readings of the header cell, so that the lag is from the move to the frame that drew the width.
+const resizeDrag = async (cell, handle) => {
+  const box = handle.getBoundingClientRect();
+  const x0 = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const startW = cell.getBoundingClientRect().width;
+  const moves = Math.round((cfg.resizeMs / 1000) * cfg.resizeHz);
+  const drawn = [];
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries.at(-1);
+    drawn.push([performance.now(), entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width ?? 0]);
+  });
+  observer.observe(cell);
+  const sampler = frames();
+  const sent = [];
+  pointer(handle, 'pointerdown', x0, y);
+  const begun = performance.now();
+  for (let index = 1; index <= moves; index += 1) {
+    const wait = begun + (index * 1000) / cfg.resizeHz - performance.now();
+    if (wait > 0) {
+      await pause(wait);
+    }
+
+    const dx = cfg.resizePx * (1 - Math.abs((2 * index) / moves - 1));
+    sent.push([performance.now(), startW + dx]);
+    pointer(handle, 'pointermove', x0 + dx, y);
+  }
+
+  pointer(handle, 'pointerup', x0, y);
+  await nextFrame();
+  await nextFrame();
+  await pause(150);
+  sampler.stop();
+  const stats = await sampler.done;
+  observer.disconnect();
+  const peak = Math.max(...drawn.map(([, width]) => width));
+  const lags = [];
+  let missed = 0;
+  for (const [at, asked] of sent) {
+    // A width past the column's limit is never drawn: it is the peak that was asked for then.
+    const want = Math.min(asked, peak);
+    const hit = drawn.find(([seen, width]) => seen >= at && Math.abs(width - want) <= 1);
+    if (hit === undefined) {
+      missed += 1;
+    } else {
+      lags.push(hit[0] - at);
+    }
+  }
+
+  lags.sort((a, b) => a - b);
+  mark('ntc.resize.follow', { lagP50: round(rank(lags, 0.5)), lagP95: round(rank(lags, 0.95)), missed, startW: round(startW), peakW: round(peak), endW: round(cell.getBoundingClientRect().width) });
+  return { moves, frames: stats.frames, p50: stats.p50, p95: stats.p95, max: stats.max, over20: stats.over20, workp95: stats.workp95, peak: Math.round(peak) };
+};
+
+// The chooser's panel open, one column shown and hidden over and over, a press at a time as the table bench's CV does it.
+const chooserToggles = async (trigger) => {
+  press(trigger);
+  await until(() => choice(cfg.chooserColumn), 5000, 'the chooser panel');
+  await pause(500);
+  const sampler = frames();
+  const pressMs = [];
+  for (let index = 0; index < cfg.chooserPresses; index += 1) {
+    await pause(cfg.chooserGapMs);
+    const at = performance.now();
+    choice(cfg.chooserColumn)?.click();
+    await nextFrame();
+    await afterFrame();
+    pressMs.push(performance.now() - at);
+  }
+
+  await pause(200);
+  sampler.stop();
+  const stats = await sampler.done;
+  await closeChooser(trigger);
+  const sorted = pressMs.toSorted((a, b) => a - b);
+  return { presses: pressMs.length, pressP50: round(rank(sorted, 0.5)), pressP95: round(rank(sorted, 0.95)), pressMax: round(sorted.at(-1) ?? 0), frames: stats.frames, p95: stats.p95, max: stats.max, over20: stats.over20 };
+};
+
 mark('ntc.start', { innerW: window.innerWidth, innerH: window.innerHeight, dpr: window.devicePixelRatio, screenW: screen.width, screenH: screen.height });
 
 // Prelude: the plugin's row, its connection, the Workloads group, Pods.
@@ -261,6 +412,14 @@ await until(() => {
   return rows > 1 && performance.now() - stableSince > 1500;
 }, 90000, `the ${cfg.kind} rows to settle`);
 await pause(cfg.settleMs);
+const withChooser = columnsButton() !== undefined;
+let revealed = -1;
+if (cfg.columns === 'all') {
+  revealed = await revealColumns();
+  await pause(cfg.settleMs);
+}
+
+mark('ntc.columns', { headers: region.querySelectorAll('thead th').length, revealed, withChooser: withChooser ? 1 : 0 });
 const table = region.querySelector('table');
 mark('ntc.prelude.ready', {
   preludeMs: Math.round(pressed - opened),
@@ -287,13 +446,15 @@ await pause(cfg.settleMs);
 await nextFrame();
 const overflow = extent(region, 'x');
 summary.extentX = overflow;
-if (overflow < 50) {
+if (overflow >= 50) {
+  await scrollPhase(region, 'x', cfg.hspeed, cfg.hwarmMs);
+  summary.hscroll = await phase('hscroll', () => scrollPhase(region, 'x', cfg.hspeed, cfg.hscrollMs));
+  region.scrollLeft = 0;
+} else if (cfg.requireOverflow) {
   throw new Error(`the ${cfg.kind} table does not scroll sideways at ${String(cfg.narrowWidth)} px (${String(region.scrollWidth)} px in a region of ${String(region.clientWidth)}): choose a narrower NTC.narrowWidth`);
+} else {
+  mark('ntc.hscroll.skipped', { present: 0 });
 }
-
-await scrollPhase(region, 'x', cfg.hspeed, cfg.hwarmMs);
-summary.hscroll = await phase('hscroll', () => scrollPhase(region, 'x', cfg.hspeed, cfg.hscrollMs));
-region.scrollLeft = 0;
 
 // The sweep: narrow to wide and back to narrow, a native resize and two frames at every step.
 const widths = [];
@@ -340,6 +501,24 @@ summary.sweep = await phase('sweep', async () => {
 
 await setWidth(start.width, start.height);
 await pause(cfg.settleMs);
+
+// A drag of a column's edge, where the table has handles.
+const grip = region.querySelector(`thead [data-ov-resize="${cfg.resizeColumn}"]`);
+if (grip === null) {
+  mark('ntc.resize.skipped', { present: 0 });
+} else {
+  summary.resize = await phase('resize', () => resizeDrag(grip.closest('th'), grip));
+  await pause(500);
+}
+
+// The Columns chooser, where the table has one.
+const chooser = columnsButton();
+if (chooser === undefined) {
+  mark('ntc.chooser.skipped', { present: 0 });
+} else {
+  summary.chooser = await phase('chooser', () => chooserToggles(chooser));
+}
+
 mark('ntc.done', { totalMs: Math.round(performance.now() - started) });
 await probe.flush();
 return JSON.stringify(summary);
