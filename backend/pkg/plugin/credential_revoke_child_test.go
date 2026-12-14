@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -64,10 +66,16 @@ func (ic *issuedChain) awaitRevokes(count int) []auditLine {
 // awaitEntry waits until the journal holds an entry for the issue that the check says is so, and returns it.
 func (ic *issuedChain) awaitEntry(operation string, ok func(*journalEntry) bool) *journalEntry {
 	ic.t.Helper()
+	return ic.awaitEntryIn(ic.pm.IssuedCredentials().journal, operation, ok)
+}
+
+// awaitEntryIn is awaitEntry for the journal of a host that was started later over the same records.
+func (ic *issuedChain) awaitEntryIn(journal *leaseJournal, operation string, ok func(*journalEntry) bool) *journalEntry {
+	ic.t.Helper()
 	deadline := time.Now().Add(issuedBackstop) // Only what fails the test.
 	var last string
 	for {
-		entry, err := ic.pm.IssuedCredentials().journal.read(ic.t.Context(), operation)
+		entry, err := journal.read(ic.t.Context(), operation)
 		switch {
 		case err != nil:
 			last = err.Error()
@@ -175,10 +183,13 @@ func TestAnIssuerProcessThatLeavesNoStateIsNeverAsked(t *testing.T) {
 func TestAnIssuerProcessThatCannotBeReachedOrDoesNotAnswerIsAskedAgain(t *testing.T) {
 	for _, key := range []string{"revoke-unavailable", "revoke-hang"} {
 		t.Run(key, func(t *testing.T) {
-			ic := newIssuedChain(t, serveRevoking)
 			clock := newFakeRevokeClockAt(time.Now())
+			// The engine starts when the issuer binds, so its clock is set before the chain loads the plugin.
+			ic := newIssuedChain(t, serveRevoking, func(pm *pluginManager) {
+				engine := pm.IssuedCredentials().revoker
+				engine.clock, engine.unit = clock, func() float64 { return 0.5 }
+			})
 			revoker := ic.pm.IssuedCredentials().revoker
-			revoker.clock, revoker.unit = clock, func() float64 { return 0.5 }
 			id := ic.explicitRecipe(credentialIssuerExplicit, key, nil)
 			ic.bindAndStart(id, "conn-1")
 			ic.awaitServed("conn-1")
@@ -246,4 +257,209 @@ func TestAnIssuerProcessWhoseLoginWasDeletedIsNotAsked(t *testing.T) {
 	require.Empty(t, ic.revokes())
 	require.NotContains(t, fmt.Sprint(ic.calls()), "a-session")
 	ic.requireNoSessionLeaked("a-session")
+}
+
+// openGate lets the issuers whose revocation waits for it (revoke-later) say that the lease is revoked.
+func (ic *issuedChain) openGate() {
+	ic.t.Helper()
+	require.NoError(ic.t, os.WriteFile(ic.gate, []byte("open"), 0o600))
+}
+
+// owedLease makes a lease of an issuer that revokes when the gate is open, serves it, and ends it by deleting its recipe: the first
+// revocation is asked, and the issuer says that it cannot reach the service, so that the lease is owed. It returns the recipe's operation.
+func (ic *issuedChain) owedLease(inputs map[string]credentialhost.CredentialID) string {
+	ic.t.Helper()
+	issuer := credentialIssuerExplicit
+	if inputs != nil {
+		issuer = credentialIssuerExplicitLog
+	}
+	id := ic.explicitRecipe(issuer, "revoke-later", inputs)
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.NoError(ic.t, ic.pm.IssuedCredentials().Delete(ic.t.Context(), id))
+	ic.awaitRevokes(1)
+	ic.awaitEntry(operation, func(entry *journalEntry) bool {
+		return entry.state == leaseOwed && entry.reason == reasonUnreachable && entry.attempts == 1
+	})
+	return operation
+}
+
+// A quit makes the revocations that are due while the issuer still runs: the lease that the consumer was served is revoked, and then the
+// plugins are stopped.
+func TestAQuitMakesTheRevocationThatIsDueBeforeTheIssuerStops(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.Empty(t, ic.revokes())
+
+	ic.pm.Shutdown()
+
+	revokes := ic.revokes()
+	require.Len(t, revokes, 1, "the issuer was asked before it was stopped")
+	require.Equal(t, operation, revokes[0].fields["issue"])
+	entry := ic.awaitEntry(operation, inState(leaseRevoked))
+	require.Equal(t, credentialhost.CauseShutdown, entry.cause)
+}
+
+// A quit with the issuer down returns: what cannot be asked is not waited for, the journal keeps it owed, and the next start, when the
+// issuer runs again, delivers it.
+func TestAQuitWithTheIssuerDownReturnsAndTheNextStartDelivers(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.NoError(t, ic.pm.UnloadPlugin(credentialIssuerPluginID), "the issuer is not running")
+
+	returned := make(chan struct{})
+	go func() {
+		ic.pm.credentialBinds.drainIssued(revokeShutdownBudget)
+		ic.pm.credentialBinds.closeIssued()
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(issuedBackstop): // No verdict depends on it.
+		require.FailNow(t, "the quit did not return")
+	}
+
+	owed := ic.awaitEntry(operation, inState(leaseOwed))
+	require.Equal(t, reasonPluginNotRunning, owed.reason)
+	require.Equal(t, credentialhost.CauseShutdown, owed.cause)
+	require.Empty(t, ic.revokes(), "the issuer was not asked: it was not running")
+
+	next := ic.restart()
+	serveRevoking(next.pm)
+	t.Cleanup(next.pm.credentialBinds.closeIssued)
+	_, err := next.pm.LoadPlugin(credentialIssuerPluginID, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = next.pm.UnloadPlugin(credentialIssuerPluginID) })
+
+	revokes := ic.awaitRevokes(1)
+	require.Equal(t, operation, revokes[0].fields["issue"], "the next start delivers it")
+	ic.awaitEntryIn(next.pm.IssuedCredentials().journal, operation, inState(leaseRevoked))
+}
+
+// An uninstall, a reload or a disable asks the issuer for what it is owed before it stops the plugin.
+func TestAnUninstallAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	operation := ic.owedLease(nil)
+	ic.openGate()
+
+	require.NoError(t, ic.pm.unloadForReinstall(credentialIssuerPluginID, UnloadUninstalled, false))
+
+	require.Len(t, ic.revokes(), 2, "it was asked again, at once, before the plugin was stopped")
+	ic.awaitEntry(operation, inState(leaseRevoked))
+}
+
+// A reset of the credential store asks for what is owed before it erases the store.
+func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	ic.owedLease(nil)
+	ic.openGate()
+
+	began, err := ic.pm.ResetCredentialStore(context.Background())
+
+	require.NoError(t, err)
+	require.True(t, began)
+	require.Len(t, ic.revokes(), 2, "it was asked again, at once, before the store was erased")
+}
+
+// A login that a revocation signs in with is not deleted before the revocation: the delete asks for it, the issuer is served the login,
+// and then the login is deleted.
+func TestADeleteOfALoginAsksForTheRevocationThatSignsInWithIt(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	session := ic.session("a-session")
+	operation := ic.owedLease(map[string]credentialhost.CredentialID{credentialIssuerInput: session})
+	ic.openGate()
+
+	require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), session))
+
+	revokes := ic.revokes()
+	require.Len(t, revokes, 2)
+	require.Equal(t, served("a-session"), revokes[1].fields["session"], "the issuer was served the login before it was deleted")
+	ic.awaitEntry(operation, inState(leaseRevoked))
+	ic.requireNoSessionLeaked("a-session")
+}
+
+// An uninstall of the issuer asks it to revoke what it made and still serves, while its process runs: the lease that the consumer was
+// served is revoked before the plugin stops, within the budget, and the entry says that it is revoked.
+func TestAnUninstallAsksTheIssuerToRevokeTheLeasesItStillServesBeforeItStops(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.Empty(t, ic.revokes())
+
+	require.NoError(t, ic.pm.unloadForReinstall(credentialIssuerPluginID, UnloadUninstalled, false))
+
+	revokes := ic.revokes()
+	require.Len(t, revokes, 1, "the issuer was asked before it was stopped")
+	require.Equal(t, operation, revokes[0].fields["issue"])
+	entry := ic.awaitEntry(operation, inState(leaseRevoked))
+	require.Equal(t, credentialhost.CauseIssuerRemoved, entry.cause)
+}
+
+// A reload keeps what the issuer serves: only what it is owed is asked for, and the lease that is served is left to the plugin that comes
+// back.
+func TestAReloadAsksTheIssuerForWhatItIsOwedAndLeavesWhatItServes(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	id := ic.explicitRecipe(credentialIssuerExplicit, "revoke-ok", nil)
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+
+	require.NoError(t, ic.pm.unloadForReinstall(credentialIssuerPluginID, UnloadReloaded, false))
+
+	require.Empty(t, ic.revokes(), "the lease that is served is not revoked for a reload")
+	require.Equal(t, leaseServing, ic.awaitEntry(operation, inState(leaseServing)).state)
+}
+
+// A plugin installed under the ID of one that was uninstalled is never asked to revoke what the first one made: the lease that its issuer
+// still served when it was removed could not be revoked (the login was rejected), and ends as failed, because its issuer was removed, with
+// nothing that the issuer gave left; the namesake's bind wakes nothing of it.
+func TestAPluginInstalledUnderTheIDOfAnUninstalledIssuerIsNeverAskedToRevokeWhatTheFirstMade(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	session := ic.session(credentialIssuerRejectedSession + "first")
+	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.Empty(t, ic.revokes())
+
+	// The plugin is uninstalled: asked to revoke what it still serves, which its service refuses, stopped, and its records erased.
+	require.NoError(t, ic.pm.unloadForReinstall(credentialIssuerPluginID, UnloadUninstalled, false))
+	ic.awaitEntry(operation, func(entry *journalEntry) bool { return entry.state == leaseOwed && entry.reason == reasonSignIn })
+	require.NoError(t, ic.pm.notifyUninstalled(t.Context(), credentialIssuerPluginID))
+	asked := len(ic.revokes())
+	require.Equal(t, 1, asked, "the issuer was asked once, while it ran")
+
+	// A plugin of the same ID is installed after it and bound.
+	ic.loadIssuer(t)
+	ic.pm.IssuedCredentials().settleIssuer(t.Context(), credentialIssuerPluginID)
+
+	require.Len(t, ic.revokes(), asked, "the namesake was not asked to revoke the lease of the plugin that was removed")
+	entry := ic.awaitEntry(operation, inState(leaseFailed))
+	require.Equal(t, reasonIssuerRemoved, entry.reason)
+	require.Nil(t, entry.secret, "nothing that the issuer gave is left")
+	ic.pm.IssuedCredentials().revoker.mu.Lock()
+	defer ic.pm.IssuedCredentials().revoker.mu.Unlock()
+	require.Empty(t, ic.pm.IssuedCredentials().revoker.items, "and the engine holds nothing of it")
+}
+
+// A disable asks the issuer for what it is owed before it stops the plugin, as an uninstall does, and keeps what is served.
+func TestADisableAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
+	ic := newIssuedChain(t, serveRevoking)
+	operation := ic.owedLease(nil)
+	ic.openGate()
+
+	_, err := ic.pm.SetPluginEnabled(credentialIssuerPluginID, false)
+
+	require.NoError(t, err)
+	require.Len(t, ic.revokes(), 2, "it was asked again, at once, before the plugin was stopped")
+	ic.awaitEntry(operation, inState(leaseRevoked))
 }

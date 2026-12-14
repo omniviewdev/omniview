@@ -183,6 +183,10 @@ func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (bool, error)
 	if stored == nil {
 		return false, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
 	}
+	if b.issued != nil {
+		// What is owed to be revoked signs in with credentials that the reset erases: it is asked before the reset takes the turn.
+		b.issued.settleAll(ctx)
+	}
 	if err := b.reading.enter(ctx); err != nil {
 		return false, storedFailure(err)
 	}

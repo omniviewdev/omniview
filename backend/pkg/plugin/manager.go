@@ -569,6 +569,9 @@ func (pm *pluginManager) Shutdown() {
 	}
 	pm.recordsMu.Unlock()
 
+	// The leases of the issuers that revoke are ended while the issuers still run.
+	pm.credentialBinds.drainIssued(revokeShutdownBudget)
+
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",
 		trace.WithAttributes(attribute.Int("plugin_count", len(snapshot))))
 	shutdownFailures := 0

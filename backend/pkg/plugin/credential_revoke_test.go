@@ -235,20 +235,18 @@ func newRevokeRigOver(t *testing.T, f *issuedFixture, issuer string, inputs map[
 	return rig
 }
 
-// attach puts the fake clock in the engine and the journal of the fixture's current recipes, and makes the backend over them.
+// attach puts the fake clock in the engine and the journal of the fixture's current recipes, and makes the backend over them, as the host makes it.
 func (rig *revokeRig) attach() {
 	f := rig.issuedFixture
 	f.issued.revoker.clock = rig.clock
 	f.issued.revoker.unit = func() float64 { return 0.5 }
 	f.issued.journal.now = rig.clock.Now
-	rig.backend = issuedBackend{
-		processOf: f.processOf, source: func() credentialhost.LeaseSource {
-			if f.source != nil {
-				return f.source()
-			}
-			return &credentialRouter{stored: f.stored, issued: f.issued.Cache(), pins: nil}
-		}, logger: f.records.logger, journal: f.issued.journal, revoker: f.issued.revoker,
-	}
+	rig.backend = f.issued.backendOver(func() credentialhost.LeaseSource {
+		if f.source != nil {
+			return f.source()
+		}
+		return &credentialRouter{stored: f.stored, issued: f.issued.Cache(), pins: nil}
+	})
 }
 
 // bindExplicit binds the plugin as one whose issuer revokes: it keeps the inputs that its bind has.
@@ -984,39 +982,57 @@ func TestARestartedHostRevokesWhatTheJournalHoldsAndLeavesWhatItServes(t *testin
 	require.Equal(t, leaseServing, rig.entry(served).state, "a lease that this run serves is not touched")
 }
 
-// A barrier returns when the leases that it waits for are settled, or when its caller gives up.
+// A barrier returns when the leases that it waits for are settled, or when its caller gives up. A lease that is under way is one that it waits
+// for, and one that it does not match is not.
 func TestTheBarrierReturnsWhenTheLeasesAreSettledOrTheCallerGivesUp(t *testing.T) {
 	rig := newRevokeRig(t)
-	rig.answering(failing(status.Error(codes.Unavailable, "")))
-	call, issued := rig.lease(1)
-	rig.retire(call, issued, credentialhost.CauseWithdrawn)
-	rig.quiet()
+	entered := make(chan struct{}, 2)
+	gates := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	opened := [2]func(){sync.OnceFunc(func() { close(gates[0]) }), sync.OnceFunc(func() { close(gates[1]) })}
+	t.Cleanup(func() { opened[0](); opened[1]() }) // A test that fails before it opens them does not leave the issuer's calls hanging.
+	var asked atomic.Int32
+	rig.answering(func(revokeCall) (credential.Observation, error) {
+		gate := gates[asked.Add(1)-1]
+		entered <- struct{}{}
+		<-gate
+		return revoked()
+	})
 	mine := func(info revokeInfo) bool { return info.recipe == rig.id }
 	other := func(revokeInfo) bool { return false }
+	held := func() int {
+		rig.issued.revoker.mu.Lock()
+		defer rig.issued.revoker.mu.Unlock()
+		return len(rig.issued.revoker.items)
+	}
+	awaitEntered := func(what string) {
+		select {
+		case <-entered:
+		case <-time.After(30 * time.Second): // No verdict depends on it.
+			require.FailNow(t, what)
+		}
+	}
 
-	rig.issued.revoker.settle(t.Context(), other)
-
+	call, issued := rig.lease(1)
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	awaitEntered("the issuer was not asked to revoke the first lease")
+	rig.issued.revoker.settle(t.Context(), other) // A barrier that matches nothing returns, though a lease is under way.
 	waited := make(chan struct{})
-	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
-		rig.issued.revoker.settle(ctx, mine)
+		rig.issued.revoker.settle(t.Context(), mine)
 		close(waited)
 	}()
-	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
-	rig.clock.Advance(2 * time.Second)
+	opened[0]() // The issuer answers.
 	select {
 	case <-waited:
 	case <-time.After(30 * time.Second): // No verdict depends on it.
 		require.FailNow(t, "the barrier did not return when the lease was settled")
 	}
-	cancel()
 	require.Equal(t, leaseRevoked, rig.entry(call).state)
 
-	parked, parkedIssued := rig.lease(2)
-	rig.unbind(issuerOne)
-	rig.retire(parked, parkedIssued, credentialhost.CauseWithdrawn)
-	rig.quiet()
-	ctx, cancel = context.WithCancel(t.Context())
+	second, secondIssued := rig.lease(2)
+	rig.retire(second, secondIssued, credentialhost.CauseWithdrawn)
+	awaitEntered("the issuer was not asked to revoke the second lease")
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		rig.issued.revoker.settle(ctx, mine)
@@ -1028,7 +1044,10 @@ func TestTheBarrierReturnsWhenTheLeasesAreSettledOrTheCallerGivesUp(t *testing.T
 	case <-time.After(30 * time.Second): // No verdict depends on it.
 		require.FailNow(t, "the barrier did not return when its caller gave up")
 	}
-	require.Equal(t, leaseOwed, rig.entry(parked).state, "what it waited for is still owed")
+	require.Equal(t, 1, held(), "what it waited for is still under way")
+	opened[1]()
+	rig.quiet()
+	require.Equal(t, leaseRevoked, rig.entry(second).state)
 }
 
 // Closing the engine ends an attempt that is under way and records nothing of it: the lease stays as the journal has it.
@@ -1182,7 +1201,9 @@ func TestEveryWayThatTheHostEndsALeaseTellsTheEngineWhy(t *testing.T) {
 		cause credentialhost.RetireCause
 	}{
 		{"the recipe is deleted", func(t *testing.T, rig *revokeRig) { require.NoError(t, rig.issued.Delete(t.Context(), rig.id)) }, credentialhost.CauseRecipeDeleted},
-		{"the issuer's plugin is uninstalled", func(_ *testing.T, rig *revokeRig) { rig.issued.forgetPlugin(issuerOne) }, credentialhost.CauseIssuerRemoved},
+		// The uninstall asks the issuer to revoke what it serves while it runs (the cache retires the leases for the removal); what the erase of its
+		// records finds after that is dropped with the issuer (forgetPlugin, below).
+		{"the issuer's plugin is uninstalled", func(_ *testing.T, rig *revokeRig) { rig.issued.retireIssuer(issuerOne) }, credentialhost.CauseIssuerRemoved},
 		{"the consumer's plugin is uninstalled", func(_ *testing.T, rig *revokeRig) { rig.issued.forgetPlugin(issuedConsumer) }, credentialhost.CauseConsumerRemoved},
 		{"the store is reset", func(_ *testing.T, rig *revokeRig) { rig.issued.forgetAll() }, credentialhost.CauseStoreReset},
 	}
@@ -1254,4 +1275,751 @@ func TestAnAttemptThatLearnsTheLoginsOfALeaseDoesNotRaceWithTheBarriers(t *testi
 		require.False(t, stalled, "the attempt did not end in round %d", round)
 		require.Equal(t, leaseRevoked, rig.entry(call).state)
 	}
+}
+
+// The host ends its leases while the issuers still run: the cache is closed, the issues that are under way land and the revocations that
+// are due are made, and Drain returns when they are, or when the budget ends.
+func TestDrainMakesTheRevocationsThatAreDueAndLetsAnIssueThatIsUnderWayLandAndBeRevoked(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.clock = newFakeRevokeClockAt(time.Now()) // The cache reads the wall clock, and so does the lease that it is given.
+	rig.attach()
+	left, leftIssued := rig.lease(1)
+	entered, gate := make(chan struct{}), make(chan struct{})
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		close(entered)
+		<-gate
+		lease := credential.Issued(credential.Material{"token": []byte("late")}, credential.Until(time.Now().Add(time.Hour)))
+		lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+		return lease, nil
+	}
+	leased := make(chan error, 1)
+	go func() {
+		_, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+		leased <- err
+	}()
+	<-entered
+	// The cache is closed when its subscribers are told that the credential is gone: the issue is let land after that, and not before.
+	var closedOnce sync.Once
+	closed := make(chan struct{})
+	_, unsubscribe, err := rig.issued.Cache().Subscribe(t.Context(), who(issuedConsumer), rig.id, func(next credential.Replacement) {
+		if next.Status == credential.StatusUnbound {
+			closedOnce.Do(func() { close(closed) })
+		}
+	})
+	require.NoError(t, err)
+	defer unsubscribe()
+	rig.retire(left, leftIssued, credentialhost.CauseShutdown)
+	drained := make(chan struct{})
+	go func() {
+		rig.issued.Drain(t.Context())
+		close(drained)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the drain did not close the cache")
+	}
+
+	close(gate)
+	select {
+	case <-drained:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the drain did not return")
+	}
+
+	require.Error(t, <-leased, "the lease that landed after the cache closed is not served")
+	require.Equal(t, leaseRevoked, rig.entry(left).state)
+	requests := rig.client.asked()
+	require.Len(t, requests, 2, "the issue of the first lease, and the one that landed after the cache closed")
+	landed, err := rig.issued.journal.read(t.Context(), requests[1].OperationID)
+	require.NoError(t, err)
+	require.Equal(t, leaseRevoked, landed.state, "and was revoked: the issuer was asked to end what it made")
+	require.Len(t, rig.revokeCalls(), 2)
+	_, err = rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable, "and the cache is closed")
+}
+
+// A login is not deleted before the revocation that signs in with it has been made: the delete waits for it.
+func TestADeleteOfALoginWaitsForTheRevocationThatSignsInWithIt(t *testing.T) {
+	rig, cf, parent := newLoginRig(t)
+	call, issued := rig.lease(1)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var read string
+	rig.readsLogin(cf, func(login string) (credential.Observation, error) {
+		close(entered)
+		<-release
+		read = login
+		return revoked()
+	})
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	<-entered
+	deleted := make(chan error, 1)
+	go func() { deleted <- cf.stored.Delete(t.Context(), parent) }()
+	close(release)
+
+	select {
+	case err := <-deleted:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the delete did not return")
+	}
+
+	require.Equal(t, leaseRevoked, rig.entry(call).state)
+	require.Equal(t, "the-login", read)
+	_, err := cf.stored.Info(t.Context(), parent)
+	require.ErrorIs(t, err, ErrCredentialNotFound, "and then it is gone")
+}
+
+// settleIssuer asks, now, for what the issuer is owed, whatever the wait that the engine had planned, and does not wait for a lease that
+// is parked.
+func TestSettleIssuerAsksNowAndDoesNotWaitForWhatIsParked(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	owed, owedIssued := rig.lease(1)
+	rig.retire(owed, owedIssued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+	require.Len(t, rig.revokeCalls(), 1)
+	rig.bindExplicit(issuerTwo)
+	parkedCall := rig.issueCall(2)
+	parkedCall.Recipe.Issuer.Plugin = issuerTwo
+	parkedIssued, err := rig.backend.Issue(t.Context(), parkedCall)
+	require.NoError(t, err)
+	rig.unbind(issuerTwo)
+	expiry, _ := parkedIssued.Expiry.ExpiresAt()
+	rig.backend.Retire(credentialhost.RetireCall{
+		Recipe: parkedCall.Recipe, Consumer: parkedCall.Consumer, Credential: parkedCall.Credential, Operation: parkedCall.Operation,
+		Cause: credentialhost.CauseWithdrawn, Handle: parkedCall.Handle, Revision: 2, Expiry: expiry, State: parkedIssued.State,
+	})
+	rig.quiet()
+	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
+
+	rig.issued.settleIssuer(t.Context(), issuerTwo)
+	require.Len(t, rig.revokeCalls(), 1, "a lease that is parked is not waited for, and its issuer was not asked")
+	rig.issued.settleIssuer(t.Context(), issuerOne)
+
+	require.Equal(t, leaseRevoked, rig.entry(owed).state, "the issuer was asked again at once: the clock did not move")
+	require.Len(t, rig.revokeCalls(), 2)
+}
+
+// settleAll asks, now, for everything that is owed.
+func TestSettleAllAsksNowForEverythingThatIsOwed(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	var calls []credentialhost.IssueCall
+	for n := 1; n <= 3; n++ {
+		call, issued := rig.lease(n)
+		rig.retire(call, issued, credentialhost.CauseWithdrawn)
+		calls = append(calls, call)
+	}
+	rig.quiet()
+	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
+
+	rig.issued.settleAll(t.Context())
+
+	for _, call := range calls {
+		require.Equal(t, leaseRevoked, rig.entry(call).state)
+	}
+}
+
+// A lease that the cache retires for the removal of an issuer that runs is revoked as any other is; one that it retires after the plugin is
+// gone has nobody to ask, and is given up at once, as failed because its issuer was removed, with no call and nothing kept of what the
+// issuer gave.
+func TestALeaseRetiredForTheRemovalOfAnIssuerIsRevokedWhileItRunsAndGivenUpWhenItDoesNot(t *testing.T) {
+	rig := newRevokeRig(t)
+	running, runningIssued := rig.lease(1)
+	rig.retire(running, runningIssued, credentialhost.CauseIssuerRemoved)
+	rig.quiet()
+	require.Equal(t, leaseRevoked, rig.entry(running).state)
+	require.Len(t, rig.revokeCalls(), 1, "the issuer ran, and was asked")
+
+	gone, goneIssued := rig.lease(2)
+	rig.unbind(issuerOne)
+	rig.retire(gone, goneIssued, credentialhost.CauseIssuerRemoved)
+	rig.quiet()
+
+	entry := rig.entry(gone)
+	require.Equal(t, leaseFailed, entry.state)
+	require.Equal(t, reasonIssuerRemoved, entry.reason)
+	require.Len(t, rig.revokeCalls(), 1, "nobody was asked for the lease of the plugin that was gone")
+	rig.issued.revoker.mu.Lock()
+	defer rig.issued.revoker.mu.Unlock()
+	require.Empty(t, rig.issued.revoker.items, "and the engine holds nothing of it")
+}
+
+// The engine holds nothing for an issuer that was removed, so a plugin installed under its ID is never asked to revoke what the first one
+// made: what was owed for it, and what an attempt that was under way would have recorded, is dropped, and the namesake's bind wakes nothing.
+func TestTheEngineHoldsNothingForAnIssuerThatWasRemovedSoANamesakeIsNeverAskedForWhatItMade(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	owed, owedIssued := rig.lease(1)
+	rig.retire(owed, owedIssued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+	require.Len(t, rig.revokeCalls(), 1)
+	require.Equal(t, leaseOwed, rig.entry(owed).state)
+
+	rig.issued.revoker.forgetIssuer(issuerOne, []string{owed.Operation}) // Its retirement came before the erase: the engine holds it, and drops it.
+	rig.unbind(issuerOne)
+	rig.bindExplicit(issuerOne) // A plugin of the same ID, installed after it, and bound.
+	rig.answering(func(revokeCall) (credential.Observation, error) { return revoked() })
+	rig.issued.revoker.wakeIssuer(issuerOne)
+	rig.quiet()
+
+	require.Len(t, rig.revokeCalls(), 1, "the namesake was not asked to revoke the lease of the plugin that was removed")
+	rig.issued.revoker.mu.Lock()
+	defer rig.issued.revoker.mu.Unlock()
+	require.Empty(t, rig.issued.revoker.items)
+	require.Empty(t, rig.issued.revoker.refused, "and a retirement that the engine held is not one that it refuses when it comes")
+}
+
+// A barrier of an issuer does not wait for a lease whose issuer is not running: it is owed for as long as that lasts, which the caller
+// cannot bear to wait for, and the barrier returns with it still owed.
+func TestTheBarrierOfAnIssuerDoesNotWaitForALeaseWhoseIssuerDoesNotRun(t *testing.T) {
+	rig := newRevokeRig(t)
+	call, issued := rig.lease(1)
+	rig.unbind(issuerOne)
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		rig.issued.settleIssuer(ctx, issuerOne)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second): // Its own budget is ten seconds, which a barrier that waits for what is parked takes whole; no verdict depends on this.
+		cancel()
+		<-done
+		require.FailNow(t, "the barrier waited for a lease whose issuer is not running")
+	}
+
+	require.Equal(t, leaseOwed, rig.entry(call).state, "it is still owed")
+	require.Empty(t, rig.revokeCalls())
+}
+
+// A barrier of a login does not wait for a lease that is known to read no login: it is owed for as long as its issuer cannot be reached, and a
+// delete of a login that it does not read has no reason to wait for it.
+func TestTheBarrierOfALoginDoesNotWaitForALeaseThatReadsNoLogin(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	call, issued := rig.lease(1)
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	rig.quiet()
+	require.Len(t, rig.revokeCalls(), 1)
+
+	done := make(chan struct{})
+	go func() {
+		rig.issued.settleLogin(t.Context(), "a-login-that-the-lease-does-not-read")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second): // Its own budget is ten seconds; no verdict depends on this.
+		require.FailNow(t, "the barrier waited for a lease that reads no login")
+	}
+
+	require.Len(t, rig.revokeCalls(), 1, "and it asked for nothing: the login is not the lease's")
+}
+
+// A barrier of an issuer asks for every lease that the issuer made, the one that is left alone for the replacement grace too: after the plugin
+// stops nobody can revoke it, so the grace is not waited for.
+func TestTheBarrierOfAnIssuerAsksForALeaseThatIsLeftAloneForTheGrace(t *testing.T) {
+	rig := newRevokeRig(t)
+	call, issued := rig.lease(1)
+	rig.retire(call, issued, credentialhost.CauseReplaced)
+	rig.quiet()
+	require.Empty(t, rig.revokeCalls(), "a replaced lease is left alone for the grace")
+
+	rig.issued.settleIssuer(t.Context(), issuerOne) // The plugin is about to stop.
+
+	require.Len(t, rig.revokeCalls(), 1)
+	require.Equal(t, leaseRevoked, rig.entry(call).state)
+}
+
+// The erase of the records of an issuer's plugin calls the hook that makes the host forget it. A lease that is held in memory only (its entry
+// could not be written) is dropped by it with what the issuer gave, so that a plugin installed under the same ID is never asked to revoke it.
+func TestTheEraseOfAnIssuersRecordsDropsWhatTheEngineHoldsOfItInMemory(t *testing.T) {
+	rig := newRevokeRig(t)
+	rig.store.down.Store(true) // The journal cannot be written: the lease is held in memory only.
+	rig.answering(failing(status.Error(codes.Unavailable, "")))
+	_, err := rig.backend.Issue(t.Context(), rig.issueCall(1))
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable, "a lease that cannot be written down is not served")
+	rig.quiet()
+	require.Len(t, rig.revokeCalls(), 1)
+	r := rig.issued.revoker
+	r.mu.Lock()
+	held := len(r.items)
+	r.mu.Unlock()
+	require.Equal(t, 1, held, "the lease is held in memory, with what the issuer gave")
+
+	rig.records.erased(issuerOne) // What the erase of the plugin's records calls.
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	require.Empty(t, r.items, "nothing of what the issuer gave is left for a plugin installed under its ID")
+}
+
+// The same hook ends an attempt that is under way, which records nothing of what the issuer answers: the entry stays as it was.
+func TestTheEraseOfAnIssuersRecordsEndsAnAttemptThatIsUnderWayAndRecordsNothingOfIt(t *testing.T) {
+	rig := newRevokeRig(t)
+	entered := make(chan struct{})
+	rig.client.mu.Lock()
+	rig.client.revokeWith = func(ctx context.Context, _ credential.LeaseOperation) (credential.Observation, error) {
+		close(entered)
+		select {
+		case <-ctx.Done():
+			return credential.Observation{}, ctx.Err()
+		case <-time.After(30 * time.Second): // No verdict depends on it: a call that the hook did not end is the failure.
+			return revoked()
+		}
+	}
+	rig.client.mu.Unlock()
+	call, issued := rig.lease(1)
+	rig.retire(call, issued, credentialhost.CauseWithdrawn)
+	<-entered
+
+	rig.records.erased(issuerOne)
+	rig.quiet()
+
+	r := rig.issued.revoker
+	r.mu.Lock()
+	held := len(r.items)
+	r.mu.Unlock()
+	require.Zero(t, held, "the attempt that was under way is ended and dropped")
+	require.Equal(t, leaseServing, rig.entry(call).state, "and nothing of it was recorded")
+}
+
+// A barrier waits for a lease that is under way, or that is due and waits for nothing but a place among the attempts: not for one that waits for
+// something that time does not bring, or that was put off to a later time.
+func TestALeaseIsOwedToABarrierWhenItIsUnderWayOrDueAndNotParked(t *testing.T) {
+	now := time.Date(2030, time.March, 1, 12, 0, 0, 0, time.UTC)
+	for name, row := range map[string]struct {
+		item revokeItem
+		owed bool
+	}{
+		"under way":                          {revokeItem{flying: true, nextAt: now.Add(time.Hour)}, true},
+		"under way, and parked":              {revokeItem{flying: true, parked: true}, true},
+		"due now":                            {revokeItem{nextAt: now}, true},
+		"overdue":                            {revokeItem{nextAt: now.Add(-time.Minute)}, true},
+		"put off to a later time":            {revokeItem{nextAt: now.Add(time.Nanosecond)}, false},
+		"parked":                             {revokeItem{parked: true}, false},
+		"parked, and its instant has come":   {revokeItem{parked: true, nextAt: now.Add(-time.Minute)}, false},
+		"due, with no instant planned":       {revokeItem{}, true},
+		"put off to a later time and parked": {revokeItem{parked: true, nextAt: now.Add(time.Hour)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, row.owed, row.item.owedAt(now))
+		})
+	}
+}
+
+// A barrier asks for what it matches once, now, and does not wait for what is put off after that: the retry that the answer of an issuer planned,
+// and the retry of a verdict that could not be written, are left to the engine and the journal, as at the end of the host. The caller is not made
+// to wait the whole of its budget for a lease that no wait of the barrier can settle.
+func TestABarrierDoesNotWaitForALeaseThatWasPutOffToALaterTime(t *testing.T) {
+	barriers := map[string]func(ctx context.Context, rig *revokeRig){
+		"of an issuer": func(ctx context.Context, rig *revokeRig) { rig.issued.settleIssuer(ctx, issuerOne) },
+		"of a reset":   func(ctx context.Context, rig *revokeRig) { rig.issued.settleAll(ctx) },
+	}
+	causes := map[string]func(rig *revokeRig){
+		"the issuer cannot be reached":  func(rig *revokeRig) { rig.answering(failing(status.Error(codes.Unavailable, ""))) },
+		"the verdict cannot be written": func(rig *revokeRig) { rig.store.down.Store(true) },
+	}
+	for barrierName, barrier := range barriers {
+		for causeName, cause := range causes {
+			t.Run(barrierName+" and "+causeName, func(t *testing.T) {
+				rig := newRevokeRig(t)
+				call, issued := rig.lease(1)
+				cause(rig)
+				rig.retire(call, issued, credentialhost.CauseWithdrawn)
+				rig.quiet()
+				asked := len(rig.revokeCalls())
+				require.Equal(t, 1, asked, "the lease was tried, and put off")
+
+				done := make(chan struct{})
+				go func() {
+					barrier(t.Context(), rig)
+					close(done)
+				}()
+				select {
+				case <-done:
+				case <-time.After(5 * time.Second): // The budget of a barrier is ten seconds or more, which one that waits for what is put off takes whole; no verdict depends on this.
+					require.FailNow(t, "the barrier waited for a lease that was put off to a later time")
+				}
+
+				rig.issued.revoker.mu.Lock()
+				defer rig.issued.revoker.mu.Unlock()
+				require.Len(t, rig.issued.revoker.items, 1, "and the lease is still owed")
+			})
+		}
+	}
+}
+
+// issuingRig is a host whose issuer makes a lease of an hour for each issue: the cache reads the wall clock, and the lease that the issuer
+// makes and the clock of the engine are by it.
+func issuingRig(t *testing.T) *revokeRig {
+	t.Helper()
+	rig := newRevokeRig(t)
+	rig.clock = newFakeRevokeClockAt(time.Now())
+	rig.attach()
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
+		lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+		return lease, nil
+	}
+	return rig
+}
+
+// heldLease is a host whose issuer made a lease that a caller holds a copy of.
+func heldLease(t *testing.T) (*revokeRig, credential.Lease) {
+	t.Helper()
+	rig := issuingRig(t)
+	held, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+	require.NoError(t, err)
+	return rig, held
+}
+
+// The removal of an issuer's plugin has the leases that it made revoked before the plugin stops, those that a caller still holds a copy of too:
+// the cache retires such a lease when the last copy is given back, and the removal waits for that, within its budget, and then for the revocation.
+func TestAnUninstallWaitsForTheLeaseThatACallerHoldsACopyOfAndHasItRevokedBeforeTheIssuerStops(t *testing.T) {
+	rig, held := heldLease(t)
+	entered, gate := make(chan struct{}, 1), make(chan struct{})
+	opened := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(opened)
+	rig.answering(func(revokeCall) (credential.Observation, error) {
+		entered <- struct{}{}
+		<-gate
+		return revoked()
+	})
+	var closedOnce sync.Once
+	ended := make(chan struct{})
+	_, unsubscribe, err := rig.issued.Cache().Subscribe(t.Context(), who(issuedConsumer), rig.id, func(next credential.Replacement) {
+		if next.Status == credential.StatusUnbound {
+			closedOnce.Do(func() { close(ended) })
+		}
+	})
+	require.NoError(t, err)
+	defer unsubscribe()
+
+	drained := make(chan struct{})
+	go func() {
+		rig.issued.drainIssuer(t.Context(), issuerOne)
+		close(drained)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the removal did not end the lease")
+	}
+	require.Empty(t, rig.revokeCalls(), "a copy is out: the lease is retired when it is given back")
+
+	rig.issued.Cache().Release(held)
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the issuer was not asked to revoke the lease when the copy was given back")
+	}
+	select {
+	case <-drained:
+		require.FailNow(t, "the removal went on before the issuer had revoked the lease")
+	default:
+	}
+	opened()
+
+	select {
+	case <-drained:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the removal did not return")
+	}
+	require.Len(t, rig.revokeCalls(), 1, "the issuer revoked the lease before the removal returned, which is before the plugin stops")
+	operation := rig.client.asked()[0].OperationID
+	entry, err := rig.issued.journal.read(t.Context(), operation)
+	require.NoError(t, err)
+	require.Equal(t, leaseRevoked, entry.state)
+	require.Equal(t, credentialhost.CauseIssuerRemoved, entry.cause)
+}
+
+// A copy that a caller gives back after the removal of the issuer's plugin is done, because the removal could not wait for it, tells nobody: the
+// lease that it holds is given up with the plugin's records, and no plugin is asked to revoke it, a stopped one or one that was installed under the
+// same ID after it.
+func TestACopyThatIsGivenBackAfterTheIssuerWasRemovedTellsNobodyToRevokeTheLease(t *testing.T) {
+	for name, namesake := range map[string]bool{"the plugin is not bound": false, "a plugin of the same ID is bound": true} {
+		t.Run(name, func(t *testing.T) {
+			rig, held := heldLease(t)
+			rig.issued.retireIssuer(issuerOne) // The removal ends the lease, and the copy that is out keeps it from being retired.
+			rig.unbind(issuerOne)              // The plugin stops.
+			rig.issued.forgetPlugin(issuerOne) // Its records are erased.
+			if namesake {
+				rig.bindExplicit(issuerOne) // A plugin of the same ID is installed after it, and bound.
+			}
+
+			rig.issued.Cache().Release(held)
+			rig.quiet()
+
+			require.Empty(t, rig.revokeCalls(), "nobody was asked to revoke the lease of the plugin that was removed")
+			rig.issued.revoker.mu.Lock()
+			defer rig.issued.revoker.mu.Unlock()
+			require.Empty(t, rig.issued.revoker.items, "and the engine holds nothing of it")
+		})
+	}
+}
+
+// pausedRetire is the backend of a cache whose Retire waits, before it tells the engine, until the test lets it go: the call that the cache
+// makes when the last copy of a lease is given back, held up on its way.
+type pausedRetire struct {
+	issuedBackend
+	entered chan struct{}
+	proceed chan struct{}
+	once    sync.Once
+}
+
+func (p *pausedRetire) Retire(call credentialhost.RetireCall) {
+	p.once.Do(func() { close(p.entered) })
+	<-p.proceed
+	p.issuedBackend.Retire(call)
+}
+
+// A retirement that is under way when the records of the issuer's plugin are erased cannot be taken back by the cache: the last copy was given
+// back, and the call to the engine is held up until after the removal is done, and a plugin of the same ID has been installed and bound. The
+// engine refuses it when it comes, and no plugin is asked to revoke the lease.
+func TestARetirementThatIsUnderWayWhenTheIssuerIsErasedIsRefusedWhenItComesAndNoPluginIsAskedForTheLease(t *testing.T) {
+	for name, namesake := range map[string]bool{"the plugin is not bound": false, "a plugin of the same ID is bound": true} {
+		t.Run(name, func(t *testing.T) {
+			rig := newRevokeRig(t)
+			rig.clock = newFakeRevokeClockAt(time.Now())
+			rig.attach()
+			rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+				lease := credential.Issued(credential.Material{"token": []byte("token-" + request.OperationID)}, credential.Until(time.Now().Add(time.Hour)))
+				lease.IssuerPrivateState = []byte("state-of-" + request.OperationID)
+				return lease, nil
+			}
+			paused := &pausedRetire{issuedBackend: rig.backend, entered: make(chan struct{}), proceed: make(chan struct{})}
+			rig.issued.cache.Close()
+			rig.issued.cache = credentialhost.NewLeaseCache(paused, issuedBook{issued: rig.issued})
+			release := sync.OnceFunc(func() { close(paused.proceed) })
+			t.Cleanup(release)
+			held, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+			require.NoError(t, err)
+
+			rig.issued.retireIssuer(issuerOne) // The removal ends the lease, and the copy that is out keeps it from being retired.
+			given := make(chan struct{})
+			go func() {
+				rig.issued.Cache().Release(held)
+				close(given)
+			}()
+			select {
+			case <-paused.entered: // The last copy is given back, and the call to the engine is held up.
+			case <-time.After(30 * time.Second): // No verdict depends on it.
+				require.FailNow(t, "the lease was not retired when the copy was given back")
+			}
+			rig.issued.drainIssuer(canceled(t), issuerOne) // The budget of the removal is over, and the retirement is not.
+			rig.unbind(issuerOne)                          // The plugin stops.
+			rig.issued.forgetPlugin(issuerOne)             // Its records are erased.
+			if namesake {
+				rig.bindExplicit(issuerOne) // A plugin of the same ID is installed after it, and bound.
+			}
+
+			release() // The retirement goes on.
+			select {
+			case <-given:
+			case <-time.After(30 * time.Second): // No verdict depends on it.
+				require.FailNow(t, "the copy was not given back")
+			}
+			rig.quiet()
+
+			require.Empty(t, rig.revokeCalls(), "nobody was asked to revoke the lease of the plugin that was removed")
+			rig.issued.revoker.mu.Lock()
+			defer rig.issued.revoker.mu.Unlock()
+			require.Empty(t, rig.issued.revoker.items, "and the engine holds nothing of it")
+			require.Empty(t, rig.issued.revoker.refused, "nor remembers that it refused it")
+		})
+	}
+}
+
+// canceled is a context that has ended.
+func canceled(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
+}
+
+// The removal of an issuer's plugin fences its issuers before it does anything else: a caller that reads its credential again while the
+// removal waits, which the removal's own retirement tells it to do, is answered unavailable, and is not given a lease that nobody would have
+// revoked before the plugin stops. An issue that was under way is not ended, and is waited for: what it made is revoked like the rest.
+func TestAnUninstallFencesTheIssuerSoThatNothingNewIsMadeAndWaitsForTheIssueThatIsUnderWayAndHasItRevoked(t *testing.T) {
+	rig := issuingRig(t)
+	issue := rig.onIssue
+	entered, proceed := make(chan struct{}, 4), make(chan struct{})
+	release := sync.OnceFunc(func() { close(proceed) })
+	t.Cleanup(release)
+	rig.onIssue = func(request credential.IssueRequest) (credential.IssueResult, error) {
+		entered <- struct{}{}
+		<-proceed
+		return issue(request)
+	}
+	reads := make(chan error, 1)
+	go func() {
+		lease, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+		if err == nil {
+			rig.issued.Cache().Release(lease)
+		}
+		reads <- err
+	}()
+	select {
+	case <-entered: // The issue is under way, at the issuer.
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the issuer was not asked for the lease")
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		rig.issued.drainIssuer(t.Context(), issuerOne)
+		close(drained)
+	}()
+	select {
+	case err := <-reads:
+		require.ErrorIs(t, err, credentialhost.ErrUnavailable, "the caller that waited for the issue is not given another")
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the caller that waited for the issue was not answered")
+	}
+	waitsInside(t, "(*LeaseCache).AwaitRetired", "select") // The removal waits for the issue that is under way.
+	_, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable, "a caller that reads again while the removal waits is refused")
+	require.Empty(t, entered, "and the issuer is not asked for another lease")
+	_, _, err = rig.issued.Cache().Subscribe(t.Context(), who(issuedConsumer), rig.id, func(credential.Replacement) {})
+	require.ErrorIs(t, err, credentialhost.ErrUnavailable, "nor is an entry made for the recipe, which a subscription would make")
+	select {
+	case <-drained:
+		require.FailNow(t, "the removal went on before the issue under way had landed")
+	default:
+	}
+
+	release()
+	select {
+	case <-drained:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the removal did not return")
+	}
+	require.Len(t, rig.client.asked(), 1, "the issuer was asked for one lease")
+	require.Len(t, rig.revokeCalls(), 1, "and to revoke it, before the removal returned, which is before the plugin stops")
+	entry, err := rig.issued.journal.read(t.Context(), rig.client.asked()[0].OperationID)
+	require.NoError(t, err)
+	require.Equal(t, leaseRevoked, entry.state)
+	require.Equal(t, credentialhost.CauseDiscarded, entry.cause, "as a lease that landed when nobody wanted it")
+}
+
+// pausedIssue is the backend of a cache whose Issue waits, before it asks the issuer, until the test lets it go: an attempt that was started
+// and has not reached the issuer.
+type pausedIssue struct {
+	issuedBackend
+	entered chan struct{}
+	proceed chan struct{}
+	once    sync.Once
+}
+
+func (p *pausedIssue) Issue(ctx context.Context, call credentialhost.IssueCall) (credentialhost.Issued, error) {
+	p.once.Do(func() { close(p.entered) })
+	<-p.proceed
+	return p.issuedBackend.Issue(ctx, call)
+}
+
+// An issue that was started before the removal fenced the issuer, and that reaches the backend after, is refused there: the issuer is not asked
+// for a lease that the removal would have to find, and the removal still waits for the attempt and finds nothing to revoke.
+func TestAnIssueThatHasNotReachedTheIssuerWhenItsPluginIsFencedIsNeverMade(t *testing.T) {
+	rig := issuingRig(t)
+	paused := &pausedIssue{issuedBackend: rig.backend, entered: make(chan struct{}), proceed: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(paused.proceed) })
+	t.Cleanup(release)
+	rig.issued.cache.Close()
+	rig.issued.cache = credentialhost.NewLeaseCache(paused, issuedBook{issued: rig.issued})
+	reads := make(chan error, 1)
+	go func() {
+		_, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+		reads <- err
+	}()
+	select {
+	case <-paused.entered: // The attempt is started, and has not asked the issuer.
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the attempt did not reach the backend")
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		rig.issued.drainIssuer(t.Context(), issuerOne)
+		close(drained)
+	}()
+	select {
+	case err := <-reads:
+		require.ErrorIs(t, err, credentialhost.ErrUnavailable)
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the caller that waited for the issue was not answered")
+	}
+	waitsInside(t, "(*LeaseCache).AwaitRetired", "select") // The removal waits for the attempt.
+
+	release()
+	select {
+	case <-drained:
+	case <-time.After(30 * time.Second): // No verdict depends on it.
+		require.FailNow(t, "the removal did not return")
+	}
+	require.Empty(t, rig.client.asked(), "the issuer was never asked for a lease")
+	require.Empty(t, rig.revokeCalls(), "and has nothing to revoke")
+}
+
+// The fence of a removal holds the bind that is being removed, and nothing that comes after it: a plugin that is bound again (a reload) and a
+// plugin installed under the same ID once the records of the first were erased are not held by it, though the second is no different from the
+// first as far as its bind can tell.
+func TestTheFenceOfARemovalHoldsTheBindThatIsRemovedAndNotWhatComesAfterIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		generation string
+		after      func(rig *revokeRig)
+	}{
+		"the plugin is bound again": {
+			generation: "the bind that is removed",
+			after: func(rig *revokeRig) {
+				process, _ := rig.processOf(issuerOne)
+				process.generation = "the bind that follows"
+				rig.bindProcess(issuerOne, process)
+			},
+		},
+		"its records are erased and a plugin of the same ID is bound": {
+			generation: "",
+			after: func(rig *revokeRig) {
+				rig.unbind(issuerOne)
+				rig.issued.forgetPlugin(issuerOne)
+				rig.bindExplicit(issuerOne)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := issuingRig(t)
+			process, _ := rig.processOf(issuerOne)
+			process.generation = tc.generation
+			rig.bindProcess(issuerOne, process)
+			rig.issued.fence(issuerOne)
+			_, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+			require.ErrorIs(t, err, credentialhost.ErrUnavailable, "the bind that is removed makes nothing")
+
+			tc.after(rig)
+
+			held, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+			require.NoError(t, err, "and what comes after it is not held")
+			rig.issued.Cache().Release(held)
+		})
+	}
+}
+
+// A reload and a disable retire nothing: what is served stays for the plugin that comes back, and what is made while they ask for what is owed
+// is served like the rest. They do not fence the issuer.
+func TestAReloadAndADisableDoNotFenceTheIssuer(t *testing.T) {
+	rig := issuingRig(t)
+
+	rig.issued.settleIssuer(t.Context(), issuerOne)
+
+	held, err := rig.issued.Cache().Lease(t.Context(), who(issuedConsumer), rig.id)
+	require.NoError(t, err)
+	rig.issued.Cache().Release(held)
 }

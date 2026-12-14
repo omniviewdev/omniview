@@ -126,6 +126,14 @@ import (
 // keeps them, parked. InputReplaced starts again the entries that a replacement of it can help: those parked because the issuer refused
 // (ParkRefused), and those whose last attempt failed because the input needs a sign-in (InputSignIn), which would wait for their backoff.
 //
+// Retirements that wait. A lease that ended while a copy of it is out is retired once the last copy is given back, and the issue of a recipe
+// that revokes that is under way when its entry ends lands later and is retired then (Recipes that revoke): a caller that needs the backend
+// told before it goes on cannot know the time of either, the removal of an issuer's plugin, which must have its leases revoked before the
+// plugin stops. AwaitRetired waits until the leases of a plugin's issuers that are in either state have been retired (the backend's Retire
+// has returned), or its context ends, and Abandon gives up those that wait for a copy when the plugin is gone: a copy that is given back
+// after that is wiped and tells the backend of nothing, so that nothing of a removed issuer is handed to a plugin installed under its ID.
+// The retirement that has begun when Abandon runs is the backend's to refuse, which Abandon makes possible by saying which they are.
+//
 // Revisions. Every change that a subscriber is told of takes the next revision of one counter that the cache owns and nothing
 // lowers, for every entry: an entry that is evicted and made again takes revisions above those of the one it replaces, which a
 // plugin's SDK remembers for the credential's reference. The revision of a lease is the one it was published at.
@@ -632,6 +640,11 @@ type LeaseCache struct {
 	closing sync.Mutex
 	// telling counts the goroutine that tells the observer of the recipes whose state changed (Observe), which Close waits for.
 	telling sync.WaitGroup
+	// keep is the parent of the issue attempts of the recipes that revoke, which CloseWithin lets land before it cancels them, and
+	// keeping counts them: a lease that such an attempt makes and the host never learns of is one that nothing can revoke.
+	keep       context.Context //nolint:containedctx // The life of the attempts that are left to land: CloseWithin ends it.
+	keepCancel context.CancelFunc
+	keeping    sync.WaitGroup
 	// wake wakes that goroutine when a recipe is waiting to be told of.
 	wake chan struct{}
 
@@ -642,6 +655,13 @@ type LeaseCache struct {
 	entries  map[entryKey]*entry
 	// grants holds the grants that are current and those that have ended and have copies out, by the digest of their handle.
 	grants map[[sha256.Size]byte]*grant
+	// unretired holds the grants that ended while copies of them were out, until the backend has been told of each (Retire has returned), and
+	// landing counts, for each issuer plugin, the issues of recipes that revoke that are under way (they are left to land when their entries
+	// end, and what they made is retired as a lease that was not wanted). retiredChanged is closed, and made again, whenever one of either
+	// leaves: AwaitRetired waits on it, and Abandon gives the grants up.
+	unretired      map[*grant]struct{}
+	landing        map[string]int
+	retiredChanged chan struct{}
 	// forgets counts the calls of Forget, so that the lookup of a recipe that one overtook is made again (entryFor).
 	forgets uint64
 	// observer is told of the recipes whose state changed, and pending are the ones it has not been told of yet, once each, until
@@ -661,6 +681,7 @@ func NewLeaseCache(backend IssuerBackend, recipes RecipeBook) *LeaseCache {
 
 func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseCache {
 	ctx, cancel := context.WithCancel(context.Background())
+	keep, keepCancel := context.WithCancel(context.Background())
 	return &LeaseCache{
 		protected: protected{},
 		backend:   backend,
@@ -674,16 +695,18 @@ func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseC
 		retiring:  sync.WaitGroup{},
 		closing:   sync.Mutex{},
 		telling:   sync.WaitGroup{},
-		wake:      make(chan struct{}, 1),
-		mu:        sync.Mutex{},
-		closed:    false,
-		revision:  0,
-		entries:   make(map[entryKey]*entry),
-		grants:    make(map[[sha256.Size]byte]*grant),
-		forgets:   0,
-		observer:  nil,
-		pending:   make(map[entryKey]struct{}),
-		watching:  false,
+		keep:      keep, keepCancel: keepCancel, keeping: sync.WaitGroup{},
+		unretired: make(map[*grant]struct{}), landing: make(map[string]int), retiredChanged: make(chan struct{}),
+		wake:     make(chan struct{}, 1),
+		mu:       sync.Mutex{},
+		closed:   false,
+		revision: 0,
+		entries:  make(map[entryKey]*entry),
+		grants:   make(map[[sha256.Size]byte]*grant),
+		forgets:  0,
+		observer: nil,
+		pending:  make(map[entryKey]struct{}),
+		watching: false,
 	}
 }
 
@@ -1246,6 +1269,14 @@ func (e *entry) helpedByReplacement(slot string) bool {
 // Close ends the cache (see Close). It returns when no goroutine of the cache is left, and a call that finds the cache closed
 // returns when the one that closed it has finished. A backend or an observer must not call it from a call that the cache is making.
 func (c *LeaseCache) Close() {
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	c.CloseWithin(ended)
+}
+
+// CloseWithin ends the cache as Close does, except that the issue attempts of the recipes that revoke are not cancelled: they are given
+// until the context ends to land, and what they made is retired as a lease that was not wanted, so that it is revoked.
+func (c *LeaseCache) CloseWithin(ctx context.Context) {
 	c.closing.Lock()
 	defer c.closing.Unlock()
 	c.mu.Lock()
@@ -1274,6 +1305,16 @@ func (c *LeaseCache) Close() {
 	clear(c.grants)
 	c.mu.Unlock()
 	c.retireAll(drop)
+	landed := make(chan struct{})
+	go func() {
+		c.keeping.Wait()
+		close(landed)
+	}()
+	select {
+	case <-landed:
+	case <-ctx.Done():
+	}
+	c.keepCancel()
 	c.join()
 }
 
@@ -1474,8 +1515,8 @@ func (c *LeaseCache) removeLocked(e *entry) {
 
 // endLocked ends the service of a grant: no copy of it is made any more, its timer stops and its material is wiped (the copies
 // that were handed out are the callers'). It returns the grant when no copy of it is out, which is then to be retired, and
-// nothing when one is, which retires it when the last is given back. The grant is retired for the cause. The caller has taken the
-// grant out of the entry.
+// nothing when one is, which retires it when the last is given back (it is unretired until then). The grant is retired for the cause.
+// The caller has taken the grant out of the entry.
 func (c *LeaseCache) endLocked(g *grant, cause RetireCause) []*grant {
 	if g == nil {
 		return nil
@@ -1486,6 +1527,7 @@ func (c *LeaseCache) endLocked(g *grant, cause RetireCause) []*grant {
 	g.material.Wipe()
 	g.material = nil
 	if g.clones > 0 {
+		c.unretired[g] = struct{}{}
 		return nil
 	}
 	delete(c.grants, g.digest)
@@ -1517,8 +1559,9 @@ func (c *LeaseCache) retireCounted(grants []*grant) {
 }
 
 // retire tells the backend that a lease is retired, and wipes what is left of it. A backend that panics does not end the host,
-// and the lease is wiped all the same.
+// and the lease is wiped all the same. A lease that was waiting for its copies is no longer unretired once the backend has returned.
 func (c *LeaseCache) retire(g *grant) {
+	defer c.retired(g)
 	defer func() {
 		g.material.Wipe()
 		clear(g.handle)
@@ -1529,6 +1572,92 @@ func (c *LeaseCache) retire(g *grant) {
 		protected: protected{}, Recipe: g.entry.recipe, Consumer: g.entry.key.plugin, Credential: g.entry.key.id, Operation: g.operation,
 		Cause: g.cause, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, State: g.state,
 	})
+}
+
+// retired says that the backend has been told of the grant, and wakes what waits for the retirements of leases that had copies out.
+func (c *LeaseCache) retired(g *grant) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, waiting := c.unretired[g]; waiting {
+		delete(c.unretired, g)
+		c.retiredChangedLocked()
+	}
+}
+
+// retiredChangedLocked wakes the callers of AwaitRetired.
+func (c *LeaseCache) retiredChangedLocked() {
+	close(c.retiredChanged)
+	c.retiredChanged = make(chan struct{})
+}
+
+// AwaitRetired waits until the backend has been told of every lease that the issuers of the plugin made and that is neither served nor about
+// to be: the leases that ended while copies of them were out, and the leases of the issues that are under way, which land after their entries
+// ended and are retired as leases that nobody wanted (see Retirements that wait). It returns when there is none, which is at once
+// for a plugin whose leases have no copy out, or when ctx ends.
+func (c *LeaseCache) AwaitRetired(ctx context.Context, issuerPlugin string) {
+	for {
+		c.mu.Lock()
+		waiting := c.landing[issuerPlugin] > 0
+		if !waiting {
+			for g := range c.unretired {
+				if g.entry.recipe.Issuer.Plugin == issuerPlugin {
+					waiting = true
+					break
+				}
+			}
+		}
+		changed := c.retiredChanged
+		c.mu.Unlock()
+		if !waiting {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// landed says that an issue of a recipe that revokes has landed, and that what it made was retired if it was not wanted: AwaitRetired does
+// not wait for it any more.
+func (c *LeaseCache) landed(issuerPlugin string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.landing[issuerPlugin]--; c.landing[issuerPlugin] <= 0 {
+		delete(c.landing, issuerPlugin)
+	}
+	c.retiredChangedLocked()
+}
+
+// Abandon gives up the retirements of the leases of the plugin's issuers that are waiting for their copies: the plugin is gone, with its
+// records, and nobody is left to revoke them. What the cache holds of such a lease (its handle and private state) is wiped now, and a copy
+// that is given back afterwards counts for nothing, so that a plugin installed under the same ID is never told of a lease that the first
+// one made. A retirement whose last copy was given back already, and whose backend call is under way, cannot be taken back: Abandon says
+// the operation of each (the operation of the issue that made the lease, as RetireCall has it), so that the caller can refuse the call when
+// it comes.
+func (c *LeaseCache) Abandon(issuerPlugin string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var underWay []string
+	abandoned := false
+	for g := range c.unretired {
+		switch {
+		case g.entry.recipe.Issuer.Plugin != issuerPlugin:
+		case c.grants[g.digest] != g:
+			underWay = append(underWay, g.operation)
+		default:
+			delete(c.unretired, g)
+			delete(c.grants, g.digest)
+			clear(g.handle)
+			clear(g.state)
+			abandoned = true
+		}
+	}
+	if abandoned {
+		c.retiredChangedLocked()
+	}
+	return underWay
 }
 
 // blockLocked parks the entry for the reason: it needs a person, nothing is attempted until Reset, and its subscribers are told when it
@@ -1550,7 +1679,11 @@ func (c *LeaseCache) blockLocked(e *entry, why ParkReason, answer error) {
 // startFlightLocked starts an attempt for the entry, which has none. A renewal names the lease it extends, and carries copies of
 // its handle and its state that it wipes when the call returns.
 func (c *LeaseCache) startFlightLocked(e *entry, kind attemptKind) {
-	ctx, cancel := context.WithCancel(c.ctx)
+	parent, keeps := c.ctx, kind == issueAttempt && e.recipe.revokes()
+	if keeps {
+		parent = c.keep
+	}
+	ctx, cancel := context.WithCancel(parent)
 	operation := newOperation()
 	fl := &flight{
 		protected: protected{}, kind: kind,
@@ -1576,7 +1709,18 @@ func (c *LeaseCache) startFlightLocked(e *entry, kind attemptKind) {
 	e.flight = fl
 	fl.deadline = c.afterLocked(attemptTimeout, cancel)
 	c.flying.Add(1)
-	go c.fly(ctx, e, fl)
+	plugin := e.recipe.Issuer.Plugin
+	if keeps {
+		c.keeping.Add(1)
+		c.landing[plugin]++
+	}
+	go func() {
+		if keeps {
+			defer c.keeping.Done()
+			defer c.landed(plugin)
+		}
+		c.fly(ctx, e, fl)
+	}()
 }
 
 // fly is an attempt: it calls the backend, checks what it returned, and lands the result.

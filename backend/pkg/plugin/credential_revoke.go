@@ -85,6 +85,12 @@ const (
 	// revokeJitterCenter and revokeJitterWidth make the factor that a wait is multiplied by: one, a fifth either way.
 	revokeJitterCenter = 0.5
 	revokeJitterWidth  = 0.4
+	// The time that the host gives the revocations that are due before it goes on with what would make them impossible: the shutdown
+	// of the host, the stop of the issuer's plugin, the delete of a login that a revocation signs in with, and the reset of the store.
+	revokeShutdownBudget  = 3 * time.Second
+	revokeUninstallBudget = 10 * time.Second
+	revokeDeleteBudget    = 10 * time.Second
+	revokeResetBudget     = 15 * time.Second
 	// revokeOperationBytes is the size of the random part of the operation ID of an attempt.
 	revokeOperationBytes = 16
 	// revokeUnitShift and revokeUnitScale make a number in [0, 1) of 53 random bits.
@@ -241,6 +247,9 @@ type revokeItem struct {
 	parked         bool
 	flying         bool
 	cancel         context.CancelFunc
+	// gone says that the item was dropped by forgetIssuer while an attempt for it was under way: the attempt's end drops it and records
+	// nothing.
+	gone bool
 }
 
 // wipe overwrites what the item holds of the issuer's.
@@ -258,7 +267,6 @@ type revokeInfo struct {
 	// inputsKnown says that inputs is complete, so that a lease that reads no login is told from one whose logins are not known yet.
 	inputsKnown bool
 	reason      leaseReason
-	parked      bool
 }
 
 // renewal is what the engine knows of the renewals of one lease that is served. The cache retires the lease with the expiry that it holds and
@@ -325,6 +333,10 @@ type revoker struct {
 	// renewals is what the engine knows of the renewals of the leases that are served, by the operation of the issue that made the lease: the
 	// expiry that the cache holds is not the end of a lease whose renewal may have made it live longer.
 	renewals map[string]renewal
+	// refused is the operations of the retirements that were under way when the records of their issuer's plugin were erased (forgetIssuer):
+	// the cache cannot take such a call back, and it is refused when it comes, so that the lease is nobody's to revoke, a plugin that was
+	// installed under the same ID since included. An operation is taken out when its call comes.
+	refused map[string]struct{}
 }
 
 func newRevoker(
@@ -337,7 +349,7 @@ func newRevoker(
 		wg: sync.WaitGroup{}, mu: sync.Mutex{}, closed: false, items: make(map[string]*revokeItem), serving: make(map[string]struct{}),
 		flying: 0, byIssuer: make(map[string]int), timer: nil, armed: time.Time{}, changed: make(chan struct{}), started: false,
 		recovered: false, loadTimer: nil, unknown: make(map[credentialhost.CredentialID]time.Time),
-		renewals: make(map[string]renewal),
+		renewals: make(map[string]renewal), refused: make(map[string]struct{}),
 	}
 }
 
@@ -391,6 +403,11 @@ func (r *revoker) retired(call credentialhost.RetireCall) {
 	renewals := r.renewals[call.Operation]
 	delete(r.renewals, call.Operation)
 	defer renewals.wipe()
+	if _, refused := r.refused[call.Operation]; refused {
+		// The records of the lease's issuer were erased while this retirement was under way: nobody is left to revoke the lease.
+		delete(r.refused, call.Operation)
+		return
+	}
 	// The cache retires a lease with what it holds, which is not what the issuer gave last when a renewal answered and the cache did not take
 	// the answer: the state that the answer came back with is then the one that finds the lease.
 	state := call.State
@@ -407,7 +424,7 @@ func (r *revoker) retired(call credentialhost.RetireCall) {
 		protectedValue: protectedValue{}, operation: call.Operation, issuerPlugin: call.Recipe.Issuer.Plugin, issuer: call.Recipe.Issuer.Issuer, consumer: call.Consumer,
 		recipe: call.Credential, inputs: maps.Clone(call.Recipe.Inputs), inputsKnown: true, woken: false, replaced: false, cause: call.Cause, ended: now.UTC(), expiry: call.Expiry,
 		notAfter: later(boundOf(later(call.Expiry, renewals.answered), now), renewals.bound), listed: false, done: nil, pending: nil, tries: 0, refused: 0, reason: reasonNone, nextAt: now,
-		parked: false, flying: false, cancel: nil, journaled: journaled,
+		parked: false, flying: false, cancel: nil, journaled: journaled, gone: false,
 		secret: &journalSecret{
 			protectedValue: protectedValue{}, handle: bytes.Clone(call.Handle), revision: max(call.Revision, 1), state: bytes.Clone(state),
 			inputs: maps.Clone(call.Recipe.Inputs),
@@ -667,6 +684,11 @@ func (r *revoker) within(parent context.Context, d time.Duration) (context.Conte
 func (r *revoker) ask(ctx context.Context, it *revokeItem, secret *journalSecret) revokeVerdict {
 	process, bound := r.processOf(it.issuerPlugin)
 	if !bound || process.issuer == nil || (len(secret.inputs) != 0 && process.credentials == nil) {
+		if it.cause == credentialhost.CauseIssuerRemoved {
+			// The plugin was removed and its process is gone: nobody is left to ask, and the lease is given up, so that what the issuer
+			// gave is not kept for a plugin installed under its ID later.
+			return ended(leaseFailed, reasonIssuerRemoved)
+		}
 		return retry(reasonPluginNotRunning).waiting()
 	}
 	declared, ok := issuerDeclared(process.declarations, it.issuer)
@@ -849,6 +871,10 @@ func (r *revoker) finish(it *revokeItem, v revokeVerdict, next time.Time, outcom
 	switch {
 	case r.closed:
 		// Closed: what is held is dropped with the engine, and the journal still holds the lease.
+	case it.gone:
+		// The issuer was removed while the attempt was under way: nothing of it is recorded or kept.
+		delete(r.items, it.operation)
+		it.wipe()
 	case err != nil:
 		if v.counted || !v.state.live() {
 			// The attempt came to something that the journal is to have: it is kept, and the issuer is not asked again for it.
@@ -1005,7 +1031,7 @@ func (r *revoker) load(ctx context.Context) error {
 			protectedValue: protectedValue{}, operation: entry.operation, issuerPlugin: entry.issuerPlugin, issuer: entry.issuer, consumer: entry.consumer, recipe: entry.recipe,
 			inputs: nil, inputsKnown: false, woken: false, replaced: false, cause: entry.cause, ended: entry.ended, expiry: time.Time{}, notAfter: entry.notAfter, secret: nil, listed: true,
 			done: nil, pending: nil, tries: 0, refused: 0, reason: entry.reason, nextAt: later(now, entry.next), parked: false, flying: false,
-			cancel: nil, journaled: true,
+			cancel: nil, journaled: true, gone: false,
 		}
 	}
 	r.changedLocked()
@@ -1021,14 +1047,25 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// settle waits until no lease that matches is owed, or the context ends. A lease whose issuer is not running, or that waits for a person,
-// is owed for as long as that lasts: the caller gives the wait the end that it can bear.
+// owedAt says whether a barrier, or the drain of the host, waits for the item at the instant: it is under way, or it is due and waits for
+// nothing but a place among the attempts that are made. A lease that waits for something that time does not bring (its issuer does not
+// run, a person is to sign in) is not owed, and neither is one that was put off to a later time (the wait that an answer of the issuer
+// planned, the retry of a verdict that could not be written, the grace of a replacement): it is left to the engine and the journal. The
+// engine's lock is held.
+func (it *revokeItem) owedAt(now time.Time) bool {
+	return it.flying || (!it.parked && !it.nextAt.After(now))
+}
+
+// settle waits until no lease that matches is owed (owedAt), or the context ends. What a barrier asks first makes the leases that it asks for
+// due (wake), so that each is tried once now, and what is put off after that is not waited for: the caller gives the wait the end that it
+// can bear.
 func (r *revoker) settle(ctx context.Context, match func(revokeInfo) bool) {
 	for {
 		r.mu.Lock()
+		now := r.clock.Now()
 		owed := false
 		for _, it := range r.items {
-			if match(it.info()) {
+			if it.owedAt(now) && match(it.info()) {
 				owed = true
 				break
 			}
@@ -1054,7 +1091,7 @@ func (it *revokeItem) info() revokeInfo {
 	}
 	return revokeInfo{
 		operation: it.operation, issuerPlugin: it.issuerPlugin, issuer: it.issuer, consumer: it.consumer, recipe: it.recipe, inputs: inputs,
-		inputsKnown: it.inputsKnown, reason: it.reason, parked: it.parked,
+		inputsKnown: it.inputsKnown, reason: it.reason,
 	}
 }
 
@@ -1140,6 +1177,7 @@ func (r *revoker) close() {
 		rn.wipe()
 	}
 	clear(r.renewals)
+	clear(r.refused)
 	r.changedLocked()
 	r.mu.Unlock()
 }
@@ -1310,3 +1348,129 @@ func (s *IssuedCredentials) StartRevocations() { s.revoker.start() }
 
 // WakeIssuer says that the plugin's issuer runs: a revocation that waited for it is asked now.
 func (s *IssuedCredentials) WakeIssuer(pluginID string) { s.revoker.wakeIssuer(pluginID) }
+
+// Drain closes the lease cache, letting the issues that are under way land, and waits until ctx ends for the revocations that are due.
+func (s *IssuedCredentials) Drain(ctx context.Context) {
+	s.cache.CloseWithin(ctx)
+	s.revoker.drain(ctx)
+}
+
+// settleIssuer asks, now, for the revocations that the plugin's issuer is owed, and waits for them until the uninstall budget ends.
+func (s *IssuedCredentials) settleIssuer(ctx context.Context, pluginID string) {
+	ctx, cancel := context.WithTimeout(ctx, revokeUninstallBudget)
+	defer cancel()
+	// Every lease of the issuer is asked for, the ones that are left alone for a grace too: after the plugin stops nobody can revoke them.
+	s.revoker.wake(func(it *revokeItem) bool { return it.issuerPlugin == pluginID })
+	s.revoker.settle(ctx, func(info revokeInfo) bool { return info.issuerPlugin == pluginID })
+}
+
+// drainIssuer is settleIssuer for the removal of the plugin. The plugin's issuers are fenced first: from then on nothing is issued or renewed
+// for them, and a caller that reads its credential again, which the retirement that follows tells it to do, is answered unavailable and not
+// given a lease that nobody would revoke (fence). The leases that the issuers made and that are still served are then retired, for the
+// removal, so that the issuer is asked to revoke them too while it runs, and the issuer is given the budget for all of it. A lease that a
+// caller still holds a copy of is retired when the last copy is given back, and an issue that was under way lands, and what it made is
+// retired, when it returns: the revocation of either is queued then, which is waited for (AwaitRetired) before the revocations are, since
+// one that is queued after the plugin stopped has nobody to ask. What is left when the budget ends is given up when the plugin's records
+// are erased (forgetPlugin).
+func (s *IssuedCredentials) drainIssuer(ctx context.Context, pluginID string) {
+	ctx, cancel := context.WithTimeout(ctx, revokeUninstallBudget)
+	defer cancel()
+	s.fence(pluginID)
+	s.retireIssuer(pluginID)
+	s.cache.AwaitRetired(ctx, pluginID)
+	s.settleIssuer(ctx, pluginID)
+}
+
+// forgetIssuer drops every lease that the engine holds for the plugin's issuer, for the removal of the plugin that is done: nobody can
+// revoke them any more, the journal's entries of the issuer are settled as failed with no secret (settleJournalIn), and what the engine
+// holds of what the issuer gave is wiped, so that a plugin installed under the same ID is never given it. An attempt that is under way is
+// cancelled and records nothing. A retirement of the plugin's issuers that is under way (underWay, which the cache names: LeaseCache.Abandon)
+// and that the engine does not hold yet is refused when it comes: the engine's lock orders it against this call, so that the lease is dropped
+// with the others here, or refused there.
+func (r *revoker) forgetIssuer(pluginID string, underWay []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, operation := range underWay {
+		if _, held := r.items[operation]; !held {
+			r.refused[operation] = struct{}{}
+		}
+	}
+	for operation, it := range r.items {
+		switch {
+		case it.issuerPlugin != pluginID:
+		case it.flying:
+			it.gone = true
+			it.cancel()
+		default:
+			delete(r.items, operation)
+			it.wipe()
+		}
+	}
+	r.changedLocked()
+}
+
+// settleLogin asks, now, for the revocations that sign in with the credential, and waits for them until the delete budget ends.
+func (s *IssuedCredentials) settleLogin(ctx context.Context, id credentialhost.CredentialID) {
+	ctx, cancel := context.WithTimeout(ctx, revokeDeleteBudget)
+	defer cancel()
+	// A lease reads the login when it was made with it, or when what it was made with is not known yet.
+	uses := func(info revokeInfo) bool { return !info.inputsKnown || slices.Contains(info.inputs, id) }
+	s.revoker.wake(func(it *revokeItem) bool { return uses(it.info()) })
+	s.revoker.settle(ctx, uses)
+}
+
+// settleAll asks, now, for every revocation that is owed, and waits for them until the reset budget ends.
+func (s *IssuedCredentials) settleAll(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, revokeResetBudget)
+	defer cancel()
+	s.revoker.wake(func(*revokeItem) bool { return true })
+	s.revoker.settle(ctx, func(revokeInfo) bool { return true })
+}
+
+// settleRevocations is settleIssuer for the plugin manager: the plugin's issuer is asked for what it is owed before the plugin stops. A
+// plugin that is about to be removed (removing) is asked for what it made and still serves as well (drainIssuer).
+func (pm *pluginManager) settleRevocations(pluginID string, removing bool) {
+	pm.credentialBinds.mu.Lock()
+	issued := pm.credentialBinds.issued
+	pm.credentialBinds.mu.Unlock()
+	switch {
+	case issued == nil:
+	case removing:
+		issued.drainIssuer(context.Background(), pluginID)
+	default:
+		issued.settleIssuer(context.Background(), pluginID)
+	}
+}
+
+// drain waits until nothing is under way and nothing that is not parked is due (owedAt), or ctx ends: what is put off to a later time is
+// left to the journal.
+func (r *revoker) drain(ctx context.Context) {
+	for {
+		r.mu.Lock()
+		busy := false
+		now := r.clock.Now()
+		for _, it := range r.items {
+			if it.owedAt(now) {
+				busy = true
+				break
+			}
+		}
+		changed := r.changed
+		r.mu.Unlock()
+		if !busy {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// declaresRevoking says whether the plugin declares an issuer that revokes its leases, whose leases the journal may hold from a run that ended.
+func declaresRevoking(inventory credential.Inventory) bool {
+	return slices.ContainsFunc(inventory.Issuers, func(declared credential.IssuerDeclaration) bool {
+		return declared.Revocation == credential.Explicit
+	})
+}

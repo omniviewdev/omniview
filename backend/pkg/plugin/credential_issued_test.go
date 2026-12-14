@@ -174,6 +174,7 @@ func (f *issuedFixture) rebuild() {
 	})
 	f.records.erased = func(plugin string) { f.issued.forgetPlugin(plugin) }
 	f.stored.replaced = f.issued.parentReplaced
+	f.stored.settling = f.issued.settleLogin
 	issued := f.issued
 	f.t.Cleanup(issued.Close)
 }

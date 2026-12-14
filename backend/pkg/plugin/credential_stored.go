@@ -324,6 +324,9 @@ type StoredCredentials struct {
 	// recipes of any issuer that read it as an input may be served now (IssuedCredentials.parentReplaced). It is set before plugin
 	// operations begin (SetCredentialRecords), and is nil for credentials that no recipe is made over.
 	replaced func(id credentialhost.CredentialID)
+	// settling is called before a credential is deleted, with no lock held, to give the revocations that sign in with it a moment to be
+	// made. It is set with replaced, and is nil for stored credentials that no recipes read.
+	settling func(ctx context.Context, id credentialhost.CredentialID)
 	// rejected is told of each grant that a rejection of a lease stopped, with the plugin that reads the credential and its ID, so that a
 	// window reads where the lease stands again (the service sets it, and it is nil for a host that has none). It is told with no lock held.
 	rejected func(pluginID string, id credentialhost.CredentialID)
@@ -350,7 +353,7 @@ var _ credentialhost.LeaseSource = (*StoredCredentials)(nil)
 
 func newStoredCredentials(records *CredentialRecords, types func() credentialRegistry) *StoredCredentials {
 	return &StoredCredentials{
-		records: records, types: types, now: time.Now, observer: nil, replaced: nil, rejected: nil, mu: sync.Mutex{}, seq: 0,
+		records: records, types: types, now: time.Now, observer: nil, replaced: nil, settling: nil, rejected: nil, mu: sync.Mutex{}, seq: 0,
 		watching: make(map[credentialhost.CredentialID]map[*storedWatch]struct{}),
 		grants:   make(map[credentialhost.CredentialID]map[grantWho]*grantState),
 	}
@@ -575,6 +578,10 @@ func (s *StoredCredentials) Rename(ctx context.Context, id credentialhost.Creden
 func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.CredentialID) error {
 	var told CredentialChangedPayload
 	defer s.tell(&told)
+	if s.settling != nil {
+		// A revocation that is owed may sign in with this credential: it is given a moment to be made before the credential is gone.
+		s.settling(ctx, id)
+	}
 	view, err := s.records.HostView(ctx)
 	if err != nil {
 		return storedFailure(err)

@@ -308,6 +308,7 @@ func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	b.issued = newIssuedCredentials(records, b.processOf, pm.credentialTypes, func() credentialhost.LeaseSource { return b.source })
 	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache(), pins: b}
 	b.stored.replaced = b.issued.parentReplaced
+	b.stored.settling = b.issued.settleLogin
 	records.erased = pm.credentialsErased
 }
 
@@ -345,6 +346,20 @@ func (pm *pluginManager) credentialsErased(pluginID string) {
 	if issued := b.issued; issued != nil {
 		issued.forgetPlugin(pluginID)
 	}
+}
+
+// drainIssued closes the lease cache of the recipes, which retires every lease that it holds for the shutdown and lets the issues that
+// are under way land, and gives the revocations that are due the budget to be made, while the issuers still run.
+func (b *credentialBinds) drainIssued(budget time.Duration) {
+	b.mu.Lock()
+	issued := b.issued
+	b.mu.Unlock()
+	if issued == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	issued.Drain(ctx)
 }
 
 // closeIssued ends the lease cache of the recipes: the host is shutting down.
@@ -430,6 +445,11 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	issued := pm.credentialBinds.issued
 	pm.credentialBinds.mu.Unlock()
 	if issued != nil {
+		if declaresRevoking(inventory) {
+			// The first plugin that can have left a lease owed is bound: the journal is loaded, and what a run that ended left as served
+			// is owed for the restart. Nothing touches the store before a plugin that could need it runs.
+			issued.StartRevocations()
+		}
 		// A revocation that was owed while the issuer did not run can be asked now.
 		issued.WakeIssuer(id)
 	}
