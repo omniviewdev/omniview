@@ -1,4 +1,4 @@
-package graphhistorytest_test
+package graphhistorytest
 
 import (
 	"fmt"
@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 )
 
 // recorder is a T that remembers what a sentence complained of, and ends the goroutine of the sentence at a Fatalf as a test does.
@@ -38,7 +36,7 @@ func (r *recorder) Fatalf(format string, args ...any) {
 }
 
 // attempt runs a sentence as a test would, and says what it complained of.
-func attempt(sentence graphhistorytest.Sentence, harness graphhistorytest.Harness) []string {
+func attempt(sentence Sentence, harness Harness) []string {
 	recorded := &recorder{}
 	done := make(chan struct{})
 	go func() {
@@ -56,28 +54,31 @@ func attempt(sentence graphhistorytest.Sentence, harness graphhistorytest.Harnes
 	return recorded.failures
 }
 
-func sentenceNamed(t *testing.T, prefix string) graphhistorytest.Sentence {
+func sentenceNamed(t *testing.T, prefix string) Sentence {
 	t.Helper()
-	for _, sentence := range graphhistorytest.Sentences() {
+	for _, sentence := range Sentences() {
 		if strings.HasPrefix(sentence.Name, prefix) {
 			return sentence
 		}
 	}
 	t.Fatalf("no sentence begins %q", prefix)
-	return graphhistorytest.Sentence{}
+	return Sentence{}
 }
 
 func TestTheReferencePassesEverySentence(t *testing.T) {
-	graphhistorytest.Run(t, harness(mutNone))
+	Run(t, referenceHarness(mutNone))
 }
 
-func TestEverySentenceFailsForTheWayOfBreakingItThatItIsAbout(t *testing.T) {
-	t.Parallel()
-	for _, test := range []struct {
-		name     string
-		mutation mutation
-		sentence string
-	}{
+// mutationCase is a way of breaking the reference, and the sentence that must notice.
+type mutationCase struct {
+	name     string
+	mutation mutation
+	sentence string
+}
+
+// mutationCases lists, for each way of breaking the reference, the sentence of the kit that is about it.
+func mutationCases() []mutationCase {
+	return []mutationCase{
 		{"a sink that sends no event", mutNoEvent, "committed: it is sent after"},
 		{"an event before the commit", mutEventBeforeCommit, "committed: it is sent after"},
 		{"an event that names one of the populations of a commit", mutMissesPopulation, "committed: it names every"},
@@ -104,11 +105,82 @@ func TestEverySentenceFailsForTheWayOfBreakingItThatItIsAbout(t *testing.T) {
 		{"a reader that exposes a partially cleared environment", mutActionClearExposesPartial, "action runs: a clear hides"},
 		{"a sink that accepts a clear fence at a prior action stamp", mutActionClearAcceptsOldFence, "action runs: a new clear fence"},
 		{"a sink that gates admission with wall-clock time", mutActionUsesWallStart, "action runs: admission, not wall-clock start"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
+		{"versions that come oldest first", mutHistoryOldestFirst, "history: versions come newest first"},
+		{"a page of versions that repeats one", mutHistoryPageRepeats, "history: versions come newest first"},
+		{"a walk that follows the direction an edge is stored in", mutNeighbourhoodStoredDirection, "neighbourhood: down crosses"},
+		{"a walk that follows every relationship it is limited to", mutNeighbourhoodIgnoresRelationships, "neighbourhood: a list of relationships"},
+		{"a walk that does not say which bound cut it", mutNeighbourhoodNoCauses, "neighbourhood: a bound"},
+		{"nodes that always stand live and resolved", mutNeighbourhoodAlwaysLive, "neighbourhood: a node says"},
+		{"a prefix that folds case", mutFindFoldsCase, "find: a prefix matches"},
+		{"a find that ignores the type", mutFindIgnoresType, "find: a prefix matches"},
+		{"a page of a find that repeats a match", mutFindPageRepeats, "find: a cursor continues"},
+		{"a find that hides what was removed when asked for it", mutFindHidesRemoved, "find: a resource that was removed"},
+		{"a find that shows what was removed unasked", mutFindShowsRemoved, "find: a resource that was removed"},
+		{"a window that holds the change at its start", mutChangesFromInclusive, "changes: a window"},
+		{"changes that tell a modification as an addition", mutChangesKindsBlurred, "changes: a window"},
+		{"a page of changes that repeats one", mutChangesPageRepeats, "changes: the pages"},
+		{"a page of changes that skips one", mutChangesPageSkips, "changes: the pages"},
+		{"an envelope of another version", mutStatementVersion, "statement: the answer"},
+		{"an envelope whose nodes carry no reference", mutStatementNoRef, "statement: the answer"},
+		{"a statement that goes beyond the bound of its rows", mutStatementIgnoresMaxRows, "statement: the answer"},
+		{"a statement that writes", mutStatementWrites, "statement: text that writes"},
+		{"coverage that shows no gap", mutCoverageNoGaps, "coverage: a population says"},
+		{"coverage that takes the time before a first observation for a gap", mutCoverageGapBeforeFirst, "coverage: a population says"},
+		{"reads that are never partial", mutCoverageNeverPartial, "coverage: a read says"},
+		{"a catalog that counts what was removed", mutCatalogCountsRemoved, "catalog: it counts"},
+		{"an instant of the reads other than a history that goes back", mutSettledGoesBackInReads, "settled: no read goes back"},
+		{"a history of a root outside the list", mutLeakHistory, "reach: a root"},
+		{"a neighbourhood that walks through what lies outside the list", mutLeakNeighbourhood, "reach: a root"},
+		{"a find of a type outside the list", mutLeakFind, "reach: a root"},
+		{"changes of a root outside the list", mutLeakChanges, "reach: a root"},
+		{"coverage of a population outside the list", mutLeakCoverage, "reach: a root"},
+		{"a root outside the list that is answered with nothing", mutOutsideRootIsEmpty, "reach: a root"},
+		{"a neighbourhood that walks through what lies outside the list", mutLeakNeighbourhood, "reach: no read returns"},
+		{"changes that look at what lies outside the list", mutLeakChanges, "reach: no read returns"},
+		{"a find that reads the scopes outside the list", mutLeakFind, "reach: no read returns"},
+		{"coverage that discovers what lies outside the list", mutLeakCoverage, "reach: no read returns"},
+		{"a catalog that counts what lies outside the list", mutLeakCatalog, "reach: no read returns"},
+		{"a statement that reads what lies outside the list", mutLeakStatement, "reach: a statement"},
+		{"a read that names a population outside the list as not observed", mutLeakUnobserved, "reach: no read returns"},
+		{"a listing whose parts wait for its end, after the changes that came while it was open", mutPartsWaitForEnd, "listing: the parts of a listing"},
+		{"a listing that does not name its parts", mutPartsNotNamed, "listing: the parts of a listing"},
+		{"a listing that does not name the changes that arrive while it is open", mutChangesNotNamed, "listing: the parts of a listing"},
+		{"an end of a listing that was not begun, which closes what no listing named", mutEndWithNothingOpenCloses, "listing: an end or a part"},
+		{"a reset that leaves the listing open", mutResetKeepsListingOpen, "listing: an end or a part"},
+		{"a relationship that is told by the origin that declared it", mutEdgeKeyHasOrigin, "relationships: an edge that two origins"},
+		{"a recreation that keeps the relationships of the object it replaces", mutRecreationKeepsEdges, "relationships: a resource that is recreated"},
+		{"an incarnation that is empty and is taken for a claim", mutEmptyIncarnationIsAClaim, "history: an incarnation that is empty"},
+		{"a catalog that answers an instant before the other reads of its list", mutSettledLagsInCatalog, "settled: no read goes back"},
+		{"an answer that is complete though a population it depends on was not observed", mutStatementCompleteIgnoresPartial, "statement: the meta"},
+		{"a node that carries no gap for its end", mutStatementNoEndGap, "statement: an instant that the history noticed"},
+		{"a relationship that carries no gap", mutStatementEdgesUnmarked, "statement: an instant that the history noticed"},
+		{"an expiry that leaves the graph as it was", mutExpireKeepsGraph, "maintenance: an expiry"},
+		{"a clear that leaves the graph as it was", mutClearKeepsGraph, "maintenance: a clear"},
+		{"a clear whose pass does not hide the environment", mutClearReadsDuringPass, "maintenance: a clear"},
+		{"a clear that leaves the graph as it was, so that no pass is under way to abandon", mutClearKeepsGraph, "maintenance: an abandoned pass"},
+		{"a clear whose pass does not hide the environment, so that nothing holds it again", mutClearReadsDuringPass, "maintenance: an abandoned pass"},
+	}
+}
+
+func TestEverySentenceFailsForTheWayOfBreakingItThatItIsAbout(t *testing.T) {
+	t.Parallel()
+	for _, test := range mutationCases() {
+		t.Run(test.name+" ("+test.sentence+")", func(t *testing.T) {
 			t.Parallel()
-			assert.NotEmpty(t, attempt(sentenceNamed(t, test.sentence), harness(test.mutation)), "the sentence did not notice")
+			assert.NotEmpty(t, attempt(sentenceNamed(t, test.sentence), referenceHarness(test.mutation)), "the sentence did not notice")
 		})
+	}
+}
+
+// A way of breaking the reference that no sentence is about is a way that nothing tests.
+func TestEveryWayOfBreakingTheReferenceHasASentenceThatNoticesIt(t *testing.T) {
+	t.Parallel()
+	tested := make(map[mutation]bool)
+	for _, test := range mutationCases() {
+		tested[test.mutation] = true
+	}
+	for m := mutNoEvent; m < mutCount; m++ {
+		assert.True(t, tested[m], "mutation %d is not in the table", m)
 	}
 }
 
@@ -116,7 +188,7 @@ func TestEverySentenceFailsForTheWayOfBreakingItThatItIsAbout(t *testing.T) {
 // its call, and the kit says so and does not skip.
 func TestASinkThatCannotHoldFramesFailsTheSentenceThatNeedsToHoldThem(t *testing.T) {
 	t.Parallel()
-	without := harness(mutNone)
+	without := referenceHarness(mutNone)
 	without.Hold = nil
 	failures := attempt(sentenceNamed(t, "settled: it belongs"), without)
 	require.NotEmpty(t, failures)

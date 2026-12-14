@@ -1,0 +1,694 @@
+package graphhistorytest
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+)
+
+const (
+	// referenceStart is the first instant of the clock of a reference, in microseconds.
+	referenceStart = 1_700_000_000_000_000
+	// referenceStep is how far [Reference.Pass] moves the clock.
+	referenceStep = time.Millisecond
+	// eventQueueSize is how many events a reference holds for a handler that has not taken them yet, and brokenQueueSize how many it
+	// holds when it is broken to drop what comes past a bound.
+	eventQueueSize  = 1 << 16
+	brokenQueueSize = 4
+	// settledSlip is how far a broken reference moves the instant an answer is complete up to.
+	settledSlip = 5000
+	// notCanonical is text that is not an instant in canonical form, which a broken reference answers for the instant of a read.
+	notCanonical = "007"
+	// referenceQuiet is how long the kit waits to be sure that a reference sends no event, and referenceTimeout how long it waits for what a
+	// reference does on goroutines of its own.
+	referenceQuiet   = 10 * time.Millisecond
+	referenceTimeout = 400 * time.Millisecond
+)
+
+// Reference is an in-memory graph history that keeps the contract of the seam. It records the frames it is given as versions of
+// resources, relationships between them and the periods in which each population was observed, and answers every read of
+// [graphhistory.Reader] from them: History, ActionRuns, Neighbourhood, Find, Changes, Coverage, Statement and Catalog. The kit runs
+// against it and so do the tests and the benchmarks of the host that need a history to read.
+//
+// It is a reference and not a store: a read takes one lock and walks maps, and nothing is written to a file. Its clock is logical: each
+// frame is stamped one microsecond after the one before it, and [Reference.Advance] moves the clock on. It holds nothing the seam cannot
+// say, so keys, paths and diffs come with the seam that has them. The calls of maintenance that the kit does not test (Usage, Redact and
+// Compact) answer as a history that is unavailable does.
+//
+// A listing is open from BeginSnapshot to its end or to a reset. While it is open, named holds the resources that it names: those of its
+// parts, which commit as frames of their own, and those of the changes that arrive meanwhile. A reference that is broken to commit a listing
+// whole at its end keeps the parts in staged until then.
+type Reference struct {
+	// Backend answers the calls of maintenance that the reference does not keep.
+	graphhistory.Backend
+
+	mu       sync.Mutex
+	mutation mutation
+	level    graphhistory.Promptness
+	now      int64
+	last     map[graphhistory.Population]int64
+	held     []frame
+	holding  map[graphhistory.Population]bool
+	staged   map[graphhistory.Population][]graphhistory.Upsert
+	named    map[graphhistory.Population]map[graphhistory.Ref]struct{}
+	graph    graph
+	actions  actionHistory
+	closed   bool
+	reads    int
+	given    int
+
+	handler atomic.Pointer[func(graphhistory.Event)]
+	queue   chan graphhistory.Event
+	stop    chan struct{}
+	done    chan struct{}
+	started bool
+}
+
+// frame is what the sink was given for one population, stamped when it was given.
+type frame struct {
+	population graphhistory.Population
+	stamp      int64
+	kind       frameKind
+	// complete says that a snapshot was exhaustive.
+	complete bool
+	upserts  []graphhistory.Upsert
+	removes  []graphhistory.Remove
+	// named are the resources that the listing a frame ends names: its parts and the changes that arrived while it was open.
+	named map[graphhistory.Ref]struct{}
+}
+
+// frameKind says what a frame is.
+type frameKind int
+
+const (
+	// frameUpdate is a change that a source reported.
+	frameUpdate frameKind = iota
+	// framePart is a part of a listing, which commits as it comes, in order with the changes that arrive while the listing is open.
+	framePart
+	// frameSnapshot is the end of a listing: it closes the resources that no part and no change named when the listing was exhaustive, and
+	// begins the observation of the population.
+	frameSnapshot
+	// frameReset ends the observation of a population, and the listing that is open.
+	frameReset
+)
+
+// NewReference returns an empty reference that commits what it is given as it comes, as a live sink does.
+func NewReference() *Reference { return newReference(mutNone) }
+
+func newReference(m mutation) *Reference {
+	capacity := eventQueueSize
+	if m == mutDropsPastBound {
+		capacity = brokenQueueSize
+	}
+	return &Reference{
+		Backend: graphhistory.NewUnavailable(graphhistory.ReasonFile), mu: sync.Mutex{}, mutation: m,
+		level: graphhistory.PromptnessLive, now: referenceStart,
+		last: make(map[graphhistory.Population]int64), held: nil, holding: make(map[graphhistory.Population]bool),
+		staged: make(map[graphhistory.Population][]graphhistory.Upsert),
+		named:  make(map[graphhistory.Population]map[graphhistory.Ref]struct{}),
+		graph:  newGraph(m), actions: newActionHistory(), closed: false, reads: 0, given: 0,
+		handler: atomic.Pointer[func(graphhistory.Event)]{}, queue: make(chan graphhistory.Event, capacity),
+		stop: make(chan struct{}), done: make(chan struct{}), started: false,
+	}
+}
+
+func instant(micros int64) graphhistory.Instant { return graphhistory.InstantFromMicros(micros) }
+
+// tickLocked returns the stamp of the next thing that happens.
+func (r *Reference) tickLocked() int64 {
+	r.now++
+	return r.now
+}
+
+// Advance makes time pass: the next frame is stamped later by d, to the microsecond.
+func (r *Reference) Advance(d time.Duration) {
+	r.mu.Lock()
+	r.now += d.Microseconds()
+	r.mu.Unlock()
+}
+
+// Pass makes a little time pass, so that two frames given one after the other are stamped apart.
+func (r *Reference) Pass() { r.Advance(referenceStep) }
+
+// Hold holds back the frames of populations until the function that is returned is called. A population that is held commits nothing,
+// whatever the promptness, and the frames of every other commit as they would.
+func (r *Reference) Hold(populations ...graphhistory.Population) func() {
+	r.mu.Lock()
+	for _, population := range populations {
+		r.holding[population] = true
+	}
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		for _, population := range populations {
+			delete(r.holding, population)
+		}
+		r.mu.Unlock()
+		_ = r.Flush(context.Background())
+	}
+}
+
+// SetEventHandler installs the function that hears of the commits. The handler is called from a goroutine of the reference.
+func (r *Reference) SetEventHandler(handler func(graphhistory.Event)) {
+	r.handler.Store(&handler)
+	r.mu.Lock()
+	start := !r.started && !r.closed
+	r.started = r.started || start
+	r.mu.Unlock()
+	if start {
+		go r.deliver()
+	}
+}
+
+// deliver calls the handler for every event, in the order they were queued, and ends when the reference is closed.
+func (r *Reference) deliver() {
+	defer close(r.done)
+	for {
+		select {
+		case event := <-r.queue:
+			r.tell(event)
+		case <-r.stop:
+			for {
+				select {
+				case event := <-r.queue:
+					r.tell(event)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
+func (r *Reference) tell(event graphhistory.Event) {
+	if handler := r.handler.Load(); handler != nil && *handler != nil {
+		(*handler)(event)
+	}
+}
+
+// wait returns when the goroutine that calls the handler has ended, after Close.
+func (r *Reference) wait() {
+	r.mu.Lock()
+	started := r.started
+	r.mu.Unlock()
+	if started {
+		<-r.done
+	}
+}
+
+// Clock returns an instant later than the stamp of every frame given so far, and earlier than the stamp of every frame given after.
+func (r *Reference) Clock() graphhistory.Instant {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return instant(r.tickLocked())
+}
+
+// checkFrameLocked refuses a call about a population that no frame can carry or that the reference has not been told of.
+func (r *Reference) checkFrameLocked(population graphhistory.Population) error {
+	if r.closed {
+		return graphhistory.ErrClosed
+	}
+	if err := population.Validate(); err != nil {
+		return err
+	}
+	if r.graph.environments[population.Environment] == nil {
+		r.sendLocked(graphhistory.Event{
+			Kind: graphhistory.EventRelist, Population: population, Relist: graphhistory.RelistUnknownEnvironment,
+			Err: nil, Populations: nil, Overflow: nil,
+		})
+		return graphhistory.ErrRelist
+	}
+	return nil
+}
+
+// BeginSnapshot opens a listing of the population. The listing that was open, if one was, is left: what its parts gave is recorded, and the
+// resources that it named are not named by the new one.
+func (r *Reference) BeginSnapshot(population graphhistory.Population) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.checkFrameLocked(population); err != nil {
+		return err
+	}
+	delete(r.staged, population)
+	r.named[population] = make(map[graphhistory.Ref]struct{})
+	return nil
+}
+
+// SnapshotPart commits the resources of a part as a frame of their own, in the order of the frames before and after it, and names them for
+// the listing. A part of a listing that is not open is not recorded.
+func (r *Reference) SnapshotPart(population graphhistory.Population, upserts []graphhistory.Upsert) error {
+	if err := validateUpserts(upserts); err != nil {
+		return err
+	}
+	return r.accept(frame{
+		population: population, stamp: 0, kind: framePart, complete: false, upserts: upserts, removes: nil, named: nil,
+	}, func(f *frame) bool {
+		if r.named[population] == nil {
+			return false
+		}
+		if r.is(mutPartsWaitForEnd) {
+			// The parts wait for the end of the listing, and are committed with its stamp, after what came while it was open.
+			r.staged[population] = append(r.staged[population], f.upserts...)
+			return false
+		}
+		return true
+	})
+}
+
+// EndSnapshot ends the listing that is open. When the listing was exhaustive, the resources that no part and no change of it named are
+// closed, and the population is observed from the stamp of the end. An end with no listing open is not recorded: it names nothing, and so
+// would close everything the population holds.
+func (r *Reference) EndSnapshot(population graphhistory.Population, complete bool) error {
+	return r.accept(frame{
+		population: population, stamp: 0, kind: frameSnapshot, complete: complete, upserts: nil, removes: nil, named: nil,
+	}, func(f *frame) bool {
+		open := r.named[population]
+		if open == nil && !r.is(mutEndWithNothingOpenCloses) {
+			return false
+		}
+		f.named = open
+		if parts := r.staged[population]; len(parts) > 0 {
+			f.upserts = parts
+			for i := range parts {
+				open[graphhistory.Ref{Environment: population.Environment, Type: population.Type, Scope: parts[i].Scope, Name: parts[i].Name}] = struct{}{}
+			}
+		}
+		delete(r.staged, population)
+		delete(r.named, population)
+		return true
+	})
+}
+
+func (r *Reference) Update(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	if err := validateUpserts(upserts); err != nil {
+		return err
+	}
+	for _, remove := range removes {
+		if err := remove.Validate(); err != nil {
+			return err
+		}
+	}
+	return r.accept(frame{
+		population: population, stamp: 0, kind: frameUpdate, complete: false, upserts: upserts, removes: removes, named: nil,
+	}, nil)
+}
+
+// Reset ends the observation of the population, and the listing that is open: what its parts gave is recorded, and the end that follows is
+// the end of no listing.
+func (r *Reference) Reset(population graphhistory.Population, _ graphhistory.ResetReason) error {
+	return r.accept(frame{
+		population: population, stamp: 0, kind: frameReset, complete: false, upserts: nil, removes: nil, named: nil,
+	}, func(*frame) bool {
+		if !r.is(mutResetKeepsListingOpen) {
+			delete(r.staged, population)
+			delete(r.named, population)
+		}
+		return true
+	})
+}
+
+func validateUpserts(upserts []graphhistory.Upsert) error {
+	for i := range upserts {
+		if err := upserts[i].Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accept stamps a frame and commits it when the sink commits as it comes, or holds it. A frame that continues or ends a listing is checked,
+// and filled in, by prepare, which runs under the lock and says whether the frame is recorded: one of a listing that is not open is not.
+func (r *Reference) accept(f frame, prepare func(*frame) bool) error {
+	r.mu.Lock()
+	if err := r.checkFrameLocked(f.population); err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	if prepare != nil && !prepare(&f) {
+		r.mu.Unlock()
+		return nil
+	}
+	f.stamp = r.tickLocked()
+	r.given++
+	r.last[f.population] = f.stamp
+	r.noteNamedLocked(&f)
+	commits := r.level == graphhistory.PromptnessLive && !r.holding[f.population] && !r.is(mutLiveNeedsFlush)
+	if !commits {
+		r.held = append(r.held, f)
+		r.mu.Unlock()
+		return nil
+	}
+	if r.is(mutEventBeforeCommit) {
+		// The handler is called before the frame is committed, on the goroutine of the frame call, which is two ways of breaking the contract.
+		handler := r.handler.Load()
+		r.mu.Unlock()
+		if handler != nil && *handler != nil {
+			(*handler)(committed([]graphhistory.Population{f.population}, nil))
+		}
+		r.mu.Lock()
+	}
+	changed := r.applyLocked([]frame{f})
+	r.mu.Unlock()
+	if !r.is(mutEventBeforeCommit) {
+		r.announce(changed)
+	}
+	return nil
+}
+
+// noteNamedLocked records that a part of a listing, and a change that arrives while the listing of its population is open, are named by it.
+func (r *Reference) noteNamedLocked(f *frame) {
+	open := r.named[f.population]
+	if open == nil || (f.kind != frameUpdate && f.kind != framePart) || (f.kind == framePart && r.is(mutPartsNotNamed)) ||
+		(f.kind == frameUpdate && r.is(mutChangesNotNamed)) {
+		return
+	}
+	for i := range f.upserts {
+		open[graphhistory.Ref{Environment: f.population.Environment, Type: f.population.Type, Scope: f.upserts[i].Scope, Name: f.upserts[i].Name}] = struct{}{}
+	}
+	for _, remove := range f.removes {
+		open[graphhistory.Ref{Environment: f.population.Environment, Type: f.population.Type, Scope: remove.Scope, Name: remove.Name}] = struct{}{}
+	}
+}
+
+// applyLocked commits frames in order and lists the populations whose reads changed.
+func (r *Reference) applyLocked(frames []frame) []graphhistory.Population {
+	var changed []graphhistory.Population
+	for i := range frames {
+		f := &frames[i]
+		environment := r.graph.environments[f.population.Environment]
+		if environment.start == 0 {
+			environment.start = f.stamp
+		}
+		resources, observation := r.graph.apply(f)
+		if (resources || (observation && !r.is(mutObservationNotNamed)) || r.is(mutNamesNoChange)) && !slices.Contains(changed, f.population) {
+			changed = append(changed, f.population)
+		}
+	}
+	return changed
+}
+
+func committed(populations []graphhistory.Population, overflow []graphhistory.Environment) graphhistory.Event {
+	return graphhistory.Event{
+		Kind: graphhistory.EventCommitted, Population: graphhistory.Population{Environment: "", Type: "", Scope: ""}, Relist: "",
+		Err: nil, Populations: populations, Overflow: overflow,
+	}
+}
+
+// announce sends the event of a commit: the populations it changed, or the environments of them when they are more than an event holds.
+func (r *Reference) announce(changed []graphhistory.Population) {
+	if len(changed) == 0 || r.is(mutNoEvent) || r.handler.Load() == nil {
+		return
+	}
+	event := committed(nil, nil)
+	switch {
+	case r.is(mutMissesPopulation):
+		event.Populations = changed[:1]
+	case len(changed) > graphhistory.MaxAllow && !r.is(mutNoOverflow):
+		for _, population := range changed {
+			if !slices.Contains(event.Overflow, population.Environment) {
+				event.Overflow = append(event.Overflow, population.Environment)
+			}
+		}
+	default:
+		event.Populations = changed
+	}
+	if r.is(mutDropsPastBound) {
+		// A sink that cannot keep up with its handler drops what comes past a bound, and says nothing of it.
+		select {
+		case r.queue <- event:
+		default:
+		}
+		return
+	}
+	select {
+	case r.queue <- event:
+	case <-r.stop:
+	}
+}
+
+// sendLocked queues an event that is not a commit, without waiting for the handler.
+func (r *Reference) sendLocked(event graphhistory.Event) {
+	if r.handler.Load() == nil {
+		return
+	}
+	select {
+	case r.queue <- event:
+	default:
+	}
+}
+
+func (r *Reference) Flush(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return graphhistory.ErrClosed
+	}
+	commit := r.releaseLocked()
+	changed := r.applyLocked(commit)
+	r.mu.Unlock()
+	r.announce(changed)
+	return nil
+}
+
+// releaseLocked takes the frames that no hold keeps back out of the queue of held frames.
+func (r *Reference) releaseLocked() []frame {
+	var keep, commit []frame
+	for i := range r.held {
+		if r.holding[r.held[i].population] {
+			keep = append(keep, r.held[i])
+		} else {
+			commit = append(commit, r.held[i])
+		}
+	}
+	r.held = keep
+	return commit
+}
+
+// Close commits what is held, ends the observation of every population that is observed, and ends the reference: every call after it is
+// [graphhistory.ErrClosed].
+func (r *Reference) Close(ctx context.Context) error {
+	if err := r.Flush(ctx); err != nil && r.closedNow() {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	stamp := r.tickLocked()
+	for _, population := range r.graph.populations {
+		population.close(stamp)
+	}
+	close(r.stop)
+	return nil
+}
+
+func (r *Reference) closedNow() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
+}
+
+func (r *Reference) Info(ctx context.Context) (graphhistory.Info, error) {
+	if err := ctx.Err(); err != nil {
+		return emptyInfo(), err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return emptyInfo(), graphhistory.ErrClosed
+	}
+	level := r.level
+	if r.is(mutPromptnessIgnored) {
+		level = graphhistory.PromptnessLive
+	}
+	info := emptyInfo()
+	info.Available, info.Version, info.Promptness = true, "reference", level
+	info.Horizons = append(info.Horizons, r.horizonsLocked()...)
+	info.Usage.HistoryStart = r.historyStartLocked()
+	return info, nil
+}
+
+func emptyInfo() graphhistory.Info {
+	return graphhistory.Info{
+		Available: false, Reason: "", Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""},
+		Horizons: []graphhistory.Horizon{}, Settings: []graphhistory.Setting{}, Promptness: "",
+	}
+}
+
+func (r *Reference) SetPromptness(level graphhistory.Promptness) error {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return graphhistory.ErrClosed
+	}
+	if !level.Valid() && !r.is(mutInvalidAccepted) {
+		r.mu.Unlock()
+		return fmt.Errorf("%w: %q is not a level", graphhistory.ErrInvalid, level)
+	}
+	if r.is(mutPromptnessIgnored) {
+		r.mu.Unlock()
+		return nil
+	}
+	r.level = level
+	var changed []graphhistory.Population
+	if level == graphhistory.PromptnessLive && !r.is(mutLiveNeedsFlush) {
+		commit := r.releaseLocked()
+		if r.is(mutDropsHeldOnSwitch) {
+			commit = nil
+		}
+		changed = r.applyLocked(commit)
+	}
+	r.mu.Unlock()
+	r.announce(changed)
+	return nil
+}
+
+// covered reports whether an allow list admits every resource of a population: an entry of the same environment and type that holds the
+// scope of the population, or every scope.
+func covered(allow []graphhistory.Population, population graphhistory.Population) bool {
+	return slices.ContainsFunc(allow, func(admitted graphhistory.Population) bool {
+		return admitted.Environment == population.Environment && admitted.Type == population.Type && (admitted.Scope == "" || admitted.Scope == population.Scope)
+	})
+}
+
+// admits reports whether an allow list admits a resource.
+func admits(allow []graphhistory.Population, ref graphhistory.Ref) bool {
+	return slices.ContainsFunc(allow, func(admitted graphhistory.Population) bool { return admitted.Covers(ref) })
+}
+
+// settledLocked is the instant an answer for a list is complete up to, taken before the read begins.
+func (r *Reference) settledLocked(allow []graphhistory.Population) graphhistory.Instant {
+	r.reads++
+	if wrong, broken := r.brokenSettled(); broken {
+		return wrong
+	}
+	settled := r.settledAtLocked(allow)
+	if r.is(mutNoFrameBeforeSettled) {
+		settled = referenceStart
+	}
+	if r.is(mutSettledGoesBack) && r.given%2 == 0 {
+		// The instant goes back with every second frame that is given, whatever the reads between them.
+		settled -= settledSlip
+	}
+	return instant(settled)
+}
+
+// brokenSettled is the instant that a reference that is broken to answer a wrong one gives, and whether it is broken so.
+func (r *Reference) brokenSettled() (graphhistory.Instant, bool) {
+	switch {
+	case r.is(mutSettledNotCanonical):
+		return notCanonical, true
+	case r.is(mutSettledIsClock):
+		return instant(r.now), true
+	case r.is(mutSettledAfterClock):
+		return instant(r.now + settledSlip), true
+	}
+	return "", false
+}
+
+// settledAtLocked is the instant before the oldest frame that is held back for the populations of the list, or the stamp of the last frame
+// of them when none is held, or the clock when they have none.
+func (r *Reference) settledAtLocked(allow []graphhistory.Population) int64 {
+	var oldest int64
+	for i := range r.held {
+		if (r.is(mutSettledOverAll) || covered(allow, r.held[i].population)) && (oldest == 0 || r.held[i].stamp < oldest) {
+			oldest = r.held[i].stamp
+		}
+	}
+	if oldest != 0 {
+		return oldest - 1
+	}
+	var latest int64
+	for population, stamp := range r.last {
+		if covered(allow, population) {
+			latest = max(latest, stamp)
+		}
+	}
+	if latest != 0 {
+		return latest
+	}
+	return r.now
+}
+
+// settledForReadLocked is the Settled of a read other than History: the same, unless the reference is broken to take one of them back.
+func (r *Reference) settledForReadLocked(allow []graphhistory.Population) graphhistory.Instant {
+	settled := r.settledLocked(allow)
+	if r.is(mutSettledGoesBackInReads) && r.reads%2 == 0 {
+		return behind(settled)
+	}
+	return settled
+}
+
+// behind is an instant a little before the one it is given: what a reference that is broken to answer a read with an earlier instant than the
+// others of the same list gives.
+func behind(settled graphhistory.Instant) graphhistory.Instant {
+	micros, err := settled.Micros()
+	if err != nil {
+		return settled
+	}
+	return instant(micros - settledSlip)
+}
+
+// readLocked is what a read does before it looks at the history: it refuses a reference that is closed and a context that has ended, takes
+// the instant the answer will be complete up to from the list of the call, and says which populations of the list the read may reach. An
+// environment that is being cleared reads as one that the history does not hold, so a list that holds no other is not found.
+func (r *Reference) readLocked(ctx context.Context, allow []graphhistory.Population) (graphhistory.Instant, []graphhistory.Population, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if r.closed {
+		return "", nil, graphhistory.ErrClosed
+	}
+	settled := r.settledForReadLocked(allow)
+	reachable := r.reachableLocked(allow)
+	if len(reachable) == 0 {
+		return "", nil, graphhistory.ErrNotFound
+	}
+	return settled, reachable, nil
+}
+
+// referenceHarness is the kit's harness for a reference with a mutation. Every history it opens is closed when the test ends.
+func referenceHarness(m mutation) Harness {
+	var opened []*Reference
+	return Harness{
+		Open: func(t T) graphhistory.Backend {
+			ref := newReference(m)
+			opened = append(opened, ref)
+			if test, ok := t.(interface{ Cleanup(func()) }); ok {
+				test.Cleanup(func() {
+					_ = ref.Close(context.Background())
+					ref.wait()
+				})
+			}
+			return ref
+		},
+		Pass: func() {
+			for _, ref := range opened {
+				ref.Pass()
+			}
+		},
+		Hold: func(t T, backend graphhistory.Backend, populations ...graphhistory.Population) func() {
+			ref, ok := backend.(*Reference)
+			if !ok {
+				t.Fatalf("Hold was given a history that is not a reference")
+			}
+			return ref.Hold(populations...)
+		},
+		Quiet:   referenceQuiet,
+		Timeout: referenceTimeout,
+	}
+}
+
+// ReferenceHarness is the harness of the kit for the reference: it opens an empty reference for every sentence. The kit passes it, so
+// a test of what builds on the kit can tell a failure of its own from one of the kit.
+func ReferenceHarness() Harness { return referenceHarness(mutNone) }
