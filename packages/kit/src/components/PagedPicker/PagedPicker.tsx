@@ -15,6 +15,7 @@ import styles from './PagedPicker.module.css';
  * Escape and Cancel report nothing and give the focus back to the button. Every control is a Tab stop, and the list is one of them (the arrows, Home, End and Page move the active row, Space and Enter choose
  * it). Props are closed: no `className`, no `style`; `data-*` passes through to the button.
  * @category Pickers
+ * @icon database
  */
 export function PagedPicker(props: PagedPickerProps) {
   const { trigger: text, onOpenChange } = props;

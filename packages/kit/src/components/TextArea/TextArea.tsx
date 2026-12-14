@@ -52,6 +52,7 @@ export type TextAreaProps = {
  * the field neither trims it nor cuts it, and the line breaks at its end are the clipboard's own, with line endings turned to LF (`FormControl/pasteExactly.ts`). It is controlled and changes nothing itself. Props are closed: no `className`, no `style`; `data-*`
  * passes through to the root.
  * @category Inputs
+ * @icon wrap-text
  */
 export function TextArea({
   value,

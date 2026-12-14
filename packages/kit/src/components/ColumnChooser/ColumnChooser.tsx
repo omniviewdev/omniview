@@ -45,6 +45,7 @@ export type ColumnChooserProps = {
  * It is controlled: it reads `layout` and says the whole next one in `onLayoutChange`, once for each change, and pairs with `DataTable.layout`. With `iconOnly` the trigger is one glyph in the square command of a toolbar column instead of the labelled button of a lane. The panel is drawn only while it is open, so a closed chooser costs the table nothing, and
  * opening it, closing it or searching in it commits nothing outside it. The list is one Tab stop: the arrows, Home and End move between the rows and Space shows or hides the column. Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
  * @category Tables & lists
+ * @icon eye
  */
 export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, iconOnly, ...rest }: ColumnChooserProps) {
   return (

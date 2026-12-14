@@ -17,6 +17,7 @@ export type ProgressBarProps = {
 /**
  * A 4 px progress track. Props are closed: no className, style or children; data-* passes through.
  * @category Status & feedback
+ * @icon hourglass
  */
 export function ProgressBar({ label, value, valueText, paused, indeterminateMotion = 'stripe', ...rest }: ProgressBarProps) {
   const percent = value === 'indeterminate' || Number.isNaN(value) ? undefined : Math.min(100, Math.max(0, value));

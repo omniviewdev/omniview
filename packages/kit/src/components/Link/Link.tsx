@@ -111,6 +111,7 @@ function endIntent(told: ToldBy, how: IntentHow): void {
  * something else already took is not the link's. It needs a `LinkProvider` above it. Props are closed: no `className`, no `style`, no
  * `title`; `data-*` passes through.
  * @category Navigation
+ * @icon external-link
  */
 export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);

@@ -45,6 +45,7 @@ const says = (whole: string, part: string): boolean => whole.toLowerCase().inclu
  * the chip does. The kind is words for a screen reader and the start of the tip, never the glyph alone; the link is named with the tip's words, so the tooltip does not describe it a second time. The glyph is the one a person chose for the type or the thing (`type`, `visual`), else `icon`. The chip is exactly a line of text high (the border is inside the line), so several of them sit in
  * one cell of a 24 px row. Props are closed: no `className`, no `style`; `data-*` passes through, to the chip.
  * @category Chips & badges
+ * @icon link
  */
 export function ResourceChip({ children, kind, icon, type, visual, to, mono, tail, cut, tip: said, ...rest }: ResourceChipProps) {
   const resolved = useResolvedVisual(visual, type);

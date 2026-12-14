@@ -81,6 +81,7 @@ function segmentsOf(parts: readonly BarListPart[], percentOf: (value: number) =>
  * An amount that is not a number is an empty track; one beyond `max` fills the track. A row with `to` is a link.
  * A native list named by `label`; no row draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon arrow-up-wide-narrow
  */
 export function BarList({ label, rows, max, mono = false, ...rest }: BarListProps) {
   if (rows.length === 0) {

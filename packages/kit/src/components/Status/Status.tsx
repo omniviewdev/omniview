@@ -19,6 +19,7 @@ export type StatusProps = StatusWord & StatusIndicator;
  * change the glyph's ink. A bare boolean is not a state: it prints as plain words with no glyph (SR2). Props are closed: no `className`, no `style`, no icon of the caller's;
  * `data-*` passes through.
  * @category Status & feedback
+ * @icon circle-check
  */
 export function Status({ role, children, queued, refinement, ...rest }: StatusProps) {
   if (!hasStatusGlyph(children)) {

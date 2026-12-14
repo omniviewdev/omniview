@@ -115,6 +115,7 @@ function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabT
  * (a breadcrumb in one row) and states (each its role's glyph and word), a sentence, and the card's buttons. Give it to the window's `HoverCardHost` as the `content` of a card. It draws what it is given and works nothing out: which
  * plugin, which connection and which path are the host's to say, and a member left out leaves its row out. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Overlays
+ * @icon bookmark
  */
 export function TabTooltip({ title, glyph, subject, plugin, connection, rows, path, status, statusLabel, note, children, ...rest }: TabTooltipProps) {
   const facts = rowsOf({ title, connection, rows, path, status, statusLabel });

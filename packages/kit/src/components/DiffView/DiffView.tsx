@@ -355,6 +355,7 @@ function ReadyDiff({ view }: { readonly view: DiffViewReady & DiffViewFrame & Da
  * content, not stops; each row is one sentence for a screen reader (`Changed: Restarts, from 1 to 2.`), and the sign is not read, the word is. Command-C copies the
  * group under the focus, or the whole comparison, as plain text. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Logs & history
+ * @icon file-diff
  */
 export function DiffView(props: DiffViewProps) {
   if (props.state === 'ready') {

@@ -21,6 +21,7 @@ const closed = () => null;
  * to keep native events inside it. Escape closes one level at a time. Selection and Tab close the tree. Focus returns before an
  * action runs, and never returns to a virtual trigger that has changed context key.
  * @category Overlays
+ * @icon ellipsis
  */
 export function MenuHost({ menus, children }: MenuHostProps): ReactElement {
   const id = useId();

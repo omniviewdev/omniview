@@ -94,6 +94,7 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
  * the table's first-cell rail. A selection adds "N selected", "Clear selection" and its commands to the same lane, which keeps its height and, while it holds a selection, its one
  * line. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
+ * @icon panel-bottom
  */
 export function CollectionFooter({ shown, total, noun, plural, withoutCount, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
   const chosen = selection !== undefined && selection.count > 0 ? selection : undefined;

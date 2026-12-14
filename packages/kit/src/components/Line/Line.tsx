@@ -23,6 +23,7 @@ export type LineProps = {
  * the short parts keep theirs and a long one gives way (with its own ellipsis). Props are closed: no `className`, no `style`; `data-*`
  * passes through.
  * @category Layout
+ * @icon minus
  */
 export function Line({ as = 'span', gap, children, ...rest }: LineProps) {
   const Element = as;

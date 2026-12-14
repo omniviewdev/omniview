@@ -61,6 +61,7 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
  * the edge and fill of a chip. A status uses its role's glyph and tint instead. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Chips & badges
+ * @icon dot
  */
 export function Badge(input: BadgeProps) {
   return renderBadge(input, useId());

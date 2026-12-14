@@ -100,6 +100,7 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
  * only when the clipboard has taken it. A failure to reveal or to copy says that it failed and never why (the cause could carry the value). The part carries `data-ov-sensitive`: the tooltip honours it (it says nothing from the text of an
  * element that holds the part, unless a caller named the element), and a snapshot or a recording of the window should leave the content out for it (none reads it yet). Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Inputs
+ * @icon eye-off
  */
 export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, mono, ...rest }: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);

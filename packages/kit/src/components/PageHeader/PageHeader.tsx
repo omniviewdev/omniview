@@ -231,6 +231,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * are in one fixed order, primary, at most two secondaries, danger, the stale mark when the page is stale, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps, directly under the title, and the tile stands beside the two of them. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Page structure
+ * @icon heading
  */
 export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {

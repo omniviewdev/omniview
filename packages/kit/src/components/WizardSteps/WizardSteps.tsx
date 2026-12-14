@@ -28,6 +28,7 @@ export type WizardStepsProps = {
  * (`aria-current="step"`), those before it done, with a check. A step `onSelect` reaches is a button and a Tab stop; the others are text. The wizard's actions are not here: they are
  * the form's (`FormActions`). Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Navigation
+ * @icon route
  */
 export function WizardSteps({ label, steps, current, onSelect, reach = 'done', ...rest }: WizardStepsProps) {
   const at = steps.findIndex((step) => step.id === current);

@@ -59,6 +59,7 @@ const descriptions = {
 /**
  * One command lane for source, optional form and review. Editor children publish only capabilities, never source.
  * @category Editors
+ * @icon file-code
  */
 export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
   const [scope] = useState<EditorScope>(() => ({}));

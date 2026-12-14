@@ -134,6 +134,7 @@ function Label({ text, ranges }: { readonly text: string; readonly ranges: reado
 /**
  * A searchable single- or multi-selection popup. Mount it only while open; `useScopePicker` can manage the trigger.
  * @category Pickers
+ * @icon building-2
  */
 export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopePickerProps) {
   const ids = useId();

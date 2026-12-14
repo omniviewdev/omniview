@@ -69,6 +69,7 @@ const HEADINGS = { 3: 'h3', 4: 'h4' } as const;
  * For a short choice among options that are only words use `SegmentedControl` or `Select`; for a choice inside a form's lane, whose options carry a mark, use `RichSelect`. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  * @category Pickers
+ * @icon blocks
  */
 export function ChoiceCards({ label, groups, value, onValueChange, onActivate, level = 3, ...rest }: ChoiceCardsProps) {
   const base = useId();

@@ -32,6 +32,7 @@ export type RailItemProps = {
  * names it, and opens at once, as a tool of a stripe does. It is a member of a `RovingGroup` as any button is, and the item of `useSortable` when given `sortableItem(id)`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Navigation
+ * @icon house
  */
 export function RailItem({ label, icon, brand, image, status, current, problem, 'aria-haspopup': hasPopup, onClick, ...rest }: RailItemProps) {
   const imageMask = current === true && isLocalSource(image) ? `url("${image}")` : undefined;

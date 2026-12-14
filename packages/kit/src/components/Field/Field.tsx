@@ -86,6 +86,7 @@ export type FieldProps = {
  * line, centred, 24 px high at least. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  * @category Inputs
+ * @icon message-square
  */
 export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, mark, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
   const base = useId();

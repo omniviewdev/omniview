@@ -19,6 +19,7 @@ export type EmptyStateProps = {
 /**
  * Explains an empty surface. The host owns placement, announcements, and focus. Only `data-*` attributes pass through.
  * @category Status & feedback
+ * @icon inbox
  */
 export function EmptyState({ icon, title, hint, compact = false, action, ...rest }: EmptyStateProps) {
   return (

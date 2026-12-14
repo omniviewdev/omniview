@@ -50,5 +50,6 @@ function BrandMarkBox({ brand, icon, tone, size = 20, plate = false, ...rest }: 
  * It says that a kind is of that brand and nothing more: it is decoration, hidden from assistive technology, because the kind's name stands beside it; and it is the secondary mark beside the name, never larger than a glyph.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Icons & identity
+ * @icon badge-check
  */
 export const BrandMark = memo(BrandMarkBox);

@@ -49,6 +49,7 @@ function keyed(rows: readonly KeyValueRow[]): readonly KeyedRow[] {
  * 640 px. A missing value is the dash of `MissingValue`, named for what is missing. A value is drawn as given, so a `Status`, a `Link`
  * or a `MiddleEllipsis` fits; the part has no tab stop of its own. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
+ * @icon braces
  */
 export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyValueProps) {
   if (rows.length === 0) {

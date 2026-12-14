@@ -67,6 +67,7 @@ function Command({ action, variant, tone }: CommandProps) {
  * not fit. Every command is a `Button` and a Tab stop, a labelled one at least 72 px wide; a command that cannot run says why and stays in the Tab order. It is a group with no label of its own: the dialog or form
  * around it is what it belongs to, and the lane knows nothing of it, so it works in a dialog, in a window of its own, or at the foot of a page. Props are closed: no `className`, no `style`; `data-*` passes to the group.
  * @category Actions
+ * @icon clipboard-check
  */
 export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead, autoFocus, ...rest }: FormActionsProps) {
   const root = useRef<HTMLDivElement>(null);

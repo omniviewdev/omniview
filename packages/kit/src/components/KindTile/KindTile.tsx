@@ -92,6 +92,7 @@ function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefin
  * fails or changes, and a badge, leave the layout as it was.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Icons & identity
+ * @icon boxes
  */
 export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabel, badge, ...rest }: KindTileProps) {
   return (

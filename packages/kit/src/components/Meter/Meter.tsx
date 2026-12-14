@@ -77,6 +77,7 @@ function stack(parts: readonly MeterPart[], max: number): Placed[] {
  * only cue (a derived amount is hatched, a bound is a line, the value is text). Amounts and marks beyond the track stay on it. The caller owns the scale: meters that are compared share one `max` and one `valueWidth`. Props are closed: no `className`,
  * no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon ruler
  */
 export function Meter({ label, max, parts, marks, end = 'closed', size = 'standard', valueText, valueWidth, ...rest }: MeterProps) {
   const lines = size === 'micro' ? (marks ?? []).slice(0, MICRO_MARKS) : (marks ?? []);

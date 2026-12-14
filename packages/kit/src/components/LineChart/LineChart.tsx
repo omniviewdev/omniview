@@ -225,6 +225,7 @@ function summaryOf(one: LineChartSeries, format: (value: number) => string): str
  * value; a tip over each instant says its time and every series' value there. Points are the runtime's prepared metric points as they are; a `null` is a gap, never a zero. With no
  * value at all the plot says so. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon activity
  */
 export function LineChart({ label, series, range, format = plain, min, max, thresholds = NO_THRESHOLDS, height = 160, legend, zone = 'local', ...rest }: LineChartProps) {
   const timeZone = resolveZone(zone, undefined);

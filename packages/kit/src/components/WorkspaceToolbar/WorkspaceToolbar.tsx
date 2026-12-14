@@ -19,6 +19,7 @@ export type WorkspaceToolbarProps = {
  * text (the footer's count is the one). It has no margin of its own: the gap under it belongs to the view that holds it. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
  * @category Page structure
+ * @icon settings-2
  */
 export function WorkspaceToolbar({ label, children, end, endSizing, ...rest }: WorkspaceToolbarProps) {
   return (

@@ -79,6 +79,7 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
  * Source column of the log (the view's own registry, so a chip and a row agree), a glyph for a state worth one with the words in its tooltip and its description (never colour alone), and a menu (a right press, or Shift+F10).
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Filters
+ * @icon network
  */
 export function SourceChips({ label, sources, dimensions, shown, total, partial, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
   const box = useRef<HTMLDivElement>(null);

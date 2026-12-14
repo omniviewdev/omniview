@@ -58,6 +58,7 @@ const GLYPHS: Readonly<Record<NoticeTone, IconName>> = {
  * the end. It is a live region only when asked (`live`). `details` holds back the rest of the message behind a disclosure button, and
  * `dismiss` adds a close button. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Status & feedback
+ * @icon triangle-alert
  */
 export function Notice({ tone = 'info', icon, title, children, description, live, actions, details, dismiss, ...rest }: NoticeProps) {
   const descriptionId = useId();

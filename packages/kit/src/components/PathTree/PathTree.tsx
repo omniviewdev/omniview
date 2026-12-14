@@ -137,6 +137,7 @@ function Lines({ node, depth, shared }: LinesProps) {
  * tree widget: nothing in it is selected, so what the slots hold stays in the Tab order and the list has no keys of its own. A long name is cut in the middle and read whole. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  * @category Tables & lists
+ * @icon folder-tree
  */
 export function PathTree({ label, columns = NO_COLUMNS, rows, ...rest }: PathTreeProps): ReactElement | null {
   const base = useId();

@@ -30,6 +30,7 @@ export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
  * out of the pointer's way, because the control or the text beside it carries the name. Props are closed: no `className`, no
  * `style`; `data-*` passes through.
  * @category Icons & identity
+ * @icon star
  */
 export function Icon({ name, size = 16, ...rest }: IconProps) {
   const glyph = GLYPHS[name];

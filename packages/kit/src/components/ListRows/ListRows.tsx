@@ -65,6 +65,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * cells are one control and one Tab stop, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
  * text row is the caller's. The list is a native `ul` named by `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
+ * @icon list
  */
 export function ListRows({ label, rows, ...rest }: ListRowsProps) {
   if (rows.length === 0) {

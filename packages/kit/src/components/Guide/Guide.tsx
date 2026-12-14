@@ -21,6 +21,7 @@ export type GuideProps = {
  * the explanation and nobody else. A surface has one: the page keeps its sentences out of sight and out of the way, here and in the tips and accessible names of its marks. The button is a `Popover` trigger, so the panel is a named dialog in
  * the top layer, the focus moves into it, and Escape gives the focus back. Props are closed: no `className`, no `style`; `data-*` goes to the button.
  * @category Overlays
+ * @icon info
  */
 export function Guide({ label, width = 'wide', align = 'end', children, ...rest }: GuideProps) {
   return (

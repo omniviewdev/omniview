@@ -61,6 +61,7 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
  *
  * A second host in one window throws, as a second tooltip host does: the whole point is one popup.
  * @category Overlays
+ * @icon pin
  */
 export function HoverCardHost({ render, children }: HoverCardHostProps): ReactElement {
   const popover = useRef<HTMLDivElement>(null);

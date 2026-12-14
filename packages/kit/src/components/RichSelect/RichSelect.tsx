@@ -50,6 +50,7 @@ export type RichSelectProps = {
  * it opens on the chosen row, or on the first row that can be chosen, and the chosen row is ticked. Inside a Field the Field's label names the select and the list, and its help and lane describe the select. Controlled: the
  * list changes nothing itself. Props are closed: no `className`, no `style`; `data-*` passes through to the select.
  * @category Pickers
+ * @icon layout-list
  */
 export function RichSelect({ value, onValueChange, options, placeholder, label, invalid, readOnly, disabledReason, ...rest }: RichSelectProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });

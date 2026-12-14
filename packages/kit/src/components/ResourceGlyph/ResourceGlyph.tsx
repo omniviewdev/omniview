@@ -129,5 +129,6 @@ function sameProps(previous: ResourceGlyphProps, next: ResourceGlyphProps): bool
  * resource's glyph as a corner badge when `badge` is given. It subscribes to its keys alone, through the nearest `VisualSourceProvider`, and
  * re-renders only when one of them changes or a prop does (a badge given inline compares by its members). Props are closed; `data-*` passes through.
  * @category Icons & identity
+ * @icon package
  */
 export const ResourceGlyph = memo(Glyph, sameProps);

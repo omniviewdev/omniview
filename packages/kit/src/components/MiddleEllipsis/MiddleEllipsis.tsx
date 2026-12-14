@@ -51,6 +51,7 @@ export type MiddleEllipsisProps = {
  * (`alertmanager-5d5bcf5596 -qxv45`) and a selection copies with a line break between, so they hold no text: each is hidden from assistive
  * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own that takes no room.
  * @category Text
+ * @icon scaling
  */
 export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsisProps) {
   // Characters, not code units: a pair is never split.

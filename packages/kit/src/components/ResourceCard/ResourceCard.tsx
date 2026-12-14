@@ -54,6 +54,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * secondary click anywhere on the card, open the owning view's menu for this card's `key`. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  * @category Tables & lists
+ * @icon archive
  */
 export function ResourceCard({ title, to, lead, status, meta, metrics, tone, actions, menu, ...rest }: ResourceCardProps) {
   if (metrics !== undefined && metrics.length > MAX_METRICS) {

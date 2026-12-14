@@ -57,6 +57,7 @@ const TREND_WIDTH = 96;
  * after it, an optional muted note under it and an optional trend (a `Sparkline`) under that, 4 px apart. A tone colours the value only. A value that is
  * missing is the dash of `MissingValue`, never a zero. It is text, not a control. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon target
  */
 export function Stat({ label, value, unit, note, tone, trend, ...rest }: StatProps) {
   const missing = value === undefined || value === null || value === '';

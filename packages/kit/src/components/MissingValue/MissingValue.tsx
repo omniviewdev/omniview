@@ -15,6 +15,7 @@ export type MissingValueProps = {
  * such as Unknown, Not applicable or Not reported. It reads as an image named by what is missing and, when there is one, why. Props
  * are closed: no `className`, no `style`; `data-*` passes through. The dash takes the type of the cell it sits in.
  * @category Text
+ * @icon circle-dashed
  */
 export function MissingValue({ name, reason, ...rest }: MissingValueProps) {
   const what = name === undefined || name.trim() === '' ? DEFAULT_NAME : name;

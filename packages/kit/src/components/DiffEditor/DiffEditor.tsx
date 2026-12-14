@@ -20,6 +20,7 @@ function DiffSurface({ input: props }: { readonly input: DiffEditorProps }) {
 /**
  * A comparison with inline and split layouts and keyboard-accessible change navigation. The baseline is always read-only.
  * @category Editors
+ * @icon git-compare
  */
 export function DiffEditor(props: DiffEditorProps) {
   const workspace = useContext(EditorWorkspaceContext);

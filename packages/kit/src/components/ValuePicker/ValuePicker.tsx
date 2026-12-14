@@ -51,6 +51,7 @@ export type ValuePickerProps = {
  * The list is a screenful of rows whatever the number of options (an engine that lays nothing out, as a test's does, mounts its first twenty rows),
  * and has one handler for all of them. Props are closed: no `className`, no `style`; `data-*` passes through to the trigger.
  * @category Pickers
+ * @icon select-all
  */
 export function ValuePicker({ label, options, value, onValueChange, allOption, searchable = true, disabledReason, ...rest }: ValuePickerProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason });

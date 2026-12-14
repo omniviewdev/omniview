@@ -103,5 +103,6 @@ function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph,
  * icon stays and the badge says it, so a plugin is found by its own mark in a state as in any other. The box is the same whether the image has loaded, failed or not arrived yet, and the badge is outside the layout: nothing moves.
  * The icon is decoration unless it has a `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Icons & identity
+ * @icon puzzle
  */
 export const PluginIcon = memo(Mark);

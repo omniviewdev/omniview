@@ -33,6 +33,7 @@ export type HistoryListProps = HistoryListFrame & DataAttributes & (HistoryListR
  * Command-C copies the row under the focus as one line of text. Every row is named in full: the words it draws, in the order it draws them, and the ones it keeps for its tip. Nothing here offers
  * to open a thing that was removed: a row can show history and nothing else. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Logs & history
+ * @icon history
  */
 export function HistoryList(props: HistoryListProps) {
   return <TimelineList variant="versions" list={props} />;

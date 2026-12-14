@@ -38,6 +38,7 @@ export type SearchFieldProps = {
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  * @category Inputs
+ * @icon search
  */
 export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, size = 'standard', ...rest }: SearchFieldProps) {
   const pending = usePending(ownPending);

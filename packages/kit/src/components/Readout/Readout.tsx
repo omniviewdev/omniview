@@ -17,6 +17,7 @@ export type ReadoutProps = {
  * what follows each of them starts at the same place. The text is the body type of `Text`. Put it before the Sparkline it belongs to, so the number is read first. It is not interactive. Props are closed: no `className`, no
  * `style`; `data-*` passes through.
  * @category Text
+ * @icon list-ordered
  */
 export function Readout({ children, width = 'short', ...rest }: ReadoutProps) {
   return (

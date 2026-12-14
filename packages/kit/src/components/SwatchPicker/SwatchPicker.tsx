@@ -31,6 +31,7 @@ export type SwatchPickerProps = {
  * unavailable for a reason stays reachable. Inside a `Field` it is named, described and locked by the Field. Props are closed: no `className`,
  * no `style`; `data-*` passes through.
  * @category Pickers
+ * @icon paintbrush
  */
 export function SwatchPicker({ label, options, value, onValueChange, ...rest }: SwatchPickerProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason: undefined });

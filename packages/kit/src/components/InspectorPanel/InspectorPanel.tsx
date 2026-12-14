@@ -138,6 +138,7 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
  *
  * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  * @category Page structure
+ * @icon panel-right-open
  */
 export function InspectorPanel({ title, onClose, icon, visual, lead, meta, status, stateMark, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
   const titleId = useId();

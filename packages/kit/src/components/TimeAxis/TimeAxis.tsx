@@ -110,6 +110,7 @@ const ENDS_PAIR: readonly TimeEnd[] = ['value', 'compareWith'];
  * a commit, and, on request, the coverage and the busiest times as a list. Instants are decimal microseconds since the Unix epoch, as text, and
  * the part never reads a clock. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Pickers
+ * @icon calendar-clock
  */
 export function TimeAxis(props: TimeAxisProps) {
   const { label, range, bands, density, bucketMinutes, size = 'standard', collapsed = false, onCollapsedChange, ...rest } = props;

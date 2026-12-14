@@ -20,6 +20,7 @@ export type KindLabelProps = {
  * the row; use `FacetLabel` for the name of a field or a choice in running text (a filter, its values), which is not a kind of a thing. The glyph is decorative and takes the icon role; the word is muted, so the name of the
  * row leads, and keeps the line's type; it never wraps (it gives way with an ellipsis). It is a box as tall as a line of text, so it never makes a table row taller. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Chips & badges
+ * @icon whole-word
  */
 export function KindLabel({ children, icon, name, ...rest }: KindLabelProps) {
   return (

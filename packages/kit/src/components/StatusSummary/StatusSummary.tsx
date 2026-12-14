@@ -95,6 +95,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
  * at least, wraps when the line is long, and is a group named by the caller. A tone colours a value or a text; the words still say what
  * it is. With no items it draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Status & feedback
+ * @icon circle-dashed-check
  */
 export function StatusSummary({ label, items, ...rest }: StatusSummaryProps): ReactElement | null {
   if (items.length === 0) {

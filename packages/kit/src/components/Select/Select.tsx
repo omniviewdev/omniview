@@ -42,6 +42,7 @@ export type SelectProps = {
  * own popup and keyboard (design 04: a dropdown keeps the native select's keyboard model). Controlled. Props are closed: no `className`, no
  * `style`; `data-*` passes through to the select.
  * @category Pickers
+ * @icon chevron-down
  */
 export function Select({ value, onValueChange, options, placeholder, label, width = 'fill', mono, invalid, readOnly, disabledReason, ...rest }: SelectProps) {
   // The mock paints and exposes a read-only select as an unavailable one (`lockControls`, core.js:188: any control but a text field is `aria-disabled`).

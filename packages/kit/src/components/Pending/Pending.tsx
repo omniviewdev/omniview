@@ -12,6 +12,7 @@ export type PendingProps = {
  * fast never flashes it. It is in the page from the start and costs no state, no timer and no render; use `usePendingVisible` where the wait has an end that decides whether it
  * shows at all. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Status & feedback
+ * @icon loader-circle
  */
 export function Pending({ children, ...rest }: PendingProps) {
   return (

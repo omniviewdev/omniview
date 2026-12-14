@@ -137,6 +137,7 @@ function CollectionEmpty<TRow>({ label, state, table }: {
  * of the table is one prop (`cards` for `table`): the frame stays, and only the body is drawn again. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
  * @category Tables & lists
+ * @icon layout-dashboard
  */
 export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLayout, applied, table, cards, footer, hideFooter, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
   const root = useRef<HTMLDivElement>(null);

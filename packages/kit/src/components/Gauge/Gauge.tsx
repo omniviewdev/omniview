@@ -30,6 +30,7 @@ const STROKE: Readonly<Record<GaugeSize, number>> = { 120: 8, 160: 10 };
  * tone, with round ends, and the value and a muted note under the arch. It is one image named by `label`, the value and the note. An amount beyond the scale fills the arc and one below
  * it draws none; one that is not a number draws no arc and a muted dash, never a zero. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon gauge
  */
 export function Gauge({ label, value, max = 100, valueText, note, tone, size = 160, ...rest }: GaugeProps) {
   const known = Number.isFinite(value);

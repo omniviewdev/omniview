@@ -38,6 +38,7 @@ export type PopoverProps = {
  * inert, and the panel goes when something else is used (a press or the focus elsewhere). The focus moves into it when it opens; Escape closes it and gives the focus back to the trigger. Controlled (`open` and `onOpenChange`) or
  * uncontrolled (`defaultOpen`). Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
  * @category Overlays
+ * @icon message-square
  */
 export function Popover({ label, description, face, width = 'standard', align = 'start', busy, iconOnly, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });

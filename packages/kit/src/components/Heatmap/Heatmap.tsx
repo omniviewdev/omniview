@@ -87,6 +87,7 @@ function stepOf(value: number | null | undefined, low: number, high: number): nu
  * the columns and a key of the ramp. A value is one of five steps from `min` to `max`; one at or below the bottom is the empty cell; a missing value is an empty outline, never a zero.
  * It is one image named by `label`, its rows and columns and the range of its values; each cell's tip says what it is. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon brick-wall
  */
 export function Heatmap({ label, hue, min, max, size = 'standard', ticks, legend = false, format = plain, cells, columns, rows, ...rest }: HeatmapProps) {
   const all = rows === undefined ? (cells ?? []) : rows.flatMap((row) => row.cells);

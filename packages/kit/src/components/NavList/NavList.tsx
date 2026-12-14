@@ -79,6 +79,7 @@ function joinOf(index: number, count: number): 'before' | 'after' | 'both' | und
  * A group may be a sequence, whose entries are numbered steps joined by a line. A row is as high as a row of a list (a second line for a detail makes it taller). Pair it with a `TabPanel` of the same `id`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Navigation
+ * @icon list
  */
 export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavListProps): ReactElement | null {
   const typed = useRef({ text: '', at: 0 });

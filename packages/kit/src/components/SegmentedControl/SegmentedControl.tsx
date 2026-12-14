@@ -39,6 +39,7 @@ const available = (option: SegmentedOption) => option.disabledReason === undefin
  * to the ends, and an option that is unavailable for a reason is skipped. It never wraps; when it does not fit it scrolls sideways.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Inputs
+ * @icon circle-dot
  */
 export function SegmentedControl<Value extends string>({ label, options, value, onValueChange, ...rest }: SegmentedControlProps<Value>) {
   const base = useId();

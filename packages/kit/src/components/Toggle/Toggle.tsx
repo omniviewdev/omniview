@@ -24,6 +24,7 @@ export type ToggleProps = {
  * 26 by 16 px track, 34 by 24 px in all. It is one tab stop, and Enter and Space press it as they press any button. Props are closed: no
  * `className`, no `style`; `data-*` passes through to the button.
  * @category Inputs
+ * @icon power
  */
 export function Toggle({ checked, onCheckedChange, label, readOnly, disabledReason, ...rest }: ToggleProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });

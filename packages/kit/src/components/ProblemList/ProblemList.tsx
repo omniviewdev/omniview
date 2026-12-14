@@ -79,6 +79,7 @@ const Row = memo(function Row({ severity, message, location, source }: RowProps)
  * problem is the same text, so a list read again after every build costs the rows that differ. A list of more than 50 problems lets the browser skip the rows far off screen.
  * With no problems it draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
+ * @icon bug
  */
 export function ProblemList({ label, problems, ...rest }: ProblemListProps) {
   if (problems.length === 0) {

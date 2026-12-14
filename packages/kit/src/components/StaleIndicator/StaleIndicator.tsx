@@ -41,6 +41,7 @@ function neighbour(mark: HTMLElement): HTMLElement | undefined {
  * The page's rows are never replaced by it. It is a Tab stop so that a keyboard can show its tip; when it goes while it holds the focus, the focus passes to the control after it (in a page header, Refresh), never to the document.
  * It is not a live region: a glyph that appears is not announced, so the page says its label once in its own status (the page header's operation slot is announced the same way). Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Status & feedback
+ * @icon clock
  */
 export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
   if (label.trim() === '') {

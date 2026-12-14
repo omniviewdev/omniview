@@ -34,6 +34,7 @@ const NUMBER = new Intl.NumberFormat('en-US');
  * without colour. A native list, named by `label` when there is one; it is not interactive. No item draws nothing. Props are closed: no `className`, no
  * `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon list-ordered
  */
 export function Legend({ items, label, layout = 'row', ...rest }: LegendProps) {
   if (items.length === 0) {

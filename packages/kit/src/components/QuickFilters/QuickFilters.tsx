@@ -125,6 +125,7 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
  * the filter in force and opens a menu of them (see `compact`). Props are closed: no `className`, no `style`; `data-*` passes through (to the
  * strip, or to the button). The counts are the caller's: the strip prints them as they come and adds nothing up.
  * @category Filters
+ * @icon zap
  */
 export function QuickFilters({ label, total, filters, selected, narrowed, compact, onSelect, ...rest }: QuickFiltersProps) {
   return compact === true ? (

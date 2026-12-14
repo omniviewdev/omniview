@@ -162,6 +162,7 @@ function nameOf(row: TimelineRow): string {
  * drawn outside the lane. A `now` line crosses every row. A window is on the line of the ticks and the marks of its row, and a mark that stands at its end caps it: the line ends in the glyph. A `caption` is the name of the group, in the empty cell of the axis row. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
+ * @icon calendar-clock
  */
 export function Timeline({ label, caption, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const scale = scaleOf(domain);

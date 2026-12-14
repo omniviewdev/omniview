@@ -45,6 +45,7 @@ export type ToolHeaderProps = {
  * `style`; `data-*` passes through. The actions are hidden by opacity until the pointer or the focus is in the header, so a button
  * stays reachable by keyboard and by assistive technology at rest.
  * @category Page structure
+ * @icon wrench
  */
 export function ToolHeader({ label, title, actions = [], ...rest }: ToolHeaderProps) {
   return (

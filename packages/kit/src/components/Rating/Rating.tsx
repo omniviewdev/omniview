@@ -35,6 +35,7 @@ function compactCount(count: number): string {
 /**
  * A read-only rating with decorative stars and one accessible name for the score and any supplied count.
  * @category Chips & badges
+ * @icon star-filled
  */
 export function Rating({ value, count, variant = 'compact', ...rest }: RatingProps) {
   if (typeof value !== 'number' || !(value >= 1 && value <= STARS.length)) {

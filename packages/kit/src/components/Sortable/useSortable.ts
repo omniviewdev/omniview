@@ -19,6 +19,7 @@ export function sortableItem(id: string): SortableItemAttributes {
  * `ignore` names (a grip with a drag of its own, inside an item), and `keys: false` leaves Alt with the arrows to whoever else wants them. A container that draws only the first of a longer
  * list (the rest is in an overflow menu) gives the whole list as `order`, so that a key or a drop at its end moves along the list and not along the items drawn.
  * @category Behaviors
+ * @icon grip-vertical
  */
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement> {
   const latest = useRef(options);

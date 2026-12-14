@@ -52,6 +52,7 @@ const ONE: Decimal = { digits: 1n, scale: 0 };
  * tolerance, so 10000000.03 is on the grid of 0.01 and 10000000.035 is not, and 0.1 + 0.2 is 0.3. Numbers are written as plain decimals.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the group.
  * @category Inputs
+ * @icon plus
  */
 export function NumberInput({
   value,
