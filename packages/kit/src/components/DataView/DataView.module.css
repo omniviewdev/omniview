@@ -23,8 +23,16 @@
     height: calc(100% - var(--ov-spacing-12));
   }
 
+  /* Each lane has its own row, whatever the view draws. Placed by their order, a pane without a header put the body in the header's row, sized to its
+     rows, and the footer in the row that takes what is left: a long list pushed the footer out of the bottom of the pane, a short one left it in the
+     middle. A lane the view does not draw leaves its row empty, and an empty row of `auto` is 0 px high. */
+  .root > [data-ov-part='footer'] {
+    grid-row: 3;
+  }
+
   /* The title takes a full line. The chip strip and the search share the next line until their content needs two. */
   .header {
+    grid-row: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -85,6 +93,7 @@
 
   /* The body holds the table, whose own region scrolls. A skeleton or a notice has no region of its own, so the body is it, and scrolls. */
   .body {
+    grid-row: 2;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
