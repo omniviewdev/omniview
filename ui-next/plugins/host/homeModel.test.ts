@@ -204,6 +204,12 @@ describe('the plugins Home offers', () => {
     expect(second).toMatchObject({ icon: 'package', tone: 'neutral' });
   });
 
+  it('draws a plugin that has not loaded by the glyph of its category, and the host\'s generic one when it names none', () => {
+    const [categorised, plain] = homeEntriesOf([{ id: 'vault', name: 'Vault', phase: 'loading', categoryGlyph: 'key-round' }, { id: 'zeta', name: 'Zeta', phase: 'loading' }]);
+    expect(categorised).toMatchObject({ id: 'vault', icon: 'key-round' });
+    expect(plain).toMatchObject({ id: 'zeta', icon: 'package' });
+  });
+
   it('says the brand a plugin is the product of, whether it contributes or is still loading, and none for the rest', () => {
     const [ready, plain, waiting] = homeEntriesOf([{ ...acme, brand: 'postgresql' }, { id: 'zeta', name: 'Zeta', phase: 'loading', brand: 'postgresql' }, beta]);
 

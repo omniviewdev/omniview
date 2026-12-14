@@ -60,7 +60,7 @@ import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './sl
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
-import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
+import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
@@ -369,7 +369,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
     }
 
     if (home !== undefined) {
-      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? DEFAULT_RAIL_ICON, tone: 'neutral', ...(brands.has(entry.id) ? { brand: brands.get(entry.id) } : {}), route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
+      rows.push({ id: `home:${entry.id}`, kind: 'home', noun: 'Plugin home', title: name, icon: glyphs.get(entry.id) ?? fallbackGlyphOf(entry), tone: 'neutral', ...(brands.has(entry.id) ? { brand: brands.get(entry.id) } : {}), route: home, context, keywords: wordsOf(found), aliases: wordsOf(homeWords), order: rows.length });
     }
 
     for (const { node, groups, route, words, places } of pages.values()) {
