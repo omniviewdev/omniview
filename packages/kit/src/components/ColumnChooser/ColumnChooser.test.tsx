@@ -895,6 +895,7 @@ const MATRIX: Readonly<Record<string, Matrix>> = {
   Unavailable: { rows: ['name', 'group', 'created', 'state', 'attempts', 'retired'], search: false, groups: ['Unavailable'], reset: true },
   Offered: { rows: ['name', 'group', 'state', 'label:team', 'label:tier', 'label:region'], search: false, groups: ['Labels'], reset: false },
   Locked: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
+  InAColumnOfTools: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
   Searchable: { rows: ['name', ...['owner', 'region', 'tier', 'phase', 'queue', 'runtime', 'build'].map((id) => `field:${id}`), ...['team', 'env', 'cost-centre', 'release', 'canary', 'priority', 'tracker', 'on-call'].map((id) => `tag:${id}`)], search: true, groups: ['Fields', 'Tags'], reset: false },
 };
 

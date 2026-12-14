@@ -30,6 +30,8 @@ export type ColumnChooserProps = {
   readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
   /** Why the person cannot change the columns now ("Column choices are loading"). The trigger is a Tab stop and the panel opens, but every box, move and reset is unavailable with this as its description, nothing is said to `onLayoutChange`, and the panel prints it. */
   readonly disabledReason?: string | undefined;
+  /** The trigger is the square icon command of a column of tools (a panel's vertical toolbar), named by `label`, where the default is the labelled button of a toolbar lane. Say what it is in a tooltip with the `data-*` the trigger takes. */
+  readonly iconOnly?: boolean | undefined;
 } & DataAttributes;
 
 /**
@@ -40,10 +42,10 @@ export type ColumnChooserProps = {
  *
  * Columns the table does not declare yet are offered through `available`, asked for when the panel opens. With a `disabledReason` the panel still opens and shows the columns, and changes nothing.
  *
- * It is controlled: it reads `layout` and says the whole next one in `onLayoutChange`, once for each change, and pairs with `DataTable.layout`. The panel is drawn only while it is open, so a closed chooser costs the table nothing, and
+ * It is controlled: it reads `layout` and says the whole next one in `onLayoutChange`, once for each change, and pairs with `DataTable.layout`. With `iconOnly` the trigger is one glyph in the square command of a toolbar column instead of the labelled button of a lane. The panel is drawn only while it is open, so a closed chooser costs the table nothing, and
  * opening it, closing it or searching in it commits nothing outside it. The list is one Tab stop: the arrows, Home and End move between the rows and Space shows or hides the column. Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
  */
-export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, ...rest }: ColumnChooserProps) {
+export function ColumnChooser({ label, columns, layout, onLayoutChange, available, disabledReason, iconOnly, ...rest }: ColumnChooserProps) {
   return (
     <Popover
       {...dataAttributes(rest)}
@@ -51,11 +53,16 @@ export function ColumnChooser({ label, columns, layout, onLayoutChange, availabl
       description={disabledReason}
       width="standard"
       align="end"
+      iconOnly={iconOnly}
       face={
-        <>
+        iconOnly === true ? (
           <Icon name="columns" />
-          {label}
-        </>
+        ) : (
+          <>
+            <Icon name="columns" />
+            {label}
+          </>
+        )
       }
     >
       <ChooserPanel label={label} columns={columns} layout={layout} onLayoutChange={onLayoutChange} available={available} disabledReason={disabledReason} />
