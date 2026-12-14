@@ -112,6 +112,25 @@ describe('reading: the first read is waited for, but not for long', () => {
     expect(store.snapshot('a')).toEqual({ layout: A_LAYOUT, writable: true });
   });
 
+  it('is late, not unreadable, while the first read is out; unreadable when it fails; readable again when a later read answers', async () => {
+    const { backend, store } = setup(DOC);
+    store.activate();
+    await settle(FIRST_READ_MS);
+    expect(store.unreadable()).toBe(false);
+    backend.fail();
+    expect(store.unreadable()).toBe(true);
+    backend.answer();
+    expect(store.unreadable()).toBe(false);
+  });
+
+  it('is unreadable when the host holds a document of another build, and stays readable when a later read fails after an answer', () => {
+    const { backend, store } = ready();
+    backend.fail();
+    expect(store.unreadable()).toBe(false);
+    backend.remote({ version: 2, lists: {} });
+    expect(store.unreadable()).toBe(true);
+  });
+
   it('does not wait at all for a store that holds an answer already, and follows the host once however often it is activated', () => {
     const { backend, store } = setup(DOC);
     backend.answer();

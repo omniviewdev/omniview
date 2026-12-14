@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveColumns } from '../DataTable/resolveColumns';
 import type { DataTableColumn, DataTableLayout } from '../DataTable/types';
-import { canReset, moved, readChoices, reset, toggled, type Choices } from './columnChoices';
+import { canReset, chosenOnly, moved, readChoices, reset, toggled, withOffered, type Choices } from './columnChoices';
 
 type Row = { readonly key: string };
 
@@ -331,5 +331,48 @@ describe('agreement with the table', () => {
         }
       }
     }
+  });
+});
+
+describe('withOffered', () => {
+  const team = { id: 'tags:team', header: 'team', group: 'Tags' };
+  const env = { id: 'tags:env', header: 'env', group: 'Tags' };
+
+  it('puts the offered columns after the declared ones and before the commands column, hidden by default, once each, and names them', () => {
+    const { columns, extra } = withOffered(declared, [team, env, team, { id: 'status', header: 'again' }]);
+    expect(ids(columns)).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env', 'actions']);
+    expect(columns.filter((one) => extra.has(one.id)).every((one) => one.defaultHidden === true)).toBe(true);
+    expect([...extra]).toEqual(['tags:team', 'tags:env']);
+  });
+
+  it('is the declared list itself when nothing is offered, or everything offered is declared', () => {
+    expect(withOffered(declared, undefined).columns).toBe(declared);
+    expect(withOffered(declared, []).columns).toBe(declared);
+    expect(withOffered(declared, [{ id: 'age', header: 'Age' }]).columns).toBe(declared);
+  });
+});
+
+describe('chosenOnly', () => {
+  const extra = new Set(['tags:team', 'tags:env']);
+  const offered = withOffered(declared, [{ id: 'tags:team', header: 'team' }, { id: 'tags:env', header: 'env' }]).columns;
+
+  it('keeps the offered column the person showed and leaves out the ones they did not choose', () => {
+    const choices = readChoices(offered, undefined);
+    const next = chosenOnly(toggled(choices, undefined, 'tags:team')!, extra, undefined);
+    expect(next).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] });
+  });
+
+  it('keeps an offered column the layout named already, shown or hidden', () => {
+    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env'], hidden: ['node', 'tags:env'] };
+    const next = chosenOnly(toggled(readChoices(offered, layout), layout, 'ready')!, extra, layout);
+    expect(next).toEqual({ order: layout.order, hidden: ['ready', 'node', 'tags:env'] });
+  });
+
+  it('says nothing for a change that leaves the layout as it was once the unchosen columns are out', () => {
+    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] };
+    const choices = readChoices(offered, layout);
+    const next = moved(choices, layout, 'tags:team', { after: 'tags:env' })!;
+    expect(next.order?.at(-1)).toBe('tags:team');
+    expect(chosenOnly(next, extra, layout)).toBeUndefined();
   });
 });
