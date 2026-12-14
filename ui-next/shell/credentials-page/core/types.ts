@@ -12,8 +12,6 @@ export type Face = { readonly role: Role; readonly word: string };
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
 export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
-/** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
-export type WireReset = WireStatus & { readonly unrevoked?: number | undefined; readonly unrevokedUntil?: string | null | undefined };
 export type WireLease = {
   readonly state: string;
   readonly expires?: string | null | undefined;
@@ -210,7 +208,7 @@ export type CredentialsClient = {
   /** Calls `listener` when the inventory of plugins may have changed. Answers the function that stops it. */
   readonly onInventoryChanged: (listener: () => void) => () => void;
   /** `ResetCredentialStore`: erases every stored credential and binding of every plugin on this installation, and answers the status afterwards. It sends the one value the host accepts. A failed reset rejects with the error alone: the status is read afterwards. */
-  readonly reset: () => Promise<WireReset>;
+  readonly reset: () => Promise<WireStatus>;
   /** `DeleteCredential`: removes one credential of a plugin, one the host cannot read and an issued one included. A connection bound to it is refused its next start until its slot is bound to another credential or cleared. Rejects with the host's error. */
   readonly remove: (plugin: string, id: string) => Promise<void>;
   /** `GetCredentialDeclarations`: what the plugin lets a person enter, by type, with the fields of each; none, and the reason, while the plugin is not loaded or declares nothing. */
@@ -245,8 +243,6 @@ export type CredentialsClient = {
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
 export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
-/** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it. */
-export type ResetLoss = { readonly count: number; readonly until: number | undefined };
 
 export type LeaseState = 'idle' | 'issuing' | 'active' | 'renewing' | 'expired' | 'needs-attention' | 'issuer-unavailable';
 /** How the last attempt failed, or why the host stopped asking: the first three it tries again after a wait, the rest it stopped for (`input-sign-in` it keeps trying, until a person acts). */

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
@@ -22,7 +22,6 @@ import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { deleteIdentity } from './resourceDelete';
 import type { HostRoute } from './route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
@@ -124,12 +123,17 @@ type Filters = {
 };
 
 type ScenarioOptions = {
-  readonly deletion?: 'current' | 'legacy' | 'none';
+  /** `current`: the list vouches for its rows with `record` and opts in to Delete; `none`: it does neither. */
+  readonly deletion?: 'current' | 'none';
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
   readonly rowMenu?: ListPageDefinition<Widget>['rowMenu'];
   readonly headerOutlet?: boolean;
-  readonly selectionIdentity?: ListPageViewV1<Widget>['selectionIdentity'];
-  readonly resolveDelete?: (row: Row) => ResourceDeleteTargetV1 | undefined;
+  /** What the list vouches for a row with, in place of the record its fields describe. */
+  readonly recordOf?: (row: Row) => HostRecord | undefined;
+  /** A further condition of the list's `delete` predicate, on top of a row not being `unavailable`. */
+  readonly canDelete?: (row: Row) => boolean;
+  /** What the list gives as `delete` in place of its predicate: a plugin's value is not held to its type at run time, so this is any value. */
+  readonly optedIn?: unknown;
   readonly captureTabs?: boolean;
   readonly filters?: Filters;
   readonly readDetailRecord?: false | ((record: HostRecord) => HostRecord | undefined);
@@ -148,7 +152,7 @@ function detailObservation(row: Row, target = rowTarget(row.name, row.incarnatio
 }
 
 function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], options: ScenarioOptions = {}) {
-  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false, filters,
+  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, recordOf, canDelete, captureTabs = false, filters,
     readDetailRecord, readDetailTarget, requestedDetailRevision } = options;
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
@@ -164,32 +168,21 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     useLayoutEffect(() => {
       askFromList = ask;
     }, [ask]);
+    // A row that is no longer listed has nothing displayed.
+    const record = useCallback((row: Widget) => {
+      const listed = current.find(candidate => candidate === row);
+      return listed === undefined ? undefined : recordOf === undefined ? detailObservation(listed) : recordOf(listed);
+    }, [current]);
+    const deletable = useCallback((row: Widget) => (row as Row).unavailable !== true && canDelete?.(row as Row) !== false, []);
     const list = answering(current)(context);
     return {
       ...list, source: { ...list.source, refresh },
       ...(headerOutlet ? { headerMenuOutlet: { point: 'actions', context: {} } } : {}),
       ...(selectionActions === undefined ? {} : { selectionActions }),
-      ...(deletion === 'current' ? {
-        selectionIdentity: selectionIdentity ?? ((widget: Widget) => {
-          const { name, incarnation } = widget as Row;
-          return rowTarget(name, incarnation).reference;
-        }),
-      } : {}),
-      ...(deletion === 'none' ? {} : {
-        deleteTarget: (row: Widget) => {
-          const latest = current.find(candidate => candidate === row);
-          if (latest === undefined) {
-            return undefined;
-          }
-
-          return resolveDelete === undefined
-            ? latest.unavailable ? undefined : rowTarget(latest.name, latest.incarnation, latest.revision)
-            : resolveDelete(latest);
-        },
-      }),
+      ...(deletion === 'none' ? {} : { record, delete: 'optedIn' in options ? options.optedIn as ListPageViewV1<Widget>['delete'] : deletable }),
     };
   });
-  const definition = { ...widgets.definition, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) };
+  const definition = { ...widgets.definition, nouns: { one: 'Widget', other: 'Widgets' }, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) };
   const { quickFilters: _legacy, ...structured } = definition;
   const filtered: FilterListPageV1<Widget> | undefined = filters === undefined ? undefined : {
     kind: 'filter-list',
@@ -229,7 +222,7 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
       const { target, observation } = observed;
       return {
         resourceReference: row.unavailable ? undefined : target.reference,
-        actionRecord: row.unavailable === true || readDetailRecord === false ? undefined : () =>
+        record: row.unavailable === true || readDetailRecord === false ? undefined : () =>
           readDetailRecord === undefined ? observation : readDetailRecord(observation),
         ...(readDetailTarget === undefined ? {} : { deleteTarget: () => readDetailTarget(target) }),
         source: {
@@ -356,6 +349,33 @@ describe('plugin list selection commands', () => {
     }
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('offers Delete for every row that has a record when delete is true', async () => {
+    const { user } = scenario(route('widgets'), [ALPHA, { ...BETA, unavailable: true }], { optedIn: true });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(selected('beta'));
+    await user.click(bulk());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(openedDelete().targets.map(target => target.reference.address.id)).toEqual(['alpha', 'beta']);
+  });
+
+  it.each([[false], [null], [0], [1], [''], ['true'], [{}], [[]]])('does not offer Delete when delete is %j, which is neither true nor a function', async optedIn => {
+    installPopover();
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      optedIn, selectionActions: [copyNames],
+      rowMenu: row => [{ kind: 'action', id: 'copy-name', label: 'Copy name', onSelect: async () => {
+        await navigator.clipboard.writeText(row.name);
+      } }],
+    });
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(screen.getByRole('button', { name: 'Copy selected names' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole('row', { name: /beta/ }), { button: 2, clientX: 40, clientY: 60 });
+    expect(await screen.findByRole('menuitem', { name: 'Copy name' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -614,8 +634,8 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it.each(['current', 'legacy'] as const)('blocks %s selection after an independent list request is accepted', async deletion => {
-    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], { deletion });
+  it('blocks selection after an independent list request is accepted', async () => {
+    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA]);
     const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
     await user.click(checkbox);
     await act(async () => deleteFromList(rowTarget('alpha', 'first-alpha')));
@@ -626,23 +646,8 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    { name: 'current', config: {} },
-    { name: 'legacy', config: { deletion: 'legacy' } },
-    { name: 'throwing witness', config: { selectionIdentity: () => {
-      throw new Error('Identity unavailable'); 
-    } } },
-    { name: 'address-only witness', config: { selectionIdentity: (row: Widget) => rowTarget(row.name, undefined).reference } },
-    { name: 'malformed witness', config: { selectionIdentity: (row: Widget) => {
-      const { reference } = rowTarget(row.name, 'unverified');
-      return { ...reference, address: { ...reference.address, authority: '' } };
-    } } },
-    { name: 'mixed opaque and native witnesses', config: { selectionIdentity: (row: Widget) => {
-      const { reference } = rowTarget(row.name, 'replacement');
-      return (row as Row).incarnation === 'replacement' ? reference : deleteIdentity(reference);
-    } } },
-  ] satisfies ReadonlyArray<{ name: string; config: ScenarioOptions }>)('fences a reused row key ($name)', async ({ config }) => {
-    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], config);
+  it('fences a reused row key', async () => {
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     act(() => {
@@ -657,49 +662,26 @@ describe('host resource deletion', () => {
     expect(openedDelete().targets.map(target => target.reference.incarnation)).toEqual(['replacement', 'first-beta']);
   });
 
-  it('does not use an opaque witness as a receipt key', async () => {
-    const unrelated = rowTarget(BETA.name, BETA.incarnation);
-    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
-      selectionIdentity: () => deleteIdentity(unrelated.reference),
-    });
+  it('selects a row whose record has no incarnation by its key, and still refuses to delete it', async () => {
+    const { user, rows } = scenario(route('widgets'), [{ ...ALPHA, incarnation: undefined }, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    await act(async () => deleteFromList(unrelated));
-    await user.click(bulk());
-
-    expect(submit).toHaveBeenLastCalledWith('acme', {
-      route: { connection: 'north' }, targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference, expectedRevision: '7' }],
-    }, expect.any(String));
-    expect(selected('alpha')).not.toBeChecked();
-  });
-
-  it.each(['current', 'legacy'] as const)('refuses %s delete when a retained display object retargets', async deletion => {
-    let incarnation = ALPHA.incarnation;
-    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
-      deletion,
-      selectionIdentity: row => rowTarget(row.name, incarnation).reference,
-      resolveDelete: row => rowTarget(row.name, incarnation),
+    // With no incarnation, nothing tells a new object under the same key from the row it replaces: the selection follows it.
+    act(() => {
+      rows.set([{ ...ALPHA, incarnation: undefined, revision: '8' }, BETA]);
     });
-    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    incarnation = 'replacement';
+    expect(selected('alpha')).toBeChecked();
     await user.click(bulk());
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it.each(['bulk action', 'row menu'] as const)('rejects a target that conflicts with the displayed witness in the %s', async entry => {
-    installPopover();
+  it('refuses delete when a retained display object retargets', async () => {
+    let incarnation = ALPHA.incarnation;
     const { user } = scenario(route('widgets'), [ALPHA, BETA], {
-      resolveDelete: row => rowTarget(row.name, 'replacement'),
+      recordOf: row => detailObservation(row, rowTarget(row.name, incarnation, row.revision)),
     });
-
-    if (entry === 'bulk action') {
-      await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-      await user.click(bulk());
-      expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
-    } else {
-      fireEvent.contextMenu(await screen.findByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
-      expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
-    }
-
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    incarnation = 'replacement';
+    await user.click(bulk());
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -827,24 +809,17 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it.each(['current', 'legacy'] as const)('bounds %s header selection before resolving delete targets', async deletion => {
+  it('bounds header selection before resolving delete targets', async () => {
     const rows = Array.from({ length: 51 }, (_, index): Row => ({ key: String(index), name: `item-${index}`, incarnation: `first-${index}` }));
-    const resolveDelete = vi.fn((row: Row) => rowTarget(row.name, row.incarnation));
-    const { user } = scenario(route('widgets'), rows, { deletion, resolveDelete });
+    const canDelete = vi.fn((_row: Row) => true);
+    const { user } = scenario(route('widgets'), rows, { canDelete });
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
-    expect(resolveDelete).not.toHaveBeenCalled();
+    expect(canDelete).not.toHaveBeenCalled();
     expect(bulk()).toHaveAccessibleDescription('Select at most 50 resources to delete.');
 
     await user.click(selected('item-0'));
-    if (deletion === 'legacy') {
-      expect(bulk()).toHaveAccessibleDescription('Select the rows again to verify their delete targets.');
-      await user.click(screen.getByRole('button', { name: 'Clear selection' }));
-      await user.click(selected('item-50'));
-      expect(resolveDelete).toHaveBeenCalledExactlyOnceWith(rows[50]);
-    }
-
     await user.click(bulk());
-    expect(openedDelete().targets).toHaveLength(deletion === 'legacy' ? 1 : 50);
+    expect(openedDelete().targets).toHaveLength(50);
     expect(openedDelete().targets.at(-1)?.reference.address.id).toBe('item-50');
   });
 
@@ -889,7 +864,7 @@ describe('host resource deletion', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it('rechecks actionRecord before opening consent even when deleteTarget still reports a revision', async () => {
+  it('rechecks record before opening consent even when deleteTarget still reports a revision', async () => {
     let readable = true;
     const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
       readDetailRecord: shown => readable ? shown : undefined,

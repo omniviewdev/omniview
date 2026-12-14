@@ -1,13 +1,12 @@
-import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { ownData, type DetailScope } from './detailScope';
 
-type Surface = 'detail-tab' | 'overview-section' | 'context-menu';
 /** `accept` screens the eligible bindings of a menu; `watch` says when what it reads outside the authority may have changed (`rescan` asks for the point to be scanned again) and answers the stop. */
 type DetailRequest = {
   readonly point: string;
-  readonly surface: Surface;
+  readonly surface: Placement;
   readonly context: unknown;
   readonly accept?: (binding: ExtensionBinding) => boolean;
   readonly watch?: (rescan: () => void) => () => void;
@@ -40,7 +39,7 @@ export function outletOf(owner: string, adapter: unknown): { readonly point: str
   }
 }
 
-function request(scope: DetailScope, surface: Surface, adapter: unknown): DetailRequest | undefined {
+function request(scope: DetailScope, surface: Placement, adapter: unknown): DetailRequest | undefined {
   const outlet = outletOf(scope.owner, adapter);
   return outlet && { surface, ...outlet };
 }
@@ -67,7 +66,7 @@ export function overviewPoints(scope: DetailScope, content: unknown): OverviewPo
   try {
     if (Array.isArray(entries)) {
       const length = ownDataLength(entries);
-      for (let i = 0; i < Math.min(length, 4); i++) {
+      for (let i = 0; i < Math.min(length, PLACEMENTS['overview-section'].caps.surface); i++) {
         const item = request(scope, 'overview-section', ownData(entries, String(i)));
         if (!item) {
           continue;

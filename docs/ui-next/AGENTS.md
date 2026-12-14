@@ -31,7 +31,7 @@ Run from the worktree root. All were run on 2026-11-16 at `origin/main` 4006e74b
 ```sh
 # once per worktree
 pnpm install --frozen-lockfile              # 3 s with a warm store
-task packages                               # providers, runtime, vite-plugin, kit (15 s); CI runs it first. ui-next imports the BUILT kit
+task packages                               # providers, kit, runtime, vite-plugin (15 s); CI runs it first. ui-next imports the BUILT kit, and so does the runtime's build (its declarations and checks read the kit's types)
 git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs   # task packages dirties this tracked shim (drift on main)
 
 # build the new tree: dist/ holds index.html and assets/ only (1 s)

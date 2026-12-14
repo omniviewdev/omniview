@@ -1,7 +1,7 @@
 import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { expectNoProse, tipProse } from '../../../testing/prose';
+import { expectNoProse, tipProse } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { EXCLUDED_SETTING, NOTICED_SETTING, RECORDED_SETTING, RECORD_SETTING, type RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';

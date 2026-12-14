@@ -8,7 +8,7 @@ import { HOME_ROUTE, hostPageOf } from './hostPages';
 import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
-import { tabContextOf } from './tabContext';
+import { tabContextOf, type PageAbout } from './tabContext';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
@@ -150,12 +150,15 @@ export type PluginChoice = {
   readonly last: string | undefined;
 };
 
+/** What a mounted page publishes: the frame its hook answered, and what the host read off its view of the resource it is about (`PageAbout`), which the tab's context says (`TabContext.resourceType`, `resourceKey`). */
+export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined };
+
 export type ContributionsDeps = {
   readonly plugins: PluginSource;
   /** Host-owned descriptions for tagged sidebar locations, never ordinary page completion. */
   readonly describeView?: Contributions['describeView'];
-  /** The frame each mounted page published, by `routeKey`: the lane it published is where the name of its connection is read (`connectionName.ts`). */
-  readonly frames: Published<FrameV1>;
+  /** The frame each mounted page published, by `routeKey`, and what it is about: the lane it published is where the name of its connection is read (`connectionName.ts`). */
+  readonly frames: Published<PageFrame>;
   /** The names this window has learned for its connections, by plugin and key. Default: a set of its own. */
   readonly names?: ConnectionNames | undefined;
   /**
@@ -327,7 +330,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         // The one thing the page adds is the key of its object's visual, once it has read the object: the tab keeps it, so a restored tab draws the object as its page does.
         return {
           ...describeDetail(contribution.plugin.name, route, found.definition, name, frame?.tab.visual),
-          context: tabContextOf({ entry, connection, connectionName: name, resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) } }),
+          context: tabContextOf({ entry, connection, connectionName: name, resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) }, about: frame?.about }),
         };
       }
 
@@ -360,7 +363,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined),
         scope,
         facets,
-        context: tabContextOf({ entry, connection, connectionName: name }),
+        context: tabContextOf({ entry, connection, connectionName: name, about: frame?.about }),
       };
     },
     availability: (route) => {

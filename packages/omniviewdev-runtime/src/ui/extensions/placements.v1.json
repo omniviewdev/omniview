@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "placements": [
+    {
+      "placement": "overview-section",
+      "kind": "section",
+      "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
+      "load": "visible",
+      "orderable": false,
+      "hideable": false
+    },
+    {
+      "placement": "context-menu",
+      "kind": "menu",
+      "caps": { "surface": 12, "contributor": 3, "edgeWindow": 32 },
+      "load": "chosen",
+      "orderable": false,
+      "hideable": false
+    },
+    {
+      "placement": "detail-tab",
+      "kind": "view",
+      "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
+      "load": "visible",
+      "orderable": false,
+      "hideable": false
+    },
+    {
+      "placement": "sidebar",
+      "kind": "view",
+      "caps": { "surface": 16, "contributor": 8, "edgeWindow": 32 },
+      "load": "chosen",
+      "orderable": false,
+      "hideable": false
+    }
+  ]
+}

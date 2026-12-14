@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { Incompatibility } from '../loader/failure';
 import { acme } from '../testing';
 import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';

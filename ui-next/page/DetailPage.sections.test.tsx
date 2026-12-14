@@ -210,7 +210,7 @@ describe('a section whose cell throws', () => {
     // Only that card says it failed: nothing else on the page is an alert, and the plugin's own words stay in the log.
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('SECRET');
-    expect(console.error).toHaveBeenCalledWith('[page] section bays failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith('[placements] section bays failed to render', expect.any(Error), expect.any(String));
   });
 
   it('is in its column and in its place among the sections, as the one it stands for was', () => {
@@ -261,7 +261,7 @@ describe('a section whose cell throws', () => {
 
     expect(within(section('bays')).getByRole('alert')).toHaveTextContent('Bays failed to display.');
     expectTheRestStays();
-    expect(vi.mocked(console.error).mock.calls.filter(([said]) => said === '[page] section bays failed to render')).toHaveLength(2);
+    expect(vi.mocked(console.error).mock.calls.filter(([said]) => said === '[placements] section bays failed to render')).toHaveLength(2);
   });
 
   it('says it in the aside when the section it stands for was there, and the main column stays', () => {

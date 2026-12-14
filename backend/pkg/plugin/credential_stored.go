@@ -324,11 +324,9 @@ type StoredCredentials struct {
 	// recipes of any issuer that read it as an input may be served now (IssuedCredentials.parentReplaced). It is set before plugin
 	// operations begin (SetCredentialRecords), and is nil for credentials that no recipe is made over.
 	replaced func(id credentialhost.CredentialID)
-	// settling is called before a credential is deleted, with no lock held, to have the leases that were made with it as the login that an
-	// issuer signs in with revoked while it still exists: it ends them, and gives the revocations a moment to be made. It returns the
-	// function that the delete calls once it is over, which says whether the credential is gone. It is set with replaced, and is nil for
-	// stored credentials that no recipes read.
-	settling func(ctx context.Context, id credentialhost.CredentialID) (done func(deleted bool))
+	// settling is called before a credential is deleted, with no lock held, to give the revocations that sign in with it a moment to be
+	// made. It is set with replaced, and is nil for stored credentials that no recipes read.
+	settling func(ctx context.Context, id credentialhost.CredentialID)
 	// rejected is told of each grant that a rejection of a lease stopped, with the plugin that reads the credential and its ID, so that a
 	// window reads where the lease stands again (the service sets it, and it is nil for a host that has none). It is told with no lock held.
 	rejected func(pluginID string, id credentialhost.CredentialID)
@@ -577,22 +575,16 @@ func (s *StoredCredentials) Rename(ctx context.Context, id credentialhost.Creden
 // service that issued it. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last steps: its
 // watchers are told all the same. A recipe of a credential that a plugin issues (credential_issued.go) is a record of the host's as
 // well, and is deleted as any other is: the lease cache forgets it, as the door tells it of every record that is deleted.
-//
-// A credential that an issuer that revokes signs in with is not deleted before the leases that were made with it are revoked: the delete
-// ends them, asks the issuer to revoke them while the credential still exists, and waits for that for a few seconds (settling), and only then
-// takes the gate of the writes. What the issuer did not confirm by then is left owed, and ends as a lease that could not be revoked because
-// the login was deleted.
 func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.CredentialID) error {
 	var told CredentialChangedPayload
 	defer s.tell(&told)
+	if s.settling != nil {
+		// A revocation that is owed may sign in with this credential: it is given a moment to be made before the credential is gone.
+		s.settling(ctx, id)
+	}
 	view, err := s.records.HostView(ctx)
 	if err != nil {
 		return storedFailure(err)
-	}
-	gone := false // The credential is not there, because it was deleted or because it never was.
-	if s.settling != nil {
-		done := s.settling(ctx, id)
-		defer func() { done(gone) }()
 	}
 	if err = s.enter(ctx); err != nil {
 		return storedFailure(err)
@@ -600,7 +592,6 @@ func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.Creden
 	defer s.leave()
 	record, err := s.fetch(ctx, view, id)
 	if err != nil && !errors.Is(err, credentialstore.ErrRecordDamaged) {
-		gone = errors.Is(err, credentialstore.ErrNotFound)
 		return storedFailure(err)
 	}
 	// A record that fails authentication has nothing to decode, and the door removes it (OwnerRecords.Delete). Its watchers, which had
@@ -613,7 +604,6 @@ func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.Creden
 		}
 		return storedFailure(err)
 	}
-	gone = true
 	if decodeErr == nil {
 		defer cur.wipe()
 		s.publishDeleted(id, cur.meta.revision)

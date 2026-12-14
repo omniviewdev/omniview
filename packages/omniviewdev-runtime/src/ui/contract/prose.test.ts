@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf } from './prose';
+import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf } from './prose.js';
 
 // The guard of the less-text rule, read against pages written by hand: what a surface may say (names, values, numbers, times, labels of a few words) passes, and a sentence does not, wherever it is put on the page.
 

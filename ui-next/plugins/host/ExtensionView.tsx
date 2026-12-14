@@ -1,9 +1,11 @@
 import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
+import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
+import { PlacementBoundary } from '../../page';
 import { NoticesProvider } from '../../shell/notices/context';
 import { PaletteProvider } from '../../shell/palette/context';
 import { PanelProvider } from '../../shell/panel/context';
@@ -130,7 +132,7 @@ const subscribeNone = () => () => undefined;
 
 /** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
 function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason }: {
-  readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: 'sidebar' | 'detail-tab' | undefined;
+  readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: PlacementOf<'view'> | undefined;
   readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
 }) {
   const diagnostics = authority?.diagnostics;
@@ -146,12 +148,12 @@ function Unavailable({ authority, binding, surface, onBack, onRetry, retryReason
   );
 }
 
-/** Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. */
+/**
+ * Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. It owns the contributor's view and the demand behind it; a view that throws while it renders is contained by the one
+ * boundary for what a placement draws (`PlacementBoundary`), which this reports to the extension diagnostics, so that the failure is told under the contributor's name.
+ */
 export class ExtensionView extends Component<Props, State> {
   static contextType = ExtensionAuthorityContext;
-  static getDerivedStateFromError(): State {
-    return { mount: null };
-  }
 
   declare context: ContextType<typeof ExtensionAuthorityContext>;
   state: State = { mount: null };
@@ -162,12 +164,6 @@ export class ExtensionView extends Component<Props, State> {
   private paused?: ExtensionBinding;
   private updatedView?: ExtensionDemand;
   private live?: Visit;
-
-  componentDidCatch(error: unknown): void {
-    // Its own `message`, as one line, is the one thing read of what the contributor's view threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`.
-    this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
-    this.retire();
-  }
 
   componentDidMount(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
@@ -207,21 +203,35 @@ export class ExtensionView extends Component<Props, State> {
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
     const { onBack, binding, placement, root, surface } = this.props;
     const Body = mount?.Body;
+    const unavailable = (
+      <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
+        retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
+    );
     return (
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
-          <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
-            <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={live.demand.binding.declaration.kind === 'view' && live.demand.binding.declaration.requestRead
-              ? <RelatedBody authority={live.authority} demand={live.demand} root={root} Body={Body} />
-              : <Body input={live.demand.input} />} />
-          </Suspense>
-        ) : live ? <Loading visit={live} /> : (
-          <Unavailable authority={this.context} binding={binding} surface={surface} onBack={onBack} onRetry={this.retry}
-            retryReason={!binding || !placement ? 'This view is not currently available.' : undefined} />
-        )}
+          <PlacementBoundary placement={surface ?? 'detail-tab'} onError={this.failed} fallback={() => {
+            // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
+            this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
+            return unavailable;
+          }}>
+            <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
+              <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={live.demand.binding.declaration.kind === 'view' && live.demand.binding.declaration.requestRead
+                ? <RelatedBody authority={live.authority} demand={live.demand} root={root} Body={Body} />
+                : <Body input={live.demand.input} />} />
+            </Suspense>
+          </PlacementBoundary>
+        ) : live ? <Loading visit={live} /> : unavailable}
       </section>
     );
   }
+
+  /** The contributor's view threw while it rendered. Its own `message`, as one line, is the one thing read of what it threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`. */
+  private readonly failed = (error: unknown) => {
+    this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
+    this.retire();
+    this.setState({ mount: null });
+  };
 
   private readonly visibilityChanged = () => {
     const hidden = document.hidden;

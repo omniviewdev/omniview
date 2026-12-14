@@ -1,4 +1,5 @@
 import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
+import { isPlacementOf, PLACEMENTS_BY_KIND, type PlacementOf } from './placements.js';
 import { utilizationV1, type MenuActionItemV1 } from './v1.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
@@ -7,6 +8,10 @@ export type { ExtensionRootProof } from '../../resource/v2/extensionRoot.js';
 
 // The host copies a list fact out of an owner's context only within the bounds a condition is decoded with.
 export { MAX_LIST_ITEM, MAX_LIST_ITEMS } from './json.js';
+
+// The placement catalogue the decoder checks a point against is the one the host's authority reads its caps from.
+export { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND } from './placements.js';
+export type { Placement, PlacementKind, PlacementOf } from './placements.js';
 
 type Row = Readonly<Record<string, 'string' | 'number'>>;
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
@@ -21,9 +26,9 @@ type Named = { readonly id: string; readonly label: string; readonly protocol: s
 type Definition = Named & (Section | Menu | View);
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
 type Point = Named & { readonly contract: Locator } & (
-  | (Section & { readonly placement: 'overview-section' })
-  | (Menu & { readonly placement: 'context-menu' })
-  | (View & { readonly placement: 'detail-tab' | 'sidebar' })
+  | (Section & { readonly placement: PlacementOf<'section'> })
+  | (Menu & { readonly placement: PlacementOf<'menu'> })
+  | (View & { readonly placement: PlacementOf<'view'> })
 );
 /** What the host asks a person before it runs a command: words the manifest declares, drawn by the host before any code of the contributor runs. */
 type Confirm = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
@@ -222,13 +227,9 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   record(value, at, POINT_MEMBERS);
   definition(value, at, owner);
   locator(value.contract, `${at}.contract`);
-  if (value.kind === 'section') {
-    if (value.placement !== 'overview-section') fail(`${at}.placement`, 'overview-section for a section');
-  } else if (value.kind === 'menu') {
-    if (value.placement !== 'context-menu') fail(`${at}.placement`, 'context-menu for a menu');
-  } else if (value.placement === 'sidebar') {
-    if (value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
-  } else if (value.placement !== 'detail-tab') fail(`${at}.placement`, 'detail-tab or sidebar for a view');
+  // What a point of this kind can be placed at is the catalogue's to say.
+  if (!isPlacementOf(value.kind, value.placement)) fail(`${at}.placement`, `${PLACEMENTS_BY_KIND[value.kind].join(' or ')} for a ${value.kind}`);
+  if (value.placement === 'sidebar' && value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
 }
 
 /** The longest each word of a confirmation may be, in UTF-16 units. */

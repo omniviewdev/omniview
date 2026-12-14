@@ -1367,7 +1367,7 @@ async function checkHealthy(page, base, engine) {
   assert.equal(await page.getByRole('tab').filter({ hasText: '· Item' }).count(), 3, `${engine}: smart open showed the tab that had the object`);
   await page.getByRole('heading', { level: 1, name: 'vault-keeper' }).waitFor();
 
-  const unexpected = errors.filter((entry) => !entry.includes('[plugins] fixture-a-ok page crash failed to render') && !entry.includes('crashed on purpose'));
+  const unexpected = errors.filter((entry) => !entry.includes('[placements] fixture-a-ok page crash failed to render') && !entry.includes('crashed on purpose'));
   assert.deepEqual(unexpected, [], `${engine}: the healthy flow wrote no console error`);
   // The requests that failed are asserted by the phase (`phase`, `assertExpectedFailures`): each must be in the allow-list. Here only what this scenario needs of them: the plugin with no bundle is answered 400, always.
   const missing = failedRequests.filter((entry) => entry.phase === currentPhase && entry.path.includes(MISSING));

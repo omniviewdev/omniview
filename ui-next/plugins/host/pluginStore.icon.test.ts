@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
 import { describePlugins } from './inventory';
 import { PluginStore } from './pluginStore';

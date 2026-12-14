@@ -161,7 +161,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // partial failure is its normal failure, and every plugin has to say it. What the PAGE says is one state for the whole page (`DetailState`: loading, ready, not found, denied, failed: it replaces the body, or, once a view is on screen, is a failed Refresh in the header's slot) and nothing of any one section. A
 // section's own state is the plugin's own words IN THE SECTION, in its rows and its cells, its `count` and its `action` (a Retry on the section): a count that is still being read says it is, a list built from some of the reads says which it lacks, a read that failed says that it failed and, where asking again
 // helps, offers the way. The kit's `MissingValue` is the dash of a value that does not apply and never the answer for a read that failed. The host cannot enforce this rule, because it cannot know what a read is; what it does enforce is that a section cannot take the page with it. A section that throws while it
-// draws, or whose rows or items are not a list, is that section's card saying `<title> failed to display.` with a Retry, and the header, the summary and every other section stay (`SectionBoundary`, `ui-next/page`).
+// draws, or whose rows or items are not a list, is that section's card saying `<title> failed to display.` with a Retry, and the header, the summary and every other section stay (`PlacementBoundary`, `ui-next/page`).
 //
 // The custom page and the landing (KL2) are minor, on the terms of the overview page: `custom` is a NEW kind of page (`CustomPageV1`, a member of the `PageV1` union) and `landing` a NEW optional member of the contribution. A custom page is a page the PLUGIN draws, whole,
 // from the kit's parts (the page header, a data view, cards, rows): the host draws its frame, its tab, its error boundary and, for a page read in a connection, the scope lane, and nothing inside. Its `scope` says what it is read in: `connection`, where it is a page of a
@@ -478,16 +478,18 @@ export type ListPageViewV1<TRow> = {
   /** Optional selection commands. An older host ignores this member. */
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
   /**
-   * A cheap identity that survives updates to the same row, but changes if another object takes its place.
-   * Without a usable identity, a changed row object must be selected again. A Resource v2 reference with an incarnation also lets host Delete recognize prior requests.
+   * The already displayed native record for this row. Do not resolve or fetch it here. It is the one thing the host needs to know of a row, and it derives the rest from it: the row's action target; its selection identity, which survives updates to
+   * the same row but changes if another object takes its place (the record's reference when it has an incarnation, else the record's key: without one, a changed row object must be selected again); and, for a page that sets `delete`, its Delete
+   * target (the record's reference and revision, its `address.id` as its name and the definition's singular noun as its kind). A Resource v2 reference with an incarnation also lets host Delete recognize prior requests.
    */
-  readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
-  /** Opt in to the host's row and selection Delete actions. Return the row's exact current target, or `undefined` when it cannot be deleted. */
-  readonly deleteTarget?: ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined;
-  /** The already displayed native record for this row. Do not resolve or fetch it here. */
-  readonly actionRecord?: ((row: TRow) => HostRecord | undefined) | undefined;
+  readonly record?: ((row: TRow) => HostRecord | undefined) | undefined;
   /** Exact native type and scope read by this list. Omit for a mixed or non-resource list. */
-  readonly actionTypeTarget?: TypeActionTarget | undefined;
+  readonly typeTarget?: TypeActionTarget | undefined;
+  /**
+   * Opt in to the host's row and selection Delete actions, for the rows that have a `record`. `true`: every one of them. A function: the rows it accepts, so that a row the page knows cannot be deleted now (one already being deleted, one the person
+   * may not delete) is not offered the action. Absent: the page offers no Delete.
+   */
+  readonly delete?: true | ((row: TRow) => boolean) | undefined;
 };
 
 /**
@@ -535,8 +537,8 @@ export type DetailPageViewV1 = {
   /** The reference of the displayed record, including while it refreshes. The host uses it to distinguish a pending deletion from a replacement at the same route. */
   readonly resourceReference?: ResourceReference | undefined;
   /** The already displayed native record, only while it is current. Do not resolve or fetch it here. */
-  readonly actionRecord?: (() => HostRecord | undefined) | undefined;
-  /** Read the displayed resource's exact Delete target and revision, or `undefined` when the read is no longer current. Do not fetch or discover actions. If `actionRecord` is also present, both must agree. */
+  readonly record?: (() => HostRecord | undefined) | undefined;
+  /** Read the displayed resource's exact Delete target and revision, or `undefined` when the read is no longer current. Do not fetch or discover actions. If `record` is also present, both must agree. */
   readonly deleteTarget?: (() => ResourceDeleteTargetV1 | undefined) | undefined;
   /** The accepted read generation of `deleteTarget` when the source has no live native root. Change only on a new readable acquisition, not on rerenders or while showing retained content. */
   readonly deleteGeneration?: string | undefined;

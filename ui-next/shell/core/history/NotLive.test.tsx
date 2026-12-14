@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { NOT_LIVE, NotLive, NotLiveMark } from './NotLive';
 
 // The mark of a page that follows the history and is not told when it changes: the kit's stale mark, which appears once the page has been not live for the kit's grace and not before, and says nothing in words on the page.

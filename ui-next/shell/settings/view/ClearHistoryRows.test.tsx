@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../palette/testing';
 import { installPopover, teardown } from '../../notices/testing';
-import { expectNoProse } from '../../../testing/prose';
+import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import type { RecordedClient } from '../model/recordedConnections';

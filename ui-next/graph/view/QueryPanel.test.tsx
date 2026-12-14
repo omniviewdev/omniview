@@ -15,7 +15,7 @@ import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createFollowerDouble } from '../../testing/followerDouble';
-import { expectNoProse, watchTips, type TipWatch } from '../../testing/prose';
+import { expectNoProse, watchTips, type TipWatch } from '@omniviewdev/runtime/ui/testing';
 
 // The Query view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
 // kit: here they are stand-ins that show what the page gave them (the text and what it is for, the markers, the key that runs; the columns, the rows and the sort).

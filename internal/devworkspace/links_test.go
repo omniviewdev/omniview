@@ -116,7 +116,7 @@ func TestLinkPlanIncludesRuntimeAndEverySelectedPlugin(t *testing.T) {
 	require.True(t, runtime, "runtime must receive its own effective-resolution diagnostics")
 }
 
-// The kit is a target of the composition only under the new UI, where the build graph builds it: the feature's own kit then replaces the copy
+// The kit is a target of the composition only under the new UI, where a plugin builds against it: the feature's own kit then replaces the copy
 // a plugin vendors (EX2d). The old UI's composition is what it was.
 func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
 	for _, tc := range []struct {

@@ -1,6 +1,6 @@
 import type { EditorCompletionItem } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
-import { wordsOf } from '../../../testing/prose';
+import { wordsOf } from '@omniviewdev/runtime/ui/testing';
 import { completeStatement, NOTHING, TRIGGERS, type Vocabulary } from './complete';
 
 // What the editor offers at the caret, over a catalog the test invents: the kinds with the names their plugin gives them, how they are joined, and which label keys they carry. The caret is written `§` in the text of a case. An item is a name, a number and a glyph.

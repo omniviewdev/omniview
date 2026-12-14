@@ -1,3 +1,5 @@
+import type { PlacementOf } from './placements.js';
+
 /** Pure authoring data. These builders do not register, discover or authorize anything. */
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
 // A read row holds scalars only; a fact may also be a list of strings.
@@ -27,11 +29,8 @@ export const utilizationV1 = Object.freeze({
 export type Protocol = typeof utilizationV1 | (Definition & { readonly id: string; readonly published: false });
 type Kind = Protocol['kind'];
 type ProtocolOf<K extends Kind> = Extract<Protocol, { readonly kind: K }>;
-type Placements = {
-  section: { readonly placement: 'overview-section' };
-  menu: { readonly placement: 'context-menu' };
-  view: { readonly placement: 'detail-tab' | 'sidebar' };
-};
+// Where each kind of protocol can be placed is the catalogue's (`placements.v1.json`), not a list of this file's.
+type Placements = { [K in Kind]: { readonly placement: PlacementOf<K> } };
 type PointOptions<P extends Protocol> = { readonly label: string } & Placements[P['kind']];
 
 /** A reference, not a handle. Annotations of this broad type erase a point's public contract. */
@@ -75,7 +74,7 @@ export function defineProtocol<const Id extends Versioned, const D extends Defin
 }
 
 // A sidebar may publish facts, never a read.
-type SidebarCheck<P extends Protocol, Placement extends string> = 'sidebar' extends Placement
+type SidebarCheck<P extends Protocol, At extends string> = 'sidebar' extends At
   ? 'read' extends keyof P ? never : unknown
   : unknown;
 

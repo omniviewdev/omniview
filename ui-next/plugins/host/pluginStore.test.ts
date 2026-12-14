@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
 import { PluginStore, sameLoad, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
 

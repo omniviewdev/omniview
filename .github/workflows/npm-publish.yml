@@ -99,6 +99,7 @@ jobs:
       # @omniviewdev/kit publishes beside the others, under the same dist-tag and version, but only once the repository variable
       # NPM_PUBLISH_KIT is "true". Licensing (decision A9, tracker row N16) must be settled before the kit's first public publish:
       # root LICENSING.md, and the runtime and vite-plugin licences as A9 states them. Delete this gate when that is done.
+      # The gate is on stamping and publishing only: the kit is always built, because the runtime's build reads its declarations.
       - name: Select packages
         id: packages
         shell: bash
@@ -106,13 +107,10 @@ jobs:
           PUBLISH_KIT: ${{ vars.NPM_PUBLISH_KIT }}
         run: |
           dirs="packages/omniviewdev-providers packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
-          kit=false
           if [[ "$PUBLISH_KIT" == true ]]; then
             dirs="$dirs packages/kit"
-            kit=true
           fi
           echo "dirs=${dirs}" >> "$GITHUB_OUTPUT"
-          echo "kit=${kit}" >> "$GITHUB_OUTPUT"
 
       - name: Stamp package versions
         shell: bash
@@ -126,20 +124,19 @@ jobs:
             echo "Stamped $pkg → $VERSION"
           done
 
-      # Build runtime before vite-plugin so shim generation sees the current
-      # runtime exports rather than the last checked-in build.
+      # Build the kit before the runtime (the runtime's types and checks import it), and the runtime before vite-plugin so shim
+      # generation sees the current runtime exports rather than the last checked-in build.
       - name: Build providers
         run: pnpm --filter @omniviewdev/providers run build
+
+      - name: Build kit
+        run: pnpm --filter @omniviewdev/kit run build
 
       - name: Build runtime
         run: pnpm --filter @omniviewdev/runtime run build
 
       - name: Build vite-plugin
         run: pnpm --filter @omniviewdev/vite-plugin run build
-
-      - name: Build kit
-        if: steps.packages.outputs.kit == 'true'
-        run: pnpm --filter @omniviewdev/kit run build
 
       - name: Publish packages
         shell: bash

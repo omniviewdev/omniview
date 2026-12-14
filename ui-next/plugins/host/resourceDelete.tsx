@@ -1,4 +1,4 @@
-import { parseAppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type HostRecord, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
@@ -83,23 +83,58 @@ export function nativeWitness(reference: ResourceReference): string | undefined 
   return RESOURCE_WITNESS + deleteIdentity(reference);
 }
 
-/** An unproven plugin witness cannot transfer a selection to a replacement under the same key. */
-export function listRowWitness<TRow>(row: TRow, resolve: ((row: TRow) => string | ResourceReference) | undefined): unknown {
+/**
+ * What a row is, for a selection, as its record says it: the record's reference when it has an incarnation (another object under the same key is another row), else the record's key (the page cannot tell a replacement from the row it replaced).
+ * An unproven witness cannot transfer a selection to a replacement under the same key.
+ */
+export function listRowWitness<TRow>(row: TRow, recordOf: ((row: TRow) => HostRecord | undefined) | undefined): unknown {
   try {
-    const value = resolve?.(row);
-    if (typeof value === 'string') {
-      return OPAQUE_WITNESS + value;
-    } else if (value !== undefined) {
-      const witness = nativeWitness(value);
-      if (witness !== undefined) {
-        return witness;
+    const host = recordOf?.(row);
+    if (host !== undefined) {
+      const { reference } = host.record;
+      if (reference.incarnation) {
+        const witness = nativeWitness(reference);
+        if (witness !== undefined) {
+          return witness;
+        }
+      } else if (nonempty(host.key)) {
+        return OPAQUE_WITNESS + host.key;
       }
     }
   } catch {
-    // A broken resolver supplies no proof, but the displayed row still works.
+    // A broken record supplies no proof, but the displayed row still works.
   }
 
   return typeof row === 'string' ? `row:${row}` : row;
+}
+
+/**
+ * The Delete target of a row, from the record the page vouches for it with, when the page opts in (`ListPageViewV1.delete`): the record's reference and revision, its `address.id` as the name it is told by and the page's singular noun as its kind.
+ * Only `true` or a function opts in: the page's value is the plugin's, so any other (`false` among them) offers no Delete. A row the page refuses, one that has no record and one whose record is of another connection are not deletable; the host reads nothing else of the plugin.
+ */
+export function listDeleteTarget<TRow>(
+  recordOf: ((row: TRow) => HostRecord | undefined) | undefined,
+  opted: true | ((row: TRow) => boolean) | undefined,
+  kind: string,
+  connection: string | undefined,
+): ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined {
+  if (recordOf === undefined || connection === undefined || (opted !== true && typeof opted !== 'function')) {
+    return undefined;
+  }
+
+  return (row) => {
+    if (typeof opted === 'function' && !opted(row)) {
+      return undefined;
+    }
+
+    const host = recordOf(row);
+    if (host?.route.connection !== connection) {
+      return undefined;
+    }
+
+    const { reference, sourceRevision } = host.record;
+    return { reference, name: reference.address.id, kind, expectedRevision: sourceRevision };
+  };
 }
 
 function nativeKey(witness: unknown): string | undefined {

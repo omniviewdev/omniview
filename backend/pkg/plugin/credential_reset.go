@@ -3,7 +3,6 @@ package plugin
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/omniview/internal/keycustody"
@@ -17,11 +16,6 @@ import (
 //
 // What the host does, in this order:
 //
-//  0. It revokes the leases that issuers that revoke made, before anything is taken: every lease that a recipe made is ended and the issuer
-//     is asked to revoke it, while the logins that it signs in with and the journal that records the leases still exist (settleAll), for
-//     at most revokeResetBudget, and no recipe is issued meanwhile. What the issuers did not confirm by then is lost with the store: the
-//     journal that records it is erased in step 2, and the reset says how many leases that is, and until when the last can be valid at its
-//     service (CredentialStoreReset).
 //  1. It takes the turn of the starts to read the records (credentialBinds.reading), then the gate of the writes, then
 //     CredentialRecords.mu, then the store's own lock, as everything that reaches the records takes them. Nothing reads or writes a
 //     record of any plugin while it runs: every write of a credential or a binding, the erase of an uninstall and the settlement of
@@ -179,51 +173,33 @@ func resetFailureReason(err error) string {
 	return string(unavailableReason(err))
 }
 
-// CredentialStoreReset is what the reset of the credential store did, besides the answer of the store. Began says whether the store began,
-// which is whether anything may have changed. Unrevoked is how many leases of issuers that revoke the host could not confirm revoked before
-// the journal that records them was erased with the store, and UnrevokedUntil the latest instant that one of them can be valid at its
-// service, and the zero time when none is known: they are not recorded any more, and nothing asks the issuer to revoke them. Both are zero
-// when the store did not begin.
-type CredentialStoreReset struct {
-	Began          bool
-	Unrevoked      int
-	UnrevokedUntil time.Time
-}
-
 // ResetCredentialStore erases every stored credential and every binding of every plugin, and says whether the store began, which is
 // whether anything may have changed: the service tells the windows then, whatever the answer is (the doc above says what a failure
 // leaves). The first turn is the starts', which wait for their own contexts, so that no start reads a plugin's bindings meanwhile.
 // It answers what the records answer: the context's error, and the store's fixed codes as CredentialsUnavailableError.
-func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (CredentialStoreReset, error) {
+func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (bool, error) {
 	b := &pm.credentialBinds
 	stored := b.stored
 	if stored == nil {
-		return CredentialStoreReset{}, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+		return false, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
 	}
 	if b.issued != nil {
-		// What is live or owed to be revoked signs in with credentials that the reset erases: it is ended and asked before the reset takes
-		// the turn, and no recipe is issued until the reset is over.
-		open := b.issued.settleAll(ctx)
-		defer open()
+		// What is owed to be revoked signs in with credentials that the reset erases: it is asked before the reset takes the turn.
+		b.issued.settleAll(ctx)
 	}
 	if err := b.reading.enter(ctx); err != nil {
-		return CredentialStoreReset{}, storedFailure(err)
+		return false, storedFailure(err)
 	}
 	defer b.reading.leave()
-	var left CredentialStoreReset
 	result, err := stored.records.reset(ctx, func() {
 		b.dropAll()
 		stored.publishAllGone()
 		if b.issued != nil {
-			// What the engine still owes is lost with the journal that the store has just erased: it is counted before the cache lets go of
-			// what it holds.
-			left.Unrevoked, left.UnrevokedUntil = b.issued.unconfirmed()
 			b.issued.forgetAll()
 		}
 	})
-	left.Began = result.Begun
 	if err != nil {
-		return left, storedFailure(err)
+		return result.Begun, storedFailure(err)
 	}
-	return left, nil
+	return result.Begun, nil
 }

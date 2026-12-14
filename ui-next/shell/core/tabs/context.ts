@@ -91,8 +91,9 @@ function readResource(input: unknown): ContextResource | undefined {
 }
 
 /**
- * A context as the model keeps it: the plugin (its id, name and icon), the connection (its key, name and visual key) and the resource (its kind and name), each only when it holds what it needs (a plugin and a connection need an id, a
- * resource a kind or a name), frozen, in that order. A member that is not valid costs the context that member and no more. `undefined` for what is not an object and for a context that holds nothing: the face then has none.
+ * A context as the model keeps it: the plugin (its id, name and icon), the connection (its key, name and visual key), the resource (its kind and name) and the keys of the resource's type and of the resource itself, each only when it holds what it needs (a
+ * plugin and a connection need an id, a resource a kind or a name, a key a line of at most 4096 bytes), frozen, in that order. A member that is not valid costs the context that member and no more. `undefined` for what is not an object and for a context
+ * that holds nothing: the face then has none.
  */
 export function normaliseContext(input: unknown): TabContext | undefined {
   if (!isPlainObject(input)) {
@@ -102,7 +103,9 @@ export function normaliseContext(input: unknown): TabContext | undefined {
   const plugin = readPlugin(input.plugin);
   const connection = readConnection(input.connection);
   const resource = readResource(input.resource);
-  if (plugin === undefined && connection === undefined && resource === undefined) {
+  const resourceType = member(input.resourceType, keyFits);
+  const resourceKey = member(input.resourceKey, keyFits);
+  if (plugin === undefined && connection === undefined && resource === undefined && resourceType === undefined && resourceKey === undefined) {
     return undefined;
   }
 
@@ -110,6 +113,8 @@ export function normaliseContext(input: unknown): TabContext | undefined {
     ...(plugin === undefined ? {} : { plugin }),
     ...(connection === undefined ? {} : { connection }),
     ...(resource === undefined ? {} : { resource }),
+    ...(resourceType === undefined ? {} : { resourceType }),
+    ...(resourceKey === undefined ? {} : { resourceKey }),
   });
 }
 
@@ -118,7 +123,8 @@ export function sameContext(a: TabContext | undefined, b: TabContext | undefined
   return a === b
     || (a?.plugin?.id === b?.plugin?.id && a?.plugin?.name === b?.plugin?.name && a?.plugin?.icon?.glyph === b?.plugin?.icon?.glyph && a?.plugin?.icon?.tone === b?.plugin?.icon?.tone && a?.plugin?.icon?.brand === b?.plugin?.icon?.brand
       && a?.connection?.id === b?.connection?.id && a?.connection?.name === b?.connection?.name && a?.connection?.visual === b?.connection?.visual
-      && a?.resource?.kind === b?.resource?.kind && a?.resource?.name === b?.resource?.name);
+      && a?.resource?.kind === b?.resource?.kind && a?.resource?.name === b?.resource?.name
+      && a?.resourceType === b?.resourceType && a?.resourceKey === b?.resourceKey);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Suspense, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import type { Route } from '../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { ContributionBoundary } from './ContributionBoundary';
+import { PlacementBoundary } from '../../page';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook
 // (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts (at most `INTENT_LIFETIME_MS`) and a moment after.
@@ -268,13 +268,13 @@ function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchR
 
   // Errors are contained and silent here: a plugin's warm-up that fails is a page that is not warm, and the person's click shows the page's own failure.
   return (
-    <ContributionBoundary name={`${request.route.plugin} prefetch ${request.route.contribution}`} resetKey={request.key} fallback={silent}>
+    <PlacementBoundary placement={`${request.route.plugin} prefetch ${request.route.contribution}`} resetKey={request.key} fallback={silent}>
       <Suspense fallback={null}>
         <Scope>
           <Warm usePrefetch={found.usePrefetch} context={found.context} />
         </Scope>
       </Suspense>
-    </ContributionBoundary>
+    </PlacementBoundary>
   );
 }
 

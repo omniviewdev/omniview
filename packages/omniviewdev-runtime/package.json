@@ -38,6 +38,10 @@
     "./ui/pages/v1": {
       "types": "./pages-v1/index.d.ts"
     },
+    "./ui/testing": {
+      "types": "./dist/ui-v2/ui/testing.d.ts",
+      "import": "./dist/ui/testing.js"
+    },
     "./internal/extensions-v1": {
       "types": "./dist/ui-v2/ui/extensions/wire.d.ts",
       "import": "./dist/internal/extensions-v1.js",
@@ -65,8 +69,8 @@
     "test:watch": "vitest",
     "test:verbose": "vitest run --reporter=verbose",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json",
-    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json",
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.pages-v1.json && api-extractor run --config api-extractor.testing.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.pages-v1.json && api-extractor run --local --config api-extractor.testing.json",
     "check:pages-v1": "node scripts/check-pages-v1.ts",
     "lint": "eslint --cache --ext .js,.jsx,.ts,.tsx ./src",
     "lint:fix": "pnpm lint -- --fix"
@@ -99,11 +103,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.0"
-  },
-  "peerDependenciesMeta": {
-    "@omniviewdev/kit": {
-      "optional": true
-    }
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0",

@@ -1,3 +1,4 @@
+import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer, type ExtensionPoint,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -81,7 +82,7 @@ type PointSnapshot = {
   readonly owner: Published | undefined;
   readonly bindings: readonly ExtensionBinding[];
   readonly rows: ReadonlyMap<string, Row>;
-  /** The edges that fit the owner's protocol and lie beyond their contributor's window (`EDGE_WINDOW`): no row of theirs can ever be eligible. */
+  /** The edges that fit the owner's protocol and lie beyond their contributor's window (the placement's `edgeWindow`): no row of theirs can ever be eligible. */
   readonly limited: ReadonlySet<string>;
 };
 type Lease = {
@@ -103,7 +104,7 @@ type Demand = {
   token?: ExtensionDemand;
 };
 
-/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (`EDGE_WINDOW`, `SOURCE_LIMIT`); `off`, one that a person turned off. */
+/** What the Problems tool and the Extensions page read of one contribution: the state it is in and the sentence that says why, in the names of the plugins. `over` is an offer that no placement of its point can show (its placement's `edgeWindow` and `contributor` caps); `off`, one that a person turned off. */
 export type ExtensionState = 'active' | 'waiting' | 'refused' | 'failed' | 'off' | 'over';
 /** A command that has started: the signal that says when it must stop, and its own end (`ExtensionAuthority.beginRun`). */
 export type ExtensionRun = { readonly signal: AbortSignal; readonly end: () => void };
@@ -203,13 +204,9 @@ export const sameSwitches = (a: ExtensionSwitches, b: ExtensionSwitches): boolea
 
 const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
 const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), limited: new Set() };
-const SURFACE_LIMIT = { 'overview-section': 4, 'detail-tab': 4, 'context-menu': 12, sidebar: 16 } as const;
-/**
- * What one contributor can place at one point, so that no plugin hides another's offers behind its own or fills a surface (`extension-runtime-v1.md`, "Bounds", "Visible fan-out"): its first `EDGE_WINDOW` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions
- * hold, and that a menu's destination screen allows, a placement shows at most `SOURCE_LIMIT` of its kind. The limit comes after the conditions, so an offer that does not apply to what the person is looking at takes no place.
- */
-export const SOURCE_LIMIT = { 'overview-section': 3, 'detail-tab': 3, 'context-menu': 3, sidebar: 8 } as const;
-const EDGE_WINDOW = 32;
+// What one contributor can place at one point, and how much a surface shows in all, so that no plugin hides another's offers behind its own or fills a surface (`extension-runtime-v1.md`, "Bounds", "Visible fan-out"), is the placement's `caps` in the
+// placement catalogue (`placements.v1.json`): a contributor's first `edgeWindow` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions hold, and that a menu's destination screen allows, a placement shows at most
+// `contributor` of its kind and `surface` in all. The limit comes after the conditions, so an offer that does not apply to what the person is looking at takes no place.
 /** What the catalogue says of an offer that a person turned off, and of every offer while they turned all of them off. */
 const OFFER_OFF = 'Turned off on the Extensions page.';
 const ALL_OFF = 'All extensions are turned off.';
@@ -1033,7 +1030,8 @@ export class ExtensionAuthority {
     const limited = new Set<string>();
     const switches = this.#switches;
     if (owner && byOffer && switches?.enabled) {
-      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, up to `EDGE_WINDOW` for each contributor. No predicate is evaluated here.
+      // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, up to the placement's `edgeWindow` for each contributor. No predicate is evaluated here.
+      const { edgeWindow } = PLACEMENTS[owner.point.info.declaration.placement].caps;
       for (const name of [...byOffer.keys()].sort()) {
         if (switches.disabled.has(name)) {
           continue; // Turned off: never considered, so it takes no place of its contributor's window.
@@ -1054,7 +1052,7 @@ export class ExtensionAuthority {
 
         // A contributor cannot fill the point: past its window an edge is never considered, whatever the others offer.
         const count = taken.get(peer.source) ?? 0;
-        if (count === EDGE_WINDOW) {
+        if (count === edgeWindow) {
           limited.add(name);
           continue;
         }
@@ -1119,7 +1117,7 @@ export class ExtensionAuthority {
               this.#retire(demand, abort);
             } else {
               const rank = next.bindings.indexOf(binding);
-              if (rank >= SURFACE_LIMIT[lease.outlet.placement] &&
+              if (rank >= PLACEMENTS[lease.outlet.placement].caps.surface &&
                 next.bindings.some((candidate, index) => index < rank && candidate !== before.bindings[index])) {
                 checkVisibility.push(demand);
               }
@@ -1202,7 +1200,8 @@ export class ExtensionAuthority {
 
     // Do not inspect a sibling's predicates unless they could put this selection beyond a cap.
     const { placement } = lease.outlet;
-    if (snapshot.bindings.indexOf(row.binding) >= SURFACE_LIMIT[placement] || this.#sourceRank(snapshot, row) >= SOURCE_LIMIT[placement]) {
+    const { caps } = PLACEMENTS[placement];
+    if (snapshot.bindings.indexOf(row.binding) >= caps.surface || this.#sourceRank(snapshot, row) >= caps.contributor) {
       if (!this.#select(lease, snapshot, demand.menuScreen, current, row)?.includes(row)) {
         return undefined;
       }
@@ -1213,17 +1212,17 @@ export class ExtensionAuthority {
   }
 
   /**
-   * The rows a placement shows, in the order the host takes them: those whose conditions hold and that the menu's screen allows, at most `SOURCE_LIMIT` of each contributor and the surface's limit in all. It stops after `stop` when only its fate is wanted,
+   * The rows a placement shows, in the order the host takes them: those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. It stops after `stop` when only its fate is wanted,
    * and answers nothing once the placement is not current.
    */
   #select(lease: Lease, snapshot: PointSnapshot, menuScreen: MenuScreen | undefined, current: () => boolean, stop?: Row): Row[] | undefined {
-    const { placement } = lease.outlet;
+    const { caps } = PLACEMENTS[lease.outlet.placement];
     const shown: Row[] = [];
     const taken = new Map<Source, number>();
     for (const row of snapshot.rows.values()) {
       if (matchesExtension(row.rule, lease.outlet.context, current) && accepted(row.binding, menuScreen)) {
         const count = taken.get(row.peer.source) ?? 0;
-        if (count < SOURCE_LIMIT[placement]) {
+        if (count < caps.contributor) {
           taken.set(row.peer.source, count + 1);
           shown.push(row);
         }
@@ -1233,7 +1232,7 @@ export class ExtensionAuthority {
         return undefined;
       }
 
-      if (shown.length === SURFACE_LIMIT[placement] || row === stop) {
+      if (shown.length === caps.surface || row === stop) {
         break;
       }
     }
@@ -1440,13 +1439,14 @@ export class ExtensionAuthority {
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
-          sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.`;
-          brief = { problem: `It is not looked at: it offers more than ${String(EDGE_WINDOW)} there, and only the first ${String(EDGE_WINDOW)} count.` };
+          const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
+          sentence = `${who} is not looked at in ${where}: ${contributor} offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.`;
+          brief = { problem: `It is not looked at: it offers more than ${String(edgeWindow)} there, and only the first ${String(edgeWindow)} count.` };
         } else if (row === undefined) {
           continue; // The owner's own rules left it out: nothing is said of it.
         } else {
           // The limit leaves an offer out wherever as many offers of its contributor as it allows come before it and hold there (`crowdOf`): never shown when they hold wherever it does, whatever its own condition, and else only where enough of them hold, which the catalogue, made for no one place, says as a condition.
-          const limit = SOURCE_LIMIT[declaration.placement];
+          const limit = PLACEMENTS[declaration.placement].caps.contributor;
           const { offer } = peer.edge;
           const here: LimitOffered = { id: name.slice(name.indexOf('/') + 1), label: said(offer.label), when: peer.edge.edge.when,
             sure: offer.kind !== 'menu' || (offer.action.kind !== 'openView' && offer.action.kind !== 'action') };

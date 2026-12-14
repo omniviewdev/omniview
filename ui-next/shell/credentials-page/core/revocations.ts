@@ -1,5 +1,5 @@
 import { stampOf } from './text';
-import type { Face, ResetLoss } from './types';
+import type { Face } from './types';
 import { entryOf } from './words';
 
 // Where the lease of an issuer that revokes stands in the host's journal, in words. The state and the reason are the host's fixed words and nothing the issuer said: the page never computes a state from a clock, and a word of a newer host that this page has no words
@@ -235,9 +235,7 @@ export function revocationNotice(entries: readonly RevocationFacts[]): Revocatio
 export type RevocationStakes = {
   /** Revocations that are owed: the host asks the issuers for them first, for a while. */
   readonly waiting: number;
-  /** The latest instant one of those can be valid at the service. */
-  readonly waitingUntil: number | undefined;
-  /** Leases in use: the host ends them and asks the issuers to revoke them first, for a while. */
+  /** Leases in use. */
   readonly inUse: number;
   /** The latest instant a lease in use can be valid at the service. */
   readonly inUseUntil: number | undefined;
@@ -249,7 +247,7 @@ export type RevocationStakes = {
   readonly until: number | undefined;
 };
 
-const NO_STAKES: RevocationStakes = { waiting: 0, waitingUntil: undefined, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, until: undefined };
+const NO_STAKES: RevocationStakes = { waiting: 0, inUse: 0, inUseUntil: undefined, unrevoked: 0, unrevokedUntil: undefined, until: undefined };
 
 const latest = (before: number | undefined, at: number | undefined): number | undefined => (at !== undefined && (before === undefined || at > before) ? at : before);
 
@@ -259,7 +257,7 @@ export function stakesOf(entries: readonly RevocationFacts[], now: number): Revo
   for (const entry of entries) {
     const live = entry.notAfter === undefined || entry.notAfter > now;
     if (entry.state === 'owed') {
-      stakes = { ...stakes, waiting: stakes.waiting + 1, waitingUntil: latest(stakes.waitingUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
+      stakes = { ...stakes, waiting: stakes.waiting + 1, until: latest(stakes.until, entry.notAfter) };
     } else if (entry.state === 'serving') {
       stakes = { ...stakes, inUse: stakes.inUse + 1, inUseUntil: latest(stakes.inUseUntil, entry.notAfter), until: latest(stakes.until, entry.notAfter) };
     } else if ((entry.state === 'unknown' || entry.state === 'failed') && live) {
@@ -273,20 +271,7 @@ export function stakesOf(entries: readonly RevocationFacts[], now: number): Revo
 /** One thing the dialog says of the leases: a sentence, and whether it is what the person should weigh (`warning`) or what the host does about it (`info`). */
 export type RevocationSaid = { readonly tone: 'info' | 'warning'; readonly text: string };
 
-const until = (count: number, at: number | undefined, may = false): string => (at === undefined ? '' : ` ${count === 1 ? (may ? 'It may stay' : 'It stays') : may ? 'They may stay' : 'They stay'} valid until ${stampOf(at)} at the latest.`);
-
-/** What the host first does about the leases it holds that are in use or waiting, in a sentence: it ends them and asks the issuers to revoke them, for a while, and what is not revoked by then stays valid, with nobody left to revoke it. */
-const askedSaid = (stakes: RevocationStakes, when: string, seconds: number, gone: string): RevocationSaid => {
-  const asked = stakes.waiting + stakes.inUse;
-  return {
-    tone: 'info',
-    text: `${when}, Omniview ends ${leases(asked)} ${asked === 1 ? 'that is' : 'that are'} in use or waiting to be revoked and asks the issuers to revoke ${asked === 1 ? 'it' : 'them'}, for up to ${String(seconds)} seconds. What is not revoked by then can't be once ${gone}.${until(asked, latest(stakes.inUseUntil, stakes.waitingUntil))}`,
-  };
-};
-
-/** What a reset that is done says it could not revoke: it was erased with the journal that recorded it, so nothing asks the issuers any more. */
-export const resetLossSaid = (loss: ResetLoss): string =>
-  `${leases(loss.count)} could not be confirmed revoked before the store was erased, and nothing records ${loss.count === 1 ? 'it' : 'them'} any more.${until(loss.count, loss.until, true)}`;
+const until = (count: number, at: number | undefined): string => (at === undefined ? '' : ` ${count === 1 ? 'It stays' : 'They stay'} valid until ${stampOf(at)} at the latest.`);
 
 /** The leases that could not be revoked, said once for every dialog. */
 const unrevokedSaid = (stakes: RevocationStakes): readonly RevocationSaid[] =>
@@ -294,7 +279,7 @@ const unrevokedSaid = (stakes: RevocationStakes): readonly RevocationSaid[] =>
 
 /**
  * What deleting a credential does about the leases that concern it. A credential a plugin issues: the host drops the lease it holds and asks the issuer to revoke it, and keeps asking for the ones that are owed. A credential that was entered, which issuers sign in
- * with: the host first ends the leases that were made with it, the ones in use and the ones that are owed, and asks the issuers to revoke them while it still exists, for ten seconds, and what is not revoked by then is revoked by nobody once it is gone, so it stays valid until it ends.
+ * with: the host first asks for the revocations that are owed and that sign in with it, for ten seconds, and what stays is revoked by nobody once it is gone, so a lease in use at that moment stays valid until it ends.
  */
 export function deleteRevocationsSaid(issued: boolean, stakes: RevocationStakes): readonly RevocationSaid[] {
   const said: RevocationSaid[] = [];
@@ -306,26 +291,36 @@ export function deleteRevocationsSaid(issued: boolean, stakes: RevocationStakes)
     if (stakes.waiting > 0) {
       said.push({ tone: 'info', text: `${leases(stakes.waiting)} ${stakes.waiting === 1 ? 'is' : 'are'} still waiting to be revoked. Omniview keeps asking after the credential is gone.` });
     }
-  } else if (stakes.waiting + stakes.inUse > 0) {
-    said.push(askedSaid(stakes, 'Before it is deleted', 10, 'it is gone'));
+  } else {
+    if (stakes.waiting > 0) {
+      said.push({ tone: 'info', text: `Before it is deleted, Omniview asks the issuers to revoke ${leases(stakes.waiting)} that ${stakes.waiting === 1 ? 'is' : 'are'} waiting to be, for up to 10 seconds. What is not revoked by then can't be once it is gone.` });
+    }
+
+    if (stakes.inUse > 0) {
+      said.push({ tone: 'warning', text: `${leases(stakes.inUse)} made with it can't be revoked once it is deleted.${until(stakes.inUse, stakes.inUseUntil)}` });
+    }
   }
 
   return [...said, ...unrevokedSaid(stakes)];
 }
 
 /**
- * What resetting the store does about the leases. Where the store can be used the host first ends every lease that is in use and asks the issuers to revoke them and the ones that are owed, for fifteen seconds, and what stays is revoked by nobody, the logins that revoke it and the
- * journal of what is owed being erased with the store. Where it cannot (the only states a reset is offered in) the host cannot be sure to sign in to an issuer, so it may not revoke any: what is not revoked, ended or settled stays valid until it ends.
+ * What resetting the store does about the leases. Where the store can be used the host first asks for every revocation that is owed, for fifteen seconds, and what stays is revoked by nobody, the logins that revoke it and the list of what is owed being erased with the
+ * store. Where it cannot (the only states a reset is offered in) the host cannot sign in to any issuer, so it asks none: every lease that is not revoked, ended or settled stays valid until it ends.
  */
 export function resetRevocationsSaid(stakes: RevocationStakes, usable: boolean): readonly RevocationSaid[] {
   if (!usable) {
     const open = stakes.waiting + stakes.inUse + stakes.unrevoked;
-    return open === 0 ? [] : [{ tone: 'warning', text: `The store can't be read, so Omniview may not be able to revoke ${leases(open)} before it is erased.${until(open, stakes.until, true)}` }];
+    return open === 0 ? [] : [{ tone: 'warning', text: `The store can't be read, so ${leases(open)} can't be revoked before it is erased.${until(open, stakes.until)}` }];
   }
 
   const said: RevocationSaid[] = [];
-  if (stakes.waiting + stakes.inUse > 0) {
-    said.push(askedSaid(stakes, 'Before the store is erased', 15, 'the store is erased'));
+  if (stakes.waiting > 0) {
+    said.push({ tone: 'info', text: `Before the store is erased, Omniview asks the issuers to revoke ${leases(stakes.waiting)} that ${stakes.waiting === 1 ? 'is' : 'are'} waiting to be, for up to 15 seconds. What is not revoked by then can't be once the store is erased.` });
+  }
+
+  if (stakes.inUse > 0) {
+    said.push({ tone: 'warning', text: `${leases(stakes.inUse)} in use can't be revoked after the reset.${until(stakes.inUse, stakes.inUseUntil)}` });
   }
 
   return [...said, ...unrevokedSaid(stakes)];

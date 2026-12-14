@@ -32,11 +32,6 @@ func (p *probeContext) Done() <-chan struct{} {
 	return p.Context.Done()
 }
 
-// issuedBy picks out the recipes that the issuer plugin issues.
-func issuedBy(plugin string) func(Recipe) bool {
-	return func(recipe Recipe) bool { return recipe.Issuer.Plugin == plugin }
-}
-
 // forgottenIssuer ends every entry of the issuer plugin as the removal of the plugin does.
 func forgottenIssuer(rig *cacheRig, issuerPlugin string) {
 	rig.cache.Forget(func(_ string, _ CredentialID, issuer credential.IssuerRef) (RetireCause, bool) {
@@ -75,7 +70,7 @@ func TestLeaseCacheAwaitRetiredWaitsForTheLeaseThatEndedWithACopyOutUntilItIsRet
 	probe := newProbeContext(t.Context())
 	done := make(chan struct{})
 	go func() {
-		rig.cache.AwaitRetired(probe, issuedBy(testRecipe().Issuer.Plugin))
+		rig.cache.AwaitRetired(probe, testRecipe().Issuer.Plugin)
 		close(done)
 	}()
 	awaitReached(t, probe, "AwaitRetired did not wait for a lease whose copy is out")
@@ -116,7 +111,7 @@ func TestLeaseCacheAwaitRetiredWaitsForTheBackendCallThatIsUnderWay(t *testing.T
 	probe := newProbeContext(t.Context())
 	done := make(chan struct{})
 	go func() {
-		rig.cache.AwaitRetired(probe, issuedBy(testRecipe().Issuer.Plugin))
+		rig.cache.AwaitRetired(probe, testRecipe().Issuer.Plugin)
 		close(done)
 	}()
 	awaitReached(t, probe, "AwaitRetired did not wait for the backend call that is under way")
@@ -145,14 +140,14 @@ func TestLeaseCacheAwaitRetiredReturnsAtOnceForWhatIsRetiredAtOnceAndForWhatIsAn
 	require.Equal(t, CauseIssuerRemoved, retired[0].cause)
 	done := make(chan struct{})
 	go func() {
-		rig.cache.AwaitRetired(t.Context(), issuedBy(testRecipe().Issuer.Plugin))
+		rig.cache.AwaitRetired(t.Context(), testRecipe().Issuer.Plugin)
 		close(done)
 	}()
 	awaitDone(t, done, "AwaitRetired waited for a lease that was retired at once, or for another plugin's")
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	rig.cache.AwaitRetired(ended, issuedBy(other.Issuer.Plugin)) // Its lease is pending, and the context has ended.
+	rig.cache.AwaitRetired(ended, other.Issuer.Plugin) // Its lease is pending, and the context has ended.
 	rig.cache.Release(held)
 	require.Len(t, rig.issuer.retiredLeases(), 2, "and it is retired when its copy is given back")
 }
@@ -186,7 +181,7 @@ func TestLeaseCacheAbandonGivesUpTheRetirementsThatWaitForCopiesOfOneIssuerPlugi
 	require.True(t, wiped(kept.state))
 	done := make(chan struct{})
 	go func() {
-		rig.cache.AwaitRetired(t.Context(), issuedBy(testRecipe().Issuer.Plugin))
+		rig.cache.AwaitRetired(t.Context(), testRecipe().Issuer.Plugin)
 		close(done)
 	}()
 	awaitDone(t, done, "AwaitRetired waited for a retirement that was given up")
@@ -249,7 +244,7 @@ func TestLeaseCacheAwaitRetiredWaitsForTheIssueThatIsUnderWayWhenItsEntryIsForgo
 	probe := newProbeContext(t.Context())
 	done := make(chan struct{})
 	go func() {
-		rig.cache.AwaitRetired(probe, issuedBy(testRecipe().Issuer.Plugin))
+		rig.cache.AwaitRetired(probe, testRecipe().Issuer.Plugin)
 		close(done)
 	}()
 	awaitReached(t, probe, "AwaitRetired did not wait for an issue that is under way")
@@ -290,7 +285,7 @@ func TestLeaseCacheAwaitRetiredDoesNotWaitForAnIssueThatIsEndedOrThatAnotherPlug
 			probe := newProbeContext(t.Context())
 			done := make(chan struct{})
 			go func() {
-				rig.cache.AwaitRetired(probe, issuedBy(tc.waitOn))
+				rig.cache.AwaitRetired(probe, tc.waitOn)
 				close(done)
 			}()
 
@@ -324,7 +319,7 @@ func TestLeaseCacheAwaitRetiredDoesNotWaitForAnIssueThatHasLanded(t *testing.T) 
 
 			done := make(chan struct{})
 			go func() {
-				rig.cache.AwaitRetired(t.Context(), issuedBy(testRecipe().Issuer.Plugin))
+				rig.cache.AwaitRetired(t.Context(), testRecipe().Issuer.Plugin)
 				close(done)
 			}()
 

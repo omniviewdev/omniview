@@ -16,7 +16,7 @@ func TestPluginUIClosureBuildsRealJavaScriptDependenciesOnly(t *testing.T) {
 		require.Equal(t, "javascript", node.Kind)
 		ids = append(ids, node.ID)
 	}
-	require.Equal(t, []string{"base-ui", "ai-ui", "editors", "providers", "runtime", "vite-plugin", "plugin-ui:plugin"}, ids)
+	require.Equal(t, []string{"base-ui", "ai-ui", "editors", "providers", "kit", "runtime", "vite-plugin", "plugin-ui:plugin"}, ids)
 }
 
 func TestPluginUIClosureRejectsUnknownTargetAndMissingDependency(t *testing.T) {

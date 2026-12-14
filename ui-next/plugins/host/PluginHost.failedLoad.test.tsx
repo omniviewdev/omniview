@@ -3,7 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
-import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
+import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
 import { listenForLifecycle } from './lifecycle';

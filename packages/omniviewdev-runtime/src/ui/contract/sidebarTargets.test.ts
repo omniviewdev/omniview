@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentOf, dressed, dressProblems, readTarget } from './sidebarTargets';
+import { currentOf, dressed, dressProblems, readTarget } from './sidebarTargets.js';
 import type { SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a sidebar leaf opens, which leaf is the page on screen, and what of its row the shell draws (KL5). The names are invented (Acme, widgets); the host knows no plugin.

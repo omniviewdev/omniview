@@ -17,13 +17,18 @@ export type ContextSources = {
   readonly connection?: string | undefined;
   readonly connectionName?: string | undefined;
   readonly resource?: { readonly kind: string; readonly name: string } | undefined;
+  /** What the page says it is about, from the view its hook answered (`PageAbout`): the key of its resource type, and of its resource on a detail page. */
+  readonly about?: PageAbout | undefined;
 };
+
+/** What a page tells the tab about the resource it is about, read by the host off the page's own view: a list's `typeTarget` gives the type, a detail page's `record` the type and the resource. */
+export type PageAbout = { readonly resourceType?: string | undefined; readonly resourceKey?: string | undefined };
 
 /**
  * The context of a tab: the plugin (its id, its name as its contribution says it and its manifest before that, and the glyph and hue the rail draws it in: a plugin that has not loaded says no icon, and the card draws the generic one),
  * the connection when the page is read in one, and the resource when it is about one.
  */
-export function tabContextOf({ entry, connection, connectionName, resource }: ContextSources): TabContext {
+export function tabContextOf({ entry, connection, connectionName, resource, about }: ContextSources): TabContext {
   const loaded = entry.phase === 'ready' ? entry.contribution : undefined;
   const rail: RailV1 | undefined = loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
   const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : DEFAULT_RAIL_ICON;
@@ -33,6 +38,8 @@ export function tabContextOf({ entry, connection, connectionName, resource }: Co
     plugin: { id: entry.id, name: loaded?.plugin.name ?? entry.name, ...(glyph === undefined ? {} : { icon: { glyph, ...(tone === undefined ? {} : { tone }), ...(brand === undefined ? {} : { brand }) } }) },
     ...(connection === undefined ? {} : { connection: { id: connection, name: connectionName ?? '', visual: connectionVisualKey(entry.id, connection) } }),
     ...(resource === undefined ? {} : { resource }),
+    ...(about?.resourceType === undefined ? {} : { resourceType: about.resourceType }),
+    ...(about?.resourceKey === undefined ? {} : { resourceKey: about.resourceKey }),
   };
 }
 

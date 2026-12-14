@@ -91,11 +91,18 @@ export type ContextResource = { readonly kind: string; readonly name: string };
  * own lists hold: `plugins/host/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
  * read by whatever groups, colours, lists or describes tabs (`connectionGroup`). Every member is optional: a page of the host's own belongs to no plugin, a page of a plugin read in no connection has no connection, and a tab about
  * no one resource has none.
+ *
+ * `resourceType` and `resourceKey` say which resource the page is about to whatever reads the tab's context, as the window's visual store keys them (`type:<provider>/<type>` and the resource's address key), where `resource` says it in words: the host
+ * sets them from what the page's own view gives it, the `typeTarget` of a list and the `record` of a detail page. A tab whose page has not given one yet has neither; a page about no one resource has none.
  */
 export type TabContext = {
   readonly plugin?: ContextPlugin | undefined;
   readonly connection?: ContextConnection | undefined;
   readonly resource?: ContextResource | undefined;
+  /** The key of the type of resource the page lists or shows (`typeVisualKey`: `type:<provider>/<type>`). */
+  readonly resourceType?: string | undefined;
+  /** The address key of the one resource a detail page shows. */
+  readonly resourceKey?: string | undefined;
 };
 
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */

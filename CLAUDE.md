@@ -40,7 +40,7 @@ Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release pu
 
 Before a release that changes `@omniviewdev/runtime`, `@omniviewdev/kit` or `@omniviewdev/vite-plugin`, `pnpm pack` the three and run `node fixtures/ui-contributor/check.mjs --packs <directory>` (in a `--cpus 2` container): it builds a contributor that has only those npm packages, and `--version <semver>` does the same from the registry once they are published. It is a hand-run script, not a CI job.
 
-Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
+Build `@omniviewdev/kit` before `@omniviewdev/runtime`: the runtime's declarations and checks import the kit, so its build reads the kit's built types. Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
 
 npm trusted publishers must target the calling workflow filename: `release.yaml` for stable releases and `nightly.yaml` for nightlies. Both call `.github/workflows/npm-publish.yml`, but npm validates the caller for reusable workflows. Merge publishing-workflow changes to `main` before pushing the release tag so the tagged commit contains the OIDC configuration.
 

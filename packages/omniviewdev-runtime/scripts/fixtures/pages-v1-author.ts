@@ -32,7 +32,7 @@ const list = {
       columns: 3,
       bar: { label: 'Items by state', parts: [{ label: 'Running', value: 0, valueText: '0 items', tone: 'success' }], max: 4, legend: 'column' },
     },
-    actionRecord: (row) => row.resource,
+    record: (row) => row.resource,
   }),
 } satisfies PagesV1.ListPageV1<Row>;
 

@@ -31,7 +31,7 @@ type ListBinding<TRow> = {
   readonly chosen: PageOptions['chosen'];
   readonly rows: readonly TRow[] | undefined;
   readonly scope: string | undefined;
-  readonly recordOf: ListPageViewV1<TRow>['actionRecord'];
+  readonly recordOf: ListPageViewV1<TRow>['record'];
   readonly getRowKey: (row: TRow) => string;
   readonly readiness: ReadinessPin | undefined;
   readonly current: () => boolean;
@@ -168,7 +168,7 @@ function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () =>
 
 /** Keep row observation lazy. The table publishes only the row the person focuses or presses. */
 export function useListActionPage<TRow>(options: PageOptions & {
-  readonly view: Pick<ListPageViewV1<TRow>, 'actionRecord' | 'actionTypeTarget'>;
+  readonly view: Pick<ListPageViewV1<TRow>, 'record' | 'typeTarget'>;
   readonly getRowKey: (row: TRow) => string;
 }): {
   readonly bind?: BindList<TRow> | undefined;
@@ -177,9 +177,9 @@ export function useListActionPage<TRow>(options: PageOptions & {
   readonly header: PageActionBinding | undefined;
 } {
   const { actions, view, getRowKey, chosen, selection } = options;
-  const candidate = ownData(view, 'actionRecord');
-  const recordOf = typeof candidate === 'function' ? candidate as ListPageViewV1<TRow>['actionRecord'] : undefined;
-  const rawType = ownData(view, 'actionTypeTarget');
+  const candidate = ownData(view, 'record');
+  const recordOf = typeof candidate === 'function' ? candidate as ListPageViewV1<TRow>['record'] : undefined;
+  const rawType = ownData(view, 'typeTarget');
   const { place, visit, slot } = usePageVisit(options, rawType !== undefined);
   const type = useMemo(() => typeTargetAt(place, rawType), [place, rawType]);
   const header = useSyncExternalStore(type === undefined ? idle : actions.subscribe, () => type === undefined ? undefined : actions.binding(slot, 'type'));
@@ -370,8 +370,8 @@ function displayedDeleteAt(
 /** Recheck the committed witness, without resolving a locator or accepting retained content as a new observation. */
 export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): DetailActionPage {
   const { actions, chosen, selection, location, connection } = options;
-  const candidate = ownData(view, 'actionRecord');
-  const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['actionRecord']> : undefined;
+  const candidate = ownData(view, 'record');
+  const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['record']> : undefined;
   const deleteCandidate = ownData(view, 'deleteTarget');
   const resolveDelete = typeof deleteCandidate === 'function' ? deleteCandidate as NonNullable<DetailPageViewV1['deleteTarget']> : undefined;
   const { place, visit, slot } = usePageVisit(options, resolve !== undefined || resolveDelete !== undefined);

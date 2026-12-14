@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { admit } from '../../contract/admit';
+import { admit } from '@omniviewdev/runtime/ui/testing';
 import type { PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { contributionV1 } from './entry-ports';
 import { ForwardControl, accessOf, frameConnectionOf, portsPage, targetsFrame, targetsOf, type ForwardAccess } from './ports-pages';
