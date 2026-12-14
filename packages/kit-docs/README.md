@@ -12,7 +12,17 @@ pnpm --filter @omniviewdev/kit-docs build
 pnpm --filter @omniviewdev/kit-docs preview --host 127.0.0.1
 ```
 
-Open the URL printed by Vite. Press `⌘K` (`Ctrl+K`) or `/` to search components, examples, props, exports, tokens, icons, themes and guides; the sidebar, whose categories collapse, has a field that narrows the list of components where it stands.
+Open the URL printed by Vite. Press `⌘K` (`Ctrl+K`) or `/` to search components, examples, props, exports, tokens, icons, themes and guides; the sidebar, whose categories collapse, has a field that narrows the pages and components where it stands.
+
+The site has these pages (`scripts/pages.ts` defines them; `content/nav.ts` says which section lists which):
+
+- **Overview** (`/`): how to install and mount the provider, the pages below, and every component by category (`/#category-tables-and-lists`). A component's breadcrumb points at its category here.
+- **Tokens** (`/foundations/tokens/`): the 182 tokens in their groups, each with its value in the theme on screen and in all nine, the components that read it, and (for text roles) its contrast. A click on a name copies `var(--ov-…)`. A token's row is `#token-ov-accent`.
+- **Colors** (`/foundations/colors/`): every colour role in every theme side by side; a click copies the hex or `var(--ov-…)`.
+- **Typography & spacing** (`/foundations/typography/`): the type ramp at each text size, the spacing steps, radii, shadows, motion and the row heights of each density.
+- **Icons** (`/foundations/icons/`): every glyph, searchable by name and tag, at each size, with its provenance and the `<Icon>` element to copy (`#icon-arrow-down`).
+- **Themes** (`/foundations/themes/`): the nine themes with their contrast checks, a `ThemeGallery` of one or two of them side by side, and "Apply to site" (`#theme-solarized-light`).
+- **Props index** and **API index** (`/reference/props/`, `/reference/api/`): every prop of every component, and every export of the package, in a `DataTable` (`#api-useTheme` filters to the export).
 
 A component is one page that scrolls, at `/components/<slug>/` (`/components/data-table/`): its first example and the import, then Examples, Props, Tokens, Usage and Related parts, with a table of contents beside it (from 1280 px). An example runs in a frame that is built when it comes near the viewport and dropped when it is far from it, and its code is folded to a few lines until it is expanded. Each section and each example has an anchor, and so does a prop (`#prop-onRowActivate`) and a token (`#token-ov-accent`), which is where search points: `/components/data-table/#prop-onRowActivate`. A link of the older form, `./?component=DataTable#props`, in any case, goes to the page's own address and keeps its hash. The Tokens table sets a token for every preview on the page (✎), and gives the CSS of what was set (Copy CSS). Parity examples (`DataTableParity`, `LogViewParity`) are Storybook's, under `QA/`; the page does not show them.
 
@@ -30,11 +40,13 @@ For authoring, run `pnpm --filter @omniviewdev/kit-docs dev` for the page or `pn
 - Keep the summary and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts. The page shows five bullets of the advice and folds the rest, makes the names of parts links and the names of props code, and turns a sentence of the form "Use X when…" into a related part with its reason, so write that sentence when one part is the answer to another's limit.
 - Put a new component in a category with `@category <Name>` in the JSDoc of its main export (`<Part>`, else `<Part>Host`, else `use<Part>`), next to its description. The categories are the ones `content/nav.ts` lists; an unlisted name fails the build.
 - Edit `content/nav.ts` only to add or reorder a category, relabel or describe one, move a part against its tag (`components.<Part>.category`), relabel a part, pin its `order` inside the category, or hide it (`hidden: 'nav' | 'all'`). Its `rules` are a fallback for an untagged part: a part placed by a rule or by nothing makes `node scripts/generate.ts --check` fail.
+- The Tokens page prints the comment above each group of colour roles in `tokens/manifest.ts` as its description; a group with none takes its line from `content/tokens.ts` (`tokenGroupNotes`), and the build fails for one that has neither. `spacingNotes` there says what each spacing step is for, and the build fails for a step with no note. Token values, glyphs (and where each comes from: the comment above its entry in `glyphs.ts`), themes and their contrast checks are read from Kit's source, so there is nothing else to list.
+- To add a page that is not a component's: add it to `PAGES` in `scripts/pages.ts` (a path, a label, a description), list it in a section of `content/nav.ts` (the build fails for a page that no section lists), add its view to `src/pages/SitePageView.tsx`, and write its data in `scripts/generate.ts` if it has any. Its route, its `<title>` and description, its sitemap entry and its place in the sidebar follow.
 - Run `node scripts/generate.ts --explain-nav` to see each part's category, which layer placed it (override, tag, export shape, rule or none) and why. The sidebar, `llms.txt`, `nav.json` and the Storybook tree (`Kit/<Category>/<Part>`, parity examples under `QA/`) all read that result.
 
 ## What the page loads
 
-`nav.json` (the sidebar, the header, titles and summaries) loads first. The page of a part then loads `parts/<Part>.json` (its examples, props, token uses and advice, without whitespace) and, for each example that comes near the viewport, the example's own files from `revisions/<revision>/examples/`. A catalog that holds every part in one file is no longer written for the page; the one pinned to the revision, which agents read, still is, and Storybook reads it for its stories.
+`nav.json` (the sidebar, the header, titles, summaries and the pages with their counts) loads first. A page of the foundations or the reference loads its own file: `foundations/tokens.json` (the Tokens and Colors pages), `foundations/scales.json`, `foundations/icons.json`, `foundations/themes.json`, `reference/props.json` and `reference/api.json`; the revision is in their address, as in `parts/`. The same token values are in `revisions/<revision>/tokens.json` for agents (`values`: a colour role by theme, a row token by density, the rest one value). The page of a part loads `parts/<Part>.json` (its examples, props, token uses and advice, without whitespace) and, for each example that comes near the viewport, the example's own files from `revisions/<revision>/examples/`. A catalog that holds every part in one file is no longer written for the page; the one pinned to the revision, which agents read, still is, and Storybook reads it for its stories.
 
 ## Search
 
@@ -57,7 +69,7 @@ To look at a build locally, serve `dist/` over HTTP, not `file://`: `python3 -m 
 
 ### Routes and where the site is served from
 
-The host has no fallback to the root page: it answers `/components/data-table` and `/components/data-table/` with `components/data-table/index.html`, and a path with no file is a 403. So the build writes a page for every route (`scripts/routes.ts`, which `pnpm build` runs after `vite build`), from the page Vite built, with a `<title>` and a description of its own. To add a route, add it to `routesFromNav`.
+The host has no fallback to the root page: it answers `/components/data-table` and `/components/data-table/` with `components/data-table/index.html`, and a path with no file is a 403. So the build writes a page for every route (`scripts/routes.ts`, which `pnpm build` runs after `vite build`), from the page Vite built, with a `<title>`, a description and the `og:` tags that a link preview reads, each of its own; the pages of `nav.json` and a component's page for every part are the routes, so a route is added with its page. It also writes `sitemap.xml`. Where the site is served from is not known to the build (see below), so the sitemap and the `og:url` and canonical link of each page use `SITE_URL` (which the workflow sets for `main` and for each preview) and, where it is not set, the sitemap says `https://kit.omniview.dev/` and a page names no address.
 
 One build is served from the root of `kit.omniview.dev` and from `kit-preview.omniview.dev/pr-<N>/`, so it knows no prefix:
 

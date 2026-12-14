@@ -42,7 +42,10 @@
 .library-finder-category { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .library-finder-links { margin: 0 0 4px; padding: 0 0 0 14px; list-style: none; }
 .library-finder-links[hidden] { display: none; }
-.library-finder-links a {
+/* The pages of a section (the overview, the foundations, the indexes) are not in a category: they are listed above the categories, level with their headings. */
+.library-finder-pages { margin: 0 0 4px; padding: 0; list-style: none; }
+.library-finder-links a,
+.library-finder-pages a {
   display: block;
   padding: 3px 8px;
   border: 1px solid transparent;
@@ -52,13 +55,15 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.library-finder-links a:hover { background: var(--ov-hover-row); color: var(--ov-fg); }
-.library-finder-links a[aria-current='page'] {
+.library-finder-pages a { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.library-finder-links a:hover, .library-finder-pages a:hover { background: var(--ov-hover-row); color: var(--ov-fg); }
+.library-finder-links a[aria-current='page'],
+.library-finder-pages a[aria-current='page'] {
   background: var(--ov-selection-active);
   color: var(--ov-fg);
   font-weight: 650;
 }
-.library-finder-links a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
+.library-finder-links a:focus-visible, .library-finder-pages a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
 
 .library-finder-dialog {
   position: fixed;
@@ -90,6 +95,7 @@ html:has(.library-finder-dialog[open]) { overflow: hidden; }
 .library-finder-drawer input { font-size: max(1rem, 16px); }
 .library-finder-heading button { min-width: 44px; min-height: 44px; }
 .library-finder-drawer .library-finder-links a,
+.library-finder-drawer .library-finder-pages a,
 .library-finder-drawer .library-finder-toggle { padding-block: 10px; }
 .library-finder-drawer .library-finder { flex: 1 1 auto; }
 

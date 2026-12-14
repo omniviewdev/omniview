@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import type { NavFile } from '../scripts/nav';
+import { pageTitle, SITE_NAME } from '../scripts/pages';
 import { useAppearance } from './appearance';
-import { ComponentPage, PageSkeleton } from './ComponentPage';
+import { ComponentPage } from './ComponentPage';
 import { useJSON, usePartFile } from './data';
 import { Header, PrimaryNav, ResourceLinks, type SiteLink, type SiteLinks } from './Header';
-import { ComponentRail, NavDrawer, indexNav, noNav, openNavDrawer, revealCategory, type PartPlacement } from './LibraryFinder';
-import { componentPath } from './links';
+import { ComponentRail, NavDrawer, indexNav, noNav, openNavDrawer, pageHref, type PartPlacement } from './LibraryFinder';
+import { pagePath } from './links';
 import { NotFound } from './NotFound';
+import { PageSkeleton } from './PageSkeleton';
+import { SitePageView } from './pages/SitePageView';
 import type { PartDirectory } from './Prose';
 import { isPagePath, navigate, resolveLocation, useLocation } from './router';
 import { SearchDialog } from './search/SearchDialog';
@@ -22,19 +25,28 @@ import './library-finder.css';
 
 const repository = 'https://github.com/omniviewdev/omniview';
 
-/** Every address the header and the drawer point at, for the part on screen (if any). */
-function siteLinks(nav: NavFile, part: string | undefined, placement: PartPlacement | undefined, example: string | undefined): SiteLinks {
+type Current = {
+  /** The component on screen. */
+  part?: string | undefined;
+  placement?: PartPlacement | undefined;
+  /** Its first example, which Storybook opens at. */
+  example?: string | undefined;
+  /** The section the page on screen is listed in: the header marks it. */
+  sectionId?: string | undefined;
+};
+
+/** Every address the header and the drawer point at, for the page on screen. */
+function siteLinks(nav: NavFile, { part, placement, example, sectionId }: Current): SiteLinks {
   const { revision } = nav;
   const pinned = `revisions/${revision}`;
-  const sections: SiteLink[] = [
-    ['components', 'Components'],
-    ['foundations', 'Foundations'],
-  ].flatMap(([id, label]) => {
-    const first = nav.sections.find((section) => section.id === id)?.categories.flatMap((category) => category.parts).find(({ hidden }) => !hidden);
-    return first ? [{ id, label, to: componentPath(first.slug), current: placement?.sectionId === id }] : [];
-  });
+  const foundations = nav.sections.find((section) => section.id === 'foundations')?.pages[0];
+  const primary: SiteLink[] = [
+    { id: 'components', label: 'Components', to: pagePath('overview', 'components'), current: sectionId === 'components' },
+    { id: 'foundations', label: 'Foundations', to: foundations ? pageHref(foundations) : '', current: sectionId === 'foundations' },
+    { id: 'guides', label: 'Guides', to: pagePath('overview'), current: sectionId === 'start' },
+  ];
   return {
-    primary: revision ? [...sections, { id: 'guides', label: 'Guides', to: `${pinned}/styling.md`, current: false }] : [],
+    primary: revision ? primary : [],
     storybook: siteHref(part && placement && example ? storyPath(placement, example) : 'storybook/'),
     github: `${repository}/tree/${revision || 'main'}/packages/kit${part ? `/src/components/${part}` : ''}`,
     source: `${repository}/tree/${revision || 'main'}/packages/kit`,
@@ -50,22 +62,25 @@ function App() {
   const nav = navResult && 'data' in navResult ? navResult.data : undefined;
   const placements = useMemo(() => indexNav(nav ?? noNav), [nav]);
   const entries = useMemo(() => (nav ?? noNav).sections.flatMap((section) => section.categories.flatMap((category) => category.parts)), [nav]);
+  const sitePages = useMemo(() => (nav ?? noNav).sections.flatMap((section) => section.pages.map((page) => ({ ...page, sectionId: section.id, section: section.label }))), [nav]);
   const directory = useMemo((): PartDirectory => ({
     names: new Set(entries.filter(({ hidden }) => hidden !== 'all').map(({ part }) => part)),
     slugs: new Map(entries.map(({ part, slug }) => [part, slug])),
   }), [entries]);
   // The parts a reader pages through, in the order of the sidebar.
   const order = useMemo(() => entries.filter(({ hidden }) => !hidden).map(({ part }) => part), [entries]);
-  // The site opens on the first component, until it has a page of its own.
-  const home = useMemo(() => nav?.sections.find((section) => section.id === 'components')?.categories.flatMap((category) => category.parts).find(({ hidden }) => !hidden)?.part, [nav]);
 
   const location = useLocation();
-  const resolved = useMemo(() => nav ? resolveLocation(location, entries, home) : undefined, [nav, location, entries, home]);
+  const resolved = useMemo(() => nav ? resolveLocation(location, entries, sitePages) : undefined, [nav, location, entries, sitePages]);
   const part = resolved?.kind === 'component' ? resolved.part : undefined;
+  const sitePage = resolved?.kind === 'page' ? sitePages.find(({ id }) => id === resolved.id) : undefined;
   const missing = resolved?.kind === 'missing' ? resolved.name : undefined;
   const loaded = usePartFile(part, nav?.revision ?? '');
   const hero = loaded && 'data' in loaded ? loaded.data.primary : undefined;
-  const links = useMemo(() => siteLinks(nav ?? noNav, part, part ? placements.get(part) : undefined, hero), [nav, part, placements, hero]);
+  const placement = part ? placements.get(part) : undefined;
+  // The components of the overview, which the header's Components and a breadcrumb point at, are of the components' section; the rest of it is the guide.
+  const sectionId = placement?.sectionId ?? (sitePage?.id === 'overview' && /^#(?:components$|category-)/.test(location.hash) ? 'components' : sitePage?.sectionId);
+  const links = useMemo(() => siteLinks(nav ?? noNav, { part, placement, example: hero, sectionId }), [nav, part, placement, hero, sectionId]);
 
   const [searching, setSearching] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -80,8 +95,8 @@ function App() {
   }, [resolved]);
 
   useEffect(() => {
-    document.title = part ? `${placements.get(part)?.label ?? part} · Omniview Kit` : missing !== undefined ? 'Component not found · Omniview Kit' : 'Omniview Kit';
-  }, [part, missing, placements]);
+    document.title = part ? pageTitle(placement?.label ?? part) : sitePage ? sitePage.title : missing !== undefined ? pageTitle(missing.includes('/') ? 'Page not found' : 'Component not found') : SITE_NAME;
+  }, [part, placement, sitePage, missing]);
 
   // A page of this app opens without a reload; a file (Markdown, Storybook) is a navigation of the browser's.
   const go = useCallback((path: string) => {
@@ -90,12 +105,13 @@ function App() {
   }, []);
 
   const sections = <PrimaryNav className="site-sections" links={links.primary} />;
+  const rail = { nav: nav ?? noNav, part, pageId: sitePage?.id, onSelect: go, heading: sections } as const;
 
   return (
     <>
       <a className="skip-link" href="#main" onClick={(event) => {
         event.preventDefault();
-        const target = document.getElementById('component-title') ?? document.getElementById('main');
+        const target = document.getElementById('page-title') ?? document.getElementById('main');
         target?.focus();
       }}>Skip to content</a>
       <Header
@@ -107,7 +123,7 @@ function App() {
         onOpenNav={() => openNavDrawer(drawer.current)}
       />
       <main id="main" className="shell main-shell" tabIndex={-1}>
-        <ComponentRail nav={nav ?? noNav} part={part} onSelect={(name) => go(componentPath(directory.slugs.get(name) ?? name))} heading={sections} />
+        <ComponentRail {...rail} />
         {navResult && 'error' in navResult ? <p className="load-status" role="alert">The component list is unavailable.</p>
           : missing !== undefined ? <NotFound name={missing} parts={entries.filter(({ hidden }) => hidden !== 'all')} />
           : nav && part ? (
@@ -119,11 +135,14 @@ function App() {
               placements={placements}
               directory={directory}
               order={order}
-              onRevealCategory={(id) => revealCategory(id, drawer.current)}
             />
+          ) : nav && sitePage ? (
+            <Suspense fallback={<article className="doc"><PageSkeleton /></article>}>
+              <SitePageView key={sitePage.id} nav={nav} page={sitePage} section={sitePage.section} placements={placements} directory={directory} />
+            </Suspense>
           ) : <article className="doc"><PageSkeleton /></article>}
       </main>
-      <NavDrawer drawer={drawer} nav={nav ?? noNav} part={part} onSelect={(name) => go(componentPath(directory.slugs.get(name) ?? name))} heading={sections} footer={<ResourceLinks links={links} />} />
+      <NavDrawer {...rail} drawer={drawer} footer={<ResourceLinks links={links} />} />
       {nav && <SearchDialog open={searching} onClose={() => setSearching(false)} revision={nav.revision} placements={placements} onGo={go} />}
     </>
   );

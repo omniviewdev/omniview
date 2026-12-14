@@ -31,9 +31,13 @@ function useScrollSpy(ids: readonly string[]): string | undefined {
     update();
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
+    // A page whose data comes after it grows without a scroll: the sections are where they are only once it has.
+    const growth = new ResizeObserver(schedule);
+    growth.observe(document.body);
     return () => {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      growth.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
   }, [key]);

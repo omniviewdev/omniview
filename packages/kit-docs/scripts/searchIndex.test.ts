@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import MiniSearch from 'minisearch';
 import { exampleSlug } from '../src/exampleName.ts';
-import { readAnchor } from '../src/links.ts';
+import { anchors, readAnchor } from '../src/links.ts';
 import { resolveLocation } from '../src/router.ts';
 import { readUsage } from '../src/usage.ts';
 import { highlight, indexOptions, loadShard, matchTerms, search, suggest, type Hit, type Outcome, type Shards } from '../src/search/engine.ts';
 import { hrefOf, payloadOf } from '../src/search/targets.ts';
+import type { IconsFile, ThemesFile, TokensFile } from './foundations.ts';
 import type { PartFile } from './partFile.ts';
+import type { ApiFile } from './reference.ts';
 import { searchDocs, searchShards, type SearchInput } from './searchIndex.ts';
 
 const docs = fileURLToPath(new URL('..', import.meta.url));
@@ -53,7 +55,6 @@ const fixture: SearchInput = {
   guides: [{ title: 'Styling & setup', sections: [{ href: 'styling.md#layers', heading: 'Cascade layers', text: 'Kit declares one layer order.' }] }],
   synonyms: { modal: ['Sheet', 'ConfirmDialog'], color: ['tokens:color'], padding: ['tokens:spacing'] },
   iconTags: { trash: ['delete', 'bin'] },
-  unusedTokenPart: 'Sheet',
 };
 
 const load = (input: SearchInput): Shards => {
@@ -170,42 +171,45 @@ describe('what the shards carry', () => {
 });
 
 describe('where a result goes', () => {
-  const revision = 'abc123';
-
-  test('an example, a prop and a token open their part at an anchor that the page reads back', () => {
-    const example = hrefOf({ k: 'example', n: 'Two Lines', p: 'DataTable' }, revision);
-    const prop = hrefOf({ k: 'prop', n: 'onRowActivate', p: 'DataTable' }, revision);
-    const token = hrefOf({ k: 'token', n: '--ov-accent', p: 'Button', u: 56 }, revision);
-    assert.deepEqual([example, prop, token], [
-      'components/data-table/#example-two-lines', 'components/data-table/#prop-onRowActivate', 'components/button/#token-ov-accent',
+  test('an example, a prop and a usage tip open their part at an anchor that the page reads back', () => {
+    const example = hrefOf({ k: 'example', n: 'Two Lines', p: 'DataTable' });
+    const prop = hrefOf({ k: 'prop', n: 'onRowActivate', p: 'DataTable' });
+    assert.deepEqual([example, prop, hrefOf({ k: 'usage', n: 'Own sort.', p: 'DataTable' })], [
+      'components/data-table/#example-two-lines', 'components/data-table/#prop-onRowActivate', 'components/data-table/#usage',
     ]);
     assert.deepEqual(readAnchor(example.split('#')[1]), { kind: 'example', name: 'two-lines' });
     assert.deepEqual(readAnchor(prop.split('#')[1]), { kind: 'prop', name: 'onRowActivate' });
-    assert.deepEqual(readAnchor(token.split('#')[1]), { kind: 'token', name: '--ov-accent' });
   });
 
-  test('a token that no part reads opens the part that shows it, with nothing to select', () => {
-    assert.equal(hrefOf({ k: 'token', n: '--ov-syntax-keyword', p: 'ThemeGallery', u: 0 }, revision), 'components/theme-gallery/');
+  test('a token, an icon, a theme and an export open their row on the page of the foundations or the reference', () => {
+    assert.equal(hrefOf({ k: 'token', n: '--ov-accent', p: 'Button', u: 56 }), 'foundations/tokens/#token-ov-accent');
+    // A token that no part reads has a row all the same.
+    assert.equal(hrefOf({ k: 'token', n: '--ov-syntax-keyword', u: 0 }), 'foundations/tokens/#token-ov-syntax-keyword');
+    assert.equal(hrefOf({ k: 'icon', n: 'arrow-down' }), 'foundations/icons/#icon-arrow-down');
+    assert.equal(hrefOf({ k: 'theme', n: 'Solarized Light', a: 'solarized-light' }), 'foundations/themes/#theme-solarized-light');
+    assert.equal(hrefOf({ k: 'export', n: 'useTheme', s: 'Theming', a: 'hook' }), 'reference/api/#api-useTheme');
+    assert.equal(hrefOf({ k: 'export', n: 'useMenu', p: 'Menu', s: 'Menu', a: 'hook' }), 'reference/api/#api-useMenu');
   });
 
   test('a record opens the page that the router resolves for it', () => {
-    const pages = [{ part: 'DataTable', slug: 'data-table' }, { part: 'Icon', slug: 'icon' }, { part: 'ThemeGallery', slug: 'theme-gallery' }];
-    const places: [Parameters<typeof hrefOf>[0], string][] = [
-      [{ k: 'component', n: 'DataTable', p: 'DataTable' }, 'DataTable'],
-      [{ k: 'usage', n: 'Own sort and selection in the caller.', p: 'DataTable' }, 'DataTable'],
-      [{ k: 'icon', n: 'arrow-down' }, 'Icon'],
-      [{ k: 'theme', n: 'Solarized Light', a: 'solarized-light' }, 'ThemeGallery'],
+    const parts = [{ part: 'DataTable', slug: 'data-table' }];
+    const pages = [{ id: 'tokens', path: 'foundations/tokens' }, { id: 'icons', path: 'foundations/icons' }, { id: 'themes', path: 'foundations/themes' }, { id: 'api', path: 'reference/api' }];
+    const places: [Parameters<typeof hrefOf>[0], ReturnType<typeof resolveLocation>][] = [
+      [{ k: 'component', n: 'DataTable', p: 'DataTable' }, { kind: 'component', part: 'DataTable' }],
+      [{ k: 'usage', n: 'Own sort and selection in the caller.', p: 'DataTable' }, { kind: 'component', part: 'DataTable' }],
+      [{ k: 'token', n: '--ov-accent', u: 3 }, { kind: 'page', id: 'tokens' }],
+      [{ k: 'icon', n: 'arrow-down' }, { kind: 'page', id: 'icons' }],
+      [{ k: 'theme', n: 'Solarized Light', a: 'solarized-light' }, { kind: 'page', id: 'themes' }],
+      [{ k: 'export', n: 'useTheme', s: 'Theming', a: 'hook' }, { kind: 'page', id: 'api' }],
     ];
-    for (const [hit, part] of places) {
-      const [path, hash = ''] = hrefOf(hit, revision).split('#');
-      assert.deepEqual(resolveLocation({ path: path!, search: '', hash: hash && `#${hash}` }, pages, undefined), { kind: 'component', part });
+    for (const [hit, resolved] of places) {
+      const [path, hash = ''] = hrefOf(hit).split('#');
+      assert.deepEqual(resolveLocation({ path: path!, search: '', hash: hash && `#${hash}` }, parts, pages), resolved, hit.k);
     }
   });
 
-  test('an export that no part owns, and a guide, open the pinned Markdown', () => {
-    assert.equal(hrefOf({ k: 'export', n: 'useTheme', s: 'Theming', a: 'hook' }, revision), 'revisions/abc123/api.md');
-    assert.equal(hrefOf({ k: 'export', n: 'useMenu', p: 'Menu', s: 'Menu', a: 'hook' }, revision), 'components/menu/');
-    assert.equal(hrefOf({ k: 'guide', n: 'Cascade layers', a: 'revisions/abc123/styling.md#layers' }, revision), 'revisions/abc123/styling.md#layers');
+  test('a guide opens the pinned Markdown that agents read', () => {
+    assert.equal(hrefOf({ k: 'guide', n: 'Cascade layers', a: 'revisions/abc123/styling.md#layers' }), 'revisions/abc123/styling.md#layers');
   });
 
   test('copying gives the thing as it is written in code', () => {
@@ -223,11 +227,12 @@ describe('where a result goes', () => {
 function shipped() {
   const nav = join(docs, 'public/nav.json');
   if (!existsSync(nav)) throw new Error('Run `node scripts/generate.ts` first: the golden queries read the shards it writes to public/search/.');
-  const { revision, sections }: { revision: string; sections: { categories: { parts: { part: string; slug: string; examples: number; hidden?: string }[] }[] }[] } = JSON.parse(readFileSync(nav, 'utf8'));
+  const { revision, sections }: { revision: string; sections: { pages: { path: string }[]; categories: { parts: { part: string; slug: string; examples: number; hidden?: string }[] }[] }[] } = JSON.parse(readFileSync(nav, 'utf8'));
   const read = (name: string) => readFileSync(join(docs, 'public/search', revision, `${name}.json`));
   const files = { core: read('core'), api: read('api') };
   const listed = sections.flatMap(({ categories }) => categories.flatMap(({ parts }) => parts)).filter(({ hidden }) => hidden !== 'all');
-  return { revision, files, listed, shards: { core: loadShard(files.core.toString('utf8')), api: loadShard(files.api.toString('utf8')) } satisfies Shards };
+  const sitePages = sections.flatMap((section) => section.pages).map(({ path }) => (path ? `${path}/` : ''));
+  return { revision, files, listed, sitePages, shards: { core: loadShard(files.core.toString('utf8')), api: loadShard(files.api.toString('utf8')) } satisfies Shards };
 }
 
 /** The page of every part, by its slug, as the site loads it: `public/parts/<Part>.json`. */
@@ -298,24 +303,40 @@ describe('the golden queries', () => {
     assert.deepEqual(themes.sort(), ['High Contrast Light', 'Light', 'Solarized Light']);
   });
 
-  test('every record that opens a part at an anchor opens a page that has what the anchor names', () => {
-    const { revision, listed } = shipped();
+  test('every record opens a page that has what its anchor names', () => {
+    const { listed, sitePages } = shipped();
     const byPage = pages(listed);
     const names = new Set(listed.map(({ part }) => part));
+    const data = <T>(file: string) => JSON.parse(readFileSync(join(docs, 'public', file), 'utf8')) as T;
+    // What each page of the foundations and the reference has an anchor for.
+    const rows = {
+      'foundations/tokens/': new Set(data<TokensFile>('foundations/tokens.json').groups.flatMap(({ tokens }) => tokens.map(({ name }) => anchors.token(name)))),
+      'foundations/icons/': new Set(data<IconsFile>('foundations/icons.json').icons.map(({ name }) => anchors.icon(name))),
+      'foundations/themes/': new Set(data<ThemesFile>('foundations/themes.json').themes.map(({ id }) => anchors.theme(id))),
+      'reference/api/': new Set(data<ApiFile>('reference/api.json').exports.map(({ name }) => anchors.api(name))),
+    };
+    const own: Partial<Record<string, keyof typeof rows>> = { token: 'foundations/tokens/', icon: 'foundations/icons/', theme: 'foundations/themes/', export: 'reference/api/' };
     let checked = 0;
     for (const scope of ['components', 'examples', 'api', 'tokens', 'icons', 'themes', 'guides'] as const) {
       for (const { hits } of search(shards, '', scope).groups) {
         for (const hit of hits) {
-          if (hit.k === 'guide' || (hit.k === 'export' && !hit.p)) continue;
-          const [path, hash = ''] = hrefOf(hit, revision).split('#');
+          if (hit.k === 'guide') continue;
+          const [path, hash = ''] = hrefOf(hit).split('#');
+          const what = `${hit.k} ${hit.n} opens ${path}#${hash}`;
+          const home = own[hit.k];
+          if (home) {
+            assert.equal(path, home, what);
+            assert.ok(sitePages.includes(home), `${what}, and ${home} is no page of the site`);
+            assert.ok(rows[home].has(hash), `${what}, and the page has no such row`);
+            checked++;
+            continue;
+          }
           const slug = /^components\/([^/]+)\/$/.exec(path ?? '')?.[1];
           const page = slug === undefined ? undefined : byPage.get(slug);
-          assert.ok(page, `${hit.k} ${hit.n} opens ${path}, which is no component page`);
+          assert.ok(page, `${what}, which is no component page`);
           const target = readAnchor(hash);
-          const what = `${hit.k} ${hit.n} opens ${path}#${hash}`;
           if (target?.kind === 'example') assert.ok(page.file.examples.some(({ name }) => exampleSlug(name) === target.name), `${what}, and the page has no such example`);
           else if (target?.kind === 'prop') assert.ok(page.file.propGroups.some(({ props }) => props.some(({ name }) => name === target.name)), `${what}, and the page has no such prop`);
-          else if (target?.kind === 'token') assert.ok(page.file.tokenUsage.some(({ name }) => name === target.name), `${what}, and the page reads no such token`);
           else if (hash === 'usage') assert.ok(readUsage(page.file.usage, names, page.part).bullets.length > 0, `${what}, and the page has no Usage section`);
           else assert.equal(hash, '', what);
           checked++;

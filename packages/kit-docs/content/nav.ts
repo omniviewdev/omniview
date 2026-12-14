@@ -7,10 +7,14 @@ import type { NavConfig } from '../scripts/nav.ts';
  *
  * `layout` says how a category's previews sit in their frames: `centered` (the default), `padded`, or `fill` (no padding, a frame
  * of its own height that the person can drag). A part (`components.<Part>.layout`) or an example (`@layout` in its JSDoc) may differ.
+ *
+ * A section lists pages (the ones `scripts/pages.ts` defines: every one must be listed once) and categories of components, in the
+ * order the sidebar shows them. The header's links follow the sections: Components, Foundations and Guides (`start`).
  */
 export const nav = {
   sections: [
-    { id: 'foundations', label: 'Foundations', categories: ['Theming'] },
+    { id: 'start', label: 'Get started', pages: ['overview'] },
+    { id: 'foundations', label: 'Foundations', pages: ['tokens', 'colors', 'typography', 'icons', 'themes'], categories: ['Theming'] },
     {
       id: 'components',
       label: 'Components',
@@ -20,6 +24,7 @@ export const nav = {
         'Navigation', 'Overlays', 'Editors', 'Behaviors',
       ],
     },
+    { id: 'reference', label: 'Reference', pages: ['props', 'api'] },
   ],
   // Relabel or describe a category without touching its members.
   categories: {

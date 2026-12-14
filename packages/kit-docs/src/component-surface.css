@@ -14,7 +14,7 @@
 .page-links a { color: var(--ov-fg-muted); }
 .page-links a:hover { color: var(--ov-fg); text-decoration: underline; text-underline-offset: .2em; }
 .page-link-pair { display: inline-flex; align-items: center; gap: 2px; }
-#component-title { margin: 2px 0 0; font-size: 2rem; font-weight: 650; line-height: 2.25rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
+#page-title { margin: 2px 0 0; font-size: 2rem; font-weight: 650; line-height: 2.25rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .page-head .summary { max-width: 100%; margin: 0; color: var(--ov-fg-muted); font-size: .875rem; line-height: 1.25rem; }
 .page-head .summary .clamp { font-size: inherit; line-height: inherit; }
 .import-line { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 24px; }
@@ -79,7 +79,7 @@
 .section-tools > :first-child { flex: 0 1 15rem; min-width: 8rem; }
 .section-tools > .tool { flex: 0 0 auto; white-space: nowrap; }
 
-.props-table-scroll, .tokens-table-scroll { overflow-x: auto; border: 1px solid var(--ov-border-popup); border-radius: var(--ov-radius-island); background: var(--ov-bg-island); scrollbar-color: var(--ov-border-control) var(--ov-bg-island); }
+.props-table-scroll, .tokens-table-scroll { position: relative; overflow-x: auto; border: 1px solid var(--ov-border-popup); border-radius: var(--ov-radius-island); background: var(--ov-bg-island); scrollbar-color: var(--ov-border-control) var(--ov-bg-island); }
 .props-table, .tokens-table { width: 100%; border-collapse: collapse; font-size: .83rem; text-align: left; }
 .props-table { min-width: 34rem; table-layout: fixed; }
 .tokens-table { min-width: 46rem; }
@@ -179,7 +179,7 @@
 
 @media (max-width: 560px) {
   .page-crumbs { align-items: flex-start; }
-  #component-title { font-size: 1.6rem; line-height: 2rem; }
+  #page-title { font-size: 1.6rem; line-height: 2rem; }
   .example-bar { flex-wrap: wrap; }
   .prev-next { margin-top: 40px; }
 }

@@ -60,8 +60,6 @@ export type SearchInput = {
   synonyms: Readonly<Record<string, readonly string[]>>;
   /** `content/icon-tags.ts`. */
   iconTags: Readonly<Record<string, readonly string[] | undefined>>;
-  /** The part to open for a token no part reads. */
-  unusedTokenPart: string;
 };
 
 const plain = (text: string) => text.replace(/`/g, '').replace(/\s+/g, ' ').trim();
@@ -91,7 +89,6 @@ export function searchDocs(input: SearchInput): Record<ShardName, SearchDoc[]> {
     ...[...words.keys()].filter((target) => (target.startsWith('tokens:') ? !(['color', 'scale'].includes(target.slice(7)) || groups.has(target.slice(7))) : !parts.has(target)))
       .map((target) => `content/search.ts names "${target}", which is neither a public part nor a group of tokens`),
     ...Object.keys(input.iconTags).filter((name) => !input.icons.includes(name)).map((name) => `content/icon-tags.ts names "${name}", which is not a glyph`),
-    ...(parts.has(input.unusedTokenPart) ? [] : [`content/search.ts unusedTokenPart "${input.unusedTokenPart}" is not a public part`]),
   ];
   if (unknown.length) throw new Error(unknown.join('\n'));
 
@@ -115,7 +112,7 @@ export function searchDocs(input: SearchInput): Record<ShardName, SearchDoc[]> {
   }
   for (const token of input.tokens) {
     core.push({
-      k: 'token', n: token.name, p: token.users[0] ?? input.unusedTokenPart, u: token.users.length,
+      k: 'token', n: token.name, u: token.users.length,
       keywords: keywords(`tokens:${token.kind}`, `tokens:${token.group}`), text: `${token.group} ${token.description ?? ''}`.trim(),
     });
   }

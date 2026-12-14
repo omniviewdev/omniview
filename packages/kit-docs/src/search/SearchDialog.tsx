@@ -252,7 +252,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   }
 
   function open(hit: Stored, mode: 'same' | 'tab' | 'copy') {
-    const href = hrefOf(hit, revision);
+    const href = hrefOf(hit);
     const absolute = siteURL(href).href;
     if (mode === 'copy') {
       const payload = payloadOf(hit, absolute);

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveNav, slugify, storyPrefix, storyTitle, type NavConfig, type PartFacts } from './nav.ts';
+import { PAGE_IDS } from './pages.ts';
 
 const base: NavConfig = {
   sections: [
-    { id: 'foundations', label: 'Foundations', categories: ['Theming'] },
+    { id: 'foundations', label: 'Foundations', pages: PAGE_IDS, categories: ['Theming'] },
     { id: 'components', label: 'Components', categories: ['Actions', 'Charts', 'Overlays', 'Behaviors'] },
   ],
   categories: { Charts: { label: 'Charts & metrics', description: 'Numbers drawn.' } },
@@ -64,6 +65,22 @@ test('an unknown override key, an unlisted category and a duplicate slug are err
 test('a category listed in two sections is an error', () => {
   const nav = resolveNav([], { ...base, sections: [...base.sections, { id: 'again', label: 'Again', categories: ['Actions'] }] });
   assert.ok(nav.errors.some((error) => error.includes('"Actions" is listed in sections')));
+});
+
+test('every page is listed in one section: one that no section lists and one that two list are errors', () => {
+  const some = (pages: NavConfig['sections'][number]['pages']) => resolveNav([], { ...base, sections: [{ id: 'start', label: 'Start', pages }, base.sections[1]!] });
+  assert.ok(some(['overview']).errors.some((error) => error === 'Page "tokens" is in no section of content/nav.ts'));
+  assert.deepEqual(some(PAGE_IDS).errors, []);
+  const twice = resolveNav([], { ...base, sections: [...base.sections, { id: 'again', label: 'Again', pages: ['tokens'] }] });
+  assert.ok(twice.errors.some((error) => error.includes('Page "tokens" is listed in sections "foundations" and "again"')));
+});
+
+test('a section carries its pages, in the order it lists them, beside its categories', () => {
+  const nav = resolveNav([], { ...base, sections: [{ id: 'start', label: 'Start', pages: ['overview'] }, { id: 'rest', label: 'Rest', pages: ['icons', 'tokens', 'colors', 'typography', 'themes', 'props', 'api'], categories: ['Theming'] }] });
+  assert.deepEqual(nav.errors, []);
+  assert.deepEqual(nav.sections.map(({ id, pages }) => [id, pages.length]), [['start', 1], ['rest', 7]]);
+  assert.deepEqual(nav.sections[1]?.pages.slice(0, 3), ['icons', 'tokens', 'colors']);
+  assert.deepEqual(nav.sections[0]?.categories, []);
 });
 
 test('parts follow order first, then name without regard to case; a label changes the sort key', () => {

@@ -124,6 +124,3 @@ export const synonyms: Readonly<Record<string, readonly string[]>> = {
   density: ['tokens:density'],
   highlight: ['tokens:syntax', 'tokens:selection'],
 };
-
-/** The part to open for a token that no part's styles read (the syntax colours, the ANSI palette): where themes show them. */
-export const unusedTokenPart = 'ThemeGallery';

@@ -1,28 +1,26 @@
 import type { IconName } from '@omniviewdev/kit';
 import { slugify } from '../../scripts/nav.ts';
-import { anchors, componentPath } from '../links.ts';
+import { anchors, componentPath, pagePath } from '../links.ts';
 import type { SearchKind, Stored } from './engine.ts';
 
 const page = (part: string, anchor?: string) => componentPath(slugify(part), anchor);
 
 /**
  * Where choosing a record goes, under the site root (`components/data-table/#prop-selection`). A part's page takes the anchors of
- * `links.ts`; the pages the reference does not have yet (a guide, an export no part owns) open the pinned Markdown that agents
- * read, which is also what they are generated from.
+ * `links.ts`, and a token, an icon, a theme and an export have their own row on a page of the foundations or the reference. The one
+ * thing without a page is a guide, which opens the pinned Markdown that agents read and the page is generated from.
  */
-export function hrefOf(hit: Stored, revision: string): string {
+export function hrefOf(hit: Stored): string {
   const part = hit.p ?? '';
   switch (hit.k) {
     case 'component': return page(part);
     case 'example': return page(part, anchors.example(hit.n));
     case 'prop': return page(part, anchors.prop(hit.n));
     case 'usage': return page(part, 'usage');
-    // A token no part reads has nothing to inspect: open the part that shows it in a theme.
-    case 'token': return page(part, hit.u ? anchors.token(hit.n) : undefined);
-    case 'icon': return page('Icon', anchors.example('All Glyphs'));
-    // The gallery has an example for some of the themes and not for the rest: a theme opens the gallery, where they all are.
-    case 'theme': return page('ThemeGallery');
-    case 'export': return part ? page(part) : `revisions/${revision}/api.md`;
+    case 'token': return pagePath('tokens', anchors.token(hit.n));
+    case 'icon': return pagePath('icons', anchors.icon(hit.n));
+    case 'theme': return pagePath('themes', anchors.theme(hit.a ?? ''));
+    case 'export': return pagePath('api', anchors.api(hit.n));
     case 'guide': return hit.a ?? '';
   }
 }

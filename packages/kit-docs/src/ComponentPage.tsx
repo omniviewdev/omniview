@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { Button, Icon } from '@omniviewdev/kit';
 import type { PartFile } from '../scripts/partFile';
 import { useAppearance } from './appearance';
+import { useArrival } from './arrival';
 import { bringIntoView } from './bringIntoView';
 import { Clamp } from './Clamp';
 import { CopyButton } from './CopyButton';
@@ -9,14 +10,15 @@ import type { Loaded } from './data';
 import { displayName } from './exampleName';
 import { ExampleCard } from './ExampleCard';
 import type { PartPlacement } from './LibraryFinder';
-import { anchors, componentPath, readAnchor } from './links';
+import { anchors, componentPath, pagePath, readAnchor } from './links';
 import { PageLink } from './PageLink';
+import { PageSkeleton } from './PageSkeleton';
 import { PageToc, type TocItem } from './PageToc';
 import type { TokenValues } from './Preview';
 import { PropsReference } from './PropsReference';
 import { Prose, type PartDirectory } from './Prose';
 import { Section } from './Section';
-import { takeFocusRequest, useLocation } from './router';
+import { useLocation } from './router';
 import { siteHref, siteURL } from './site';
 import { storyPath } from './story';
 import { TokensTable } from './TokensTable';
@@ -34,19 +36,7 @@ type Props = {
   directory: PartDirectory;
   /** The parts a reader pages through, in the order of the sidebar. */
   order: readonly string[];
-  /** Show a category in the sidebar: the breadcrumb's. */
-  onRevealCategory: (categoryId: string) => void;
 };
-
-export function PageSkeleton() {
-  return (
-    <div className="page-skeleton" role="status" aria-label="Loading the component">
-      <div className="skeleton-block skeleton-hero" />
-      <div className="skeleton-block skeleton-line" />
-      <div className="skeleton-block skeleton-line skeleton-short" />
-    </div>
-  );
-}
 
 /** The advice about the part: five bullets, and the rest behind a button. */
 function UsageSection({ part, bullets, directory }: { part: string; bullets: readonly string[]; directory: PartDirectory }) {
@@ -66,7 +56,7 @@ function UsageSection({ part, bullets, directory }: { part: string; bullets: rea
   );
 }
 
-export function ComponentPage({ part, revision, loaded, placements, directory, order, onRevealCategory }: Props) {
+export function ComponentPage({ part, revision, loaded, placements, directory, order }: Props) {
   const placement = placements.get(part)!;
   const appearance = useAppearance();
   const { hash } = useLocation();
@@ -86,11 +76,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
   const story = (name: string) => siteHref(storyPath(placement, name));
   const importLine = file ? `import { ${file.exportName} } from '@omniviewdev/kit';` : '';
 
-  // A page that was just opened starts at its top, and takes the focus when a link brought the reader to it.
-  useLayoutEffect(() => {
-    if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
-    if (takeFocusRequest()) document.getElementById('component-title')?.focus({ preventScroll: true });
-  }, []);
+  useArrival();
 
   // What an address names is brought into view once the page has it. A prop has its own table to open first: `PropsReference` brings it.
   useLayoutEffect(() => {
@@ -124,7 +110,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
             <nav aria-label="Breadcrumb" className="crumbs">
               <span>{placement.section}</span>
               <Icon name="chevron-right" size={12} />
-              <button type="button" className="crumb" onClick={() => onRevealCategory(placement.categoryId)} title="Show in the sidebar">{placement.category}</button>
+              <PageLink className="crumb" to={pagePath('overview', anchors.category(placement.categoryId))} title="All the components of this category">{placement.category}</PageLink>
             </nav>
             <nav aria-label={`${part} resources`} className="page-links">
               <a href={`${repository}/tree/${revision}/packages/kit/src/components/${part}`} target="_blank" rel="noreferrer noopener">Source</a>
@@ -138,7 +124,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
               {hero && <a href={story(hero.name)}>Storybook <span aria-hidden="true">↗</span></a>}
             </nav>
           </div>
-          <h1 id="component-title" tabIndex={-1}>{placement.label}</h1>
+          <h1 id="page-title" tabIndex={-1}>{placement.label}</h1>
           <div className="summary"><Clamp inline>{placement.summary}</Clamp></div>
           <div className="import-line">
             <code>{importLine || '\u00a0'}</code>

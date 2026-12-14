@@ -28,15 +28,18 @@ export function useJSON<T>(url: string | undefined, { fresh = false }: { fresh?:
 }
 
 /**
- * What a part's page shows beyond the sidebar's entry: its examples, props, tokens and advice. It is its own file (`parts/<Part>.json`), so that
- * a visit reads one part and not all of them. The address carries the revision, so that a copy the browser kept of an older build is never read with a newer `nav.json`.
+ * A file the generator wrote for one page (`parts/<Part>.json`, `foundations/tokens.json`), so that a visit reads what it shows and no more. The address
+ * carries the revision, so that a copy the browser kept of an older build is never read with a newer `nav.json`.
  */
-export function usePartFile(part: string | undefined, revision: string): Loaded<PartFile> | undefined {
+export function usePageData<T>(file: string | undefined, revision: string): Loaded<T> | undefined {
   const url = useMemo(() => {
-    if (!part || !revision) return undefined;
-    const address = siteURL(`parts/${part}.json`);
+    if (!file || !revision) return undefined;
+    const address = siteURL(file);
     address.searchParams.set('v', revision);
     return address.href;
-  }, [part, revision]);
-  return useJSON<PartFile>(url);
+  }, [file, revision]);
+  return useJSON<T>(url);
 }
+
+/** What a part's page shows beyond the sidebar's entry: its examples, props, tokens and advice. */
+export const usePartFile = (part: string | undefined, revision: string) => usePageData<PartFile>(part && `parts/${part}.json`, revision);

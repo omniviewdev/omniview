@@ -1,10 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
-import type { NavFile } from '../scripts/nav';
+import type { NavFile, NavFilePage } from '../scripts/nav';
 import { componentPath } from './links';
 import { PageLink } from './PageLink';
 
 export const noNav: NavFile = { revision: '', version: '', sections: [] };
+
+/** A page that is not a component's, as a link: its path is empty for the overview, and ends with a slash for the rest. */
+export const pageHref = (page: Pick<NavFilePage, 'path'>) => (page.path ? `${page.path}/` : '');
 
 export type PartPlacement = { section: string; sectionId: string; category: string; categoryId: string; label: string; summary: string; slug: string };
 
@@ -49,19 +52,6 @@ const subscribeOpen = (listener: () => void) => {
   return () => void openListeners.delete(listener);
 };
 
-/** Open a category in the sidebar (or in the drawer, where there is no sidebar) and bring it into view. */
-export function revealCategory(id: string, drawer: HTMLDialogElement | null) {
-  setCategoryOpen(id, true);
-  const sidebar = window.matchMedia('(min-width: 901px)').matches;
-  if (!sidebar) openNavDrawer(drawer);
-  // The category's list is drawn once it is open.
-  requestAnimationFrame(() => {
-    const toggle = document.querySelector<HTMLElement>(`${sidebar ? '.library-rail' : '.library-finder-dialog'} [data-category="${CSS.escape(id)}"]`);
-    toggle?.scrollIntoView({ block: 'nearest' });
-    toggle?.focus({ preventScroll: true });
-  });
-}
-
 // Scroll the list, and only the list, so the current component is in view. A link already in view stays where it is.
 function revealCurrent(results: Element | null) {
   const link = results?.querySelector('[aria-current="page"]');
@@ -74,16 +64,20 @@ function revealCurrent(results: Element | null) {
 
 type FinderProps = {
   nav: NavFile;
+  /** The component on screen, if it is a component's page. */
   part: string | undefined;
-  onSelect: (name: string) => void;
+  /** The page on screen, if it is a page that is not a component's. */
+  pageId?: string | undefined;
+  /** Go to a page, by its path under the site root. */
+  onSelect: (path: string) => void;
   /** What sits above the list: the sections of the site, where the header has no room for them. */
   heading?: ReactNode;
 };
 
 const searchKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** The sidebar: a field that narrows the categories where they stand, and the categories, which open and close. Global search is the dialog (`⌘K`); this finds a part by its name or its category. */
-export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
+/** The sidebar: the pages of each section, a field that narrows them and the categories where they stand, and the categories, which open and close. Global search is the dialog (`⌘K`); this finds a page or a part by its name or its category. */
+export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderProps) {
   const [query, setQuery] = useState('');
   const idPrefix = useId();
   const results = useRef<HTMLDivElement>(null);
@@ -94,9 +88,11 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
   const activeCategory = part ? placements.get(part)?.categoryId : undefined;
   let total = 0;
   let matchCount = 0;
-  const sections = nav.sections.map((section) => ({
-    ...section,
-    categories: section.categories.map((category) => {
+  const sections = nav.sections.map((section) => {
+    const pages = section.pages.filter((page) => !searching || terms.every((term) => searchKey(page.label).includes(term)));
+    total += section.pages.length;
+    matchCount += pages.length;
+    return { ...section, pages, categories: section.categories.map((category) => {
       const visible = category.parts.filter(({ hidden }) => !hidden);
       const categoryKey = searchKey(category.label);
       const matches = visible.filter((entry) => {
@@ -106,8 +102,8 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
       total += visible.length;
       matchCount += matches.length;
       return { ...category, visible, matches };
-    }).filter(({ visible, matches }) => searching ? matches.length > 0 : visible.length > 0),
-  })).filter(({ categories }) => categories.length > 0);
+    }).filter(({ visible, matches }) => searching ? matches.length > 0 : visible.length > 0) };
+  }).filter(({ pages, categories }) => pages.length > 0 || categories.length > 0);
   const expanded = (id: string) => searching || open.has(id);
 
   // The current component's category opens when the component changes; every other category keeps its state.
@@ -115,28 +111,46 @@ export function LibraryFinder({ nav, part, onSelect, heading }: FinderProps) {
     if (activeCategory) setCategoryOpen(activeCategory, true);
   }, [activeCategory, part]);
   const activeOpen = activeCategory === undefined || expanded(activeCategory);
-  useEffect(() => revealCurrent(results.current), [part, activeOpen]);
+  useEffect(() => revealCurrent(results.current), [part, pageId, activeOpen]);
 
   return (
-    <nav className="library-finder" aria-label="Components">
+    <nav className="library-finder" aria-label="Pages and components">
       {heading}
       <SearchField
-        label="Filter components"
+        label="Filter pages and components"
         value={query}
-        placeholder="Filter components"
+        placeholder="Filter pages and components"
         onValueChange={setQuery}
         onSubmit={() => {
-          const first = sections.flatMap((section) => section.categories).find(({ matches }) => matches.length > 0)?.matches[0];
-          if (searching && first) onSelect(first.part);
+          if (!searching) return;
+          // The first thing the list shows: a section's pages come before its categories.
+          for (const section of sections) {
+            const page = section.pages[0];
+            const entry = section.categories.find(({ matches }) => matches.length > 0)?.matches[0];
+            if (page) return onSelect(pageHref(page));
+            if (entry) return onSelect(componentPath(entry.slug));
+          }
         }}
       />
       <p className="inline-status library-finder-status" role="status">
-        {total > 0 && (matchCount === 0 ? 'No matching components.' : searching ? `${matchCount} found` : '')}
+        {total > 0 && (matchCount === 0 ? 'Nothing matches.' : searching ? `${matchCount} found` : '')}
       </p>
       <div className="library-finder-results" ref={results}>
         {sections.map((section) => (
           <div className="library-finder-section" key={section.id}>
             <h2 className="eyebrow">{section.label}</h2>
+            {section.pages.length > 0 && (
+              <ul className="library-finder-pages" role="list" aria-label={`${section.label} pages`}>
+                {section.pages.map((page) => (
+                  <li key={page.id}>
+                    <PageLink to={pageHref(page)} aria-current={pageId === page.id ? 'page' : undefined}>
+                      <span>{page.label}</span>
+                      {page.count !== undefined && <Count value={page.count} />}
+                    </PageLink>
+                  </li>
+                ))}
+              </ul>
+            )}
             {section.categories.map((category) => {
               const shown = searching ? category.matches : category.visible;
               const isOpen = expanded(category.id);
@@ -211,9 +225,9 @@ export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & 
           <h2 id={dialogId}>Omniview Kit</h2>
           <IconButton icon="close" label="Close navigation" variant="ghost" onClick={() => drawer.current?.close()} />
         </header>
-        <LibraryFinder {...props} onSelect={(name) => {
+        <LibraryFinder {...props} onSelect={(path) => {
           drawer.current?.close();
-          onSelect(name);
+          onSelect(path);
         }} />
         {footer}
       </div>

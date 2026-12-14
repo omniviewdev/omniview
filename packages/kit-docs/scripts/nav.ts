@@ -4,13 +4,15 @@
  */
 
 import type { PreviewLayout } from './exampleSources.ts';
+import { PAGE_IDS, type NavFilePage, type PageId } from './pages.ts';
 
 export type NavSource = 'override' | 'tag' | 'export' | 'rule' | 'none';
 
 export const UNCATEGORIZED = 'Uncategorized';
 
 export type NavConfig = {
-  sections: readonly { id: string; label: string; categories: readonly string[] }[];
+  /** A section lists pages (`scripts/pages.ts`), which come first in the sidebar, and categories of components. */
+  sections: readonly { id: string; label: string; pages?: readonly PageId[]; categories?: readonly string[] }[];
   /** Relabel or describe a category without touching its members; `layout` is how its parts' previews sit in their frames unless a part or an example says otherwise. */
   categories?: Readonly<Record<string, { label?: string; description?: string; layout?: PreviewLayout }>>;
   /** Fallback for parts without `@category`. First match wins. */
@@ -58,12 +60,12 @@ export type NavCategory = {
   parts: ResolvedPart[];
 };
 
-export type NavSection = { id: string; label: string; categories: NavCategory[] };
+export type NavSection = { id: string; label: string; pages: PageId[]; categories: NavCategory[] };
 
 export type ResolvedNav = {
   sections: NavSection[];
   parts: ResolvedPart[];
-  /** Fail every run: unknown override key, a category no section lists, duplicate slug or category. */
+  /** Fail every run: unknown override key, a category or page no section lists (or two do), duplicate slug or category. */
   errors: string[];
   /** Fail `--check`: a part placed by rule or by nothing, an empty category, a duplicate order. */
   warnings: string[];
@@ -103,12 +105,22 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig): Reso
   const errors: string[] = [];
   const warnings: string[] = [];
   const listed = new Map<string, string>();
+  const placedPages = new Map<string, string>();
   for (const section of config.sections) {
-    for (const category of section.categories) {
+    for (const category of section.categories ?? []) {
       const owner = listed.get(category);
       if (owner !== undefined) errors.push(`Category "${category}" is listed in sections "${owner}" and "${section.id}"`);
       else listed.set(category, section.id);
     }
+    for (const page of section.pages ?? []) {
+      const owner = placedPages.get(page);
+      if (owner !== undefined) errors.push(`Page "${page}" is listed in sections "${owner}" and "${section.id}"`);
+      else placedPages.set(page, section.id);
+    }
+  }
+  // A page that no section lists has no sidebar entry and no route: it would be built and unreachable.
+  for (const page of PAGE_IDS) {
+    if (!placedPages.has(page)) errors.push(`Page "${page}" is in no section of content/nav.ts`);
   }
   const overrides = config.components ?? {};
   const known = new Set(parts.map(({ part }) => part));
@@ -185,9 +197,10 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig): Reso
       parts: byCategory.get(name) ?? [],
     };
   };
-  const sections: NavSection[] = config.sections.map(({ id, label, categories }) => ({
+  const sections: NavSection[] = config.sections.map(({ id, label, pages = [], categories = [] }) => ({
     id,
     label,
+    pages: [...pages],
     categories: categories.map((name) => {
       const entry = category(name);
       if (entry.parts.length === 0) warnings.push(`Category "${name}" is listed but has no parts`);
@@ -195,7 +208,7 @@ export function resolveNav(parts: readonly PartFacts[], config: NavConfig): Reso
     }),
   }));
   if (byCategory.has(UNCATEGORIZED)) {
-    sections.push({ id: 'uncategorized', label: UNCATEGORIZED, categories: [category(UNCATEGORIZED)] });
+    sections.push({ id: 'uncategorized', label: UNCATEGORIZED, pages: [], categories: [category(UNCATEGORIZED)] });
   }
   return { sections, parts: resolved, errors, warnings };
 }
@@ -210,6 +223,8 @@ export type NavFile = {
   sections: {
     id: string;
     label: string;
+    /** The pages that are not a component's, in the order the sidebar lists them. */
+    pages: NavFilePage[];
     categories: {
       id: string;
       label: string;
@@ -218,6 +233,8 @@ export type NavFile = {
     }[];
   }[];
 };
+
+export type { NavFilePage };
 
 /** Storybook title of a part's examples; its parity examples are QA, not reference. */
 export const storyTitle = (categoryLabel: string, partLabel: string, parity: boolean) =>
