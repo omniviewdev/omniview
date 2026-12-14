@@ -30,6 +30,8 @@
 //   ntc.prelude.ready     { preludeMs (the plugin, its connection, the sidebar), openMs (from the press on Pods to the last change of its row count), rows, mounted, regionW, regionH, scrollH,
 //                         scrollW }
 //   ntc.columns           { headers (cells of the header row, the selection cell included), revealed (columns shown from the chooser; -1: no chooser), withChooser (0 or 1) }
+//   ntc.inspect.<n>       { elements, animations, then a count for each thing the engine composites or paints on its own, by what it is }, 8 a mark (cfg.inspect)
+//   ntc.css               { rules } the number of rules of cfg.css, when it is set (an experiment: NTC_CONFIG='{"css":"[data-ov-resize]{display:none}"}')
 //   ntc.resize.stats      { moves, frames, p50, p95, max, over20, workp95, peak (width the dragged header reached, px) } (the frames of the drag and its release)
 //   ntc.resize.follow     { lagP50, lagP95 (ms from a move to the frame whose ResizeObserver saw the width it asked), missed (moves whose width was never drawn), startW, peakW, endW }
 //   ntc.chooser.stats     { presses, pressP50, pressP95, pressMax (ms from the click on the box to the macrotask after the first frame after it), frames, p95, max, over20 (of the window's frames) }
@@ -420,6 +422,65 @@ if (cfg.columns === 'all') {
 }
 
 mark('ntc.columns', { headers: region.querySelectorAll('thead th').length, revealed, withChooser: withChooser ? 1 : 0 });
+// cfg.inspect: what in the page makes a layer or an animation (an experiment, for the Timeline's paint records: the export names no layer): the running animations, and the elements the engine composites
+// or paints on its own (sticky, will-change, a transform, an opacity under 1, a filter, a containment, a scroller), counted by what they are.
+if (cfg.inspect === true) {
+  const signature = (element) => `${element.tagName.toLowerCase()}${element.id === '' ? '' : `#${element.id}`}${typeof element.className === 'string' && element.className !== '' ? `.${element.className.split(' ')[0]}` : ''}`;
+  const kinds = new Map();
+  const note = (kind, element) => {
+    const key = `${kind} ${signature(element)}`;
+    kinds.set(key, (kinds.get(key) ?? 0) + 1);
+  };
+
+  for (const element of document.querySelectorAll('*')) {
+    const style = getComputedStyle(element);
+    if (style.position === 'sticky') note('sticky', element);
+    if (style.position === 'fixed') note('fixed', element);
+    if (style.position === 'relative' || style.position === 'absolute') note(style.position, element);
+    if (style.zIndex !== 'auto') note(`z-index ${style.zIndex}`, element);
+    if (style.isolation !== 'auto') note('isolation', element);
+    if (['hidden', 'clip'].includes(style.overflowX) || ['hidden', 'clip'].includes(style.overflowY)) note('overflow-clip', element);
+    if (style.willChange !== 'auto') note(`will-change ${style.willChange}`, element);
+    if (style.transform !== 'none') note('transform', element);
+    if (style.opacity !== '1') note(`opacity ${style.opacity}`, element);
+    if (style.filter !== 'none' || style.backdropFilter !== 'none') note('filter', element);
+    if (style.contain !== 'none') note(`contain ${style.contain}`, element);
+    if (style.contentVisibility !== 'visible') note(`content-visibility ${style.contentVisibility}`, element);
+    if (['auto', 'scroll'].includes(style.overflowX) || ['auto', 'scroll'].includes(style.overflowY)) note('scroller', element);
+    if (style.touchAction !== 'auto') note(`touch-action ${style.touchAction}`, element);
+    if (style.animationName !== 'none') note(`animation ${style.animationName}`, element);
+    if (style.transitionDuration !== '0s') note('transition', element);
+  }
+
+  // A mark holds numbers: the counts are the values, and what they count is the key.
+  const running = new Map();
+  for (const animation of document.getAnimations()) {
+    const key = `animation ${animation.constructor.name} ${animation.animationName ?? animation.transitionProperty ?? ''} ${animation.playState} on ${animation.effect?.target ? signature(animation.effect.target) : '?'}`;
+    running.set(key, (running.get(key) ?? 0) + 1);
+  }
+
+  // The probe takes at most 8 keys an event, of letters, digits and `._-` only: the counts go out 8 a mark.
+  const detail = { elements: document.querySelectorAll('*').length, animations: document.getAnimations().length };
+  for (const [key, count] of [...running.entries(), ...[...kinds.entries()].toSorted((x, y) => y[1] - x[1]).slice(0, 56)]) {
+    const safe = key.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
+    detail[safe] = (detail[safe] ?? 0) + count;
+  }
+
+  const entries = Object.entries(detail);
+  for (let from = 0; from < entries.length; from += 8) {
+    mark(`ntc.inspect.${String(from / 8)}`, Object.fromEntries(entries.slice(from, from + 8)));
+  }
+}
+// cfg.css: a stylesheet put into the page once the columns are shown and before anything is measured, to find which rule a number in the Timeline comes from (an experiment: the captures of the
+// AFTER have none).
+if (typeof cfg.css === 'string' && cfg.css !== '') {
+  const sheet = document.createElement('style');
+  sheet.textContent = cfg.css;
+  document.head.append(sheet);
+  mark('ntc.css', { rules: sheet.sheet?.cssRules.length ?? -1 });
+  await pause(cfg.settleMs);
+}
+
 const table = region.querySelector('table');
 mark('ntc.prelude.ready', {
   preludeMs: Math.round(pressed - opened),

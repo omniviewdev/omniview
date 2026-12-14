@@ -5,6 +5,8 @@
 //   node bench/table/after-report.mjs counts  base-counts,base2-counts after-counts,after2-counts,after3-counts      counts.mjs: the exact counts, per engine
 //   node bench/table/after-report.mjs fit     base-fit,base2-fit after-fit,after2-fit                                 fit.mjs: B5 plan time, B1 of w3.mjs with `b1`
 //   node bench/table/after-report.mjs b1      base-w3,base2-w3 after-w3,after2-w3
+//   node bench/table/after-report.mjs control <tag> <config> <other config>[,<other config>...]            columns.mjs --pages: kits built at different times measured in the same rounds: the figures of each
+//                                                                                                            config and, round by round, what each other config costs against the first
 //   node bench/table/after-report.mjs columns <before-tag|-> <after-tag> <b:cfg,a:cfg,...> [<cfg=cfg>,...]         columns.mjs: pooled actions and frames of one workload, the configs listed (b: of the BEFORE run, a: of the AFTER run), and per-trial changes of the pairs
 //
 // A change is `after / before - 1` of the medians of the per-trial figures; `p` is the two-sided Mann-Whitney test of the two sets of per-trial figures (normal approximation with the tie correction): a
@@ -374,7 +376,41 @@ function columns(beforeTag, afterTag, rows, pairs) {
   }
 }
 
+/**
+ * The control of a run that has two kits in it: the figures of every config as `columns` gives them, and then, for each config against the first, the change round by round (both ran in the same browser, one
+ * after the other, in an order that rotates): the median of the per-round changes with their range, how many rounds went up, and the Mann-Whitney p of the two sets of per-trial figures.
+ */
+function control(tag, baseline, others) {
+  columns('-', tag, [baseline, ...others].map((config) => `a:${config}`), []);
+  const trials = readColumns(tag).filter((trial) => trial.skipped === undefined);
+  const chromium = trials.some((trial) => trial.cdp !== null && trial.cdp !== undefined);
+  const metrics = [
+    ['handled p50', (trial) => mid(trial.opRecords.filter((op) => op.doneFrame >= 0).map((op) => op.done - op.arrival)), 1],
+    ['work p95', (trial) => quantileSorted(finiteSorted(trial.frames.active.work), 0.95), 2],
+    ...(chromium ? [['layout ms', cdp('LayoutDuration'), 1], ['style ms', cdp('RecalcStyleDuration'), 1], ['script ms', cdp('ScriptDuration'), 1]] : []),
+  ];
+  const byRound = (config) => new Map(trials.filter((trial) => trial.config === config).map((trial) => [trial.round, trial]));
+  const base = byRound(baseline);
+  process.stdout.write(`\nround by round against ${baseline} (the same browser, the rotation of the order in \`order\`): the median change of the per-round ratios [smallest, largest], rounds up/rounds, Mann-Whitney p of the per-trial figures\n\n| config | ${metrics.map(([name]) => name).join(' | ')} |\n|---|${metrics.map(() => '---').join('|')}|\n`);
+  for (const config of others) {
+    const other = byRound(config);
+    const cells = metrics.map(([, read]) => {
+      const rounds = [...base.keys()].filter((round) => other.has(round));
+      const ratios = rounds.map((round) => read(other.get(round)) / read(base.get(round)) - 1).filter(Number.isFinite);
+      const x = rounds.map((round) => read(base.get(round)));
+      const y = rounds.map((round) => read(other.get(round)));
+      const sorted = finiteSorted(ratios);
+      const percent = (value) => `${value > 0 ? '+' : ''}${round(value * 100, 1)}%`;
+      return `${percent(quantileSorted(sorted, 0.5))} [${percent(sorted[0])}, ${percent(sorted.at(-1))}], ${ratios.filter((value) => value > 0).length}/${ratios.length}, p ${percentText(mannWhitney(x, y))}`;
+    });
+    process.stdout.write(`| ${config} | ${cells.join(' | ')} |\n`);
+  }
+}
+
 switch (mode) {
+  case 'control':
+    control(args[0], args[1], (args[2] ?? '').split(',').filter((entry) => entry !== ''));
+    break;
   case 'timing':
     timing(args[0] ?? 'base15', args[1] ?? 'after15');
     break;
@@ -391,5 +427,5 @@ switch (mode) {
     columns(args[0], args[1], (args[2] ?? 'a:s').split(','), (args[3] ?? '').split(',').filter((entry) => entry !== '').map((entry) => entry.split('=')));
     break;
   default:
-    throw new Error('usage: after-report.mjs timing|counts|fit|b1|columns ...');
+    throw new Error('usage: after-report.mjs timing|counts|fit|b1|columns|control ...');
 }

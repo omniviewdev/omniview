@@ -43,15 +43,25 @@ const metricKeys = [
   'cadence.composite.count', 'cadence.composite.p50_ms', 'cadence.composite.p95_ms', 'cadence.composite.max_ms', 'cadence.composite.missed_vsync_ratio',
   'breakdown.Script.pct', 'breakdown.Style.pct', 'breakdown.Layout.pct', 'breakdown.Paint.pct', 'breakdown.Composite.pct', 'breakdown.Idle.pct',
   'layout.recalculate-styles.count', 'layout.recalculate-styles.p95_ms', 'layout.paint.count', 'layout.paint.p95_ms', 'layout.forced-layout.count', 'layout.forced-layout.total_ms',
+  'paint.records.tiny', 'paint.records.rest',
   'script.animation-frame-fired.count', 'script.animation-frame-fired.p95_ms', 'cpu.main.mean_pct',
 ];
+// What the Timeline's metrics do not split: how many of a window's paint records took under 10 us (a layer that paints nothing: the export has no rect and no layer to name it by) and how many took longer.
+// The records are on the clock of the markers, not relative to the recording's start.
+const TINY_MS = 0.01;
+const paintRecords = body.records.filter((record) => record.type === 'timeline-record-type-layout' && record.eventType === 'paint');
+const paintsOf = (row) => {
+  const inside = paintRecords.filter((record) => record.startTime >= row.from + origin && record.startTime <= row.to + origin);
+  const tiny = inside.filter((record) => (record.endTime - record.startTime) * 1000 < TINY_MS).length;
+  return { 'paint.records.tiny': tiny, 'paint.records.rest': inside.length - tiny };
+};
 const metricsOf = (row) => {
   // The default byte limit of a query (128 KiB) cuts the alphabetical list of keys short of `script.*` in a busy window: ask for the most it allows.
   const out = execFileSync(path.join(tools, 'wkperf'), ['query', path.join(capture, 'webkit.json'), 'metrics', '--from', String(row.from), '--to', String(row.to), '--format', 'json', '--limit', '1000', '--max-bytes', '4194304'], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 << 20,
   });
   const byKey = new Map(JSON.parse(out).rows.map((entry) => [entry.key, entry.value]));
-  return Object.fromEntries(metricKeys.filter((key) => byKey.has(key)).map((key) => [key, Math.round(byKey.get(key) * 100) / 100]));
+  return { ...Object.fromEntries(metricKeys.filter((key) => byKey.has(key)).map((key) => [key, Math.round(byKey.get(key) * 100) / 100])), ...paintsOf(row) };
 };
 const rows = windows.map((window) => ({ ...window, seconds: window.to - window.from, page: stats.get(`ntc.${window.phase}.stats`) ?? {}, ...(flags.includes('--metrics') ? { timeline: metricsOf(window) } : {}) }));
 if (flags.includes('--json')) {
