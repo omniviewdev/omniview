@@ -1,5 +1,5 @@
-// The placement catalogue is one data file, `placements.v1.json`: every place the host draws what a plugin offers, the kind of protocol it takes, and the limits that go with it. This script writes the two tables that read it, so
-// that nothing else keeps a list of placements or a table of caps:
+// The placement catalogue is one data file, `placements.v1.json`: every place the host draws what a plugin offers, the kind of protocol it takes, which action kinds its offers may carry, whether they may ask for the owner's read, whether its outlets have a scope key, and the
+// limits that go with it. This script writes the two tables that read it, so that nothing else keeps a list of placements, a table of caps or a test written by hand for what a placement takes:
 //
 //   packages/omniviewdev-runtime/src/ui/extensions/placements.ts   the runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority
 //   backend/pkg/plugin/extplace/placements_gen.go                   the Go checks of a manifest's command offers
@@ -24,7 +24,10 @@ export const OUTPUTS = Object.freeze({
 /** The closed vocabularies of an entry (docs: the UI placements plan, "The catalogue"). */
 const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
-const ENTRY_MEMBERS = ['placement', 'kind', 'caps', 'load', 'orderable', 'hideable'];
+/** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
+const ACTIONS = ['info', 'openView', 'command', 'action'];
+const CARRIES_ACTION = ['menu', 'item'];
+const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'read', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
 const CAPS_MEMBERS = ['surface', 'contributor', 'edgeWindow'];
 
 function fail(at, expected) {
@@ -49,7 +52,7 @@ function closed(value, at, members) {
   }
 }
 
-/** The entries of a parsed catalogue, checked: closed members, closed vocabularies, one entry for each placement id, whole positive caps. */
+/** The entries of a parsed catalogue, checked: closed members, closed vocabularies, one entry for each placement id, the facts of what its offers may carry and what its outlets have, whole positive caps. */
 export function readCatalogue(document) {
   closed(document, 'the document', ['schemaVersion', 'placements']);
   if (document.schemaVersion !== 1) {
@@ -75,6 +78,24 @@ export function readCatalogue(document) {
     seen.add(entry.placement);
     if (!KINDS.includes(entry.kind)) {
       fail(`${at}.kind`, `one of ${KINDS.join(', ')}`);
+    }
+
+    if (!Array.isArray(entry.actions) || entry.actions.some((action) => !ACTIONS.includes(action)) || new Set(entry.actions).size !== entry.actions.length) {
+      fail(`${at}.actions`, `a list of distinct action kinds, each one of ${ACTIONS.join(', ')}`);
+    }
+
+    if (entry.actions.length > 0 && !CARRIES_ACTION.includes(entry.kind)) {
+      fail(`${at}.actions`, `an empty list: an offer of kind ${entry.kind} has no action`);
+    }
+
+    for (const key of ['read', 'scoped']) {
+      if (typeof entry[key] !== 'boolean') {
+        fail(`${at}.${key}`, 'true or false');
+      }
+    }
+
+    if (entry.read && entry.kind !== 'view') {
+      fail(`${at}.read`, `false: only a view offer asks for a read, and this one is of kind ${entry.kind}`);
     }
 
     closed(entry.caps, `${at}.caps`, CAPS_MEMBERS);
@@ -109,23 +130,28 @@ const pascal = (id) => {
 /** The kinds the catalogue uses, in the order they first appear. */
 const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
 
+const strings = (values) => values.map((value) => `'${value}'`).join(', ');
+
 /** The TypeScript of the catalogue: the frozen table, the types derived from it and the lookups the decoder and the authority use. */
 export function renderTypeScript(entries) {
   const table = entries.map((entry) => [
     `  '${entry.placement}': Object.freeze({`,
     `    placement: '${entry.placement}',`,
     `    kind: '${entry.kind}',`,
+    `    actions: Object.freeze([${strings(entry.actions)}] as const),`,
+    `    read: ${entry.read},`,
+    `    scoped: ${entry.scoped},`,
     `    caps: Object.freeze({ surface: ${entry.caps.surface}, contributor: ${entry.caps.contributor}, edgeWindow: ${entry.caps.edgeWindow} } as const),`,
     `    load: '${entry.load}',`,
     `    orderable: ${entry.orderable},`,
     `    hideable: ${entry.hideable},`,
     '  } as const),',
   ].join('\n')).join('\n');
-  const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${entries.filter((entry) => entry.kind === kind).map((entry) => `'${entry.placement}'`).join(', ')}] as const),`).join('\n');
+  const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
   return `// ${HEADER}
 
-// Every place the host draws what a plugin offers, with the kind of protocol it takes and the limits that go with it. The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read
-// it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements or a table of caps.
+// Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may ask for the owner's declared read (\`read\`), whether an outlet there has a scope key (\`scoped\`) and the limits that go with it.
+// The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
 
 export const PLACEMENTS = Object.freeze({
 ${table}
@@ -139,6 +165,14 @@ export type PlacementKind = (typeof PLACEMENTS)[Placement]['kind'];
 
 /** The placements that take protocols of one kind. */
 export type PlacementOf<K extends PlacementKind> = { [P in Placement]: (typeof PLACEMENTS)[P]['kind'] extends K ? P : never }[Placement];
+
+/** The kinds an offer's action can have. A placement lists the ones its offers may carry. */
+export type ActionKind = ${ACTIONS.map((action) => `'${action}'`).join(' | ')};
+
+/** Whether an offer at \`placement\` may carry an action of this kind: the \`actions\` of its entry. */
+export function placementTakes(placement: Placement, action: ActionKind): boolean {
+  return (PLACEMENTS[placement].actions as readonly ActionKind[]).includes(action);
+}
 
 /** The placements of each kind, in the order of the catalogue. */
 export const PLACEMENTS_BY_KIND = Object.freeze({
@@ -164,10 +198,11 @@ export function renderGo(entries) {
     const width = Math.max(...list.map(([name]) => name.length));
     return list.map(([name, type]) => `\t${name.padEnd(width)} ${type}`).join('\n');
   };
-  const rows = entries.map((entry) => `\t{Placement: "${entry.placement}", Kind: "${entry.kind}", Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}, Load: "${entry.load}", Orderable: ${entry.orderable}, Hideable: ${entry.hideable}},`).join('\n');
+  const goStrings = (values) => values.map((value) => `"${value}"`).join(', ');
+  const rows = entries.map((entry) => `\t{Placement: "${entry.placement}", Kind: "${entry.kind}", Actions: []string{${goStrings(entry.actions)}}, Read: ${entry.read}, Scoped: ${entry.scoped}, Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}, Load: "${entry.load}", Orderable: ${entry.orderable}, Hideable: ${entry.hideable}},`).join('\n');
   return `// Code generated by scripts/gen-placements.mjs from placements.v1.json; DO NOT EDIT.
 
-// Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes and the limits that go with it.
+// Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry and the limits that go with it.
 // The renderer reads the same file (packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json) as placements.ts, so Go keeps no list of placements of its own.
 // Change the JSON and run \`node scripts/gen-placements.mjs\`; a test fails when this file is stale.
 package extplace
@@ -184,6 +219,11 @@ const (
 ${block(entries.map((entry) => [`Placement${pascal(entry.placement)}`, entry.placement]))}
 )
 
+// The kinds of action an offer may carry.
+const (
+${block(ACTIONS.map((action) => [`Action${pascal(action)}`, action]))}
+)
+
 // When a placement's code may load.
 const (
 ${block(loads.map((load) => [`Load${pascal(load)}`, load]))}
@@ -194,24 +234,34 @@ type Caps struct {
 ${fields([['Surface', 'int'], ['Contributor', 'int'], ['EdgeWindow', 'int']])}
 }
 
-// Entry is one placement of the catalogue.
+// Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Read says whether an offer there may ask for the owner's declared read, and Scoped whether an outlet there has a scope key.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([['Placement', 'string'], ['Kind', 'string'], ['Actions', '[]string'], ['Read', 'bool'], ['Scoped', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+}
+
+// Takes reports whether an offer at the placement may carry an action of this kind.
+func (e Entry) Takes(action string) bool {
+	return slices.Contains(e.Actions, action)
 }
 
 var catalogue = []Entry{
 ${rows}
 }
 
-// All returns every placement, in the order of the catalogue. The slice is the caller's.
+// All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.
 func All() []Entry {
-	return slices.Clone(catalogue)
+	entries := slices.Clone(catalogue)
+	for i := range entries {
+		entries[i].Actions = slices.Clone(entries[i].Actions)
+	}
+	return entries
 }
 
-// Lookup returns the entry of a placement id, and false for a name that is not a placement.
+// Lookup returns the entry of a placement id, and false for a name that is not a placement. Nothing the caller changes in it changes the catalogue.
 func Lookup(placement string) (Entry, bool) {
 	for _, entry := range catalogue {
 		if entry.Placement == placement {
+			entry.Actions = slices.Clone(entry.Actions)
 			return entry, true
 		}
 	}

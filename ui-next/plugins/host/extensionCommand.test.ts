@@ -1,4 +1,5 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
+import { PLACEMENTS, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../../shell/core/notices/testing';
@@ -34,9 +35,11 @@ const offers = [
 const note = { ...menu, id: 'note', label: 'About', requests: ['tag'], action: { kind: 'info' } };
 const sibling: ExtensionSource = { id: 'sibling', generation: 'sibling-one', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'sibling', points: [], offers: [note], bindings: [{ offer: 'note', target: 'owner/actions' }] }) };
-const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true,
+/** The owner, with its one menu point at `placement`. */
+const ownedAt = (placement: Placement): ExtensionSource => ({ id: 'owner', generation: 'owner-one', ordinaryReady: true,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [], points: [
-    { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }] }) };
+    { ...menu, id: 'actions', label: 'Actions', placement, contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }] }) });
+const owner = ownedAt('context-menu');
 const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false,
   manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [], offers, bindings: offers.map(offer => ({ offer: offer.id, target: 'owner/actions' })) }) };
 /** The contributor, with the label of its `run` offer another one. */
@@ -48,14 +51,14 @@ function response(source: string): PromiseLike<string> & { readonly cancel: () =
 }
 
 type Harness = Awaited<ReturnType<typeof host>>;
-/** The window's authority with the owner and the contributor, one placement of the owner's menu point, and a surface that says whether its page is still on screen. */
-async function host(contributor: ExtensionSource = peer) {
+/** The window's authority with the owner and the contributor, one placement of the owner's menu point (a point at `at`), and a surface that says whether its page is still on screen. */
+async function host(contributor: ExtensionSource = peer, at: Placement = 'context-menu') {
   const a = new ExtensionAuthority();
-  await a.replaceSources([contributor, sibling, owner]);
+  await a.replaceSources([contributor, sibling, at === 'context-menu' ? owner : ownedAt(at)]);
   const holder = {};
   const visit = {}; // One showing of the menu: the owner places other facts in it, as the menu helper's `replace` does.
-  const place = (context: Readonly<Record<string, string>>) => a.setPlacement(holder, { owner: 'owner', point: 'owner/actions', placement: 'context-menu', ready: true, visible: true, visit,
-    connection: 'private', scopeKey: 'opaque', subject: 'object', context })!;
+  const place = (context: Readonly<Record<string, string>>) => a.setPlacement(holder, { owner: 'owner', point: 'owner/actions', placement: at, ready: true, visible: true, visit,
+    connection: 'private', ...(PLACEMENTS[at].scoped ? { scopeKey: 'opaque' } : {}), subject: 'object', context })!;
   const placement = place({ tag: 'a', other: 'x' });
   const leave = () => {
     a.setPlacement(holder, undefined);
@@ -111,6 +114,40 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('a command at each placement of the catalogue', () => {
+  const taking = (entry: (typeof PLACEMENTS)[Placement]) => (entry.actions as readonly string[]).includes('command');
+
+  // Where the owner's menu point is placed is the catalogue's to say, and so is whether a command runs there: the same offer, at each placement of the menu kind.
+  it.each(Object.values(PLACEMENTS).filter((entry) => entry.kind === 'menu'))('runs the code of a command chosen at $placement exactly where the catalogue lists the command action, and says nothing where it does not', async (entry) => {
+    const h = await host(peer, entry.placement);
+    await carryOutCommand(h.choice(), h.demand('run'));
+    expect(invoke).toHaveBeenCalledTimes(taking(entry) ? 1 : 0);
+    expect(h.told()).toHaveLength(taking(entry) ? 1 : 0);
+  });
+
+  // It is asked before anything else runs: past its gate the first thing it does is ask the authority whether the demand still stands, and this one's answer is that it was asked.
+  const WENT_ON = new Error('went on');
+  const asked = { current: () => {
+    throw WENT_ON;
+  } } as unknown as ExtensionAuthority;
+  const SHAPES = {
+    info: { kind: 'menu', action: { kind: 'info' } },
+    openView: { kind: 'menu', action: { kind: 'openView', point: 'owner/views', offer: 'panel' } },
+    command: { kind: 'menu', action: { kind: 'command' } },
+    action: { kind: 'menu', action: { kind: 'action', id: 'cache/restart' } },
+  } satisfies Record<ActionKind, unknown>;
+  const offers = { ...SHAPES, card: { kind: 'section' }, view: { kind: 'view' } };
+
+  it.each(Object.values(PLACEMENTS))('goes past its gate for an offer at $placement exactly where the catalogue lists the command action, whatever the offer is', async (entry) => {
+    const commandHost: CommandHost = { name: () => 'peer', openPage: () => true };
+    for (const [what, declaration] of Object.entries(offers)) {
+      const demand = { binding: { placement: entry.placement, declaration }, signal: new AbortController().signal } as unknown as ExtensionDemand;
+      const outcome = expect(runExtensionCommand(asked, demand, commandHost), `${entry.placement}: ${what}`).rejects;
+      await (what === 'command' && taking(entry) ? outcome.toBe(WENT_ON) : outcome.toThrow('Command unavailable'));
+    }
+  });
 });
 
 describe('a command that was chosen', () => {

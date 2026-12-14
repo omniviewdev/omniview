@@ -178,10 +178,10 @@ func extensionCommandBindingOf(bindings []extensionCommandBinding, point, offer 
 	return match
 }
 
-// extensionCommandPlacement reports whether a point's placement takes menu items: the catalogue says which placements do.
+// extensionCommandPlacement reports whether a point's placement takes commands: the catalogue says which placements do.
 func extensionCommandPlacement(placement string) bool {
 	entry, found := extplace.Lookup(placement)
-	return found && entry.Kind == extplace.KindMenu
+	return found && entry.Takes(extplace.ActionCommand)
 }
 
 func extensionCommandProtocol(protocol, owner string) bool {

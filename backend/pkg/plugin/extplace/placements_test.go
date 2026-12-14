@@ -5,21 +5,27 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 // The catalogue file is the one source of the placements: placements_gen.go is written from it by scripts/gen-placements.mjs. A placement
-// added to the file, or a limit changed in it, without regenerating leaves the table behind, and this test fails.
+// added to the file, or a limit changed in it, without regenerating leaves the table behind, and this test fails. So does a placement
+// that was added without the facts of what its offers may carry (actions), whether they may ask for a read (read) and whether an outlet
+// there has a scope key (scoped): a member the file lacks decodes to nothing here, and nothing is not a fact.
 func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "packages", "omniviewdev-runtime", "src", "ui", "extensions", "placements.v1.json"))
 	require.NoError(t, err)
 	var document struct {
 		SchemaVersion int `json:"schemaVersion"`
 		Placements    []struct {
-			Placement string `json:"placement"`
-			Kind      string `json:"kind"`
+			Placement string   `json:"placement"`
+			Kind      string   `json:"kind"`
+			Actions   []string `json:"actions"`
+			Read      *bool    `json:"read"`
+			Scoped    *bool    `json:"scoped"`
 			Caps      struct {
 				Surface     int `json:"surface"`
 				Contributor int `json:"contributor"`
@@ -42,6 +48,16 @@ func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 		got := table[i]
 		require.Equal(t, want.Placement, got.Placement)
 		require.Equal(t, want.Kind, got.Kind, want.Placement)
+		require.NotNil(t, want.Actions, "%s has no actions member", want.Placement)
+		require.NotNil(t, want.Read, "%s has no read member", want.Placement)
+		require.NotNil(t, want.Scoped, "%s has no scoped member", want.Placement)
+		require.Equal(t, want.Actions, got.Actions, want.Placement)
+		require.Equal(t, *want.Read, got.Read, want.Placement)
+		require.Equal(t, *want.Scoped, got.Scoped, want.Placement)
+		// An entry takes the actions the file lists and no other.
+		for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction, "", "Command", "run"} {
+			require.Equal(t, slices.Contains(want.Actions, action), got.Takes(action), "%s takes %q", want.Placement, action)
+		}
 		require.Equal(t, Caps{Surface: want.Caps.Surface, Contributor: want.Caps.Contributor, EdgeWindow: want.Caps.EdgeWindow}, got.Caps, want.Placement)
 		require.Equal(t, want.Load, got.Load, want.Placement)
 		require.Equal(t, want.Orderable, got.Orderable, want.Placement)
@@ -72,4 +88,29 @@ func TestChangingWhatAllReturnsDoesNotChangeTheCatalogue(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, original, found)
 	require.Equal(t, original, All()[0])
+}
+
+// The actions of an entry are a slice, and a copy of a struct shares its slice: what a caller does to the actions it was given is not done to the catalogue.
+func TestChangingTheActionsOfAnEntryDoesNotChangeTheCatalogue(t *testing.T) {
+	want := All()
+	taking := 0
+	for i := range want {
+		want[i].Actions = slices.Clone(want[i].Actions)
+		taking += len(want[i].Actions)
+	}
+	require.NotZero(t, taking, "no placement takes an action: the copy is not tried")
+
+	for _, entry := range All() {
+		for i := range entry.Actions {
+			entry.Actions[i] = "changed"
+		}
+	}
+	for _, entry := range want {
+		found, ok := Lookup(entry.Placement)
+		require.True(t, ok)
+		for i := range found.Actions {
+			found.Actions[i] = "changed"
+		}
+	}
+	require.Equal(t, want, All())
 }

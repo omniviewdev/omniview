@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
+import { PLACEMENTS } from './placements.js';
 import { decodeExtensionManifest } from './wire.js';
 
 const locator = { package: '@owner/points', version: '2.0.0-rc.1+build.003', export: 'inspectTab' };
@@ -428,5 +429,23 @@ describe('a command and the confirmation it declares', () => {
     ['a command that names a destination', { kind: 'command', point: 'owner/inspect' }],
   ] as const)('refuses what is not a command\'s: %s', (_name, action) => {
     expect(() => decode(bound(command(action)))).toThrow(/offers\[0\]\.action/);
+  });
+});
+
+describe('where the catalogue lets a point declare a read', () => {
+  const viewPlacements = Object.values(PLACEMENTS).filter((entry) => entry.kind === 'view');
+
+  // Whether the protocol of a point may declare the owner's read is the placement's, and the catalogue says which: the same point, with a read, at each placement of the view kind.
+  it.each(viewPlacements)('decodes a point at $placement that declares a read exactly where the catalogue gives the placement one', ({ placement, read }) => {
+    const bad = () => decode({ points: [{ ...tab, placement }] });
+    if (read) {
+      expect(bad().points[0]?.placement).toBe(placement);
+    } else {
+      expect(bad).toThrow(`Extension manifest points[0].placement: expected a read-free view protocol for a ${placement}`);
+    }
+  });
+
+  it.each(viewPlacements)('decodes the same point at $placement when it declares no read', ({ placement }) => {
+    expect(decode({ points: [{ ...tab, placement, read: undefined }] }).points[0]?.placement).toBe(placement);
   });
 });

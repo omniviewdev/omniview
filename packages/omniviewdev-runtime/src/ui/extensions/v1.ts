@@ -1,4 +1,4 @@
-import type { PlacementOf } from './placements.js';
+import type { Placement, PLACEMENTS, PlacementOf } from './placements.js';
 
 /** Pure authoring data. These builders do not register, discover or authorize anything. */
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
@@ -73,16 +73,17 @@ export function defineProtocol<const Id extends Versioned, const D extends Defin
   return { ...definition, id, published: false };
 }
 
-// A sidebar may publish facts, never a read.
-type SidebarCheck<P extends Protocol, At extends string> = 'sidebar' extends At
-  ? 'read' extends keyof P ? never : unknown
-  : unknown;
+// Whether a placement takes a read is the catalogue's (`read` in `placements.v1.json`), not a list of this file's: a point placed where the catalogue gives none may publish facts, never a read.
+type ReadFree = { [P in Placement]: (typeof PLACEMENTS)[P]['read'] extends true ? never : P }[Placement];
+type ReadCheck<P extends Protocol, At extends string> = [Extract<ReadFree, At>] extends [never]
+  ? unknown
+  : 'read' extends keyof P ? never : unknown;
 
 export function definePoint<
   const Owner extends string, const Id extends string, const P extends Protocol, const A extends PointOptions<NoInfer<P>>,
 >(
   owner: Owner & Literal<NoInfer<Owner>>, id: Id & Literal<NoInfer<Id>>, protocol: P & ConcreteProtocol<NoInfer<P>>,
-  options: A & Declaration<NoInfer<A>, keyof PointOptions<NoInfer<P>>> & SidebarCheck<NoInfer<P>, NoInfer<A['placement']>>,
+  options: A & Declaration<NoInfer<A>, keyof PointOptions<NoInfer<P>>> & ReadCheck<NoInfer<P>, NoInfer<A['placement']>>,
 ): A & { readonly owner: Owner; readonly id: Id; readonly protocol: P } {
   return { owner, id, protocol, ...options };
 }
@@ -139,7 +140,7 @@ type Options<P extends Protocol> = {
   : P extends ProtocolOf<'view'> ? { readonly requestRead?: P extends { readonly read: ReadRef } ? true : never }
   : unknown);
 
-type CheckedPoint<T extends PointRef> = ConcretePoint<T> & SidebarCheck<T['protocol'], T['placement']>
+type CheckedPoint<T extends PointRef> = ConcretePoint<T> & ReadCheck<T['protocol'], T['placement']>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
 type Condition<C> = C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
 type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };

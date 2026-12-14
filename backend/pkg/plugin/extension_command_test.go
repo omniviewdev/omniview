@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 )
 
 const commandOwnerManifest = `{
@@ -32,9 +33,14 @@ const commandContributorManifest = `{
 
 func commandPluginFixture(t *testing.T) (*pluginManager, actions.CommandRequest) {
 	t.Helper()
+	return commandPluginFixtureOwnedBy(t, commandOwnerManifest)
+}
+
+func commandPluginFixtureOwnedBy(t *testing.T, ownerManifest string) (*pluginManager, actions.CommandRequest) {
+	t.Helper()
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
 	pm := newTestManager(t)
-	_, err := pm.InstallPluginFromPath(extensionPackage(t, "owner", commandOwnerManifest, tarEntry{name: "assets/entry.js", mode: 0644, body: "page"}))
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "owner", ownerManifest, tarEntry{name: "assets/entry.js", mode: 0644, body: "page"}))
 	require.NoError(t, err)
 	_, err = pm.InstallPluginFromPath(extensionPackage(t, "peer", commandContributorManifest))
 	require.NoError(t, err)
@@ -77,6 +83,32 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 			test.change(&probe)
 			_, current := pm.ResolveExtensionCommand(probe)
 			require.False(t, current)
+		})
+	}
+}
+
+// Which placements take a command is the catalogue's, not a placement's kind or name: a point of the owner's menu kind is placed at each placement
+// of the catalogue in turn, and its command resolves exactly where the catalogue lists the command action. A name the catalogue does not list takes none.
+func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *testing.T) {
+	type probe struct {
+		placement string
+		takes     bool
+	}
+	probes := []probe{{placement: "no-such-placement"}}
+	taking := 0
+	for _, entry := range extplace.All() {
+		probes = append(probes, probe{placement: entry.Placement, takes: entry.Takes(extplace.ActionCommand)})
+		if entry.Takes(extplace.ActionCommand) {
+			taking++
+		}
+	}
+	require.NotZero(t, taking, "no placement takes a command: the loop would pass for any gate")
+	for _, probe := range probes {
+		t.Run(probe.placement, func(t *testing.T) {
+			owner := strings.ReplaceAll(commandOwnerManifest, `"placement":"context-menu"`, `"placement":"`+probe.placement+`"`)
+			pm, request := commandPluginFixtureOwnedBy(t, owner)
+			_, ok := pm.ResolveExtensionCommand(request)
+			require.Equal(t, probe.takes, ok)
 		})
 	}
 }

@@ -1,3 +1,4 @@
+import { isPlacementOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
 import { EXTENSION_DEADLINE_MS, EXTENSION_TIMEOUT, loadExtensionFeature } from './extensionRoleLoader';
 import { weigh } from './portSize';
@@ -117,8 +118,8 @@ export async function evaluateExtensionFeature(
 
   const { binding, signal } = demand;
   const declaration = binding.declaration;
-  const section = declaration.kind === 'section' && binding.placement === 'overview-section';
-  if (!section && !(declaration.kind === 'menu' && declaration.action.kind === 'info' && binding.placement === 'context-menu')) {
+  const section = declaration.kind === 'section' && isPlacementOf('section', binding.placement);
+  if (!section && !(declaration.kind === 'menu' && declaration.action.kind === 'info' && placementTakes(binding.placement, 'info'))) {
     throw unavailable();
   }
 

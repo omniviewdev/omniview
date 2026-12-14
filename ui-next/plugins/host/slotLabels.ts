@@ -1,3 +1,4 @@
+import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ExtensionCatalogue, LiveSlot } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
 import { PLACEMENT_WORD } from './extensionWords';
@@ -64,6 +65,6 @@ export function labelsOf(token: string, facts: SlotFacts): readonly SlotLabel[] 
     return [labelOf(token, facts)];
   }
 
-  const menus = facts.catalogue.points.filter((point) => point.owner === token && point.placement === 'context-menu');
+  const menus = facts.catalogue.points.filter((point) => point.owner === token && isPlacementOf('menu', point.placement));
   return menus.length === 0 ? [{ point: token, what: 'Menu', fill: `${facts.name(token)} declares no context-menu point.`, state: 'undeclared' }] : menus.map((menu) => labelOf(menu.point, facts));
 }

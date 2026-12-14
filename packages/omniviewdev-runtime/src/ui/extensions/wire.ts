@@ -1,5 +1,5 @@
 import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
-import { isPlacementOf, PLACEMENTS_BY_KIND, type PlacementOf } from './placements.js';
+import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, type PlacementOf } from './placements.js';
 import { utilizationV1, type MenuActionItemV1 } from './v1.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
@@ -10,8 +10,8 @@ export type { ExtensionRootProof } from '../../resource/v2/extensionRoot.js';
 export { MAX_LIST_ITEM, MAX_LIST_ITEMS } from './json.js';
 
 // The placement catalogue the decoder checks a point against is the one the host's authority reads its caps from.
-export { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND } from './placements.js';
-export type { Placement, PlacementKind, PlacementOf } from './placements.js';
+export { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes } from './placements.js';
+export type { ActionKind, Placement, PlacementKind, PlacementOf } from './placements.js';
 
 type Row = Readonly<Record<string, 'string' | 'number'>>;
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
@@ -227,9 +227,9 @@ function point(value: unknown, at: string, owner: string): asserts value is Poin
   record(value, at, POINT_MEMBERS);
   definition(value, at, owner);
   locator(value.contract, `${at}.contract`);
-  // What a point of this kind can be placed at is the catalogue's to say.
+  // What a point of this kind can be placed at is the catalogue's to say, and so is whether the protocol of a point there may declare a read.
   if (!isPlacementOf(value.kind, value.placement)) fail(`${at}.placement`, `${PLACEMENTS_BY_KIND[value.kind].join(' or ')} for a ${value.kind}`);
-  if (value.placement === 'sidebar' && value.read !== undefined) fail(`${at}.placement`, 'a read-free view protocol for a sidebar');
+  if (value.read !== undefined && !PLACEMENTS[value.placement].read) fail(`${at}.placement`, `a read-free view protocol for a ${value.placement}`);
 }
 
 /** The longest each word of a confirmation may be, in UTF-16 units. */

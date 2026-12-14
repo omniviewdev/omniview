@@ -4,6 +4,9 @@
     {
       "placement": "overview-section",
       "kind": "section",
+      "actions": [],
+      "read": false,
+      "scoped": true,
       "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
       "load": "visible",
       "orderable": false,
@@ -12,6 +15,9 @@
     {
       "placement": "context-menu",
       "kind": "menu",
+      "actions": ["info", "openView", "command", "action"],
+      "read": false,
+      "scoped": true,
       "caps": { "surface": 12, "contributor": 3, "edgeWindow": 32 },
       "load": "chosen",
       "orderable": false,
@@ -20,6 +26,9 @@
     {
       "placement": "detail-tab",
       "kind": "view",
+      "actions": [],
+      "read": true,
+      "scoped": true,
       "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
       "load": "visible",
       "orderable": false,
@@ -28,6 +37,9 @@
     {
       "placement": "sidebar",
       "kind": "view",
+      "actions": [],
+      "read": false,
+      "scoped": false,
       "caps": { "surface": 16, "contributor": 8, "edgeWindow": 32 },
       "load": "chosen",
       "orderable": false,
