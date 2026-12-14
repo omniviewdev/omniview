@@ -11,7 +11,7 @@ export type RailItemProps = {
   readonly label: string;
   /** The glyph, drawn 24 px square in the middle of the item while it has no image, and when its image cannot be loaded. */
   readonly icon: IconName;
-  /** The brand the item is the product of (`PluginIcon`'s `brand`): its mark is drawn in place of the glyph while there is no image. */
+  /** The brand the item is the product of (`PluginIcon`'s `brand`): its mark is drawn in place of the glyph while there is no image, on a plate, so that it keeps its contrast on the rail's fill, under the pointer and on the accent fill of the open place. */
   readonly brand?: string | undefined;
   /** The item's own image, a path on the window's origin (a plugin's icon), drawn in the same 24 px box. Absent: the glyph. */
   readonly image?: string | undefined;
@@ -45,7 +45,7 @@ export function RailItem({ label, icon, brand, image, status, current, problem, 
       aria-haspopup={hasPopup}
       onClick={onClick}
     >
-      <PluginIcon src={image} fallback={icon} brand={brand} size={24} glyph={24} tone="inherit" status={status} />
+      <PluginIcon src={image} fallback={icon} brand={brand} plate size={24} glyph={24} tone="inherit" status={status} />
     </button>
   );
 }

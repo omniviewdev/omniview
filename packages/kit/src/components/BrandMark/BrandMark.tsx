@@ -17,14 +17,24 @@ export type BrandMarkProps = {
   readonly tone?: KindTileTone | undefined;
   /** The box in pixels, as `KindTile`'s: 20 beside a name in a list, 16 in a dense tree, 24 in a card. The mark is 16 px in the first two and 20 in the last, as the glyph is. */
   readonly size?: KindTileSize | undefined;
+  /** Draws the mark on a dark plate, in one version for every theme: for a place that has only the mark and sits on fills of its own (the rail), where a brand colour could meet a fill it vanishes into. The plate is the box's size, and the mark 16 px in it. */
+  readonly plate?: boolean | undefined;
 } & DataAttributes;
 
-function BrandMarkBox({ brand, icon, tone, size = 20, ...rest }: BrandMarkProps) {
+function BrandMarkBox({ brand, icon, tone, size = 20, plate = false, ...rest }: BrandMarkProps) {
   if (!isBrandMarkId(brand)) {
     return <KindTile {...dataAttributes(rest)} icon={icon} tone={tone} size={size} />;
   }
 
-  const { onLight, onDark } = brandMarkArtwork(brand);
+  const { onLight, onDark, onPlate } = brandMarkArtwork(brand);
+  if (plate) {
+    return (
+      <span {...dataAttributes(rest)} className={styles.root} aria-hidden="true" data-ov-brand={brand} data-ov-size={size} data-ov-plate="">
+        <img className={styles.plate} src={onPlate} alt="" width={size} height={size} decoding="async" draggable={false} />
+      </span>
+    );
+  }
+
   const side = size === 24 ? 20 : 16;
   // The two versions are both in the document and the theme shows one (BrandMark.module.css): the part reads no theme, so it draws with or without a provider.
   return (

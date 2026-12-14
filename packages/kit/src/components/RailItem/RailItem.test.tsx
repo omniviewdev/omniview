@@ -166,6 +166,16 @@ describe('RailItem brand', () => {
   it('draws the mark of the brand in the 24 px box while there is no image, and the image once there is one', () => {
     const { container, rerender } = render(<RailItem icon="package" label="Alpha" brand="postgresql" />);
     expect(container.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    // On a plate, in the open place and not: the mark never meets the rail's fill, the pointer's or the accent's.
+    for (const current of [false, true]) {
+      rerender(<RailItem icon="package" label="Alpha" brand="postgresql" current={current} />);
+      const mark = container.querySelector('[data-ov-brand="postgresql"]');
+      expect(mark?.hasAttribute('data-ov-plate')).toBe(true);
+      expect(mark?.querySelectorAll('img')).toHaveLength(1);
+      expect(mark?.querySelector('img')?.getAttribute('width')).toBe('24');
+    }
+
+    rerender(<RailItem icon="package" label="Alpha" brand="postgresql" />);
     expect(container.querySelector('svg')).toBeNull();
     rerender(<RailItem icon="package" label="Alpha" brand="postgresql" image="/_/plugins/alpha/icon?v=1" />);
     expect(container.querySelector('[data-ov-brand]')).toBeNull();

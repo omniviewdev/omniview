@@ -28,7 +28,8 @@
 
   /* The artwork keeps its own proportions and is never stretched, cropped, recoloured or given an effect. */
   .onDark,
-  .onLight {
+  .onLight,
+  .plate {
     display: block;
     object-fit: contain;
   }

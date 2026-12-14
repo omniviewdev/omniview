@@ -48,6 +48,6 @@ it('draws the mark of the brand an identity is the product of in place of its gl
   rerender(<FacetLabel visual={{ icon: 'package', brand: 'postgresql', image: '/_/plugins/postgresql/icon?v=1' }}>PostgreSQL</FacetLabel>);
   expect(container.querySelector('[data-ov-brand]')).toBeNull();
   expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/postgresql/icon?v=1');
-  rerender(<FacetLabel visual={{ icon: 'package', brand: 'docker' }}>Docker</FacetLabel>);
+  rerender(<FacetLabel visual={{ icon: 'package', brand: 'unlisted-brand' }}>Unlisted</FacetLabel>);
   expect(container.querySelector('svg[data-ov-glyph="package"]')).not.toBeNull();
 });

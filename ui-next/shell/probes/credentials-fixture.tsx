@@ -4,6 +4,7 @@
 //
 //   ?scene=filled     the world the page is drawn over: none (no plugin offers credentials), empty, locked, nokeychain, damaged, filled (entered and issued credentials, bindings, a dangling and a damaged entry, each lease state)
 //   ?now=<ms>         the instant the world's leases are told from (default: now)
+//   ?icons=atlas:SiX,cirrus:SiY   the `icon` of those plugins' manifests (a Simple Icons name, as a plugin.yaml writes it), and no image served for them: the window draws each by the brand the name stands for
 //   ?hold=credentials:atlas   a call the service keeps until `window.__twin.release()`: `<call>` or `<call>:<plugin>`
 //   ?refused=review   the connection of that key failed to start because the host refused its credential: the service lists it FAILED with the host's error (`readinessError`), as the host does
 //   #/host/credentials   the address of the page: the window opens it as it opens any link (the palette's command "Credentials" is the other way, and the one a person uses)
@@ -41,7 +42,19 @@ if (scene === undefined) {
 
 // A plugin that is only a backend: its manifest lists `credential` and not `ui`, so the window's plugin store has no entry for it and the rail no mark, and the image the host serves for it (the probe writes it beside the build) is read from the service's list of plugins.
 const BACKEND_ONLY: Readonly<Record<string, string>> = { 'delta-vault': '/shell/probes/vault-icon.svg' };
-const world = { ...scene, plugins: scene.plugins.map((plugin) => (BACKEND_ONLY[plugin.id] === undefined ? plugin : { ...plugin, icon: 'LuLock', iconUrl: BACKEND_ONLY[plugin.id] })) };
+// The manifest icons the address gives plugins: such a plugin has no image of its own, so that what the window draws for it is the mark of the brand its icon names.
+const ICONS = new Map((params.get('icons') ?? '').split(',').filter((entry) => entry !== '').map((entry): [string, string] => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]));
+const world = {
+  ...scene,
+  plugins: scene.plugins.map(({ iconUrl: _iconUrl, ...plugin }) => {
+    const icon = ICONS.get(plugin.id);
+    if (icon !== undefined) {
+      return { ...plugin, icon };
+    }
+
+    return BACKEND_ONLY[plugin.id] === undefined ? { ...plugin, ...(_iconUrl === undefined ? {} : { iconUrl: _iconUrl }) } : { ...plugin, icon: 'LuLock', iconUrl: BACKEND_ONLY[plugin.id] };
+  }),
+};
 
 const twin = createTwin(world);
 const held = params.get('hold');
@@ -61,9 +74,10 @@ const MARKS: Readonly<Record<string, { readonly icon: IconName; readonly accent:
 };
 // The entries are shaped as the real host sends them: the manifest's list in `metadata.capabilities`, and at the top level the set the running process detected, which never holds `ui`.
 const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => {
-  const iconUrl = MARKS[plugin.id]?.iconUrl ?? BACKEND_ONLY[plugin.id];
+  const named = ICONS.get(plugin.id);
+  const iconUrl = named === undefined ? (MARKS[plugin.id]?.iconUrl ?? BACKEND_ONLY[plugin.id]) : undefined;
   const capabilities = BACKEND_ONLY[plugin.id] === undefined ? ['ui', 'credential'] : ['credential'];
-  return listedPlugin(plugin.id, capabilities, { metadata: { name: plugin.name, version: '1.0.0', capabilities }, ...(iconUrl === undefined ? {} : { iconUrl }) });
+  return listedPlugin(plugin.id, capabilities, { metadata: { name: plugin.name, version: '1.0.0', capabilities, ...(named === undefined ? {} : { icon: named }) }, ...(iconUrl === undefined ? {} : { iconUrl }) });
 });
 const loader: LoaderDeps = {
   importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id, accent: MARKS[id]?.accent ?? 'blue' }, rail: { icon: MARKS[id]?.icon ?? 'box' } }) }),

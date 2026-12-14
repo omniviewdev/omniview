@@ -1,4 +1,4 @@
-import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn, type PageHeaderCommands } from '@omniviewdev/kit';
+import { BrandMark, Button, Chip, IconButton, IdentityCell, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn, type PageHeaderCommands } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type PageMemory } from '../../page';
@@ -44,7 +44,7 @@ const detailOf = (row: Row): string | undefined => (row.form === 'credential' ? 
 
 function NameCell({ row }: { readonly row: Row }) {
   const tile = tileOf(row);
-  return <IdentityCell lead={<KindTile icon={tile.icon} tone={tile.tone} size={16} />} name={row.label} detail={detailOf(row)} />;
+  return <IdentityCell lead={<BrandMark brand={tile.brand} icon={tile.icon} tone={tile.tone} size={16} />} name={row.label} detail={detailOf(row)} />;
 }
 
 /** The plugin: the mark the rail draws for it (its own image, else its glyph in its hue) before its name, which is cut where it is long. */

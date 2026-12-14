@@ -9,9 +9,9 @@ const loading = (id: string, brand?: string): PluginEntry => ({ id, name: id, ph
 
 describe('the marks of the plugins on the page', () => {
   it('carry the brand of a backend with no interface, read from what its manifest declares', () => {
-    const marks = marksOf([], [{ id: 'postgresql', icon: 'SiPostgresql', iconUrl: undefined }, { id: 'docker', icon: 'SiDocker', iconUrl: undefined }]);
+    const marks = marksOf([], [{ id: 'postgresql', icon: 'SiPostgresql', iconUrl: undefined }, { id: 'terraform', icon: 'SiTerraform', iconUrl: undefined }]);
     expect(marks.get('postgresql')).toMatchObject({ brand: 'postgresql', icon: NO_MARK.icon });
-    expect(marks.get('docker')?.brand).toBeUndefined();
+    expect(marks.get('terraform')?.brand).toBeUndefined();
   });
 
   it('carry the brand of a plugin the window lists, whatever phase it is in', () => {
