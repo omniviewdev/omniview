@@ -85,7 +85,6 @@ const view: DetailView = {
   tabs: {
     overview: {
       kind: 'overview',
-      summary: [{ status: { role: 'healthy', label: 'Available' } }, { value: '3/3', label: 'ready' }, { text: 'up to date' }, { text: 'last rollout 3 days ago' }],
       sections: [
         {
           id: 'details',
@@ -160,7 +159,6 @@ const figures: DetailView = {
   tabs: {
     overview: {
       kind: 'overview',
-      summary: [{ status: { role: 'healthy', label: 'Available' } }, { value: '18/18', label: 'ready' }, { text: 'up to date' }],
       sections: [
         {
           id: 'figures',

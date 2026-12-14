@@ -37,7 +37,7 @@ const view = (): DetailView => ({
   state: { role: 'running', label: 'Running' },
   facts: [{ text: 'Sprocket' }],
   commands: { primary: { id: 'scale', label: 'Scale', onSelect: scale } },
-  tabs: { overview: { kind: 'overview', summary: [{ status: { role: 'running', label: 'Running' } }], sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] } },
 });
 
 const sprocket: DetailPageV1 = {

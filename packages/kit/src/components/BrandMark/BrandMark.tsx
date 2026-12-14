@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { IconName } from '../Icon';
-import { KindTile, type KindTileSize, type KindTileTone } from '../KindTile/KindTile';
+import { KindTile, type KindTileTone } from '../KindTile/KindTile';
 import styles from './BrandMark.module.css';
 import { brandMarkArtwork, isBrandMarkId } from './marks';
 
@@ -15,8 +15,8 @@ export type BrandMarkProps = {
   readonly icon: IconName;
   /** The hue of the tile of `icon`. The mark carries its own colour, and takes none. */
   readonly tone?: KindTileTone | undefined;
-  /** The box in pixels, as `KindTile`'s: 20 beside a name in a list, 16 in a dense tree, 24 in a card. The mark is 16 px in the first two and 20 in the last, as the glyph is. */
-  readonly size?: KindTileSize | undefined;
+  /** The box in pixels, as `KindTile`'s: 20 beside a name in a list, 16 in a dense tree, 24 in a card. The mark is 16 px in the first two and 20 in the last, as the glyph is, and is never larger: it has no 32 px box. */
+  readonly size?: 16 | 20 | 24 | undefined;
   /** Draws the mark on a dark plate, in one version for every theme: for a place that has only the mark and sits on fills of its own (the rail), where a brand colour could meet a fill it vanishes into. The plate is the box's size, and the mark 16 px in it. */
   readonly plate?: boolean | undefined;
 } & DataAttributes;

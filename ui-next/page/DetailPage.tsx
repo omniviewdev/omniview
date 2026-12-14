@@ -13,7 +13,6 @@ import {
   Stack,
   StackBar,
   StatStrip,
-  StatusSummary,
   TabPanel,
   Tabs,
   TagList,
@@ -147,7 +146,7 @@ function SectionView({ section }: { readonly section: DetailSection }) {
 
 /**
  * A section of the Overview in a boundary of its own (S2): what one section's data or cells do while they draw is that section's failure, said in its card (`<title> failed to display.`, with the kit's failure notice and its Retry), and every other
- * section, the summary and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
+ * section and the header stay. A section the plugin gives anew is another try: a failure belongs to the data that caused it. Overviews and detail pages share it.
  */
 function Section({ section }: { readonly section: DetailSection }) {
   // The plugin's own words for the section, when they are text: the fallback is drawn when the section is NOT what its type says, so it reads nothing else of it.
@@ -166,21 +165,17 @@ function Section({ section }: { readonly section: DetailSection }) {
 
 type OverviewProps = {
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
-  /** The object's name, for the names of the summary and the aside. */
-  readonly name: string;
   readonly afterMainSections?: ReactNode;
 };
 
 /**
- * The Overview (design 13 OVW1): the one-line summary, then the sections with something to say, the main column's under it and the aside's beside it from 992 px of page width, under
- * it below. A page with no aside is the main column alone.
+ * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
+ * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
-function Overview({ content, name, afterMainSections }: OverviewProps) {
+function Overview({ content, afterMainSections }: OverviewProps) {
   const { main, aside } = overviewColumns(content.sections);
-  const summary = content.summary === undefined || content.summary.length === 0 ? null : <StatusSummary label={`${name} status`} items={content.summary} />;
   const column = (
     <Stack gap={12}>
-      {summary}
       {main.map((section) => (
         <Section key={section.id} section={section} />
       ))}
@@ -212,7 +207,7 @@ function Overview({ content, name, afterMainSections }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, name, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
       return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
@@ -228,7 +223,7 @@ function Body({ body, name, afterMainSections, notFoundAction }: { readonly body
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} name={name} afterMainSections={afterMainSections} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <Overview content={body.content} afterMainSections={afterMainSections} /> : <>{body.content.content}</>;
   }
 
   return null;
@@ -317,10 +312,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
         ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
+        panel: afterMainSections => <Body body={model.body} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-          <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} notFoundAction={notFoundAction} /></TabPanel>
         </ViewFrame>
       )}
       <span className={styles.live} role="status">

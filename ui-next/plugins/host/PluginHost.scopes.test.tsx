@@ -67,7 +67,7 @@ const detailSource = (text: string): DetailSource => ({
   refreshing: false,
   refresh: async () => undefined,
   state: { kind: 'ready' },
-  view: { state: { role: 'running', label: 'Running' }, facts: [{ text }], commands: {}, counts: {}, tabs: { overview: { kind: 'overview', summary: [], sections: [] } } },
+  view: { state: { role: 'running', label: 'Running' }, facts: [{ text }], commands: {}, counts: {}, tabs: { overview: { kind: 'overview', sections: [] } } },
 });
 
 /** A plugin that declares the dimension `zone`, whose pages of every kind say what they were told and record it in `told`. */

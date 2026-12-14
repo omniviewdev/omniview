@@ -71,7 +71,7 @@ export const entries = {
     summary: 'Mark a resource kind with a decorative glyph beside its visible name.',
     guidance: [
       'Map each kind to its icon and tone in the owning view. Use distinct glyphs so kinds do not differ by color alone.',
-      'Use the default 20 px box in lists and 16 px in dense trees. Both use the same 16 px glyph.',
+      'Use the default 20 px box in lists and 16 px in dense trees. Both use the same 16 px glyph. The 32 px box, with a 24 px glyph, is the one a page header draws beside its title and its identity line.',
       'Keep the kind name in text because the tile is hidden from assistive technology. Use Status for a condition, not KindTile.',
     ],
   },

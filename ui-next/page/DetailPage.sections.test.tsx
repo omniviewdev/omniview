@@ -11,7 +11,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
 
-// A section is the plugin's data and the plugin's cells, and an Overview is the aggregate of independent reads: one section that cannot be drawn is that section's failure, said in its own card, and the page's header, its summary and every
+// A section is the plugin's data and the plugin's cells, and an Overview is the aggregate of independent reads: one section that cannot be drawn is that section's failure, said in its own card, and the page's header and every
 // other section stay (S2 of the review of HM3b). The page is plugin-agnostic, so the tests are too: an invented widget in an invented bay.
 
 const definition: DetailPageDefinition = {
@@ -53,7 +53,7 @@ const recent: DetailSection = { id: 'recent', kind: 'list', title: 'Recent', row
 
 const viewOf = (sections: readonly DetailSection[]): DetailView => ({
   state: { role: 'running', label: 'Running' },
-  tabs: { overview: { kind: 'overview', summary: [{ value: '2', label: 'bays' }], sections } },
+  tabs: { overview: { kind: 'overview', sections } },
 });
 
 const sourceOf = (sections: readonly DetailSection[]): DetailSource => ({ state: { kind: 'ready' }, view: viewOf(sections), refreshing: false, refresh: async () => undefined });
@@ -69,10 +69,9 @@ const section = (id: string): HTMLElement => {
   return found;
 };
 
-/** What stays when one section cannot be drawn: the header, the summary, and each section that was fine, drawn. */
+/** What stays when one section cannot be drawn: the header, and each section that was fine, drawn. */
 function expectTheRestStays(): void {
   expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'lathe-4 status' })).toHaveTextContent('2');
   expect(within(section('details')).getByText('north')).toBeInTheDocument();
   expect(within(section('recent')).getByRole('list', { name: 'Recent' })).toHaveTextContent('lathe-4 was moved');
 }
@@ -199,7 +198,7 @@ describe('the charts of an Overview (kit wave B)', () => {
 });
 
 describe('a section whose cell throws', () => {
-  it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header, the summary and the other sections stay', () => {
+  it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header and the other sections stay', () => {
     render(page([details, bays, recent]));
 
     expectTheRestStays();
@@ -286,7 +285,7 @@ describe('a section whose data is not what its kind says', () => {
     ['a donut section with no parts', { id: 'broken', kind: 'donut', title: 'Broken', parts: undefined } as unknown as DetailSection],
   ];
 
-  it.each(malformed)('says that %s failed in its own card, and the header, the summary and the other sections stay', (_name, broken) => {
+  it.each(malformed)('says that %s failed in its own card, and the header and the other sections stay', (_name, broken) => {
     render(page([details, broken, recent]));
 
     expectTheRestStays();

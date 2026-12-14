@@ -166,7 +166,7 @@ export type BrandMarkProps = {
     readonly brand?: string | undefined;
     readonly icon: IconName;
     readonly tone?: KindTileTone | undefined;
-    readonly size?: KindTileSize | undefined;
+    readonly size?: 16 | 20 | 24 | undefined;
     readonly plate?: boolean | undefined;
 } & DataAttributes;
 
@@ -2262,7 +2262,7 @@ export type KindTileProps = {
 } & DataAttributes;
 
 // @public
-export type KindTileSize = 16 | 20 | 24;
+export type KindTileSize = 16 | 20 | 24 | 32;
 
 // @public
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';

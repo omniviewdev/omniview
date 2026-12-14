@@ -9,7 +9,7 @@ import { connectionLogTargetOf } from './logs';
 // opens the item's Logs session through the panel handle the host gave the page (`ContextV1.panel`, as a plugin's row action does): the proof that a session belongs to the host's panel and not to the connection the
 // page was read in (decision A21: it stays when the tab goes to another connection).
 //
-// The overview (HM3) is the plugin's home: the page a connection lands on, with the connection's NAME as its heading. It is written the way a plugin writes one: a state and a fact in the header, a summary, and a section of each kind the Overview draws (a
+// The overview (HM3) is the plugin's home: the page a connection lands on, with the connection's NAME as its heading. It is written the way a plugin writes one: a state and a fact in the header, and a section of each kind the Overview draws (a
 // list whose rows are links to the Items page, a table of the connection's items, and the connection's own facts as key and value pairs). Its data is as static as the list's, keyed by the connection's name, and what the plugin says of the connection (its
 // description) is what the runtime's `useConnections` gives.
 
@@ -152,7 +152,7 @@ const ITEM_COLUMNS: ReadonlyArray<DataTableColumn<ConnectionItem>> = [
   { id: 'connection', header: 'Connection', fit: 'fixed', width: 140, cell: (row) => <Text tone="muted">{row.connection}</Text> },
 ];
 
-/** The overview of the connection called `name`, found by `source` (the name it has at its source, `name` unless a person gave it another: LH3b), with the line its process says under the name (the SDK's `Description`): what the header, the summary and the three sections say. */
+/** The overview of the connection called `name`, found by `source` (the name it has at its source, `name` unless a person gave it another: LH3b), with the line its process says under the name (the SDK's `Description`): what the header and the three sections say. */
 export function overviewViewOf(name: string, description: string, source: string = name): DetailView {
   const items = itemsOf(name, undefined, source);
   const attention = ATTENTION[source] ?? [];
@@ -162,11 +162,6 @@ export function overviewViewOf(name: string, description: string, source: string
     tabs: {
       overview: {
         kind: 'overview',
-        summary: [
-          { status: { role: 'healthy', label: 'Connected' } },
-          { value: String(items.length), label: items.length === 1 ? 'item' : 'items' },
-          { text: attention.length === 0 ? 'nothing needs attention' : `${String(attention.length)} to look at` },
-        ],
         sections: [
           {
             id: 'attention',

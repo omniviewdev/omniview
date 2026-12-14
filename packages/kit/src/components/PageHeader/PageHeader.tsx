@@ -86,8 +86,8 @@ export type PageHeaderProps = {
   /** The back path: a breadcrumb above the title. */
   readonly path?: readonly PageHeaderCrumb[] | undefined;
   /**
-   * The tile of the page's kind, 20 px before the title: it differs by kind (design 13 GL1). `visual` and `type` are the keys of the object's
-   * and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes.
+   * The tile of the page's kind, before the title: it differs by kind (design 13 GL1). It is 32 px and stands beside the title and the identity line both when the header has an identity line (a state, a fact, a reason or a note), and the
+   * 20 px glyph beside the title when it has none. `visual` and `type` are the keys of the object's and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes with them.
    */
   readonly tile?: {
     readonly icon: IconName;
@@ -229,7 +229,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * The header of a page (design 12 PH1 to PH3; the mock's `H.pageHeader`): a breadcrumb, a row with the kind tile, the one h1 and the commands,
  * and one identity line that holds the state, at most four facts, the first reason a command cannot be used and the operation slot. The commands
  * are in one fixed order, primary, at most two secondaries, danger, the stale mark when the page is stale, the Refresh utility, the overflow menu last; the identity line is one 28 px
- * line that never wraps. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * line that never wraps, directly under the title, and the tile stands beside the two of them. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
@@ -271,6 +271,8 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
   const hasMeta = identity || plainNote !== undefined;
+  // With two lines the tile stands beside both, centred on them (32 px); with the title alone it is the 20 px glyph beside it. Whether there is an identity line is known from the props, so it does not change when the object arrives.
+  const tall = tile !== undefined && hasMeta;
   const declared = operation !== undefined;
   const open = operation !== undefined && operation !== null;
   const slot = declared ? (
@@ -306,9 +308,9 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
           </ol>
         </nav>
       )}
-      <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : ''} data-ov-slot-row={inRow ? '' : undefined}>
+      <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
         {tile === undefined ? null : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={20}
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={tall ? 32 : 20}
             label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">

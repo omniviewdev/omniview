@@ -138,6 +138,27 @@ describe('PageHeader, the kind tile (design 13 GL1)', () => {
     const { container } = render(header());
     expect(container.querySelector('[data-ov-header-tile]')).toBeNull();
   });
+
+  it('stands beside both lines, 32 px, when the header has an identity line: a state, a fact, a reason or a note', () => {
+    const lines: ReadonlyArray<readonly [string, Partial<PageHeaderProps>]> = [
+      ['a state', { state: { role: 'running', label: 'Running' } }],
+      ['a fact', { facts: [{ text: 'Deployment' }] }],
+      ['a note', { note: 'Name and group · step 1 of 3' }],
+      ['a reason', { commands: { primary: command('create', 'Create', { disabledReason: 'Another change is running' }) } }],
+    ];
+    for (const [what, props] of lines) {
+      const { container, unmount } = render(header({ tile: { icon: 'box', tone: 'blue' }, ...props }));
+      expect(container.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-size'), what).toBe('32');
+      expect(container.querySelector('[data-ov-row]')?.getAttribute('data-ov-tile'), what).toBe('tall');
+      unmount();
+    }
+  });
+
+  it('stays the 20 px glyph on the title row when there is nothing under the title to stand beside', () => {
+    const { container } = render(header({ tile: { icon: 'box', tone: 'blue' }, operation: null, commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(container.querySelector('[data-ov-header-tile]')?.getAttribute('data-ov-size')).toBe('20');
+    expect(container.querySelector('[data-ov-row]')?.getAttribute('data-ov-tile')).toBe('');
+  });
 });
 
 describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
@@ -1159,8 +1180,8 @@ describe('the PageHeader stylesheet', () => {
     expect(root.margin).toBe('0');
   });
 
-  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, 4 px from the identity line', () => {
-    expect(rule('.row')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) auto', 'align-items': 'start', 'column-gap': 'var(--ov-spacing-12)', 'row-gap': 'var(--ov-spacing-4)', 'min-width': '0' });
+  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, with the identity line directly under the title', () => {
+    expect(rule('.row')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) auto', 'align-items': 'start', 'column-gap': 'var(--ov-spacing-12)', 'row-gap': '0', 'min-width': '0' });
     expect(rule('.row[data-ov-tile]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto');
     expect(rule('.row[data-ov-slot-row]')['grid-template-columns']).toBe('minmax(0, 1fr) auto auto');
     expect(rule('.row[data-ov-tile][data-ov-slot-row]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto auto');
@@ -1185,6 +1206,10 @@ describe('the PageHeader stylesheet', () => {
   it('puts the 20 px tile 4 px down, at the start of the row, and the title beside it', () => {
     expect(rule('.row > [data-ov-header-tile]')).toMatchObject({ 'grid-column': '1', 'grid-row': '1', 'align-self': 'start', 'margin-block-start': 'var(--ov-spacing-4)' });
     expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
+  });
+
+  it('puts the 32 px tile beside the title and the identity line both, centred on the two', () => {
+    expect(rule('.row[data-ov-tile=\'tall\'] > [data-ov-header-tile]')).toMatchObject({ 'grid-row': '1 / span 2', 'align-self': 'center', 'margin-block-start': '0' });
   });
 
   it('is the identity line: ONE 28 px line that never wraps, 12/16 muted type, 8 px apart, whatever it holds', () => {
@@ -1271,7 +1296,7 @@ describe('the PageHeader stylesheet', () => {
   });
 
   describe('where the lane sits below its width, by the width of the page (the mock\'s container queries)', () => {
-    const dropped = { 'grid-column': '1 / -1', 'grid-row': '3', 'justify-content': 'flex-start', 'margin-block-start': 'var(--ov-spacing-4)' };
+    const dropped = { 'grid-column': '1 / -1', 'grid-row': '3', 'justify-content': 'flex-start', 'margin-block-start': 'var(--ov-spacing-8)' };
 
     it('drops a long lane under the identity line below 800 px', () => {
       expect(inContainer('.root[data-ov-lane=\'default\'] .commands', '(width < 800px)')).toMatchObject(dropped);

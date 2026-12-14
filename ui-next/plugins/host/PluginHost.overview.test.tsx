@@ -19,7 +19,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
 
-// The overview page through the host (HM3), against an invented plugin (Acme) whose widgets live in connections: the page of a SCOPE, drawn with the anatomy of a detail page (the header, the in-page tabs, the Overview's summary and
+// The overview page through the host (HM3), against an invented plugin (Acme) whose widgets live in connections: the page of a SCOPE, drawn with the anatomy of a detail page (the header, the in-page tabs and the Overview's
 // sections) for a connection and not for an object. What is under test is what the host does with an `overview` contribution: the heading it draws (the connection's NAME, the page's title when the route names none), the context its hook is
 // given, the face of its tab, the layout, the links of its rows, what happens when the connection changes, and each state of the data.
 
@@ -60,7 +60,6 @@ const view = (name: string): DetailView => ({
   tabs: {
     overview: {
       kind: 'overview',
-      summary: [{ status: { role: 'healthy', label: 'Connected' } }, { value: '2', label: 'widgets' }],
       sections: [
         { id: 'attention', kind: 'list', title: 'Needs attention', rows: [{ id: 'behind', title: <Link to={{ page: 'widgets' }}>alpha is behind</Link>, detail: 'Two writes are waiting', meta: '2' }] },
         { id: 'widgets', kind: 'table', title: 'Widgets', columns, rows: WIDGETS, getRowKey: (row: Widget) => row.key },
@@ -170,15 +169,14 @@ afterEach(() => {
 });
 
 describe('the overview page of a route', () => {
-  it('is the page of the connection: its heading is the connection\'s NAME and never its key, with the state, the fact, the summary and a section of each kind', () => {
+  it('is the page of the connection: its heading is the connection\'s NAME and never its key, with the state, the fact and a section of each kind', () => {
     mount({ link: at(KEY) });
 
     expect(screen.getByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Overview sections' })).toBeInTheDocument();
-    // The state is said in the header's identity line and again by the summary's status: the same word twice, once each.
-    expect(screen.getAllByText('Connected')).toHaveLength(2);
+    // The state is said once, in the header's identity line.
+    expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('Acme region one')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'north status' })).toBeInTheDocument();
     // The list, the table and the key-value pairs, each in the card the Overview draws, in the order given.
     expect([...document.querySelectorAll('[data-detail-section]')].map((card) => card.getAttribute('data-detail-section'))).toEqual(['attention', 'widgets', 'details']);
     expect(within(section('attention')).getByRole('heading', { level: 2, name: 'Needs attention' })).toBeInTheDocument();
@@ -197,7 +195,6 @@ describe('the overview page of a route', () => {
     mount({ link: at() });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Overview status' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh Overview' })).toBeInTheDocument();
   });
 
@@ -468,11 +465,10 @@ describe('an overview whose hook throws', () => {
 
 describe('an overview with a section that fails to draw (S2)', () => {
   // An overview is the aggregate of independent reads: what one section's data or cells do to themselves is that section's failure, said in its own card, and the page, its header and its other sections stay.
-  /** What stays: the heading (the connection's name), the state, the summary, the strip, the sidebar, and each section that is fine. */
+  /** What stays: the heading (the connection's name), the state, the strip, the sidebar, and each section that is fine. */
   function expectTheRestStays(failed: string): void {
     expect(screen.getByRole('heading', { level: 1, name: 'north' })).toBeInTheDocument();
-    expect(screen.getAllByText('Connected')).toHaveLength(2);
-    expect(screen.getByRole('group', { name: 'north status' })).toBeInTheDocument();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Overview sections' })).toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'Overview', selected: true })).toBeInTheDocument();
     expect([...document.querySelectorAll('[data-detail-section]')].map((card) => card.getAttribute('data-detail-section'))).toEqual(['attention', 'widgets', 'details']);

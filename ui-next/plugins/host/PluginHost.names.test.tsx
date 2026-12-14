@@ -33,7 +33,7 @@ const view = (): DetailView => ({
   facts: [{ text: 'Sprocket' }],
   commands: {},
   counts: {},
-  tabs: { overview: { kind: 'overview', summary: [], sections: [] } },
+  tabs: { overview: { kind: 'overview', sections: [] } },
 });
 
 /** The page that says the name in its lane, and the key nowhere. */
