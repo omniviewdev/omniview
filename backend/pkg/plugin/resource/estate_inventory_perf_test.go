@@ -666,7 +666,7 @@ func newEstateCatalogTrial(t testing.TB, width int) estateCatalogTrial {
 	require.NoError(t, err)
 	_, err = ctrl.StartConnection(start, estateTestPlugin, estateWideRoute)
 	require.NoError(t, err)
-	principal := invocation.NewScope(invocation.TrustedUI)
+	principal := invocation.NewScope(invocation.KindWindow)
 	ctx := principal.Context(t.Context())
 	search := NewObservedResourceSearch(ctrl, principal)
 	started := time.Now()

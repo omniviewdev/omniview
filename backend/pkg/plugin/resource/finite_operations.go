@@ -69,7 +69,7 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 	stop := context.AfterFunc(generation.ctx, cancel)
 	c.pluginsMu.RUnlock()
 	request, _ := invocation.FromContext(ctx)
-	operationCtx = resourcev2.WithSession(operationCtx, resourcev2.Session{Connection: connectionForRoute(route), RequestID: request.ID(), RequesterID: string(request.Principal().Origin()), PluginID: pluginID})
+	operationCtx = resourcev2.WithSession(operationCtx, resourcev2.Session{Connection: connectionForRoute(route), RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: pluginID})
 	operationCtx = context.WithValue(operationCtx, sourceEpochKey{}, epoch)
 	cleanup := func() { stop(); cancel() }
 	if err := operationCtx.Err(); err != nil {
@@ -568,7 +568,7 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, resourcev2.NewError("UNSUPPORTED", "Mutation is not supported.")
 	}
 	invoked, _ := invocation.FromContext(ctx)
-	human := invoked.Principal().Origin() == invocation.TrustedUI
+	human := invoked.Principal().Kind() == invocation.KindWindow
 	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp

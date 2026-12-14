@@ -156,8 +156,8 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 			}
 			return out, err
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
-		other := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
+		other := invocation.NewScope(invocation.KindWindow)
 		namespaces := map[invocation.Principal]string{owner.Principal(): "blue", other.Principal(): "green"}
 		var scopeCalls, pageCalls atomic.Int32
 		provider.ScopeValuesFunc = func(ctx context.Context, route resourcev2.AccessRoute, dimension string) ([]string, error) {
@@ -271,7 +271,7 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 		}
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
-		_, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+		_, err := inv.Attach(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
 		require.NoError(t, err)
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted+r.Partial == 4 && r.Pending+r.Running == 0 })
 		require.Equal(t, 3, report.Exhausted)
@@ -308,8 +308,8 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 func TestEstateInventoryStartFencesDelayedStoppedPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		foreground := invocation.NewScope(invocation.TrustedUI)
-		inventory := invocation.NewScope(invocation.TrustedUI)
+		foreground := invocation.NewScope(invocation.KindWindow)
+		inventory := invocation.NewScope(invocation.KindWindow)
 		entered := make(chan chan struct{})
 		var pages atomic.Int32
 		provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
@@ -414,7 +414,7 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 			<-release
 			return estateTestPage(req, "late-row", new("late-cursor")), nil
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -458,7 +458,7 @@ func TestEstateInventoryRefreshRechecksAdvertisedPartitions(t *testing.T) {
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, (*req.Target.Scope[0].Values)[0]+"-row", nil), nil
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		rule := estateTestRule()
 		rule.PartitionDimension = "namespace"
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(rule))
@@ -501,7 +501,7 @@ func TestEstateInventorySetupTimeoutDoesNotBlockAnotherRoute(t *testing.T) {
 		}
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
-		_, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+		_, err := inv.Attach(invocation.NewScope(invocation.KindWindow).Context(t.Context()))
 		require.NoError(t, err)
 		initial := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 1 })
 		require.Equal(t, 1, initial.Running)
@@ -529,7 +529,7 @@ func TestEstateInventoryNonQuotaOmissionDoesNotStopPaging(t *testing.T) {
 		}
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Partial == 1 && r.Running+r.Pending == 0 })
@@ -560,7 +560,7 @@ func TestEstateInventoryIndexesMoreThan8192InOneScope(t *testing.T) {
 			}
 			return page, nil
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
@@ -588,7 +588,7 @@ func TestEstateInventorySlowScanPreservesEarlyPages(t *testing.T) {
 			}
 			return estateTestPage(req, "slow-pod-"+strconv.Itoa(i), next), nil
 		}
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), EstateInventoryOptions{Workers: 1, PageSize: 1, PagePace: MaxEstateInventoryPagePace})
 		// Exercise the lifetime bound with a smaller scan than the full page
 		// cap. Unchanged catalog probes still consume a paced job slot.
@@ -641,7 +641,7 @@ func gateInventoryAcknowledgement(t *testing.T, ctrl *controller, owner invocati
 
 func TestEstateInventoryReportExcludesProvisionalRows(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "report")
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	returned, entered, resume := gateInventoryAcknowledgement(t, ctrl, owner.Principal())
 	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		if req.Cursor == nil {

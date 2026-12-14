@@ -837,7 +837,7 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 
 func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixture *actionBaselineRBACPageExport, samples []time.Duration) {
 	// Native history binds owned UI actions, not internal host calls.
-	ctx = invocation.NewScope(invocation.TrustedUI).Context(ctx)
+	ctx = invocation.NewScope(invocation.KindWindow).Context(ctx)
 	catalog := makeActionBaselineCatalog()
 	catalog.Types[0].Type, catalog.Types[0].DisplayName = actionBaselineRBACRole, "Role"
 	descriptors := []sdkaction.Descriptor{fixture.Descriptor}
@@ -1040,7 +1040,7 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 				require.NoError(t, openErr)
 				_, attachErr := f.ctrl.AttachStreamAction(ctx, id)
 				require.NoError(t, attachErr)
-				foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
+				foreign := invocation.NewScope(invocation.KindWindow).Context(ctx)
 				require.Error(t, f.ctrl.CancelStreamAction(foreign, id))
 				cancel = func() error { return f.ctrl.CancelStreamAction(ctx, id) }
 			}
@@ -1088,7 +1088,7 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 		mark = f.wire.since(actionBaselineCounts{})
 		_, err = f.activities.RequestCancellation(records[0].ID)
 		require.Error(t, err, "observation of an activity ID does not grant cancellation authority")
-		foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
+		foreign := invocation.NewScope(invocation.KindWindow).Context(ctx)
 		require.Error(t, f.ctrl.CancelStreamAction(foreign, id))
 		require.Zero(t, f.wire.since(mark), "neither cancellation request may reach the plugin")
 

@@ -33,7 +33,7 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 	// Streamable HTTP preserves the initialize request's private context values
 	// for the native session, but its HTTP cancellation has already completed.
 	// That value is a credential receipt, not the lifetime of later RPC work.
-	if receipt.bound || receipt.principal.Origin() != invocation.ExternalAgent ||
+	if receipt.bound || receipt.principal.Kind() != invocation.KindAgent ||
 		receipt.epoch != a.epoch || receipt.credential != a.credential || !a.cfg.Enabled {
 		a.mu.Unlock()
 		return ctx, errAuthority
@@ -43,7 +43,7 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 		a.mu.Unlock()
 		return ctx, errAuthority
 	}
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	scope := invocation.ForAgent(session.id)
 	sessionCtx, cancel := context.WithCancel(scope.Context(ctx))
 	call := &authorityCall{principal: scope.Principal(), ctx: sessionCtx, cancel: cancel,
 		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch, sessionLifetime: session.ctx}

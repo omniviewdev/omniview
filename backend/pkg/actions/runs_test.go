@@ -40,7 +40,7 @@ func TestActionRegistryExpiryReleasesOwnershipAndWork(t *testing.T) {
 		timers = append(timers, timer)
 		return timer
 	}
-	scope := invocation.NewScope(invocation.TrustedUI)
+	scope := invocation.NewScope(invocation.KindWindow)
 	ctx, err := invocation.NewBoundary(nil).Admit(scope.Context(context.Background()), "resource.StreamAction", invocation.Target{Provider: "container"})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestActionRegistryForeignAccessDoesNotReleaseOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.StopAll()
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	if _, err = registry.owned(foreign, handle.id); err == nil {
 		t.Fatal("foreign owner acquired handle")
 	}
@@ -475,7 +475,7 @@ func TestActionAffectedSurvivesLiveCancellation(t *testing.T) {
 			catalog := newRegistryFixture(t, 1, 1)
 			descriptor := &catalog.list[0]
 			descriptor.Streaming, descriptor.Effect, descriptor.Cancellation = true, sdkaction.EffectWrite, sdkaction.CancellationStop
-			ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 			first := actionTestAffectedFrame(1, "private-first-pod")
 			second := actionTestAffectedFrame(2, "private-second-pod")
 			final := &sdkaction.AffectedFrame{Sequence: 3, Final: true, Resources: []sdkaction.AffectedResource{}}

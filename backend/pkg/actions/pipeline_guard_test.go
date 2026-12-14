@@ -44,7 +44,7 @@ func (p *pipelineGuardProvider) StreamAction(_ context.Context, _ resourcev2.Act
 
 func newPipelineGuardHub(t *testing.T, fixture *registryFixture, authorizer invocation.Authorizer) (*Hub, *pipelineGuardProvider, context.Context) {
 	t.Helper()
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	provider := &pipelineGuardProvider{registryTestProvider: &fixture.p}
 	source := fixture.source(ctx)
 	source.Provider = provider

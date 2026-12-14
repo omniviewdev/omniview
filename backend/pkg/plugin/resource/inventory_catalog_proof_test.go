@@ -80,7 +80,7 @@ func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 func TestInventoryCatalogProofRetiresOnlyChangedWindowEvidence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		owner, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+		owner, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 		ordinary := provider.CatalogFunc
 		var ownerCatalogs atomic.Int32
 		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -220,7 +220,7 @@ func catalogWithInventoryPeer() resourcev2.Catalog {
 
 func plannedInventoryCatalogRead(t testing.TB, ctrl *controller, policy EstateInventoryPolicy) (context.Context, *inventorySearchRun, HostEnumerateRequest) {
 	t.Helper()
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(t.Context())
 	const epoch = 1
 	require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), epoch, true))

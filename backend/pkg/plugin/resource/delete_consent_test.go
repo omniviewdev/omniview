@@ -73,7 +73,7 @@ func testNativeDeleteRefusal(t *testing.T, brokerAvailable bool) {
 			return false, nil
 		})))
 	}
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	_, err := ctrl.Mutate(ctx, "p1", request)
 	problem := requireAppError(t, err)
 	require.Equal(t, code, problem.Code)
@@ -96,7 +96,7 @@ func TestDeleteProviderErrorCannotClaimHostRefusal(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	activity := allowTestDelete(t, ctrl)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	_, err := ctrl.Mutate(ctx, "p1", deleteConsentRequest(t, ctrl))
 	requireUnobservedDelete(t, err, "FORBIDDEN", activity)
 	require.Equal(t, 1, dispatches)
@@ -125,7 +125,7 @@ func TestDeleteCatalogFenceErrorAfterDispatchStaysUnknown(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	activity := allowTestDelete(t, ctrl)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	_, err := ctrl.Mutate(ctx, "p1", deleteConsentRequest(t, ctrl))
 	require.True(t, deleted)
 	requireUnobservedDelete(t, err, "UNAVAILABLE", activity)
@@ -223,7 +223,7 @@ func TestDeleteBindsOnlyValidatedReplyIncarnation(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", provider)
 			request := deleteConsentRequest(t, ctrl)
 			request.Reference.Incarnation = nil
-			ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 			result, err := ctrl.Mutate(ctx, "p1", request)
 			start := waitForDeleteConsent(t, history.starts)
 			require.Nil(t, start.Request.Reference.Incarnation)
@@ -265,7 +265,7 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	request.ExpectedRevision = new("original-revision")
 	request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"version": {Kind: "uint64", Uint: "18446744073709551615"}}}
 
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	presented, approve := holdDeleteConsent(ctrl)
 	done := make(chan error, 1)
 	go func() {
@@ -375,7 +375,7 @@ func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	request := deleteConsentRequest(t, ctrl)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	presented, allow := holdDeleteConsent(ctrl)
 	done := make(chan error, 1)
 	go func() {
@@ -427,7 +427,7 @@ func TestHumanWriteRechecksWindowAfterDiscoveryWithoutConsent(t *testing.T) {
 	closeWindow := sync.OnceFunc(func() { window.closing(nil) })
 	provider.GetActionsFunc = func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 		call, _ := invocation.FromContext(ctx)
-		if call.Principal().Origin() == invocation.TrustedUI {
+		if call.Principal().Kind() == invocation.KindWindow {
 			closeWindow()
 		}
 		return []sdkaction.Descriptor{{ID: "update", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}}, nil
@@ -468,7 +468,7 @@ func TestDeleteApprovalCannotDispatchAcrossCatalogChange(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	request := deleteConsentRequest(t, ctrl)
 	presented, approve := holdDeleteConsent(ctrl)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		_, err := ctrl.Mutate(ctx, "p1", request)

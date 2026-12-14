@@ -41,7 +41,7 @@ func TestHeadlessActualGRPCCreationCarriesSelectedConnection(t *testing.T) {
 	ctrl.clients["plugin"] = NewAdapterV1(remote.(sdklogs.Provider))
 	var admittedID string
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-		if principal.Origin() != invocation.ExternalAgent {
+		if principal.Kind() != invocation.KindAgent {
 			t.Error("agent invocation identity changed")
 		}
 		return nil
@@ -53,7 +53,7 @@ func TestHeadlessActualGRPCCreationCarriesSelectedConnection(t *testing.T) {
 		}
 		return bound, admitErr
 	})
-	ctx := invocation.NewScope(invocation.ExternalAgent).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindAgent).Context(context.Background())
 	result, err := ctrl.ReadResourceLogs(ctx, "plugin", sdklogs.CreateSessionOptions{ResourceKey: "pod", ResourceID: "pod", Route: &sdkresource.AccessRoute{Connection: "route"}, Reference: &sdkresource.ResourceReference{Address: sdkresource.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pod", ID: "pod", Scope: []sdkresource.ScopeEntry{}}}})
 	if err != nil {
 		t.Fatal(err)

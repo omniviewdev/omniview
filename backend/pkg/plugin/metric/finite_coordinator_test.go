@@ -104,7 +104,7 @@ func finiteTestController(t *testing.T) (*controller, *finiteTestProvider, conte
 		return invocation.NewBoundary(nil).Admit(ctx, op, invocation.Target{Provider: plugin, Connection: route.Connection, ResourceType: ref.Address.Type, Object: ref.Address.ID})
 	}
 	t.Cleanup(func() { c.finiteCoordinator().shutdown() })
-	return c, p, invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	return c, p, invocation.NewScope(invocation.KindWindow).Context(context.Background())
 }
 func finiteTestSpec(token, object string, ids ...string) MetricsObservationSpec {
 	uid := "uid-" + object
@@ -226,7 +226,7 @@ func TestFiniteObservationCloseBeforeOpenAndSessionOwnership(t *testing.T) {
 		t.Fatal("Open started collection before Attach")
 	default:
 	}
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	require.Error(t, c.AttachMetricsObservation(foreign, "active"))
 	require.NoError(t, c.AttachMetricsObservation(ctx, "active"))
 	finiteTestReceive(t, p.calls)

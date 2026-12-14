@@ -386,7 +386,7 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 
 func TestVisualDemandRefreshUsesReboundSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		catalog, err := visualCatalog(ctx, resourcev2.CatalogRequest{})
 		require.NoError(t, err)

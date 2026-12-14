@@ -124,7 +124,7 @@ func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 	req := awaitSettingsEvent(t, shown)
 	_, caller, err := s.Windows.AdmitCaller(ctx)
 	require.NoError(t, err)
-	require.Equal(t, string(invocation.TrustedUI), req.Origin)
+	require.Equal(t, string(invocation.KindWindow), req.Kind)
 	require.Equal(t, caller.Principal().Owner(), req.SessionID)
 	require.NotEmpty(t, req.InvocationID)
 	require.Equal(t, "settings", req.Stage)

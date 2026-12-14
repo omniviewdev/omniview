@@ -66,7 +66,7 @@ func checkEstateInventoryDispatch(t *testing.T, opts EstateInventoryOptions) {
 	}
 	inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), opts)
 	defer inv.Close()
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	_, err := inv.Attach(owner.Context(t.Context()))
 	require.NoError(t, err)
 	time.Sleep(time.Second)

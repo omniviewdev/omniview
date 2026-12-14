@@ -17,7 +17,7 @@ func TestAuthenticatedWindowsRefusesFallbackAndForeignDocument(t *testing.T) {
 	nativeScope := realm.ScopeForWindow(native)
 	boundary := NewBoundary(nil)
 
-	_, err := boundary.Admit(windows.Context(NewScope(TrustedUI).Context(t.Context())), "resource.SearchObservedResources", Target{})
+	_, err := boundary.Admit(windows.Context(NewScope(KindWindow).Context(t.Context())), "resource.SearchObservedResources", Target{})
 	require.Error(t, err, "an unrelated trusted principal cannot stand in for the caller")
 	_, err = boundary.Admit(windows.Context(nativeCtx), "resource.SearchObservedResources", Target{})
 	require.Error(t, err, "an unmarked fallback window is not a native caller")

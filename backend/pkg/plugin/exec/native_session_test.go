@@ -336,9 +336,9 @@ func TestWindowRealmExecBindingsPreserveWindowAndSessionLifetime(t *testing.T) {
 func TestExecControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		ctrl, provider, _ := nativeSessionController(t)
-		scope := invocation.NewScope(invocation.ExternalAgent)
+		scope := invocation.NewScope(invocation.KindAgent)
 		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-			require.Equal(t, invocation.ExternalAgent, principal.Origin())
+			require.Equal(t, invocation.KindAgent, principal.Kind())
 			require.Equal(t, scope.Principal().Owner(), principal.Owner())
 			return nil
 		}))
@@ -354,7 +354,7 @@ func TestExecControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 		}
 		request, ok := invocation.FromContext(provider.context.Context)
 		require.True(t, ok)
-		require.Equal(t, invocation.ExternalAgent, request.Principal().Origin())
+		require.Equal(t, invocation.KindAgent, request.Principal().Kind())
 		require.Equal(t, scope.Principal().Owner(), request.Principal().Owner())
 	}
 }

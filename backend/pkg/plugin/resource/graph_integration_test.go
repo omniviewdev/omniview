@@ -235,7 +235,7 @@ func TestIntegrationDemandTwoOwnersReleaseIndependently(t *testing.T) {
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	record := demandRecord(t, target.Target, "pod", "peer")
 	service := NewGraphService(ctrl, nil, nil)
-	owners := []context.Context{invocation.NewScope(invocation.TrustedUI).Context(context.Background()), invocation.NewScope(invocation.TrustedUI).Context(context.Background())}
+	owners := []context.Context{invocation.NewScope(invocation.KindWindow).Context(context.Background()), invocation.NewScope(invocation.KindWindow).Context(context.Background())}
 	snapshots := []chan HostGraphObservationSnapshot{make(chan HostGraphObservationSnapshot, 16), make(chan HostGraphObservationSnapshot, 16)}
 	opened := make([]HostGraphObservationOpened, 2)
 	for i := range owners {

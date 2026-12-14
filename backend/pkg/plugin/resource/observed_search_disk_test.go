@@ -45,7 +45,7 @@ func observeDiskRecords(t *testing.T, ctrl *controller, provider *scriptedSource
 func TestObservedDiskSearchDivergentGrantsAndDeliveryRevocation(t *testing.T) {
 	ctrl, _, provider, base := sourceTestFixture(t, observedEvidenceScopedCatalog)
 	configureColdObservedSearch(t, ctrl)
-	blue, green := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	blue, green := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 	blueTarget := observedEvidenceNamespace(blue.Context(t.Context()), t, ctrl, base, "blue")
 	greenTarget := observedEvidenceNamespace(green.Context(t.Context()), t, ctrl, base, "green")
 	grants := map[invocation.Principal]string{
@@ -152,7 +152,7 @@ func TestObservedDiskSearchMergesDistinctLiveAndInventoryRanks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		configureColdObservedSearch(t, ctrl)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		row := func(id string) resourcev2.Record { return sourceTestRecord(target.Target, id, "instance-"+id) }
 		alias, tie := row("cart-legacy"), row("cart-y")
@@ -206,7 +206,7 @@ func TestObservedDiskExactGetRejectsReplacementDisableAndExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		configureColdObservedSearch(t, ctrl)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		old := sourceTestRecord(target.Target, "cart", "initial-instance")
 		replacement := sourceTestRecord(target.Target, "cart", "replacement-instance")
@@ -267,7 +267,7 @@ func TestObservedDiskExactMissAfterDetachRetiresOnlyUnchangedPassiveEvidence(t *
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl, _, provider, target := sourceTestFixture(t)
-			owner := invocation.NewScope(invocation.TrustedUI)
+			owner := invocation.NewScope(invocation.KindWindow)
 			service := NewObservedResourceSearch(ctrl, owner)
 			record := sourceTestRecord(target.Target, "cart", "instance")
 			exact := ObservedResourceScope{ID: "cart"}
@@ -307,7 +307,7 @@ func testObservedDiskExactReplacementFencesContinuation(t *testing.T) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
 	configureColdObservedSearch(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	old := sourceTestRecord(target.Target, "cart", "initial-instance")
 	replacement := sourceTestRecord(target.Target, "cart", "replacement-instance")
@@ -362,7 +362,7 @@ func testObservedDiskExactReplacementFencesContinuation(t *testing.T) {
 func TestObservedDiskGetCatalogMissIsNotAbsence(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	configureColdObservedSearch(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	record := sourceTestRecord(target.Target, "cart", "instance")
 	observeDiskRecords(t, ctrl, provider, owner, target, 1, record)
@@ -401,7 +401,7 @@ func observedDiskRankFixture(t *testing.T, target ResolvedTarget, id string, fir
 func TestObservedDiskSearchFiniteReplacementCannotHideNextRank(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	configureColdObservedSearch(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	first := observedDiskRankFixture(t, target, "Cart", '0')
 	second := observedDiskRankFixture(t, target, "CART", '1')
@@ -462,7 +462,7 @@ func TestObservedDiskPendingCleanupDoesNotBlockSearch(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		configureColdObservedSearch(t, ctrl)
 		peer := admittedReadTarget(t, ctrl, "p1", "another-route", target.Target.Type)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		missing := sourceTestRecord(target.Target, "cart", "missing-instance")
 		fallback := sourceTestRecord(target.Target, "cart-worker", "fallback-instance")
@@ -512,7 +512,7 @@ func TestObservedDiskDelayedMissPreservesNewerExactEvidence(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
 				configureColdObservedSearch(t, ctrl)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				service := NewObservedResourceSearch(ctrl, owner)
 				old := sourceTestRecord(target.Target, "cart", "initial-instance")
 				next := old
@@ -565,7 +565,7 @@ func TestObservedDiskSearchHidesUnacknowledgedReplacement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		configureColdObservedSearch(t, ctrl)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		old := sourceTestRecord(target.Target, "cart", "initial-instance")
 		fallback := sourceTestRecord(target.Target, "cart-worker", "fallback-instance")
@@ -640,7 +640,7 @@ func TestObservedDiskSearchSignalsExpiryAfterScopeUnlink(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _, provider, target := sourceTestFixture(t)
-				owner := invocation.NewScope(invocation.TrustedUI)
+				owner := invocation.NewScope(invocation.KindWindow)
 				record := sourceTestRecord(target.Target, "cart", "instance")
 				observeDiskRecords(t, ctrl, provider, owner, target, 1, record)
 				service := NewObservedResourceSearch(ctrl, owner)
@@ -674,7 +674,7 @@ func TestObservedDiskSearchSignalsExpiryAfterScopeUnlink(t *testing.T) {
 
 func TestObservedDiskSearchKeepsCoverageAtRankedSnapshot(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	first := sourceTestRecord(target.Target, "cart", "instance")
 	added := sourceTestRecord(target.Target, "cart-worker", "another")

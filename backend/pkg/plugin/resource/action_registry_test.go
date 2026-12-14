@@ -34,7 +34,7 @@ func TestActionQuotaCountsPendingAndReleasesFailedOpens(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "flat", setupGRPCProvider(t, provider))
 	request := admittedActionRequest(t, ctrl, "flat", "conn-1", "opaque", "start")
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	var cancels []context.CancelFunc
 	done := make(chan error, 33)
 	opened, drained := 0, 0
@@ -129,7 +129,7 @@ func checkRecordedPublicStreamRelease(t *testing.T, cancellation sdkaction.Cance
 	}
 	native, finish := registerRecordedStream(t, ctrl, descriptor)
 	request := admittedActionRequest(t, ctrl, "native", "conn-1", "opaque", "change")
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	id, err := ctrl.StreamAction(ctx, "native", request)
 	require.NoError(t, err)
 	snapshot, err := ctrl.AttachStreamAction(ctx, id)

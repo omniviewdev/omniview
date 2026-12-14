@@ -79,7 +79,7 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 			return rootTestGet(request), nil
 		}
 	})
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	proof, first, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
 	second, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.Equal(t, proof.Reference, secondSnapshot.Records[0].Record.Reference)
 	waitSourceView(t, events, second.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 
-	otherCtx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	otherCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	otherProof, other, otherStream := openRootFixture(otherCtx, t, ctrl, events, provider, target, "ifSupported", "uid")
 	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", target.Target.Route, otherProof.Reference)
 	require.NoError(t, err)
@@ -351,7 +351,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 			<-release
 		}
 	})
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, openErr)

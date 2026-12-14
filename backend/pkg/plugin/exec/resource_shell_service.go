@@ -18,7 +18,7 @@ func (s *ServiceWrapper) shellCaller(ctx context.Context) (context.Context, shel
 	if err != nil {
 		return nil, shellOwner{}, err
 	}
-	if scope == nil || scope.Principal().Origin() != invocation.TrustedUI {
+	if scope == nil || scope.Principal().Kind() != invocation.KindWindow {
 		return nil, shellOwner{}, shellUnavailable()
 	}
 	return scope.Context(ctx), shellOwner{window: invocation.IdentityOf(window), scope: scope}, nil

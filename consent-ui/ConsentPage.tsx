@@ -18,7 +18,7 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
   readonly Scope: Readonly<Record<string, string>> | null;
 };
 type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
-  readonly origin: 'trusted-ui' | 'external-agent';
+  readonly kind: 'window' | 'agent';
   readonly providerDeclared: boolean;
   /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
   readonly label?: string;
@@ -62,7 +62,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
   const { stage } = data;
-  if ((data.origin !== 'trusted-ui' && data.origin !== 'external-agent')
+  if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
     || (data.label !== undefined && typeof data.label !== 'string')
     || !requestFields.every(field => typeof data[field] === 'string')
@@ -78,7 +78,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   }
 
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
-    || request.origin !== 'trusted-ui' || !request.target.Provider || data.pluginID !== request.target.Provider
+    || request.kind !== 'window' || !request.target.Provider || data.pluginID !== request.target.Provider
     || (request.effect !== 'write' && request.effect !== 'destructive')
     || request.providerDeclared !== (stage !== 'resource-delete')
     || (stage === 'resource-delete' && request.effect !== 'destructive')) {

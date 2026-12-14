@@ -252,7 +252,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		}
 		return nil
 	}
-	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.TrustedUI), boundary, backend, settings, nil, nil, logging.Default())
+	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.KindWindow), boundary, backend, settings, nil, nil, logging.Default())
 	reach, locates := historyReach(options.located...)
 	service.reach = reach
 	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates}
@@ -421,7 +421,7 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.Host), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
+		invocation.NewScope(invocation.KindHost), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, connectionErr := service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection()})
@@ -434,7 +434,7 @@ func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 func TestGraphHistoryHasNoReachUntilTheIngestGivesIt(t *testing.T) {
 	backend := newHistoryBackend()
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 

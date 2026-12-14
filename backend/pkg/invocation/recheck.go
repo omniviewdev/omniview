@@ -16,13 +16,15 @@ type windowLifetime struct {
 	current func() bool
 }
 
-func newWindowScope(lookup func(string) application.Window, client string, window application.Window) *Scope {
+// ForWindow issues the principal of one window of the host: a native window, or a browser page when client names it.
+// Its lifetime ends when the window's scope retires, and with a client, also when lookup stops naming the window.
+func ForWindow(lookup func(string) application.Window, client string, window application.Window) *Scope {
 	ctx, cancel := context.WithCancel(context.Background())
 	lifetime := &windowLifetime{ctx: ctx, cancel: cancel, current: nil}
 	if client != "" {
 		lifetime.current = func() bool { return lookup(client) == window }
 	}
-	scope := NewScope(TrustedUI)
+	scope := NewScope(KindWindow)
 	scope.principal.window = lifetime
 	return scope
 }

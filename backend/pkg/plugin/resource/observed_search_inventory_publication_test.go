@@ -93,7 +93,7 @@ func addInventoryPublicationReport(ctx context.Context, t *testing.T, ctrl *cont
 func TestInventoryPublicationPendingReplacementFencesFinitePage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		run := inventoryProofStart(t, ctrl, owner, target, 1)
 		defer run.Close()
@@ -170,7 +170,7 @@ func TestInventoryPublicationMutationDoesNotBlockSearchOrReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
 		allowTestDelete(t, ctrl)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		inv, detach := addInventoryPublicationReport(ctx, t, ctrl)
 		run := inventoryProofStart(t, ctrl, owner, target, 1)
@@ -213,7 +213,7 @@ func TestInventoryPublicationMutationDoesNotBlockSearchOrReport(t *testing.T) {
 func TestInventoryPublicationWatchFramesDoNotWaitForDeletion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
 		defer closeView()
@@ -254,7 +254,7 @@ func deleteInventoryPublicationRecord(ctx context.Context, ctrl *controller, tar
 func TestInventoryPublicationAllocationDoesNotBlockEpochRetirement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner, pending := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+		owner, pending := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 		inv, _ := addInventoryPublicationReport(owner.Context(t.Context()), t, ctrl)
 		run := inventoryProofStart(t, ctrl, owner, target, 1)
 		defer run.Close()
@@ -299,7 +299,7 @@ func TestInventoryPublicationAllocationDoesNotBlockEpochRetirement(t *testing.T)
 func TestInventoryPublicationReauthorizesAfterContradictionCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		inv, _ := addInventoryPublicationReport(ctx, t, ctrl)
 		doomed := sourceTestRecord(target.Target, "doomed", "removed")
@@ -371,7 +371,7 @@ func testInventoryPublicationRecount(t *testing.T, keep bool) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
 	allowTestDelete(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(t.Context())
 	inv, _ := addInventoryPublicationReport(ctx, t, ctrl)
 	doomed := sourceTestRecord(target.Target, "doomed", "retired")
@@ -425,7 +425,7 @@ func TestInventoryPublicationQuotaStopsMixedCursor(t *testing.T) {
 			return page, nil
 		}
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		_, err = inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Partial == 1 && r.Running+r.Pending == 0 })

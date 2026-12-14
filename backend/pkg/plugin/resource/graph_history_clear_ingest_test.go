@@ -80,7 +80,7 @@ func newClearReachRig(t *testing.T, root *appstate.ScopedRoot) *clearReachRig {
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	rig.ingest.details = details
 	rig.service = NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
+		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
 	return &clearReachRig{reachRig: rig, history: history, details: details}
 }
 

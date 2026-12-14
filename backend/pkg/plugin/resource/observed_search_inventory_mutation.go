@@ -399,7 +399,7 @@ func (st *observedSearchStore) noteInventoryRemovalLocked(actor *observedSearchA
 // passive observation. Only the calling window's proof is affected.
 func (c *controller) observeInventoryMutation(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.MutationRequest, ref resourcev2.ResourceReference) {
 	caller, ok := invocation.FromContext(ctx)
-	if !ok || caller.Principal().Origin() != invocation.TrustedUI {
+	if !ok || caller.Principal().Kind() != invocation.KindWindow {
 		return
 	}
 	address, err := sourceReferenceKey(ref)

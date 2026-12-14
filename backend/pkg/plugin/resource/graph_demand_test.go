@@ -40,7 +40,7 @@ func TestGraphDemandPopulationUsesOriginalOperationAndRejectsDeniedScope(t *test
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	record := sourceTestRecord(target.Target, "pod", "")
-	original := invocation.NewScope(invocation.TrustedUI)
+	original := invocation.NewScope(invocation.KindWindow)
 	seen := false
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
 		require.Equal(t, original.Principal(), p)
@@ -217,7 +217,7 @@ func TestGraphObservationOtherOwnerCannotActivateOrClose(t *testing.T) {
 	request := HostGraphObservationRequest{ClientToken: uuid.NewString(), PluginID: "p1", Route: target.Target.Route, Reference: record.Reference, Kind: "related", Direction: "outgoing"}
 	opened, err := service.openObservation(testInvocationContext(), context.Background(), request, func(HostGraphObservationSnapshot) {})
 	require.NoError(t, err)
-	other := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	other := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	require.Error(t, service.syncObservation(other, opened.ObservationID))
 	require.NoError(t, service.closeObservation(other, opened.ObservationID))
 	service.mu.Lock()
@@ -351,7 +351,7 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 		return nil, nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(context.Background())
 	_, err = ctrl.StartConnection(ctx, "p1", "conn-1")
 	require.NoError(t, err)
@@ -369,7 +369,7 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 	ctrl.sources.mu.Unlock()
 	nativeRequest, ok := invocation.FromContext(nativeCtx)
 	require.True(t, ok)
-	require.Equal(t, invocation.Host, nativeRequest.Principal().Origin())
+	require.Equal(t, invocation.KindHost, nativeRequest.Principal().Kind())
 	require.Equal(t, "resource.OpenSourceView", nativeRequest.Operation())
 	target, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{Route: native.request.Target.Route, Type: native.request.Target.Type, Representation: "native"})
 	require.NoError(t, err)

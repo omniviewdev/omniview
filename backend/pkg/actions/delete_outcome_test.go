@@ -212,7 +212,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	var batchID string
 	var dispatched []string
 	childIDs := make(map[string]string, len(ids))
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
 	result, err := hub.RunNativeDeleteBatch(ctx, plugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 		batch, _ := invocation.FromContext(ctx)
 		batchID = batch.ID()

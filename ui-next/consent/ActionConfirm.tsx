@@ -60,7 +60,7 @@ export function ActionConfirm({ request, onDecision, onContentHeight }: ActionCo
   const message = visibleText(request.message.trim()) || CONSENT_MESSAGE;
   const confirmLabel = visibleText((request.label ?? '').trim()) || CONSENT_ALLOW;
   const isDestructive = request.effect === 'destructive';
-  const isAgent = request.origin === 'external-agent';
+  const isAgent = request.kind === 'agent';
 
   return (
     <div ref={root} className={styles.root} role="alertdialog" aria-labelledby={titleId} aria-describedby={messageId}>

@@ -80,13 +80,13 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 		return nil
 	}
 	registerMockPlugin(ctrl, "hypervisor", setupGRPCProvider(t, provider))
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	id, err := ctrl.StreamAction(ctx, "hypervisor", admittedActionRequest(t, ctrl, "hypervisor", "conn", "opaque", "start"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ctrl.AttachStreamAction(invocation.NewScope(invocation.TrustedUI).Context(context.Background()), id); err == nil {
+	if _, err = ctrl.AttachStreamAction(invocation.NewScope(invocation.KindWindow).Context(context.Background()), id); err == nil {
 		t.Fatal("foreign owner attached")
 	}
 	if len(emitter.EventsWithKey("action/stream/"+id)) != 0 {
@@ -224,7 +224,7 @@ func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) 
 		return ctx.Err()
 	}
 	registerMockPlugin(ctrl, "flat", setupGRPCProvider(t, provider))
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx, cancel := context.WithCancel(owner.Context(context.Background()))
 	id, err := ctrl.StreamAction(ctx, "flat", admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start"))
 	if err != nil {

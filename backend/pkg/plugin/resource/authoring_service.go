@@ -163,7 +163,7 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 		EnvironmentRevision:    resourceauthoring.EnvironmentRevision(environment.Revision, request.Declarations),
 		AccessGeneration: resourceauthoring.AccessGeneration(
 			generation.generationID, target.Route.Connection, strconv.FormatUint(epoch.Epoch, 10),
-			string(principal.Origin()), principal.Owner(), principal.Generation()),
+			string(principal.Kind()), principal.Owner(), principal.Generation()),
 	}
 	if resolution.Binding.Revision != nil {
 		identity.SchemaRevision = *resolution.Binding.Revision

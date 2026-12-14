@@ -138,7 +138,7 @@ func catalogInventoryFullPage(req resourcev2.EnumerateRequest) (resourcev2.Sourc
 func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "ready", "unstarted")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		provider.CatalogFunc = catalogInventoryMixedDefinition
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 			if operation == "resource.ScopeValues" && target.Scope["dimension"] == "queue" {
@@ -184,7 +184,7 @@ func TestEstateInventoryBroadCatalogProofPreservesBothIncarnations(t *testing.T)
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
 		allowTestDelete(t, ctrl)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		realm, slot, filter := resourcev2.Dimension{Name: "realm"}, resourcev2.Dimension{Name: "slot", AllowEmpty: true}, resourcev2.Dimension{Name: "filter"}
 		get := resourcev2.QueryScope{catalogInventoryAny("realm"), catalogInventoryAny("filter")}
 		enumerate := resourcev2.QueryScope{catalogInventoryAny("realm"), catalogInventoryOneOf("filter", "live")}
@@ -288,7 +288,7 @@ func TestEstateInventoryCatalogContinuesPastActiveScopeBudget(t *testing.T) {
 			}
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PagePace: MinEstateInventoryPagePace})
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -309,7 +309,7 @@ func TestEstateInventoryRequalifiesRetainedScopesOutsideUnfingerprintedTour(t *t
 		var plans atomic.Int32
 		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
-			if call.Principal().Origin() == invocation.TrustedUI && call.Operation() == "resource.Catalog" && plans.Add(1) == 2 {
+			if call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" && plans.Add(1) == 2 {
 				close(entered)
 				<-release
 			}
@@ -322,7 +322,7 @@ func TestEstateInventoryRequalifiesRetainedScopesOutsideUnfingerprintedTour(t *t
 			return estateTestPage(req, req.Target.Type, nil), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PagePace: MinEstateInventoryPagePace})
 		defer inv.Close()
 		defer resume()
@@ -379,7 +379,7 @@ func TestEstateInventoryExplicitEmptyPolicyDoesNotAcquire(t *testing.T) {
 			return estateTestPage(req, "excluded-by-policy", nil), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return []EstateInventoryRule{} })
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -418,7 +418,7 @@ func TestEstateInventoryIntersectsLargeFiniteCatalogScopes(t *testing.T) {
 			return observedEvidencePage(row), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(nil)
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -486,7 +486,7 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 	t.Helper()
 	ctrl, provider := estateTestProvider(t, "route")
 	allowTestDelete(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	const shared, missing, deleted = "selector-proof-shared", "selector-proof-missing", "selector-proof-deleted"
 	filter := resourcev2.Dimension{Name: "filter"}
 	var identity []resourcev2.Dimension

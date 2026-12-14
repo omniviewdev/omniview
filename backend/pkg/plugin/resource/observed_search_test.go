@@ -47,7 +47,7 @@ func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testin
 		record.Body.Map["password"] = resourcev2.Value{Kind: "string", String: "search-leak-sentinel"}
 		return resourcev2.SourcePage{Records: []resourcev2.Record{record}, Count: resourcev2.Count{Kind: "exact", Value: new("1")}, Coverage: record.Coverage, Consistency: resourcev2.ConsistencyBestEffort}, nil
 	}
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	for _, target := range []ResolvedTarget{first, second} {
 		_, err := ctrl.Enumerate(owner.Context(t.Context()), "p1", HostEnumerateRequest{TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 1}})
@@ -89,11 +89,11 @@ func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testin
 	remaining := searchObserved(t, service, "cart", ObservedResourceScope{RankingContext: firstHint})
 	require.Len(t, remaining.Hits, 1)
 	require.Equal(t, "CartWorker", remaining.Hits[0].ID, "revoked exact match cannot consume the result cap")
-	otherWindow := NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.TrustedUI))
+	otherWindow := NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.KindWindow))
 	require.Empty(t, searchObserved(t, otherWindow, "cart", ObservedResourceScope{RankingContext: firstHint}).Hits)
 	_, err := otherWindow.ResolveObservedResource(t.Context(), matches.Hits[0].Handle)
 	require.Error(t, err)
-	_, err = NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.ExternalAgent)).SearchObservedResources(t.Context(), "cart", 1, ObservedResourceScope{RankingContext: firstHint})
+	_, err = NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.KindAgent)).SearchObservedResources(t.Context(), "cart", 1, ObservedResourceScope{RankingContext: firstHint})
 	require.Error(t, err)
 	require.Equal(t, before, calls.Load(), "search, including rejected calls, must use only local observations")
 	require.Empty(t, provider.opens, "search may not start a watch")
@@ -102,7 +102,7 @@ func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testin
 func TestObservedSearchRanksExactObservedRouteAndScope(t *testing.T) {
 	const kind = "native::Pod"
 	ctrl, _ := newTestControllerWithEmitter(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	for _, pluginID := range []string{"p1", "p2"} {
 		registerMockPlugin(ctrl, pluginID, observedSearchRankingProvider(pluginID, kind))
@@ -225,7 +225,7 @@ func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
 		return records[0], nil
 	}
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	result := searchObserved(t, service, `scope:"east team" "Cart worker"`, ObservedResourceScope{})
 	require.Empty(t, result.Hits)
@@ -259,7 +259,7 @@ func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 func TestObservedSearchWatchPublishesOnlyCommittedRowsAndRetiresHandles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
@@ -307,7 +307,7 @@ func TestObservedSearchWatchPublishesOnlyCommittedRowsAndRetiresHandles(t *testi
 func TestObservedSearchResolveRechecksExactIdentityRevokeResetAndExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		record := sourceTestRecord(target.Target, "Cart", "uid-1")
@@ -382,7 +382,7 @@ func TestObservedSearchResolveRechecksExactIdentityRevokeResetAndExpiry(t *testi
 func TestObservedSearchDoesNotDeliverAfterWindowRetirement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		record := sourceTestRecord(target.Target, "Cart", "uid-1")
@@ -428,7 +428,7 @@ func TestObservedSearchDoesNotDeliverAfterWindowRetirement(t *testing.T) {
 
 func TestObservedSearchOversizedNamesArePartialAndNativeDenialRetiresPages(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(t.Context())
 	service := NewObservedResourceSearch(ctrl, owner)
 	oversized := strings.Repeat("a", maxObservedSearchNameBytes+1)
@@ -467,7 +467,7 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 				return out, err
 			}
 		})
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
 		entered, release := make(chan struct{}), make(chan struct{})
 		const deniedCall = 2
@@ -544,7 +544,7 @@ func TestObservedSearchResolutionPreservesListProofAndPinsCatalog(t *testing.T) 
 		}
 		return nil
 	}))
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	record := sourceTestRecord(target.Target, "Cart", "uid-1")
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
@@ -581,7 +581,7 @@ func TestObservedSearchOverlappingConnectionsBeforeResultCap(t *testing.T) {
 	ctrl, _, provider, first := sourceTestFixture(t)
 	// These routes share a folded engine facet, but not a host scope.
 	peer := admittedReadTarget(t, ctrl, "p1", "CONN-1", first.Target.Type)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		records := []resourcev2.Record{
@@ -628,7 +628,7 @@ func TestObservedSearchStopFencesOnlyOneConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, first := sourceTestFixture(t)
 		peer := admittedReadTarget(t, ctrl, "p1", "other", first.Target.Type)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, owner)
 		input := func(target ResolvedTarget) HostEnumerateRequest {
@@ -707,9 +707,9 @@ func TestObservedSearchStopFencesOnlyOneConnection(t *testing.T) {
 func TestObservedSearchNativeStoppedGetRetiresOnlyItsRoute(t *testing.T) {
 	ctrl, _, provider, first := sourceTestFixture(t)
 	peer := admittedReadTarget(t, ctrl, "p1", "other", first.Target.Type)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
-	observer := invocation.NewScope(invocation.TrustedUI)
+	observer := invocation.NewScope(invocation.KindWindow)
 	otherWindow := NewObservedResourceSearch(ctrl, observer)
 	provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		records := []resourcev2.Record{sourceTestRecord(request.Target, "Cart", "uid-1"), sourceTestRecord(request.Target, "CartWorker", "uid-2")}
@@ -746,7 +746,7 @@ func TestObservedSearchNativeStoppedGetRetiresOnlyItsRoute(t *testing.T) {
 func TestObservedSearchSharedCapacityAdmitsLateRouteWithoutThrashing(t *testing.T) {
 	ctrl, _, provider, hot := sourceTestFixture(t)
 	late := admittedReadTarget(t, ctrl, "p1", "other", hot.Target.Type)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(t.Context())
 	service := NewObservedResourceSearch(ctrl, owner)
 	const (

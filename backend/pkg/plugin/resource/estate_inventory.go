@@ -231,7 +231,7 @@ func (s *EstateInventory) Attach(ctx context.Context) (func(), error) {
 	}
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
-	if principal.Origin() != invocation.TrustedUI {
+	if principal.Kind() != invocation.KindWindow {
 		return nil, resourcev2.NewError("FORBIDDEN", "Inventory requires a native window principal.")
 	}
 	s.attachments.Lock()

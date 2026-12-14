@@ -161,7 +161,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 	actor, ok := invocation.FromContext(trusted)
 	require.True(t, ok)
 	f.policy.AuthorizeFunc = func(p invocation.Principal, op string, target invocation.Target) error {
-		if p.Origin() != invocation.TrustedUI || (op == "resource.Get" && ((!f.policy.all.Load() && target.Object == "secret") || (f.deniedRoot.Load() && target.ResourceType == brokerRootType))) || (op == "resource.Enumerate" && target.ResourceType == brokerRestrictedType) {
+		if p.Kind() != invocation.KindWindow || (op == "resource.Get" && ((!f.policy.all.Load() && target.Object == "secret") || (f.deniedRoot.Load() && target.ResourceType == brokerRootType))) || (op == "resource.Enumerate" && target.ResourceType == brokerRestrictedType) {
 			return errors.New("private denial reason")
 		}
 		return nil

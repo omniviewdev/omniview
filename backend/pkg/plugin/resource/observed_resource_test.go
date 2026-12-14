@@ -189,7 +189,7 @@ func TestObservedProjectionGuardReauthorizesOwnerAndPolicy(t *testing.T) {
 	}))
 	_, guard, err := ctrl.ReadObservedResource(testInvocationContext(), "p1", session.target.Route, record.Reference, []string{"/name"})
 	require.NoError(t, err)
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	require.Error(t, guard(foreign))
 	_, _, err = ctrl.ReadObservedResource(foreign, "p1", session.target.Route, record.Reference, []string{"/name"})
 	require.Error(t, err)

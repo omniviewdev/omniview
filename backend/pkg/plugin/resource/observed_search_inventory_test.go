@@ -84,7 +84,7 @@ func (run *inventorySearchRun) retainedCoverage(allScans bool) inventoryRetained
 
 func TestInventoryProofDisableKeepsIndependentWindowEvidence(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	window, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, window)
 	shared := sourceTestRecord(target.Target, "shared-cart", "one")
 	only := sourceTestRecord(target.Target, "inventory-cart", "two")
@@ -124,7 +124,7 @@ func TestInventoryProofDisableKeepsIndependentWindowEvidence(t *testing.T) {
 func TestInventoryProofDoesNotSpendForegroundCapacity(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	configureColdObservedSearch(t, ctrl)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	const rowCost, nameBytes = 16 << 10, 440
 	sizedRecord := func(prefix string) resourcev2.Record {
@@ -185,7 +185,7 @@ func TestInventoryProofDoesNotSpendForegroundCapacity(t *testing.T) {
 func TestInventoryProofExpiresWithoutRenewingPassiveEvidence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, window)
 		passiveFirst := sourceTestRecord(target.Target, "older-cart", "one")
 		inventoryFirst := sourceTestRecord(target.Target, "newer-cart", "two")
@@ -216,7 +216,7 @@ func TestInventoryProofExpiresWithoutRenewingPassiveEvidence(t *testing.T) {
 func TestInventoryProofRejectsStaleCursorRowsAfterWatchChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(t.Context())
 		service := NewObservedResourceSearch(ctrl, window)
 		deleted := sourceTestRecord(target.Target, "deleted-cart", "gone")
@@ -257,7 +257,7 @@ func TestInventoryProofRejectsStaleCursorRowsAfterWatchChanges(t *testing.T) {
 
 func TestInventoryProofReportsUnretainedRowsBeforeResultLimit(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, window)
 	run := inventoryProofStart(t, ctrl, window, target, 1)
 	defer run.Close()
@@ -279,7 +279,7 @@ func TestInventoryProofReportsUnretainedRowsBeforeResultLimit(t *testing.T) {
 func TestInventoryProofDisableKeepsLiveAlias(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		window := invocation.NewScope(invocation.TrustedUI)
+		window := invocation.NewScope(invocation.KindWindow)
 		ctx := window.Context(t.Context())
 		run := inventoryProofStart(t, ctrl, window, target, 1)
 		defer run.Close()
@@ -303,7 +303,7 @@ func TestInventoryProofDisableKeepsLiveAlias(t *testing.T) {
 func TestInventoryProofNativeMutationFencesLaterCursorPages(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	allowTestDelete(t, ctrl)
-	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	window, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 	run := inventoryProofStart(t, ctrl, window, target, 1)
 	defer run.Close()
 	record := sourceTestRecord(target.Target, "deleted-cart", "instance")
@@ -342,7 +342,7 @@ func TestInventoryProofInFlightPageCannotSurviveRevocation(t *testing.T) {
 func testInventoryProofInFlightPageRevocation(t *testing.T, reason string) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(t.Context())
 	var denied atomic.Bool
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, operation string, selected invocation.Target) error {
@@ -419,7 +419,7 @@ func testInventoryProofInFlightPageRevocation(t *testing.T, reason string) {
 
 func TestInventoryProofClaimsOnlyRetainedRowsAcrossRefreshes(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return observedEvidencePage(sourceTestRecord(target.Target, "old-cart", "one")), nil
 	}
@@ -446,7 +446,7 @@ func TestInventoryProofClaimsOnlyRetainedRowsAcrossRefreshes(t *testing.T) {
 func TestInventoryProofPressureDistinguishesCapacityFromOmissions(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	openInventoryTestDisk(t, ctrl, MinEstateDiskBytes)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	run := inventoryProofStart(t, ctrl, window, target, 1)
 	defer run.Close()
 	name := func(i int) string {
@@ -507,7 +507,7 @@ func testInventoryProofMissingExactGet(t *testing.T, proof string) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
 	configureColdObservedSearch(t, ctrl)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	run := inventoryProofStart(t, ctrl, window, target, 1)
 	defer run.Close()
 	record := sourceTestRecord(target.Target, "removed-cart", "instance")
@@ -569,7 +569,7 @@ func testInventoryProofMissingExactGet(t *testing.T, proof string) {
 func TestInventoryProofPolicyEligibilityPrecedesResultTruncation(t *testing.T) {
 	ctrl, _, provider, first := sourceTestFixture(t)
 	second := admittedReadTarget(t, ctrl, "p1", "conn-2", first.Target.Type)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	var denied atomic.Bool
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		if denied.Load() && operation == inventoryAttachOperation && target.Connection == first.Target.Route.Connection {
@@ -609,7 +609,7 @@ func TestInventoryProofPolicyEligibilityPrecedesResultTruncation(t *testing.T) {
 
 func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
 	ctrl, _, provider, wide := sourceTestFixture(t, observedEvidenceScopedCatalog)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(t.Context())
 	catalog, catalogErr := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: wide.Target.Route, Refresh: false})
 	require.NoError(t, catalogErr)
@@ -660,7 +660,7 @@ func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
 func TestInventoryProofDelayedFinitePageKeepsNewerDiskIncarnation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		ctx := owner.Context(t.Context())
 		run := inventoryProofStart(t, ctrl, owner, target, 1)
 		defer run.Close()
@@ -716,7 +716,7 @@ func TestInventoryProofDelayedFinitePageKeepsNewerDiskIncarnation(t *testing.T) 
 
 func TestInventoryProofStorageErrorKeepsOnlyPassiveEvidence(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	observeActivationRecord(t, ctrl, provider, owner, target, sourceTestRecord(target.Target, "passive", "keep"))
 	run := inventoryProofStart(t, ctrl, owner, target, 1)
 	defer run.Close()
@@ -754,7 +754,7 @@ func testInventoryProofAcknowledgement(t *testing.T, reason string) {
 	if reason == "mutation" {
 		allowTestDelete(t, ctrl)
 	}
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(t.Context())
 	passive := sourceTestRecord(target.Target, "independent", "passive")
 	observeActivationRecord(t, ctrl, provider, owner, target, passive)

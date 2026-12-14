@@ -80,7 +80,7 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	}
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
-	if principal.Origin() != invocation.TrustedUI {
+	if principal.Kind() != invocation.KindWindow {
 		return nil, resourcev2.NewError("FORBIDDEN", "Inventory requires an authenticated host window.")
 	}
 	run, allocation, err := c.prepareInventoryRun(ctx, principal, key, target, admission.generation, proof, shape)

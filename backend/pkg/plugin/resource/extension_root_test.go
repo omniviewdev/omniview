@@ -52,7 +52,7 @@ func rootTestGet(request resourcev2.GetRequest) resourcev2.Record {
 
 func TestExtensionRootOwnsWindowRouteAndLiveMember(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	window := invocation.NewScope(invocation.TrustedUI)
+	window := invocation.NewScope(invocation.KindWindow)
 	ctx := window.Context(context.Background())
 	var gets atomic.Int32
 	provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
@@ -81,7 +81,7 @@ func TestExtensionRootOwnsWindowRouteAndLiveMember(t *testing.T) {
 		require.Zero(t, deniedRoute)
 		require.Nil(t, deniedGuard)
 	}
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	denied(foreign, "p1", proof)
 	require.Error(t, guard(foreign))
 	denied(context.Background(), "p1", proof)
@@ -126,7 +126,7 @@ func TestExtensionRootOwnsWindowRouteAndLiveMember(t *testing.T) {
 
 func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	var deny atomic.Bool
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, t invocation.Target) error {
 		if _, derived := t.Scope["query-scope"]; op == "resource.Get" && derived && deny.Load() {
@@ -188,7 +188,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 
 func TestExtensionRootPinsGetToWitnessedRouteBeforeDispatch(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	var retire, retired atomic.Bool
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, _ invocation.Target) error {
 		if op == "resource.Get" && retire.CompareAndSwap(true, false) {
@@ -219,7 +219,7 @@ func TestExtensionRootPinsGetToWitnessedRouteBeforeDispatch(t *testing.T) {
 
 func TestExtensionRootRejectsSameWindowSameUIDReplayBeforeGet(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	proof, view, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
 	var gets int
 	provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
@@ -255,7 +255,7 @@ func TestExtensionRootRejectsSameWindowSameUIDReplayBeforeGet(t *testing.T) {
 
 func TestExtensionRootFencesMemberChangedDuringGet(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	proof, view, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
 	provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := rootTestGet(request)
@@ -282,7 +282,7 @@ func TestExtensionRootWatchCancelsOnlyItsNativeDemand(t *testing.T) {
 	for _, loss := range []string{"member", "removal", "failure", "resync", "close", "window"} {
 		t.Run(loss, func(t *testing.T) {
 			ctrl, events, provider, target := sourceTestFixture(t)
-			window := invocation.NewScope(invocation.TrustedUI)
+			window := invocation.NewScope(invocation.KindWindow)
 			ctx := window.Context(context.Background())
 			proof, view, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid")
 			retired, retire := context.WithCancel(ctx)

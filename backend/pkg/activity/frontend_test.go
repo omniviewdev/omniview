@@ -28,7 +28,7 @@ func frontendCaller(id uint) context.Context {
 
 func TestFrontendRequiresNativeCallerAndOwnCapability(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	if _, err := frontend.Subscribe(context.Background()); err == nil {
 		t.Fatal("caller without native window admitted")
 	}
@@ -49,7 +49,7 @@ func TestFrontendRequiresNativeCallerAndOwnCapability(t *testing.T) {
 
 func TestFrontendRejectsCancellationAndTypedTaskData(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	caller := frontendCaller(1)
 	session, subscribeErr := frontend.Subscribe(caller)
 	if subscribeErr != nil {
@@ -75,7 +75,7 @@ func TestFrontendRejectsCancellationAndTypedTaskData(t *testing.T) {
 
 func TestFrontendLeaseDoesNotCrossDocumentsOrOwnNativeWork(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	caller := frontendCaller(1)
 	oldDocument, err := frontend.Subscribe(caller)
 	if err != nil {
@@ -123,7 +123,7 @@ func TestFrontendLeaseDoesNotCrossDocumentsOrOwnNativeWork(t *testing.T) {
 
 func TestUnsubscribeDoesNotFinishReportOnlyTask(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	caller := frontendCaller(1)
 	session, err := frontend.Subscribe(caller)
 	if err != nil {
@@ -155,7 +155,7 @@ func encodeActivitySpec(t *testing.T, spec sdk.Spec) string {
 
 func TestFrontendCapabilityNeverEntersPersistedOwner(t *testing.T) {
 	service, root := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	caller := frontendCaller(1)
 	session, err := frontend.Subscribe(caller)
 	if err != nil {
@@ -177,7 +177,7 @@ type activityOtherKindWindow struct{ activityTestWindow }
 
 func TestFrontendCapabilityIsBoundToWindowKindAndID(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	native := frontendCaller(1)
 	other := context.WithValue(context.Background(), application.WindowKey, activityOtherKindWindow{activityTestWindow{id: 1}})
 	session, err := frontend.Subscribe(native)
@@ -209,7 +209,7 @@ func TestFrontendCapabilityIsBoundToWindowKindAndID(t *testing.T) {
 // issued to the document stays valid for the document through all of them, and for nothing else.
 func TestFrontendSessionStaysWithItsDocumentAcrossWindows(t *testing.T) {
 	service, _ := testService(t)
-	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.KindWindow)}
 	document := func(window uint, page string) context.Context {
 		return invocation.WithPage(frontendCaller(window), page)
 	}

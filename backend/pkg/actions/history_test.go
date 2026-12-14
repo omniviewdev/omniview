@@ -283,7 +283,7 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 	})))
 	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
 	target.Action = "delete"
-	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "resource.Mutate", target)
+	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Mutate", target)
 	require.NoError(t, err)
 	var previous RunStart
 	for _, consentDigest := range []string{"old-catalog", "new-catalog"} {

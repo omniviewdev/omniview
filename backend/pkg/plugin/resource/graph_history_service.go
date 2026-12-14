@@ -295,7 +295,7 @@ func (s *GraphHistoryService) admitTarget(ctx context.Context, operation string,
 	if err != nil {
 		return admitted, err
 	}
-	err = requireTrustedUI(admitted)
+	err = requireWindow(admitted)
 	finishResource(admitted, &err)
 	return admitted, err
 }
@@ -314,7 +314,7 @@ func (s *GraphHistoryService) admitReference(ctx context.Context, operation, plu
 }
 
 func (s *GraphHistoryService) checkReference(admitted context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) error {
-	if err := requireTrustedUI(admitted); err != nil {
+	if err := requireWindow(admitted); err != nil {
 		return err
 	}
 	if err := resourcev2.ValidateAddress(reference.Address); err != nil {
@@ -326,10 +326,10 @@ func (s *GraphHistoryService) checkReference(admitted context.Context, pluginID 
 	return s.validateReference(admitted, pluginID, route, reference)
 }
 
-// requireTrustedUI refuses a caller that is not a window of the host that owns the call.
-func requireTrustedUI(ctx context.Context) error {
+// requireWindow refuses a caller that is not a window of the host that owns the call.
+func requireWindow(ctx context.Context) error {
 	request, admitted := invocation.FromContext(ctx)
-	if !admitted || request.Principal().Origin() != invocation.TrustedUI || !request.OwnedBy(ctx) {
+	if !admitted || request.Principal().Kind() != invocation.KindWindow || !request.OwnedBy(ctx) {
 		return resourcev2.NewError("FORBIDDEN", "Graph history is read by the host's windows only.")
 	}
 	return nil

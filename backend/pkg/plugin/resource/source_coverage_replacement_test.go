@@ -103,8 +103,8 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 			return resourcev2.SchemaDocument{Reference: ref, Dialect: resourcev2.DialectJSONSchema202012, Document: []byte(observedProjectionSchema)}, nil
 		}
 	})
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
-	otherCtx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	ctx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
+	otherCtx := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	view, s := openCoverageView(ctx, t, ctrl, target)
 	ctrl.sources.mu.Lock()
 	interest := ctrl.sources.viewInterests[view.ViewID]

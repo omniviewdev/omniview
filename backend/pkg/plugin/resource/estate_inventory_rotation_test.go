@@ -55,7 +55,7 @@ func TestEstateInventoryRotatesBoundedScopesWithoutStarvingKinds(t *testing.T) {
 		estateTestStart(t, ctrl, "route")
 		inv := ctrl.ConfigureEstateInventory(estateTestMixedPolicy)
 		defer inv.Close()
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
 		time.Sleep(time.Second)
@@ -116,7 +116,7 @@ func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing
 		estateTestStart(t, ctrl, "route")
 		inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return nil })
 		defer inv.Close()
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		detach, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
 		defer detach()
@@ -154,7 +154,7 @@ func TestEstateInventoryWithdrawsUnscheduledPartitionBeforeDiskPrune(t *testing.
 	}
 	estateTestStart(t, ctrl, "route")
 
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	ctx, cancel := context.WithTimeout(owner.Context(t.Context()), estateInventoryTimeout)
 	defer cancel()
 	const epoch = 1
@@ -259,7 +259,7 @@ func TestEstateInventoryReplansAfterNativeBindingChange(t *testing.T) {
 			return estateTestPage(req, "new-row", nil), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -302,7 +302,7 @@ func TestEstateInventoryReportedStopRequiresFreshHostStart(t *testing.T) {
 			return estateTestPage(req, "known-row", nil), nil
 		}
 		estateTestStart(t, ctrl, "route")
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
@@ -356,7 +356,7 @@ func TestEstateInventoryDeniedRouteAndUnavailablePartitionDoNotBroadenSetup(t *t
 		estateTestStart(t, ctrl, "allowed", "denied")
 		synctest.Wait()
 		before := deniedCalls.Load()
-		owner := invocation.NewScope(invocation.TrustedUI)
+		owner := invocation.NewScope(invocation.KindWindow)
 		inv := ctrl.ConfigureEstateInventory(estateTestMixedPolicy)
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))

@@ -47,7 +47,7 @@ func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string
 		assert.Empty(t, history.sink.violations(), "every frame the ingest sent is within the bounds of the history")
 	})
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
+		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
 	return &reachRig{ingestRig: rig, history: history, service: service, sessions: make(map[string]scriptedSourceOpen)}
 }
 

@@ -16,7 +16,7 @@ import (
 func TestObservedSearchKindPreferences(t *testing.T) {
 	const configType, workloadType = "app::Config", "app::Workload"
 	ctrl, _ := newTestControllerWithEmitter(t)
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	service := NewObservedResourceSearch(ctrl, owner)
 	var calls atomic.Int32
 	for _, plugin := range []string{"p1", "p2"} {

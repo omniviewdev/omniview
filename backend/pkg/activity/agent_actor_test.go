@@ -14,7 +14,7 @@ const actorTestSession = "22222222-2222-4222-8222-222222222222"
 
 func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	s, root := testService(t)
-	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.TrustedUI)}
+	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow)}
 	caller := frontendCaller(1)
 	sub, err := frontend.Subscribe(caller)
 	require.NoError(t, err)

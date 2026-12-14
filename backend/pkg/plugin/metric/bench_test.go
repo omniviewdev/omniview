@@ -158,7 +158,7 @@ func benchFiniteController(b testing.TB) (*controller, context.Context) {
 		return invocation.NewBoundary(nil).Admit(ctx, op, invocation.Target{Provider: plugin, Connection: route.Connection, ResourceType: ref.Address.Type, Object: ref.Address.ID})
 	}
 	b.Cleanup(func() { c.finiteCoordinator().shutdown() })
-	return c, invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	return c, invocation.NewScope(invocation.KindWindow).Context(context.Background())
 }
 
 // benchFiniteSpec is a read of the CPU and memory of `targets` pods, the pods named from first.

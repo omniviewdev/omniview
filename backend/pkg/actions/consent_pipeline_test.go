@@ -70,7 +70,13 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			require.Zero(t, hub.Runs().Count())
 			confirmation := receiveConsentTest(t, presented)
 			require.Equal(t, actionTarget(pipelineGuardPlugin, request), confirmation.Target)
-			require.Equal(t, string(invocation.TrustedUI), confirmation.Origin)
+			require.Equal(t, string(invocation.KindWindow), confirmation.Kind)
+			wire, err := json.Marshal(confirmation)
+			require.NoError(t, err)
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(wire, &fields))
+			require.Equal(t, "window", fields["kind"], "the consent window reads the caller's kind under this key, with these values")
+			require.NotContains(t, fields, "origin")
 			require.Equal(t, string(sdkaction.EffectDestructive), confirmation.Effect)
 			require.Equal(t, "exact", confirmation.Stage)
 			require.True(t, confirmation.ProviderDeclared)
@@ -474,7 +480,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	request := pipelineGuardRequest(fixture)
 	target := actionTarget(pipelineGuardPlugin, request)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(p invocation.Principal, op string, actual invocation.Target) error {
-		if p.Origin() != invocation.ExternalAgent || op != "resource.Action" || actual.Action != target.Action {
+		if p.Kind() != invocation.KindAgent || op != "resource.Action" || actual.Action != target.Action {
 			return errors.New("operation is not the authorized agent action")
 		}
 		return nil
@@ -485,7 +491,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	ids := make(chan string, 1)
 	host.source.Provider = consentOperationIDProvider{pipelineGuardProvider: provider, operationIDs: ids}
 	hub.host = host
-	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	ctx := invocation.NewScope(invocation.KindAgent).Context(t.Context())
 	ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, Effect: string(sdkaction.EffectDestructive),
 		SessionID: "05095e14-58ed-47ae-8174-d13de64b69f2", Target: target,

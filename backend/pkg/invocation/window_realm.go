@@ -283,7 +283,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	scope := newWindowScope(r.browserWindow, client, window)
+	scope := ForWindow(r.browserWindow, client, window)
 	entry := &windowEntry{scope: scope, client: client, browser: nil, absent: 0}
 	if client != "" {
 		entry.browser = window

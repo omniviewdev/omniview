@@ -96,7 +96,7 @@ func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 		wire := strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 		token, err := parseDeleteToken(wire)
 		require.NoError(t, err)
-		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
+		key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
 		require.NoError(t, flights.withdraw(key))
 
 		// The original Run reaches the host only after the withdrawal marker
@@ -126,7 +126,7 @@ func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
 	wire := strconv.FormatInt(time.Now().Add(deleteTokenRetention).UnixMilli(), 10) + "." + nonce
 	token, err := parseDeleteToken(wire)
 	require.NoError(t, err)
-	key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
+	key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
 	err = flights.begin(ctx, key, cancel)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(flights.withdraw(key)))
@@ -140,7 +140,7 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 		wire := strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 		token, err := parseDeleteToken(wire)
 		require.NoError(t, err)
-		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
+		key := deleteFlightKey{owner: invocation.NewScope(invocation.KindWindow).Principal(), plugin: "provider", token: token}
 		require.NoError(t, flights.begin(ctx, key, cancel))
 		time.Sleep(deleteTokenRetention)
 		require.NoError(t, flights.withdraw(key))

@@ -24,7 +24,7 @@ func WithProviderGeneration(ctx context.Context, id string) context.Context {
 
 func humanInvocation(ctx context.Context) bool {
 	request, ok := invocation.FromContext(ctx)
-	return ok && request.Principal().Origin() == invocation.TrustedUI
+	return ok && request.Principal().Kind() == invocation.KindWindow
 }
 
 func watchCancellation(lifetime context.Context, cancel context.CancelFunc) func() bool {
@@ -183,7 +183,7 @@ func (p *pendingConsent) commit() error {
 func (h *Hub) askHumanConsent(ctx context.Context, confirmation Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
-	confirmation.Origin = string(principal.Origin())
+	confirmation.Kind = string(principal.Kind())
 	confirmation.SessionID = principal.Owner()
 	confirmation.InvocationID = request.ID()
 
@@ -213,7 +213,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 	}
 	return Confirmation{
 		ID: "", MCPName: "", PluginID: target.Provider, PluginName: "", ConnectionID: target.Connection, ConnectionName: "",
-		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Origin: "", CredentialID: "", SessionID: "", InvocationID: "",
+		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
 		Stage: "exact", ProviderDeclared: false, Incarnation: instance,
@@ -345,7 +345,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must name at least one resource.")
 	}
 	request, ok := invocation.FromContext(ctx)
-	if !ok || !request.OwnedBy(ctx) || request.Principal().Origin() != invocation.TrustedUI {
+	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
 	}
 	target := request.Target()

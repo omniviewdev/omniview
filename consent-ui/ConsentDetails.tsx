@@ -150,7 +150,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
 }
 
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
-  const isAgent = request.origin === 'external-agent';
+  const isAgent = request.kind === 'agent';
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete';

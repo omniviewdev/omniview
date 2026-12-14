@@ -171,7 +171,7 @@ func windowContext(window *invocation.Scope) context.Context {
 	return window.Context(context.Background())
 }
 
-func newWindow() *invocation.Scope { return invocation.NewScope(invocation.TrustedUI) }
+func newWindow() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }
 
 // watch is a window's interest in the values of zone in conn-1, which the host admitted.
 func (f *scopeWatchFixture) watch(t *testing.T, window *invocation.Scope) string {

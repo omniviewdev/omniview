@@ -83,7 +83,7 @@ func TestExtensionCommandAsksForOneExactChoice(t *testing.T) {
 	require.Equal(t, "command", first.Stage)
 	require.Equal(t, "peer", first.PluginID)
 	require.Equal(t, contract.ContributorName, first.PluginName)
-	require.Equal(t, string(invocation.TrustedUI), first.Origin)
+	require.Equal(t, string(invocation.KindWindow), first.Kind)
 	require.Equal(t, contract.Title, first.Title)
 	require.Equal(t, contract.Body, first.Message)
 	require.Equal(t, contract.Verb, first.Label)
@@ -119,7 +119,7 @@ func TestExtensionCommandRefusesAnythingButTheAdmittedCaller(t *testing.T) {
 	borrowed := context.WithValue(admitted, application.WindowKey, other)
 	for name, ctx := range map[string]context.Context{
 		"host":                invocation.HostContext(t.Context()),
-		"inherited principal": invocation.NewScope(invocation.TrustedUI).Context(t.Context()),
+		"inherited principal": invocation.NewScope(invocation.KindWindow).Context(t.Context()),
 		"Wails fallback":      invocation.WithNativeWindowID(admitted, 0),
 		"mismatched stamp":    invocation.WithNativeWindowID(admitted, first.ID()+1),
 		"borrowed principal":  invocation.WithNativeWindowID(borrowed, other.ID()),

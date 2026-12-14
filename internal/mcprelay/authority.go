@@ -73,10 +73,11 @@ func NewAuthority() *Authority {
 func (a *Authority) Authenticate(ctx context.Context) context.Context {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	session := uuid.NewString()
+	scope := invocation.ForAgent(session)
 	callCtx, cancel := context.WithCancel(scope.Context(ctx))
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
-		credential: a.credential, session: uuid.NewString(), id: uuid.NewString(), epoch: a.epoch}
+		credential: a.credential, session: session, id: uuid.NewString(), epoch: a.epoch}
 	a.calls[c.principal.Owner()] = c
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	return context.WithValue(callCtx, authorityContextKey{}, c)
@@ -220,7 +221,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		a.Record(ctx, "admission-denied")
 		return ctx, errAuthority
 	}
-	scope := invocation.NewScope(invocation.ExternalAgent)
+	scope := invocation.ForAgent(session.id)
 	callCtx, cancel := context.WithCancel(scope.Context(ctx))
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
@@ -388,7 +389,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 }
 
 func unfilteredLocalPrincipal(p invocation.Principal) bool {
-	return p.Origin() == invocation.Host || p.Origin() == invocation.TrustedUI
+	return p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow
 }
 
 // CoversResourceGets describes the same unconditional local policy branch as
@@ -403,7 +404,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if unfilteredLocalPrincipal(p) {
 		return nil
 	}
-	if p.Origin() != invocation.ExternalAgent {
+	if p.Kind() != invocation.KindAgent {
 		return errAuthority
 	}
 	a.mu.Lock()

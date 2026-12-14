@@ -300,7 +300,7 @@ func (c *controller) selectedResourceMetricsCatalog(ctx context.Context, request
 	if err != nil {
 		return nil, err
 	}
-	if identity.Principal().Origin() == invocation.ExternalAgent && (identity.Operation() != "metric.Query" || identity.Target().Provider != request.OwnerPluginID || identity.Target().Connection != request.OwnerConnectionID || identity.Target().ResourceType != request.ResourceKey) {
+	if identity.Principal().Kind() == invocation.KindAgent && (identity.Operation() != "metric.Query" || identity.Target().Provider != request.OwnerPluginID || identity.Target().Connection != request.OwnerConnectionID || identity.Target().ResourceType != request.ResourceKey) {
 		return nil, finiteError("DENIED", "Catalog reads require matching admitted owner authority.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, resourceMetricsTimeout)

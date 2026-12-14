@@ -95,7 +95,7 @@ func TestStreamActionCommittedNativeHandleSurvivesReturnCancellation(t *testing.
 	}
 	registerMockPlugin(ctrl, "native", setupGRPCProvider(t, native))
 
-	owner := invocation.NewScope(invocation.TrustedUI)
+	owner := invocation.NewScope(invocation.KindWindow)
 	openCtx, cancelOpen := context.WithCancel(owner.Context(context.Background()))
 	t.Cleanup(func() {
 		cancelOpen()
@@ -136,7 +136,7 @@ func TestStreamActionCommittedNativeHandleSurvivesReturnCancellation(t *testing.
 	require.Equal(t, 1, runs.Count(), "only the accepted native producer should remain")
 
 	live := owner.Context(context.Background())
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	foreign := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	err = ctrl.CancelStreamAction(foreign, id)
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code, "a foreign owner cannot release the handle")
 	snapshot, err := ctrl.AttachStreamAction(live, id)

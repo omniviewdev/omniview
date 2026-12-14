@@ -282,7 +282,7 @@ func TestAHistoryThatCannotAbandonThePassStaysClosedAndIsToldAgainAtTheNextLook(
 }
 
 func TestOnlyAWindowOfTheHostMayStopAClearing(t *testing.T) {
-	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.Host), "a window of the host": invocation.NewScope(invocation.TrustedUI)} {
+	for name, realm := range map[string]invocation.ContextScope{"a caller that is not a window": invocation.NewScope(invocation.KindHost), "a window of the host": invocation.NewScope(invocation.KindWindow)} {
 		rig := newClearRig(t, appstate.NewTestService(t).RootDir(), maintenanceNow(), realm)
 		rig.records("acme", "east", "pods")
 		recordsInto(rig.details, "acme", "other", "env-2", GraphHistoryDetailsRecorded, "pods")

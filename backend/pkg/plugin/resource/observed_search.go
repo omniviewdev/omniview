@@ -99,7 +99,7 @@ func (s *ObservedResourceSearch) admit(ctx context.Context, operation string, ta
 		return ctx, invocation.Principal{}, err
 	}
 	request, _ := invocation.FromContext(ctx)
-	if principal := request.Principal(); principal.Origin() == invocation.TrustedUI {
+	if principal := request.Principal(); principal.Kind() == invocation.KindWindow {
 		return ctx, principal, nil
 	}
 	return ctx, invocation.Principal{}, resourcev2.NewError("FORBIDDEN", "Observed resource search requires an authenticated host window.")

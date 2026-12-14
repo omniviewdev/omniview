@@ -57,7 +57,7 @@ func (c *controller) admit(ctx context.Context, operation string, target invocat
 		return ctx, err
 	}
 	request, _ := invocation.FromContext(ctx)
-	session := sdkresource.Session{RequestID: request.ID(), RequesterID: string(request.Principal().Origin()), PluginID: target.Provider}
+	session := sdkresource.Session{RequestID: request.ID(), RequesterID: string(request.Principal().Kind()), PluginID: target.Provider}
 	if target.Connection != "" {
 		session.Connection = &sdktypes.Connection{ID: target.Connection}
 	}

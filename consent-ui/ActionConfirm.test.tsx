@@ -35,7 +35,7 @@ const request: ActionConfirmProps['request'] = {
   // This provider prose must not make an exact approval look like a group gate.
   message: 'This is only a preliminary request to start the connection.',
   effect: 'destructive',
-  origin: 'external-agent',
+  kind: 'agent',
   sessionID: 'host-agent-session',
   credentialID: 'host-credential',
   mcpName: 'remove_object',
@@ -176,7 +176,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       const credentialCopy = {
         ...request,
         stage: 'credential',
-        origin: 'trusted-ui',
+        kind: 'window',
         providerDeclared: false,
         title: 'Copy MCP relay credential',
         message: 'The clipboard will contain a credential.',
@@ -210,7 +210,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
 
     it('requires the explicit approval control and submits at most one answer', async () => {
       const fetch = privateChannel(Response.json({
-        request: { ...request, origin: 'trusted-ui', sessionID: 'human-window', label: 'Restart Pods' },
+        request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods' },
         challenge,
       }));
       render(<ConsentPage Confirm={Confirm} />);
@@ -287,7 +287,7 @@ const batchInput = '{"kind":"double","value":-0}';
 const nativeBatch = {
   ...request,
   stage: 'action-batch',
-  origin: 'trusted-ui',
+  kind: 'window',
   pluginID: 'routing-plugin',
   credentialID: '',
   mcpName: '',
@@ -333,7 +333,7 @@ it.each([
   { problem: 'missing object identity', overrides: { argumentsJSON: batchArguments([{ reference: { address: { id: 'impostor' } } }]) } },
   { problem: 'wrong access route', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('connection-42', 'foreign') } },
   { problem: 'foreign provider', overrides: { pluginID: 'foreign', argumentsJSON: batchArguments([batchTarget(1)]) } },
-  { problem: 'foreign origin', overrides: { origin: 'external-agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
+  { problem: 'foreign kind', overrides: { kind: 'agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
   { problem: 'false host effect provenance', overrides: { providerDeclared: false, argumentsJSON: batchArguments([batchTarget(1)]) } },
 ])('fails closed on a batch with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
@@ -663,7 +663,7 @@ it('fails closed without offering a retry when the child rejects the decision', 
 describe('next consent window', () => {
   const userRequest = {
     ...request,
-    origin: 'trusted-ui',
+    kind: 'window',
     sessionID: 'human-window',
     effect: 'write',
     title: 'Restart Deployment grafana?',
@@ -727,7 +727,7 @@ describe('next consent window', () => {
   });
 
   it('starts on Cancel for an agent or a destructive request, so Enter denies', async () => {
-    for (const overrides of [{ origin: 'external-agent' }, { effect: 'destructive' }] as const) {
+    for (const overrides of [{ kind: 'agent' }, { effect: 'destructive' }] as const) {
       const { fetch, prompt } = await show(overrides);
       await focused(prompt.getByRole('button', { name: 'Cancel' }));
       await userEvent.setup().keyboard('{Enter}');
@@ -738,7 +738,7 @@ describe('next consent window', () => {
   });
 
   it('says an external agent asked', async () => {
-    const { prompt } = await show({ origin: 'external-agent' });
+    const { prompt } = await show({ kind: 'agent' });
     expect(prompt.getByText('Requested by an external agent.')).toBeVisible();
   });
 
