@@ -122,17 +122,20 @@ import (
 // is gone (UNBOUND), a lease that is served is withdrawn and retired once the copies that are out are given back, and an attempt
 // that is under way is ended and what it returns is dropped. A call of Lease that follows asks the recipe book again, and so does
 // one that is asking it when Forget runs: what the book said may be the recipe that Forget has just ended, which is no entry yet
-// for Forget to find. InputGone ends the lease of the entries whose recipes name a credential that was deleted in the same way, and
-// keeps them, parked. InputReplaced starts again the entries that a replacement of it can help: those parked because the issuer refused
-// (ParkRefused), and those whose last attempt failed because the input needs a sign-in (InputSignIn), which would wait for their backoff.
+// for Forget to find. InputGone ends the lease of the entries whose recipes name a credential that is being deleted, or was, in the same way,
+// and keeps them, parked; InputRestored takes the parking back when the credential was not deleted after all. InputReplaced starts again
+// the entries that a replacement of it can help: those parked because the issuer refused (ParkRefused), and those whose last attempt failed
+// because the input needs a sign-in (InputSignIn), which would wait for their backoff.
 //
 // Retirements that wait. A lease that ended while a copy of it is out is retired once the last copy is given back, and the issue of a recipe
 // that revokes that is under way when its entry ends lands later and is retired then (Recipes that revoke): a caller that needs the backend
-// told before it goes on cannot know the time of either, the removal of an issuer's plugin, which must have its leases revoked before the
-// plugin stops. AwaitRetired waits until the leases of a plugin's issuers that are in either state have been retired (the backend's Retire
-// has returned), or its context ends, and Abandon gives up those that wait for a copy when the plugin is gone: a copy that is given back
-// after that is wiped and tells the backend of nothing, so that nothing of a removed issuer is handed to a plugin installed under its ID.
-// The retirement that has begun when Abandon runs is the backend's to refuse, which Abandon makes possible by saying which they are.
+// told before it goes on cannot know the time of either. It is the removal of an issuer's plugin, which must have its leases revoked before
+// the plugin stops, and the delete of a credential that issuers sign in with, and the reset of the store, which must have them revoked
+// before the credentials that revoke them are gone. AwaitRetired waits until the leases of the recipes that it is given that are in either
+// state have been retired (the backend's Retire has returned), or its context ends, and Pending says what it leaves behind. Abandon gives up
+// those that wait for a copy when the plugin that issued them is gone: a copy that is given back after that is wiped and tells the backend
+// of nothing, so that nothing of a removed issuer is handed to a plugin installed under its ID. The retirement that has begun when Abandon
+// runs is the backend's to refuse, which Abandon makes possible by saying which they are.
 //
 // Revisions. Every change that a subscriber is told of takes the next revision of one counter that the cache owns and nothing
 // lowers, for every entry: an entry that is evicted and made again takes revisions above those of the one it replaces, which a
@@ -299,6 +302,12 @@ func (r Recipe) input(id CredentialID) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Reads says whether the recipe names the credential as one of its inputs.
+func (r Recipe) Reads(id CredentialID) bool {
+	_, named := r.input(id)
+	return named
 }
 
 // InputFailure says how an input of a recipe failed an attempt, as a fixed word.
@@ -679,11 +688,11 @@ type LeaseCache struct {
 	// grants holds the grants that are current and those that have ended and have copies out, by the digest of their handle.
 	grants map[[sha256.Size]byte]*grant
 	// unretired holds the grants that ended while copies of them were out, until the backend has been told of each (Retire has returned), and
-	// landing counts, for each issuer plugin, the issues of recipes that revoke that are under way (they are left to land when their entries
-	// end, and what they made is retired as a lease that was not wanted). retiredChanged is closed, and made again, whenever one of either
-	// leaves: AwaitRetired waits on it, and Abandon gives the grants up.
+	// landing the issues of recipes that revoke that are under way (they are left to land when their entries end, and what they made is
+	// retired as a lease that was not wanted). retiredChanged is closed, and made again, whenever one of either leaves: AwaitRetired waits
+	// on it, and Abandon gives the grants up.
 	unretired      map[*grant]struct{}
-	landing        map[string]int
+	landing        map[*flight]struct{}
 	retiredChanged chan struct{}
 	// forgets counts the calls of Forget, so that the lookup of a recipe that one overtook is made again (entryFor).
 	forgets uint64
@@ -719,7 +728,7 @@ func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseC
 		closing:   sync.Mutex{},
 		telling:   sync.WaitGroup{},
 		keep:      keep, keepCancel: keepCancel, keeping: sync.WaitGroup{},
-		unretired: make(map[*grant]struct{}), landing: make(map[string]int), retiredChanged: make(chan struct{}),
+		unretired: make(map[*grant]struct{}), landing: make(map[*flight]struct{}), retiredChanged: make(chan struct{}),
 		wake:     make(chan struct{}, 1),
 		mu:       sync.Mutex{},
 		closed:   false,
@@ -1231,15 +1240,22 @@ func (c *LeaseCache) endEntryLocked(e *entry, cause RetireCause) []*grant {
 	return drop
 }
 
-// InputGone is told that the credential was deleted: the recipes of every plugin that name it as one of their inputs cannot be issued
-// without it, and nothing makes it again, because an id is not made twice. The entries of those recipes lose their lease, which is
-// withdrawn as Forget withdraws it, and an attempt that is under way is ended; their subscribers are told that the credential is unbound;
-// and the entries are parked for it (ParkInputGone), so that the recipe is kept, and says what it waits for. An entry that was parked
-// already is parked for this instead, whatever it was parked for: a sign-in that the issuer wanted or a refusal that it made cannot be
-// put right once the credential that the recipe reads is gone, and what a person is told is which input is gone. A recipe that has no
-// entry is not touched: its first attempt finds the input gone, and parks it then.
+// InputGone is told that the credential is being deleted or was: the recipes of every plugin that name it as one of their inputs cannot be
+// issued without it, and nothing makes it again, because an id is not made twice. The entries of those recipes lose their lease, which is
+// withdrawn as Forget withdraws it, and an attempt that is under way is ended (an issue of a recipe that revokes is left to land, and is
+// retired as a lease that nobody wanted); their subscribers are told that the credential is unbound; and the entries are parked for it
+// (ParkInputGone), so that the recipe is kept, and says what it waits for. An entry that was parked already is parked for this instead,
+// whatever it was parked for: a sign-in that the issuer wanted or a refusal that it made cannot be put right once the credential that the
+// recipe reads is gone, and what a person is told is which input is gone. A recipe that has no entry is not touched: its first attempt
+// finds the input gone, and parks it then, and so does an entry that a lookup of the recipe that this call overtook makes (forgets, as
+// Forget has it).
+//
+// It is told twice of a delete that revokes first: before the credential is deleted, so that the leases that were made with it are retired
+// while the issuer can still sign in with it to revoke them, and when it is gone, which finds nothing more to end. A delete that did not
+// happen is told by InputRestored.
 func (c *LeaseCache) InputGone(id CredentialID) {
 	c.mu.Lock()
+	c.forgets++
 	var drop []*grant
 	for _, e := range c.entries {
 		slot, named := e.recipe.input(id)
@@ -1261,6 +1277,23 @@ func (c *LeaseCache) InputGone(id CredentialID) {
 	c.retiring.Add(len(drop))
 	c.mu.Unlock()
 	c.retireCounted(drop)
+}
+
+// InputRestored is told that the credential that InputGone was told of before it was deleted was not: the entries of the recipes that read
+// it and that were parked for it (ParkInputGone) are made again as entries with nothing to wait for. They have no lease, their subscribers
+// were told that the credential is unbound and are no more, and the first caller that asks for a lease makes the issuer be asked, as for
+// any recipe that nothing has asked for. No attempt is made until then.
+func (c *LeaseCache) InputRestored(id CredentialID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.entries {
+		if e.parked != ParkInputGone || !e.recipe.Reads(id) {
+			continue
+		}
+		e.blocked, e.failed, e.failures, e.retryAt, e.rejectedAt = nil, nil, 0, time.Time{}, time.Time{}
+		e.parked, e.input = ParkNone, ""
+		c.noteLocked(e)
+	}
 }
 
 // InputReplaced is told that the credential that recipes name as an input was replaced, so that what the issuer reads of it
@@ -1614,22 +1647,15 @@ func (c *LeaseCache) retiredChangedLocked() {
 	c.retiredChanged = make(chan struct{})
 }
 
-// AwaitRetired waits until the backend has been told of every lease that the issuers of the plugin made and that is neither served nor about
-// to be: the leases that ended while copies of them were out, and the leases of the issues that are under way, which land after their entries
-// ended and are retired as leases that nobody wanted (see Retirements that wait). It returns when there is none, which is at once
-// for a plugin whose leases have no copy out, or when ctx ends.
-func (c *LeaseCache) AwaitRetired(ctx context.Context, issuerPlugin string) {
+// AwaitRetired waits until the backend has been told of every lease of the recipes that match and that is neither served nor about to be:
+// the leases that ended while copies of them were out, and the leases of the issues that are under way, which land after their entries
+// ended and are retired as leases that nobody wanted (see Retirements that wait). It returns when there is none, which is at once for
+// recipes whose leases have no copy out and no issue under way, or when ctx ends. match is called with the cache's lock held, and must
+// not call the cache.
+func (c *LeaseCache) AwaitRetired(ctx context.Context, match func(Recipe) bool) {
 	for {
 		c.mu.Lock()
-		waiting := c.landing[issuerPlugin] > 0
-		if !waiting {
-			for g := range c.unretired {
-				if g.entry.recipe.Issuer.Plugin == issuerPlugin {
-					waiting = true
-					break
-				}
-			}
-		}
+		_, _, waiting := c.pendingLocked(match)
 		changed := c.retiredChanged
 		c.mu.Unlock()
 		if !waiting {
@@ -1643,14 +1669,60 @@ func (c *LeaseCache) AwaitRetired(ctx context.Context, issuerPlugin string) {
 	}
 }
 
-// landed says that an issue of a recipe that revokes has landed, and that what it made was retired if it was not wanted: AwaitRetired does
-// not wait for it any more.
-func (c *LeaseCache) landed(issuerPlugin string) {
+// Pending says how many leases of the recipes that match are not retired yet, as AwaitRetired counts them, and the latest instant that one of
+// them can be valid: the expiry that the cache holds of a lease that ended while a copy of it is out, and, for an issue that is under way,
+// the cap that the issuer was given counted from now, since what it may make is not known yet. A lease that has ended by itself is not
+// counted. It is what a caller that stopped waiting (AwaitRetired) leaves behind. match is called with the cache's lock held, and must not
+// call the cache.
+func (c *LeaseCache) Pending(match func(Recipe) bool) (int, time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.landing[issuerPlugin]--; c.landing[issuerPlugin] <= 0 {
-		delete(c.landing, issuerPlugin)
+	count, until, _ := c.pendingLocked(match)
+	return count, until
+}
+
+// pendingLocked counts the leases of the recipes that match that are not retired yet, and says the latest instant that one of them can be
+// valid, and whether there is any, which is whether a lease that has ended by itself is among them or not (AwaitRetired waits for it all the
+// same: the backend is told of it).
+func (c *LeaseCache) pendingLocked(match func(Recipe) bool) (int, time.Time, bool) {
+	now := c.clock.Now()
+	count, found := 0, false
+	var until time.Time
+	for g := range c.unretired {
+		if !match(g.entry.recipe) {
+			continue
+		}
+		found = true
+		if g.expiry.After(now) {
+			count++
+			until = laterOf(until, g.expiry)
+		}
 	}
+	for fl := range c.landing {
+		if !match(fl.issue.Recipe) {
+			continue
+		}
+		found = true
+		count++
+		until = laterOf(until, now.Add(fl.issue.MaxTTL))
+	}
+	return count, until, found
+}
+
+// laterOf is the later of two instants.
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// landed says that an issue of a recipe that revokes has landed, and that what it made was retired if it was not wanted: AwaitRetired does
+// not wait for it any more.
+func (c *LeaseCache) landed(fl *flight) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.landing, fl)
 	c.retiredChangedLocked()
 }
 
@@ -1734,15 +1806,14 @@ func (c *LeaseCache) startFlightLocked(e *entry, kind attemptKind) {
 	e.flight = fl
 	fl.deadline = c.afterLocked(attemptTimeout, cancel)
 	c.flying.Add(1)
-	plugin := e.recipe.Issuer.Plugin
 	if keeps {
 		c.keeping.Add(1)
-		c.landing[plugin]++
+		c.landing[fl] = struct{}{}
 	}
 	go func() {
 		if keeps {
 			defer c.keeping.Done()
-			defer c.landed(plugin)
+			defer c.landed(fl)
 		}
 		c.fly(ctx, e, fl)
 	}()

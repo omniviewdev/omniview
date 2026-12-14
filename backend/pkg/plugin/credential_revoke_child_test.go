@@ -246,21 +246,47 @@ func TestAnIssuerProcessThatRejectsTheLoginIsAskedAgainWhenThePersonReplacesIt(t
 	ic.requireNoSessionLeaked(credentialIssuerRejectedSession+"first", "fine-session")
 }
 
-// A login that was deleted cannot be read: the issuer is not asked, and the lease is failed because the login is gone.
-func TestAnIssuerProcessWhoseLoginWasDeletedIsNotAsked(t *testing.T) {
+// A login that is deleted while a lease that was made with it is served is not deleted before the lease is revoked: the delete ends the lease,
+// the issuer is asked to revoke it and is served the login, which is there, and then the login is deleted.
+func TestAnIssuerProcessWhoseLoginIsDeletedWhileItsLeaseIsServedIsAskedToRevokeItWhileTheLoginExists(t *testing.T) {
 	ic := newIssuedChain(t)
 	session := ic.session("a-session")
 	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
 	ic.bindAndStart(id, "conn-1")
 	ic.awaitServed("conn-1")
 	operation := ic.leaseOperation()
+	require.Empty(t, ic.revokes())
 
 	require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), session))
 
+	revokes := ic.revokes()
+	require.Len(t, revokes, 1, "the issuer was asked before the login was deleted")
+	require.Equal(t, operation, revokes[0].fields["issue"])
+	require.Equal(t, served("a-session"), revokes[0].fields["session"], "and was served the login")
+	entry := ic.awaitEntry(operation, inState(leaseRevoked))
+	require.Equal(t, credentialhost.CauseLoginDeleted, entry.cause)
+	_, err := ic.pm.StoredCredentials().Info(t.Context(), session)
+	require.ErrorIs(t, err, ErrCredentialNotFound, "and then the login is gone")
+	ic.requireNoSessionLeaked("a-session")
+}
+
+// An issuer that cannot be reached when the login is deleted is asked once, while the login exists, and the delete does not wait for it to come
+// back: the lease ends as one that could not be revoked because the login was deleted, and the issuer is not asked again.
+func TestAnIssuerProcessThatCannotBeReachedWhenItsLoginIsDeletedLeavesTheLeaseFailedBecauseTheLoginWasDeleted(t *testing.T) {
+	ic := newIssuedChain(t)
+	session := ic.session("a-session")
+	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-unavailable", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+
+	require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), session))
+
+	require.Len(t, ic.revokes(), 1, "the issuer was asked once, while the login existed")
 	entry := ic.awaitEntry(operation, inState(leaseFailed))
 	require.Equal(t, reasonLoginDeleted, entry.reason)
-	require.Empty(t, ic.revokes())
-	require.NotContains(t, fmt.Sprint(ic.calls()), "a-session")
+	require.False(t, entry.notAfter.IsZero(), "with the instant that the lease can be valid until")
+	require.Len(t, ic.revokes(), 1, "and it was not asked again")
 	ic.requireNoSessionLeaked("a-session")
 }
 
@@ -359,16 +385,39 @@ func TestAnUninstallAsksTheIssuerForWhatItIsOwedBeforeItStops(t *testing.T) {
 	ic.awaitEntry(operation, inState(leaseRevoked))
 }
 
+// A reset of the credential store ends the lease that is served and has it revoked, with the login that the issuer signs in with, before it
+// erases the store that holds the login and the journal: the issuer is asked while they are there, and the reset says that it lost nothing.
+func TestAResetRevokesTheLeaseThatIsServedBeforeItErasesTheLoginAndTheJournal(t *testing.T) {
+	ic := newIssuedChain(t)
+	session := ic.session("a-session")
+	id := ic.explicitRecipe(credentialIssuerExplicitLog, "revoke-ok", map[string]credentialhost.CredentialID{credentialIssuerInput: session})
+	ic.bindAndStart(id, "conn-1")
+	ic.awaitServed("conn-1")
+	operation := ic.leaseOperation()
+	require.Empty(t, ic.revokes())
+
+	reset, err := ic.pm.ResetCredentialStore(context.Background())
+
+	require.NoError(t, err)
+	require.True(t, reset.Began)
+	require.Zero(t, reset.Unrevoked, "every lease was revoked")
+	revokes := ic.revokes()
+	require.Len(t, revokes, 1, "the issuer was asked before the store was erased")
+	require.Equal(t, operation, revokes[0].fields["issue"])
+	require.Equal(t, served("a-session"), revokes[0].fields["session"], "and was served the login, which the reset erased after")
+	ic.requireNoSessionLeaked("a-session")
+}
+
 // A reset of the credential store asks for what is owed before it erases the store.
 func TestAResetAsksForWhatIsOwedBeforeItErases(t *testing.T) {
 	ic := newIssuedChain(t)
 	ic.owedLease(nil)
 	ic.openGate()
 
-	began, err := ic.pm.ResetCredentialStore(context.Background())
+	reset, err := ic.pm.ResetCredentialStore(context.Background())
 
 	require.NoError(t, err)
-	require.True(t, began)
+	require.True(t, reset.Began)
 	require.Len(t, ic.revokes(), 2, "it was asked again, at once, before the store was erased")
 }
 
