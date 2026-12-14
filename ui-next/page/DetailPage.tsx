@@ -9,6 +9,8 @@ import {
   PageHeader,
   SectionCard,
   Stack,
+  StackBar,
+  StatStrip,
   StatusSummary,
   TabPanel,
   Tabs,
@@ -100,6 +102,18 @@ function SectionView({ section }: { readonly section: DetailSection }) {
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
           <ListRows label={section.title} rows={section.rows} />
+        </SectionCard>
+      );
+    case 'stats':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <StatStrip label={section.title} items={section.items} columns={section.columns} />
+        </SectionCard>
+      );
+    case 'bar':
+      return (
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
+          <StackBar label={section.label ?? section.title} parts={section.parts} max={section.max} legend={section.legend ?? 'row'} />
         </SectionCard>
       );
   }

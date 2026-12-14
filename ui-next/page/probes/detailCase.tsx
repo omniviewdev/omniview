@@ -154,6 +154,80 @@ const NOT_THERE = {
 
 export type DetailStart = 'ready' | 'loading' | keyof typeof NOT_THERE;
 
+/** The same object whose Overview leads with its figures (pages-summary): a stats section first in the main column, and the placement of its members in a bar with its key in the aside. */
+const figures: DetailView = {
+  ...view,
+  tabs: {
+    overview: {
+      kind: 'overview',
+      summary: [{ status: { role: 'healthy', label: 'Available' } }, { value: '18/18', label: 'ready' }, { text: 'up to date' }],
+      sections: [
+        {
+          id: 'figures',
+          kind: 'stats',
+          title: 'At a glance',
+          priority: 0,
+          columns: 4,
+          items: [
+            { label: 'Members', value: 18, note: 'min 10 · max 30' },
+            { label: 'Load', value: '61%', note: 'average of the members' },
+            { label: 'Memory', value: '68%', note: 'working set' },
+            { label: 'Restarts', value: 1, tone: 'warning', note: 'in the last 3 days' },
+          ],
+        },
+        {
+          id: 'details',
+          kind: 'kv',
+          title: 'Details',
+          priority: 10,
+          rows: [
+            { label: 'Group', value: <Link to={{ page: 'items' }}>north-yard</Link> },
+            { label: 'Created', value: '2026-11-13 09:41 UTC · 3 days ago' },
+            { label: 'Strategy', value: 'RollingUpdate · surge 25% · unavailable 25%' },
+            { label: 'Selector', value: 'app=orders-api,tier=backend', mono: true },
+          ],
+        },
+        {
+          id: 'placement',
+          kind: 'bar',
+          title: 'Placement',
+          label: 'Members by site',
+          placement: 'aside',
+          priority: 10,
+          parts: [
+            { label: 'site-a', value: 7, tone: 'blue' },
+            { label: 'site-b', value: 6, tone: 'purple' },
+            { label: 'site-c', value: 5, tone: 'cyan' },
+          ],
+        },
+        {
+          id: 'labels',
+          kind: 'tags',
+          title: 'Labels',
+          placement: 'aside',
+          priority: 20,
+          items: [
+            { key: 'app', value: 'orders-api' },
+            { key: 'tier', value: 'backend' },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+/** `?case=figures`: the object, read, with the Overview of `figures`. */
+export function DetailFiguresCase() {
+  const source: DetailSource = { state: { kind: 'ready' }, view: figures, refreshing: false, refresh: async () => undefined };
+  return (
+    <LinkProvider handler={handler}>
+      <StaticShell registration={registration} tabs={tabs}>
+        <DetailPage definition={definition} params={{ name: 'orders-api' }} source={source} />
+      </StaticShell>
+    </LinkProvider>
+  );
+}
+
 /** `?case=detail&state=ready` (default) or `loading` until the probe lets the object arrive (`window.__fixture.ready()`); `deleted` and `not-found` are the two states of an object that is not there. */
 export function DetailCase({ start, expose }: { readonly start: DetailStart; readonly expose: (ready: () => void) => void }) {
   const [loaded, setLoaded] = useState(start === 'ready');
