@@ -31,6 +31,16 @@ export const entries = {
       'busy turns the glyph that starts the face for work under way, where motion is allowed; reduced motion stills it, and aria-busy is not set, because it tells a screen reader to wait for the button. A glyph that turns is drawn again every frame for as long as the work runs: leave busy off for work that is long and has its own progress. For a command that opens a menu use Menu, and for a read-only preview on hover use HoverCard.',
     ],
   },
+  ColumnChooser: {
+    category: 'Overlays',
+    summary: 'ColumnChooser is the Columns command of a table: a button that opens a panel listing every column the table declares, to show, hide and reorder them.',
+    guidance: [
+      'Pair it with a DataTable: pass the table’s own columns, give both the same layout, and give the chooser onLayoutChange. The chooser keeps no state of its own. It says the whole next layout once for each change (a column shown, hidden or moved, or the choice reset), and the page keeps it and gives it back. Name it with label, normally “Columns”, and put it at the end of the toolbar lane over the table.',
+      'Each row is a native checkbox named by the column’s header. The list is one Tab stop: the arrows, Home and End move between the rows and Space shows or hides a column. A column the person cannot hide (the identity column, or one marked required) has no box and says “Required”. A column moves by drag, or by Alt with Up or Down on its row; the identity column, what is declared before it and the row’s commands column (the last one, fixed and with no header word, which is not listed) keep their places.',
+      'The first change writes every column the person has seen into the layout’s order, so a column hidden by default stays hidden and a column added later does not undo what they chose. An id the layout holds that the table does not declare now is listed under Unavailable: it can be hidden, not shown, and comes back where it was when the table declares it again. Reset forgets what is drawn and in which order, and keeps the widths.',
+      'With more than 12 columns the panel has a search field. Give columns a group (“Fields”) to list them under headings and let each move among its own; the kit names no group. The panel is drawn only while it is open, so a closed chooser costs the table nothing, and opening it or searching in it commits nothing outside it.',
+    ],
+  },
   Guide: {
     category: 'Overlays',
     summary: 'Guide is the one details popover of a surface: the small i at the end of its toolbar, and behind it the words the surface does not carry.',
