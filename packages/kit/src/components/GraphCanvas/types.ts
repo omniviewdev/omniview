@@ -24,6 +24,23 @@ export type GraphTime = 'live' | 'past' | 'gap';
 /** How the nodes are placed: `rings` (the centre in the middle and each step on a dotted ellipse around it) or `layers` (a chain stacked top-down through the centre, everything else on outer rings at the sides). */
 export type GraphLayoutKind = 'rings' | 'layers';
 
+/** The way the ranks of a `flow` graph advance: to the `right` (the default), or `down`. */
+export type GraphFlowDirection = 'right' | 'down';
+
+/** A frame drawn behind its members in a `flow` graph: a network, a zone, an account. Groups nest by `parentId`; a node is in the group its `groupId` names, and so in every group round that one. */
+export type GraphGroup = {
+  /** Unique among the groups. A group whose id was already used is ignored. */
+  readonly id: string;
+  /** Printed at the frame's top-left, and read with each member: the list's Group column and what a screen reader hears say "in prod-main / zone-1a". */
+  readonly label: string;
+  /** A muted second word after the label ("10.0.0.0/16"), drawn when the frame has room for both. */
+  readonly sublabel?: string | undefined;
+  /** The group this one is inside. One that is not a group, or that would make a circle, makes it a group in none. */
+  readonly parentId?: string | undefined;
+  /** The hue of the frame and its label, when the group is drawn in one elsewhere on the page. Default: the colour of a border. */
+  readonly hue?: DataColor | undefined;
+};
+
 /** The graph drawn (`graph`) or the same data as a table (`list`), which is the text alternative. */
 export type GraphView = 'graph' | 'list';
 
@@ -66,6 +83,10 @@ export type GraphNode = {
    * so the picture or glyph a person assigned is drawn, with the type's default under it, then `fallback`, then the glyph of the node's kind. Without a provider the kind's glyph is drawn.
    */
   readonly visual?: VisualRef | undefined;
+  /** `flow` only: the group the node is drawn in, the innermost. One the graph does not have leaves the node in none. */
+  readonly groupId?: string | undefined;
+  /** `flow` only: the rank the node is drawn in, from 0. Absent: one more than the highest rank of the nodes it is connected from, 0 for a node connected from none. */
+  readonly rank?: number | undefined;
 };
 
 /** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
@@ -163,8 +184,11 @@ export type GraphCanvasReady = {
   readonly kinds: Readonly<Record<string, GraphKind>>;
   /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
   readonly nouns: GraphNouns;
-  /** The node the graph is about: a double ring and a bold label, in the middle. Without such a node the one on the lowest ring is. */
-  readonly centreId: string;
+  /**
+   * The node the graph is about: a double ring and a bold label, in the middle. A graph about a centre (`rings`, `layers`) names one; without such a node the one on the lowest ring is. A `flow` has no centre: one it names is drawn
+   * as the centre where its rank puts it.
+   */
+  readonly centreId?: string | undefined;
   /** The selected node: an accent halo. One at a time. */
   readonly selectedId?: string | undefined;
   /**
@@ -175,9 +199,15 @@ export type GraphCanvasReady = {
   readonly slots?: readonly GraphSlot[] | undefined;
   /**
    * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
-   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time.
+   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time. A `flow` has no centre: ranks that advance in a
+   * `direction`, the members of each of the `groups` kept together in every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row); it is laid out whole each time, and the same nodes,
+   * connections, direction and groups always give the same picture.
    */
-  readonly layout?: GraphLayoutKind | undefined;
+  readonly layout?: GraphLayoutKind | 'flow' | undefined;
+  /** `flow` only: the way the ranks advance. Default `right`. */
+  readonly direction?: GraphFlowDirection | undefined;
+  /** `flow` only: the frames, in the order sibling groups take across the ranks. */
+  readonly groups?: readonly GraphGroup[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
   /**

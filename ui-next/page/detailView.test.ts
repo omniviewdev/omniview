@@ -285,7 +285,9 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 'g', kind: 'tags', title: 'g', items: [] })).toBe(false);
     expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [] })).toBe(false);
     expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [] })).toBe(false);
-    expect(hasContent({ id: 'x', kind: 'chart', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
+    expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [] })).toBe(false);
+    expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [] })).toBe(false);
+    expect(hasContent({ id: 'x', kind: 'map', title: 'x', rows: [{}] } as unknown as DetailSection)).toBe(false);
   });
 
   it('is true for one row, one item', () => {
@@ -295,6 +297,8 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
     expect(hasContent({ id: 't', kind: 'table', title: 't', columns: [], rows: [{}], getRowKey: () => '' })).toBe(true);
     expect(hasContent({ id: 's', kind: 'stats', title: 's', items: [{ label: 'Bays', value: 2 }] })).toBe(true);
     expect(hasContent({ id: 'p', kind: 'bar', title: 'p', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
+    expect(hasContent({ id: 'c', kind: 'chart', title: 'c', series: [{ id: 'a', label: 'a', tone: 'blue', points: [] }] })).toBe(true);
+    expect(hasContent({ id: 'd', kind: 'donut', title: 'd', parts: [{ label: 'north', value: 1, tone: 'blue' }] })).toBe(true);
   });
 
   it('does not throw for a section whose data is not what its kind says: it is drawn, so that its own card says it failed', () => {
@@ -305,6 +309,8 @@ describe('hasContent: a section that has nothing to say is not drawn', () => {
       { id: 'd', kind: 'tags', title: 'd', items: null },
       { id: 'e', kind: 'stats', title: 'e', items: { length: 1 } },
       { id: 'f', kind: 'bar', title: 'f' },
+      { id: 'g', kind: 'chart', title: 'g', series: { length: 1 } },
+      { id: 'h', kind: 'donut', title: 'h' },
     ]) {
       expect(hasContent(broken as unknown as DetailSection), broken.id).toBe(true);
     }

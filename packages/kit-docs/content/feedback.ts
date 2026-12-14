@@ -118,6 +118,7 @@ export const entries = {
       'The scale is max, or the largest amount when there is none. Lists that are compared pass the same max, such as 100 for percents. An amount beyond the scale fills the track.',
       'Use a state tone for a level, such as error for a nearly full pool, or a data hue for a series. The figure says the number, so the bar never says it by colour or length alone; the track is hidden from assistive technology.',
       'Set mono for labels that are identifiers. A long label is cut at its end with its whole text as the tip. Give a row to when it opens what it measures: the row is then one link. For one quantity against a bound use Meter; for the parts of one whole use StackBar.',
+      'Give a row parts instead of a value to split its bar, such as errors then warnings: each part has a label, an amount and a tone, the row’s amount is their total, and its bar is named by each part’s words and figure. Put the figures in your words in valueText, such as “2 · 3”.',
     ],
   },
   StackBar: {
@@ -128,6 +129,56 @@ export const entries = {
       'By default the parts fill the track in their proportions. Pass max for a scale of your own, such as the desired count, and the rest of the track stays empty. A part of zero has no segment and keeps its item in the key.',
       'The bar is one image named by its label and each part’s words, figure and share, which add up to 100; each segment’s tip says the same. Ask for the key with legend: row under a card’s bar, column for one item a row with its figure at the end.',
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
+    ],
+  },
+  Donut: {
+    category: 'Primitives',
+    summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
+    guidance: [
+      'Name the donut with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText.',
+      'Put the figure that matters in center, such as “18/22”, and a muted word under it in centerNote, such as “healthy”. A part of zero has no arc and keeps its item in the key; parts that add up to nothing draw the empty track.',
+      'The donut is one image named by its label, its middle and each part’s words, figure and share, which add up to 100; each arc’s tip says the same. Ask for the key with legend: column beside the ring, row under it.',
+      'Sizes are 96, 128 (the default) and 160. For the parts of a whole in a row or a table cell use StackBar; for one amount against a scale use Gauge or Meter.',
+    ],
+  },
+  Gauge: {
+    category: 'Primitives',
+    summary: 'One amount against a scale as a half ring, with the value and a note under the arch: reservation, a score, addresses in use.',
+    guidance: [
+      'Name the gauge with label; it draws no heading, so put it in a card or a row that has one. Give value in the unit of max, which is 100 by default, for a percent. Put the value in your words in valueText and what the scale is in note, such as “of 42 vCPU”.',
+      'The gauge does not decide what a level means: give the tone your thresholds say, success, warning or error, or a data hue. Without one it is the accent.',
+      'An amount beyond the scale fills the arc; one at or below zero draws none. A value that is not a number is no reading: a muted dash, never a zero.',
+      'Sizes are 120 and 160 (the default). For an amount against a bound in a row or a table cell use Meter.',
+    ],
+  },
+  LineChart: {
+    category: 'Primitives',
+    summary: 'Values over time: a line for each series on a time axis, gaps kept, optional areas and threshold lines, with a key.',
+    guidance: [
+      'Name the chart with label, saying what it shows over which span, such as “Egress, last 24 hours”. Give each series an id, a label, a tone and its points; the runtime’s prepared metric points are this shape, so pass a range result’s points as they are.',
+      'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
+      'Put your unit in format; a unit every tick repeats is printed on the top tick only, and the same words are used in the tips and the name. The value axis starts at zero unless min says otherwise; use max for a percent.',
+      'Use area for the series the chart is about and dashed for a second reading of the same quantity. Add thresholds for an alarm, a budget or an objective, with words that carry their figure. The key shows for two series or a threshold; set legend to change that.',
+      'The chart is one image named by its label and each series’ latest, lowest and highest value; a tip over each instant gives its time and every series’ value. For a trend in a table cell use Sparkline.',
+    ],
+  },
+  Heatmap: {
+    category: 'Primitives',
+    summary: 'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
+    guidance: [
+      'Name the heatmap with label, saying what the cells add up to; the name adds the shape of labelled rows and the range of the values. Give every cell a label with its value in words: it is the cell’s tip.',
+      'Give cells a value to shade them on the ramp from min (0 by default) to max (the largest value by default) in five steps of hue; a value at the bottom is the empty cell, and a missing value is an empty outline, never a zero. Give a cell a tone instead for a state, such as a run that failed.',
+      'Pass cells to let them flow, columns for lines of a fixed length, or rows for labelled rows on shared columns. Put labels under the columns with ticks, and the key of the ramp with legend and format.',
+      'Sizes are micro (8 px, for a table cell), standard (16 px) and tall (8 by 24 px, a history strip). Say the counts of a state strip in its label: colour is never the only cue.',
+    ],
+  },
+  WizardSteps: {
+    category: 'Primitives',
+    summary: 'The steps of a wizard in a row: the current step, the steps done with a check, and the steps to come.',
+    guidance: [
+      'Name the list with label, such as “Create cluster steps”. Give each step an id and a label, and current the id of the step on screen; the steps before it are done, those after it to come.',
+      'Pass onSelect to let a step be opened: by default only the steps done are buttons, since a wizard never skips a step it has not checked. Use reach all when every step is filled, as in an edit flow.',
+      'Put the wizard’s buttons in FormActions under the form: Cancel on every step, Back from the second, and a primary that names the operation on the last.',
     ],
   },
   Legend: {

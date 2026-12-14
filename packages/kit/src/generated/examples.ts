@@ -24,6 +24,7 @@ import * as dataViewModule from '../components/DataView/DataView.examples';
 import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
+import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
@@ -31,8 +32,10 @@ import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
+import * as gaugeModule from '../components/Gauge/Gauge.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
+import * as heatmapModule from '../components/Heatmap/Heatmap.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -46,6 +49,7 @@ import * as kindTileModule from '../components/KindTile/KindTile.examples';
 import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
 import * as lineModule from '../components/Line/Line.examples';
+import * as lineChartModule from '../components/LineChart/LineChart.examples';
 import * as linkModule from '../components/Link/Link.examples';
 import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
@@ -111,6 +115,7 @@ import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples'
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
+import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
@@ -138,6 +143,7 @@ export const partExamples = {
   DiffEditor: diffEditorModule,
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
+  Donut: donutModule,
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
   FacetLabel: facetLabelModule,
@@ -145,8 +151,10 @@ export const partExamples = {
   FileButton: fileButtonModule,
   FilterList: filterListModule,
   FormActions: formActionsModule,
+  Gauge: gaugeModule,
   GraphCanvas: graphCanvasModule,
   Guide: guideModule,
+  Heatmap: heatmapModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,
@@ -160,6 +168,7 @@ export const partExamples = {
   Legend: legendModule,
   LevelMeter: levelMeterModule,
   Line: lineModule,
+  LineChart: lineChartModule,
   Link: linkModule,
   ListFilterBar: listFilterBarModule,
   ListRows: listRowsModule,
@@ -225,5 +234,6 @@ export const partExamples = {
   TooltipHost: tooltipHostModule,
   ValuePicker: valuePickerModule,
   ViewFrame: viewFrameModule,
+  WizardSteps: wizardStepsModule,
   WorkspaceToolbar: workspaceToolbarModule,
 };

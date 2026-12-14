@@ -115,6 +115,14 @@ export type BadgeProps = {
 // @public
 export function BarList(input: BarListProps): JSX.Element | null;
 
+// @public
+export type BarListPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
 // @public (undocumented)
 export type BarListProps = {
     readonly label: string;
@@ -127,11 +135,17 @@ export type BarListProps = {
 export type BarListRow = {
     readonly id?: string | undefined;
     readonly label: string;
-    readonly value: number;
     readonly valueText?: string | undefined;
-    readonly tone?: ChipTone | DataColor | undefined;
     readonly to?: LinkTarget | undefined;
-};
+} & ({
+    readonly value: number;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly parts?: undefined;
+} | {
+    readonly parts: readonly BarListPart[];
+    readonly value?: undefined;
+    readonly tone?: undefined;
+});
 
 // @public
 export const BRAND_MARK_IDS: readonly BrandMarkId[];
@@ -927,6 +941,30 @@ export type DisclosureProps = {
 } & ExpandState & DataAttributes;
 
 // @public
+export function Donut(input: DonutProps): JSX.Element;
+
+// @public (undocumented)
+export type DonutPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
+// @public (undocumented)
+export type DonutProps = {
+    readonly label: string;
+    readonly parts: readonly DonutPart[];
+    readonly center?: string | undefined;
+    readonly centerNote?: string | undefined;
+    readonly size?: DonutSize | undefined;
+    readonly legend?: 'column' | 'row' | undefined;
+} & DataAttributes;
+
+// @public
+export type DonutSize = 96 | 128 | 160;
+
+// @public
 export type EditorCompletion = (request: EditorCompletionRequest) => readonly EditorCompletionItem[] | PromiseLike<readonly EditorCompletionItem[]>;
 
 // @public
@@ -1253,6 +1291,23 @@ export type FormCancel = {
 };
 
 // @public
+export function Gauge(input: GaugeProps): JSX.Element;
+
+// @public (undocumented)
+export type GaugeProps = {
+    readonly label: string;
+    readonly value: number;
+    readonly max?: number | undefined;
+    readonly valueText?: string | undefined;
+    readonly note?: string | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly size?: GaugeSize | undefined;
+} & DataAttributes;
+
+// @public
+export type GaugeSize = 120 | 160;
+
+// @public
 export function GraphCanvas(props: GraphCanvasProps): JSX.Element;
 
 // Warning: (ae-forgotten-export) The symbol "GraphCanvasShared" needs to be exported by the entry point index.d.ts
@@ -1283,11 +1338,13 @@ export type GraphCanvasReady = {
     readonly edges: readonly GraphEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
     readonly nouns: GraphNouns;
-    readonly centreId: string;
+    readonly centreId?: string | undefined;
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
-    readonly layout?: GraphLayoutKind | undefined;
+    readonly layout?: GraphLayoutKind | 'flow' | undefined;
+    readonly direction?: GraphFlowDirection | undefined;
+    readonly groups?: readonly GraphGroup[] | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
@@ -1422,6 +1479,18 @@ export type GraphEngineReport = {
 };
 
 // @public
+export type GraphFlowDirection = 'right' | 'down';
+
+// @public
+export type GraphGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly sublabel?: string | undefined;
+    readonly parentId?: string | undefined;
+    readonly hue?: DataColor | undefined;
+};
+
+// @public
 export function GraphKey(input: GraphKeyProps): JSX.Element;
 
 // @public (undocumented)
@@ -1504,6 +1573,8 @@ export type GraphNode = {
     readonly hiddenConnections?: number | undefined;
     readonly live?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly groupId?: string | undefined;
+    readonly rank?: number | undefined;
 };
 
 // Warning: (ae-forgotten-export) The symbol "Shape" needs to be exported by the entry point index.d.ts
@@ -1595,6 +1666,7 @@ export type GraphRow = {
     readonly mark: string | undefined;
     readonly hidden: number;
     readonly slots: readonly string[];
+    readonly group?: string | undefined;
     readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -1618,6 +1690,7 @@ export type GraphScene = {
     readonly edges: readonly GraphSceneEdge[];
     readonly rings: readonly GraphSceneRing[];
     readonly slots: readonly GraphSceneSlot[];
+    readonly groups?: readonly GraphSceneGroup[] | undefined;
     readonly centreId: string | undefined;
     readonly bounds: GraphRect;
     readonly content: GraphRect;
@@ -1641,6 +1714,17 @@ export type GraphSceneEdge = {
     readonly state: GraphEdgeState;
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
+};
+
+// @public
+export type GraphSceneGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly sublabel: string | undefined;
+    readonly hue: GraphSceneNode['hue'] | undefined;
+    readonly depth: number;
+    readonly box: GraphRect;
+    readonly labelAt: GraphPoint;
 };
 
 // @public
@@ -1784,6 +1868,52 @@ export type HandleLabelProps = {
 
 // @public
 export type HandleLabelTone = 'neutral' | 'a' | 'b';
+
+// @public
+export function Heatmap(input: HeatmapProps): JSX.Element;
+
+// @public (undocumented)
+export type HeatmapCell = {
+    readonly label: string;
+    readonly value?: number | null | undefined;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public (undocumented)
+export type HeatmapProps = {
+    readonly label: string;
+    readonly hue?: DataColor | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly size?: HeatmapSize | undefined;
+    readonly ticks?: readonly HeatmapTick[] | undefined;
+    readonly legend?: boolean | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+} & ({
+    readonly cells: readonly HeatmapCell[];
+    readonly columns?: number | undefined;
+    readonly rows?: undefined;
+} | {
+    readonly rows: readonly HeatmapRow[];
+    readonly cells?: undefined;
+    readonly columns?: undefined;
+}) & DataAttributes;
+
+// @public (undocumented)
+export type HeatmapRow = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly cells: readonly HeatmapCell[];
+};
+
+// @public
+export type HeatmapSize = 'micro' | 'standard' | 'tall';
+
+// @public
+export type HeatmapTick = {
+    readonly at: number;
+    readonly label: string;
+};
 
 // @public
 export function highlightText(words: readonly string[], title: string, context: string, loose?: boolean): {
@@ -2168,6 +2298,52 @@ export type LevelMeterProps = {
 export function Line(input: LineProps): JSX.Element;
 
 // @public
+export function LineChart(input: LineChartProps): JSX.Element;
+
+// @public
+export type LineChartHeight = 120 | 160 | 200;
+
+// @public (undocumented)
+export type LineChartPoint = {
+    readonly timeMs: number;
+    readonly value: number | null;
+};
+
+// @public (undocumented)
+export type LineChartProps = {
+    readonly label: string;
+    readonly series: readonly LineChartSeries[];
+    readonly range?: {
+        readonly startMs: number;
+        readonly endMs: number;
+    } | undefined;
+    readonly format?: ((value: number) => string) | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly thresholds?: readonly LineChartThreshold[] | undefined;
+    readonly height?: LineChartHeight | undefined;
+    readonly legend?: boolean | undefined;
+    readonly zone?: TimeZoneMode | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type LineChartSeries = {
+    readonly id: string;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly points: readonly LineChartPoint[];
+    readonly dashed?: boolean | undefined;
+    readonly area?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type LineChartThreshold = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public
 export type LineElement = 'span' | 'div' | 'li';
 
 // @public (undocumented)
@@ -2502,6 +2678,7 @@ export type MatrixHeader = {
     readonly label: string;
     readonly to?: LinkTarget | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly hue?: DataColor | undefined;
     readonly group?: {
         readonly id: string;
         readonly label: string;
@@ -4717,6 +4894,24 @@ export type VisualSourceProviderProps = {
     readonly source: VisualSource;
     readonly children?: ReactNode;
 };
+
+// @public (undocumented)
+export type WizardStep = {
+    readonly id: string;
+    readonly label: string;
+};
+
+// @public
+export function WizardSteps(input: WizardStepsProps): JSX.Element;
+
+// @public (undocumented)
+export type WizardStepsProps = {
+    readonly label: string;
+    readonly steps: readonly WizardStep[];
+    readonly current: string;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly reach?: 'done' | 'all' | undefined;
+} & DataAttributes;
 
 // @public
 export function WorkspaceToolbar(input: WorkspaceToolbarProps): JSX.Element;

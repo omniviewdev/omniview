@@ -28,6 +28,8 @@ export type GraphRow = {
   readonly hidden: number;
   /** The words of the pills that say this node has no connections on one side ("No dependants"). */
   readonly slots: readonly string[];
+  /** `flow` only: the labels of the node's groups, outermost first ("prod-main / zone-1a"). */
+  readonly group?: string | undefined;
   readonly connections: readonly GraphConnectionRow[];
 };
 
@@ -74,6 +76,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
       slots: slots.filter((slot) => slot.nodeId === node.id).map((slot) => slot.label),
+      group: layout.groupPaths?.get(node.id)?.join(' / '),
       connections,
     });
   }
@@ -88,6 +91,10 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
 export function describeRow(row: GraphRow, words: Words, selected: boolean): string {
   const { node } = row;
   const head = [`${row.kind} ${node.label}`];
+  if (row.group !== undefined) {
+    head.push(`in ${row.group}`);
+  }
+
   if (row.centre) {
     head.push(words.centre);
   }

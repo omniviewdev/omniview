@@ -871,6 +871,25 @@ async function chartPaint(page, where, onlyPart) {
     ]),
     ['Timeline/NowAndOpen', `${part('span')}${tone('error')}`, 'background-color', 'error-fg'],
     ['Timeline/NowAndOpen', part('now'), 'background-color', 'link'],
+    // Kit wave B: a donut's arcs and a gauge's arc take their tone's paint over the progress track; a line chart's lines, grid and axis; a heatmap's states and ramp; a wizard's current step.
+    ['Donut/Default', `${part('arc')}${tone('success')}`, 'stroke', 'success-fg'],
+    ['Donut/Default', `${part('arc')}${tone('error')}`, 'stroke', 'error-fg'],
+    ['Donut/Default', part('track'), 'stroke', 'progress-track'],
+    ['Donut/KeyUnder', `${part('arc')}${tone('blue')}`, 'stroke', 'data-blue'],
+    ['Gauge/Default', `${part('fill')}:not([data-ov-tone])`, 'stroke', 'accent'],
+    ['Gauge/Default', part('track'), 'stroke', 'progress-track'],
+    ['Gauge/Levels', `${part('fill')}${tone('warning')}`, 'stroke', 'warning-fg'],
+    ['LineChart/Default', `${part('series')}${tone('blue')} ${part('line')}`, 'stroke', 'data-blue'],
+    ['LineChart/Default', `${part('series')}${tone('blue')} ${part('area')}`, 'fill', 'data-blue'],
+    ['LineChart/Default', part('grid-line'), 'stroke', 'chart-grid'],
+    ['LineChart/Default', part('baseline'), 'stroke', 'chart-axis'],
+    ['LineChart/Default', part('value-tick'), 'color', 'chart-axis'],
+    ['LineChart/Threshold', `${tone('error')} ${part('threshold')}`, 'stroke', 'error-fg'],
+    ['Heatmap/History', `${part('cell')}${tone('success')}`, 'background-color', 'success-fg'],
+    ['Heatmap/History', `${part('cell')}${tone('error')}`, 'background-color', 'error-fg'],
+    ['Heatmap/Blocks', `${part('cell')}[data-ov-step="0"]`, 'background-color', 'progress-track'],
+    ['Heatmap/Blocks', `${part('cell')}[data-ov-step="5"]`, 'background-color', 'data-green'],
+    ['WizardSteps/Default', `[data-ov-state="current"] ${part('marker')}`, 'background-color', 'accent'],
   ];
   const selected = onlyPart === undefined ? checks : checks.filter(([story]) => story.startsWith(`${onlyPart}/`));
   const scopes = [...new Set(selected.map(([story]) => `[data-example="${story}"]`))];
@@ -1858,7 +1877,7 @@ try {
       }
 
       if (ONLY === 'chart-paint') {
-        for (const part of ['Sparkline', 'Meter', 'LevelMeter', 'Timeline', 'TimeAxis', 'ChangeList', 'HistoryList']) {
+        for (const part of ['Sparkline', 'Meter', 'LevelMeter', 'Timeline', 'TimeAxis', 'ChangeList', 'HistoryList', 'Donut', 'Gauge', 'LineChart', 'Heatmap', 'WizardSteps']) {
           const { page, context, errors } = await open(browser, `${partsUrl}&part=${part}`, viewport, {}, `[data-example^="${part}/"]`);
           await chartPaint(page, where, part);
           if (errors.length) fail(where, `${part} page errors: ${errors.join(' | ')}`);

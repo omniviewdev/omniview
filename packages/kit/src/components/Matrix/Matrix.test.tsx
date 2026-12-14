@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { DATA_COLORS } from '../../theme/dataColor';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { Matrix, type MatrixHeader, type MatrixMark, type MatrixProps } from './Matrix';
 import * as examples from './Matrix.examples';
@@ -20,6 +21,33 @@ const COLUMNS: readonly MatrixHeader[] = [
 ];
 
 type Cell = MatrixProps['cell'];
+
+describe('Matrix header hues', () => {
+  it('draw a swatch in the hue of the row or the column before its name, for the eye only', () => {
+    render(
+      <Matrix
+        label="Association and propagation"
+        corner="Attachments"
+        rows={[{ id: 'a', label: 'prod-main', hue: 'purple' }, { id: 'b', label: 'dev-main' }]}
+        columns={[{ id: 'p', label: 'prod-rt', hue: 'blue' }, { id: 'n', label: 'nonprod-rt', hue: 'amber' }, { id: 'e', label: 'egress-rt' }]}
+        cell={() => null}
+      />,
+    );
+    const swatches = [...document.querySelectorAll('[data-ov-part="swatch"]')];
+    expect(swatches.map((swatch) => [swatch.closest('[data-ov-part="row-name"], [data-ov-part="heading"]')?.textContent, swatch.getAttribute('data-ov-tone'), swatch.getAttribute('aria-hidden')])).toEqual([
+      ['prod-rt', 'blue', 'true'],
+      ['nonprod-rt', 'amber', 'true'],
+      ['prod-main', 'purple', 'true'],
+    ]);
+  });
+
+  it('paint each hue as its data colour', async () => {
+    const sheet = await readFile(path.join(import.meta.dirname, 'Matrix.module.css'), 'utf8');
+    for (const hue of DATA_COLORS) {
+      expect(declarationsOf(sheet, `.swatch[data-ov-tone='${hue}']`)['--_hue'], hue).toBe(`var(--ov-data-${hue})`);
+    }
+  });
+});
 const none: Cell = () => null;
 const matrix = (props: Partial<MatrixProps> = {}) => <Matrix label="Usage" corner="Units" rows={ROWS} columns={COLUMNS} cell={none} {...props} />;
 const grid = () => screen.getByRole('table', { name: 'Usage' });

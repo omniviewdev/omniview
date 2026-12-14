@@ -19,6 +19,27 @@ const SOURCES: readonly MatrixHeader[] = [
   { id: 'queue', label: 'queue' },
 ];
 
+const TABLES: readonly MatrixHeader[] = [
+  { id: 'prod', label: 'prod-rt', hue: 'blue' },
+  { id: 'nonprod', label: 'nonprod-rt', hue: 'amber' },
+  { id: 'shared', label: 'shared-rt', hue: 'purple' },
+  { id: 'egress', label: 'egress-rt', hue: 'green' },
+];
+const ASSOCIATED: MatrixMark = { label: 'Associated', text: 'A', tone: 'info' };
+const PROPAGATES: MatrixMark = { label: 'Propagates its routes', icon: 'arrow-right', tone: 'muted' };
+const ROUTING: Readonly<Record<string, Readonly<Record<string, MatrixMark>>>> = {
+  'prod-main': { prod: ASSOCIATED, shared: PROPAGATES },
+  'data-platform': { prod: ASSOCIATED, shared: PROPAGATES },
+  'staging-main': { nonprod: ASSOCIATED },
+  'shared-services': { prod: PROPAGATES, shared: ASSOCIATED },
+  'corp-hq-vpn': { prod: PROPAGATES, nonprod: PROPAGATES, shared: ASSOCIATED },
+};
+
+/** Which table each member is associated with and which it propagates its routes to: each column carries the hue its table has on the map beside it. */
+export const Propagation = () => (
+  <Matrix label="Association and propagation" corner="Attachments" rows={Object.keys(ROUTING).map((id) => ({ id, label: id }))} columns={TABLES} cell={(row, column) => ROUTING[row]?.[column] ?? null} />
+);
+
 const VARIABLE: MatrixMark = { label: 'Read as a variable', icon: 'code' };
 const FILE: MatrixMark = { label: 'Read as a file', icon: 'file-cog' };
 const PULL: MatrixMark = { label: 'Used to pull an image', icon: 'download' };

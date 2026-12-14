@@ -230,5 +230,6 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     }
   }
 
-  return { nodes, edges: placedEdges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
+  const scene: GraphScene = { nodes, edges: placedEdges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
+  return layout.groups === undefined ? scene : { ...scene, groups: layout.groups };
 }

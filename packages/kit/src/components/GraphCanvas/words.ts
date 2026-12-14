@@ -28,6 +28,7 @@ export type Words = {
   readonly open: string;
   readonly listResource: string;
   readonly listKind: string;
+  readonly listGroup: string;
   readonly listState: string;
   readonly listConnections: string;
   /** The list's connections cell for a node that has none. */
@@ -73,6 +74,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   noLive: (kind) => `No current ${kind} to open`,
   open: 'Open',
   listKind: 'Kind',
+  listGroup: 'Group',
   listState: 'State',
   noConnections: 'None',
   state: {

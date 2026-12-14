@@ -149,6 +149,55 @@ describe('the figures of an Overview (pages-summary)', () => {
   });
 });
 
+describe('the charts of an Overview (kit wave B)', () => {
+  const start = Date.UTC(2026, 11, 14, 0, 0);
+  const trend: DetailSection = {
+    id: 'trend',
+    kind: 'chart',
+    title: 'Throughput',
+    format: (value) => `${String(value)} MB/s`,
+    series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: [{ timeMs: start, value: 2 }, { timeMs: start + 3_600_000, value: null }, { timeMs: start + 7_200_000, value: 4 }] }],
+  };
+  const health: DetailSection = {
+    id: 'health',
+    kind: 'donut',
+    title: 'Health',
+    placement: 'aside',
+    center: '18/22',
+    centerNote: 'healthy',
+    parts: [
+      { label: 'Healthy', value: 18, tone: 'success' },
+      { label: 'Unhealthy', value: 4, tone: 'error' },
+    ],
+  };
+
+  it('draws a chart section as the kit\'s line chart in its card, named by its title unless it has a label of its own, and keeps a gap', () => {
+    const { rerender } = render(page([details, trend]));
+
+    const card = section('trend');
+    expect(within(card).getByRole('img', { name: 'Throughput: Out latest 4 MB/s, lowest 2 MB/s, highest 4 MB/s' })).toBeInTheDocument();
+    expect(card.querySelector('[data-ov-part="line"]')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+
+    rerender(page([details, { ...trend, label: 'Egress, last 2 hours' }]));
+    expect(within(section('trend')).getByRole('img', { name: /^Egress, last 2 hours: / })).toBeInTheDocument();
+  });
+
+  it('draws a donut section as the kit\'s donut with its key beside it, in the aside it asks for', () => {
+    render(page([details, health]));
+
+    const card = section('health');
+    expect(card.closest('[data-detail-part="aside"]')).not.toBeNull();
+    expect(within(card).getByRole('img', { name: 'Health, 18/22 healthy: Healthy 18 (82%); Unhealthy 4 (18%)' })).toBeInTheDocument();
+    expect(within(card).getByRole('list')).toHaveAttribute('data-ov-layout', 'column');
+  });
+
+  it('leaves out a chart section with no series and a donut section with no parts', () => {
+    render(page([details, { ...trend, series: [] }, { ...health, parts: [] }]));
+
+    expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(1);
+  });
+});
+
 describe('a section whose cell throws', () => {
   it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header, the summary and the other sections stay', () => {
     render(page([details, bays, recent]));
@@ -233,6 +282,8 @@ describe('a section whose data is not what its kind says', () => {
     ['a tags section with no items', { id: 'broken', kind: 'tags', title: 'Broken', items: undefined } as unknown as DetailSection],
     ['a stats section whose values are not a list', { id: 'broken', kind: 'stats', title: 'Broken', items: { length: 1 } } as unknown as DetailSection],
     ['a bar section with no parts', { id: 'broken', kind: 'bar', title: 'Broken', parts: undefined } as unknown as DetailSection],
+    ['a chart section whose series are not a list', { id: 'broken', kind: 'chart', title: 'Broken', series: { length: 1 } } as unknown as DetailSection],
+    ['a donut section with no parts', { id: 'broken', kind: 'donut', title: 'Broken', parts: undefined } as unknown as DetailSection],
   ];
 
   it.each(malformed)('says that %s failed in its own card, and the header, the summary and the other sections stay', (_name, broken) => {
@@ -254,7 +305,7 @@ describe('a section whose data is not what its kind says', () => {
   });
 
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
-    render(page([details, null, undefined, 7, { id: 'chart', kind: 'chart', title: 'Chart' }, recent] as unknown as readonly DetailSection[]));
+    render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
 
     expectTheRestStays();
     expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);

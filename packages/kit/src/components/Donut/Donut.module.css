@@ -1,0 +1,151 @@
+@layer ov.components {
+  /* The donut alone, or with its key under it (`row`) or beside it (`column`, the mock's `legend--stack` beside an `H.donut`). */
+  .root {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .root[data-ov-legend='column'] {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ov-spacing-16);
+  }
+
+  .root[data-ov-legend='column'] > [data-ov-part='legend'] {
+    flex: 1 1 auto;
+  }
+
+  /* The ring is drawn under the words in the middle: one cell, both in it, the words centred. */
+  .figure {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+  }
+
+  .figure[data-ov-size='96'] {
+    inline-size: 96px;
+    block-size: 96px;
+  }
+
+  .figure[data-ov-size='128'] {
+    inline-size: 128px;
+    block-size: 128px;
+  }
+
+  .figure[data-ov-size='160'] {
+    inline-size: 160px;
+    block-size: 160px;
+  }
+
+  .ring {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+  }
+
+  .track {
+    fill: none;
+    stroke: var(--ov-progress-track);
+  }
+
+  /* An arc: the tone's paint, as a Meter part of that tone is filled. */
+  .arc {
+    --_tone: var(--ov-accent);
+
+    fill: none;
+    stroke: var(--_tone);
+  }
+
+  .arc[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .arc[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .arc[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .arc[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .arc[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .arc[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .arc[data-ov-tone='blue'] {
+    --_tone: var(--ov-data-blue);
+  }
+
+  .arc[data-ov-tone='green'] {
+    --_tone: var(--ov-data-green);
+  }
+
+  .arc[data-ov-tone='amber'] {
+    --_tone: var(--ov-data-amber);
+  }
+
+  .arc[data-ov-tone='red'] {
+    --_tone: var(--ov-data-red);
+  }
+
+  .arc[data-ov-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  .arc[data-ov-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  .arc[data-ov-tone='gray'] {
+    --_tone: var(--ov-data-gray);
+  }
+
+  /* The words in the middle: the figure in 18/24 semibold with the figures of a table (16/20 in the smallest ring), a muted 12/16 word under it, inside the ring. */
+  .center {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-inline-size: 70%;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-synthesis: none;
+    letter-spacing: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .value {
+    font-size: var(--ov-fs-18);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: var(--ov-lh-24);
+  }
+
+  .figure[data-ov-size='96'] .value {
+    font-size: var(--ov-fs-16);
+    line-height: var(--ov-lh-20);
+  }
+
+  .note {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
+  }
+}

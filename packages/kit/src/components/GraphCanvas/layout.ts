@@ -1,4 +1,4 @@
-import type { GraphLabelSide, GraphPoint, GraphRect } from './engine';
+import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './engine';
 import {
   EDGE_LABEL_MAX_CHARS,
   LABELLED_NODE_LIMIT,
@@ -14,8 +14,9 @@ import {
   unite,
   type Route,
 } from './geometry';
+import { arrangeFlow } from './flow';
 import { compare, type GraphModel } from './model';
-import type { GraphEdge, GraphLayoutKind, GraphNode } from './types';
+import type { GraphEdge, GraphFlowDirection, GraphGroup, GraphLayoutKind, GraphNode } from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
 // no measuring of the DOM (a label's width is estimated from its characters), no dependence on the size of the box it is drawn in (that is the viewport's business). Positions are rounded to a hundredth of a unit, so a different
@@ -75,7 +76,14 @@ export type GraphLayout = {
   readonly memory: ReadonlyMap<string, Remembered>;
   /** How many nodes have been put in place one at a time, or have left, since a layout was made whole: how far the picture is from the one a whole layout would draw. 0 for a whole layout. */
   readonly drift: number;
+  /** `flow` only: the frames of the groups, outer before inner. */
+  readonly groups?: readonly GraphSceneGroup[];
+  /** `flow` only: the labels of each node's groups, outermost first. */
+  readonly groupPaths?: ReadonlyMap<string, readonly string[]>;
 };
+
+/** What a `flow` graph is laid out by besides its nodes and connections: the way its ranks advance, and its groups. */
+export type FlowOptions = { readonly direction: GraphFlowDirection; readonly groups: readonly GraphGroup[] };
 
 /** How many connections of a node are left out, as a whole number (0 for none, and for anything that is not a positive number). */
 export function hiddenOf(node: GraphNode): number {
@@ -1059,7 +1067,7 @@ function bendsOf(edges: readonly GraphEdge[]): Map<string, number> {
  * Given the layout it follows (`seed`, a `rings` layout about the same centre) it is a layout made from that one: the nodes that are in both stay where they were, the ones that are new are put in place beside what they hang from, and the ones that left leave a gap (see
  * `arrangeSeeded`). A seed that does not suit (another centre, a layered layout) is not used, and the layout is made whole.
  */
-export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: number, seed?: GraphLayout): GraphLayout {
+export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
   const texts = new Map<string, Texts>();
   for (const node of model.nodes) {
     texts.set(node.id, {
@@ -1086,7 +1094,13 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
 
   const last = Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0);
   const centreNode = model.centre;
-  const arranged = kind === 'layers' ? arrangeLayers(model, measure, last) : seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
+  const flowed = kind === 'flow' ? arrangeFlow(model, flow?.direction ?? 'right', flow?.groups ?? [], (id, side) => fullBox(measure, id, 0, 0, side), truncateMiddle) : undefined;
+  let arranged: Arrangement;
+  if (flowed !== undefined) {
+    arranged = { positions: flowed.positions, sides: flowed.sides, ellipses: new Map(), order: flowed.order, angles: new Map() };
+  } else {
+    arranged = kind === 'layers' ? arrangeLayers(model, measure, last) : seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
+  }
 
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
@@ -1110,6 +1124,11 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
     byId.set(id, placed);
     bounds = unite(bounds, placed.box);
     content = unite(content, placed.box);
+  }
+
+  for (const group of flowed?.groups ?? []) {
+    bounds = unite(bounds, group.box);
+    content = unite(content, group.box);
   }
 
   const bends = bendsOf(model.edges);
@@ -1142,7 +1161,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
   }
 
   const rings: PlacedRing[] = [];
-  for (let step = 1; step <= (kind === 'layers' ? 0 : last); step += 1) {
+  for (let step = 1; step <= (kind === 'rings' ? last : 0); step += 1) {
     const ellipse = arranged.ellipses.get(step) ?? { rx: BASE_RX + STEP_RX * (step - 1), ry: BASE_RY + STEP_RY * (step - 1) };
     const onRing: number[] = [];
     for (const node of model.nodes) {
@@ -1157,5 +1176,6 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
   }
 
   const nothing: GraphRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
-  return { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing, memory: arranged.memory ?? new Map(), drift: arranged.drift ?? 0 };
+  const laid: GraphLayout = { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing, memory: arranged.memory ?? new Map(), drift: arranged.drift ?? 0 };
+  return flowed === undefined ? laid : { ...laid, groups: flowed.groups, groupPaths: flowed.paths };
 }
