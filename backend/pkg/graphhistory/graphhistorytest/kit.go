@@ -96,6 +96,39 @@ func Sentences() []Sentence {
 		{"action runs: a clear hides the entire environment until complete and leaves others alone", sentenceActionClear},
 		{"action runs: a new clear fence must follow every durable recording stamp", sentenceActionClearFence},
 		{"action runs: admission, not wall-clock start, decides whether a run can be recorded after clear", sentenceActionClearAdmission},
+		{"history: versions come newest first, a page at a time, each replacing the one before it", sentenceHistoryPages},
+		{"neighbourhood: down crosses an edge from the end its relationship reads from, and up from the other, whichever way it is stored", sentenceNeighbourhoodSense},
+		{"neighbourhood: a list of relationships limits the edges that are followed", sentenceNeighbourhoodRelationships},
+		{"neighbourhood: a bound that cuts the answer is named, and no link names a node that is not returned", sentenceNeighbourhoodBounds},
+		{"neighbourhood: a node says how its name stands now, and whether only a relationship names it", sentenceNeighbourhoodStates},
+		{"find: a prefix matches the names of one type byte for byte, in order of scope key and name", sentenceFindPrefix},
+		{"find: a cursor continues where the order was left, and every match comes once", sentenceFindPages},
+		{"find: a resource that was removed is found only when asked, as the last state it had", sentenceFindRemoved},
+		{"changes: a window is after its start and up to its end, and says what began, changed and ended", sentenceChangesWindow},
+		{"changes: the pages of a window hold every change of it once, in order of time", sentenceChangesPages},
+		{"statement: the answer is the envelope of the seam and holds only what the list holds", sentenceStatementEnvelope},
+		{"statement: text that writes, that is not a statement or that is too long is invalid", sentenceStatementRefusals},
+		{"statement: an instant before the history starts has no history to read, whether or not the statement names an environment", sentenceStatementBeforeTheStart},
+		{"coverage: a population says since when it is observed, and the gaps in the time after", sentenceCoverageGaps},
+		{"coverage: a read says that it is partial when it depends on a population that was not observed", sentenceCoverageReads},
+		{"coverage: a list that holds one scope of a population that was recorded for every scope has its gap, for that scope alone", sentenceCoverageOfAScope},
+		{"catalog: it counts what the allowed populations hold now", sentenceCatalogCounts},
+		{"settled: no read goes back for one list, whichever it is", sentenceSettledEveryReadKeepsOn},
+		{"reach: a root outside the list, or never recorded, is not found by any read", sentenceReachRoots},
+		{"reach: no read returns, counts or walks through what lies outside the list", sentenceReachAnswers},
+		{"reach: a statement reads nothing outside the list", sentenceReachStatements},
+		{"listing: the parts of a listing commit as they come, in order with the changes that arrive while it is open, and the listing names them", sentenceListingParts},
+		{"listing: an end or a part of a listing that is not open records nothing, and a reset ends the listing that is open", sentenceListingNotOpen},
+		{"frames: a resource is of the scope of the population that holds it, and a frame that holds another is invalid and records nothing", sentenceFrameScope},
+		{"relationships: an edge that two origins declare is one link and one count, and the origin that opened it keeps it", sentenceEdgeOrigins},
+		{"relationships: a resource that is recreated closes its links, and the ones it declares open anew", sentenceEdgeRecreation},
+		{"history: an incarnation that is empty makes no claim, and one that differs from the one named recreates", sentenceHistoryIncarnation},
+		{"statement: the meta says an answer is complete only when no bound cut it and every population it depends on was observed", sentenceStatementMeta},
+		{"statement: an instant that the history noticed after a gap carries the gap, for a node and for a relationship, at its beginning and at its end", sentenceStatementGaps},
+		{"maintenance: an expiry raises the history start to its horizon, and what ended at or before it is not read", sentenceMaintenanceExpire},
+		{"maintenance: what ended at or before the horizon of an expiry is not read, though a frame that was queued before it is written after", sentenceMaintenanceQueued},
+		{"maintenance: a clear hides the environment until its pass ends, and its history starts at the fence of the pass", sentenceMaintenanceClear},
+		{"maintenance: an abandoned pass holds the environment again, with what it left", sentenceMaintenanceAbandon},
 	}
 }
 
@@ -108,8 +141,9 @@ const (
 	// pageSize is how many versions or matches a read of the kit asks for, and smallPage the page of the read a handler makes.
 	pageSize  = 10
 	smallPage = 5
-	// twoVersions is what a resource has after a second revision of it was committed.
-	twoVersions = 2
+	// twoVersions is what a resource has after a second revision of it was committed, and threeVersions what it has after a third.
+	twoVersions   = 2
+	threeVersions = 3
 	// heldCommits is how many commits a handler that does not return holds up: more than any queue that a sink keeps for it.
 	heldCommits = 2048
 	// latePopulations are committed once each when the handler has held up heldCommits: the events of a sink that drops what comes past a bound.
@@ -195,7 +229,7 @@ func (k *kit) pop(typ string) graphhistory.Population {
 // upsert is a resource at a revision: a new version when it is not the revision the resource has.
 func upsert(scope, name, revision string) graphhistory.Upsert {
 	return graphhistory.Upsert{
-		Scope: scope, Name: name, Incarnation: "", Labels: map[string]string{"rev": revision}, WithheldLabels: nil, Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
+		Scope: scope, Name: name, Incarnation: "", Labels: map[string]string{labelRev: revision}, WithheldLabels: nil, Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
 }
 
@@ -262,9 +296,30 @@ func (k *kit) flush() {
 	k.must("Flush", k.b.Flush(k.ctx))
 }
 
+// history reads the versions of a resource that the history holds: any error of the read fails the sentence, a resource that is not found
+// as much as another.
 func (k *kit) history(allow []graphhistory.Population, population graphhistory.Population, name string) graphhistory.HistoryResult {
 	k.t.Helper()
 	result, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(population, name), From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
+	k.must("History", err)
+	return result
+}
+
+// historySoFar reads the versions of a resource that the sink may not have committed yet, for a sentence that waits for it. A resource that the
+// history does not hold yet is not found, as the seam says of one that was never recorded, so its history is empty, and the instant an answer would
+// be complete up to is that of a read of the same list that began before the history was read: the seam takes the instant before a read begins, and
+// one taken after would vouch for a commit that the read did not see. So the list is read first.
+func (k *kit) historySoFar(allow []graphhistory.Population, population graphhistory.Population, name string) graphhistory.HistoryResult {
+	k.t.Helper()
+	catalog, catalogErr := k.b.Catalog(k.ctx, graphhistory.CatalogQuery{Allow: allow})
+	k.must("Catalog", catalogErr)
+	result, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(population, name), From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
+	if errors.Is(err, graphhistory.ErrNotFound) {
+		return graphhistory.HistoryResult{
+			Versions: nil, Next: "", Coverage: graphhistory.Coverage{Partial: false, Unobserved: nil, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false},
+			Truncation: graphhistory.Cut(), Settled: catalog.Settled,
+		}
+	}
 	k.must("History", err)
 	return result
 }
@@ -280,14 +335,14 @@ func micros(t T, what string, instant graphhistory.Instant) int64 {
 
 func sentenceSentAfterCommit(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
+	a := k.pop(typeWidgets)
 	var mu sync.Mutex
 	var told, seen int
 	k.events.onCommit = func(event graphhistory.Event) {
 		if !names(event, a) {
 			return
 		}
-		result, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(a, "w-0"), From: "", To: "", Limit: smallPage, Cursor: "", Allow: []graphhistory.Population{a}})
+		result, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(a, nameW0), From: "", To: "", Limit: smallPage, Cursor: "", Allow: []graphhistory.Population{a}})
 		mu.Lock()
 		defer mu.Unlock()
 		told++
@@ -295,7 +350,7 @@ func sentenceSentAfterCommit(t T, harness Harness) {
 			seen++
 		}
 	}
-	k.snapshot(a, "w-0")
+	k.snapshot(a, nameW0)
 	k.eventually("an event that names the population", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -310,17 +365,17 @@ func sentenceSentAfterCommit(t T, harness Harness) {
 
 func sentenceNamesEveryChange(t T, harness Harness) {
 	k := start(t, harness)
-	a, b := k.pop("widgets"), k.pop("gadgets")
+	a, b := k.pop(typeWidgets), k.pop("gadgets")
 	// An economical sink commits what it was given together, which is what an event must name every population of.
 	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
-	k.snapshot(a, "w-0")
-	k.snapshot(b, "g-0")
+	k.snapshot(a, nameW0)
+	k.snapshot(b, nameG0)
 	k.flush()
 	k.eventually("both populations to be named", func() bool { return k.events.namedSince(0, a) && k.events.namedSince(0, b) })
 	k.quiet()
 	mark := k.events.count()
 
-	k.change(a, "w-0", "2")
+	k.change(a, nameW0, "2")
 	k.flush()
 	k.eventually("the changed population to be named", func() bool { return k.events.namedSince(mark, a) })
 	k.quiet()
@@ -331,14 +386,14 @@ func sentenceNamesEveryChange(t T, harness Harness) {
 
 func sentenceNamesNothingForNoChange(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	k.eventually("the population to be named", func() bool { return k.events.namedSince(0, a) })
 	k.quiet()
 	mark := k.events.count()
 
 	k.must("Update (an empty batch)", k.b.Update(a, nil, nil))
-	k.change(a, "w-0", "1")
+	k.change(a, nameW0, "1")
 	k.flush()
 	k.quiet()
 	if k.events.namedSince(mark, a) {
@@ -348,13 +403,13 @@ func sentenceNamesNothingForNoChange(t T, harness Harness) {
 
 func sentenceEveryCommitIsTold(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	for revision := 2; revision <= 6; revision++ {
 		k.eventually("the population to be named", func() bool { return k.events.namedSince(0, a) })
 		k.quiet()
 		mark := k.events.count()
-		k.change(a, "w-0", strconv.Itoa(revision))
+		k.change(a, nameW0, strconv.Itoa(revision))
 		k.eventually(fmt.Sprintf("an event for revision %d", revision), func() bool { return k.events.namedSince(mark, a) })
 	}
 }
@@ -386,11 +441,11 @@ func sentenceOverflow(t T, harness Harness) {
 
 func sentenceSettledEveryRead(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	k.flush()
 	allow := []graphhistory.Population{a}
-	root := ref(a, "w-0")
+	root := ref(a, nameW0)
 	answers := make(map[string]graphhistory.Instant)
 	history, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: root, From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
 	k.must("History", err)
@@ -398,13 +453,13 @@ func sentenceSettledEveryRead(t T, harness Harness) {
 	neighbourhood, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 1, Down: 1, Relationships: nil, MaxNodes: 0, Allow: allow})
 	k.must("Neighbourhood", err)
 	answers["Neighbourhood"] = neighbourhood.Settled
-	found, err := k.b.Find(k.ctx, graphhistory.FindQuery{Environment: k.env, Type: "widgets", Scope: "", Prefix: "w", At: "", Limit: pageSize, Cursor: "", Allow: allow, IncludeRemoved: false})
+	found, err := k.b.Find(k.ctx, graphhistory.FindQuery{Environment: k.env, Type: typeWidgets, Scope: "", Prefix: "w", At: "", Limit: pageSize, Cursor: "", Allow: allow, IncludeRemoved: false})
 	k.must("Find", err)
 	answers["Find"] = found.Settled
 	changes, err := k.b.Changes(k.ctx, graphhistory.ChangesQuery{Root: root, Up: 1, Down: 1, Relationships: nil, From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
 	k.must("Changes", err)
 	answers["Changes"] = changes.Settled
-	coverage, err := k.b.Coverage(k.ctx, graphhistory.CoverageQuery{Environment: k.env, Units: []graphhistory.Unit{{Type: "widgets", Scope: ""}}, Type: "", From: "", To: "", Allow: allow})
+	coverage, err := k.b.Coverage(k.ctx, graphhistory.CoverageQuery{Environment: k.env, Units: []graphhistory.Unit{{Type: typeWidgets, Scope: ""}}, Type: "", From: "", To: "", Allow: allow})
 	k.must("Coverage", err)
 	answers["Coverage"] = coverage.Settled
 	catalog, err := k.b.Catalog(k.ctx, graphhistory.CatalogQuery{Allow: allow})
@@ -417,12 +472,12 @@ func sentenceSettledEveryRead(t T, harness Harness) {
 
 func sentenceSettledNotBeforeTheLastFrame(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	k.pass()
-	k.change(a, "w-0", "2")
+	k.change(a, nameW0, "2")
 	k.flush()
-	result := k.history([]graphhistory.Population{a}, a, "w-0")
+	result := k.history([]graphhistory.Population{a}, a, nameW0)
 	if len(result.Versions) == 0 {
 		t.Errorf("a committed frame is missing from an answer that was read after a flush")
 		return
@@ -434,33 +489,39 @@ func sentenceSettledNotBeforeTheLastFrame(t T, harness Harness) {
 
 func sentenceSettledHoldsBack(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
+	a := k.pop(typeWidgets)
+	allow := []graphhistory.Population{a}
+	// The history itself answers, and not the catalog: a version is committed, and then the next revision is held back.
+	k.snapshot(a, nameW0)
+	k.flush()
 	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
-	k.snapshot(a, "w-0")
+	k.change(a, nameW0, "2")
 	after := k.b.Clock()
-	result := k.history([]graphhistory.Population{a}, a, "w-0")
-	if len(result.Versions) == 0 && result.Settled != "" && after != "" && micros(t, "Settled", result.Settled) >= micros(t, "the clock", after) {
-		t.Errorf("an answer without a frame that the sink was given before the read says it is complete up to %s, which is not before the frame (the clock read %s)", result.Settled, after)
+	result := k.history(allow, a, nameW0)
+	if len(result.Versions) == 0 {
+		t.Errorf("the version that was committed before the next revision was given is not read")
+	} else if len(result.Versions) == 1 && result.Settled != "" && after != "" && micros(t, "Settled", result.Settled) >= micros(t, "the clock", after) {
+		t.Errorf("a history without a frame that the sink was given before the read says it is complete up to %s, which is not before the frame (the clock read %s)", result.Settled, after)
 	}
 	k.flush()
-	if len(k.history([]graphhistory.Population{a}, a, "w-0").Versions) == 0 {
+	if len(k.history(allow, a, nameW0).Versions) != twoVersions {
 		t.Errorf("a frame that was given is not committed after a flush")
 	}
 }
 
 func sentenceSettledNeverGoesBack(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
+	a := k.pop(typeWidgets)
 	allow := []graphhistory.Population{a}
-	k.snapshot(a, "w-0")
+	k.snapshot(a, nameW0)
 	var previous graphhistory.Instant
 	for revision := 2; revision <= 7; revision++ {
 		k.pass()
-		k.change(a, "w-0", strconv.Itoa(revision))
+		k.change(a, nameW0, strconv.Itoa(revision))
 		if revision%2 == 0 {
 			k.flush()
 		}
-		result := k.history(allow, a, "w-0")
+		result := k.history(allow, a, nameW0)
 		clock := k.b.Clock()
 		if result.Settled == "" {
 			continue
@@ -481,20 +542,20 @@ func sentenceSettledPerList(t T, harness Harness) {
 		t.Fatalf("Harness.Hold is not set, so the sentence that an instant belongs to the list of its call cannot be tested: a sink that cannot hold frames back for a population has not passed it")
 	}
 	k := start(t, harness)
-	a, b := k.pop("widgets"), k.pop("gadgets")
-	k.snapshot(a, "w-0")
-	k.snapshot(b, "g-0")
+	a, b := k.pop(typeWidgets), k.pop("gadgets")
+	k.snapshot(a, nameW0)
+	k.snapshot(b, nameG0)
 	k.flush()
 	release := harness.Hold(t, k.b, b)
 	defer release()
 	k.pass()
-	k.change(b, "g-0", "2")
+	k.change(b, nameG0, "2")
 	k.pass()
-	k.change(a, "w-0", "2")
+	k.change(a, nameW0, "2")
 	k.eventually("the frame of the population that is not held to be committed", func() bool {
-		return len(k.history([]graphhistory.Population{a}, a, "w-0").Versions) == twoVersions
+		return len(k.historySoFar([]graphhistory.Population{a}, a, nameW0).Versions) == twoVersions
 	})
-	result := k.history([]graphhistory.Population{a}, a, "w-0")
+	result := k.history([]graphhistory.Population{a}, a, nameW0)
 	if result.Settled != "" && micros(t, "Settled", result.Settled) < micros(t, "the start of the newest version", result.Versions[0].From) {
 		t.Errorf("an answer for one population is held back to %s by a frame that is held for another one, and is not before its own last frame, %s", result.Settled, result.Versions[0].From)
 	}
@@ -535,30 +596,30 @@ func sentencePromptnessInvalid(t T, harness Harness) {
 
 func sentencePromptnessLosesNothing(t T, harness Harness) {
 	k := start(t, harness)
-	a, b := k.pop("widgets"), k.pop("gadgets")
+	a, b := k.pop(typeWidgets), k.pop("gadgets")
 	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
-	k.snapshot(a, "w-0")
-	k.snapshot(b, "g-0")
+	k.snapshot(a, nameW0)
+	k.snapshot(b, nameG0)
 	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessLive))
 	k.flush()
-	if len(k.history([]graphhistory.Population{a}, a, "w-0").Versions) == 0 || len(k.history([]graphhistory.Population{b}, b, "g-0").Versions) == 0 {
+	if len(k.history([]graphhistory.Population{a}, a, nameW0).Versions) == 0 || len(k.history([]graphhistory.Population{b}, b, nameG0).Versions) == 0 {
 		t.Errorf("a frame that was given while the sink was economical is lost after the level changed")
 	}
 }
 
 func sentenceLiveCommitsWithoutAFlush(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	k.eventually("a live sink to commit a frame that nothing flushed", func() bool {
-		return len(k.history([]graphhistory.Population{a}, a, "w-0").Versions) == 1 && k.events.namedSince(0, a)
+		return len(k.historySoFar([]graphhistory.Population{a}, a, nameW0).Versions) == 1 && k.events.namedSince(0, a)
 	})
 }
 
 func sentenceObservationIsNamed(t T, harness Harness) {
 	k := start(t, harness)
-	a := k.pop("widgets")
-	k.snapshot(a, "w-0")
+	a := k.pop(typeWidgets)
+	k.snapshot(a, nameW0)
 	k.eventually("the first snapshot to name the population", func() bool { return k.events.namedSince(0, a) })
 	k.quiet()
 	mark := k.events.count()
@@ -571,7 +632,7 @@ func sentenceObservationIsNamed(t T, harness Harness) {
 	mark = k.events.count()
 
 	// A complete snapshot that says what the history holds begins the observation again, and opens no version.
-	k.snapshot(a, "w-0")
+	k.snapshot(a, nameW0)
 	k.flush()
 	k.eventually("a complete snapshot to name its population", func() bool { return k.events.namedSince(mark, a) })
 }

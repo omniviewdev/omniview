@@ -365,10 +365,7 @@ func sentenceActionClear(t T, harness Harness) {
 	k := start(t, harness)
 	pop := k.pop("nodes")
 	link := targetLink(pop, "same-name", "same-uid")
-	otherEnv, ensureErr := k.b.EnsureEnvironment(k.ctx, graphhistory.EnvironmentSpec{
-		Fingerprints: []graphhistory.Fingerprint{{Scheme: kitUIDScheme, Value: "other", Strong: true, Exclusive: false}}, DisplayName: "other",
-	})
-	k.must("ensure second environment", ensureErr)
+	otherEnv := k.otherEnvironment()
 	if otherEnv == k.env {
 		t.Fatalf("the two independent environments share a handle")
 	}
