@@ -81,6 +81,8 @@ func newPaintTestGate(ctx context.Context) (*nativeFirstPaint, paintTestRegistry
 		defer ui.Unlock()
 		fn()
 	})
+	// The native hold needs a real window; recordHold stands one in.
+	gate.hold = func(application.Window) {}
 	return gate, windows
 }
 
@@ -97,6 +99,16 @@ func (r paintTestRegistry) track(gate *nativeFirstPaint, id uint, held bool) (*p
 	w := &paintTestWindow{id: id}
 	gate.invoke(func() { r[id] = w })
 	return w, wailsWindow{window: w, paint: gate.track(w, held)}
+}
+
+// recordHold makes the gate log "hold" in the window's own actions, where the test
+// reads that it came after the backdrop and before the window was ordered in.
+func recordHold(gate *nativeFirstPaint) {
+	gate.hold = func(w application.Window) {
+		if held, ok := w.(*paintTestWindow); ok {
+			held.actions = append(held.actions, "hold")
+		}
+	}
 }
 
 func requirePaintActions(t *testing.T, gate *nativeFirstPaint, w *paintTestWindow, want []string, message string) {
@@ -185,6 +197,71 @@ func TestNativeFirstPaintHideOverridesActivation(t *testing.T) {
 	})
 }
 
+// What the user sees first is held back until the page has drawn: the gate asks
+// for the hold once for a window, after the backdrop and before the window is
+// ordered in, so that a window shown before keeps showing at once.
+func TestNativeFirstPaintHoldsTheFirstOrderInOnly(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gate, windows := newPaintTestGate(t.Context())
+		recordHold(gate)
+		gate.start()
+		w, native := windows.open(gate, 1)
+		gate.handoff(w, testBackdrop)
+		first := []string{"backdrop", "hold", "show"}
+		requirePaintActions(t, gate, w, first, "the first order-in is held, after the backdrop and before the show")
+
+		native.Hide()
+		native.Activate()
+		requirePaintActions(t, gate, w, slices.Concat(first, []string{"hide", "show", "focus"}), "a window shown once is not held again")
+	})
+}
+
+func TestNativeFirstPaintHoldsAHeldWindowAtItsFirstActivation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gate, windows := newPaintTestGate(t.Context())
+		recordHold(gate)
+		gate.start()
+		w, settings := windows.openHeld(gate, 1)
+		gate.handoff(w, testBackdrop)
+		requirePaintActions(t, gate, w, []string{"backdrop"}, "a prewarmed window is released hidden: nothing is ordered in, so nothing is held")
+
+		settings.Activate()
+		first := []string{"backdrop", "hold", "show", "focus"}
+		requirePaintActions(t, gate, w, first, "its first activation is held before the show")
+
+		settings.Hide()
+		settings.Activate()
+		requirePaintActions(t, gate, w, slices.Concat(first, []string{"hide", "show", "focus"}), "the next ones are not")
+	})
+}
+
+func TestNativeFirstPaintHoldsAnActivationThatWaitedForThePage(t *testing.T) {
+	t.Parallel()
+	for _, release := range []string{"ready", "deadline"} {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gate, windows := newPaintTestGate(t.Context())
+				recordHold(gate)
+				gate.start()
+				w, settings := windows.openHeld(gate, 1)
+				settings.Activate()
+				requirePaintActions(t, gate, w, nil, "a window that is still loading is neither held nor shown")
+
+				if release == "ready" {
+					gate.handoff(w, testBackdrop)
+					requirePaintActions(t, gate, w, []string{"backdrop", "hold", "show", "focus"}, "held once the page is ready")
+				} else {
+					advanceFirstPaint(firstPaintDeadline)
+					requirePaintActions(t, gate, w, []string{"hold", "show", "focus"}, "held when the deadline released it too")
+				}
+			})
+		})
+	}
+}
+
 func TestNativeFirstPaintClosedWindowCannotReappear(t *testing.T) {
 	t.Parallel()
 	for _, closeFrom := range []string{"service", "native event"} {
@@ -192,6 +269,7 @@ func TestNativeFirstPaintClosedWindowCannotReappear(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				gate, windows := newPaintTestGate(t.Context())
+				recordHold(gate)
 				gate.start()
 				w, native := windows.open(gate, 1)
 				native.Activate()
@@ -217,6 +295,7 @@ func TestNativeFirstPaintStaleWindowCannotReappear(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		gate, windows := newPaintTestGate(t.Context())
+		recordHold(gate)
 		gate.start()
 		old, oldNative := windows.open(gate, 1)
 		advanceFirstPaint(firstPaintDeadline / 2)
@@ -230,7 +309,7 @@ func TestNativeFirstPaintStaleWindowCannotReappear(t *testing.T) {
 		requirePaintActions(t, gate, current, nil, "the replacement must wait for its own handoff")
 
 		gate.handoff(current, testBackdrop)
-		requirePaintActions(t, gate, current, []string{"backdrop", "show"}, "a replacement can release its own gate")
+		requirePaintActions(t, gate, current, []string{"backdrop", "hold", "show"}, "a replacement can release its own gate")
 		requirePaintActions(t, gate, old, nil, "the stale reply cannot paint the removed window")
 	})
 }
@@ -439,6 +518,7 @@ func TestNativeFirstPaintShutdown(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		gate, windows := newPaintTestGate(ctx)
+		recordHold(gate)
 		gate.start()
 		w, native := windows.open(gate, 1)
 		native.Activate()

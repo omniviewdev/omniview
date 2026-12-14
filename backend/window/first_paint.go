@@ -21,6 +21,10 @@ type nativeFirstPaint struct {
 	findWindow func(uint) (application.Window, bool)
 	allWindows func() []application.Window
 	invoke     func(func())
+	// hold keeps a window out of sight from the moment it is ordered in until
+	// its page has drawn in it; see holdUntilPainted. It runs on the native
+	// thread, before the window is shown.
+	hold func(application.Window)
 
 	mu      sync.Mutex
 	windows map[uint]*pendingFirstPaint
@@ -43,8 +47,10 @@ type pendingFirstPaint struct {
 	window application.Window
 	// Accessed on the native thread, like visibility changes.
 	ready, closed bool
-	presentation  firstPaintPresentation
-	timer         *time.Timer
+	// ordered is set when the gate first orders the window in.
+	ordered      bool
+	presentation firstPaintPresentation
+	timer        *time.Timer
 	// afterHandoff runs once, on the goroutine of the page's reply, when that
 	// reply released the window. The deadline does not run it. Set before the
 	// application runs.
@@ -74,7 +80,7 @@ func newFirstPaintGate(
 	invoke func(func()),
 ) *nativeFirstPaint {
 	return &nativeFirstPaint{
-		appContext: ctx, findWindow: findWindow, allWindows: allWindows, invoke: invoke,
+		appContext: ctx, findWindow: findWindow, allWindows: allWindows, invoke: invoke, hold: holdUntilPainted,
 		mu: sync.Mutex{}, windows: make(map[uint]*pendingFirstPaint), held: make(map[uint]struct{}), started: false,
 	}
 }
@@ -135,7 +141,8 @@ func (g *nativeFirstPaint) track(window application.Window, held bool) *pendingF
 		presentation = firstPaintHide
 	}
 	p := &pendingFirstPaint{
-		gate: g, window: window, ready: false, closed: false, presentation: presentation, timer: nil, afterHandoff: nil,
+		gate: g, window: window, ready: false, closed: false, ordered: false, presentation: presentation, timer: nil,
+		afterHandoff: nil,
 	}
 	g.mu.Lock()
 	g.windows[window.ID()] = p
@@ -199,6 +206,18 @@ func (p *pendingFirstPaint) live() bool {
 	return ok && current == p.window
 }
 
+// orderIn runs show, which orders the window in. The first time, the window is
+// held (see holdUntilPainted) from before show until its page has drawn in the
+// visible window: WebKit paints nothing for a window it never showed, so what
+// the user would see first is the empty web view, not the page.
+func (p *pendingFirstPaint) orderIn(show func()) {
+	if !p.ordered {
+		p.ordered = true
+		p.gate.hold(p.window)
+	}
+	show()
+}
+
 // reveal releases the window and reports whether it did: a window that is
 // ready, closed, forgotten or no longer live is left as it is.
 func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) bool {
@@ -215,9 +234,9 @@ func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) bool {
 	}
 	switch p.presentation {
 	case firstPaintShow:
-		p.window.Show()
+		p.orderIn(func() { p.window.Show() })
 	case firstPaintActivate:
-		activateWindow(p.window)
+		p.orderIn(func() { activateWindow(p.window) })
 	case firstPaintHide:
 		// Keep a hidden main or Settings window ready for its next activation.
 	}
