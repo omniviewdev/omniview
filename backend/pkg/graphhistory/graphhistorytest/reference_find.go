@@ -214,25 +214,20 @@ func (r *Reference) frozenLocked(matches []graphhistory.Match, request *findRequ
 }
 
 // typePopulationsLocked lists the populations that a find depends on: those of its type, in the scope it names or in every scope, in its environment
-// or in every one, that the caller may read.
+// or in every one, that the caller may read. A population that was recorded for every scope has its observation in each scope that the list admits, and the list names those.
 func (r *Reference) typePopulationsLocked(request *findRequest) []graphhistory.Population {
 	var depends []graphhistory.Population
 	for id := range r.graph.populations {
 		if (request.environment == "" || id.Environment == request.environment) && (request.typ == "" || id.Type == request.typ) &&
 			(request.scope == "" || id.Scope == "" || id.Scope == request.scope) {
-			if id.Scope == "" && !covered(request.allow, id) && !r.is(mutScopedAllowLosesWideGap) {
-				// A population that was recorded for every scope has its observation in each scope that the list admits, and the list names those.
-				depends = append(depends, admittedScopes(request.allow, request.scope, id)...)
-				continue
-			}
-			depends = append(depends, id)
+			depends = append(depends, r.listedPopulationsLocked(request.allow, request.scope, id)...)
 		}
 	}
 	return depends
 }
 
 // admittedScopes are the populations that a read depends on in place of one population that was recorded for every scope, when its list admits the type scope by
-// scope: the scope that the read names, or every scope that the list names for that type.
+// scope: the scope that the read names, which the list may not admit, or every scope that the list names for that type.
 func admittedScopes(allow []graphhistory.Population, scope string, wide graphhistory.Population) []graphhistory.Population {
 	if scope != "" {
 		return []graphhistory.Population{{Environment: wide.Environment, Type: wide.Type, Scope: scope}}

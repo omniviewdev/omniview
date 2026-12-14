@@ -130,7 +130,8 @@ type Coverage struct {
 	// is the start of its history. A read that reaches before the first observation of a population its answer depends on
 	// ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
 	// the first instant from which every population it depends on has a history. It is set whenever it is known, and always
-	// when BeforeHistoryStart is.
+	// when BeforeHistoryStart is. A read depends on the populations that its allow list holds and on no other: where the history of a population that
+	// the list leaves out starts is told by no read, however late that population began recording, and does not move HistoryStart or set BeforeHistoryStart.
 	HistoryStart Instant `json:"historyStart"`
 	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
 	// answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for

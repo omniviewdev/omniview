@@ -185,7 +185,11 @@ func (s *ingestSink) RecordActionRun(ctx context.Context, run graphhistory.Actio
 			return err
 		}
 	}
-	if err := run.Validate(); err != nil {
+	// The sink stamps the run with the instant it commits it, and keeps it within the bounds of the history with the stamp: the longest an instant can be, which is the most
+	// bytes it adds. A run that is within the bounds without the stamp and over them with it is refused, as the sink refuses it.
+	stamped := run
+	stamped.Recorded = "9223372036854775807"
+	if err := stamped.Validate(); err != nil {
 		return err
 	}
 	s.mu.Lock()

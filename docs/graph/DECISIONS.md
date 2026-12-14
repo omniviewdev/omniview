@@ -84,7 +84,7 @@ Tested by `TestDrainWaitsForWhatIsOwedAndNoLonger` and `TestSilenceIsMeasuredFro
 | Diff                       | `DiffQuery{Root, Up, Down, Relationships, Links, From (required), To}`; the net of the changes between two instants; entries are those of changes      |
 | Population feed            | `PopulationChangesQuery{Populations, From, To, Limit, Cursor}`; the result is a `ChangesResult`; window `(From, To]`                                    |
 | Key feed                   | `KeyChangesQuery{Kinds, From, To, Limit, Cursor}` over everything the allow list holds                                                                 |
-| Runs by population         | `PopulationActionRunsQuery`; window `(From, To]` over `ActionRun.Recorded`, the sink's stamp, oldest first, links projected to the populations named    |
+| Runs by population         | `PopulationActionRunsQuery`; window `(From, To]` over `ActionRun.Recorded`, the sink's stamp, oldest first; an empty `To` is fixed by the first page; links projected to the populations named |
 | Find by identifier         | the exact `Name`, besides `Key` and `Labels`; parsing an identifier into a key stays above the seam                                                    |
 | Statement cost             | `StatementResult.Cost{Rounds, Operations, Anchors, Rows}`, the same for explain and run, never data-dependent; the hub refuses what is too dear       |
 | Instant of a commit        | `Event.At`; not a commit of frames (rules, cap expiry) says Overflow and `At`                                                                          |

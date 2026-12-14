@@ -179,7 +179,7 @@ func Sentences() []Sentence {
 		{"statement: it crosses the links that keys make only when asked, and says what joined their ends", sentenceStatementCrossesLinksWhenAsked},
 		{"feed: a read of populations holds their changes, with the relationships and keys of their resources", sentenceFeedHoldsThePopulationsItNames},
 		{"feed: its pages hold every change once, and windows that follow each other tile", sentenceFeedPagesAndWindows},
-		{"feed: a window that has no end of its own is fixed by its first page, so that a change that commits late is in the window that follows", sentenceWindowsAreFixedByTheirFirstPage},
+		{"feed: a window that has no end of its own is fixed by its first page, so that a change that commits late, or a run that is recorded after it, is in the window that follows", sentenceWindowsAreFixedByTheirFirstPage},
 		{"action runs: a read by populations returns the runs that link their resources, oldest first, with those links and no other", sentenceActionPopulationsReturnTheirRuns},
 		{"action runs: a read by populations has a window that is after its start and up to its end", sentenceActionPopulationsHaveAWindow},
 		{"action runs: a read by populations is windowed and ordered by when each run was recorded, so that a run that finished earlier and is recorded late is in the window that follows", sentenceActionPopulationsAreWindowedByTheirRecording},
@@ -194,6 +194,7 @@ func Sentences() []Sentence {
 		{"reach: no path, diff, feed or read of runs by populations names what lies outside the list", sentenceReachWalks},
 		{"reach: a run that touched what lies outside the list tells of what the list holds only", sentenceReachRuns},
 		{"reach: a find by labels or by name, in no environment or type of its own, finds what the list holds and nothing outside it", sentenceReachFinds},
+		{"reach: what an answer says of where the history starts, and of reaching before it, is that of what the list holds, whatever a population outside it began recording since", sentenceReachStarts},
 		{"rules: the rules that join keys are kept with the history, so that a history that is opened again joins keys with them, and the same set sent again is no change", sentenceRulesAreKept},
 		{"cap: the cap of an environment is kept with the history, and the history of the environment gives way to it after the history is opened again", sentenceCapIsKept},
 	}

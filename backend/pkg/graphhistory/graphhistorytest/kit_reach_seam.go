@@ -201,6 +201,64 @@ func sentenceReachFinds(t T, harness Harness) {
 	}
 }
 
+// startReads are the reads that tell where the history starts for the populations they read, across the environments that a list holds and without naming one: a feed of keys, and a
+// find by a key or by a name that names the scope of a type. Each is read from an instant after what the list holds began, and says what its answer says of the start of the history
+// and of reaching before it.
+func (k *kit) startReads(allow []graphhistory.Population, scope string, from graphhistory.Instant) map[string]func() graphhistory.Coverage {
+	found := func(query graphhistory.FindQuery) func() graphhistory.Coverage {
+		return func() graphhistory.Coverage {
+			k.t.Helper()
+			result, err := k.b.Find(k.ctx, query)
+			k.must("Find", err)
+			return result.Coverage
+		}
+	}
+	byKeyFrom := byKey(allow, held(kindID, valueV1))
+	byKeyFrom.At = from
+	byName := graphhistory.FindQuery{
+		Environment: "", Type: typeWidgets, Scope: scope, Prefix: "", Name: nameW0, Labels: nil, Key: noKey(), At: from, Limit: 0, Cursor: "", Allow: allow, IncludeRemoved: false,
+	}
+	return map[string]func() graphhistory.Coverage{
+		"the feed of keys":                      func() graphhistory.Coverage { return k.keyChanges(allow, nil, from, "", 0, "").Coverage },
+		"a find by a key":                       found(byKeyFrom),
+		"a find by a name, of a type and scope": found(byName),
+	}
+}
+
+func sentenceReachStarts(t T, harness Harness) {
+	k := start(t, harness)
+	inside := graphhistory.Population{Environment: k.env, Type: typeWidgets, Scope: scopeOf("a")}
+	allow := []graphhistory.Population{inside}
+	k.list(inside, keyed(inside.Scope, nameW0, "1", held(kindID, valueV1)))
+	// The caller reads from an instant after what its list holds began. Two environments that it may not read exist, and record nothing yet.
+	from := k.mark()
+	exile, elsewhere := k.environment("exile"), k.environment("elsewhere")
+	reads := k.startReads(allow, inside.Scope, from)
+	told := func() map[string]graphhistory.Coverage {
+		coverages := make(map[string]graphhistory.Coverage, len(reads))
+		for what, read := range reads {
+			coverages[what] = read()
+		}
+		return coverages
+	}
+	before := told()
+
+	// What lies outside the list begins recording after that instant: a population of one namespace in the first environment, and one that is recorded for every namespace of its
+	// type in the second. The history of those environments starts later than the instant the caller reads from, and says nothing of what the caller may read.
+	k.list(graphhistory.Population{Environment: exile, Type: typeWidgets, Scope: scopeOf(leak + "-b")}, keyed(scopeOf(leak+"-b"), nameW0, "1", held(kindID, valueV1)))
+	k.list(graphhistory.Population{Environment: elsewhere, Type: typeWidgets, Scope: ""}, keyed(scopeOf("a"), nameW0, "1", held(kindID, valueV1)))
+	k.settle()
+	for what, coverage := range told() {
+		switch {
+		case coverage.BeforeHistoryStart:
+			t.Errorf("%s says that it reaches before the start of the history, when it reads from an instant after what its list holds began: %+v", what, coverage)
+		case coverage.HistoryStart != before[what].HistoryStart:
+			t.Errorf("%s says the history starts at %s, which it said was %s before a population outside the list began recording: the start of what the list leaves out is no concern of it",
+				what, coverage.HistoryStart, before[what].HistoryStart)
+		}
+	}
+}
+
 func sentenceReachRuns(t T, harness Harness) {
 	k := start(t, harness)
 	allow, inside, other, _ := k.keyReachWorld()

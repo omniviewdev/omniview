@@ -59,6 +59,11 @@ type ActionRun struct {
 	// instants is the order of the commits, and no later than the clock when the call that recorded it returns. A run that the sink repeats keeps the first. Every run
 	// that a read returns carries it. It is what a read by populations windows and orders by ([PopulationActionRunsQuery]), and not Finished, which the host reads
 	// from its own clock before a worker records the run: a run that finished before a window ended and is recorded after it belongs to the window that follows.
+	//
+	// A history that kept runs from before the sink stamped them, in a journal of an older layout, holds some that have no stamp, and every run that a read returns
+	// carries one. So when the history is opened, a run without one takes Recorded := Finished, kept below the first stamp that the sink gives after the opening:
+	// its Finished, or the clock of the history at the moment it is opened when that is earlier, which is before every stamp given afterwards. The order of the
+	// instants is then still the order of the commits, and a read by populations holds the runs that were kept in the order they finished.
 	Recorded Instant `json:"recorded,omitempty"`
 	// Incomplete means the run does not have complete affected-resource evidence.
 	Incomplete bool         `json:"incomplete"`
@@ -462,12 +467,16 @@ func (r *ActionRun) validateProjection(query *ActionRunsQuery, from, to int64) (
 // read that the hub merges with the changes of the same populations by instant, so that a restart shows beside the change that follows it.
 //
 // A run is in the feed when it has a link to a resource of one of Populations that Allow admits, and the window holds the instant it was recorded
-// ([ActionRun.Recorded]), and not the one it finished: after From, which is exclusive, and no later than To, which is inclusive, and now when To is empty; an
-// empty From is the start of the history. This is the window of [ChangesQuery], in the same clock, so that the two feeds of one window tile. Finished is the
-// host's own time, taken before a worker records the run, so a window that went by it would miss a run that finished before the window ended and was recorded after
-// it: a run is in the window that holds the commit of it. Runs come in order of time, oldest first: by the instant they were recorded, and bytewise by run ID
-// for runs recorded at one instant. A cursor holds no state of the history: it names where the order was left, so that following Next to the last page returns
-// every run of the window once, and a run that is recorded while the pages are read is recorded after the last run of every page that was read, and so is found.
+// ([ActionRun.Recorded]), and not the one it finished: after From, which is exclusive, and no later than To, which is inclusive; an empty From is the start of the
+// history. This is the window of [ChangesQuery], in the same clock, so that the two feeds of one window tile. Finished is the host's own time, taken before a worker
+// records the run, so a window that went by it would miss a run that finished before the window ended and was recorded after it: a run is in the window that holds the
+// commit of it. Runs come in order of time, oldest first: by the instant they were recorded, and bytewise by run ID for runs recorded at one instant.
+//
+// A window that has no end of its own is fixed by its first page, as that of every feed is (see [PopulationChangesQuery]): an empty To is the Settled of the first page,
+// when it says one, and the cursor that the page gives carries that instant, so that every page that follows ends the window at the same instant. A cursor holds no other
+// state of the history: it names where the order was left, so that following Next to the last page returns every run of the window once. A run that is recorded while the
+// pages are read is recorded after the end that the first page fixed, and belongs to the window that follows, which begins at that end: reading the clock again on every
+// page would tell it in this window and in that one.
 //
 // The answer says how far it can be trusted as every read does ([PopulationActionRunsResult.Settled]), and for runs the rule is that of frames: every run
 // that links a resource of a population of Allow and was recorded at or before the Settled of an answer is committed before the answer is read, so a window that
@@ -482,12 +491,12 @@ type PopulationActionRunsQuery struct {
 	// Populations are the populations whose resources the runs link, at least one and at most MaxAllow, each within Allow: one that the list does not
 	// hold, or that is of an environment being cleared and the list holds no other, is [ErrNotFound], as a root outside it is.
 	Populations []Population `json:"populations"`
-	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
+	// From is the start of the window, exclusive, and To its end, inclusive. An empty To is the Settled of the first page, which the cursor carries to the pages that follow.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
 	// Limit is DefaultActionRuns when zero and at most MaxActionRuns.
 	Limit int `json:"limit"`
-	// Cursor continues a result: the Next of the page before it, for the same populations and window.
+	// Cursor continues a result: the Next of the page before it, for the same populations and window. It carries the end that the first page fixed.
 	Cursor string `json:"cursor"`
 	// Allow is what the caller may read.
 	Allow []Population `json:"allow"`
@@ -530,7 +539,7 @@ func (q PopulationActionRunsQuery) Validate() error {
 // Validate checks a full page before any of it is forwarded, as [ActionRunsResult.Validate] does: it holds at most the limit of runs recorded within the
 // window, oldest first by the instant they were recorded with no run twice, each a valid run that says when it was recorded and whose links are all to
 // resources of the populations the query names and the allow list holds, and the encoding of the page within [MaxActionRunsPageBytes]. It cannot interpret an
-// opaque cursor or check a default end of the window against the clock of the provider.
+// opaque cursor, so it cannot check that a page ends its window where the first page fixed it.
 func (r PopulationActionRunsResult) Validate(query PopulationActionRunsQuery) error {
 	if err := query.Validate(); err != nil {
 		return err

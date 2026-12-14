@@ -280,12 +280,12 @@ func sentenceActionPopulationsReturnTheirRuns(t T, harness Harness) {
 
 	onlyPods := k.populationRuns(runsOf([]graphhistory.Population{pods}, allow))
 	wantList(t, "the runs that link the pods, oldest first", runIDs(onlyPods), []string{nameR1, nameR2})
-	if !slices.Equal(onlyPods.Runs[0].Links, []graphhistory.ActionLink{pod}) {
+	if len(onlyPods.Runs) > 0 && !slices.Equal(onlyPods.Runs[0].Links, []graphhistory.ActionLink{pod}) {
 		t.Errorf("a run is returned with the links of populations that the read did not name: %+v", onlyPods.Runs[0].Links)
 	}
 	both := k.populationRuns(runsOf([]graphhistory.Population{pods, nodes}, allow))
 	wantList(t, "the runs that link the pods or the nodes, oldest first", runIDs(both), []string{nameR1, nameR2, runThree})
-	if len(both.Runs[0].Links) != linksOfOwner {
+	if len(both.Runs) > 0 && len(both.Runs[0].Links) != linksOfOwner {
 		t.Errorf("a run is returned with %d of the 2 links to the resources of the populations that the read named", len(both.Runs[0].Links))
 	}
 	if micros(t, "the Settled of a read of runs", both.Settled) == 0 {
@@ -356,6 +356,10 @@ func sentenceActionPopulationsAreWindowedByTheirRecording(t T, harness Harness) 
 	k.pass()
 	window := k.populationRuns(runsOf(populations, allow))
 	wantList(t, "the runs recorded so far", runIDs(window), []string{nameR2})
+	if len(window.Runs) == 0 {
+		// The window of a read that names no end ends at the instant its answer is complete up to, so an answer that is complete up to before the run holds none.
+		t.Fatalf("an answer that is complete up to %s holds no run, though one was recorded for its list before it was read", window.Settled)
+	}
 	recorded := micros(t, "the instant the first run was recorded", window.Runs[0].Recorded)
 	settled := micros(t, "the Settled of the read of runs", window.Settled)
 	if recorded == 0 || settled < recorded {

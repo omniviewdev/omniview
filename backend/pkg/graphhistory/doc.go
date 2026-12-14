@@ -25,7 +25,8 @@
 // stopped, failed, awaiting a listing that was asked for again, or planned from a catalog that has since changed, and, for a type
 // that is written scope by scope, every scope the connection did not list. A resource outside the list does not exist for the read:
 // a resource is not found, a node or a link whose far end is outside the list is not returned, a population outside it is not
-// counted and is not named as unobserved, and a coverage that discovers names only populations of the list.
+// counted and is not named as unobserved, and a coverage that discovers names only populations of the list. The start of the history that an answer tells, and whether
+// it reaches before it, are those of the populations of the list as well: a population outside it that began recording later moves neither.
 //
 // Reach is by population, and not by time or by author. Inside the populations of its list a connection reads everything the
 // history holds of them, whichever connection recorded it and however long ago: a credential that can list a population today reads
@@ -150,10 +151,11 @@
 // in a window, in pages that hold every change of the window once, whichever resource or relationship or key it was of: the read that a watch makes when
 // [EventCommitted] names a population. [Reader.PopulationActionRuns] is the same for action runs, in a cursor of its own, windowed and ordered by the instant the sink
 // recorded each run ([ActionRun.Recorded]), which is the clock that the changes are stamped with and not the host's time of finishing, so that the changes and the runs
-// of a window can be merged by instant and the two feeds of one window tile. A window is after its start and up to its end in every one of them, so that the window that begins where
-// another ended misses nothing and repeats nothing. A window that has no end of its own is fixed by its first page: it ends at the Settled of that page, and the cursor
-// carries the instant, so that a change that commits late, stamped before the place the pages have reached, is in the window that follows and is not skipped by the
-// one that is being read (see [PopulationChangesQuery]).
+// of a window can be merged by instant and the two feeds of one window tile. A run that was kept from before the sink stamped runs takes its Finished for the stamp when
+// the history is opened, below every stamp given after (see [ActionRun.Recorded]). A window is after its start and up to its end in every one of them, so that the window that begins where
+// another ended misses nothing and repeats nothing. A window that has no end of its own is fixed by its first page, in the feed of runs as in every other: it ends at the
+// Settled of that page, and the cursor carries the instant, so that a change that commits late, stamped before the place the pages have reached, and a run that is recorded
+// while the pages are read, are in the window that follows, and no page of the one that is being read skips them or tells them again (see [PopulationChangesQuery]).
 //
 // # How large an environment may grow
 //

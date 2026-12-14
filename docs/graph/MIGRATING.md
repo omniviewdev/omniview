@@ -139,12 +139,14 @@ New bounds: `MaxKeys` (32 for a resource), `MaxKeyValueBytes`, `MaxKeyLinkRules`
   `BeforeHistoryStart` for an instant before the latest of those starts, whether or not a resource of that environment is returned.
 - **`ActionRun.Recorded`** is new: the instant the sink committed the run, in the clock of the history. The sink stamps it and ignores one that comes with the run, and
   `PopulationActionRuns` windows and orders by it, where it went by `Finished`, which the host reads from its own clock before a worker records the run. A run recorded
-  after a window ended is in the window that follows. `Settled` and the `At` of the event of a run vouch for it.
-- **The cursor of a feed fixes its end.** A read of `PopulationChanges`, `KeyChanges` or `Changes` that leaves `To` empty ends its window at the `Settled` of its first page,
-  and the cursor carries that instant to the pages that follow, so that a frame that commits late, stamped before the place the pages have reached, is in the window
-  that follows. An implementation that read the clock on every page must fix the end.
+  after a window ended is in the window that follows. `Settled` and the `At` of the event of a run vouch for it. A run kept from before has no stamp: see the journal below.
+- **The cursor of a feed fixes its end.** A read of `PopulationChanges`, `KeyChanges`, `Changes` or `PopulationActionRuns` that leaves `To` empty ends its window at the `Settled`
+  of its first page, and the cursor carries that instant to the pages that follow, so that a frame that commits late, stamped before the place the pages have reached, and a run
+  that is recorded while the pages are read, are in the window that follows. An implementation that read the clock on every page must fix the end.
 - **`KeyChanges` depends on every population of `Allow`**, not on those of the keys it returns, and a page of it may be short, or empty, with a `Next` and the cause
   `scan`, when the bound on its work ends it before the page is full.
+- **The start that an answer tells is that of the populations of `Allow`.** `Coverage.HistoryStart` and `Coverage.BeforeHistoryStart` of a feed of keys, and of a find that names
+  no environment, depend on the populations that the list holds and on none outside it: a population of an environment the list leaves out that began recording later moves neither.
 - **`StatementResult.Cost`** is new. A statement that is explained returns the same cost as one that is run.
 - **`Event.At`** is new on `EventCommitted`: the instant its commit is complete up to, canonical and never later than the clock. A call of `SetKeyLinkRules`
   that changed the rules, and an expiry that a cap made, are told as `EventCommitted` with `Overflow` naming the environments they may have changed.
@@ -171,4 +173,7 @@ cap yet, and `Info.Environments` is not shown to a window.
 
 Version 2 changes what is stored (the sense of an edge, the keys, the size of an environment), and there is no migration and no dual read. The graph
 database of a history from before is set aside when the new store opens, and the history of each environment starts again from what is listed next.
-The action run journal (`action-runs.db`) is kept, since it is not part of the graph.
+The action run journal (`action-runs.db`) is kept, since it is not part of the graph. Its rows from before have no recording stamp, and every run that a read returns carries
+`ActionRun.Recorded`, so when the history is opened a run without one takes `Recorded := Finished`, kept below the first stamp that the sink gives afterwards: its `Finished`,
+or the clock of the history at the moment of opening when that is earlier. The order of the stamps is then still the order of the commits, and a read of the runs of populations
+holds the runs that were kept in the order they finished, before every run recorded since.

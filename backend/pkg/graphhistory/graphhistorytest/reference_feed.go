@@ -157,15 +157,12 @@ func (r *Reference) KeyChanges(ctx context.Context, query graphhistory.KeyChange
 
 // populationsOfLocked returns the populations that a read of everything a list holds depends on, once each: every population that was recorded and that the list
 // holds, and, for a type that was recorded for every scope when the list holds some of its scopes only, those scopes, whose observation is that of the whole. A
-// reference that is broken to depend on the populations as they were recorded loses the gap of the latter.
+// population that the list does not hold is none of them, whichever environment it is of: where its history starts is no concern of the read. See
+// [Reference.listedPopulationsLocked] for the references that are broken to depend on others.
 func (r *Reference) populationsOfLocked(allow []graphhistory.Population) []graphhistory.Population {
 	var depends []graphhistory.Population
 	for id := range r.graph.populations {
-		if id.Scope == "" && !covered(allow, id) && !r.is(mutScopedAllowLosesWideGap) {
-			depends = append(depends, admittedScopes(allow, "", id)...)
-			continue
-		}
-		depends = append(depends, id)
+		depends = append(depends, r.listedPopulationsLocked(allow, "", id)...)
 	}
 	slices.SortFunc(depends, comparePopulations)
 	return slices.Compact(depends)

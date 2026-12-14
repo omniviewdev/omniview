@@ -99,6 +99,27 @@ func (r *Reference) dependsLocked(allow []graphhistory.Population, ref graphhist
 	return populationOfRef(ref)
 }
 
+// listedPopulationsLocked returns the populations that a read depends on in place of one population that was recorded, given the list that it reads with: the population itself when
+// the list holds it; the scopes of it that the list admits, when it was recorded for every scope and the list holds some of its scopes only, which have the observation of the whole
+// (the scope that the read names, or every scope that the list names for the type); and none when the list holds nothing of it. What a population that the list leaves out holds, how it
+// was observed and when its history starts are no concern of a read that may not see it, so it is no dependency: an answer takes its coverage, and the start of its history, from what
+// is listed. A reference that is broken to depend on the populations as they were recorded loses the gap of the scopes; one that is broken to depend on those that the list leaves out
+// tells where their history starts; and one that is broken to name them as not observed depends on them too, or there would be none to name.
+func (r *Reference) listedPopulationsLocked(allow []graphhistory.Population, scope string, id graphhistory.Population) []graphhistory.Population {
+	outside := r.is(mutStartOfHiddenPopulations) || r.is(mutLeakUnobserved)
+	switch {
+	case covered(allow, id) || (outside && id.Scope != ""):
+		return []graphhistory.Population{id}
+	case id.Scope == "" && !r.is(mutScopedAllowLosesWideGap):
+		scopes := admittedScopes(allow, scope, id)
+		if !outside {
+			scopes = slices.DeleteFunc(scopes, func(admitted graphhistory.Population) bool { return !covered(allow, admitted) })
+		}
+		return scopes
+	}
+	return nil
+}
+
 // markLocked returns the start of the gap in which an instant noticed in a population lies: the last instant at which the population was
 // observed before the period in which the history noticed it. It is zero when the instant is in no gap: it lies before the first period of
 // observation, which ends no gap, or inside a period, and a period begins at the end of the listing that ended the gap before it.

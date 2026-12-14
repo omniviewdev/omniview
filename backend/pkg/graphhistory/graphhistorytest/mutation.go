@@ -187,6 +187,7 @@ const (
 	mutActionPopulationsWindowOnFinished
 	mutActionSettledIgnoresRuns
 	mutActionEventAtBeforeRecorded
+	mutActionPopulationsEndFollowsClock
 
 	// The mutations of a find by key, labels and name.
 	mutFindIgnoresKey
@@ -238,6 +239,7 @@ const (
 	mutLeakPathThrough
 	mutClearListsUsage
 	mutRulesAlwaysTold
+	mutStartOfHiddenPopulations
 
 	// The mutations of what a history keeps when it is closed and opened again.
 	mutRulesForgottenOnReopen
