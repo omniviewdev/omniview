@@ -143,6 +143,24 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     deadline = undefined;
   };
 
+  /**
+   * What the person chose and no write has taken, by scope: the overlay's entry for each scope that is owed. A scope that is owed and has no entry was released while the write that carried it was out (`observe` saw the host
+   * hold the choice: another window wrote the same list, or the write landed and its answer failed), so there is nothing to send for it and it is owed no more. A missing entry is not a reset: that is an entry of `null`.
+   */
+  const pending = (): Map<string, StoredList | null> => {
+    const choices = new Map<string, StoredList | null>();
+    for (const name of owed) {
+      const list = overlay.get(name);
+      if (list === undefined) {
+        owed.delete(name);
+      } else {
+        choices.set(name, list);
+      }
+    }
+
+    return choices;
+  };
+
   /** A choice the store holds is no longer the overlay's to show. */
   const release = (sent: ReadonlyMap<string, StoredList | null>): void => {
     for (const [name, list] of sent) {
@@ -205,11 +223,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
           return;
         }
 
-        const sent = new Map<string, StoredList | null>();
-        for (const name of owed) {
-          sent.set(name, overlay.get(name) ?? null);
-        }
-
+        const sent = pending();
         owed.clear();
         // What the host already holds is not written again.
         const changes = new Map([...sent].filter(([name, list]) => !sameList(document.lists.get(name), list ?? undefined)));
@@ -306,11 +320,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
       return;
     }
 
-    const wanted = new Map<string, StoredList | null>();
-    for (const owing of owed) {
-      wanted.set(owing, overlay.get(owing) ?? null);
-    }
-
+    const wanted = pending();
     wanted.set(name, list ?? null);
     if (!fitsLimit(writeDocument(snapshot.value, wanted))) {
       say('too-large', 'The column choices do not fit in what a plugin may keep, so the last change was not saved');
