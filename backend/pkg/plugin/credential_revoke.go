@@ -1547,7 +1547,7 @@ func (s *IssuedCredentials) drainIssuer(ctx context.Context, pluginID string) {
 	defer cancel()
 	s.fence(pluginID)
 	s.retireIssuer(pluginID)
-	s.cache.AwaitRetired(ctx, pluginID)
+	s.cache.AwaitRetired(ctx, func(recipe credentialhost.Recipe) bool { return recipe.Issuer.Plugin == pluginID })
 	s.settleIssuer(ctx, pluginID)
 }
 
@@ -1579,22 +1579,91 @@ func (r *revoker) forgetIssuer(pluginID string, underWay []string) {
 	r.changedLocked()
 }
 
-// settleLogin asks, now, for the revocations that sign in with the credential, and waits for them until the delete budget ends.
-func (s *IssuedCredentials) settleLogin(ctx context.Context, id credentialhost.CredentialID) {
-	ctx, cancel := context.WithTimeout(ctx, revokeDeleteBudget)
+// settleLogin is what the delete of a credential waits for before it is made. The leases that were made with the credential as the login that
+// an issuer signs in with are revoked while it still exists, and not after, when no issuer could sign in to revoke them. It does, in this
+// order:
+//
+//  1. Closes the recipes that read the credential (closeInput): none is issued or renewed from now on, so that what follows retires and waits
+//     for all that they will have made, and a consumer that reads again, which the retirement tells it to do, is answered unavailable and is
+//     not given a lease that nothing could revoke once the login is gone.
+//  2. Has the cache end the leases of the entries that read it (InputGone), as it does when the credential is gone: they are retired for the
+//     delete, so that the engine owes each of them, and an issue that is under way lands as a lease that nobody wanted, and is retired.
+//  3. Waits for the retirements that wait for a copy of a lease that a caller holds, or for an issue that is under way (AwaitRetired).
+//  4. Asks now for every revocation that signs in with the credential, the ones that were owed before included, and waits for them (settle).
+//
+// The wait is the delete budget on the engine's clock, shared by the steps, and each lease is asked once: a lease that is put off after that
+// (its issuer cannot be reached) is not waited for, and ends as a lease that could not be revoked because the login was deleted, which is what
+// the journal says of it (failed, login-deleted), with the instant that it can be valid until.
+//
+// It returns the function that ends it, which the delete calls once it is over and says whether the credential was deleted: the recipes are
+// opened, and, for a delete that did not happen, the entries that were parked for the credential are made again (InputRestored): the person's
+// credential is there, and the leases that were made with it were ended and revoked.
+func (s *IssuedCredentials) settleLogin(ctx context.Context, id credentialhost.CredentialID) func(deleted bool) {
+	open := s.closeInput(id)
+	ctx, cancel := s.revoker.within(ctx, revokeDeleteBudget)
 	defer cancel()
+	s.cache.InputGone(id)
+	s.cache.AwaitRetired(ctx, func(recipe credentialhost.Recipe) bool { return recipe.Reads(id) })
 	// A lease reads the login when it was made with it, or when what it was made with is not known yet.
 	uses := func(info revokeInfo) bool { return !info.inputsKnown || slices.Contains(info.inputs, id) }
 	s.revoker.wake(func(it *revokeItem) bool { return uses(it.info()) })
 	s.revoker.settle(ctx, uses)
+	return func(deleted bool) {
+		open()
+		if !deleted {
+			s.cache.InputRestored(id)
+		}
+	}
 }
 
-// settleAll asks, now, for every revocation that is owed, and waits for them until the reset budget ends.
-func (s *IssuedCredentials) settleAll(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, revokeResetBudget)
+// settleAll is what the reset of the store waits for before it begins. Every lease that a recipe made is revoked while the logins that the
+// issuers sign in with, and the journal that records the leases, still exist: it closes every recipe (closeAll), has the cache end them all
+// (forgetAll: each lease is retired for the reset, an issue that is under way lands as a lease that nobody wanted, and a consumer that reads
+// again is answered unavailable), waits for the retirements that wait (AwaitRetired), and asks now for every revocation that is owed, and
+// waits for them (settle), within the reset budget on the engine's clock. Each lease is asked once, as for a delete (settleLogin). It
+// returns the function that opens the recipes again, which the reset calls once it is over, whatever came of it.
+func (s *IssuedCredentials) settleAll(ctx context.Context) func() {
+	open := s.closeAll()
+	ctx, cancel := s.revoker.within(ctx, revokeResetBudget)
 	defer cancel()
+	s.forgetAll()
+	s.cache.AwaitRetired(ctx, func(credentialhost.Recipe) bool { return true })
 	s.revoker.wake(func(*revokeItem) bool { return true })
 	s.revoker.settle(ctx, func(revokeInfo) bool { return true })
+	return open
+}
+
+// unconfirmed says how many leases the host holds that it could not confirm revoked, and the latest instant that one of them can be valid
+// at its service (the zero time when none is known): the leases that the engine still owes, and those that the cache has not told the engine of
+// yet. It is what the erase of the store takes with it, since the journal that records them is in it (CredentialRecords.reset).
+func (s *IssuedCredentials) unconfirmed() (int, time.Time) {
+	owed, until := s.revoker.unconfirmed()
+	pending, pendingUntil := s.cache.Pending(func(credentialhost.Recipe) bool { return true })
+	if !pendingUntil.IsZero() {
+		// As for a lease that the engine owes (boundOf), the margin that the host goes on trying for is counted after the instant that the cache holds.
+		until = later(until, pendingUntil.Add(revokeMargin))
+	}
+	return owed + pending, until
+}
+
+// unconfirmed says how many leases the engine still owes a revocation, and the latest instant that one of them can be alive. A lease whose
+// revocation was answered and whose record is owed, and one that ended of itself, is not one.
+func (r *revoker) unconfirmed() (int, time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.clock.Now()
+	owed := 0
+	var until time.Time
+	for _, it := range r.items {
+		settled := (it.pending != nil && !it.pending.state.live() && it.pending.state != leaseUnknown && it.pending.state != leaseFailed) ||
+			(it.done != nil && it.done.state == leaseNotNeeded)
+		if settled || it.gone || (!it.notAfter.IsZero() && !it.notAfter.After(now)) {
+			continue
+		}
+		owed++
+		until = later(until, it.notAfter)
+	}
+	return owed, until
 }
 
 // settleRevocations is settleIssuer for the plugin manager: the plugin's issuer is asked for what it is owed before the plugin stops. A

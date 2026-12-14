@@ -173,9 +173,10 @@ type Manager interface {
 	// the credential service reads it, and it is not a Wails method.
 	CredentialIssuers() []CredentialIssuer
 	// ResetCredentialStore erases every stored credential and every binding of every plugin, with the files that the host keeps beside
-	// the store (credential_reset.go), and answers whether the reset began, which is whether anything may have changed, and the error.
-	// The credential service is its one caller, and it is not a Wails method.
-	ResetCredentialStore(ctx context.Context) (bool, error)
+	// the store (credential_reset.go), and answers whether the reset began, which is whether anything may have changed, and the leases of
+	// issuers that revoke that it could not confirm revoked first, and the error. The credential service is its one caller, and it is not a
+	// Wails method.
+	ResetCredentialStore(ctx context.Context) (CredentialStoreReset, error)
 }
 
 // NewManager returns a new plugin manager.
