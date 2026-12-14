@@ -1,10 +1,10 @@
 # Checks decisions (phase C0)
 
-This page records the answers to the open questions of the checks and fixes plan, so every phase C1 to C10 uses the same ones. Every answer carries one of three marks:
+This page records the answers to the open questions of the checks and fixes plan, so every phase C1 to C10 uses the same ones. Every answer carries one of these marks:
 
 - **Decided**: Joshua made the call. Phases follow it and do not reopen it.
 - **Proposed**: the plan's own answer. Phases use it until Joshua overrules it, and each pull request that relies on one says so in its description (plan rule 6).
-- **Raised by C0**: a question found while writing the baseline. It has a proposed answer and waits for Joshua.
+- **Raised by C0**: a question found while writing the baseline. Joshua has decided three of the four (D-Q23, D-Q25, D-Q26; see "Decided in the plan's open questions"). The fourth, D-Q24, is marked **recommended, awaiting Joshua**: C0 wrote a recommendation with its reasons and work, and Joshua has not answered it.
 
 Facts that back these answers are in [BASELINE.md](BASELINE.md). Source documents: the checks and fixes implementation plan (Dec 12, updated Dec 13), the cross-plan dependencies and build order doc (Dec 14) and the build step 0 kickoff briefs.
 
@@ -23,7 +23,7 @@ Facts that back these answers are in [BASELINE.md](BASELINE.md). Source document
 | 7 | Access surface id `host/access@1` | Not checks |
 | 8 | Finding and group transitions are recorded as an `omniview/finding` population in graph G5b's host environment | This is checks open question 22. C9 writes the transitions there; graph G3 does not change |
 | 9 | Marketplace names become registry names in W2, with no alias | Not checks |
-| 10 | One severity scale: the signals frame's severity is the one log and event scale, and placements' `Severity` is a drawing type mapped onto it | Applies to findings. See D-Q25 below for the one point this leaves open |
+| 10 | One severity scale: the signals frame's severity is the one log and event scale, and placements' `Severity` is a drawing type mapped onto it | Applies to findings: a finding stores a step of this scale directly (D-Q25, decided Dec 14) |
 
 ### Dec 14, standing rules
 
@@ -38,7 +38,7 @@ Facts that back these answers are in [BASELINE.md](BASELINE.md). Source document
 
 ### Dec 12, "Add all ten" problems additions
 
-The brief names Joshua's Dec 12 "Add all ten" decision for the Problems additions. The text of that message is not in the plan, the cross-plan doc or the briefs, and a search of the local session archive did not find it. The plan's section "The problems system" has exactly ten parts, and I read "all ten" as those ten parts [INFERENCE]:
+Joshua's Dec 12 "Add all ten" decision adds the ten parts of the plan's section "The problems system", and Joshua confirmed on Dec 14 that this is the list:
 
 1. One registry in the backend (`backend/pkg/problems`, sources publish with the replace rule).
 2. The problem record (id, source, subject, severity, category and class, title and message, labels, first seen, last seen, count, state, flags, links, group).
@@ -51,7 +51,7 @@ The brief names Joshua's Dec 12 "Add all ten" decision for the Problems addition
 9. The new UI (grouped mode by default, search box, group detail sheet).
 10. Tools and agents (`omniview/problems.*`, stable addresses).
 
-If Joshua meant a different list, only this paragraph and C4's scope change. The numbers inside these parts (2 hours, 60 seconds, 3 in 10 minutes, 30 minutes, 2 hops, 20 changes) are not part of "all ten" and stay proposed below.
+The numbers inside these parts (2 hours, 60 seconds, 3 in 10 minutes, 30 minutes, 2 hops, 20 changes) are not part of "all ten" and stay proposed below.
 
 ### Answered in the plan
 
@@ -65,6 +65,24 @@ If Joshua meant a different list, only this paragraph and C4's scope change. The
 | --- | --- | --- |
 | 21. Decisions D1 and D2 | Yes to both, as written in the table above (rows 1 and 2) | Dec 14, Joshua |
 | 22. Which plan adds the graph history record kind for finding and group transitions? | No new record kind. C9 writes them as an `omniview/finding` population in the omniview host environment that graph G5b creates; graph G3 does not change | Dec 14, Joshua |
+| 9 and D-Q25. Severity scale? | **Findings use the one severity scale the signals plan owns directly** (`09 Telemetry frame implementation plan.md`, "Severity": `trace`, `debug`, `info`, `warning`, `error`, `fatal`, and null for unknown; logs v2's `LogLevel` promoted to the frame). The three steps `error`, `warning`, `info` are not a second stored scale and no mapping table is needed. Details below | Dec 14, Joshua ("the most universal option") |
+| D-Q23. What does the full-pass budget count? | **The targets stay, with the per-type reading**: 50,000 objects under 2 s and 100,000 under 5 s, with 200 checks installed, each evaluated only on objects of the type it targets, about 20 checks per object. Today's CEL path takes 1.05 s and 2.11 s on one worker for that reading. The 200-checks-on-every-object time (7.3 s on two workers at 50,000 objects) is a stress figure with no target. C2's `BenchmarkFullPass` fixture states its mix. BASELINE.md has a section of ideas for a later optimization pass; they are ideas only | Dec 14, Joshua |
+| D-Q26. Which machine class are the budgets held to? | **The GitHub-hosted `ubuntu-24.04` runner** of the nightly benchmark job `action-performance` (`.github/workflows/pr.yml`). The repository is public, so it is the standard hosted runner. The job does not run inside the `ghcr.io/omniviewdev/omniview-ci` container: it uses `actions/setup-go` with Go 1.27.3 on the runner, and `scripts/ci/action-benchmarks.sh` runs the benchmarks with `GOMAXPROCS=2`, `GOFLAGS=-mod=readonly`, `-test.cpu=2`, 5 samples of 500 ms. The checks plan's "recent 8-core laptop" and the G0 brief's unnamed "CI runner class" both mean this runner. BASELINE.md "How the numbers were taken" has the full job reading. Until the numbers are re-recorded there, each carries the label "local approximation, 2-CPU container on Apple arm64" | Dec 14, Joshua (found by C0 in the workflow) |
+
+#### Severity on findings (D-Q25), in detail
+
+Findings use the scale directly. They do not use a three-step scale with a mapping, for these reasons:
+
+- A mapping loses information the scale already holds: `fatal` and `error` both becoming `error` cannot be reversed. A check that is worse than `error` could not say so, and the panel could not sort it above one that is not.
+- Decided item 10 says nothing stores a second scale. A three-step stored severity plus a mapping is a second scale with a conversion in the middle; a direct use has no conversion and nothing that can drift.
+- Every reader takes one vocabulary: the Problems panel, the kit's `formatSeverity`, the `checks.worst` fact, tool output, SARIF and JSON lines export. Only the SARIF export converts (`fatal` and `error` to SARIF `error`, `warning` to `warning`, `info` to `note`), in one place, because SARIF has its own levels.
+
+What this means for the phases:
+
+- **C1 (pack format):** a check's `severity` is one of `info`, `warning`, `error`, `fatal`. `check.Validate` refuses `trace` and `debug` on a check, because a finding is not a log line [C0 reading of "directly"; the scale still has all six steps for logs and events]. The same words as before still work, so existing examples need no change except that `fatal` is new.
+- **C4 (problem record and panel):** the record stores the scale's step. The Problems panel's own three-level type (`ui-next/shell/panel/problems/types.ts:8`) is replaced by the scale, and the six producers move onto it one to one (`error`, `warning`, `info` keep their names). `fatal` is drawn with the error role and sorts above `error`, as the signals plan draws it. Worst-severity facts (`checks.worst`) order `fatal`, `error`, `warning`, `info`.
+- **Signals plan:** its sentence "Problems keeps its three (fatal and error map to error)" is superseded by this decision and should be edited when that plan is next touched; this page does not change that plan.
+- **Open question 9 in the plan** is answered by this row, so it leaves the proposed table.
 
 ## Proposed (the plan's answer, used until Joshua overrules it)
 
@@ -80,7 +98,6 @@ Numbers 1 to 20 are the plan's open questions. Mark "Proposed" means the plan's 
 | 6 | How long are resolved findings kept? | The live store keeps open and suppressed findings only. Resolved ones live in graph history as transitions with that store's retention. Without graph history in the build, resolved findings are kept 7 days in memory and the UI says so | C2, C9 | Consistent with Dec 14 decision 8 (where the transitions go) |
 | 7 | Should the engine observe every resource type? | No. It subscribes only to types some enabled check targets, through the checks interest kind | C3 | |
 | 8 | How are detectors kept safe? | They run inside the plugin process they belong to, read-only, with a batch deadline and cached results, and count toward the pack's budget. No host reads from a detector; if one is ever needed it goes through `access.Reach` as a plugin caller | C1, C2 | |
-| 9 | Severity scale? | `error`, `warning`, `info`, as in the Problems panel; category and control mappings carry the rest. No numeric scores | C1, C4 | Interacts with decided item 10. See D-Q25 |
 | 10 | Do findings belong in graph history as records? | Transitions only (opened, cleared, reopened, suppressed, fixed), from C9. Not every evaluation | C9 | Where they are written is decided (question 22) |
 | 11 | Can one pack's check reference another plugin's types? | A check's target stays one of the declaring plugin's types. Its `related` bindings may follow links into other plugins' and connections' resources through the graph hub (graph G5b). A check whose subject is a link itself belongs to the links plan (L9) | C7 | Needs G5b |
 | 12 | Where do packs come from besides plugins? | Only plugins in this plan. Signed pack distribution is later work | C1 | |
@@ -94,14 +111,48 @@ Numbers 1 to 20 are the plan's open questions. Mark "Proposed" means the plan's 
 
 Other numbers in the plan that are proposals and are used as written: per-check cost budget (50 ms of CPU per 1,000 subjects, quarantine after 3 breaches in 10 minutes), worker pool (half the cores, at most 4), the change window (30 minutes before first seen, 2 hops, 20 changes), and the 7-day in-memory retention in question 6.
 
-## Raised by C0 (proposed; waiting for Joshua)
+## Raised by C0: D-Q24, recommended, awaiting Joshua
 
-| # | Question | Proposed answer | Why it comes up |
-| --- | --- | --- | --- |
-| D-Q23 | What exactly does the full-pass budget count? The plan says "50,000 objects under 2 s, 100,000 under 5 s, with 200 checks" | 200 checks installed, each evaluated only on objects of the type it targets, with a reference mix of about 20 checks per object. Under that reading today's CEL path takes 1.05 s at 50,000 and 2.11 s at 100,000 on one worker. Keep the 2 s and 5 s targets | Measured in BASELINE.md: 200 checks on every object take 7.3 s on two workers at 50,000 objects, so the target is not met under that reading. The plan does not say which reading it means |
-| D-Q24 | What happens to the Kubernetes UI's state-word tables (`ui/src/kinds/status.ts`, `workload.ts`, the per-kind `row.ts`)? The plan's cleanup table names three copies of health logic, and this is a fourth | They stay as cell presentation of the status facts: a table row still draws its word and role. C6 deletes `assess.ts` (which decides what fails) and moves that decision to the pack; the words and roles are not re-decided in the pack. A pack check reads the status facts (K2), never the UI word | `assess.ts` builds on `byRole` of these tables, so deleting `assess.ts` without a rule here leaves two sources of "what is an error" |
-| D-Q25 | Is a finding's stored severity the three-step `error`, `warning`, `info` (question 9) or the signals six-step scale (decided item 10)? | Findings and problems keep three steps. They map onto the one scale as the signals plan writes it: `fatal` and `error` become `error`, `info` stays `info`, and the six-step scale is what logs and events use. Nothing stores a second scale | Decided item 10 says one scale; question 9 was written before it. The signals plan already says "Problems keeps its three" and gives the mapping, so this reads as consistent, but the two answers are not stated together anywhere |
-| D-Q26 | Which machine class are the budgets held to? The checks plan says a recent 8-core laptop; the G0 brief says one fixed CI runner class | The CI runner class, as the G0 brief says, once `docs/graph/budgets.md` names it. Until then every number carries the "local approximation, 2-CPU container on Apple arm64" label | The numbers in BASELINE.md cannot be compared to a runner class that is not named in the repository yet |
+D-Q23, D-Q25 and D-Q26 were raised by C0 and decided on Dec 14 (see "Decided in the plan's open questions"). D-Q24 is still open. Nothing below is decided.
+
+**Question.** What happens to the Kubernetes UI's state-word logic (`ui/src/kinds/status.ts`, `workload.ts`, `pods/status.ts` and the per-kind `row.ts`)? The plan's cleanup table names three copies of Kubernetes health logic (`health_assessors.go`, `facts/status.go`, `assess.ts`); this is a fourth that the table does not name. Read in the Kubernetes plugin reference (`feature/ui-next`).
+
+**What the code shows.**
+
+- The plugin's Go status facts (`pkg/plugin/resource/facts/status.go`) cover five kinds and hold inputs, not words: a Pod's `Phase` (`Terminating`, else `status.phase`) and `Restarts`; `DesiredReplicas` and `ReadyReplicas` of Deployments, StatefulSets and DaemonSets; a Node's `Ready` boolean. `health_assessors.go` decides health for the same five kinds from decoded objects.
+- The UI decides more, for more kinds. Twelve row models call `statusOf(...)`: Pods, Nodes, Jobs, CronJobs, Deployments, StatefulSets, DaemonSets, ReplicaSets, HorizontalPodAutoscalers, Namespaces, PersistentVolumes and PersistentVolumeClaims. A Pod's word is a port of kubectl's STATUS (`pods/status.ts`, 99 lines: init container progress, waiting and terminated reasons, `SchedulingGated`), which `Phase` cannot give (`CrashLoopBackOff` is not a phase). A workload's word needs the available and updated counts and the paused flag (`workload.ts`), which the facts do not carry. A Node's word adds cordoning. Jobs, CronJobs, HPAs, ReplicaSets, Namespaces and volumes have no Go status fact at all.
+- The word-to-role table (`WORDS` in `status.ts`) decides which words are `error` or `attention`; `assess.ts` (`byRole`) turns exactly those two roles into the overview's failing list. So "what is an error" has one table in the UI, and the Go assessor has its own rules for five kinds.
+- A table row in the window holds the record body only; facts do not reach the UI today (placements plan, "Fact columns": "Nothing: facts never reach the UI today"). A UI cell cannot read a Go fact until the placements fact-column path (U4) and the views `status` cell (V4) exist.
+- The plan's C6 task says "status columns use the badge column". The badge is the `finding` cell (worst open finding), not the state word, so as written it does not cover a Running or CrashLoopBackOff column.
+
+**Recommendation (recommended, awaiting Joshua).** The working position is right about the end state and wrong about what exists. Confirmed: one place computes a resource's status, in the plugin's Go. Corrected in two points:
+
+1. Today's Go facts cannot be that place, because they hold inputs for five kinds and the words need more. C6 grows `facts/status.go` with two facts for each of the twelve kinds: `status` (the word, spelled as the platform spells it) and `statusRole` (one of the kit's seven role names as text: `healthy`, `running`, `progress`, `attention`, `error`, `stopped`, `info`). The Go code is a port of `podStatusWord`, `jobState`, `nodeState`, `autoscalerState`, `workloadState`, `replicaSetState` and the one-line kinds, and the existing TypeScript golden tests (`pods/golden.test.ts`, `status.test.ts`, `workload.test.ts`) become Go table tests, the oracle for the port. The word-to-role table moves to Go with them.
+2. The UI then needs no mapping of its own. A cell draws the pair of facts `status` and `statusRole` as a views V4 `status` cell, projected in Go as a fact column (placements U4; that plan already says a status cell carries a kit role, so Go must know the role at projection anyway). Filters, sort and search on the word read the same fact. The alternative in the working position (Go gives the word, the UI keeps one word-to-role table) is smaller and still works, but it leaves two classifications of one word, the pack's and the table's, which can disagree. With the role in Go, the pack's generic health checks read it (`statusRole in ['error', 'attention']`, severity `error` and `warning`), which is what `assess.ts` does today, and there is one table.
+
+**Files that go or shrink, and when.**
+
+| File (Kubernetes plugin) | Result | Phase |
+| --- | --- | --- |
+| `ui/src/overview/assess.ts` (175 lines) and its test | Deleted; its rules become pack checks. The overview's "Running, containers not ready" rule needs a ready-container count fact, added with the facts | C6 (already in the plan's table) |
+| `pkg/plugin/resource/resourcers/health_assessors.go` (252) `AssessHealth` code, and `TestStatusFactsAgreeWithHealth` | Deleted; `GetEvents` parts stay until signals S8 | C6, as the plan says; `GetHealth` itself goes in C8 |
+| `pkg/plugin/resource/facts/status.go` (199) | Grows: `status`, `statusRole` and the extra inputs for twelve kinds | C6 |
+| `ui/src/kinds/status.ts` (55) | Deleted (`WORDS`, `stateRole`, `statusOf`, `KindStatus`); `StateRole` already goes in placements U0 | New cleanup row (below) |
+| `ui/src/kinds/pods/status.ts` (99), `ui/src/kinds/status.test.ts` (78), `pods/golden.test.ts` (82) | Deleted after the Go port holds the same goldens | New cleanup row |
+| `ui/src/kinds/workload.ts` (99) | `workloadState`, `replicaSetState`, the word lists and their types go (about 50 lines); the filter options and legacy map (about 45 lines) stay. The role chip on a filter option needs another source or is dropped | New cleanup row |
+| per-kind `row.ts` in the twelve kinds | State functions removed (`nodeState` and `nodeIsReady` in `nodes/row.ts`, `jobState` in `jobs/row.ts`, `autoscalerState` in `horizontalpodautoscalers/row.ts`) and the `status` field and `statusOf` call dropped from each row type | New cleanup row |
+| `ui/src/overview/model.ts`, `ui/src/extensions/connection.ts` (`nodeCountOf`) | Read findings or facts instead of row words | New cleanup row |
+
+**Phase.** The Go facts, the pack checks and the deletion of `assess.ts` and the Go assessor are C6, as the plan has them. The UI cutover is a new row in the plan's cleanup table, "Kubernetes state words in the UI (`kinds/status.ts`, `workload.ts`, `pods/status.ts`, per-kind `row.ts`) become the `status` and `statusRole` facts, drawn as status cells". It runs in the first Kubernetes plugin change after placements U4 and views V4 have shipped, not inside C6, because C6 depends on neither of them (cross-plan table). Until that change the rows keep their TypeScript words. That is two computations for a while, so the Go port ships with a parity test that runs both on the shared fixtures, and the same change that moves a cell deletes the TypeScript. Under the no-shims rule this gap is the one thing Joshua should accept or reject.
+
+**Work and risk.**
+
+- The port is mechanical for twelve kinds, with existing goldens as the oracle. Pods are the largest part.
+- Each fact is one short string per object on the informer path. Strings come from a shared set as `phaseFacts` already does, so the extra work per update is small, but it is not measured; C6 measures it with the existing facts benchmark. A word that changes on every Pod transition would add history rows if tracked for changes, so `statusRole` and `status` should be `FactTrackLatest` unless history of the word is wanted [C6 choice].
+- The UI cutover waits on U4 and V4. Word filters, sort and search on facts depend on the views plan accepting facts as filter input [INFERENCE: not checked in the views plan].
+- The same shape exists in the AWS plugin (`ui/src/resources/status.ts`, 138 lines). It would follow the same pattern but is outside this plan.
+
+If Joshua chooses the smaller alternative (Go word, one UI role table), the table above changes in one place: `status.ts` stays at 55 lines as the only table and the pack reads words, not roles.
 
 ## Not decided here
 
