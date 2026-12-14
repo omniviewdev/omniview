@@ -83,6 +83,25 @@ The binding constraint is review and decision throughput of two people, not agen
 
 Also: no release channel is needed to build the new UI on `main` (`OMNIVIEW_UI=next`); the channel is needed only when a packaged build must be installed beside stable. N5: Reveal removed, clipboard only.
 
+## Draft amendment to R11 (composable views V0; not accepted, not binding)
+
+**Status: a draft for the owner.** R11 above is unchanged and stays in force. This section does not amend it. It becomes an amendment only when the owner accepts it, and the composable views plan needs that before phase V5 starts (plan section 7.6, one gate; V6 has none of its own). On acceptance, the new wording replaces R11's second sentence in the table above and this section is deleted.
+
+**What R11 says now (second sentence).** "A build-time manifest describes the skeleton only (pages and slots, enough for lazy loading); per-connection and per-resource contributions stay code."
+
+**Why it needs an amendment.** The plan puts three new kinds of data into a plugin's bundle and its extension descriptor (`assets/extensions.v1.json`): published input types with their schema files (`inputs`, files under `assets/inputs/`), exposed components (`exposed`) and view templates (`templates`, files under `assets/views/`). A view template describes one resource's page as data, which R11's last clause (per-resource contributions stay code) rules out. The host's own generic views (schema lists and details) and a person's saved views and dashboards are data too, in the view document `omniview.view/v1`.
+
+**Proposed wording of the sentence.** The plan's text (section 7.6) is: "Plugin pages stay code. A plugin's manifest may also name published input schemas, exposed components and view templates, all as data the host validates. A person's views and dashboards, and the host's generic views, are data in `omniview.view/v1`, validated by the host and holding no code."
+
+**Open point for the owner.** The plan's text says "Plugin pages stay code". R11's clause "per-connection and per-resource contributions stay code" is wider on one side: it also covers per-connection contributions, which the plan does not move to data. Proposed reading, unless the owner says otherwise: keep the per-connection part, and narrow only the per-resource part to what the plan adds. The sentence would then read: "A build-time manifest describes the skeleton (pages and slots, enough for lazy loading). Plugin pages and per-connection contributions stay code. A plugin's manifest may also name published input schemas, exposed components and view templates, all as data the host validates. A person's views and dashboards, and the host's generic views, are data in `omniview.view/v1`, validated by the host and holding no code."
+
+**What follows from acceptance.**
+- The compatibility plan's K3 (the descriptor's schema) gains the keys `inputs`, `exposed` and `templates`, and K5 (the archive member allowlist) gains rows for `assets/inputs/` and `assets/views/`.
+- A25 already allows a new page kind. The plan adds two host page kinds, `schema` and `dashboard`, which are host pages and not plugin contribution kinds, so A25's refusal does not apply to them. It does apply to the new exposed-component kind and to the new required resource type on detail pages: an older host refuses both by name. The plan's section 7.6 says this; it is not drafted here as a change to A25.
+- Precedent: the October roadmap's P32 ("user configurations, not executable code") and its "no user JavaScript" line.
+
+**What stays code.** Plugin pages, per-connection contributions (under the proposed reading), and every plugin component's implementation. A document holds no script, no template language and no expression beyond the existing resource predicate profile.
+
 ## Pending (owner; recommended answer in brackets)
 
 - **Before the calibration gate (about week 7).** B1 closed component props with typed layout props and plugin CSS Modules as the one escape hatch [yes]. B2 table columns fit from declared widths plus a sampled measurement [yes]. B3 a retry creates a new attempt linked to the first, shown as the same row [yes]. B4 one errata pass over the 40 spec disagreements, 11 rulings from the owner [yes]. B5 the 17 surfaces the mock drops or never designed (Settings window, panel window, tab groups, Home cards, Updates page, file explorer, …): delete or design [review the defaults]. B6 a sanitised plugin diagnostic may be shown behind "Details" [yes, with redaction]. B7 activity history: keep 500 records or adopt the mock's 7-day rule [keep 500].
