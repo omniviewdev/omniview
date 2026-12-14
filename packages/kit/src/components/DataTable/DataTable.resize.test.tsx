@@ -698,7 +698,10 @@ describe('a commit in the middle of a drag', () => {
 
     release(handle, 600);
     expect(widthsOf(table.changes[0])).toEqual({ owner: dragged });
+    // The layout the table is given is the other window's, which does not take the width: the next frame puts the table back as the last commit drew it.
+    frame();
     expect(written(table.container).every((width) => width === '')).toBe(true);
+    expect(sum(drawn(table.container))).toBe(1117);
   });
 
   it('is drawn again when the pointer moves after the commit, and the widths it draws are those of the commit\'s plan', () => {

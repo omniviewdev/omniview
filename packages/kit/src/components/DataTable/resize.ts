@@ -268,13 +268,19 @@ export function createResize(): Resize {
         return false;
       }
 
-      if (current !== drag.basis) {
+      // A commit changed what the plan is drawn from (the container's size, the rows, a column that came or went): the widths written by hand were written over the plan before it, and are no part of the plan after it, whose
+      // slots may not be the same either. They are taken back, and the whole plan is drawn again whether or not the width of this column changed.
+      const redraw = current !== drag.basis;
+      if (redraw) {
         drag.basis = current;
         drag.limits = widthLimits(current, slot);
+        clear();
+        drag.written.length = 0;
+        drag.total = undefined;
       }
 
       const width = within(drag.limits, asked);
-      if (width !== drag.width) {
+      if (redraw || width !== drag.width) {
         paint(drag, current, planWith(current.inputs, slot, width, current.available));
         drag.width = width;
       }
@@ -388,7 +394,7 @@ export function createResize(): Resize {
       handle.ownerDocument.addEventListener('lostpointercapture', lost);
     };
 
-    // A commit in the middle of a drag (it is told after every commit): a column that is gone, or a handle that left the page, ends it, and with it the widths written over the plan that is gone.
+    // A commit in the middle of a drag (it is told after every commit): a column that is gone, or a handle that left the page, ends it, and with it the widths written over the plan that is gone; otherwise the drag is drawn again from the commit.
     follow = () => {
       const drag = active;
       if (drag === null) {
@@ -398,6 +404,9 @@ export function createResize(): Resize {
       const current = facts();
       if (current === null || !drag.handle.isConnected || slotOf(current, drag.id) < 0) {
         abandon();
+      } else if (drag.frame === 0) {
+        // The pointer may not move again: the next frame draws the plan of the commit with the column where the pointer is.
+        drag.frame = requestAnimationFrame(frame);
       }
     };
 
