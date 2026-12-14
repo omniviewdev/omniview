@@ -116,8 +116,6 @@ export {
   LogEntry as PluginLogEntry,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog/models';
 
-export * from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/ui/models';
-
 // ---------------------------------------------------------------------------
 // Namespace exports (back-compat with the Wails v2 bindings)
 //
@@ -138,7 +136,6 @@ export * as devserver from './bindings/github.com/omniviewdev/omniview/backend/p
 export * as pluginlog from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog/models';
 export * as mcprelay from './bindings/github.com/omniviewdev/omniview/internal/mcprelay/models';
 export * as registry from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registry/models';
-export * as ui from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/ui/models';
 export * as utils from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/utils/models';
 export * as terminal from './bindings/github.com/omniviewdev/omniview/backend/pkg/terminal/models';
 export * as time from './bindings/time/models';

@@ -15,7 +15,6 @@ export * as pluginManager from './internal/plugin/pluginManager';
 export { Application, Browser, Clipboard, Events, Screens, System, Window, WML } from '@wailsio/runtime';
 export * as settings from './internal/settings/Client';
 export * as settingsProvider from './internal/settings/provider';
-export * as ui from './internal/ui/Client';
 export * as utils from './internal/utils/Client';
 
 // Library utilities
