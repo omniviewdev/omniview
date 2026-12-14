@@ -973,6 +973,7 @@ describe('ListFilterBar previews', () => {
 
 const EXAMPLE_MATRIX = [
   { name: 'Default', lane: 208, facets: ['State', 'Node'], state: 'State', applied: 0, failed: false },
+  { name: 'WithEnd', lane: 208, facets: ['State', 'Node'], state: 'State', applied: 0, failed: false },
   { name: 'NarrowApplied', lane: 48, facets: [], state: 'State Failed', applied: 2, failed: true },
   { name: 'LoadedOnly', lane: 208, facets: ['State Running +1', 'Node'], state: 'State Running +1', applied: 1, failed: true },
 ] as const;

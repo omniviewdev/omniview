@@ -4,7 +4,7 @@ import styles from './Sortable.module.css';
 // (`sortableItem`); the order is the DOM's. A press on an item that travels 6 px is a drag, and a drag costs next to nothing: the DOM keeps its order for the whole drag and the order is
 // committed once, on the release, through `onMove`. The items are measured once, when the drag begins, so a pointer move reads nothing from the layout; ONE animation-frame callback writes the
 // dragged item's `translate` (it follows the pointer along the axis) and the marker's (the place a release would drop it), each with ONE style write. The marker is a popover, which the top
-// layer holds over everything without a z-index. The container carries `data-ov-sorting` and the item dragged `data-ov-sortable-dragging` for as long as the drag runs, for the stylesheets of
+// layer holds over everything without a z-index. A press that begins on something the caller named `ignore` (the resize grip of a header, which has a drag of its own) is not a press: it is left to the element it is on. The container carries `data-ov-sorting` and the item dragged `data-ov-sortable-dragging` for as long as the drag runs, for the stylesheets of
 // whoever draws them. Escape (before anything below it), the window's blur, a cancelled pointer and the list being turned off put everything back as it was; a release that leaves the item where it is, and a drop
 // that finds the list changed since the drag began, call nothing. The drop is where the pointer is let go, worked out at the release from the pointer's own coordinates: a browser need not run a frame between a move and the release.
 
@@ -25,6 +25,16 @@ export type SortableOptions = {
    * one place along it, which can take the item out of the container, and an item dropped past the last one the container holds goes before the one that follows that item here, and is last only when nothing does. Absent: the items of the container are the list.
    */
   readonly order?: readonly string[] | undefined;
+  /**
+   * A CSS selector for what is not a handle: a press whose target is an element that matches it, or is inside one (inside the container), never starts a drag, though the target is inside an item. The press is that element's own and nothing here stops its event, so a control
+   * with a drag or a click of its own (the grip that resizes a column header, a button that fits it) works as it does outside a sortable. A key is not a press: Alt with the arrows still moves the item. Absent: every press on an item can begin a drag.
+   */
+  readonly ignore?: string | undefined;
+  /**
+   * `false`: no key moves an item, and Alt with the arrows is left alone, neither taken nor answered, for whoever listens above the list: for a list whose items hold controls with keys of their own and whose keyboard way to move them is somewhere
+   * else (a table's headers: the column chooser moves the columns). A drag is as it is. Absent: the keys are on.
+   */
+  readonly keys?: boolean | undefined;
 };
 
 /** The attribute that makes an element an item: its value is the item's id, unique in the container. */
@@ -312,6 +322,12 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
       return;
     }
 
+    // What the caller said is not a handle: the press is that element's own.
+    const ignored = options.ignore === undefined || !(event.target instanceof Element) ? null : event.target.closest(options.ignore);
+    if (ignored !== null && container.contains(ignored)) {
+      return;
+    }
+
     end(false);
     const rtl = options.axis === 'inline' && getComputedStyle(container).direction === 'rtl';
     const along = options.axis === 'block' ? event.clientY : event.clientX;
@@ -333,7 +349,7 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const options = read();
     const item = event.target instanceof Element ? event.target.closest<HTMLElement>(ITEM) : null;
     const id = idOf(item);
-    if (options.enabled === false || id === undefined || item === null || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) {
+    if (options.enabled === false || options.keys === false || id === undefined || item === null || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) {
       return;
     }
 

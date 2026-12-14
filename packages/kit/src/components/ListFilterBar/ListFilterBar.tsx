@@ -51,6 +51,11 @@ export type ListFilterBarProps = {
    * They say they are unavailable (`aria-disabled`) and stay Tab stops. Absent, the bar takes it from the `DataView` it sits in.
    */
   readonly pending?: boolean | undefined;
+  /**
+   * The controls at the end of the lane, after Clear: the Columns chooser. The bar draws them in every state, the pending one included, and leaves them as they are: they are the view's, and what the collection is doing is no business of the
+   * bar's. The pinned fields give way to them when the lane is short.
+   */
+  readonly end?: ReactNode;
 } & DataAttributes;
 
 const ADD = 'Add filter';
@@ -590,7 +595,7 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
 export function ListFilterBar(props: ListFilterBarProps) {
   'use no memo';
   // Re-render the triggers so each guarded selection read sees the current policy.
-  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: ownPending } = props;
+  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: ownPending, end } = props;
   const unavailable = usePending(ownPending);
   const root = useRef<HTMLDivElement>(null);
   const literal = useRef<HTMLDivElement>(null);
@@ -782,6 +787,11 @@ export function ListFilterBar(props: ListFilterBarProps) {
           />
         )}
       </div>
+      {end === undefined || end === null ? null : (
+        <div className={styles.end} data-ov-end="">
+          {end}
+        </div>
+      )}
       {applied === 0 ? null : <span id={statusId} hidden>{`${applied} active ${applied === 1 ? 'filter' : 'filters'}`}</span>}
       {panel === null ? null : (
         <FilterPanel

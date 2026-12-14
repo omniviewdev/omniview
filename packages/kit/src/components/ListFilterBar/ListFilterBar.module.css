@@ -85,6 +85,15 @@
     block-size: var(--ov-control-height);
   }
 
+  /* The view's controls at the end of the lane (the Columns chooser): as wide as they are, never shrunk, and the pinned fields give way to them. */
+  .end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    block-size: var(--ov-control-height);
+  }
+
   .fieldFace {
     display: flex;
     flex: 1 1 0;

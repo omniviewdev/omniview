@@ -3,12 +3,15 @@ import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
 import styles from './DataTable.module.css';
+import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
-import type { DataTableColumn, DataTableDirection, DataTableProps, DataTableSort } from './types';
+import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useVisibleColumns } from './useVisibleColumns';
 
 /** Rows mounted beyond the viewport on each side. Measured, not assumed (plan 3.3 item 3). */
 const OVERSCAN = 8;
@@ -34,22 +37,47 @@ function nextDirection(sort: DataTableSort | undefined, column: string): DataTab
   return sort?.column === column && sort.direction === 'ascending' ? 'descending' : 'ascending';
 }
 
-/** The declared columns, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean): Array<FitColumn<SortedRow<TRow>>> {
+/**
+ * Whether the column in `index` is the row's commands: the last column, when it is fixed and has no word to show or sort by. They stay at the end
+ * edge while the table scrolls, and the person does not size them.
+ */
+function endsRow<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, index: number, sortable: boolean): boolean {
+  const column = columns[index];
+  return column !== undefined && index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !(sortable && column.sortKey !== undefined);
+}
+
+/**
+ * The width the layout gives a column, when the table takes it: a column that cannot be resized and the commands that end the row keep the
+ * width they have, and a number that is not a width (it is not finite, or not above zero) is none.
+ */
+function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableColumn<TRow>, trailing: boolean): number | undefined {
+  if (widths === undefined || column.resizable === false || trailing || !Object.hasOwn(widths, column.id)) {
+    return undefined;
+  }
+
+  const width = widths[column.id];
+  return width !== undefined && Number.isFinite(width) && width > 0 ? width : undefined;
+}
+
+/** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
+function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean, widths: DataTableLayout['widths']): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
+    const trailing = endsRow(columns, index, sortable);
     return {
       id: column.id,
+      // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
+      source: column,
       kind: column.fit,
       // A hidden word takes no room: the planner keeps a column no narrower than its header text, and a word that is not drawn is not text.
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
       width: column.width,
+      user: widthGiven(widths, column, trailing),
       lead: column.lead,
       trail: column.trail,
-      // The last column, when it is fixed and has no word to show or sort by, is the row's commands: they stay at the end edge while the table scrolls.
-      trailing: index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !sorts,
+      trailing,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
@@ -62,14 +90,21 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
  * rows that are mounted only while they are in view. It is built on TanStack Table (the row model and the adaptive sort) and TanStack
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
- * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns. Props are closed: no `className`, no
- * `style`; `data-*` passes through.
+ * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
+ * A table that is given `onLayoutChange` ends each column the person may size in a resize handle: a drag renders no row and commits once, at the release (`resize.ts`).
+ * It also lets the person drag a header to another place between the identity and the trailing commands: the drag moves that header alone, renders no row and commits nothing, and the release tells
+ * the owner the whole next order once (`headerReorder.ts`).
+ * The `layout` also chooses which of the declared columns are drawn and in what order; a column that is not drawn never mounts, and the
+ * row model still has it, so a table sorted by a column the person hid stays in that order. Props are closed: no `className`, no `style`;
+ * `data-*` passes through.
  */
 export function DataTable<TRow>({
   label,
   rows,
   getRowKey,
   columns,
+  layout,
+  onLayoutChange,
   lines = 1,
   sort,
   onSortChange,
@@ -94,7 +129,9 @@ export function DataTable<TRow>({
   const pressedRowRef = useRef<SortedRow<TRow> | undefined>(undefined);
   const restoringRegion = useRef(false);
 
+  // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
+  const visible = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, 0);
   const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
@@ -106,10 +143,11 @@ export function DataTable<TRow>({
   const unavailable = selection?.disabledReason;
   const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
-  const fitted = useMemo(() => fitColumns(columns, hasSelection, canSort), [columns, hasSelection, canSort]);
+  const widths = layout?.widths;
+  const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
   const first = windowed.items[0];
   const last = windowed.items.at(-1);
-  const plan = useTableFit({
+  const { plan, inputs } = useTableFit({
     columns: fitted,
     rows: sorted,
     window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
@@ -117,6 +155,13 @@ export function DataTable<TRow>({
     scope: regionRef,
     epoch: rowHeight,
   });
+  // A handle on the end edge of each column the person may size, and only where the table can keep what they do. A drag runs outside React and the keys of a handle do not
+  // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
+  const resizing = onLayoutChange !== undefined;
+  const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
+  const { table: resizeRef, status: statusRef } = useResize({ declared: columns, columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
+  // A header the person may move, where the table can keep the order: the drag is the header row's own and the table holds nothing of it (`headerReorder.ts`).
+  const reorder = useMemo(() => (onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange)), [columns, layout, onLayoutChange]);
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
@@ -257,7 +302,9 @@ export function DataTable<TRow>({
           {selectReason}
         </span>
       )}
+      {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
       <table
+        ref={resizeRef}
         className={styles.table}
         style={{
           '--_table-width': `${plan.total}px`,
@@ -277,7 +324,7 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         <TableHeader
-          columns={columns}
+          columns={visible}
           selection={selection}
           reason={selectReason}
           reasonId={reasonId}
@@ -286,13 +333,15 @@ export function DataTable<TRow>({
             onSortChange({ column, direction: nextDirection(sort, column) });
           }}
           pins={pins}
+          sizable={sizable}
+          reorder={reorder}
         />
         <TableBody
           rows={sorted}
           items={windowed.items}
           totalSize={windowed.totalSize}
           rowHeight={rowHeight}
-          columns={columns}
+          columns={visible}
           selection={selection}
           reason={selectReason}
           reasonId={reasonId}

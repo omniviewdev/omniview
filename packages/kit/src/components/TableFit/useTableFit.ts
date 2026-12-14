@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import { fitInputs, type FitColumnDeclaration } from './fitColumns';
-import { planFit, type FitPlan } from './planFit';
+import { planFit, type FitInput, type FitPlan } from './planFit';
 import {
   createTextMeasurer,
   longestIndexes,
   measureSample,
   mergeSamples,
   sampleIndexes,
+  warmTextMeasurer,
   type ColumnSample,
   type FitFont,
   type SampledColumn,
@@ -14,7 +15,15 @@ import {
 } from './sample';
 
 /** A column as the table hands it to the fit: what it declares and how to read its text. */
-export type FitColumn<TRow> = FitColumnDeclaration & Omit<SampledColumn<TRow>, 'id'>;
+export type FitColumn<TRow> = FitColumnDeclaration &
+  Omit<SampledColumn<TRow>, 'id'> & {
+    /**
+     * The object the column stands for, when the fit's column is one made for a render (the table builds them again whenever its list of columns
+     * or its widths change): what the fit learns about a column, the widest text it has measured and the rows that hold its longest text, is kept
+     * under this object, so a list that gains or loses another column does not make the rest forget. Absent: the column itself.
+     */
+    readonly source?: WeakKey | undefined;
+  };
 
 export type TableFitOptions<TRow> = {
   readonly columns: ReadonlyArray<FitColumn<TRow>>;
@@ -29,8 +38,9 @@ export type TableFitOptions<TRow> = {
   readonly epoch: number;
 };
 
-// Before the first layout there is no font to measure with, and a test without a canvas has none at all: seven pixels a character.
-const estimate: TextMeasurer = (text) => text.length * 7;
+// Before the first layout there is no font to measure with, and a test without a canvas has none at all: seven pixels a character. Each table
+// has a measurer of its own (what the fit remembers is kept by measurer), so this makes one.
+const estimator = (): TextMeasurer => (text) => text.length * 7;
 
 /** The font of each face, as a canvas wants it, read from what the scope element is drawn in. */
 function fontsOf(scope: Element): Record<FitFont, string> {
@@ -44,6 +54,9 @@ function fontsOf(scope: Element): Record<FitFont, string> {
     mono: `${style.fontWeight} ${size}px monospace`,
   };
 }
+
+// The pages whose engine has been made to set its text up (`warmTextMeasurer`): the first `measureText` of a page costs 3 to 4.5 ms, once.
+const warmed = new WeakSet<Document>();
 
 function canvasContext(scope: Element) {
   const canvas = scope.ownerDocument.createElement('canvas');
@@ -69,35 +82,90 @@ function sameSamples(a: ReadonlyMap<string, ColumnSample> | undefined, b: Readon
   return true;
 }
 
-// The widest sample each list of columns has had with ONE measurer: a width only grows while the user scrolls (a column does not shrink and
-// grow again as rows come into view). It is keyed by the list of columns, so a new list measures again from nothing, and by the measurer,
-// because the widths of another measurer are not widths of this text: before the first layout the table measures with an estimate (seven
-// pixels a character, wider than most faces), then with the canvas in the face it is drawn in, and again when the fonts have loaded or the
-// text size changed. A width of the estimate that stayed as the widest ever seen left the columns too wide for good. The merge only ever
-// takes a maximum, so reading it twice in a render (strict mode, a render that is thrown away) gives the same answer.
-const widest = new WeakMap<readonly unknown[], { readonly measure: TextMeasurer; readonly samples: ReadonlyMap<string, ColumnSample> }>();
+// What the fit remembers, and under what. Nothing here is kept per list of columns: a list changes whenever the person shows, hides or moves a
+// column, and the columns that stayed must not measure again from nothing.
+//
+// The widest sample a column has had with ONE measurer: a width only grows while the user scrolls (a column does not shrink and grow again as
+// rows come into view). It is kept by the measurer, because the widths of another measurer are not widths of this text: before the first layout
+// the table measures with an estimate (seven pixels a character, wider than most faces), then with the canvas in the face it is drawn in, and
+// again when the fonts have loaded or the text size changed. A width of the estimate that stayed as the widest ever seen left the columns too
+// wide for good. A table has a measurer of its own, so a column that two tables share (one list of columns, two tables of different rows) is
+// remembered for each. The merge only ever takes a maximum, so reading it twice in a render (strict mode, a render that is thrown away) gives
+// the same answer.
+const widest = new WeakMap<TextMeasurer, WeakMap<WeakKey, ColumnSample>>();
+// The samples the measurer gave the table last, so that a reading that grew nothing is the same map and the plan is not made again.
+const latest = new WeakMap<TextMeasurer, ReadonlyMap<string, ColumnSample>>();
+// The rows that hold the longest text of a column, by the rows they were found in and the column: the pass over every row that finds them is
+// the one cost of the fit that grows with the rows, and it is made once for a column and an array of rows.
+const longestByRows = new WeakMap<readonly unknown[], WeakMap<WeakKey, readonly number[]>>();
 
-function grow(columns: readonly unknown[], measure: TextMeasurer, fresh: ReadonlyMap<string, ColumnSample>): ReadonlyMap<string, ColumnSample> {
-  const remembered = widest.get(columns);
-  const before = remembered?.measure === measure ? remembered.samples : undefined;
-  const next = mergeSamples(before, fresh);
-  if (before !== undefined && sameSamples(before, next)) {
-    return before;
+function sourceOf<TRow>(column: FitColumn<TRow>): WeakKey {
+  return column.source ?? column;
+}
+
+function grow<TRow>(columns: ReadonlyArray<FitColumn<TRow>>, measure: TextMeasurer, fresh: ReadonlyMap<string, ColumnSample>): ReadonlyMap<string, ColumnSample> {
+  let remembered = widest.get(measure);
+  if (remembered === undefined) {
+    remembered = new WeakMap();
+    widest.set(measure, remembered);
   }
 
-  widest.set(columns, { measure, samples: next });
+  const before = new Map<string, ColumnSample>();
+  for (const column of columns) {
+    const sample = remembered.get(sourceOf(column));
+    if (sample !== undefined) {
+      before.set(column.id, sample);
+    }
+  }
+
+  const next = mergeSamples(before, fresh);
+  for (const column of columns) {
+    const sample = next.get(column.id);
+    if (sample !== undefined) {
+      remembered.set(sourceOf(column), sample);
+    }
+  }
+
+  const previous = latest.get(measure);
+  if (previous !== undefined && sameSamples(previous, next)) {
+    return previous;
+  }
+
+  latest.set(measure, next);
   return next;
 }
+
+/** The rows that hold the longest text of each column, found in one pass over the rows for the columns that have not been read in these rows yet. */
+function longestRows<TRow>(rows: readonly TRow[], columns: ReadonlyArray<FitColumn<TRow>>): ReadonlyMap<string, readonly number[]> {
+  let known = longestByRows.get(rows);
+  if (known === undefined) {
+    known = new WeakMap();
+    longestByRows.set(rows, known);
+  }
+
+  const unread = columns.filter((column) => !known.has(sourceOf(column)));
+  if (unread.length > 0) {
+    const found = longestIndexes(rows, unread);
+    for (const column of unread) {
+      known.set(sourceOf(column), found.get(column.id) ?? []);
+    }
+  }
+
+  return new Map(columns.map((column) => [column.id, known.get(sourceOf(column)) ?? []]));
+}
+
+/** What the fit gives the table: the plan, and the inputs it was made from (what each column wants, before the container's width is shared out). */
+export type TableFit = { readonly plan: FitPlan; readonly inputs: FitInput[] };
 
 /**
  * The column widths of a table (R9): declared widths for the fixed columns, a SAMPLED measurement for the flexible ones, one plan for the
  * container's width. The sample is the first and the last rows, the rows in view and the rows that hold the longest strings of each column
  * (found once for the rows, wherever they are, not for every window). It is measured when the rows, the window or the columns change, and
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
- * change of container width.
+ * change of container width. A column that has a width of the person's (`user`) is not measured at all.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): FitPlan {
-  const [measure, setMeasure] = useState<TextMeasurer>(() => estimate);
+export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): TableFit {
+  const [measure, setMeasure] = useState<TextMeasurer>(estimator);
 
   useLayoutEffect(() => {
     const element = scope.current;
@@ -115,6 +183,12 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
         setMeasure(() => createTextMeasurer(fontsOf(element), context));
       }
     };
+
+    // The engine's setup for text is paid here, once for the page, and not inside the first sample.
+    if (!warmed.has(element.ownerDocument)) {
+      warmed.add(element.ownerDocument);
+      warmTextMeasurer(fontsOf(element), first);
+    }
 
     read(first);
     // A face that was not loaded measured as its fallback, and layout asks for a face only after the first paint, so the measure is made
@@ -140,9 +214,9 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     };
   }, [scope, epoch]);
 
-  // Only the flexible columns are measured: a fixed column has the width it declares.
-  const flexible = useMemo(() => columns.filter((column) => column.kind !== 'fixed'), [columns]);
-  const longest = useMemo(() => longestIndexes(rows, flexible), [rows, flexible]);
+  // Only the flexible columns are measured: a fixed column has the width it declares, and a column the person sized the width they gave.
+  const flexible = useMemo(() => columns.filter((column) => column.kind !== 'fixed' && column.user === undefined), [columns]);
+  const longest = useMemo(() => longestRows(rows, flexible), [rows, flexible]);
   const first = window?.first;
   const last = window?.last;
   const samples = useMemo(() => {
@@ -150,5 +224,6 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     return grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
   }, [rows, columns, flexible, longest, first, last, measure]);
   const inputs = useMemo(() => fitInputs(columns, samples, measure), [columns, samples, measure]);
-  return useMemo(() => planFit(inputs, available), [inputs, available]);
+  const plan = useMemo(() => planFit(inputs, available), [inputs, available]);
+  return useMemo(() => ({ plan, inputs }), [plan, inputs]);
 }

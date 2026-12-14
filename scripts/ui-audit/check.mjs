@@ -18,9 +18,10 @@ export function isUIFile(file) {
 
 // `ui-next/` and `packages/kit/` are built from kit parts and may not import @omniviewdev/base-ui, so the rules that send a native
 // control to base-ui cannot apply there. Everything else (legacy imports, parse errors) still does; the new trees' own guards are
-// packages/kit/eslint and packages/kit/stylelint.config.mjs.
+// packages/kit/eslint and packages/kit/stylelint.config.mjs. `bench/table/` measures the kit's table and forks its parts to compare
+// strategies, so it draws the same native controls the kit does.
 const baseUIControlRules = new Set(['control-reset', 'native-control', 'native-datetime', 'ambiguous-react-control']);
-const newTrees = /^(?:ui-next|packages\/kit)\//;
+const newTrees = /^(?:ui-next|packages\/kit|bench\/table)\//;
 
 function inspect(file, text) {
   const findings = inspectSource(file, text);

@@ -87,6 +87,8 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       rows={rows}
       getRowKey={table.getRowKey}
       columns={table.columns}
+      layout={table.layout}
+      onLayoutChange={table.onLayoutChange}
       lines={table.lines}
       sort={table.sort}
       onSortChange={table.onSortChange}
@@ -98,6 +100,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       rowMenu={table.rowMenu}
       pending={pending ?? table.pending}
       rowGlyph={table.rowGlyph}
+      groupStart={table.groupStart}
     />
   );
 }

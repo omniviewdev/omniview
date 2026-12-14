@@ -69,23 +69,31 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
 }
 
 /** A short list of the heaviest distinct texts seen so far, heaviest first, a tie going to the row that came first. */
-type Ranking = Array<{ readonly weight: number; readonly index: number; readonly text: string }>;
+type Ranking = { readonly weights: number[]; readonly indexes: number[]; readonly texts: string[] };
 
-function rank(list: Ranking, count: number, weight: number, index: number, text: () => string): void {
-  const lightest = list.at(-1);
-  if (list.length >= count && lightest !== undefined && weight <= lightest.weight) {
+const ranking = (): Ranking => ({ weights: [], indexes: [], texts: [] });
+
+/** Whether a text of this weight can still enter the list: it is not full yet, or the text outweighs the lightest of the list. */
+function admits(list: Ranking, count: number, weight: number): boolean {
+  const lightest = list.weights.at(-1);
+  return lightest === undefined || list.weights.length < count || weight > lightest;
+}
+
+/** Put a text in the list, heaviest first, behind the texts of equal weight; a text that is in the list already does not take a second place. */
+function enter(list: Ranking, count: number, weight: number, index: number, text: string): void {
+  if (list.texts.includes(text)) {
     return;
   }
 
-  const wanted = text();
-  if (list.some((entry) => entry.text === wanted)) {
-    return;
-  }
-
-  const at = list.findIndex((entry) => weight > entry.weight);
-  list.splice(at < 0 ? list.length : at, 0, { weight, index, text: wanted });
-  if (list.length > count) {
-    list.pop();
+  const heavier = list.weights.findIndex((other) => weight > other);
+  const at = heavier < 0 ? list.weights.length : heavier;
+  list.weights.splice(at, 0, weight);
+  list.indexes.splice(at, 0, index);
+  list.texts.splice(at, 0, text);
+  if (list.weights.length > count) {
+    list.weights.pop();
+    list.indexes.pop();
+    list.texts.pop();
   }
 }
 
@@ -95,6 +103,10 @@ function rank(list: Ranking, count: number, weight: number, index: number, text:
  * of every row once and measures nothing, so it costs a pass over the rows, not over the canvas: a rare long value is found wherever it
  * sits, and what is then measured is a bounded number of strings however many rows there are. A value that occurs in many rows takes one
  * place, so it does not push out the next longest.
+ *
+ * Every row is read, because nothing but its text says whether it can enter a list: a column cannot tell the pass how long a value is
+ * without building it, and a hint that under-counted would hide the longest value of the column. What the pass saves is everything around
+ * the read: no closure or iterator per row, and the text of a value that cannot enter is never cut or compared.
  */
 export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArray<SampledColumn<TRow>>, count: number = SAMPLE_LONGEST): Map<string, number[]> {
   const result = new Map<string, number[]>();
@@ -103,38 +115,58 @@ export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArr
     const listOf = (key: string): Ranking => {
       let list = lists.get(key);
       if (list === undefined) {
-        list = [];
+        list = ranking();
         lists.set(key, list);
       }
 
       return list;
     };
 
-    for (const [index, row] of rows.entries()) {
-      const content = column.text(row);
+    const read = column.text;
+    const tail = column.tail;
+    // The lists of the cell as a string and of its first run, and of the kept ends, are met on nearly every row: found once.
+    let plain: Ranking | undefined;
+    let kept: Ranking | undefined;
+    let index = -1;
+    for (const row of rows) {
+      index += 1;
+      const content = read(row);
+      let first: string;
       if (typeof content === 'string') {
+        first = content;
         if (content !== '') {
-          rank(listOf('0|text'), count, content.length, index, () => content);
+          plain ??= listOf('0|text');
+          if (admits(plain, count, content.length)) {
+            enter(plain, count, content.length, index, content);
+          }
         }
       } else {
-        for (const [position, run] of content.entries()) {
+        first = content[0]?.text ?? '';
+        let position = -1;
+        for (const run of content) {
+          position += 1;
           if (run.text !== '') {
-            rank(listOf(`${position}|${run.font ?? 'text'}`), count, run.text.length, index, () => run.text);
+            const list = listOf(`${position}|${run.font ?? 'text'}`);
+            if (admits(list, count, run.text.length)) {
+              enter(list, count, run.text.length, index, run.text);
+            }
           }
         }
       }
 
-      const kept = column.tail?.(row) ?? 0;
-      if (kept > 0) {
-        const first = typeof content === 'string' ? content : (content[0]?.text ?? '');
-        rank(listOf('kept'), count, kept, index, () => first.slice(-kept));
+      const keep = tail === undefined ? 0 : tail(row);
+      if (keep > 0) {
+        kept ??= listOf('kept');
+        if (admits(kept, count, keep)) {
+          enter(kept, count, keep, index, first.slice(-keep));
+        }
       }
     }
 
     const indexes = new Set<number>();
     for (const list of lists.values()) {
-      for (const entry of list) {
-        indexes.add(entry.index);
+      for (const index of list.indexes) {
+        indexes.add(index);
       }
     }
 
@@ -145,8 +177,114 @@ export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArr
 }
 
 /**
+ * What the sample knows about one face's glyphs, for the bound that decides which strings the canvas need not measure. A glyph's advance is
+ * what the measurer says of the character alone (a width rounded up, so never less than the glyph's own); `widest` is the largest advance
+ * met in the face.
+ */
+type Glyphs = { readonly advance: Map<string, number>; widest: number; unbounded: boolean };
+
+const glyphsOf = new WeakMap<TextMeasurer, Record<FitFont, Glyphs>>();
+
+function glyphsFor(measure: TextMeasurer): Record<FitFont, Glyphs> {
+  let glyphs = glyphsOf.get(measure);
+  if (glyphs === undefined) {
+    const face = (): Glyphs => ({ advance: new Map(), widest: 0, unbounded: false });
+    glyphs = { text: face(), small: face(), mono: face() };
+    glyphsOf.set(measure, glyphs);
+  }
+
+  return glyphs;
+}
+
+/** The highest character that has an advance to bound with: beyond Latin Extended-B, shaping (joined, stacked, combined, wide) is not a sum of advances. */
+const BOUNDED_BELOW = 0x300;
+/** The fewest strings that are ranked by their bound: for fewer, the glyphs cost more calls than the strings. */
+const PRUNE_FROM = 8;
+
+/** The sum of the advances of the characters of a text, or infinity for a text this bound does not cover. Reads each advance once per face. */
+function advances(text: string, glyphs: Glyphs, measure: TextMeasurer, font: FitFont): number {
+  let sum = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text.charCodeAt(at) >= BOUNDED_BELOW) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    const character = text.charAt(at);
+    let advance = glyphs.advance.get(character);
+    if (advance === undefined) {
+      advance = measure(character, font);
+      glyphs.advance.set(character, advance);
+      if (advance > glyphs.widest) {
+        glyphs.widest = advance;
+      }
+    }
+
+    sum += advance;
+  }
+
+  return sum;
+}
+
+type Candidate = { readonly text: string; readonly font: FitFont; readonly extra: number; advances: number };
+
+/**
+ * The widest of some strings, measured as few times as the strings allow. The canvas measures a run no wider than its glyphs side by side
+ * (kerning only closes a pair up) plus, at worst, one more widest glyph for whatever shaping adds (ligatures and contextual forms of a face
+ * that has them), and one pixel for the rounding up. That is a bound for each string. The strings are taken widest bound first, and once the
+ * widest measured is at least the next bound no other string can be wider, so the rest are never measured. The bound is read in the face the
+ * measurer is made for, from the widths it gives single characters (the widest glyph is the widest it was asked about, so the bound is
+ * never a constant of any face). A face whose measure beats its own bound by more than that is not trusted again: all its strings are
+ * measured from then on.
+ */
+function widestOf(strings: Iterable<Candidate>, measure: TextMeasurer, width: (text: string, font: FitFont) => number): number {
+  const glyphs = glyphsFor(measure);
+  const list = [...strings];
+  if (list.length < PRUNE_FROM) {
+    let best = 0;
+    for (const entry of list) {
+      best = Math.max(best, width(entry.text, entry.font) + entry.extra);
+    }
+
+    return best;
+  }
+
+  for (const entry of list) {
+    const face = glyphs[entry.font];
+    entry.advances = face.unbounded ? Number.POSITIVE_INFINITY : advances(entry.text, face, measure, entry.font);
+  }
+
+  const upper = (entry: Candidate) => entry.advances + glyphs[entry.font].widest + 1 + entry.extra;
+  list.sort((a, b) => {
+    const x = upper(a);
+    const y = upper(b);
+    return x === y ? 0 : x < y ? 1 : -1;
+  });
+
+  let best = 0;
+  for (const entry of list) {
+    if (upper(entry) <= best) {
+      break;
+    }
+
+    const measured = width(entry.text, entry.font);
+    best = Math.max(best, measured + entry.extra);
+    if (measured > entry.advances + glyphs[entry.font].widest + 1) {
+      // The bound was beaten: whatever it skipped in this face is no longer known to be narrower.
+      glyphs[entry.font].unbounded = true;
+      for (const other of list) {
+        best = Math.max(best, width(other.text, other.font) + other.extra);
+      }
+
+      break;
+    }
+  }
+
+  return best;
+}
+
+/**
  * The widest text and kept end of each column over the rows at `indexes`, and over the rows `longest` names for that column. A string is
- * measured once however often it occurs.
+ * measured once however often it occurs, and a string that cannot be wider than one already measured is not measured at all.
  */
 export function measureSample<TRow>(
   rows: readonly TRow[],
@@ -169,8 +307,8 @@ export function measureSample<TRow>(
 
   const result = new Map<string, ColumnSample>();
   for (const column of columns) {
-    let textWidth = 0;
-    let tailWidth = 0;
+    const texts = new Map<string, Candidate>();
+    const ends = new Map<string, Candidate>();
     const read = (index: number) => {
       const row = rows[index];
       if (row === undefined) {
@@ -179,16 +317,27 @@ export function measureSample<TRow>(
 
       const content = column.text(row);
       const runs: readonly TextRun[] = typeof content === 'string' ? [{ text: content }] : content;
-      for (const [position, run] of runs.entries()) {
+      let position = -1;
+      for (const run of runs) {
+        position += 1;
         if (run.text === '') {
           continue;
         }
 
         const font = run.font ?? 'text';
-        textWidth = Math.max(textWidth, width(run.text, font) + (run.extra ?? 0));
+        const extra = run.extra ?? 0;
+        const key = `${font}|${extra}|${run.text}`;
+        if (!texts.has(key)) {
+          texts.set(key, { text: run.text, font, extra, advances: 0 });
+        }
+
         const kept = position === 0 ? (column.tail?.(row) ?? 0) : 0;
         if (kept > 0) {
-          tailWidth = Math.max(tailWidth, width(run.text.slice(-kept), font));
+          const end = run.text.slice(-kept);
+          const endKey = `${font}|${end}`;
+          if (!ends.has(endKey)) {
+            ends.set(endKey, { text: end, font, extra: 0, advances: 0 });
+          }
         }
       }
     };
@@ -201,7 +350,7 @@ export function measureSample<TRow>(
       read(index);
     }
 
-    result.set(column.id, { textWidth, tailWidth });
+    result.set(column.id, { textWidth: widestOf(texts.values(), measure, width), tailWidth: widestOf(ends.values(), measure, width) });
   }
 
   return result;
@@ -252,4 +401,15 @@ export function createTextMeasurer(fonts: Readonly<Record<FitFont, string>>, con
 
     return width;
   };
+}
+
+/**
+ * Set the engine's text machinery up before the first sample: its first `measureText` loads and shapes a face, which costs 3 to 4.5 ms
+ * in Chromium and WebKit (B5), more than the whole sample of a warm page. One short string in each face, on a context nobody keeps.
+ */
+export function warmTextMeasurer(fonts: Readonly<Record<FitFont, string>>, context: MeasuringContext): void {
+  for (const font of ['text', 'small', 'mono'] as const) {
+    context.font = fonts[font];
+    context.measureText('Hg');
+  }
 }

@@ -710,7 +710,7 @@ const sharedConfig = {
 };
 
 module.exports = [
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/shims/**', 'plugins/**', 'packages/omniviewdev-providers/internal/**', 'packages/omniviewdev-runtime/src/bindings/**', 'ui/providers/monaco/yaml.worker.bundle.js'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/shims/**', 'plugins/**', 'bench/**/.dist*/**', 'bench/**/.cache/**', 'packages/omniviewdev-providers/internal/**', 'packages/omniviewdev-runtime/src/bindings/**', 'ui/providers/monaco/yaml.worker.bundle.js'] },
   {
     // Linked plugins lint their compiler-owned source in their own repositories.
     files: [

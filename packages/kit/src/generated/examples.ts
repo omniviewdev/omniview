@@ -14,6 +14,7 @@ import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
 import * as choiceCardsModule from '../components/ChoiceCards/ChoiceCards.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
+import * as columnChooserModule from '../components/ColumnChooser/ColumnChooser.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
 import * as countModule from '../components/Count/Count.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
@@ -123,6 +124,7 @@ export const partExamples = {
   ChoiceCards: choiceCardsModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
+  ColumnChooser: columnChooserModule,
   ConfirmDialog: confirmDialogModule,
   Count: countModule,
   DataTable: dataTableModule,

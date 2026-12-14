@@ -1,5 +1,7 @@
-// The bench page. One variant per page load (`?variant=s|r|c`), chosen by the runner:
+// The bench page. One variant per page load (`?variant=s|r|c|kc|rc|pf`), chosen by the runner:
 //   variant   s  the kit's DataTable        r  the old table (@omniviewdev/base-ui)        c  the control: a windowed scroller of plain divs
+//             the column workloads (columns.mjs): kc the built kit with its column state in the caller, rc the old table with TanStack's column
+//             state and resizing, pf the resize prototypes (`?resize=none|state|dom|tanstack|end|columns`); `cols=wide|narrow` picks the column set
 //   rows      the row file: 25, 1025, 5025 (the kind corpus) or tail-5025 (the long-tailed synthetic set)
 //   cells     plain (default) or real: the narrow Pods row's cells
 //   overscan, step   the control's window constants (default 8 and 4, the table's)
@@ -10,6 +12,7 @@
 import { Profiler, useEffect, useState, type ProfilerOnRenderCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Harness, type Row } from './harness';
+import type * as Trace from './trace';
 import type { VariantModule, VariantProps } from './variant';
 
 const params = new URLSearchParams(window.location.search);
@@ -37,18 +40,39 @@ async function load(): Promise<VariantModule> {
     return import('./variants/Control');
   }
 
+  if (variant === 'kc') {
+    return import('./variants/KitColumns');
+  }
+
+  if (variant === 'rc') {
+    return import('./variants/ReferenceColumns');
+  }
+
+  if (variant === 'pf') {
+    return import('./variants/KitColumnsProto');
+  }
+
   return import('./variants/Kit');
 }
 
-const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration) => {
+// A page built with OV_BENCH_TRACE=1 also records who asked for each commit (`trace.ts`); the module is loaded before React renders anything.
+let trace: typeof Trace | undefined;
+
+const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
   harness.profile.commits += 1;
   harness.profile[phase] += 1;
   harness.profile.actualMs += actualDuration;
   harness.profile.baseMs += baseDuration;
-  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100]);
+  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100, Math.round(startTime * 100) / 100, Math.round(commitTime * 100) / 100]);
+  trace?.note({ k: 'commit', phase, actual: Math.round(actualDuration * 100) / 100, start: Math.round(startTime * 100) / 100, commit: Math.round(commitTime * 100) / 100 });
 };
 
 async function start() {
+  if (import.meta.env.BENCH_TRACE === '1') {
+    // Dynamic on purpose: a static import would put the trace's hold on React into every page, and it is wanted in the diagnostic build only.
+    trace = await import('./trace');
+  }
+
   const response = await fetch(`/corpus/rows-${rowsName}.json`);
   const rows = (await response.json()) as Row[];
   const module = await load();

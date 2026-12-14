@@ -1,0 +1,154 @@
+@layer ov.components {
+  /* What the popover holds (it draws the edge, the fill and the padding): the search, the list that scrolls, a hint, and the reset, one above the other. */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The search field is a flex item of a row (it takes what the lane gives it), so it sits in a row of its own: in the panel's column it would take its 220 px of basis as height. */
+  .search {
+    display: flex;
+    min-width: 0;
+  }
+
+  /* The list scrolls, and the search above it and the reset under it stay where they are: a catalogue of columns can run to hundreds. It shows 14 rows and a half, so that the cut row says there are more. */
+  .list {
+    min-height: 0;
+    max-block-size: min(348px, 50vh);
+    overflow-y: auto;
+  }
+
+  /* A group is a fieldset reset to a box with no edge; its heading is the legend: muted, 12/16 and semibold, 4 px above its rows (the one of a `FilterList`). */
+  .group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .legend {
+    margin-block-end: var(--ov-spacing-4);
+    padding: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A row: the grip, then the switch and the name. Only a column that can move has a grip; the others keep its room, so every name starts at the same place. */
+  .item {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    min-height: 24px;
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .item:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  /* A row without a switch that can still move takes the focus itself (the list's roving group makes it the stop), so that the keys that move it reach it. */
+  .item:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .grip {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--ov-icon);
+    cursor: default;
+  }
+
+  .item[data-ov-kind='movable'] .grip {
+    cursor: grab;
+  }
+
+  /* The row a drag has hold of (useSortable): it follows the pointer over the others, on a fill of its own so that they do not show through it. */
+  .item[data-ov-sortable-dragging] {
+    position: relative;
+    background-color: var(--ov-surface-sheet-raised);
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+
+  .rows[data-ov-sorting] .item,
+  .rows[data-ov-sorting] .grip,
+  .rows[data-ov-sorting] .choice {
+    cursor: grabbing;
+  }
+
+  /* The switch and the name are one label, so a press on the name takes the click; a row without a switch is the name alone. */
+  .choice,
+  .fixed {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    min-height: 24px;
+  }
+
+  .choice {
+    cursor: pointer;
+  }
+
+  /* A row without a switch keeps the room of the box, so that its name starts where the others do. */
+  .slot {
+    flex: none;
+    inline-size: 24px;
+  }
+
+  /* A column that is not offered and is not drawn cannot be chosen: the box is locked and says why, the name is muted, as in a `FilterList`. */
+  .choice:has(> input[aria-disabled='true']) {
+    color: var(--ov-fg-disabled);
+    cursor: default;
+  }
+
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--ov-spacing-4) 0;
+    color: var(--ov-fg-muted);
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .footer {
+    display: flex;
+    justify-content: flex-end;
+  }
+}

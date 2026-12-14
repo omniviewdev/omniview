@@ -43,7 +43,7 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
   // After every render exactly one item is in the tab order. This writes only where an attribute differs.
   useLayoutEffect(() => {
     if (host.current !== null) {
-      settle(host.current, remembered.current);
+      remembered.current = settle(host.current, remembered.current);
     }
   });
 
@@ -55,7 +55,7 @@ export function RovingGroup({ label, kind = 'row', role = 'group', gap, wrap, al
     }
 
     const observer = new MutationObserver(() => {
-      settle(element, remembered.current);
+      remembered.current = settle(element, remembered.current);
     });
     observer.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'aria-selected', 'aria-checked', 'disabled', 'hidden'] });
     return () => {
