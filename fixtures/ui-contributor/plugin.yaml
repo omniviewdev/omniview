@@ -1,0 +1,9 @@
+id: fixture-npm-contributor
+version: 0.0.1
+name: Fixture contributor built from npm
+description: Test-only contributor to the points of a small owner contract package. It installs @omniviewdev/runtime, @omniviewdev/kit and @omniviewdev/vite-plugin from npm and nothing else of Omniview. Never published.
+license: Apache-2.0
+author:
+  name: Omniview
+capabilities:
+  - ui

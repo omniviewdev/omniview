@@ -2,7 +2,7 @@
   "name": "@omniviewdev/vite-plugin",
   "version": "0.7.4",
   "description": "Vite plugin for Omniview plugin development. Redirects shared dependency imports to the host app's singleton instances via window.__OMNIVIEW_SHARED__.",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "author": "Omniview",
   "type": "module",
   "main": "dist/index.cjs",
@@ -18,7 +18,8 @@
   "files": [
     "dist",
     "shims",
-    "eslint/*.cjs"
+    "eslint/*.cjs",
+    "LICENSE"
   ],
   "scripts": {
     "build": "pnpm run generate-shims && pnpm run check-shims && node ../../scripts/build-tsup.mjs src/index.ts --format esm,cjs --dts --clean",
