@@ -29,7 +29,7 @@ func (w *settingsTestWindow) OnWindowEvent(_ events.WindowEventType, fn func(*ap
 	return func() {}
 }
 
-func newSettingsTestWindow(t *testing.T) (invocation.AuthenticatedWindows, context.Context, func()) {
+func newSettingsTestWindow(t testing.TB) (invocation.AuthenticatedWindows, context.Context, func()) {
 	t.Helper()
 	var onCreate func(application.Window)
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) { onCreate = register }))
@@ -41,7 +41,7 @@ func newSettingsTestWindow(t *testing.T) (invocation.AuthenticatedWindows, conte
 	return invocation.NewAuthenticatedWindows(realm), invocation.WithNativeWindowID(ctx, window.ID()), closeWindow
 }
 
-func testSettingsService(t *testing.T, relay *Relay) (*ServiceWrapper, context.Context) {
+func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.Context) {
 	t.Helper()
 	windows, ctx, _ := newSettingsTestWindow(t)
 	return &ServiceWrapper{Relay: relay, Windows: windows}, ctx

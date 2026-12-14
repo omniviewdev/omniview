@@ -324,6 +324,34 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 	})
 }
 
+// BenchmarkActionBaselineListedBytes measures what tools/list sends for one
+// plugin with a configured connection: each tool as a client receives it,
+// encoded as JSON. The tool catalog plan's listed-bytes budget is judged against
+// listed-grouped-B/plugin (the five grouped resource tools) and listed-B/plugin
+// (those and list_connections). It is read by hand and is not a nightly row.
+func BenchmarkActionBaselineListedBytes(b *testing.B) {
+	relay := &Relay{}
+	catalog := actionBaselineGroupList(relay, map[string][]string{actionBaselinePlugin: {actionBaselineConnection}})
+	require.Len(b, catalog, 6)
+	var listed, grouped int
+	b.ReportAllocs()
+	for b.Loop() {
+		listed, grouped = 0, 0
+		for _, tool := range catalog {
+			encoded, err := json.Marshal(mcpTool(tool))
+			if err != nil {
+				b.Fatal(err)
+			}
+			listed += len(encoded)
+			if tool.Group != "" {
+				grouped += len(encoded)
+			}
+		}
+	}
+	b.ReportMetric(float64(listed), "listed-B/plugin")
+	b.ReportMetric(float64(grouped), "listed-grouped-B/plugin")
+}
+
 func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	ctx := invocation.HostContext(t.Context())
 	route := actionBaselineRoute()

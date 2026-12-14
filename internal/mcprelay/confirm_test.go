@@ -102,7 +102,7 @@ func (p *controlledConsent) call(ctx context.Context, t *testing.T, session *mcp
 	return reply.result, reply.err
 }
 
-func newRelayActivity(t *testing.T) *hostactivity.Service {
+func newRelayActivity(t testing.TB) *hostactivity.Service {
 	t.Helper()
 	service, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
 	require.NoError(t, err)
