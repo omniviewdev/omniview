@@ -413,6 +413,8 @@
       "count-colour",
       "clip-off",
       "spill",
+      "rail-moved",
+      "fit-overflow",
       "no-name",
       "no-stop",
       "open-twice",
