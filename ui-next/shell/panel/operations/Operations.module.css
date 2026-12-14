@@ -10,9 +10,12 @@
     min-block-size: 0;
   }
 
-  /* What is beside the column of tools: the data view, or the notice that it could not be read, fills it. */
+  /* What is beside the column of tools, and the box this body was before there was one: a grid of one cell, which the data view, or the notice that the activity could not be read (it centres itself in the height it is given), fills. */
   .view {
+    display: grid;
     flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     min-inline-size: 0;
     min-block-size: 0;
   }
