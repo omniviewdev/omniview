@@ -386,20 +386,24 @@ export type FakeWindows = {
   readonly client: SettingsWindowClient;
   /** The host's event: a request to show Settings, or a show or a hide. */
   readonly emit: (request: SettingsRequest) => void;
-  readonly calls: { hide: number; state: number };
+  /** What the page asked of the host: the hides, the state reads, and the requests it said it had drawn, in order. */
+  readonly calls: { hide: number; state: number; rendered: number[] };
   /** What `GetSettingsState` answers. */
   state: SettingsRequest;
   /** Settles `GetSettingsState` and `HideSettings` by failing, for a test. */
   failHide: boolean;
+  /** Settles `SettingsRendered` by failing, for a test. */
+  failRendered: boolean;
 };
 
-/** The host's window service as the Settings window reads it, answering from memory: the request it was last given, the event of each one, and a count of the hides. */
+/** The host's window service as the Settings window reads it, answering from memory: the request it was last given, the event of each one, a count of the hides and the requests the page said it had drawn. */
 export function fakeWindows(initial: SettingsRequest = { requestId: 1, target: '/settings?category=general', visible: true }): FakeWindows {
   const listeners = new Set<(request: SettingsRequest) => void>();
   const windows: FakeWindows = {
-    calls: { hide: 0, state: 0 },
+    calls: { hide: 0, state: 0, rendered: [] },
     state: initial,
     failHide: false,
+    failRendered: false,
     emit: (request) => {
       windows.state = request;
       for (const listener of [...listeners]) {
@@ -421,6 +425,12 @@ export function fakeWindows(initial: SettingsRequest = { requestId: 1, target: '
         windows.calls.hide += 1;
         if (windows.failHide) {
           throw new Error('the host could not hide it');
+        }
+      },
+      rendered: async (requestId) => {
+        windows.calls.rendered.push(requestId);
+        if (windows.failRendered) {
+          throw new Error('the host could not take the answer');
         }
       },
     },

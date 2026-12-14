@@ -360,6 +360,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.RespondDrop", "decision": "deny", "reason": "native window and tab-drag control"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.SaveState", "decision": "deny", "reason": "writes the persisted window session (Q8)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.SetSettingsLocation", "decision": "deny", "reason": "creates, closes, focuses or moves native host windows"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/window.Service.SettingsRendered", "decision": "deny", "reason": "releases the native settings window to the screen: the host's own Settings page answers with it"},
     {"fqn": "github.com/omniviewdev/omniview/internal/diagnostics/host.Service.CancelCapture", "decision": "deny", "reason": "cancels a running performance capture on the host"},
     {"fqn": "github.com/omniviewdev/omniview/internal/diagnostics/host.Service.CompareCaptures", "decision": "allow", "reason": "pure comparison of two stored performance captures"},
     {"fqn": "github.com/omniviewdev/omniview/internal/diagnostics/host.Service.DeleteCapture", "decision": "deny", "reason": "deletes a stored performance capture from disk"},

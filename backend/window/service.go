@@ -54,6 +54,12 @@ type nativeWindow interface {
 	Bounds() Bounds
 }
 
+// pageOwner is implemented by a native window that can tell a bound call from
+// its own page. Without it a window's page has no way to answer the service.
+type pageOwner interface {
+	ownsPage(ctx context.Context) bool
+}
+
 // screenPosition is a window top-left in screen DIP.
 type screenPosition struct {
 	X int
@@ -103,6 +109,10 @@ type serviceDependencies struct {
 	sessionPath string
 	saveDelay   time.Duration
 	dropTimeout time.Duration
+	// settingsGrace is how long OpenSettings holds a request back for the
+	// Settings page to say it has drawn it. Zero is for a host whose page does
+	// not say so: the window is then shown at once.
+	settingsGrace time.Duration
 }
 
 // dropResponse is a target's answer to a drop.
@@ -137,7 +147,11 @@ type Service struct {
 	settingsState      SettingsState
 	settingsRevision   uint64
 	settingsNativeBusy bool
-	shutdownFlag       atomic.Bool
+	settingsGrace      time.Duration
+	// settingsRender is the request OpenSettings is waiting for the page to
+	// draw. Guarded by mu.
+	settingsRender *settingsRenderWait
+	shutdownFlag   atomic.Bool
 
 	// mu guards registry, drags, shuttingDown and the restore queue. Events
 	// are emitted while holding it so their order matches the state
@@ -162,6 +176,8 @@ func newService(deps serviceDependencies) *Service {
 		log:             deps.log,
 		dropTimeout:     deps.dropTimeout,
 		persister:       nil,
+		settingsGrace:   deps.settingsGrace,
+		settingsRender:  nil,
 		mu:              sync.Mutex{},
 		registry:        newWindowRegistry(),
 		drags:           map[string]*dragSession{},

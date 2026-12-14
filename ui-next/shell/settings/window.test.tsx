@@ -142,6 +142,112 @@ describe('the window', () => {
   });
 });
 
+describe('saying a request is drawn', () => {
+  // The host holds its window back until the page says it has drawn the request it asked for (`SettingsRendered`). Its window is hidden then, so no animation frame ever comes: the word is the commit, after layout is forced and the fonts
+  // are in (backend catalog B-93; the approval page does the same).
+  const fontsReady = (ready: Promise<unknown>): void => {
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+  };
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts');
+  });
+
+  async function mountObserved(first: SettingsRequest) {
+    const host = fakeHost();
+    const windows = fakeWindows(first);
+    const atWord: Array<{ readonly requestId: number; readonly page: string | null; readonly shown: string | null }> = [];
+    const client = {
+      ...windows.client,
+      rendered: async (requestId: number) => {
+        // What the page shows at the moment it says so: the host will show exactly this.
+        atWord.push({
+          requestId,
+          page: selectedPage(),
+          shown: document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ?? null,
+        });
+      },
+    };
+    render(<SettingsWindow client={host.client} windows={client} />);
+    await settle();
+    return { windows, atWord };
+  }
+
+  it('tells the host which request it has drawn, with the page of that request on the screen', async () => {
+    const { windows, atWord } = await mountObserved({ requestId: 3, target: '/settings?category=terminal', visible: true });
+    expect(atWord).toEqual([{ requestId: 3, page: 'Terminal', shown: 'true' }]);
+    await act(async () => {
+      windows.emit({ requestId: 4, target: '/settings?category=developer', visible: true });
+    });
+    await settle();
+    expect(atWord).toEqual([
+      { requestId: 3, page: 'Terminal', shown: 'true' },
+      { requestId: 4, page: 'Developer Settings', shown: 'true' },
+    ]);
+  });
+
+  it('says nothing while the host has not asked to show the window, nor for a hide, and says it again for a show', async () => {
+    const { windows, atWord } = await mountObserved({ requestId: 0, target: '', visible: false });
+    expect(atWord).toEqual([]);
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=terminal', visible: true });
+    });
+    await settle();
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=terminal', visible: false });
+    });
+    await settle();
+    expect(atWord.map(({ requestId }) => requestId)).toEqual([1]);
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=terminal', visible: true });
+    });
+    await settle();
+    expect(atWord.map(({ requestId }) => requestId)).toEqual([1, 1]);
+  });
+
+  it('waits for layout and the fonts, and drops the word for a request that a newer one replaced', async () => {
+    const fonts = deferred<void>();
+    fontsReady(fonts.promise);
+    const { windows, atWord } = await mountObserved({ requestId: 0, target: '', visible: false });
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=terminal', visible: true });
+    });
+    await settle();
+    expect(atWord).toEqual([]);
+    await act(async () => {
+      windows.emit({ requestId: 2, target: '/settings?category=developer', visible: true });
+    });
+    await settle();
+    expect(atWord).toEqual([]);
+    await act(async () => {
+      fonts.resolve();
+    });
+    await settle();
+    expect(atWord).toEqual([{ requestId: 2, page: 'Developer Settings', shown: 'true' }]);
+  });
+
+  it('draws on when the host cannot take the word, and asks nothing where no window waits for it', async () => {
+    const host = fakeHost();
+    const windows = fakeWindows({ requestId: 0, target: '', visible: false });
+    windows.failRendered = true;
+    render(<SettingsWindow client={host.client} windows={windows.client} />);
+    await settle();
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=terminal', visible: true });
+    });
+    await settle();
+    expect(windows.calls.rendered).toEqual([1]);
+    expect(selectedPage()).toBe('Terminal');
+    cleanup();
+
+    const browser = fakeWindows({ requestId: 1, target: '/settings?category=terminal', visible: true });
+    render(<SettingsWindow client={host.client} windows={{ ...browser.client, rendered: undefined }} />);
+    await settle();
+    expect(selectedPage()).toBe('Terminal');
+    expect(browser.calls.rendered).toEqual([]);
+  });
+});
+
 describe('the close chord', () => {
   // The shell tells a Mac from the rest in one place (`platformOf`, by `navigator.platform` first): a WebKit that is not on a Mac can still name a Macintosh in its user agent (the CI runner's does), and the chord must follow the platform.
   const platformIs = (platform: string, userAgent: string): void => {

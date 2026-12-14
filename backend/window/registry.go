@@ -62,6 +62,14 @@ func (r *windowRegistry) add(entry *windowEntry) {
 	r.focusOrder = append([]string{entry.name}, r.focusOrder...)
 }
 
+// addBehind registers a window at the back of the focus order: it is not the
+// window the person is in, so it must not read as the focused one.
+func (r *windowRegistry) addBehind(entry *windowEntry) {
+	r.entries[entry.name] = entry
+	r.creationOrder = append(r.creationOrder, entry.name)
+	r.focusOrder = append(r.focusOrder, entry.name)
+}
+
 func (r *windowRegistry) get(name string) (*windowEntry, bool) {
 	entry, ok := r.entries[name]
 	return entry, ok

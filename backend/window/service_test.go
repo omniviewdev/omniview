@@ -68,6 +68,13 @@ type fakeNativeWindow struct {
 	visible     bool
 }
 
+// activated is the number of activations so far, read while others may be running.
+func (w *fakeNativeWindow) activated() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.activations
+}
+
 func (w *fakeNativeWindow) Activate() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -103,6 +110,19 @@ func (w *fakeNativeWindow) Bounds() Bounds {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.bounds
+}
+
+// pageKey marks the context of a bound call with the name of the window whose
+// page makes it.
+type pageKey struct{}
+
+func (w *fakeNativeWindow) ownsPage(ctx context.Context) bool {
+	return ctx.Value(pageKey{}) == w.name
+}
+
+// callFrom is the context of a bound call made by the page of the named window.
+func callFrom(name string) context.Context {
+	return context.WithValue(context.Background(), pageKey{}, name)
 }
 
 func (w *fakeNativeWindow) setBounds(bounds Bounds) {

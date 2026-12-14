@@ -544,3 +544,26 @@ describe('committed window appearance', () => {
     expect(root).toHaveAttribute('data-ov-material', 'opaque');
   });
 });
+
+describe('the first paint of a window the host keeps hidden', () => {
+  // The host shows a window when its page says it has painted. A window it creates ahead of use (Settings) is ordered out and its web view runs no animation frame, so the page says it from the commit of its first render, and
+  // neither the appearance read nor a frame is waited for. A frame would never come, and the host would wait for its 12 s deadline.
+  it('hands off in the commit of the first render, with the window in the document, and once', () => {
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+    const fx = client();
+    // The read never answers: the handoff must not depend on it.
+    fx.read.mockReturnValue(new Promise<AppearanceSnapshot>(() => undefined));
+    const committed: boolean[] = [];
+    const boot = {
+      handoff: () => {
+        committed.push(document.querySelector('output') !== null);
+      },
+    };
+    const view = render(<WindowAppearance source={fx.source} boot={boot}><Consumer /></WindowAppearance>);
+
+    expect(committed).toEqual([true]);
+    expect(frames).not.toHaveBeenCalled();
+    view.rerender(<WindowAppearance source={fx.source} boot={boot}><Consumer /></WindowAppearance>);
+    expect(committed).toEqual([true]);
+  });
+});

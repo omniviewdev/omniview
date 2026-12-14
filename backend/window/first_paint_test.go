@@ -4,7 +4,10 @@ package window
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,6 +25,7 @@ type paintTestWindow struct {
 	closing func(*application.WindowEvent)
 	actions []string
 	colour  application.RGBA
+	visible bool
 }
 
 func (w *paintTestWindow) ID() uint { return w.id }
@@ -41,14 +45,17 @@ func (w *paintTestWindow) SetBackgroundColour(colour application.RGBA) applicati
 
 func (w *paintTestWindow) Show() application.Window {
 	w.actions = append(w.actions, "show")
+	w.visible = true
 	return w
 }
 
 func (w *paintTestWindow) Hide() application.Window {
 	w.actions = append(w.actions, "hide")
+	w.visible = false
 	return w
 }
 
+func (w *paintTestWindow) IsVisible() bool   { return w.visible }
 func (w *paintTestWindow) IsMinimised() bool { return false }
 func (w *paintTestWindow) Focus()            { w.actions = append(w.actions, "focus") }
 func (w *paintTestWindow) Close()            { w.actions = append(w.actions, "close") }
@@ -61,6 +68,14 @@ func newPaintTestGate(ctx context.Context) (*nativeFirstPaint, paintTestRegistry
 	gate := newFirstPaintGate(ctx, func(id uint) (application.Window, bool) {
 		w, ok := windows[id]
 		return w, ok
+	}, func() []application.Window {
+		ui.Lock()
+		defer ui.Unlock()
+		all := make([]application.Window, 0, len(windows))
+		for _, id := range slices.Sorted(maps.Keys(windows)) {
+			all = append(all, windows[id])
+		}
+		return all
 	}, func(fn func()) {
 		ui.Lock()
 		defer ui.Unlock()
@@ -70,9 +85,18 @@ func newPaintTestGate(ctx context.Context) (*nativeFirstPaint, paintTestRegistry
 }
 
 func (r paintTestRegistry) open(gate *nativeFirstPaint, id uint) (*paintTestWindow, wailsWindow) {
+	return r.track(gate, id, false)
+}
+
+// openHeld opens a window that only its own opener presents: Settings.
+func (r paintTestRegistry) openHeld(gate *nativeFirstPaint, id uint) (*paintTestWindow, wailsWindow) {
+	return r.track(gate, id, true)
+}
+
+func (r paintTestRegistry) track(gate *nativeFirstPaint, id uint, held bool) (*paintTestWindow, wailsWindow) {
 	w := &paintTestWindow{id: id}
 	gate.invoke(func() { r[id] = w })
-	return w, wailsWindow{window: w, paint: gate.track(w)}
+	return w, wailsWindow{window: w, paint: gate.track(w, held)}
 }
 
 func requirePaintActions(t *testing.T, gate *nativeFirstPaint, w *paintTestWindow, want []string, message string) {
@@ -230,6 +254,183 @@ func TestNativeFirstPaintDockReopen(t *testing.T) {
 	require.True(t, cancelled(false), "another window still awaits first paint")
 	other.closing(application.NewWindowEvent())
 	require.False(t, cancelled(false), "ready and closed windows do not block dock reopen")
+}
+
+func TestNativeFirstPaintHeldWindowIsPresentedOnlyByActivation(t *testing.T) {
+	t.Parallel()
+	for _, release := range []string{"ready", "deadline"} {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gate, windows := newPaintTestGate(t.Context())
+				gate.start()
+				w, settings := windows.openHeld(gate, 1)
+				var want []string
+				if release == "ready" {
+					gate.handoff(w, testBackdrop)
+					want = []string{"backdrop"}
+				} else {
+					advanceFirstPaint(firstPaintDeadline)
+				}
+				requirePaintActions(t, gate, w, want, "a held window is released hidden: no show and no focus")
+				advanceFirstPaint(firstPaintDeadline)
+				requirePaintActions(t, gate, w, want, "the watchdog leaves it hidden")
+
+				settings.Activate()
+				requirePaintActions(t, gate, w, slices.Concat(want, []string{"show", "focus"}), "an activation presents it at once")
+			})
+		})
+	}
+}
+
+func TestNativeFirstPaintHeldWindowActivatedBeforeReadyIsPresentedWhenReady(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gate, windows := newPaintTestGate(t.Context())
+		gate.start()
+		w, settings := windows.openHeld(gate, 1)
+		settings.Activate()
+		requirePaintActions(t, gate, w, nil, "a window that is still loading is not shown")
+		gate.handoff(w, testBackdrop)
+		requirePaintActions(t, gate, w, []string{"backdrop", "show", "focus"}, "it is presented once its page is ready")
+	})
+}
+
+func TestNativeFirstPaintAfterHandoffRunsOnlyForThePagesReply(t *testing.T) {
+	t.Parallel()
+	for _, release := range []string{"reply", "deadline", "closed"} {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gate, windows := newPaintTestGate(t.Context())
+				gate.start()
+				w, native := windows.open(gate, 1)
+				calls := 0
+				native.paint.afterHandoff = func() { calls++ }
+				gate.handoff(w, "#nothex")
+				gate.handoff(&paintTestWindow{id: w.id}, testBackdrop)
+				require.Zero(t, calls, "a bad reply, or one from another window, releases nothing")
+
+				switch release {
+				case "reply":
+					gate.handoff(w, testBackdrop)
+					require.Equal(t, 1, calls, "the page's reply runs it")
+					gate.handoff(w, testBackdrop)
+					require.Equal(t, 1, calls, "a second reply releases nothing")
+				case "deadline":
+					advanceFirstPaint(firstPaintDeadline)
+					gate.handoff(w, testBackdrop)
+					require.Zero(t, calls, "a window the deadline released had no first paint to wait for")
+				case "closed":
+					w.closing(application.NewWindowEvent())
+					gate.handoff(w, testBackdrop)
+					require.Zero(t, calls, "a closed window runs nothing")
+				}
+			})
+		})
+	}
+}
+
+func TestNativeFirstPaintDockReopenLeavesHeldWindowHidden(t *testing.T) {
+	t.Parallel()
+	gate, windows := newPaintTestGate(t.Context())
+	cancelled := func(visible bool) bool {
+		e := new(application.ApplicationEvent)
+		gate.reopen(visible, e.Cancel)
+		return e.IsCancelled()
+	}
+	main, mainNative := windows.open(gate, 1)
+	settings, settingsNative := windows.openHeld(gate, 2)
+	require.True(t, cancelled(false), "main awaits its first paint: Wails shows nothing")
+	requirePaintActions(t, gate, main, nil, "main is not shown early")
+	requirePaintActions(t, gate, settings, nil, "Settings is not shown")
+
+	gate.handoff(main, testBackdrop)
+	require.False(t, cancelled(true), "Wails only reopens hidden windows when none are visible")
+	mainNative.Hide()
+	shown := []string{"backdrop", "show", "hide"}
+	require.True(t, cancelled(false), "Settings is still loading and held: Wails must not show it")
+	requirePaintActions(t, gate, main, append(shown, "show"), "a click on the Dock shows the hidden main window")
+	requirePaintActions(t, gate, settings, nil, "and not Settings, which is still loading")
+
+	gate.handoff(settings, testBackdrop)
+	mainNative.Hide()
+	require.True(t, cancelled(false), "a ready Settings window is hidden on purpose: Wails must not show it")
+	requirePaintActions(t, gate, settings, []string{"backdrop"}, "the prewarmed Settings window stays hidden")
+	requirePaintActions(t, gate, main, append(shown, "show", "hide", "show"), "main is shown again")
+
+	settingsNative.Activate()
+	settingsNative.Hide()
+	mainNative.Hide()
+	require.True(t, cancelled(false), "Settings hidden after use is not shown by a Dock click either")
+	requirePaintActions(t, gate, settings, []string{"backdrop", "show", "focus", "hide"}, "only its opener shows Settings")
+
+	settings.closing(application.NewWindowEvent())
+	mainNative.Hide()
+	require.False(t, cancelled(false), "a Settings window that is gone holds nothing back: Wails shows what is hidden")
+}
+
+func TestNativeFirstPaintDockReopenStillWaitsForTornOffWindow(t *testing.T) {
+	t.Parallel()
+	gate, windows := newPaintTestGate(t.Context())
+	cancelled := func() bool {
+		e := new(application.ApplicationEvent)
+		gate.reopen(false, e.Cancel)
+		return e.IsCancelled()
+	}
+	main, mainNative := windows.open(gate, 1)
+	settings, _ := windows.openHeld(gate, 2)
+	torn, tornNative := windows.open(gate, 3)
+	gate.handoff(main, testBackdrop)
+	gate.handoff(settings, testBackdrop)
+	mainNative.Hide()
+	require.True(t, cancelled(), "a torn-off window awaiting its first paint is not shown")
+	requirePaintActions(t, gate, main, []string{"backdrop", "show", "hide"}, "and nothing else is shown meanwhile")
+
+	gate.handoff(torn, testBackdrop)
+	tornNative.Hide()
+	require.True(t, cancelled(), "Settings is held")
+	requirePaintActions(t, gate, main, []string{"backdrop", "show", "hide", "show"}, "main is shown")
+	requirePaintActions(t, gate, torn, []string{"backdrop", "show", "hide", "show"}, "the torn-off window is shown")
+	requirePaintActions(t, gate, settings, []string{"backdrop"}, "Settings is not")
+}
+
+// closeSink records what a window's close hook tells the service.
+type closeSink struct {
+	shutdown atomic.Bool
+	hidden   chan string
+}
+
+func (s *closeSink) windowFocused(string)               {}
+func (s *closeSink) windowBoundsChanged(string, Bounds) {}
+func (s *closeSink) windowClosed(string)                {}
+func (s *closeSink) shutdownStarted() bool              { return s.shutdown.Load() }
+func (s *closeSink) windowVisibilityChanged(name string, visible bool) {
+	if !visible {
+		s.hidden <- name
+	}
+}
+
+func TestHideOnCloseKeepsAPrewarmedWindowUntilShutdown(t *testing.T) {
+	t.Parallel()
+	gate, windows := newPaintTestGate(t.Context())
+	gate.start()
+	w, settings := windows.openHeld(gate, 1)
+	gate.handoff(w, testBackdrop)
+	sink := &closeSink{hidden: make(chan string, 1)}
+	closing := hideOnClose(settings, SettingsWindowName, sink)
+
+	event := application.NewWindowEvent()
+	closing(event)
+	require.True(t, event.IsCancelled(), "closing Settings hides it and keeps it")
+	require.Equal(t, SettingsWindowName, <-sink.hidden, "the service is told it is hidden")
+	requirePaintActions(t, gate, w, []string{"backdrop", "hide"}, "the window is hidden, not closed")
+
+	sink.shutdown.Store(true)
+	event = application.NewWindowEvent()
+	closing(event)
+	require.False(t, event.IsCancelled(), "shutdown closes the window with the application")
+	requirePaintActions(t, gate, w, []string{"backdrop", "hide"}, "and hides nothing more")
 }
 
 func TestNativeFirstPaintShutdown(t *testing.T) {
