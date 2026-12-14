@@ -25,6 +25,13 @@ For authoring, run `pnpm --filter @omniviewdev/kit-docs dev` for the page or `pn
 - Change token usage in the component or its styles, not in a second documentation list. Inspector evidence identifies the selector, property, and source file. Static usage describes a possible state, not necessarily the currently active declaration.
 - Keep category, summary, and advice about choosing or composing components in `content/`. These are editorial decisions, not type facts.
 
-## Share a build
+## Publish
 
-`packages/kit-docs/dist/` is the complete static site. Serve the directory over HTTP, not `file://`. The **Kit documentation preview** workflow uploads it as a seven-day PR artifact. After extraction, serve the artifact root with `python3 -m http.server 4173 --bind 127.0.0.1`. This workflow does not publish unreviewed code to a public domain.
+The **Kit documentation** workflow (`.github/workflows/kit-docs.yml`) syncs `packages/kit-docs/dist/` to S3 behind CloudFront:
+
+- `main` publishes to https://kit.omniview.dev/ (Storybook at `/storybook/`).
+- Each pull request that touches the kit or this package publishes to `https://kit-preview.omniview.dev/pr-<N>/` and comments the link. The prefix is deleted when the PR closes.
+
+Infrastructure lives in `tf-infra-registry` (`global/storybook_cdn.tf`, module `kit_docs_cdn`). The workflow reads the repository variables `KIT_DOCS_AWS_ROLE_ARN`, `KIT_DOCS_S3_BUCKET`, `KIT_DOCS_PROD_CF_DISTRIBUTION_ID` and `KIT_DOCS_PREVIEW_CF_DISTRIBUTION_ID`. Pull requests from forks do not publish.
+
+To look at a build locally, serve `dist/` over HTTP, not `file://`: `python3 -m http.server 4173 --bind 127.0.0.1`.
