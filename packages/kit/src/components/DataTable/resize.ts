@@ -52,7 +52,7 @@ export function planWith(inputs: readonly FitInput[], slot: number, width: numbe
 }
 
 export type WidthLimits = {
-  /** What the column needs: its floor, so that a header is never cut. */
+  /** The narrowest the column goes: what it needs, its floor, so that a header is never cut; for a column that is pinned, no narrower than the width at which the pins it has would change. */
   readonly floor: number;
   readonly ceiling: number;
 };
@@ -62,10 +62,32 @@ function samePins(a: readonly boolean[], b: readonly boolean[]): boolean {
 }
 
 /**
- * How narrow and how wide the column in `slot` goes. A column that is pinned (the identity, and what is pinned with it) is held to the widest width at which
- * the planner still pins what it pins now: a group that takes too much of the container is dropped whole (`planFit`: half of it, and the 96 px the rest keeps),
- * and the identity would stop sticking where the person drags it. That width is found with the planner itself, and holds whatever the rules of the planner
- * are: the room less the 96 px and what else is pinned, less the commands that end the row once the table scrolls and they are pinned too.
+ * The width nearest `edge` that `holds` all the way from `here`, where it holds: found by halving, as the sums the planner pins by only grow with the width, so the widths at which it holds are one run and `here` is in it.
+ */
+function reach(holds: (width: number) => boolean, here: number, edge: number): number {
+  if (holds(edge)) {
+    return edge;
+  }
+
+  let inside = here;
+  let outside = edge;
+  while (Math.abs(outside - inside) > 1) {
+    const middle = Math.floor((inside + outside) / 2);
+    if (holds(middle)) {
+      inside = middle;
+    } else {
+      outside = middle;
+    }
+  }
+
+  return inside;
+}
+
+/**
+ * How narrow and how wide the column in `slot` goes. A column that is pinned (the identity, and what is pinned with it) is held to the widths at which the planner still pins what it pins now: a group that takes too
+ * much of the container is dropped whole (`planFit`: half of it, and the 96 px the rest keeps), and the identity would stop sticking where the person drags it. And the other way: what is declared before the identity is
+ * pinned with it only while the two stay within half of the container, so a narrower identity can be pinned with more than a wide one, and the pins would change as it narrows. Those widths are found with the planner itself,
+ * and hold whatever the rules of the planner are: from the width the column has now (a width at which the pins hold) each end is searched outward, not from the floor, which may not hold them at all.
  */
 export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inputs' | 'plan' | 'available'>, slot: number): WidthLimits {
   const floor = inputs[slot]?.floor ?? 0;
@@ -73,28 +95,11 @@ export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inpu
     return { floor, ceiling: MAX_WIDTH };
   }
 
-  const holds = (width: number) => samePins(planWith(inputs, slot, width, available).pinned, plan.pinned);
-  if (holds(MAX_WIDTH)) {
-    return { floor, ceiling: MAX_WIDTH };
-  }
-
-  // The widths at which the pins hold are the narrow ones: the sums only grow with the width. A column that cannot hold them at its floor is held there.
-  let low = floor;
-  let high = MAX_WIDTH;
-  if (!holds(low)) {
-    return { floor, ceiling: low };
-  }
-
-  while (high - low > 1) {
-    const middle = Math.floor((low + high) / 2);
-    if (holds(middle)) {
-      low = middle;
-    } else {
-      high = middle;
-    }
-  }
-
-  return { floor, ceiling: low };
+  // The pins are those the planner draws at the width the column has, which is the plan the first frame of a drag draws: the one the commit drew, but for a pixel where a sum is at a limit.
+  const here = Math.min(MAX_WIDTH, Math.max(floor, plan.widths[slot] ?? floor));
+  const pins = planWith(inputs, slot, here, available).pinned;
+  const holds = (width: number) => samePins(planWith(inputs, slot, width, available).pinned, pins);
+  return { floor: reach(holds, here, floor), ceiling: reach(holds, here, MAX_WIDTH) };
 }
 
 const within = ({ floor, ceiling }: WidthLimits, width: number) => Math.max(floor, Math.min(ceiling, width));
