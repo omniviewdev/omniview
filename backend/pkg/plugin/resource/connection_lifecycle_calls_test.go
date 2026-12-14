@@ -947,7 +947,7 @@ func TestStopReleasesProfilesMuBeforeTheSourceTeardown(t *testing.T) {
 // TestWaitingForAConnectionCallEndsWithItsContext). The plain profilesMu.Lock
 // that every start takes first does not: a start whose context has ended stays
 // there until the holder, here ListConnectionProfiles inside its plugin call,
-// unlocks. This pins what docs/plugin-development.md says.
+// unlocks. A caller cannot count on its context to leave that wait.
 func TestPlainProfileLockWaitDoesNotEndWithTheCallersContext(t *testing.T) {
 	ctrl, _, provider := lifecycleCallFixture(t)
 	scope := newCallScope(t)

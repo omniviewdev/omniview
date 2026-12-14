@@ -1396,5 +1396,5 @@ no alias or shim. Start the workspace host first, then use:
 
 Capabilities determine whether the host starts Go, Vite, or both. Do not replace
 managed lifecycle with `air`, an external binary, PID-only attachment, or a second
-SDK discovery writer. See [plugin development](plugin-development.md) and
+SDK discovery writer. See the SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md) and
 [managed lifecycle](development-plugin-lifecycle.md).

@@ -6,7 +6,7 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
- * AvailablePlugin represents a plugin from the marketplace, enriched with
+ * AvailablePlugin represents a plugin from the registry, enriched with
  * local install status for the desktop app frontend.
  */
 export class AvailablePlugin {

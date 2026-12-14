@@ -49,15 +49,15 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	b.attachSettingsEffects(ctx)
 	b.applyResourceVisuals(b.Settings.CategoryValues(coresettings.ResourceVisuals.ID))
 
-	// Apply user-configured marketplace URL to the registry client.
-	marketplaceURL, urlErr := b.Settings.Provider().GetString("developer.marketplace_url")
-	if urlErr == nil && marketplaceURL != "" {
-		b.PluginRegistryClient.SetBaseURL(marketplaceURL)
-		safeHost := marketplaceURL
-		if u, parseErr := url.Parse(marketplaceURL); parseErr == nil {
+	// Apply the user-configured registry URL to the registry client.
+	registryURL, urlErr := b.Settings.Provider().GetString("developer.registry_url")
+	if urlErr == nil && registryURL != "" {
+		b.PluginRegistryClient.SetBaseURL(registryURL)
+		safeHost := registryURL
+		if u, parseErr := url.Parse(registryURL); parseErr == nil {
 			safeHost = u.Host
 		}
-		b.Log.Infow(ctx, "using custom marketplace URL", "host", safeHost)
+		b.Log.Infow(ctx, "using custom registry URL", "host", safeHost)
 	}
 
 	// Controllers now implement ServiceStartup/ServiceShutdown and are

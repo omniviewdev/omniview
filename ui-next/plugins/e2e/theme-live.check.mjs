@@ -253,7 +253,7 @@ try {
   const state = path.join(home, '.omniview-feature-ui-next');
   await installGraph(state);
   await writePlugin(path.join(state, 'plugins'), rolePlugin);
-  // This is an isolated local fixture, not an installed marketplace package.
+  // This is an isolated local fixture, not an installed registry package.
   await writeFile(path.join(state, 'plugin-channel-sync.json'), JSON.stringify({ hostChannel: channel }));
   host = await startThemeHost(home);
   const { base, generation } = host;

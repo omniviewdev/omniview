@@ -283,7 +283,7 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 	}
 }
 
-func TestMarketplaceSelectionCannotCrossRegistry(t *testing.T) {
+func TestRegistrySelectionCannotCrossRegistry(t *testing.T) {
 	t.Parallel()
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"1.0.0"}]}`)); err != nil {
@@ -303,7 +303,7 @@ func TestMarketplaceSelectionCannotCrossRegistry(t *testing.T) {
 		t.Fatalf("reading selected release: %v, %v", versions, err)
 	}
 	client.SetBaseURL(second.URL)
-	if _, _, err = client.DownloadPluginFromSource(t.Context(), "sample", versions[0].Version, versions[0].RegistrySource); !errors.Is(err, ErrMarketplaceChanged) {
+	if _, _, err = client.DownloadPluginFromSource(t.Context(), "sample", versions[0].Version, versions[0].RegistrySource); !errors.Is(err, ErrRegistryChanged) {
 		t.Fatalf("expected stale registry selection, got %v", err)
 	}
 	if calls := requests.Load(); calls != 0 {
@@ -311,7 +311,7 @@ func TestMarketplaceSelectionCannotCrossRegistry(t *testing.T) {
 	}
 }
 
-func TestMarketplaceTrustChangeInvalidatesSelectionsAndClearRestoresDefaults(t *testing.T) {
+func TestRegistryTrustChangeInvalidatesSelectionsAndClearRestoresDefaults(t *testing.T) {
 	t.Parallel()
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -325,23 +325,23 @@ func TestMarketplaceTrustChangeInvalidatesSelectionsAndClearRestoresDefaults(t *
 		t.Fatalf("listing before the key change: %v, %v", before, err)
 	}
 	client.Configure(server.URL, "not a valid key")
-	if _, _, downloadErr := client.DownloadPluginFromSource(t.Context(), "sample", "1.0.0", before[0].RegistrySource); !errors.Is(downloadErr, ErrMarketplaceChanged) {
+	if _, _, downloadErr := client.DownloadPluginFromSource(t.Context(), "sample", "1.0.0", before[0].RegistrySource); !errors.Is(downloadErr, ErrRegistryChanged) {
 		t.Fatalf("old selection after a same-URL trust change: %v", downloadErr)
 	}
-	if _, _, downloadErr := client.DownloadPlugin(t.Context(), "sample", "1.0.0"); !errors.Is(downloadErr, ErrInvalidMarketplaceKey) {
+	if _, _, downloadErr := client.DownloadPlugin(t.Context(), "sample", "1.0.0"); !errors.Is(downloadErr, ErrInvalidRegistryKey) {
 		t.Fatalf("bad key must fail closed before loading an artifact: %v", downloadErr)
 	}
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("rejected changes issued requests: %d", got)
 	}
 	client.Configure(server.URL, "")
-	inner, restored, invalid := client.marketplaceSnapshot()
+	inner, restored, invalid := client.registrySnapshot()
 	if invalid || restored == before[0].RegistrySource || strings.Join(inner.TrustedPublicKeys(), ",") != strings.Join(regclient.NewClient().TrustedPublicKeys(), ",") {
 		t.Fatal("clearing the key must restore compiled defaults with a fresh source")
 	}
 }
 
-func TestMarketplaceHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
+func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	t.Parallel()
 	const total = 2000
 	var calls atomic.Int32
@@ -389,7 +389,7 @@ func TestMarketplaceHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	}
 }
 
-func TestMarketplaceHistoryContinuesWithoutPaginationMetadata(t *testing.T) {
+func TestRegistryHistoryContinuesWithoutPaginationMetadata(t *testing.T) {
 	t.Parallel()
 	const total = 21
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -419,7 +419,7 @@ func TestMarketplaceHistoryContinuesWithoutPaginationMetadata(t *testing.T) {
 	}
 }
 
-func TestMarketplaceVersionPageCancelsInflightRequest(t *testing.T) {
+func TestRegistryVersionPageCancelsInflightRequest(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

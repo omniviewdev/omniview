@@ -27,11 +27,11 @@ const (
 
 var themeSlug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
-// ErrMarketplaceThemeUnsupported reports that the release has no artifact for this platform.
-var ErrMarketplaceThemeUnsupported = errors.New("marketplace theme does not support this platform")
+// ErrRegistryThemeUnsupported reports that the release has no artifact for this platform.
+var ErrRegistryThemeUnsupported = errors.New("registry theme does not support this platform")
 
-// ErrMarketplaceThemeImageInvalid reports that the registry did not return an admissible PNG.
-var ErrMarketplaceThemeImageInvalid = errors.New("The theme preview image could not be verified.") //nolint:revive,staticcheck // Safe verification message displayed verbatim in the gallery.
+// ErrRegistryThemeImageInvalid reports that the registry did not return an admissible PNG.
+var ErrRegistryThemeImageInvalid = errors.New("The theme preview image could not be verified.") //nolint:revive,staticcheck // Safe verification message displayed verbatim in the gallery.
 
 // ThemeSummary contains the facets of the compatible theme release in the catalog.
 type ThemeSummary struct {
@@ -112,11 +112,11 @@ func readRegistry[T any](ctx context.Context, client *http.Client, endpoint stri
 func (c *Client) themeReleaseHTTP(pluginID, version, source, checksum string) (*http.Client, string, error) {
 	if sdkstate.ValidateComponent(pluginID) != nil || sdkstate.ValidateComponent(version) != nil ||
 		!IsArtifactChecksum(checksum) {
-		return nil, "", ErrMarketplaceChanged
+		return nil, "", ErrRegistryChanged
 	}
 	client, base, stamp := c.httpSnapshot()
 	if stamp != source {
-		return nil, "", ErrMarketplaceChanged
+		return nil, "", ErrRegistryChanged
 	}
 	// Neither gallery metadata nor images need signed CDN redirects or cookies.
 	direct := &http.Client{
@@ -134,9 +134,9 @@ func themeHTTPError(err error) error {
 	if errors.As(err, &response) {
 		switch response.StatusCode {
 		case http.StatusConflict:
-			return ErrMarketplaceChanged
+			return ErrRegistryChanged
 		case http.StatusUnprocessableEntity:
-			return ErrMarketplaceThemeUnsupported
+			return ErrRegistryThemeUnsupported
 		}
 	}
 	return err
@@ -162,18 +162,18 @@ func (c *Client) GetThemePresentation(ctx context.Context, pluginID, version, so
 	}
 	switch result.Data.ArtifactChecksum {
 	case "":
-		return nil, ErrMarketplaceThemeUnsupported
+		return nil, ErrRegistryThemeUnsupported
 	case checksum:
 		return &result.Data.ThemePresentation, nil
 	default:
-		return nil, ErrMarketplaceChanged
+		return nil, ErrRegistryChanged
 	}
 }
 
 // GetThemeImage verifies the bounded PNG for the selected release and variant.
 func (c *Client) GetThemeImage(ctx context.Context, pluginID, version, source, checksum, family, variant, imageChecksum string) ([]byte, error) {
 	if !themeSlug.MatchString(family) || !themeSlug.MatchString(variant) || !IsArtifactChecksum(imageChecksum) {
-		return nil, ErrMarketplaceThemeImageInvalid
+		return nil, ErrRegistryThemeImageInvalid
 	}
 	client, endpoint, err := c.themeReleaseHTTP(pluginID, version, source, checksum)
 	if err != nil {
@@ -196,22 +196,22 @@ func (c *Client) GetThemeImage(ctx context.Context, pluginID, version, source, c
 		return nil, themeHTTPError(&regclient.APIError{StatusCode: resp.StatusCode, Message: http.StatusText(resp.StatusCode)})
 	}
 	if resp.Header.Get("Content-Type") != "image/png" || resp.ContentLength > maxThemeImageBytes {
-		return nil, ErrMarketplaceThemeImageInvalid
+		return nil, ErrRegistryThemeImageInvalid
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxThemeImageBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) == 0 || len(data) > maxThemeImageBytes {
-		return nil, ErrMarketplaceThemeImageInvalid
+		return nil, ErrRegistryThemeImageInvalid
 	}
 	digest := sha256.Sum256(data)
 	if hex.EncodeToString(digest[:]) != imageChecksum {
-		return nil, ErrMarketplaceChanged
+		return nil, ErrRegistryChanged
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width != themeImageWidth || config.Height < 1 || config.Height > maxThemeImageHeight {
-		return nil, ErrMarketplaceThemeImageInvalid
+		return nil, ErrRegistryThemeImageInvalid
 	}
 	return data, nil
 }

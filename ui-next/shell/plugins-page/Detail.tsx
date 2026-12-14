@@ -1,16 +1,16 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { channelOf, isPortableTheme, marketplaceInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
+import { channelOf, isPortableTheme, registryInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING } from './core/words';
 import styles from './Detail.module.css';
 import { DetailsCard } from './DetailsCard';
 import { ExtensionsCard } from './ExtensionsCard';
 import { Development, type DevelopmentClient } from './Development';
-import { Header, MarketplaceHeader } from './Header';
+import { Header, RegistryHeader } from './Header';
 import { useRow } from './hooks';
-import { useRecommendation, useReleaseHistory } from './marketplace';
+import { useRecommendation, useReleaseHistory } from './registry';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import { StatusLane } from './StatusLane';
 import { ThemeRegistryGallery } from './ThemeRegistryGallery';
@@ -28,7 +28,7 @@ const WAIT = 'Wait for the current plugin operation to finish.';
 
 type Published = {
   readonly entry: CatalogPlugin | undefined;
-  readonly client: Marketplace;
+  readonly client: RegistryClient;
   readonly onChoose: (release: Release, effectiveChannel: string, keepChannel: boolean) => void;
 };
 
@@ -63,30 +63,30 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
   const [lookup, setLookup] = useState(false);
   const local = row?.plugin;
   const entry = published?.entry;
-  const market = source === 'marketplace';
+  const browse = source === 'registry';
   const registrySource = published?.client.registry;
-  const archive = marketplaceInstallation(row, registrySource);
+  const archive = registryInstallation(row, registrySource);
   const installedPackage = archive?.plugin;
   // Keep the full inventory row for ID ownership checks, not as the public listing's identity.
-  const health = market ? archive : row;
-  const unmatched = market && archive === undefined ? local : undefined;
+  const health = browse ? archive : row;
+  const unmatched = browse && archive === undefined ? local : undefined;
   const unconfirmed = unmatched?.revision === '';
   const conflictingRegistry = otherRegistry(row, registrySource);
   const otherSource = unmatched === undefined ? undefined : unconfirmed ? 'Wait for the host to report the installed package.'
     : conflictingRegistry !== undefined ? `This plugin is installed from ${conflictingRegistry}. Manage that installation in Installed.`
       : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
-  const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Marketplace package not installed';
-  const reviewListing = market || installedPackage !== undefined ? entry : undefined;
+  const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Registry package not installed';
+  const reviewListing = browse || installedPackage !== undefined ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
   const installedChannel = installedPackage?.releaseChannel ?? '';
   const canLookUp = published !== undefined && installedPackage !== undefined;
-  const canReadRegistry = market ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '');
+  const canReadRegistry = browse ? entry !== undefined : canLookUp && (entry !== undefined || lookup || installedChannel !== '');
   const registry = canReadRegistry ? published?.client : undefined;
   const recommendation = useRecommendation(registry, id, installedChannel);
   const readingHistory = choosing || tab === 'versions' || tab === 'changelog';
   const history = useReleaseHistory(readingHistory ? registry : undefined, id, installedChannel);
-  const plugin = market ? entry : local;
+  const plugin = browse ? entry : local;
   if (plugin === undefined) {
     return null;
   }
@@ -94,12 +94,12 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
   const versionList = history.data?.versions ?? NO_RELEASES;
   const recommended = recommendedRelease(recommendation.data);
   const update = recommended !== undefined && installedPackage !== undefined && releaseVerb(installedPackage, recommended) === 'Update' ? recommended : undefined;
-  const currentRelease = market ? (recommended ?? recommendation.data?.versions[0]) : undefined;
+  const currentRelease = browse ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row, registrySource);
   const active = health?.state.kind === 'running' || health?.state.kind === 'degraded';
   const open = active ? onOpenPlugin : undefined;
-  const openSettings = !market && local?.hasSettings === true && active ? onOpenSettings : undefined;
+  const openSettings = !browse && local?.hasSettings === true && active ? onOpenSettings : undefined;
   const name = plugin.name || plugin.id;
   const openVersions = () => {
     setChoosing(true);
@@ -113,7 +113,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
   };
 
   const updateAction = update === undefined ? undefined : {
-    label: `Update to ${update.version} from Marketplace`,
+    label: `Update to ${update.version} from Registry`,
     reason: actionBlocked,
     run: () => {
       choose(update, true);
@@ -133,10 +133,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
       const options = { releases: versionList, installed: installedPackage, recommended, actionBlocked, choose, more };
       panel = releaseState ?? (canLookUp && !canReadRegistry
         ? <div className={styles.document}>
-          <EmptyBody title="Marketplace history has not been loaded" hint="Check the configured marketplace for releases published under this plugin ID." />
+          <EmptyBody title="Registry history has not been loaded" hint="Check the configured registry for releases published under this plugin ID." />
           <Button onClick={() => {
             setLookup(true);
-          }}>Check marketplace</Button>
+          }}>Check registry</Button>
         </div>
         : registry !== undefined && history.data?.showFeatureChannels === true
           ? <ChannelVersions {...options} client={registry} id={id} installedChannel={installedChannel} />
@@ -148,12 +148,12 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
       panel = releaseState ?? (registry === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={installedPackage} more={more} onOpenLink={onOpenLink} />);
       break;
     case 'permissions':
-      panel = market && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
-        : market && currentRelease === undefined ? <EmptyBody title="No release declarations available" hint="Check Versions for published packages." />
-          : <Permissions installed={market ? undefined : local} release={market ? currentRelease : update} />;
+      panel = browse && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
+        : browse && currentRelease === undefined ? <EmptyBody title="No release declarations available" hint="Check Versions for published packages." />
+          : <Permissions installed={browse ? undefined : local} release={browse ? currentRelease : update} />;
       break;
     case 'reviews':
-      panel = published === undefined || reviewListing === undefined ? <EmptyBody title="No marketplace reviews" /> : <Reviews plugin={reviewListing} client={published.client} />;
+      panel = published === undefined || reviewListing === undefined ? <EmptyBody title="No registry reviews" /> : <Reviews plugin={reviewListing} client={published.client} />;
       break;
     case 'status':
       panel = health === undefined ? <EmptyBody title={noInstallation} hint={otherSource ?? 'Plugin health appears here after installation.'} /> : (
@@ -180,13 +180,13 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
               isPortableTheme(currentRelease.capabilities)
               ? <ThemeRegistryGallery plugin={entry} release={currentRelease} read={registry.themePresentation} image={registry.themeImage} />
               : null}
-            {market
+            {browse
               ? registry === undefined ? null : <PackageReadme client={registry} id={id} onOpenLink={onOpenLink} />
               : local === undefined ? null : <InstalledReadme read={local.builtin ? undefined : readInstalledReadme} id={id} revision={local.revision} linked={local.devMode} onOpenLink={onOpenLink} />}
           </div>
           <aside className={styles.overviewSide} aria-label={`${name} details`}>
-            <DetailsCard plugin={plugin} release={currentRelease} update={market ? undefined : update} onOpenSettings={openSettings} />
-            {market || row === undefined ? null : <ExtensionsCard id={row.id} />}
+            <DetailsCard plugin={plugin} release={currentRelease} update={browse ? undefined : update} onOpenSettings={openSettings} />
+            {browse || row === undefined ? null : <ExtensionsCard id={row.id} />}
           </aside>
         </div>
       );
@@ -194,7 +194,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
 
   return (
     <section className={styles.pane} aria-label={name} tabIndex={-1} data-pl-part="detail">
-      {row !== undefined && !market ? (
+      {row !== undefined && !browse ? (
         <Header
           row={row}
           model={model}
@@ -208,7 +208,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
           update={updateAction}
         />
       ) : entry === undefined ? null : (
-        <MarketplaceHeader
+        <RegistryHeader
           plugin={entry}
           version={currentRelease?.version ?? entry.latest_version}
           working={working}
@@ -229,7 +229,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
         </div>
       ) : health !== undefined ? (
         <StatusLane state={health.state} working={health.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
-          label: `Marketplace release available: ${update.version} · ${channelOf(update)}`,
+          label: `Registry release available: ${update.version} · ${channelOf(update)}`,
           show: () => {
             setTab('changelog');
           },
@@ -263,7 +263,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, themePrevi
 export function Detail(props: DetailProps) {
   const { model, id, published, source } = props;
   const row = useRow(model, id ?? '');
-  if (id !== null && (source === 'marketplace' ? published?.entry !== undefined : row !== undefined)) {
+  if (id !== null && (source === 'registry' ? published?.entry !== undefined : row !== undefined)) {
     return <DetailPane key={`${source}:${id}:${published?.client.registry?.id ?? ''}`} {...props} id={id} row={row} />;
   }
 

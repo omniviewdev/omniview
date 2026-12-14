@@ -1,6 +1,6 @@
 # Connection metadata
 
-**Status:** implemented in the dedicated `connection-metadata` feature workspace. The examples below explain the design; use [plugin development](plugin-development.md#connectionserver-metadata) for public runtime signatures.
+**Status:** implemented in the dedicated `connection-metadata` feature workspace. The examples below explain the design; use the SDK's [connections guide](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/connections.md) for the provider side and the runtime's exported types for public runtime signatures. The SDK [quickstart](https://github.com/omniviewdev/plugin-sdk/blob/main/docs/quickstart.md) is the entry to plugin authoring.
 
 ## 1. The idea in one example
 

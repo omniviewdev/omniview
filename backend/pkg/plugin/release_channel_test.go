@@ -158,7 +158,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	listedChecksum.Store("")
 	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision}
-	require.ErrorIs(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate), registry.ErrMarketplaceChanged)
+	require.ErrorIs(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate), registry.ErrRegistryChanged)
 	require.Equal(t, previousRevision, pm.records["flux"].Revision)
 
 	listedChecksum.Store(checksum)

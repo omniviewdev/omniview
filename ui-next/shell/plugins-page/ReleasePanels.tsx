@@ -2,14 +2,14 @@ import { Button, Chip, EmptyBody, ErrorBody, FormActions, LoadingBody, Markdown,
 import { skipToken, useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { memo, useId, useState, type ReactNode } from 'react';
 import { capabilityWord } from './capabilityWords';
-import { blockedRelease, channelOf, dateLabel, ratingOf, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
+import { blockedRelease, channelOf, dateLabel, ratingOf, releaseId, releaseVerb, type CatalogPlugin, type RegistryClient, type Release } from './core/catalog';
 import type { Installed } from './core/types';
 import styles from './Detail.module.css';
-import { marketplaceReadOptions, registryQueryScope, usePluginReadme, useReleaseHistory } from './marketplace';
+import { registryReadOptions, registryQueryScope, usePluginReadme, useReleaseHistory } from './registry';
 
 type OpenLink = ((url: string) => void) | undefined;
 
-export const PackageReadme = memo(function PackageReadme({ client, id, onOpenLink }: { readonly client: Marketplace; readonly id: string; readonly onOpenLink: OpenLink }) {
+export const PackageReadme = memo(function PackageReadme({ client, id, onOpenLink }: { readonly client: RegistryClient; readonly id: string; readonly onOpenLink: OpenLink }) {
   return <ReadmeBody readme={usePluginReadme(client, id)} absent="No README published." onOpenLink={onOpenLink} />;
 });
 
@@ -21,7 +21,7 @@ export const InstalledReadme = memo(function InstalledReadme({ read, id, revisio
   readonly onOpenLink: OpenLink;
 }) {
   const readme = useQuery({
-    ...marketplaceReadOptions,
+    ...registryReadOptions,
     staleTime: linked ? 0 : Infinity,
     queryKey: ['installed-plugin-readme', id, revision],
     queryFn: read === undefined || revision === '' ? skipToken : async () => read(id, revision),
@@ -137,12 +137,12 @@ export function MoreReleases({ history }: { readonly history: ReturnType<typeof 
 
 /** Discover other channels only when the user opens Versions and has enabled the feature setting. */
 export function ChannelVersions({ client, id, installedChannel, ...versions }: VersionTableProps & {
-  readonly client: Marketplace;
+  readonly client: RegistryClient;
   readonly id: string;
   readonly installedChannel: string;
 }) {
   const [channel, setChannel] = useState('');
-  const channels = useQuery({ ...marketplaceReadOptions, queryKey: [...registryQueryScope(client.registry), 'channels', id], queryFn: async () => client.channels(id) });
+  const channels = useQuery({ ...registryReadOptions, queryKey: [...registryQueryScope(client.registry), 'channels', id], queryFn: async () => client.channels(id) });
   const history = useReleaseHistory(channel === '' ? undefined : client, id, installedChannel, channel);
   const options = [{ id: '', label: 'Current channel' }, ...(channels.data ?? []).map((id) => ({ id, label: id }))];
   const menu = useMenu([{ id: 'channel', kind: 'radio', options, value: channel, onChange: setChannel }], channel);
@@ -265,9 +265,9 @@ export function Permissions({ installed, release }: { readonly installed: Instal
   );
 }
 
-export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; readonly client: Marketplace }) {
+export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; readonly client: RegistryClient }) {
   const reviews = useInfiniteQuery({
-    ...marketplaceReadOptions,
+    ...registryReadOptions,
     queryKey: [...registryQueryScope(client.registry), 'reviews', plugin.id],
     queryFn: async ({ pageParam }) => client.reviews(plugin.id, pageParam),
     initialPageParam: 1,
@@ -275,7 +275,7 @@ export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; re
     getNextPageParam: (last, pages, page) => last.length === 0 || pages.reduce((count, items) => count + items.length, 0) >= plugin.review_count ? undefined : page + 1,
   });
   if (plugin.review_count === 0) {
-    return <EmptyBody title="No marketplace reviews" />;
+    return <EmptyBody title="No registry reviews" />;
   }
 
   if (reviews.isPending) {
@@ -299,7 +299,7 @@ export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; re
           {`Showing ${entries.length.toLocaleString('en-US')} ${entries.length === 1 ? 'review' : 'reviews'}`}
         </Text>
       </div>
-      {entries.length === 0 ? <Text tone="muted">No reviews returned by the marketplace.</Text> : null}
+      {entries.length === 0 ? <Text tone="muted">No reviews returned by the registry.</Text> : null}
       {entries.map((review) => {
         const date = dateLabel(review.created_at);
         return (

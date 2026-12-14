@@ -32,7 +32,7 @@ import (
 	regclient "github.com/omniviewdev/registry"
 )
 
-// AvailablePlugin represents a plugin from the marketplace, enriched with
+// AvailablePlugin represents a plugin from the registry, enriched with
 // local install status for the desktop app frontend.
 type AvailablePlugin struct {
 	ID              string   `json:"id"`
@@ -159,7 +159,7 @@ func (c *Client) SetBaseURL(baseURL string) {
 	c.configureLocked(baseURL, c.keySetting)
 }
 
-// Configure atomically updates the marketplace URL and its verification policy.
+// Configure atomically updates the registry URL and its verification policy.
 // An empty key restores the SDK defaults. Invalid custom keys fail closed.
 func (c *Client) Configure(baseURL, keySetting string) {
 	c.mu.Lock()
@@ -188,7 +188,7 @@ func (c *Client) configureLocked(baseURL, keySetting string) {
 	c.source = uuid.NewString()
 }
 
-// BaseURL returns the current marketplace API URL.
+// BaseURL returns the current registry API URL.
 func (c *Client) BaseURL() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -201,9 +201,9 @@ func (c *Client) snapshot() *regclient.Client {
 	return c.inner
 }
 
-// marketplaceSnapshot identifies the same origin as the returned immutable client.
+// registrySnapshot identifies the same origin as the returned immutable client.
 // The origin itself may contain credentials and does not cross the binding.
-func (c *Client) marketplaceSnapshot() (*regclient.Client, string, bool) {
+func (c *Client) registrySnapshot() (*regclient.Client, string, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.inner, c.source, c.invalidKey
@@ -223,7 +223,7 @@ func (c *Client) httpSnapshot() (*http.Client, string, string) {
 
 func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner *Client) (*regclient.Client, *http.Client) {
 	if baseURL == "" {
-		baseURL = coresettings.DefaultMarketplaceURL
+		baseURL = coresettings.DefaultRegistryURL
 	}
 	// The registry client appends absolute API paths to this string.
 	baseURL = strings.TrimRight(baseURL, "/")
@@ -425,7 +425,7 @@ func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
 	}
 }
 
-// ListPlugins fetches all available plugins from the marketplace, paginating
+// ListPlugins fetches all available plugins from the registry, paginating
 // through results automatically.
 //
 //nolint:nonamedreturns // Deferred telemetry records the result count and error.
@@ -442,7 +442,7 @@ func catalogQuery() url.Values {
 	return url.Values{"per_page": {strconv.Itoa(pluginsPageSize)}, "summary": {"true"}}
 }
 
-// fetchAllPlugins walks through all pages and decodes the marketplace's theme summary extension.
+// fetchAllPlugins walks through all pages and decodes the registry's theme summary extension.
 func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]AvailablePlugin, error) {
 	const maxCatalogPageBytes = 16 << 20
 	client, base, _ := c.httpSnapshot()
@@ -528,7 +528,7 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 	}()
 	discovery := &versionDiscovery{}
 	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner, source, _ := c.marketplaceSnapshot()
+	inner, source, _ := c.registrySnapshot()
 	opts := &regclient.ListOptions{Page: 1, PerPage: pluginsPageSize}
 	if channel != "stable" {
 		opts.Channel = channel
@@ -564,7 +564,7 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel string, page int) ([]VersionInfo, bool, error) {
 	discovery := &versionDiscovery{supported: false}
 	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner, source, _ := c.marketplaceSnapshot()
+	inner, source, _ := c.registrySnapshot()
 	header := page == 0
 	pageSize := 20
 	if header {
@@ -732,11 +732,11 @@ func (c *Client) GetPluginDownloadStats(ctx context.Context, pluginID string) (s
 	return stats, nil
 }
 
-// ErrMarketplaceChanged reports that a selection came from a different registry.
-var ErrMarketplaceChanged = errors.New("marketplace changed")
+// ErrRegistryChanged reports that a selection came from a different registry.
+var ErrRegistryChanged = errors.New("registry changed")
 
-// ErrInvalidMarketplaceKey means the configured public key cannot verify a package.
-var ErrInvalidMarketplaceKey = errors.New("invalid marketplace verification key")
+// ErrInvalidRegistryKey means the configured public key cannot verify a package.
+var ErrInvalidRegistryKey = errors.New("invalid registry verification key")
 
 // ErrArtifactTooLarge reports an artifact exceeding the caller's download budget.
 var ErrArtifactTooLarge = errors.New("registry artifact exceeds the download limit")
@@ -762,12 +762,12 @@ func (c *Client) downloadPluginFromSource(ctx context.Context, pluginID, version
 	ctx, span := startSpan(ctx, "registry.DownloadPlugin",
 		attribute.String("plugin_id", pluginID), attribute.String("version", version))
 	defer func() { endSpan(span, err) }()
-	inner, source, invalidKey := c.marketplaceSnapshot()
+	inner, source, invalidKey := c.registrySnapshot()
 	if expectedSource != "" && expectedSource != source {
-		return "", "", ErrMarketplaceChanged
+		return "", "", ErrRegistryChanged
 	}
 	if invalidKey {
-		return "", "", ErrInvalidMarketplaceKey
+		return "", "", ErrInvalidRegistryKey
 	}
 	artifact := &artifactRequest{url: "", digest: sha256.New(), maxBytes: maxBytes}
 	ctx = context.WithValue(ctx, artifactRequestKey{}, artifact)

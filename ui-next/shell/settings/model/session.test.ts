@@ -333,13 +333,13 @@ describe('a setting that is typed', () => {
   it('is asked of the host when it is committed, and then sent', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);
-    form.setValue('developer.marketplace_url', 'https://mkt.example.com');
+    form.setValue('developer.registry_url', 'https://mkt.example.com');
     expect(host.calls.commit).toEqual([]);
-    await form.commit('developer.marketplace_url');
+    await form.commit('developer.registry_url');
     await clock.flush();
-    expect(host.calls.validate).toEqual([['developer.marketplace_url', 'https://mkt.example.com']]);
-    expect(host.calls.commit).toEqual([{ 'developer.marketplace_url': 'https://mkt.example.com' }]);
-    expect(fieldOf(session, 'developer.marketplace_url')).toMatchObject({ dirty: false, validation: 'valid' });
+    expect(host.calls.validate).toEqual([['developer.registry_url', 'https://mkt.example.com']]);
+    expect(host.calls.commit).toEqual([{ 'developer.registry_url': 'https://mkt.example.com' }]);
+    expect(fieldOf(session, 'developer.registry_url')).toMatchObject({ dirty: false, validation: 'valid' });
   });
 
   it('says the host\'s own words when it refuses the value, keeps what was typed, and sends nothing', async () => {
@@ -388,12 +388,12 @@ describe('a setting that is typed', () => {
 
   it('takes the value the host says it stored when that is not what was sent', async () => {
     const { session, host, clock } = await rig();
-    host.next.commit = async () => ({ snapshot: hostSnapshot({ 'developer.marketplace_url': 'https://canonical.example.com' }), applied: true, uncertain: false, message: '' });
+    host.next.commit = async () => ({ snapshot: hostSnapshot({ 'developer.registry_url': 'https://canonical.example.com' }), applied: true, uncertain: false, message: '' });
     const { form } = ready(session);
-    form.setValue('developer.marketplace_url', ' https://canonical.example.com ');
-    await form.commit('developer.marketplace_url');
+    form.setValue('developer.registry_url', ' https://canonical.example.com ');
+    await form.commit('developer.registry_url');
     await clock.flush();
-    expect(fieldOf(session, 'developer.marketplace_url')).toMatchObject({ value: 'https://canonical.example.com', dirty: false });
+    expect(fieldOf(session, 'developer.registry_url')).toMatchObject({ value: 'https://canonical.example.com', dirty: false });
   });
 });
 
@@ -537,13 +537,13 @@ describe('a change made elsewhere while the sheet is open', () => {
     host.next.snapshot = async () => stale.promise;
     host.change('editor.fontSize', 12);
     // The person commits another value while the host's answer is on its way.
-    form.setValue('developer.marketplace_url', 'https://mkt.example.com');
-    await form.commit('developer.marketplace_url');
+    form.setValue('developer.registry_url', 'https://mkt.example.com');
+    await form.commit('developer.registry_url');
     await clock.flush();
     stale.resolve(hostSnapshot({ 'editor.fontSize': 12 }));
     await clock.flush();
-    expect(fieldOf(session, 'developer.marketplace_url').value).toBe('https://mkt.example.com');
-    expect(host.values.get('developer.marketplace_url')).toBe('https://mkt.example.com');
+    expect(fieldOf(session, 'developer.registry_url').value).toBe('https://mkt.example.com');
+    expect(host.values.get('developer.registry_url')).toBe('https://mkt.example.com');
     expect(fieldOf(session, 'editor.fontSize').value).toBe(12);
   });
 });

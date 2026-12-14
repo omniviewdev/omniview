@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useRef, useState } from 'react';
 import { REGISTRY_DIRECTORY_KEY } from '../registryDirectory';
-import type { CatalogPlugin, Marketplace, Release, RegistryThemeVariant } from './core/catalog';
-import { marketplaceKey, marketplaceReadOptions } from './marketplace';
+import type { CatalogPlugin, RegistryClient, Release, RegistryThemeVariant } from './core/catalog';
+import { registryKey, registryReadOptions } from './registry';
 import styles from './ThemeRegistryGallery.module.css';
 
 const SWATCHES = [
@@ -33,7 +33,7 @@ type ImageProps = {
   readonly release: Release;
   readonly family: string;
   readonly variant: RegistryThemeVariant;
-  readonly image: NonNullable<Marketplace['themeImage']>;
+  readonly image: NonNullable<RegistryClient['themeImage']>;
 };
 
 function GalleryFailure({ error, retry }: { readonly error: unknown; readonly retry: () => void }) {
@@ -44,15 +44,15 @@ function GalleryFailure({ error, retry }: { readonly error: unknown; readonly re
 
   return <ErrorBody title="This release changed" onRetry={() => {
     void client.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY });
-    void client.resetQueries({ queryKey: marketplaceKey });
+    void client.resetQueries({ queryKey: registryKey });
   }} />;
 }
 
 function VerifiedImage({ pluginID, release, family, variant, image }: ImageProps) {
   const query = useQuery({
-    ...marketplaceReadOptions,
+    ...registryReadOptions,
     gcTime: 0,
-    queryKey: [...marketplaceKey, 'theme-image', release.registry_source, pluginID, release.version,
+    queryKey: [...registryKey, 'theme-image', release.registry_source, pluginID, release.version,
       release.artifact_checksum, family, variant.id, variant.preview_sha256],
     queryFn: async ({ signal }) => image(pluginID, release, family, variant, signal),
   });
@@ -110,12 +110,12 @@ function Variant(props: ImageProps) {
 export function ThemeRegistryGallery({ plugin, release, read, image }: {
   readonly plugin: CatalogPlugin;
   readonly release: Release;
-  readonly read: NonNullable<Marketplace['themePresentation']>;
-  readonly image: NonNullable<Marketplace['themeImage']>;
+  readonly read: NonNullable<RegistryClient['themePresentation']>;
+  readonly image: NonNullable<RegistryClient['themeImage']>;
 }) {
   const { data: theme, isPending, isError, error, refetch } = useQuery({
-    ...marketplaceReadOptions,
-    queryKey: [...marketplaceKey, 'theme-gallery', release.registry_source, plugin.id, release.version, release.artifact_checksum],
+    ...registryReadOptions,
+    queryKey: [...registryKey, 'theme-gallery', release.registry_source, plugin.id, release.version, release.artifact_checksum],
     queryFn: async ({ signal }) => read(plugin.id, release, signal),
   });
   if (isPending) {

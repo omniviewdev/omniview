@@ -118,7 +118,7 @@ type ProgressProps = {
   readonly name: string;
   /** Whether a press handed its focus to the progress; asked once, when the progress appears. */
   readonly claim?: (() => boolean) | undefined;
-  /** The Marketplace primary action can disappear once the host reports the new installation. */
+  /** The registry primary action can disappear once the host reports the new installation. */
   readonly restoreToDetail?: boolean | undefined;
 };
 
@@ -335,9 +335,9 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
   );
 }
 
-const MARKET_TILE: TileSpec = { icon: 'puzzle', accent: undefined, image: undefined, status: undefined };
+const REGISTRY_TILE: TileSpec = { icon: 'puzzle', accent: undefined, image: undefined, status: undefined };
 
-export function MarketplaceHeader({ plugin, version, action, working, onVersions, onOpenLink }: {
+export function RegistryHeader({ plugin, version, action, working, onVersions, onOpenLink }: {
   readonly plugin: CatalogPlugin;
   readonly version: string;
   readonly action: HeaderAction | undefined;
@@ -350,14 +350,14 @@ export function MarketplaceHeader({ plugin, version, action, working, onVersions
   return (
     <HeaderFrame
       name={name}
-      tile={MARKET_TILE}
+      tile={REGISTRY_TILE}
       version={version}
       summary={plugin.description}
       facts={headerFacts(plugin.publisher_name, plugin.license, plugin.category, plugin, pluginWebAddress(plugin.repository), onOpenLink)}
       primary={working !== undefined ? <Progress word={working} name={name} claim={releaseClaim} restoreToDetail />
         : action === undefined ? null : <Button variant="primary" icon="download" disabledReason={action.reason} onClick={action.run}>{action.label}</Button>}
       more={onVersions === undefined ? null : <IconButton icon="ellipsis" label={`More actions for ${name}`} variant="ghost" size="row" data-pl-part="head-more" {...menuTrigger(menu)} />}
-      meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Marketplace</Chip></>}
+      meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Registry</Chip></>}
     />
   );
 }

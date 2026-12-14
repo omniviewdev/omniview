@@ -400,8 +400,8 @@ func (pm *pluginManager) installPluginVersion(pluginID, version string, allowPri
 	return pm.installPluginVersionLocked(pluginID, version, "", nil, allowPrivate)
 }
 
-// MarketplaceRelease is a selection from the registry and the installed identity reviewed with it.
-type MarketplaceRelease struct {
+// RegistryRelease is a selection from the registry and the installed identity reviewed with it.
+type RegistryRelease struct {
 	PreviousVersion  *string `json:"previousVersion"`
 	Version          string  `json:"version"`
 	Channel          string  `json:"channel"`
@@ -413,7 +413,7 @@ type MarketplaceRelease struct {
 	PinChannel       bool    `json:"pinChannel"`
 }
 
-func (selection *MarketplaceRelease) checkInstalled(current *plugintypes.PluginRecord, _ *config.PluginMeta) error {
+func (selection *RegistryRelease) checkInstalled(current *plugintypes.PluginRecord, _ *config.PluginMeta) error {
 	if selection == nil || (current == nil && selection.PreviousVersion == nil && selection.PreviousRevision == "") ||
 		(current != nil && selection.PreviousVersion != nil && current.Enabled && !current.DevMode &&
 			selection.PreviousRevision != "" && current.Revision == selection.PreviousRevision &&
@@ -424,16 +424,16 @@ func (selection *MarketplaceRelease) checkInstalled(current *plugintypes.PluginR
 		"Installed plugin changed", "Review the current installed version and enablement before changing the package.")
 }
 
-// InstallMarketplaceRelease commits the selection only if its installed identity and registry still match.
-func (pm *pluginManager) InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
-	return pm.installMarketplaceRelease(pluginID, selection, true)
+// InstallRegistryRelease commits the selection only if its installed identity and registry still match.
+func (pm *pluginManager) InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
+	return pm.installRegistryRelease(pluginID, selection, true)
 }
 
-func (pm *pluginManager) installMarketplaceRelease(pluginID string, selection MarketplaceRelease, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installRegistryRelease(pluginID string, selection RegistryRelease, allowPrivate bool) (*config.PluginMeta, error) {
 	if selection.RegistrySource == "" || selection.Version == "" ||
 		!registry.IsArtifactChecksum(selection.ArtifactChecksum) || !validChannelVersion(selection.Channel, selection.Version) {
 		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
-			"Invalid marketplace selection", "Choose a published version before changing the package.")
+			"Invalid registry selection", "Choose a published version before changing the package.")
 	}
 
 	installMu := pm.installOpsLock(pluginID)
@@ -458,7 +458,7 @@ func (pm *pluginManager) installMarketplaceRelease(pluginID string, selection Ma
 // attach a registry identity to that digest and issue a verified install receipt.
 type archiveVerification struct {
 	digest        string
-	registry      MarketplaceRegistry
+	registry      Registry
 	dataOnlyTheme bool // The user's reviewed execution boundary, not a publisher-supplied grant.
 }
 
@@ -474,14 +474,14 @@ func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
 	}
 }
 
-func marketplaceDownloadError(err error) error {
+func registryDownloadError(err error) error {
 	switch {
-	case errors.Is(err, registry.ErrMarketplaceChanged):
+	case errors.Is(err, registry.ErrRegistryChanged):
 		return apperror.WrapWithDetail(err, apperror.TypePluginSelectionChanged, http.StatusConflict,
-			"Marketplace changed", "Refresh the marketplace and review the currently published package.")
-	case errors.Is(err, registry.ErrInvalidMarketplaceKey):
+			"Registry changed", "Refresh the registry and review the currently published package.")
+	case errors.Is(err, registry.ErrInvalidRegistryKey):
 		return apperror.WrapWithDetail(err, apperror.TypeSettingsInvalidConfig, http.StatusUnprocessableEntity,
-			"Invalid marketplace verification key", "Check the signing key for this registry in Developer settings.").
+			"Invalid registry verification key", "Check the signing key for this registry in Developer settings.").
 			WithActions(apperror.OpenSettingsAction("developer"))
 	case errors.Is(err, regclient.ErrUnsignedArtifact):
 		return packageVerificationError(err, "The registry did not supply a signature.")
@@ -506,17 +506,17 @@ func packageVerificationError(cause error, reason string) error {
 
 // The source token binds the configured key and endpoint to this download. The
 // durable receipt records only the credential-free registry identity, not that token.
-func (pm *pluginManager) downloadMarketplaceArchive(ctx context.Context, id, version string, selection *MarketplaceRelease, allowPrivate bool) (string, archiveVerification, error) {
+func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, version string, selection *RegistryRelease, allowPrivate bool) (string, archiveVerification, error) {
 	var client *registry.Client
-	var origin MarketplaceRegistry
+	var origin Registry
 	var err error
 	if selection == nil {
-		client, origin, err = pm.marketplaceClientForPlugin(ctx, id)
+		client, origin, err = pm.registryClientForPlugin(ctx, id)
 	} else {
-		client, origin, err = pm.marketplaceClientForSource(ctx, selection.RegistrySource)
+		client, origin, err = pm.registryClientForSource(ctx, selection.RegistrySource)
 	}
 	if err != nil {
-		return "", archiveVerification{}, marketplaceDownloadError(err)
+		return "", archiveVerification{}, registryDownloadError(err)
 	}
 	if !allowPrivate && !origin.Builtin {
 		return "", archiveVerification{}, apperror.Forbidden("Private registry access denied", "Use the host’s Plugins page to install from a private registry.")
@@ -536,12 +536,12 @@ func (pm *pluginManager) downloadMarketplaceArchive(ctx context.Context, id, ver
 	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
-		return "", archiveVerification{}, marketplaceDownloadError(err)
+		return "", archiveVerification{}, registryDownloadError(err)
 	}
 	if selection != nil && digest != selection.ArtifactChecksum {
 		_ = os.Remove(path)
 		return "", archiveVerification{}, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
-			"Marketplace package changed", "Refresh and review the newly published package before installing it.")
+			"Registry package changed", "Refresh and review the newly published package before installing it.")
 	}
 	return path, archiveVerification{digest: digest, registry: origin, dataOnlyTheme: selection != nil && selection.DataOnlyTheme}, nil
 }
@@ -549,7 +549,7 @@ func (pm *pluginManager) downloadMarketplaceArchive(ctx context.Context, id, ver
 // installPluginVersionLocked requires the plugin's installation lock.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string, selection *MarketplaceRelease, allowPrivate bool) (meta *config.PluginMeta, err error) {
+func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string, selection *RegistryRelease, allowPrivate bool) (meta *config.PluginMeta, err error) {
 	ctx, install := pm.beginInstall("registry", pluginID, version)
 	defer func() { install.finish(err) }()
 	if err := pm.guardProductOwned(pluginID); err != nil {
@@ -564,7 +564,7 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	pm.emitter.Emit(EventUpdateStarted, UpdatePayload{PluginID: pluginID, Version: version})
 
 	downloadCtx, downloadSpan := installSpanChild(ctx, "plugin.Download", pluginID, attribute.String("version", version))
-	tmpPath, verification, err := pm.downloadMarketplaceArchive(downloadCtx, pluginID, version, selection, allowPrivate)
+	tmpPath, verification, err := pm.downloadRegistryArchive(downloadCtx, pluginID, version, selection, allowPrivate)
 	if err != nil {
 		installSpanEnd(downloadSpan, err)
 		pm.installLogger().Errorw(ctx, "plugin download failed", "pluginID", pluginID, "version", version,

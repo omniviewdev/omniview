@@ -56,7 +56,7 @@ func TestRegistryThemePreviewDoesNotInstall(t *testing.T) {
 			pm.registryClient = registry.NewClient(server.URL)
 			pm.registryClient.Configure(server.URL, key)
 			before := pm.ListThemeFamilies()
-			selection := RegistryThemeSelection{Version: version, Channel: "stable", RegistrySource: pm.primaryMarketplace().Source, ArtifactChecksum: checksum}
+			selection := RegistryThemeSelection{Version: version, Channel: "stable", RegistrySource: pm.primaryRegistry().Source, ArtifactChecksum: checksum}
 			if tc.alter != nil {
 				tc.alter(&selection)
 			}

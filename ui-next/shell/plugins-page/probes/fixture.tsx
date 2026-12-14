@@ -10,7 +10,7 @@
 //                     inventory the window already holds
 //   ?actionMs=150     how long each action the page asks for takes, once it is let go
 //   ?theme=void       the theme the window starts in (a probe changes it later with the root attribute, as the kit's own probes do)
-//   ?marketplace=1   a representative rated listing with a README, reviews and one selectable release, never real marketplace data
+//   ?registry=1      a representative rated listing with a README, reviews and one selectable release, never real registry data
 //   #/host/plugins    the address of the page: the window opens it as it opens any link (the palette's command "Plugins" is the other way, and the one a person uses)
 //
 // The six plugins are in the states of world.mjs: `alpha`, `beta` and `zeta` run, `delta` was turned off, `epsilon` is starting (the inventory says so), and `gamma` crashed after the window had loaded it (the host told the window, as it does: the
@@ -36,11 +36,11 @@ import { useHashLink } from '../../../plugins/host/route';
 import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
-import type { CatalogPlugin, Marketplace, Release, Review } from '../core/catalog';
+import type { CatalogPlugin, RegistryClient, Release, Review } from '../core/catalog';
 import type { PluginActions } from '../core/model';
 import type { InventoryEntry } from '../core/types';
 import { productionDeps } from '../host';
-import { catalogKey } from '../marketplace';
+import { catalogKey } from '../registry';
 import { createPluginsPage } from '../PluginsPage';
 import { WORLD, type WorldPlugin } from './world.mjs';
 
@@ -354,13 +354,13 @@ const SAMPLE_REVIEWS: readonly Review[] = [
   { id: 'r2', rating: 4, title: 'Useful for everyday work', body: 'The configured profiles keep our environments separate.', created_at: '2026-10-12T12:00:00Z' },
   { id: 'r3', rating: 5, title: 'Works with our larger projects', body: 'The list stays responsive with a lot of resources on screen.', created_at: '2026-09-21T12:00:00Z' },
 ];
-const representative = params.get('marketplace') === '1';
+const representative = params.get('registry') === '1';
 const pendingCatalog = params.get('catalog') === 'pending'
   ? new Promise<void>((resolve) => {
     Reflect.set(window, '__resolveCatalog', resolve);
   })
   : undefined;
-const marketplace: Marketplace = {
+const primary: RegistryClient = {
   catalog: async () => {
     if (pendingCatalog !== undefined) {
       await pendingCatalog;
@@ -376,7 +376,7 @@ const marketplace: Marketplace = {
     throw new Error('This fixture cannot install packages');
   },
 };
-const page = createPluginsPage({ read, actions, events: events.source, marketplace, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
+const page = createPluginsPage({ read, actions, events: events.source, registry: primary, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
 const PluginsPage = page.Page;
 registerHostPage({
   ...page,

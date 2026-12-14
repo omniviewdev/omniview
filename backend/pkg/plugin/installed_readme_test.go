@@ -45,7 +45,7 @@ func TestInstalledReadmeFollowsTheSelectedRevisionNotItsID(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(path, "README.md")))
 	got, err = pm.GetInstalledPluginReadme(id, linked.Revision)
 	require.NoError(t, err)
-	require.Empty(t, got, "a link without a README does not read the installed or marketplace copy")
+	require.Empty(t, got, "a link without a README does not read the installed or registry copy")
 }
 
 func TestInstalledReadmeIsBoundedAndDoesNotFollowLinks(t *testing.T) {

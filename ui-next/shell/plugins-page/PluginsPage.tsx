@@ -12,7 +12,7 @@ import { useNotices } from '../notices/context';
 import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
 import { pluginTarget } from '../settings/model/target';
 import { capabilityWord } from './capabilityWords';
-import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type Marketplace, type MarketplaceRegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
+import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { uninstallWords } from './core/words';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPick, LocalPluginPreview } from './core/types';
@@ -22,7 +22,7 @@ import type { DevelopmentClient } from './Development';
 import { reportFailure } from './failureReport';
 import { useList, useRow } from './hooks';
 import { List } from './List';
-import { useMarketplace } from './marketplace';
+import { useRegistryCatalog } from './registry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
 
@@ -33,7 +33,7 @@ export const PLUGINS_PAGE = 'plugins';
 
 const THEMES_CAPABILITY = 'themes';
 
-export function openThemeMarketplace(tabs: TabsStore) {
+export function openThemeRegistry(tabs: TabsStore) {
   return tabs.open({ route: { ...PLUGINS_ROUTE, params: { capability: THEMES_CAPABILITY } } }, { how: 'smart', source: 'settings' });
 }
 
@@ -42,10 +42,10 @@ export type PluginsPageDeps = {
   /** The host's inventory (`PluginManager.ListPlugins`). */
   readonly read: () => Promise<readonly InventoryEntry[]>;
   readonly actions: PluginActions;
-  readonly marketplace: Marketplace;
+  readonly registry: RegistryClient;
   readonly registries?: {
     readonly list: () => Promise<RegistryDirectory>;
-    readonly client: (registry: ConfiguredRegistry) => Marketplace;
+    readonly client: (registry: ConfiguredRegistry) => RegistryClient;
   } | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly local?: {
@@ -66,7 +66,7 @@ type ReleaseChange = {
   readonly verb: ReleaseVerb;
   readonly from: string | undefined;
   readonly listing: string;
-  readonly registry: MarketplaceRegistryRef | undefined;
+  readonly registry: RegistryRef | undefined;
   readonly fromChannel: string | undefined;
   readonly fromRevision: string | undefined;
   readonly explicitChannel: boolean;
@@ -80,16 +80,16 @@ const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
 const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
   'omniview:plugin/committed-cleanup-pending': { title: 'Release applied; cleanup pending', detail: 'The host installed the selected release. Installation cleanup remains.' },
   'omniview:plugin/commit-uncertain': { title: 'Release change needs recovery', detail: 'The host could not confirm which release became active. Check the current version after recovery.' },
-  'omniview:plugin/selection-changed': { title: 'The marketplace or plugin changed', detail: 'Refresh and review the current release before trying again.' },
+  'omniview:plugin/selection-changed': { title: 'The registry or plugin changed', detail: 'Refresh and review the current release before trying again.' },
   'omniview:plugin/verification-failed': { title: 'Package verification failed', detail: 'The package did not match the registry’s signed release. Nothing was installed. Refresh the listing or contact the registry administrator.' },
   'omniview:plugin/theme-consent-mismatch': { title: 'Package is not a data-only theme', detail: 'The signed package did not match the reviewed theme capabilities. Nothing was installed. Refresh the listing or contact the registry administrator.' },
-  'omniview:settings/invalid-config': { title: 'Invalid marketplace signing key', detail: 'Check the signing key for this registry in Developer settings.' },
+  'omniview:settings/invalid-config': { title: 'Invalid registry signing key', detail: 'Check the signing key for this registry in Developer settings.' },
 };
 
 type ReleaseResult = { readonly change: ReleaseChange; readonly failure: ReleaseFailure; readonly retryable: boolean; readonly settings: boolean };
 type ReleaseSnapshot = { readonly running: ReleaseChange | null; readonly failed: ReleaseResult | null };
 
-function releaseOperations(marketplace: Marketplace) {
+function releaseOperations(client: RegistryClient) {
   let state: ReleaseSnapshot = { running: null, failed: null };
   const subscribers = new Set<() => void>();
   const publish = (next: ReleaseSnapshot) => {
@@ -119,7 +119,7 @@ function releaseOperations(marketplace: Marketplace) {
 
       publish({ running: change, failed: null });
       const previous = change.from === undefined ? undefined : { version: change.from, channel: change.fromChannel ?? '', revision: change.fromRevision ?? '' };
-      void marketplace.install(change.id, change.release, change.explicitChannel, previous).then(
+      void client.install(change.id, change.release, change.explicitChannel, previous).then(
         () => {
           publish({ running: null, failed: null });
         },
@@ -165,7 +165,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const route = usePageLocation(tabs, tabId)?.route;
   const themesOnly = route?.kind === undefined && route?.params.capability === THEMES_CAPABILITY;
   const [unfilteredSource, setSource] = useState<Source>('installed');
-  const source = themesOnly ? 'marketplace' : unfilteredSource;
+  const source = themesOnly ? 'registry' : unfilteredSource;
   const directory = useRegistryDirectory(deps.registries?.list);
   const registries = directory.data?.registries;
   const [registryChoice, setRegistryChoice] = useState(DEFAULT_REGISTRY_ID);
@@ -173,20 +173,20 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const receipt = useRow(model, source === 'installed' ? selected ?? '' : '')?.plugin.archiveProvenance;
   const installedRegistry = receipt?.kind !== 'registry' ? registries?.[0] :
     registries?.find((item) => item.id === receipt.registryID && item.url === receipt.registryURL);
-  const chosenRegistry = source === 'marketplace' ? browseRegistry : installedRegistry;
+  const chosenRegistry = source === 'registry' ? browseRegistry : installedRegistry;
   const missingRegistry = source === 'installed' && receipt?.kind === 'registry' && receipt.registryID !== '' &&
     chosenRegistry === undefined && (registries !== undefined || receipt.registryID !== DEFAULT_REGISTRY_ID);
-  const marketplace = useMemo(() => chosenRegistry !== undefined && deps.registries !== undefined
-    ? deps.registries.client(chosenRegistry) : missingRegistry ? undefined : deps.marketplace, [chosenRegistry, deps.registries, deps.marketplace, missingRegistry]);
-  const catalog = useMarketplace(marketplace, themesOnly ? THEMES_CAPABILITY : undefined);
+  const registryClient = useMemo(() => chosenRegistry !== undefined && deps.registries !== undefined
+    ? deps.registries.client(chosenRegistry) : missingRegistry ? undefined : deps.registry, [chosenRegistry, deps.registries, deps.registry, missingRegistry]);
+  const catalog = useRegistryCatalog(registryClient, themesOnly ? THEMES_CAPABILITY : undefined);
   const clearThemeFilter = (next: Source) => {
     setSource(next);
     tabs.replace(tabId, PLUGINS_ROUTE);
   };
 
-  const [marketChoice, setMarketChoice] = useState<string | null>(null);
-  const marketId = marketChoice !== null && catalog.entries.has(marketChoice) ? marketChoice : catalog.entries.keys().next().value ?? null;
-  const id = source === 'installed' ? selected : marketId;
+  const [listingChoice, setListingChoice] = useState<string | null>(null);
+  const listingId = listingChoice !== null && catalog.entries.has(listingChoice) ? listingChoice : catalog.entries.keys().next().value ?? null;
+  const id = source === 'installed' ? selected : listingId;
   const entry = id === null ? undefined : catalog.entries.get(id);
   const [requested, setRequested] = useState<ReleaseChange | null>(null);
   const { running, failed } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
@@ -307,14 +307,14 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const declarations = requested?.release.capabilities;
   return (
     <div className={styles.page} data-pl-page="">
-      <List key={themesOnly ? 'themes' : 'all'} model={model} catalog={catalog} source={source} marketChoice={marketId} onMarketChoice={setMarketChoice}
+      <List key={themesOnly ? 'themes' : 'all'} model={model} catalog={catalog} source={source} listingChoice={listingId} onListingChoice={setListingChoice}
         registry={chosenRegistry}
         registryPicker={registries === undefined || browseRegistry === undefined ? undefined : {
           registries,
           selected: browseRegistry.id,
           onSelect: (next) => {
             setRegistryChoice(next);
-            setMarketChoice(null);
+            setListingChoice(null);
             setRequested(null);
             operations.clearFailure();
             setStaleSelection(null);
@@ -331,7 +331,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           }
         }}
         onClearThemeFilter={themesOnly ? () => {
-          clearThemeFilter('marketplace');
+          clearThemeFilter('registry');
         } : undefined}
         releaseChangingId={running?.id} onLocalPick={deps.local === undefined || picker.isPending || installLocal.isPending ? undefined : (kind) => {
           picker.mutate(kind);
@@ -348,8 +348,8 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         releaseBusy={running !== null || status !== 'ready'}
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
         failure={releaseFailure}
-        published={id === null || marketplace === undefined ? undefined : {
-          entry, client: marketplace,
+        published={id === null || registryClient === undefined ? undefined : {
+          entry, client: registryClient,
           onChoose: (release, channel, keepChannel) => {
             requestRelease(id, release, channel, keepChannel);
           },
@@ -387,14 +387,14 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
           data-pl-part="release-confirmation"
           icon="download"
           message={requested.verb === 'Downgrade'
-            ? 'Omniview will replace the installed package with this older marketplace release. Its data may not work with the older version.'
+            ? 'Omniview will replace the installed package with this older registry release. Its data may not work with the older version.'
             : requested.from === undefined
-              ? 'Omniview will download and check this marketplace package before installing it.'
-              : 'Omniview will download and check this marketplace package before replacing the installed package.'}
+              ? 'Omniview will download and check this registry package before installing it.'
+              : 'Omniview will download and check this registry package before replacing the installed package.'}
           confirmLabel={requested.verb}
           tone={requested.verb === 'Downgrade' ? 'danger' : undefined}
           details={<>
-            <Text tone="muted">{`Marketplace package: ${requested.listing}`}</Text>
+            <Text tone="muted">{`Registry package: ${requested.listing}`}</Text>
             {requested.registry === undefined ? null : <Text tone="muted">{`Registry: ${requested.registry.name} · ${requested.registry.url}`}</Text>}
             <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
             <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
@@ -439,7 +439,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
 
 /** The Plugins page over `deps`: the host page the window registers (`registerHostPage`). */
 export function createPluginsPage(deps: PluginsPageDeps): HostPageDefinition {
-  const operations = releaseOperations(deps.marketplace);
+  const operations = releaseOperations(deps.registry);
   return {
     id: PLUGINS_PAGE,
     title: 'Plugins',

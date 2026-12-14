@@ -31,9 +31,9 @@ Sample the header, tab strip, content, side panel, field/input backgrounds, bord
 
 ## Theme tokens
 
-- Source: `packages/base-ui/src/theme/styles.css` in the separate `ui` (base-ui) repository.
-- Installed: `node_modules/@omniviewdev/base-ui/dist/base-ui.css` (exported as `@omniviewdev/base-ui/styles.css`); the host imports it as a cascade layer in `ui/theme/base-ui.css`.
-- Families: `--ov-color-bg-*` (`base`, `surface`, `surface-raised`, `elevated`, `inset`, …), `--ov-color-fg-*`, `--ov-color-border-*`, `--ov-color-accent-*`, `--ov-color-state-*` (`hover`, `selected`, `pressed`, `focus-ring`), `--ov-radius-*`, `--ov-duration-{fast,interactive,panel}`, `--ov-ease-standard`.
+- Source: `packages/kit/tokens/manifest.ts` and `themes.ts`, the one token manifest, which generate `packages/kit/src/generated/tokens.css`.
+- Layers: `ov.tokens, ov.reset, ov.base, ov.plugin, ov.components, ov.shell`, declared once in `packages/kit/src/styles/layers.css`; the host entry writes `ov.reset` and `ov.shell`.
+- Families: colours `--ov-<role>` (for example `--ov-bg-island`), spacing `--ov-spacing-<px>`, radii `--ov-radius-<role>`, type `--ov-fs-N` and `--ov-lh-N`, motion `--ov-duration-short` and `--ov-easing-standard`.
 
 ## Real sizes and structure
 

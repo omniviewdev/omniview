@@ -97,7 +97,7 @@ async function checkEngine(name, engine, registry) {
   let page;
   try {
     const configured = await bound(host.base, settings, 'Commit', { kind: 'host' }, {
-      'developer.marketplace_url': registry.endpoint, 'developer.registry_public_key': registry.key,
+      'developer.registry_url': registry.endpoint, 'developer.registry_public_key': registry.key,
     });
     assert.ok(configured.applied, configured.message);
     await bound(host.base, plugins, 'InstallPluginVersion', 'fjord', from);
@@ -131,7 +131,7 @@ async function checkEngine(name, engine, registry) {
     assert.deepEqual(registry.downloads.splice(0), [from]);
     for (const [tampered, heading] of [[true, 'Package verification failed'], [false, 'Package is not a data-only theme']]) {
       registry.setTampered(tampered);
-      await detail.getByRole('button', { name: `Update to ${to} from Marketplace`, exact: true }).click();
+      await detail.getByRole('button', { name: `Update to ${to} from Registry`, exact: true }).click();
       const dialog = page.getByRole('dialog', { name: `Update Fjord ${to}?` });
       await dialog.getByText('Data-only theme. Omniview will not install this release if it contains plugin code.', { exact: true }).waitFor();
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();

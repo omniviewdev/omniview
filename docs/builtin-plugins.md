@@ -181,7 +181,7 @@ Required-owner admission failures publish failed inventory with the original cau
 - [ ] Measure the same real provider through direct and subprocess adapters: cold startup, activation, first connection, enumeration, watches/logs, terminal latency, allocations, CPU, and memory.
 - [ ] Include inactive-plugin baseline and repeated enable/disable/reconnect cycles. Retain exact workload, versions, and observed limitations; do not claim zero-copy or a speedup from architecture alone.
 - [ ] Verify packaged offline behavior and upgrade from a profile containing the previous external containers plugin.
-- [ ] Update plugin-development documentation with composition, lifecycle ownership, provenance, and distribution rules. Remove obsolete examples touched by the cutover.
+- [ ] Update the plugin authoring documentation (the SDK's `docs/`) with composition, lifecycle ownership, provenance, and distribution rules. Remove obsolete examples touched by the cutover.
 
 **Acceptance:** supported production artifacts contain a working containers feature; no startup downloads, duplicate runtime singletons, orphan workers, or stale routes. Report measured results before choosing direct execution for further features.
 

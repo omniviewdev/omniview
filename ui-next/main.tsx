@@ -18,7 +18,7 @@ import { attachWkPerf, WkPerfCommit, wkperfStatusItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
 import { createQueryClient } from './queryClient';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
-import { watchMarketplaceCache } from './shell/plugins-page/marketplace';
+import { watchRegistryCache } from './shell/plugins-page/registry';
 import { RegistryThemePreviewStatus } from './shell/plugins-page/ThemeRegistryPreview';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
@@ -48,8 +48,8 @@ const windowKind = async () => resolveWindowKind({ name: async () => Window.Name
 
 // The host owns the one QueryClient; no screen builds its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
 const queryClient = createQueryClient();
-const stopMarketplaceCache = watchMarketplaceCache(queryClient, Events);
-import.meta.hot?.dispose(stopMarketplaceCache);
+const stopRegistryCache = watchRegistryCache(queryClient, Events);
+import.meta.hot?.dispose(stopRegistryCache);
 
 function InstalledParts() {
   const catalog = useThemeCatalog();

@@ -1435,7 +1435,7 @@ func TestInstallPluginFromPath_ExtractedMetadataControlsPreflightBeforeTeardown(
 	}
 }
 
-func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testing.T) {
+func TestRegistryArchive_WrongIdentityLeavesBothInstallationsUntouched(t *testing.T) {
 	pm := newTestManager(t)
 	for _, id := range []string{"flux", "other"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
@@ -1466,11 +1466,11 @@ func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *tes
 	assert.Equal(t, stateBefore, stateAfter)
 }
 
-func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
+func TestRegistryArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.1.0\ncapabilities: [ui]\ncustom-field: preserved\n"},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	archiveBefore, err := os.ReadFile(archive)
 	require.NoError(t, err)
@@ -1496,7 +1496,7 @@ func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *tes
 	assert.Equal(t, "0.14.0", states[0].Metadata.Version)
 
 	// The next local transaction owns its own manifest version. A completed
-	// marketplace operation has no deferred record override to relabel it.
+	// registry operation has no deferred record override to relabel it.
 	local := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.15.0\ncapabilities: [ui]\n"},
 		{name: "assets/entry.js", mode: 0644, body: "new local bytes"},
@@ -1513,11 +1513,11 @@ func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *tes
 	assert.Equal(t, "0.15.0", states[0].Metadata.Version)
 }
 
-func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
+func TestRegistryArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 	pm := newTestManager(t)
 	archive := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
@@ -1540,11 +1540,11 @@ func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 	assert.Empty(t, states)
 }
 
-func TestMarketplaceArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
+func TestRegistryArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 	pm := newTestManager(t)
-	marketplace := writeTestTarball(t, []tarEntry{
+	fromRegistry := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	local := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.15.0\ncapabilities: [ui]\n"},
@@ -1560,7 +1560,7 @@ func TestMarketplaceArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), marketplace, "flux", "0.14.0", "", archiveVerification{}, nil)
+	_, installErr := pm.installPluginArchive(context.Background(), fromRegistry, "flux", "0.14.0", "", archiveVerification{}, nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)

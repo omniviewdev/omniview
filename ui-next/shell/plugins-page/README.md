@@ -1,12 +1,12 @@
 # `ui-next/shell/plugins-page/`: Plugins
 
-The host's singleton Plugins tab (`host:plugins`) shows installed plugins and the public marketplace. The page is host code and does not depend on any particular plugin. See [PL1](../../../docs/ui-next/status/PL1.md) for the original inventory work.
+The host's singleton Plugins tab (`host:plugins`) shows installed plugins and the public registry. The page is host code and does not depend on any particular plugin. See [PL1](../../../docs/ui-next/status/PL1.md) for the original inventory work.
 
 ## Using the page
 
-- Switch between Installed and Marketplace. Search, filter or sort each list without fetching it again. Recently updated uses the release date where reported; unknown dates sort last. Refresh the catalog and active release details from the sidebar.
-- Select a plugin to see Overview, Versions, Changelog, Permissions, Reviews and Status. Installed shows its own package or source folder’s `README.md`, Details, and extension points; it never borrows a listing’s README. Marketplace shows the published README and public reviews even when the same ID is linked in Installed, but cannot replace that link. If a linked README can no longer be read, Overview offers Retry instead of showing its old contents.
-- Confirm an install, update, reinstall or downgrade for a specific marketplace release. The confirmation identifies the listing and shows the selected package's declarations, not grants. Omniview refuses a change if the marketplace or installed package changes after selection.
+- Switch between Installed and Registry. Search, filter or sort each list without fetching it again. Recently updated uses the release date where reported; unknown dates sort last. Refresh the catalog and active release details from the sidebar.
+- Select a plugin to see Overview, Versions, Changelog, Permissions, Reviews and Status. Installed shows its own package or source folder’s `README.md`, Details, and extension points; it never borrows a listing’s README. Registry shows the published README and public reviews even when the same ID is linked in Installed, but cannot replace that link. If a linked README can no longer be read, Overview offers Retry instead of showing its old contents.
+- Confirm an install, update, reinstall or downgrade for a specific registry release. The confirmation identifies the listing and shows the selected package's declarations, not grants. Omniview refuses a change if the registry or installed package changes after selection.
 - Use the Installed switch to enable or disable a plugin. Reload, retry and uninstall remain available where the host supports them. The header and status lane report what the host actually did.
 - In the desktop app, use Add a plugin to select a local archive or link a development folder. For a linked plugin, Status shows its development state and offers Rebuild and build output. Browser server mode does not expose native pickers.
 
@@ -21,7 +21,7 @@ The sidebar belongs to this page. The palette's Plugins command opens the tab.
 | `core/state.ts`, `core/words.ts` | The one state of a plugin (the rail's words and the window's plugin store for the interface half; the host's phase for the rest) and the host's own sentences, including the Uninstall confirm's |
 | `core/availability.ts` | What can be done now, and why not when it cannot (a plugin that is turned off is not reloaded; the product's own plugin is not uninstalled) |
 | `core/model.ts` | Installed rows, event ordering, lifecycle actions and per-row change notifications |
-| `core/catalog.ts`, `marketplace.ts`, `host.ts` | Catalog and release policy, query cache and host bindings |
+| `core/catalog.ts`, `registry.ts`, `host.ts` | Catalog and release policy, query cache and host bindings |
 | `hooks.ts`, `PluginsPage.tsx`, `index.ts` | React over the inventory, page actions and registration |
 | `List.tsx`, `Row.tsx`, `Detail.tsx` and parts, `Tile.tsx`, `ConfirmUninstall.tsx`, `StateChip.tsx` | The panes, the plugin's tile (24 px in a row, 28 px in the header) and the dialog |
 | `ExtensionsCard.tsx` | What the plugin does with extension points, read from the window's extension authority and not from the plugin (EX5b): the places it lets other plugins add to and what it adds to other plugins' places, each with the facts it reads, what a menu item does and the condition that limits it; in the card's place, why there is nothing to say (not running, or its manifest refused). A fact that only a running plugin can give is never built here |
@@ -48,4 +48,4 @@ The sidebar belongs to this page. The palette's Plugins command opens the tab.
 
 ## Lifecycle and evidence
 
-Enable saves the choice and reloads the plugin; saving the choice alone does not start it. Failures use host error classes, not raw plugin text. The uninstall confirmation names what the host retains. See [the marketplace status note](../../../docs/ui-next/status/plugin-page-marketplace.md) for shipped registry changes and verification.
+Enable saves the choice and reloads the plugin; saving the choice alone does not start it. Failures use host error classes, not raw plugin text. The uninstall confirmation names what the host retains. See [the registry status note](../../../docs/ui-next/status/plugin-page-registry.md) for shipped registry changes and verification.

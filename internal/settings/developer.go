@@ -2,8 +2,8 @@ package categories
 
 import "github.com/omniviewdev/plugin-sdk/settings"
 
-// DefaultMarketplaceURL is the public marketplace API used without an explicit override.
-const DefaultMarketplaceURL = "https://mkt.omniview.dev"
+// DefaultRegistryURL is the public registry API used without an explicit override.
+const DefaultRegistryURL = "https://mkt.omniview.dev"
 
 const defaultPprofPort = 6060
 
@@ -56,18 +56,18 @@ var Developer = settings.Category{
 			Validator:       validatePprofPort,
 			RequiresRestart: true,
 		},
-		"marketplace_url": {
-			ID:          "marketplace_url",
-			Label:       "Marketplace URL",
-			Description: "Base URL for the plugin marketplace API. Change this to point to a staging or self-hosted instance.",
+		"registry_url": {
+			ID:          "registry_url",
+			Label:       "Registry URL",
+			Description: "Base URL for the plugin registry API. Change this to point to a staging or self-hosted instance.",
 			Type:        settings.Text,
-			Default:     DefaultMarketplaceURL,
+			Default:     DefaultRegistryURL,
 		},
 		"registry_public_key": {
 			ID:    "registry_public_key",
-			Label: "Marketplace Signing Key",
+			Label: "Registry Signing Key",
 			Description: "Hex-encoded Ed25519 public key used to verify plugin artifacts. Leave empty to use " +
-				"the built-in key; set it when the marketplace URL points to a staging or self-hosted instance " +
+				"the built-in key; set it when the registry URL points to a staging or self-hosted instance " +
 				"that signs with its own key.",
 			Type:    settings.Text,
 			Default: "",

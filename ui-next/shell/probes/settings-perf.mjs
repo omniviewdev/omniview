@@ -189,7 +189,7 @@ async function keyPart(env) {
     await plant(env, page);
     const selectAll = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+a' : 'Control+a';
     const fields = [
-      ['a text', page.getByRole('textbox', { name: 'Marketplace URL' }), 'developer.marketplace_url', ['x', 'y', 'Backspace']],
+      ['a text', page.getByRole('textbox', { name: 'Registry URL' }), 'developer.registry_url', ['x', 'y', 'Backspace']],
       ['a number', page.getByRole('spinbutton', { name: 'Host profiling port' }), 'developer.pprof_port', ['7', '1', 'Backspace']],
     ];
     const seen = {};

@@ -514,7 +514,7 @@ describe('the cost of a keystroke', () => {
   it('draws the one row that has it: a key typed in a field is one row\'s render and no other row\'s', async () => {
     const m = await mount();
     await goTo(m, 'Developer Settings');
-    const field = screen.getByRole('textbox', { name: 'Marketplace URL' });
+    const field = screen.getByRole('textbox', { name: 'Registry URL' });
     const laneOf = vi.mocked(words.laneOf);
     laneOf.mockClear();
     await m.user.type(field, 'x');

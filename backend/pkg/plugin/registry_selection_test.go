@@ -16,7 +16,7 @@ import (
 
 const reviewTestChecksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-func marketplaceSelectionManager(t *testing.T) *pluginManager {
+func registrySelectionManager(t *testing.T) *pluginManager {
 	t.Helper()
 	pm := catalogManager(t, nil)
 	pm.emitter = &testRecordingEmitter{}
@@ -29,13 +29,13 @@ func marketplaceSelectionManager(t *testing.T) *pluginManager {
 	return pm
 }
 
-func marketplaceRecord(version string) *plugintypes.PluginRecord {
+func registryRecord(version string) *plugintypes.PluginRecord {
 	record := plugintypes.NewPluginRecord("sample", config.PluginMeta{ID: "sample", Version: version}, lifecycle.PhaseInstalled)
 	record.Enabled = true
 	return record
 }
 
-func requireMarketplaceConflict(t *testing.T, err error) {
+func requireRegistryConflict(t *testing.T, err error) {
 	t.Helper()
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
@@ -44,56 +44,56 @@ func requireMarketplaceConflict(t *testing.T, err error) {
 	require.Equal(t, "Installed plugin changed", problem.Title)
 }
 
-func TestMarketplaceSelectionRejectsPluginDisabledAfterConfirmation(t *testing.T) {
-	pm := marketplaceSelectionManager(t)
-	pm.records["sample"] = marketplaceRecord("1.0.0")
+func TestRegistrySelectionRejectsPluginDisabledAfterConfirmation(t *testing.T) {
+	pm := registrySelectionManager(t)
+	pm.records["sample"] = registryRecord("1.0.0")
 	previous := "1.0.0"
-	selection := MarketplaceRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
+	selection := RegistryRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
 
 	_, err := pm.SetPluginEnabled("sample", false)
 	require.NoError(t, err)
-	_, err = pm.InstallMarketplaceRelease("sample", selection)
-	requireMarketplaceConflict(t, err)
+	_, err = pm.InstallRegistryRelease("sample", selection)
+	requireRegistryConflict(t, err)
 	current, err := pm.GetPlugin("sample")
 	require.NoError(t, err)
 	require.False(t, current.Enabled)
 	require.Equal(t, previous, current.Metadata.Version)
 }
 
-func TestQueuedMarketplaceSelectionRejectsSameVersionReplacement(t *testing.T) {
-	pm := marketplaceSelectionManager(t)
-	pm.records["sample"] = marketplaceRecord("1.0.0")
+func TestQueuedRegistrySelectionRejectsSameVersionReplacement(t *testing.T) {
+	pm := registrySelectionManager(t)
+	pm.records["sample"] = registryRecord("1.0.0")
 	previous := "1.0.0"
-	selection := MarketplaceRelease{Version: "3.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
+	selection := RegistryRelease{Version: "3.0.0", Channel: "stable", RegistrySource: "selection", ArtifactChecksum: reviewTestChecksum, PreviousVersion: &previous, PreviousRevision: pm.records["sample"].Revision}
 
 	firstInstall := pm.installOpsLock("sample")
 	firstInstall.Lock()
 	attempting, completed := make(chan struct{}), make(chan error, 1)
 	go func() {
 		close(attempting)
-		_, err := pm.InstallMarketplaceRelease("sample", selection)
+		_, err := pm.InstallRegistryRelease("sample", selection)
 		completed <- err
 	}()
 	<-attempting
 	pm.recordsMu.Lock()
-	pm.records["sample"] = marketplaceRecord("1.0.0")
+	pm.records["sample"] = registryRecord("1.0.0")
 	pm.recordsMu.Unlock()
 	firstInstall.Unlock()
 
-	requireMarketplaceConflict(t, <-completed)
+	requireRegistryConflict(t, <-completed)
 }
 
-func TestMarketplaceSelectionRechecksAtArchivePublication(t *testing.T) {
-	pm := marketplaceSelectionManager(t)
+func TestRegistrySelectionRechecksAtArchivePublication(t *testing.T) {
+	pm := registrySelectionManager(t)
 	archive := writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: sample\nversion: 2.0.0\ncapabilities: [ui]\n"},
-		{name: "assets/entry.js", mode: 0644, body: "marketplace bytes"},
+		{name: "assets/entry.js", mode: 0644, body: "registry bytes"},
 	})
 	// The approved operation was a new install. A lifecycle load put an
 	// installation in the record while the archive was being acquired.
-	current := marketplaceRecord("1.0.0")
+	current := registryRecord("1.0.0")
 	pm.records["sample"] = current
-	selection := MarketplaceRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection"}
+	selection := RegistryRelease{Version: "2.0.0", Channel: "stable", RegistrySource: "selection"}
 	meta := config.PluginMeta{ID: "sample", Version: "2.0.0", Capabilities: []string{"ui"}}
 
 	gate := pm.installOpsLock("sample")
@@ -101,12 +101,12 @@ func TestMarketplaceSelectionRechecksAtArchivePublication(t *testing.T) {
 	published, err := pm.installArchiveCandidate(t.Context(), archive, &meta, "2.0.0", "", archiveVerification{}, selection.checkInstalled)
 	gate.Unlock()
 
-	requireMarketplaceConflict(t, err)
+	requireRegistryConflict(t, err)
 	require.False(t, published)
 	require.Same(t, current, pm.records["sample"])
 }
 
-func TestMarketplaceStableSelectionAcceptsFeatureWordInBuildMetadata(t *testing.T) {
+func TestRegistryStableSelectionAcceptsFeatureWordInBuildMetadata(t *testing.T) {
 	require.True(t, validChannelVersion("stable", "1.2.3+ci-feature-test"))
 	require.False(t, validChannelVersion("stable", "1.2.3-feature-test.1.0+ci"))
 }

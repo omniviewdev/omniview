@@ -150,9 +150,9 @@ func (pm *pluginManager) commitArchiveInventory(
 	// Trust may change during candidate startup. Linearize durable publication
 	// with source retirement; never hold the source guard during an event.
 	if source != "" {
-		unlock, lockErr := pm.lockMarketplaceSource(ctx, source)
+		unlock, lockErr := pm.lockRegistrySource(ctx, source)
 		if lockErr != nil {
-			return false, marketplaceDownloadError(lockErr)
+			return false, registryDownloadError(lockErr)
 		}
 		defer unlock()
 	}
@@ -638,8 +638,8 @@ func keepUnreviewedThemeDataOnly(current *plugintypes.PluginRecord, candidate *c
 // source guard atomically; these checks keep already-revoked bytes out of those stages.
 func (pm *pluginManager) checkArchiveSource(ctx context.Context, source string) error {
 	if source != "" {
-		if _, _, err := pm.marketplaceClientForSource(ctx, source); err != nil {
-			return marketplaceDownloadError(err)
+		if _, _, err := pm.registryClientForSource(ctx, source); err != nil {
+			return registryDownloadError(err)
 		}
 	}
 	return nil
@@ -688,7 +688,7 @@ func (pm *pluginManager) installArchiveCandidate(
 			"errorClass", telemetryutil.ErrorClass(err))
 		if errors.Is(err, errArchiveDigestMismatch) {
 			if verification.registry.ID != "" {
-				return false, marketplaceDownloadError(err)
+				return false, registryDownloadError(err)
 			}
 			return false, localSelectionChanged()
 		}
@@ -726,7 +726,7 @@ func (pm *pluginManager) installArchiveCandidate(
 		// Registry verification already authenticated the downloaded archive.
 		// Change only the private extracted metadata, never the signed archive.
 		if err = persistArchiveVersion(filepath.Join(pm.pluginsRoot.ResolvePath(candidate), pluginMetaFile), version); err != nil {
-			return false, apperror.Internal(err, "Failed to persist marketplace plugin version")
+			return false, apperror.Internal(err, "Failed to persist registry plugin version")
 		}
 		metadata.Version = version
 	}
@@ -843,7 +843,7 @@ func (pm *pluginManager) installArchiveCandidate(
 		if stateWritten {
 			return true, pm.archivePublicationFailure(recovery, commitErr)
 		}
-		if errors.Is(commitErr, registry.ErrMarketplaceChanged) {
+		if errors.Is(commitErr, registry.ErrRegistryChanged) {
 			return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, commitErr)
 		}
 		pm.emitter.Emit(EventStateWriteError, StateWriteErrorPayload{PluginID: metadata.ID, Detail: commitErr.Error()})

@@ -35,12 +35,12 @@ const (
 	gallerySecret  = "test-gallery-secret"
 )
 
-func galleryTestService(t *testing.T, endpoint string) *MarketplaceRegistryService {
+func galleryTestService(t *testing.T, endpoint string) *RegistryService {
 	t.Helper()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(endpoint)
-	pm.marketplaceRegistries = newMarketplaceRegistrySet(pm, &registryTestVault{items: make(map[string]string)})
-	return &MarketplaceRegistryService{set: pm.marketplaceRegistries, authorize: func(context.Context) bool { return true }}
+	pm.registries = newRegistrySet(pm, &registryTestVault{items: make(map[string]string)})
+	return &RegistryService{set: pm.registries, authorize: func(context.Context) bool { return true }}
 }
 
 func galleryTestMetadata(checksum, imageChecksum string) string {
@@ -61,7 +61,7 @@ func galleryTestDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestMarketplaceThemeGalleryMetadataPinsRelease(t *testing.T) {
+func TestRegistryThemeGalleryMetadataPinsRelease(t *testing.T) {
 	imageChecksum := strings.Repeat("b", 64)
 	for _, tc := range []struct {
 		name, body string
@@ -71,10 +71,10 @@ func TestMarketplaceThemeGalleryMetadataPinsRelease(t *testing.T) {
 		{"published gallery", galleryTestMetadata(galleryArchive, imageChecksum), http.StatusOK, nil},
 		{"published release without gallery", `{"success":true,"data":null}`, http.StatusOK, nil},
 		{"legacy registry without endpoint", "", http.StatusNotFound, nil},
-		{"withdrawn release", gallerySecret, http.StatusConflict, registry.ErrMarketplaceChanged},
-		{"unsupported architecture", gallerySecret, http.StatusUnprocessableEntity, registry.ErrMarketplaceThemeUnsupported},
-		{"absent platform checksum", galleryTestMetadata("", imageChecksum), http.StatusOK, registry.ErrMarketplaceThemeUnsupported},
-		{"changed archive", galleryTestMetadata(strings.Repeat("c", 64), imageChecksum), http.StatusOK, registry.ErrMarketplaceChanged},
+		{"withdrawn release", gallerySecret, http.StatusConflict, registry.ErrRegistryChanged},
+		{"unsupported architecture", gallerySecret, http.StatusUnprocessableEntity, registry.ErrRegistryThemeUnsupported},
+		{"absent platform checksum", galleryTestMetadata("", imageChecksum), http.StatusOK, registry.ErrRegistryThemeUnsupported},
+		{"changed archive", galleryTestMetadata(strings.Repeat("c", 64), imageChecksum), http.StatusOK, registry.ErrRegistryChanged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -88,12 +88,12 @@ func TestMarketplaceThemeGalleryMetadataPinsRelease(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			service := galleryTestService(t, server.URL)
-			source := service.set.pm.primaryMarketplace().Source
-			_, err := service.GetMarketplaceThemePresentation(t.Context(), source, themeOwner, galleryVersion, "")
-			require.ErrorIs(t, err, registry.ErrMarketplaceChanged)
+			source := service.set.pm.primaryRegistry().Source
+			_, err := service.GetRegistryThemePresentation(t.Context(), source, themeOwner, galleryVersion, "")
+			require.ErrorIs(t, err, registry.ErrRegistryChanged)
 			require.Zero(t, requests.Load(), "an unpinned gallery must not make an HTTP request")
 
-			metadata, err := service.GetMarketplaceThemePresentation(t.Context(), source, themeOwner, galleryVersion, galleryArchive)
+			metadata, err := service.GetRegistryThemePresentation(t.Context(), source, themeOwner, galleryVersion, galleryArchive)
 			if tc.wantError != nil {
 				require.ErrorIs(t, err, tc.wantError)
 				require.NotContains(t, err.Error(), gallerySecret)
@@ -113,7 +113,7 @@ func TestMarketplaceThemeGalleryMetadataPinsRelease(t *testing.T) {
 	}
 }
 
-func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
+func TestRegistryThemeGalleryImageVerifiesPNG(t *testing.T) {
 	valid := galleryTestPNG(t, 1280, 1, 0)
 	digest := galleryTestDigest(valid)
 	oversized := make([]byte, (512<<10)+1)
@@ -125,16 +125,16 @@ func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
 		wantError         error
 	}{
 		{"verified PNG", "image/png", valid, false, nil},
-		{"changed PNG", "image/png", galleryTestPNG(t, 1280, 1, 255), false, registry.ErrMarketplaceChanged},
-		{"malformed PNG", "image/png", []byte("not a PNG"), false, registry.ErrMarketplaceThemeImageInvalid},
-		{"wrong content type", "image/svg+xml", valid, false, registry.ErrMarketplaceThemeImageInvalid},
-		{"wrong width", "image/png", galleryTestPNG(t, 1279, 1, 0), false, registry.ErrMarketplaceThemeImageInvalid},
-		{"excess height", "image/png", galleryTestPNG(t, 1280, 2401, 0), false, registry.ErrMarketplaceThemeImageInvalid},
-		{"oversized chunked response", "image/png", oversized, true, registry.ErrMarketplaceThemeImageInvalid},
+		{"changed PNG", "image/png", galleryTestPNG(t, 1280, 1, 255), false, registry.ErrRegistryChanged},
+		{"malformed PNG", "image/png", []byte("not a PNG"), false, registry.ErrRegistryThemeImageInvalid},
+		{"wrong content type", "image/svg+xml", valid, false, registry.ErrRegistryThemeImageInvalid},
+		{"wrong width", "image/png", galleryTestPNG(t, 1279, 1, 0), false, registry.ErrRegistryThemeImageInvalid},
+		{"excess height", "image/png", galleryTestPNG(t, 1280, 2401, 0), false, registry.ErrRegistryThemeImageInvalid},
+		{"oversized chunked response", "image/png", oversized, true, registry.ErrRegistryThemeImageInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantDigest := galleryTestDigest(tc.data)
-			if errors.Is(tc.wantError, registry.ErrMarketplaceChanged) {
+			if errors.Is(tc.wantError, registry.ErrRegistryChanged) {
 				wantDigest = digest
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,8 +150,8 @@ func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			service := galleryTestService(t, server.URL)
-			source := service.set.pm.primaryMarketplace().Source
-			uri, err := service.GetMarketplaceThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", wantDigest)
+			source := service.set.pm.primaryRegistry().Source
+			uri, err := service.GetRegistryThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", wantDigest)
 			if tc.wantError != nil {
 				require.ErrorIs(t, err, tc.wantError)
 				require.Empty(t, uri)
@@ -163,7 +163,7 @@ func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
 	}
 }
 
-func TestMarketplaceThemeGalleryRejectsImageURLsAndRedirects(t *testing.T) {
+func TestRegistryThemeGalleryRejectsImageURLsAndRedirects(t *testing.T) {
 	var originRequests, redirectRequests atomic.Int32
 	remote := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		redirectRequests.Add(1)
@@ -186,20 +186,20 @@ func TestMarketplaceThemeGalleryRejectsImageURLsAndRedirects(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	service := galleryTestService(t, server.URL)
-	source := service.set.pm.primaryMarketplace().Source
-	_, err := service.GetMarketplaceThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, remote.URL, "dark", checksum)
-	require.ErrorIs(t, err, registry.ErrMarketplaceThemeImageInvalid)
+	source := service.set.pm.primaryRegistry().Source
+	_, err := service.GetRegistryThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, remote.URL, "dark", checksum)
+	require.ErrorIs(t, err, registry.ErrRegistryThemeImageInvalid)
 	require.Zero(t, originRequests.Load())
-	_, err = service.GetMarketplaceThemePresentation(t.Context(), source, themeOwner, galleryVersion, galleryArchive)
+	_, err = service.GetRegistryThemePresentation(t.Context(), source, themeOwner, galleryVersion, galleryArchive)
 	require.NoError(t, err)
-	uri, err := service.GetMarketplaceThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", checksum)
+	uri, err := service.GetRegistryThemeImage(t.Context(), source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", checksum)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), gallerySecret)
 	require.Empty(t, uri)
 	require.Zero(t, redirectRequests.Load())
 }
 
-func TestMarketplaceThemeGalleryFencesSourceChanges(t *testing.T) {
+func TestRegistryThemeGalleryFencesSourceChanges(t *testing.T) {
 	data := galleryTestPNG(t, 1280, 1, 0)
 	digest := galleryTestDigest(data)
 	for _, kind := range []string{"primary", "private"} {
@@ -229,11 +229,11 @@ func TestMarketplaceThemeGalleryFencesSourceChanges(t *testing.T) {
 				var err error
 				if readImage {
 					var uri string
-					uri, err = service.GetMarketplaceThemeImage(ctx, source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", digest)
+					uri, err = service.GetRegistryThemeImage(ctx, source, themeOwner, galleryVersion, galleryArchive, "arctic", "dark", digest)
 					require.Empty(t, uri)
 				} else {
 					var metadata *registry.ThemePresentation
-					metadata, err = service.GetMarketplaceThemePresentation(ctx, source, themeOwner, galleryVersion, galleryArchive)
+					metadata, err = service.GetRegistryThemePresentation(ctx, source, themeOwner, galleryVersion, galleryArchive)
 					require.Nil(t, metadata)
 				}
 				var problem *apperror.AppError
@@ -244,7 +244,7 @@ func TestMarketplaceThemeGalleryFencesSourceChanges(t *testing.T) {
 	}
 }
 
-func galleryFenceSource(t *testing.T, service *MarketplaceRegistryService, endpoint string, private bool) (string, func() error) {
+func galleryFenceSource(t *testing.T, service *RegistryService, endpoint string, private bool) (string, func() error) {
 	t.Helper()
 	pm, ctx := service.set.pm, t.Context()
 	if private {
@@ -259,11 +259,11 @@ func galleryFenceSource(t *testing.T, service *MarketplaceRegistryService, endpo
 	}
 	settings := pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
 		ID: "developer", Settings: map[string]pkgsettings.Setting{
-			"marketplace_url": {ID: "marketplace_url", Type: pkgsettings.Text, Default: endpoint},
+			"registry_url": {ID: "registry_url", Type: pkgsettings.Text, Default: endpoint},
 		},
 	}}})
 	pm.settingsProvider = settings
-	return pm.primaryMarketplace().Source, func() error {
-		return settings.SetSetting("developer.marketplace_url", endpoint+"/changed")
+	return pm.primaryRegistry().Source, func() error {
+		return settings.SetSetting("developer.registry_url", endpoint+"/changed")
 	}
 }

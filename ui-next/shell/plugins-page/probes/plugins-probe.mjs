@@ -19,7 +19,7 @@
 //
 // What each assertion says (the name starts each line of a failure: `<assertion> <engine> <viewport> <scene>: <what>`). Compared with the mock INSIDE each pane: the mock draws no rail on this page and the list in the shell's sidebar
 // slot; here the 40 px rail is the window's and both panes are in the island (docs/ui-next/status/PL1.md, "Visual gap"), so a rectangle is taken relative to its pane, never by its x. Where the slice draws less than the mock (no
-// search, filter, sort, segmented control, row switch, tabs bar, readme, facts of a marketplace plugin, secondary action of a failed plugin: PL1.md, "What this slice draws") only what is drawn is compared.
+// search, filter, sort, segmented control, row switch, tabs bar, readme, facts of a registry plugin, secondary action of a failed plugin: PL1.md, "What this slice draws") only what is drawn is compared.
 //
 //   geometry.list     the list pane: 340 wide, as high as the island, 5 px from the detail; the count footer (33 px, at the pane's foot, its text 12 and 9 px in); the 41 px head (the shell sidebar's header, mock-shell.json) and the rows from the scroller's top
 //   geometry.row      each of the six rows: 330 wide, 5 px in, 40 high, 40 apart; the tile (24 px, 12 in, 8 down), the glyph in it; the text column 44 in, its two 16 px lines; the name's and the version's width and place; the width of the second line's

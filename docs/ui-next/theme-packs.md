@@ -96,17 +96,17 @@ ov-theme pack . --out theme.tar.gz
 registry-cli submit-theme theme.tar.gz --publisher my-team
 ```
 
-Use `--registry <api-url>` for a private marketplace. The command submits for validation; it does not report release approval. The registry lints data-only archives, renders the same gallery as `theme preview`, and signs accepted releases. Keep local preview PNGs outside the archive.
+Use `--registry <api-url>` for a private registry. The command submits for validation; it does not report release approval. The registry lints data-only archives, renders the same gallery as `theme preview`, and signs accepted releases. Keep local preview PNGs outside the archive.
 
 The publish action still expects per-architecture artifact keys. Use `registry-cli submit-theme` for a single neutral archive instead. Both the registry and ui-next host must support theme packs. Local installation does not need a registry.
 
 ### Install from a private registry
 
-In **Settings → Extensions → Plugin registries**, add the registry name and URL. For a team that signs its own packages, enter its Ed25519 public key. Confirm the key fingerprint with your administrator using a separate trusted channel. Leaving the key blank trusts Omniview’s marketplace keys, not arbitrary keys returned by that URL.
+In **Settings → Extensions → Plugin registries**, add the registry name and URL. For a team that signs its own packages, enter its Ed25519 public key. Confirm the key fingerprint with your administrator using a separate trusted channel. Leaving the key blank trusts Omniview’s registry keys, not arbitrary keys returned by that URL.
 
 If authentication is required, save the reader token in the native app. Omniview uses the OS credential store; it does not put the token in the theme pack or team settings. The browser-server host supports tokenless registries without substituting file storage for the keychain.
 
-In **Plugins → Marketplace**, select the registry and open the theme. **Try theme** previews a variant in the current window without installing it. Closing the preview or restarting restores the saved appearance. Installing verifies the reviewed archive and records its registry source. A local archive remains installable without a registry and is marked unsigned.
+In **Plugins → Registry**, select the registry and open the theme. **Try theme** previews a variant in the current window without installing it. Closing the preview or restarting restores the saved appearance. Installing verifies the reviewed archive and records its registry source. A local archive remains installable without a registry and is marked unsigned.
 
 ### Share a theme selection with a team
 

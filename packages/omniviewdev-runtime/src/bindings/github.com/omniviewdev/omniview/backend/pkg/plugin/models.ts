@@ -19,13 +19,13 @@ import * as credentialhost$0 from "./credentialhost/models.js";
 import * as lifecycle$0 from "./lifecycle/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as registry$0 from "./registry/models.js";
+import * as registry$1 from "./registry/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as types$0 from "./types/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as registry$1 from "../../../../registry/models.js";
+import * as registry$0 from "../../../../registry/models.js";
 
 /**
  * AcceptedThemeFamily recovers the selected variant's last admitted source in
@@ -2386,177 +2386,6 @@ export class LocalPluginPreview {
 }
 
 /**
- * MarketplaceRegistry describes a configured source without returning its token.
- * ID survives restarts; Source fences requests to one client and trust policy.
- */
-export class MarketplaceRegistry {
-    "id": string;
-    "name": string;
-    "url": string;
-    "publicKey": string;
-    "hasToken": boolean;
-    "builtin": boolean;
-    "source": string;
-
-    /** Creates a new MarketplaceRegistry instance. */
-    constructor($$source: Partial<MarketplaceRegistry> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("name" in $$source)) {
-            this["name"] = "";
-        }
-        if (!("url" in $$source)) {
-            this["url"] = "";
-        }
-        if (!("publicKey" in $$source)) {
-            this["publicKey"] = "";
-        }
-        if (!("hasToken" in $$source)) {
-            this["hasToken"] = false;
-        }
-        if (!("builtin" in $$source)) {
-            this["builtin"] = false;
-        }
-        if (!("source" in $$source)) {
-            this["source"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new MarketplaceRegistry instance from a string or object.
-     */
-    static createFrom($$source: any = {}): MarketplaceRegistry {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new MarketplaceRegistry($$parsedSource as Partial<MarketplaceRegistry>);
-    }
-}
-
-export class MarketplaceRegistryList {
-    "registries": MarketplaceRegistry[];
-    "canStoreTokens": boolean;
-
-    /** Creates a new MarketplaceRegistryList instance. */
-    constructor($$source: Partial<MarketplaceRegistryList> = {}) {
-        if (!("registries" in $$source)) {
-            this["registries"] = [];
-        }
-        if (!("canStoreTokens" in $$source)) {
-            this["canStoreTokens"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new MarketplaceRegistryList instance from a string or object.
-     */
-    static createFrom($$source: any = {}): MarketplaceRegistryList {
-        const $$createField0_0 = $$createType29;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("registries" in $$parsedSource) {
-            $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
-        }
-        return new MarketplaceRegistryList($$parsedSource as Partial<MarketplaceRegistryList>);
-    }
-}
-
-/**
- * MarketplaceRelease is a selection from the registry and the installed identity reviewed with it.
- */
-export class MarketplaceRelease {
-    "previousVersion": string | null;
-    "version": string;
-    "channel": string;
-    "registrySource": string;
-    "artifactChecksum": string;
-    "dataOnlyTheme"?: boolean;
-    "previousChannel": string;
-    "previousRevision": string;
-    "pinChannel": boolean;
-
-    /** Creates a new MarketplaceRelease instance. */
-    constructor($$source: Partial<MarketplaceRelease> = {}) {
-        if (!("previousVersion" in $$source)) {
-            this["previousVersion"] = null;
-        }
-        if (!("version" in $$source)) {
-            this["version"] = "";
-        }
-        if (!("channel" in $$source)) {
-            this["channel"] = "";
-        }
-        if (!("registrySource" in $$source)) {
-            this["registrySource"] = "";
-        }
-        if (!("artifactChecksum" in $$source)) {
-            this["artifactChecksum"] = "";
-        }
-        if (!("previousChannel" in $$source)) {
-            this["previousChannel"] = "";
-        }
-        if (!("previousRevision" in $$source)) {
-            this["previousRevision"] = "";
-        }
-        if (!("pinChannel" in $$source)) {
-            this["pinChannel"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new MarketplaceRelease instance from a string or object.
-     */
-    static createFrom($$source: any = {}): MarketplaceRelease {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new MarketplaceRelease($$parsedSource as Partial<MarketplaceRelease>);
-    }
-}
-
-/**
- * MarketplaceReleaseHistory keeps effective selection policy independent of channel discovery.
- */
-export class MarketplaceReleaseHistory {
-    "versions": registry$0.VersionInfo[];
-    "effectiveChannel": string;
-    "showFeatureChannels": boolean;
-    "more": boolean;
-
-    /** Creates a new MarketplaceReleaseHistory instance. */
-    constructor($$source: Partial<MarketplaceReleaseHistory> = {}) {
-        if (!("versions" in $$source)) {
-            this["versions"] = [];
-        }
-        if (!("effectiveChannel" in $$source)) {
-            this["effectiveChannel"] = "";
-        }
-        if (!("showFeatureChannels" in $$source)) {
-            this["showFeatureChannels"] = false;
-        }
-        if (!("more" in $$source)) {
-            this["more"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new MarketplaceReleaseHistory instance from a string or object.
-     */
-    static createFrom($$source: any = {}): MarketplaceReleaseHistory {
-        const $$createField0_0 = $$createType31;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("versions" in $$parsedSource) {
-            $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
-        }
-        return new MarketplaceReleaseHistory($$parsedSource as Partial<MarketplaceReleaseHistory>);
-    }
-}
-
-/**
  * PluginErrorPayload is sent with EventCrash, EventCrashRecoveryFailed and
  * EventRecovered (which leaves Error empty).
  */
@@ -2630,7 +2459,7 @@ export class PluginProfilingStatus {
 export class PluginReleaseState {
     "effectiveChannel": string;
     "explicit": boolean;
-    "channels": registry$1.PluginChannel[];
+    "channels": registry$0.PluginChannel[];
 
     /** Creates a new PluginReleaseState instance. */
     constructor($$source: Partial<PluginReleaseState> = {}) {
@@ -2651,7 +2480,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType33;
+        const $$createField2_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -2661,7 +2490,178 @@ export class PluginReleaseState {
 }
 
 /**
- * RegistryThemeSelection identifies the exact artifact displayed in Marketplace.
+ * Registry describes a configured source without returning its token.
+ * ID survives restarts; Source fences requests to one client and trust policy.
+ */
+export class Registry {
+    "id": string;
+    "name": string;
+    "url": string;
+    "publicKey": string;
+    "hasToken": boolean;
+    "builtin": boolean;
+    "source": string;
+
+    /** Creates a new Registry instance. */
+    constructor($$source: Partial<Registry> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("publicKey" in $$source)) {
+            this["publicKey"] = "";
+        }
+        if (!("hasToken" in $$source)) {
+            this["hasToken"] = false;
+        }
+        if (!("builtin" in $$source)) {
+            this["builtin"] = false;
+        }
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Registry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Registry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Registry($$parsedSource as Partial<Registry>);
+    }
+}
+
+export class RegistryList {
+    "registries": Registry[];
+    "canStoreTokens": boolean;
+
+    /** Creates a new RegistryList instance. */
+    constructor($$source: Partial<RegistryList> = {}) {
+        if (!("registries" in $$source)) {
+            this["registries"] = [];
+        }
+        if (!("canStoreTokens" in $$source)) {
+            this["canStoreTokens"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryList instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryList {
+        const $$createField0_0 = $$createType31;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("registries" in $$parsedSource) {
+            $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
+        }
+        return new RegistryList($$parsedSource as Partial<RegistryList>);
+    }
+}
+
+/**
+ * RegistryRelease is a selection from the registry and the installed identity reviewed with it.
+ */
+export class RegistryRelease {
+    "previousVersion": string | null;
+    "version": string;
+    "channel": string;
+    "registrySource": string;
+    "artifactChecksum": string;
+    "dataOnlyTheme"?: boolean;
+    "previousChannel": string;
+    "previousRevision": string;
+    "pinChannel": boolean;
+
+    /** Creates a new RegistryRelease instance. */
+    constructor($$source: Partial<RegistryRelease> = {}) {
+        if (!("previousVersion" in $$source)) {
+            this["previousVersion"] = null;
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registrySource" in $$source)) {
+            this["registrySource"] = "";
+        }
+        if (!("artifactChecksum" in $$source)) {
+            this["artifactChecksum"] = "";
+        }
+        if (!("previousChannel" in $$source)) {
+            this["previousChannel"] = "";
+        }
+        if (!("previousRevision" in $$source)) {
+            this["previousRevision"] = "";
+        }
+        if (!("pinChannel" in $$source)) {
+            this["pinChannel"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryRelease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryRelease {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RegistryRelease($$parsedSource as Partial<RegistryRelease>);
+    }
+}
+
+/**
+ * RegistryReleaseHistory keeps effective selection policy independent of channel discovery.
+ */
+export class RegistryReleaseHistory {
+    "versions": registry$1.VersionInfo[];
+    "effectiveChannel": string;
+    "showFeatureChannels": boolean;
+    "more": boolean;
+
+    /** Creates a new RegistryReleaseHistory instance. */
+    constructor($$source: Partial<RegistryReleaseHistory> = {}) {
+        if (!("versions" in $$source)) {
+            this["versions"] = [];
+        }
+        if (!("effectiveChannel" in $$source)) {
+            this["effectiveChannel"] = "";
+        }
+        if (!("showFeatureChannels" in $$source)) {
+            this["showFeatureChannels"] = false;
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RegistryReleaseHistory instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RegistryReleaseHistory {
+        const $$createField0_0 = $$createType33;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("versions" in $$parsedSource) {
+            $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
+        }
+        return new RegistryReleaseHistory($$parsedSource as Partial<RegistryReleaseHistory>);
+    }
+}
+
+/**
+ * RegistryThemeSelection identifies the exact artifact displayed in the registry.
  */
 export class RegistryThemeSelection {
     "version": string;
@@ -3287,11 +3287,11 @@ const $$createType24 = CredentialFieldDeclaration.createFrom;
 const $$createType25 = $Create.Array($$createType24);
 const $$createType26 = CredentialFieldGroup.createFrom;
 const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = MarketplaceRegistry.createFrom;
+const $$createType28 = registry$0.PluginChannel.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = registry$0.VersionInfo.createFrom;
+const $$createType30 = Registry.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = registry$1.PluginChannel.createFrom;
+const $$createType32 = registry$1.VersionInfo.createFrom;
 const $$createType33 = $Create.Array($$createType32);
 const $$createType34 = ThemeFamilyOwner.createFrom;
 const $$createType35 = $Create.Array($$createType34);

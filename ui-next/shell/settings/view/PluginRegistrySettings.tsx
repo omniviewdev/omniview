@@ -2,7 +2,7 @@ import { Button, ConfirmDialog, ErrorBody, Field, Line, LoadingBody, SecretInput
 import { Events } from '@omniviewdev/runtime/runtime';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import * as RegistryService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/marketplaceregistryservice';
+import * as RegistryService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY, readRegistryDirectory, useRegistryDirectory, type ConfiguredRegistry } from '../../registryDirectory';
 import styles from './PluginRegistrySettings.module.css';
 
@@ -34,7 +34,7 @@ function RegistryFields({ registry, busy, commit, close }: {
       <Field label="Registry name" required><TextInput value={name} onValueChange={setName} maxLength={80} /></Field>
       <Field label="Registry URL" required><TextInput value={endpoint} onValueChange={setEndpoint} maxLength={1024} readOnly={registry !== undefined} mono /></Field>
       <Field label="Signing key (optional)"><TextInput value={publicKey} onValueChange={setPublicKey} maxLength={64} onCommit={save} mono /></Field>
-      <Text as="p" tone="muted" variant="caption">Use the registry’s hexadecimal Ed25519 public key. Leave it blank to trust Omniview’s marketplace keys.</Text>
+      <Text as="p" tone="muted" variant="caption">Use the registry’s hexadecimal Ed25519 public key. Leave it blank to trust Omniview’s registry keys.</Text>
       <Line gap={8}>
         <Button variant="primary" busy={busy} disabledReason={disabled} onClick={save}>Save registry</Button>
         <Button disabledReason={busy ? SAVING : undefined} onClick={close}>Cancel</Button>
@@ -131,7 +131,7 @@ export function PluginRegistrySettings({ level }: { readonly level: 'h3' | 'h4' 
     <section className={styles.section} aria-label="Plugin registries">
       <Stack gap={8}>
         <Text as={level} variant="title">Plugin registries</Text>
-        <Text as="p" tone="muted" variant="caption">Browse public and private plugin catalogs. Select a registry in Plugins → Marketplace.</Text>
+        <Text as="p" tone="muted" variant="caption">Browse public and private plugin catalogs. Select a registry in Plugins → Registry.</Text>
         {list.isPending ? <LoadingBody label="plugin registries" columns={1} /> : list.data === undefined ? (
           <ErrorBody title="Couldn’t load plugin registries" onRetry={() => {
             void list.refetch(); 

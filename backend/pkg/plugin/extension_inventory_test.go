@@ -60,7 +60,7 @@ func installExtension(t *testing.T, pm *pluginManager, id string, additional ...
 	require.NoError(t, err)
 }
 
-// signedArtifact signs the archive as the marketplace does and trusts the key: the registry client verifies the signature
+// signedArtifact signs the archive as the registry does and trusts the key: the registry client verifies the signature
 // of the checksum, and the host verifies the extracted archive against that checksum.
 func signedArtifact(t *testing.T, archive string) ([]byte, string, string, string) {
 	t.Helper()

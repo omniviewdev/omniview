@@ -30,10 +30,10 @@ function previewFailure(error: unknown): string {
   }
 
   switch (parseAppError(error).type) {
-    case 'omniview:plugin/selection-changed': return 'The marketplace package changed. Refresh the listing before trying it.';
+    case 'omniview:plugin/selection-changed': return 'The registry package changed. Refresh the listing before trying it.';
     case 'omniview:plugin/verification-failed': return 'Verification failed. Omniview did not preview this package.';
     case 'omniview:settings/invalid-config': return 'Check the signing key for this registry.';
-    case 'omniview:resource/forbidden': return 'Open the marketplace in a local Omniview window to try this theme.';
+    case 'omniview:resource/forbidden': return 'Open the registry in a local Omniview window to try this theme.';
     case 'omniview:validation': return 'This release is not a valid data-only theme package or exceeds the preview size limit.';
     default: return 'Couldn’t download the theme. Try again.';
   }

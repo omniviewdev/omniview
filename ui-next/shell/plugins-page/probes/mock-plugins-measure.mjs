@@ -114,7 +114,8 @@ if (url === undefined) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The world: what is written into the mock before its page opens. The mock keeps ONE plugin fixture (Shell.pluginData); its default world is uninstalled and the neutral plugins of world.mjs are installed as
-// records of it. The page adopts a record's identity (name, publisher, category, summary, icon, mark, market) into its own catalog and registers a stub plugin for it, so the list and the detail draw them.
+// records of it. The page adopts a record's identity (name, publisher, category, summary, icon, mark, registry) into its own catalog and registers a stub plugin for it, so the list and the detail draw them.
+// A record names its origin `source: 'registry'` and is listed with `registry: true`, the host's words. The tree that mock-plugins.json was measured from (MOCK_TREE) predates them and draws these records only once it is renamed the same way.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 /** The sentence the failed plugin's service gives as its cause. */
 const CAUSE = "The plugin process stopped unexpectedly, so its pages can't load data.";
@@ -136,12 +137,12 @@ const worldScript = (world, selected) => `(() => {
   const world = ${JSON.stringify(world.map(({ id, name, version, publisher, category, summary, state }) => ({ id, name, version, publisher, category, summary, state })))};
   // 1. Every plugin of the mock's default world is uninstalled.
   for (const record of Shell.pluginData.list({ installed: true })) Shell.pluginData.set(record.id, { installed: false });
-  // 2. The neutral plugins are installed, as records of the world and as marketplace plugins (\`market: true\`: the detail then has the Versions and Changelog tabs and the downloads of the facts line).
+  // 2. The neutral plugins are installed, as records of the world and as registry plugins (\`registry: true\`: the detail then has the Versions and Changelog tabs and the downloads of the facts line).
   //    The flush runs the page's own sync at once: it registers a stub plugin for each record, so the health below has a plugin to be written for, and adopts the record's identity (the sync that the writes below
-  //    cause adopts \`market\`).
+  //    cause adopts \`registry\`).
   for (const plugin of world) {
     Shell.pluginData.set(plugin.id, { name: plugin.name, publisher: plugin.publisher, category: plugin.category, summary: plugin.summary, icon: ${JSON.stringify(ICON)}, mark: plugin.name.slice(0, 2).toUpperCase(),
-      installed: true, version: plugin.version, source: 'marketplace', enabled: plugin.state !== 'disabled', market: true, official: false, verified: false, installedAt: ${INSTALLED_AT}, caps: ${JSON.stringify(CAPS)} });
+      installed: true, version: plugin.version, source: 'registry', enabled: plugin.state !== 'disabled', registry: true, official: false, verified: false, installedAt: ${INSTALLED_AT}, caps: ${JSON.stringify(CAPS)} });
   }
   Shell.flush();
   // 3. Health: the failed plugin's service has failed, the starting plugin's service is starting (the disabled one is enabled: false above).
@@ -192,7 +193,7 @@ const ROLES = [
   { key: 'page', selector: '.frame__page' },
   { key: 'scrollport', selector: '#mainscroll' },
   { key: 'pane', selector: '#mainscroll > .content', paint: BOX },
-  // The sidebar: the heading (Installed / Marketplace), the search, the tools lane, the scroll area, the rows, the footer.
+  // The sidebar: the heading (Installed / Registry), the search, the tools lane, the scroll area, the rows, the footer.
   { key: 'side', selector: '.plug-side' },
   { key: 'sideHead', selector: '.plug-side__head', paint: BOX },
   { key: 'seg', selector: '.plug-side__head > .seg', paint: BOX },
@@ -614,7 +615,7 @@ function check(sceneName, { facts, words }) {
   need(facts.rows.current === LISTED.findIndex((plugin) => plugin.id === scene.select), `the current row is ${facts.rows.current}`);
   need(facts.detail !== null && facts.detail.plugin === scene.select, `the detail is of ${facts.detail?.plugin}`);
   need(facts.detail?.title === nameOf(scene.select), `the detail's title is ${facts.detail?.title}`);
-  need(facts.detail?.tabs.count === 5 && facts.detail?.tabs.active === 0, `the tabs are ${JSON.stringify(facts.detail?.tabs)} (the world's records are adopted as marketplace plugins: 5 tabs, the first selected)`);
+  need(facts.detail?.tabs.count === 5 && facts.detail?.tabs.active === 0, `the tabs are ${JSON.stringify(facts.detail?.tabs)} (the world's records are adopted as registry plugins: 5 tabs, the first selected)`);
   need(facts.detail?.card.terms === 8, `the details card has ${facts.detail?.card.terms} rows`);
   // What the notes of the file say of the page container: neither viewport is a narrow pane (the container queries of 760 and 720 px do not apply).
   need(facts.container !== null && !facts.container.narrow760 && !facts.container.narrow720 && facts.container.laneMinHeight === '80px' && facts.container.overviewColumns === 2, `the page container is ${JSON.stringify(facts.container)}`);
@@ -802,7 +803,7 @@ try {
     'The mock draws no rail on this page (`rail` is null): the sidebar starts at the frame\'s left edge. The sidebar is a shell region of the mock\'s default 340 px at both viewports (the user may drag it between 244 and 480 px), so every sidebar rectangle is the same at both except its height; the page island is 1085 px (1440x900) and 925 px (1280x800) wide.',
     '`pane` is the page container (`#mainscroll > .content`, `container: page / inline-size`); the detail is its content box, 1061 px (1440x900) and 901 px (1280x800) wide (`facts.container`). The narrow-pane rules do not apply at either viewport: `@container page (max-width: 760px)` (the action cluster on its own line under the name, the lane 120 px tall) and `@container page (max-width: 720px)` (the overview in one column) ask the content box, which is the window less 379 px; with the sidebar at its default they apply below a window of 1139 px and 1099 px. The lane is 80 px and the overview has two columns at both.',
     'The action cluster is three slots, 176 px, 176 px and a 28 px button, 8 px apart (396 px), at the detail\'s right edge. Chromium lays it out so. WebKit does not: it sizes `.identity-header__actions` and `.plug-actions` from the buttons inside the slots (130 to 307 px, by the labels the state shows) and does not count the slots\' `flex: 0 0 176px` basis (with `width: 176px` or `min-width: 176px` on a slot the cluster is 396 px in WebKit too), so the slots keep their 176 px and run out of the cluster to the right, past the island\'s edge: the secondary button is cut off and the options button cannot be seen (`facts.detail.overflow`), and the title gets the room the cluster did not take. These are the boxes the engine laid out; every other rectangle of every scene is the same in the two engines to 0.7 px.',
-    'The records of the world are drawn as marketplace plugins (`market: true`) of a package the mock\'s catalog does not know: the facts line reads `by <publisher> · Unknown · <category> · 0 downloads` (the licence is not a member of a world record, so it reads Unknown and not the licence of world.mjs; no rating, no repository link), the lane says `Installed <date> from marketplace · unsigned.` and `<n> permissions granted.` with a link, the tabs bar has Overview, Versions, Changelog, Permissions and Status, and the details card has eight rows and two buttons. The header\'s chips are the version (mono), the trust chip (Community: neither official nor verified; the origin of a marketplace plugin is not a chip, only Built-in, Local file and Dev-linked are) and the state chip, which is drawn for a plugin that runs too (the list row draws a chip only for a state other than running).',
+    'The records of the world are drawn as registry plugins (`registry: true`) of a package the mock\'s catalog does not know: the facts line reads `by <publisher> · Unknown · <category> · 0 downloads` (the licence is not a member of a world record, so it reads Unknown and not the licence of world.mjs; no rating, no repository link), the lane says `Installed <date> from registry · unsigned.` and `<n> permissions granted.` with a link, the tabs bar has Overview, Versions, Changelog, Permissions and Status, and the details card has eight rows and two buttons. The header\'s chips are the version (mono), the trust chip (Community: neither official nor verified; the origin of a registry plugin is not a chip, only Built-in, Local file and Dev-linked are) and the state chip, which is drawn for a plugin that runs too (the list row draws a chip only for a state other than running).',
     'Every list row\'s second line is clipped by its column (`text.rowClip2`: scrollWidth over clientWidth, 232 px): the state chip leads it and `publisher · summary` follows with an ellipsis; the first line (name, version) is never clipped. No other text of the page is clipped by its own box (the WebKit cluster above is cut by the island).',
     'A spinner (the starting and stopping chips, the Starting button) and the indeterminate bar of the progress are paused at their first frame before the read (`document.getAnimations()`), so a rotated glyph reads as its 16 px box and the sweeping fill (`progFill`) sits one fill width left of its track.',
     'The failed plugin: its service signal is written with `Shell.plugins.report`, with its first automatic retry an hour away (the mock\'s own clock would retry after 2 s, and the plugin would not stay Failed). The signal is written within the 3 s settle window of the mock\'s feedback layer, so the failure is a state the page was opened on: an error notice that names the cause, with Open logs (no Details: the signal has no raw error), the header\'s primary action Retry. Written later it is an event: the lane then shows the recovery operation (an info notice with a spinner and Details).',
