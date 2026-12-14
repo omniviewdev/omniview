@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Density, TextSize, ThemeId, TokenName } from '@omniviewdev/kit';
 
 export type TokenValues = Partial<Record<TokenName, string>>;
@@ -23,10 +23,16 @@ export type PreviewReading = {
   values: TokenValues;
 };
 
+export type PreviewSize = {
+  type: 'kit-preview:size';
+  height: number;
+};
+
 export function Preview({ part, group, name, appearance, overrides, tokenNames, onReadTokens }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const revision = useRef(0);
   const [loadCount, setLoadCount] = useState(0);
+  const [height, setHeight] = useState<number>();
   const { theme, density, textSize } = appearance;
 
   useLayoutEffect(() => {
@@ -41,6 +47,18 @@ export function Preview({ part, group, name, appearance, overrides, tokenNames, 
     window.addEventListener('message', read);
     return () => window.removeEventListener('message', read);
   }, [onReadTokens]);
+
+  useLayoutEffect(() => {
+    function resize(event: MessageEvent<PreviewSize>) {
+      if (
+        event.origin === window.location.origin &&
+        event.source === frame.current?.contentWindow &&
+        event.data?.type === 'kit-preview:size'
+      ) setHeight(event.data.height);
+    }
+    window.addEventListener('message', resize);
+    return () => window.removeEventListener('message', resize);
+  }, []);
 
   useLayoutEffect(() => {
     if (loadCount === 0) return;
@@ -60,6 +78,7 @@ export function Preview({ part, group, name, appearance, overrides, tokenNames, 
     <iframe
       ref={frame}
       className="preview-frame"
+      style={height === undefined ? undefined : { '--content-height': `${height}px` } as CSSProperties}
       title={`${part}: ${name} live preview`}
       src={`${import.meta.env.BASE_URL}frame.html`}
       onLoad={() => setLoadCount((count) => count + 1)}

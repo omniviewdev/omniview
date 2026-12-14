@@ -47,10 +47,10 @@ h2 { margin-top: 7px; font-size: clamp(1.75rem, 4vw, 2.45rem); font-weight: 660;
 .text-link { display: inline-block; margin-top: 8px; color: var(--mint); font-size: .82rem; }
 .text-link:hover { text-decoration: underline; }
 .panel { min-width: 0; margin-top: 19px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
-.canvas { position: relative; border-block: 1px solid var(--line); background: #26282c; }
-.preview-frame { display: block; width: 100%; height: clamp(320px, 54vh, 540px); border: 0; }
-.canvas-badge { position: absolute; top: 11px; left: 12px; display: flex; gap: 7px; align-items: center; border: 1px solid #46544a; border-radius: 5px; padding: 4px 7px; background: #151a17; color: #e5eee7; font: .68rem/1.35 var(--mono); pointer-events: none; }
-.canvas-badge span { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
+.canvas { border-block: 1px solid var(--line); background: #26282c; }
+/* The frame is as tall as its example (the frame reports it as --content-height), within these limits. The floor leaves room for a menu or popover that opens
+   from a small part: the frame clips what it draws. */
+.preview-frame { --frame-min: 240px; --frame-max: 720px; display: block; width: 100%; height: clamp(var(--frame-min), var(--content-height, 240px), var(--frame-max)); border: 0; }
 .source { padding: 13px 16px 15px; }
 .source-heading, .overrides-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
 .source-file { width: min(100%, 28rem); margin-top: 9px; }
@@ -91,17 +91,24 @@ pre { max-width: 100%; overflow: auto; padding: 12px; border: 1px solid var(--li
 .props-group p { margin-top: 7px; color: var(--quiet); font-size: .85rem; }
 .props-table-scroll { margin-top: 9px; overflow-x: auto; scrollbar-color: var(--edge) var(--base); }
 .props-table { width: 100%; min-width: 37rem; table-layout: fixed; border-collapse: collapse; font-size: .83rem; text-align: left; }
-.props-table thead th:nth-child(1) { width: 20%; }
-.props-table thead th:nth-child(2) { width: 27%; }
-.props-table thead th:nth-child(3) { width: 5rem; }
-.props-table thead th:nth-child(4) { width: 16%; }
+.props-table .col-prop { width: 20%; }
+.props-table .col-type { width: 27%; }
+.props-table .col-required { width: 5rem; }
+.props-table .col-default { width: 16%; }
 .props-table th, .props-table td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .props-table tr > :first-child { position: sticky; left: 0; background: var(--panel); }
 .props-table td { color: var(--quiet); }
 .props-table code { font-size: .92em; }
+.props-table .description code { padding: 1px 4px; border-radius: 4px; background: var(--deep); }
 .props-table tbody th { color: var(--mint); }
 .props-scroll-note { display: none; }
 
+.not-found { padding-block: clamp(28px, 8vw, 72px); }
+.not-found h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -.04em; }
+.not-found .summary { margin-top: 10px; }
+.not-found .summary code { color: var(--mint); }
+.not-found .section-intro { margin-top: 18px; }
+.not-found-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 0; padding: 0; list-style: none; }
 .guidance { max-width: 70ch; margin: 17px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
 .guidance li { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); color: var(--quiet); }
 .guidance li::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--mint); }

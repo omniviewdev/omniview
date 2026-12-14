@@ -350,8 +350,8 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
           aria-labelledby={`${section === 'tokens' ? 'tokens' : 'playground'}-title`}
           hidden={section !== 'playground' && section !== 'tokens'}
         >
-          <h2 id="playground-title" tabIndex={-1} className="surface-title" hidden={section !== 'playground'}>Playground</h2>
-          <h2 id="tokens-title" tabIndex={-1} className="surface-title" hidden={section !== 'tokens'}>Token inspector</h2>
+          <h2 id="playground-title" tabIndex={-1} className="sr-only" hidden={section !== 'playground'}>Playground</h2>
+          <h2 id="tokens-title" tabIndex={-1} className="sr-only" hidden={section !== 'tokens'}>Token inspector</h2>
           <div className="playground panel">
             <div className="preview-toolbar">
               <Field label="Example" layout="stacked">
@@ -373,7 +373,6 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
               </details>
             </div>
             <div id="live-preview" className="canvas">
-              <span className="canvas-badge" aria-hidden="true"><span /> Live preview</span>
               <Preview part={part} group={example.group} name={example.name} appearance={appearance} overrides={overrides} tokenNames={tokenNames} onReadTokens={setResolved} />
             </div>
             <div className="example-notes" hidden={section !== 'playground'}>
@@ -390,14 +389,14 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
         </section>
         {section === 'source' && (
           <section id="source" aria-labelledby="source-title">
-            <h2 id="source-title" tabIndex={-1} className="surface-title">Example source</h2>
+            <h2 id="source-title" tabIndex={-1} className="sr-only">Example source</h2>
             <p className="section-intro">{exampleOptions.find(({ value }) => value === String(exampleIndex))?.label}</p>
             <ExampleSource key={example.source} path={example.source} />
           </section>
         )}
         {section === 'props' && (
           <section id="props" aria-labelledby="props-title">
-            <h2 id="props-title" tabIndex={-1} className="surface-title">Props reference</h2>
+            <h2 id="props-title" tabIndex={-1} className="sr-only">Props reference</h2>
             {propGroups.length > 0 ? (
               <>
                 <p className="section-intro props-scroll-note">Swipe or scroll across wide tables to see all columns.</p>
@@ -408,13 +407,44 @@ function ComponentDoc({ part, revision, catalogPart, appearance, setAppearance }
         )}
         {section === 'usage' && (
           <section id="usage" aria-labelledby="usage-title">
-            <h2 id="usage-title" tabIndex={-1} className="surface-title">Usage guidance</h2>
+            <h2 id="usage-title" tabIndex={-1} className="sr-only">Usage guidance</h2>
             <ul className="guidance">
               {guide.guidance.map((tip) => <li key={tip}>{tip}</li>)}
             </ul>
           </section>
         )}
       </div>
+    </article>
+  );
+}
+
+function NotFound({ name, parts, onSelect }: { name: string; parts: string[]; onSelect: (part: string) => void }) {
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const similar = key ? parts.filter((part) => {
+    const candidate = part.toLowerCase();
+    return candidate.includes(key) || key.includes(candidate);
+  }).slice(0, 6) : [];
+
+  return (
+    <article className="doc not-found" role="alert">
+      <h1 id="component-title" tabIndex={-1}>Component not found</h1>
+      <p className="summary">The Kit has no component named <code>{name}</code>.</p>
+      {similar.length > 0 ? (
+        <>
+          <p className="section-intro">Did you mean:</p>
+          <ul className="not-found-links">
+            {similar.map((part) => (
+              <li key={part}>
+                <a className="text-link" href={componentHref(part)} onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                  event.preventDefault();
+                  onSelect(part);
+                }}>{part}</a>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <p className="section-intro">Pick a component from the list.</p>}
     </article>
   );
 }
@@ -427,7 +457,9 @@ function App() {
   const moveFocus = useRef(false);
   const rail = useRef<HTMLElement>(null);
   const parts = catalog ? Object.keys(catalog.parts) : [];
-  const part = requested && parts.includes(requested) ? requested : parts[0];
+  // A name matches whatever its case: `?component=datatable` is DataTable. No name at all is the first component; a name that matches none is "not found".
+  const part = requested ? parts.find((name) => name.toLowerCase() === requested.toLowerCase()) : parts[0];
+  const missing = catalog && requested && !part ? requested : undefined;
   const selectedPart = part ? catalog?.parts[part] : undefined;
 
   useEffect(() => {
@@ -439,8 +471,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.title = part ? `${part} · Omniview Kit` : 'Omniview Kit';
-  }, [part]);
+    document.title = part ? `${part} · Omniview Kit` : missing ? 'Component not found · Omniview Kit' : 'Omniview Kit';
+  }, [part, missing]);
+
+  useEffect(() => {
+    // Show the name the page uses, not the case the link had.
+    if (part && requested && part !== requested) history.replaceState(null, '', `${componentHref(part)}${window.location.hash}`);
+  }, [part, requested]);
 
   useLayoutEffect(() => {
     if (moveFocus.current) {
@@ -489,6 +526,7 @@ function App() {
       <main id="main" className="shell main-shell" tabIndex={-1}>
         <ComponentRail railRef={rail} parts={parts} part={part} onSelect={navigate} />
         {!result ? <p className="load-status" role="status">Loading the component catalog…</p>
+          : catalog && missing !== undefined ? <NotFound name={missing} parts={parts} onSelect={navigate} />
           : catalog && part && selectedPart ? <ComponentDoc key={part} part={part} revision={catalog.revision} catalogPart={selectedPart} appearance={appearance} setAppearance={setAppearance} />
           : <p className="load-status" role="alert">Component catalog unavailable.</p>}
       </main>

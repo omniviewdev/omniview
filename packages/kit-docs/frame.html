@@ -5,21 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Omniview Kit live preview</title>
     <style>
-      html, body, #root { height: 100%; }
       body { margin: 0; }
+      /* The frame is as tall as .canvas-stage. The main element fills any extra height the page gives the frame, in the same surface. */
       .canvas-content {
         box-sizing: border-box;
-        width: 100%;
-        height: 100%;
-        padding: 16px;
+        min-height: 100vh;
         display: flex;
         flex-direction: column;
-        justify-content: safe center;
-        background-image: radial-gradient(var(--ov-border-control) 0.8px, transparent 0.8px);
-        background-size: 17px 17px;
-        background-position: center;
+        justify-content: center;
+        background: var(--ov-bg-island);
       }
-      .canvas-content > * { flex-shrink: 0; min-width: 0; }
+      /* A part that sits in a line of text (a button, a chip) keeps its own width and is centred by the stage; a part that is a block (a table, a card, a header)
+         fills the stage's width, as it does on a page, or is centred if it has a width of its own. The stage lets the part's own display decide, so it is not a flex container. */
+      .canvas-stage {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 24px 16px;
+        text-align: center;
+      }
+      .canvas-stage > * { margin-inline: auto; text-align: start; vertical-align: middle; }
     </style>
   </head>
   <body>

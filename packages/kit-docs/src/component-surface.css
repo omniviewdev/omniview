@@ -92,7 +92,6 @@
   gap: 8px;
 }
 .component-surface .canvas { scroll-margin-top: calc(var(--section-nav-height) + 8px); }
-.component-surface .preview-frame { height: clamp(240px, 44svh, 420px); }
 .example-notes { padding: 9px 12px 12px; color: var(--quiet); font-size: .88rem; }
 .example-notes a:first-child { margin-top: 0; }
 .token-workspace { min-width: 0; margin-top: 12px; }
@@ -124,7 +123,7 @@
     z-index: 1;
   }
   .preview-workspace--tokens { --token-preview-height: clamp(125px, 25svh, 200px); }
-  .preview-workspace--tokens .preview-frame { height: var(--token-preview-height); }
+  .preview-workspace--tokens .preview-frame { --frame-min: 0px; --frame-max: var(--token-preview-height); }
   .preview-workspace--tokens:has(.appearance-disclosure:not([open])) .token-workspace :is(button, input, a, [tabindex]) {
     scroll-margin-top: calc(var(--section-nav-height) + var(--token-preview-height) + 85px);
   }
@@ -136,7 +135,5 @@
   .component-heading .summary { font-size: .86rem; }
   .component-sections a { justify-content: center; flex: 1 0 auto; font-size: .79rem; }
   .preview-toolbar { grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; }
-  .component-surface .preview-frame { height: 240px; }
   .preview-workspace--tokens { --token-preview-height: 144px; }
-  .preview-workspace--tokens .preview-frame { height: var(--token-preview-height); }
 }
