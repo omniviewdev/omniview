@@ -70,7 +70,7 @@ const OBJECTS = [
 ];
 const oracle = (over = {}) => expectedOverview({ pods: PODS, objects: OBJECTS, version: 'v1.35.0', server: SERVER, now: NOW, ...over });
 
-// What the page printed once it had settled (the in-page reading of parity.mjs: the tabs of the strip, the headings, the sidebar's current entries, the items of the summary line, each section as its rows of text).
+// What the page printed once it had settled (the in-page reading of parity.mjs: the tabs of the strip, the headings, the sidebar's current entries, each section as its rows of text).
 const SETTLED = {
   // The plugin's landing, where the press on the connection was made and which stays, and the Overview that press opened in a new tab (a tab's name is its title, then the connection's name).
   tabs: [
@@ -79,7 +79,6 @@ const SETTLED = {
   ],
   headings: ['kind-hm3-pin'],
   current: ['Overview'],
-  summary: ['Needs attention', '4 failing'],
   sections: [
     {
       id: 'attention',
@@ -154,13 +153,12 @@ test('readFigure reads a cell of the Workloads table as the page words it', () =
   assert.deepEqual(readFigure('whatever'), { text: 'whatever', kind: 'other' });
 });
 
-test('readOverview reads a settled page: the tab, the one heading, the current entry, the summary, the three sections', () => {
+test('readOverview reads a settled page: the tab, the one heading, the current entry, the three sections', () => {
   const read = readOverview(SETTLED);
   assert.deepEqual(read.tabs, SETTLED.tabs);
   assert.deepEqual(read.headings, ['kind-hm3-pin']);
   assert.deepEqual(read.current, ['Overview']);
   assert.deepEqual(read.sections, ['attention', 'workloads', 'cluster']);
-  assert.deepEqual(read.summary, { text: 'Needs attention · 4 failing', checking: false, everything: false, failing: 4 });
   assert.deepEqual(read.workloads.map((entry) => [entry.kind, entry.status, entry.total.text, entry.failing.kind]), [
     ['Pods', 'Needs attention', '25', 'count'],
     ['Deployments', 'Healthy', '5', 'none'],
@@ -210,8 +208,7 @@ test('readOverview reads a Node, which lives in no namespace, and keeps a row it
 });
 
 test('readOverview reads a page that draws no Overview as a page with no sections, never as an empty Overview', () => {
-  const list = readOverview({ tabs: [{ title: 'Pods', name: 'Pods', selected: true }], headings: [], current: ['Pods'], summary: null, sections: [] });
-  assert.equal(list.summary, null);
+  const list = readOverview({ tabs: [{ title: 'Pods', name: 'Pods', selected: true }], headings: [], current: ['Pods'], sections: [] });
   assert.equal(list.attention, null);
   assert.equal(list.workloads, null);
   assert.equal(list.cluster, null);
@@ -231,7 +228,6 @@ test('expectedOverview counts the kinds as kubectl lists them and names what fai
     assert.deepEqual(expected.failing[kind], [], kind);
   }
   assert.equal(expected.failingCount, 4);
-  assert.equal(expected.summary, 'Needs attention · 4 failing');
   assert.deepEqual(expected.cluster, [
     ['Kubernetes version', 'v1.35.0'],
     ['Nodes', '1 · 1 ready'],
@@ -240,14 +236,13 @@ test('expectedOverview counts the kinds as kubectl lists them and names what fai
   ]);
 });
 
-test('a cluster where nothing fails says Everything is running, and a thousand objects are grouped as the page groups them', () => {
+test('a cluster where nothing fails counts none, and a thousand objects are counted as the page counts them', () => {
   const quiet = oracle({ pods: PODS.filter((entry) => !['Error', 'ErrImagePull', 'CrashLoopBackOff'].includes(entry.status)), objects: OBJECTS.filter((entry) => entry.metadata.name !== 'broken-migration') });
   assert.equal(quiet.failingCount, 0);
-  assert.equal(quiet.summary, 'Everything is running');
   const many = Array.from({ length: 1234 }, (_, index) => ({ name: `ns/pod-${String(index)}`, ready: '1/1', status: 'Running' }));
   assert.equal(oracle({ pods: many }).totals.Pods, 1234);
   const failing = Array.from({ length: 1234 }, (_, index) => ({ name: `ns/pod-${String(index)}`, ready: '0/1', status: 'Error' }));
-  assert.equal(oracle({ pods: failing, objects: [] }).summary, 'Needs attention · 1,234 failing');
+  assert.equal(oracle({ pods: failing, objects: [] }).failingCount, 1234);
 });
 
 test('a Pod fails by kubectl\'s own STATUS word, and a Pod that runs with a container not ready; a Pod that only stays Pending, or finished, does not', () => {
@@ -330,10 +325,9 @@ test('a page that says what kubectl says agrees', () => {
   assert.deepEqual(problemsOf(SETTLED), []);
 });
 
-test('a cluster where nothing fails has no Needs attention section and says Everything is running', () => {
+test('a cluster where nothing fails has no Needs attention section', () => {
   const quiet = oracle({ pods: PODS.filter((entry) => !['Error', 'ErrImagePull', 'CrashLoopBackOff'].includes(entry.status)), objects: OBJECTS.filter((entry) => entry.metadata.name !== 'broken-migration') });
   const dom = seeded((value) => {
-    value.summary = ['Everything is running'];
     value.sections = value.sections.filter((entry) => entry.id !== 'attention');
     row(value, 'workloads', 'Pods').splice(1, 3, 'Healthy', '22', 'None failing');
     row(value, 'workloads', 'Jobs').splice(1, 3, 'Healthy', '1', 'None failing');
@@ -450,13 +444,6 @@ test('control sections: a Needs attention section where nothing fails, and none 
   assert.match(problemsOf(SETTLED, quiet).join('\n'), /^sections: the page draws attention, workloads, cluster, wanted workloads, cluster$/m);
 });
 
-test('control summary: Everything is running where kubectl lists failing objects, the wrong count, no summary and a summary still checking are each reported', () => {
-  assert.match(problemsOf(seeded((dom) => (dom.summary = ['Everything is running']))).join('\n'), /^summary: the page says "Everything is running", wanted "Needs attention · 4 failing"$/m);
-  assert.match(problemsOf(seeded((dom) => (dom.summary = ['Needs attention', '3 failing']))).join('\n'), /^summary: the page says "Needs attention · 3 failing", wanted "Needs attention · 4 failing"$/m);
-  assert.match(problemsOf(seeded((dom) => (dom.summary = null))).join('\n'), /^summary: the page draws no summary line, wanted "Needs attention · 4 failing"$/m);
-  assert.match(problemsOf(seeded((dom) => (dom.summary = ['Checking', 'Not checked in full yet: Pods']))).join('\n'), /^summary: the page says "Checking · Not checked in full yet: Pods", wanted "Needs attention · 4 failing"$/m);
-});
-
 test('control tab: no tab, the landing alone, the Overview alone, another page\'s tab, a third tab, the tabs the other way round and an Overview that is not on screen are each reported by the tab rule', () => {
   const landing = { title: 'Kubernetes', name: 'Kubernetes', selected: false };
   const overview = { title: 'Overview', name: 'Overview, kind-hm3-pin', selected: true };
@@ -493,11 +480,11 @@ test('control sidebar: another entry current, none, and two are each reported by
 });
 
 test('control: the page of the plugin before the Overview, a list of Pods, and the plugin\'s landing where the connection was never opened are reported by every rule that can see them, and pass none', () => {
-  const pods = { tabs: [{ title: 'Pods', name: 'Pods', selected: true }], headings: [], current: ['Pods'], summary: null, sections: [] };
-  const landing = { tabs: [{ title: 'Kubernetes', name: 'Kubernetes', selected: true }], headings: ['Kubernetes'], current: [], summary: null, sections: [] };
+  const pods = { tabs: [{ title: 'Pods', name: 'Pods', selected: true }], headings: [], current: ['Pods'], sections: [] };
+  const landing = { tabs: [{ title: 'Kubernetes', name: 'Kubernetes', selected: true }], headings: ['Kubernetes'], current: [], sections: [] };
   for (const dom of [pods, landing]) {
     const problems = problemsOf(dom);
-    for (const rule of ['tab', 'heading', 'sidebar', 'sections', 'summary']) {
+    for (const rule of ['tab', 'heading', 'sidebar', 'sections']) {
       assert.match(problems.join('\n'), new RegExp(`^${rule}: `, 'm'), rule);
     }
   }
@@ -505,40 +492,34 @@ test('control: the page of the plugin before the Overview, a list of Pods, and t
 
 // --- the frames while it loads ----------------------------------------------------------------------------------------------------------------------------------------
 
-const LOADING_SUMMARY = ['Checking', 'Not checked in full yet: Pods, Deployments, StatefulSets, DaemonSets, Jobs, PersistentVolumeClaims, Nodes'];
 const workloads = (...rows) => ({ id: 'workloads', title: 'Workloads', countText: '', kind: 'table', head: ['Kind', 'Status', 'Total', 'Failing'], rows });
 const cluster = (...rows) => ({ id: 'cluster', title: 'Cluster', countText: '', kind: 'kv', rows });
-const frame = (summary, table, rows) => ({ tabs: SETTLED.tabs, headings: ['kind-hm3-pin'], current: ['Overview'], summary, sections: [workloads(...table), cluster(...rows)] });
+const frame = (table, rows) => ({ tabs: SETTLED.tabs, headings: ['kind-hm3-pin'], current: ['Overview'], sections: [workloads(...table), cluster(...rows)] });
 const NOTHING_YET = WORKLOAD_KINDS.map((kind) => [kind, 'Loading', '—', '—']);
 const LOADING_ROWS = CLUSTER_LABELS.map((label) => [label, 'Loading']);
 
 // What the page printed, in the order it printed it, between the press and the settled page (a real run: the host's own connection start, then each kind's first page, then its whole set).
 const REAL_FRAMES = [
-  frame(LOADING_SUMMARY, NOTHING_YET, LOADING_ROWS),
-  frame(LOADING_SUMMARY, NOTHING_YET, [['Kubernetes version', 'v1.35.0'], ['Nodes', 'Loading'], ['Namespaces', 'Loading'], ['API server', SERVER]]),
+  frame(NOTHING_YET, LOADING_ROWS),
+  frame(NOTHING_YET, [['Kubernetes version', 'v1.35.0'], ['Nodes', 'Loading'], ['Namespaces', 'Loading'], ['API server', SERVER]]),
   frame(
-    LOADING_SUMMARY,
     [['Pods', 'Loading', '9', 'Not checked'], ['Deployments', 'Loading', '2', 'Not checked'], ['StatefulSets', 'Loading', '0', '—'], ['DaemonSets', 'Loading', '2', 'Not checked'], ['Jobs', 'Loading', '0', '—'], ['CronJobs', 'Loading', '0', '—']],
     [['Kubernetes version', 'v1.35.0'], ['Nodes', 'Loading'], ['Namespaces', 'Loading'], ['API server', SERVER]],
   ),
   frame(
-    LOADING_SUMMARY,
     [['Pods', 'Loading', '9', 'Not checked'], ['Deployments', 'Loading', '2', 'Not checked'], ['StatefulSets', 'Loading', '0', '—'], ['DaemonSets', 'Loading', '2', 'Not checked'], ['Jobs', 'Loading', '0', '—'], ['CronJobs', 'Loading', '0', '—']],
     [['Kubernetes version', 'v1.35.0'], ['Nodes', '1 · 1 of the first 1 ready'], ['Namespaces', '5'], ['API server', SERVER]],
   ),
   frame(
-    ['Checking', 'Not checked in full yet: Pods, StatefulSets, PersistentVolumeClaims, Nodes'],
     [['Pods', 'Loading', '9', 'Not checked'], ['Deployments', 'Healthy', '2', 'None failing'], ['StatefulSets', 'Loading', '0', '—'], ['DaemonSets', 'Healthy', '2', 'None failing'], ['Jobs', 'Healthy', '0', 'None failing'], ['CronJobs', 'Healthy', '0', 'None failing']],
     [['Kubernetes version', 'v1.35.0'], ['Nodes', '1 · 1 of the first 1 ready'], ['Namespaces', '5'], ['API server', SERVER]],
   ),
   // Where the fixture fails, a kind that has a failing object says so before its whole set is here: Needs attention, over a count that is at least that many.
   frame(
-    ['Checking', 'Not checked in full yet: Pods, Jobs'],
     [['Pods', 'Needs attention', '25', '3+'], ['Deployments', 'Loading', '5', 'Not checked'], ['StatefulSets', 'Loading', '1', 'Not checked'], ['DaemonSets', 'Loading', '3', 'Not checked'], ['Jobs', 'Needs attention', '2', '1+'], ['CronJobs', 'Loading', '0', '—']],
     [['Kubernetes version', 'v1.35.0'], ['Nodes', '1 · 1 ready'], ['Namespaces', '8'], ['API server', SERVER]],
   ),
   frame(
-    ['Everything is running'],
     WORKLOAD_KINDS.map((kind, index) => [kind, 'Healthy', ['9', '2', '0', '2', '0', '0'][index], 'None failing']),
     [['Kubernetes version', 'v1.35.0'], ['Nodes', '1 · 1 ready'], ['Namespaces', '5'], ['API server', SERVER]],
   ),
@@ -550,9 +531,13 @@ test('the frames a real page printed while it loaded break no rule: a dash, Not 
   }
 });
 
-test('a frame is settled when its summary has stopped checking; a frame that draws no summary is not', () => {
+test('a frame is settled when it draws the Workloads table and the Cluster section and no row of either says Loading; a frame that draws either section short is not', () => {
   assert.deepEqual(REAL_FRAMES.map((dom) => isSettled(readOverview(dom))), [false, false, false, false, false, false, true]);
   assert.equal(isSettled(readOverview(SETTLED)), true);
+  for (const id of ['workloads', 'cluster']) {
+    assert.equal(isSettled(readOverview(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== id))))), false, id);
+  }
+  assert.equal(isSettled(readOverview(seeded((dom) => (row(dom, 'cluster', 'Nodes')[1] = 'Loading')))), false);
 });
 
 test('a row that says Loading in a frame is counted: the frames of a real page, and the samples that read them', () => {
@@ -584,19 +569,6 @@ test('control loading: a number, a count of failing objects and a zero on a row 
 test('control loading: a Cluster row that says Loading beside a number is reported by the loading rule', () => {
   const problems = frameProblems(readOverview(seeded((dom) => (row(dom, 'cluster', 'Nodes')[1] = 'Loading 0'), REAL_FRAMES[2])));
   assert.deepEqual(problems, ['loading: the Cluster row Nodes says Loading and shows a number ("Loading 0")']);
-});
-
-test('control loading: Everything is running while a row says Loading is reported by the loading rule, and names the rows', () => {
-  const inFlight = seeded((dom) => {
-    dom.summary = ['Everything is running'];
-    row(dom, 'workloads', 'CronJobs').splice(1, 3, 'Loading', '0', '—');
-  }, REAL_FRAMES[6]);
-  assert.deepEqual(frameProblems(readOverview(inFlight)), ['loading: the summary says "Everything is running" while CronJobs says Loading']);
-  const cluster = seeded((dom) => {
-    dom.summary = ['Everything is running'];
-    row(dom, 'cluster', 'Nodes')[1] = 'Loading';
-  }, REAL_FRAMES[6]);
-  assert.deepEqual(frameProblems(readOverview(cluster)), ['loading: the summary says "Everything is running" while Nodes says Loading']);
 });
 
 test('control loading: the settled comparison holds the frame rules too, so a settled page that says a zero for a row that says Loading is not an agreement', () => {
