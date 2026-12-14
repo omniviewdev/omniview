@@ -22,6 +22,8 @@ export type ProblemReport = (provider: string, message: string) => void;
 export type ProviderOptions = {
   /** The glyph of the plugin's entry in the rail: how the palette draws the plugin's chip. */
   readonly icon: string | undefined;
+  /** The brand of the plugin's entry in the rail, which its chip draws the mark of in place of the glyph. */
+  readonly brand?: string | undefined;
   readonly report: ProblemReport;
 };
 
@@ -79,6 +81,7 @@ function providerOf(entry: Ready, local: string, declared: PaletteProviderV1, op
     plugin,
     pluginName,
     pluginIcon: options.icon,
+    ...(options.brand === undefined ? {} : { pluginBrand: options.brand }),
     title,
     section: { id: local, title, kind: declared.filter ?? 'goto' },
     ...(declared.supports === undefined ? {} : { supports: (scope: PaletteScope): boolean => declared.supports?.(scopeOf(scope)) !== false }),

@@ -41,6 +41,8 @@ export type ShellRailEntry = {
   readonly icon: IconName;
   /** The entry's own image, a path on the window's origin that the host serves (the plugin's icon). Absent: the entry draws `icon`. */
   readonly image?: string | undefined;
+  /** The brand the entry is the product of: its mark is drawn in place of `icon` while there is no image, or it cannot be loaded. */
+  readonly brand?: string | undefined;
   /** What has happened to the place, as a badge on its mark: it is never replaced by one (the plugin that did not load is still drawn as itself). Absent: nothing to say. */
   readonly status?: StatusRole | undefined;
   /** What is wrong with the place, in a sentence of its own (a plugin that did not load): the tip says it under the name, so the problem is found from the rail by hover, by focus and by a screen reader. */

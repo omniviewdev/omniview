@@ -944,11 +944,12 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
       : {
         label: 'Plugins',
         moreLabel: 'More plugins',
-        entries: listed.map(({ id, label, icon, image, status, problem }) => ({
+        entries: listed.map(({ id, label, icon, image, brand, status, problem }) => ({
           id,
           label,
           icon,
           ...(image === undefined ? {} : { image }),
+          ...(brand === undefined ? {} : { brand }),
           ...(status === undefined ? {} : { status }),
           ...(problem === undefined ? {} : { problem }),
           ...(hidden.has(id) ? { hidden: true as const } : {}),

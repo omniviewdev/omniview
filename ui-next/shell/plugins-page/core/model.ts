@@ -69,7 +69,7 @@ type Placed = { readonly icon: IconName; readonly accent: ShellAccent | undefine
  * What stands for a plugin in a row and in the header: its own icon (`image`, where the host serves it) and, while it has none or it cannot be loaded, the glyph and the colour of the rail's entry; and what has happened to the plugin as a badge on it
  * (`status`: a fault, work under way, running with errors; none for a plugin that runs or that the person turned off). The icon stays whatever the state: the state is a badge on it, and the plugin is found by its mark in a state as in any other.
  */
-export type Tile = Placed & { readonly image: string | undefined; readonly status: StatusRole | undefined };
+export type Tile = Placed & { readonly image: string | undefined; readonly brand?: string | undefined; readonly status: StatusRole | undefined };
 
 /** One plugin as the list draws it. The same object until something it says changes. */
 export type RowView = {
@@ -139,6 +139,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.archiveProvenance?.verifiedSHA256 === b.archiveProvenance?.verifiedSHA256 &&
     a.declarationsKnown === b.declarationsKnown &&
     a.iconUrl === b.iconUrl &&
+    a.brand === b.brand &&
     a.description === b.description &&
     a.publisher === b.publisher &&
     a.license === b.license &&
@@ -165,7 +166,7 @@ const reasonOf = (availability: Availability): string => (availability.available
 const sameActions = (a: Actions, b: Actions): boolean => (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every((name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]));
 
 const sameRow = (a: RowView, b: RowView): boolean =>
-  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
+  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.brand === b.tile.brand && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
 
 const NEUTRAL_TILE: Placed = { icon: DEFAULT_RAIL_ICON, accent: undefined };
 
@@ -259,7 +260,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     return {
       id,
       plugin: installed,
-      tile: { icon, accent, image: installed.iconUrl === '' ? undefined : installed.iconUrl, status: badgeOf(state) },
+      tile: { icon, accent, image: installed.iconUrl === '' ? undefined : installed.iconUrl, ...(installed.brand === undefined ? {} : { brand: installed.brand }), status: badgeOf(state) },
       state,
       op,
       actions: actionsOf(installed, state, op),

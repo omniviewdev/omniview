@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { BrandMark } from '../BrandMark/BrandMark';
 import { isIconName } from '../Icon';
 import { KeyValue, type KeyValueRow } from '../KeyValue';
-import { KindTile, type KindTileTone } from '../KindTile';
+import type { KindTileTone } from '../KindTile';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { Text } from '../Text';
@@ -16,6 +17,8 @@ export type TabTooltipPlugin = {
   readonly icon?: string | undefined;
   /** The hue the glyph is drawn in. Default: the icon colour. */
   readonly tone?: KindTileTone | undefined;
+  /** The id of the brand the plugin is the product of (`BRAND_MARK_IDS`): its mark is drawn in place of the glyph. An id the kit has no mark for is no brand. */
+  readonly brand?: string | undefined;
 };
 
 /** The connection a tab is read in: the name a person knows it by, and its key in the window's visual store. */
@@ -123,7 +126,7 @@ export function TabTooltip({ title, glyph, subject, plugin, connection, rows, pa
       {subject === undefined || subject === null ? null : <div className={styles.line}>{subject}</div>}
       {plugin === undefined || plugin.name === '' ? null : (
         <div className={styles.line} data-ov-part="plugin">
-          <KindTile icon={plugin.icon !== undefined && isIconName(plugin.icon) ? plugin.icon : 'package'} tone={plugin.tone} size={20} />
+          <BrandMark brand={plugin.brand} icon={plugin.icon !== undefined && isIconName(plugin.icon) ? plugin.icon : 'package'} tone={plugin.tone} size={20} />
           <span className={styles.name}>{plugin.name}</span>
         </div>
       )}

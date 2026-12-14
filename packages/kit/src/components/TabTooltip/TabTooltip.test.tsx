@@ -53,6 +53,14 @@ describe('TabTooltip', () => {
     expect(container.querySelector('[data-ov-part="plugin"]')).toBeNull();
   });
 
+  it('draws the mark of the brand the plugin is the product of in place of its glyph, and the glyph for a brand the kit has no mark for', () => {
+    const { container, rerender } = render(<TabTooltip title="x" plugin={{ name: 'PostgreSQL', icon: 'package', brand: 'postgresql' }} />);
+    expect(container.querySelector('[data-ov-part="plugin"] [data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(container.querySelector('[data-ov-part="plugin"] [data-ov-glyph]')).toBeNull();
+    rerender(<TabTooltip title="x" plugin={{ name: 'Docker', icon: 'package', brand: 'docker' }} />);
+    expect(container.querySelector('[data-ov-part="plugin"] [data-ov-glyph]')).toHaveProperty('dataset.ovGlyph', 'package');
+  });
+
   it('draws a connection by its name and says no row for one that has none: a key is never drawn', () => {
     const { container, rerender } = render(<TabTooltip title="x" connection={{ name: 'north-yard' }} />);
     expect(rowsOf(container)).toEqual([['Connection', 'north-yard']]);

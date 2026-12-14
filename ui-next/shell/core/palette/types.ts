@@ -98,6 +98,8 @@ export type Chip = {
   readonly plugin: string;
   readonly noun: string;
   readonly icon: string;
+  /** The brand mark the chip draws in place of `icon` (the plugin's, when it is the product of a brand the kit has a mark for). */
+  readonly brand?: string | undefined;
 };
 
 /** What a provider is asked in: the plugin the palette is narrowed to, the chips under it, and the kind filter. */
@@ -180,6 +182,8 @@ export type Provider = {
   /** How a chip and a source name the plugin. Default: its id. */
   readonly pluginName?: string | undefined;
   readonly pluginIcon?: string | undefined;
+  /** The brand the plugin is the product of (the kit's brand mark ids): its chip draws the brand's mark in place of `pluginIcon`. */
+  readonly pluginBrand?: string | undefined;
   /** What the source is called in a status run and in the Sources list ("Resources"). Default: its id. */
   readonly title?: string | undefined;
   readonly section: BuiltinSection | CustomSection;

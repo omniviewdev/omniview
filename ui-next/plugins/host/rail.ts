@@ -19,6 +19,8 @@ export type RailEntry = {
   readonly icon: IconName;
   /** The plugin's own icon: where the host serves it (`PluginDescriptor.iconUrl`). It is the entry's mark whenever it is there; `icon` is what draws while it is not, or cannot be loaded. */
   readonly image?: string | undefined;
+  /** The brand the plugin is the product of (`PluginDescriptor.brand`): its mark is drawn in place of `icon` while there is no image, or it cannot be loaded. */
+  readonly brand?: string | undefined;
   /** The contribution's `rail.order`, if it gave one: where the entry sits among the entries the host has not placed. */
   readonly order: number | undefined;
   /** Where the host's rail puts the plugin (`PluginEntry.place`), if it has placed it. */
@@ -39,6 +41,7 @@ const entryOf = (entry: PluginEntry & { readonly phase: 'ready' }): RailEntry =>
     label: declared?.label ?? plugin.name,
     icon: declared !== undefined && isIconName(declared.icon) ? declared.icon : DEFAULT_RAIL_ICON,
     ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
+    ...(entry.brand === undefined ? {} : { brand: entry.brand }),
     order: declared?.order,
     place: entry.place,
     accent: plugin.accent,
@@ -116,6 +119,7 @@ export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] 
         label: `${entry.name}, ${words.label}`,
         icon: DEFAULT_RAIL_ICON,
         ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
+        ...(entry.brand === undefined ? {} : { brand: entry.brand }),
         order: undefined,
         place: entry.place,
         accent: undefined,

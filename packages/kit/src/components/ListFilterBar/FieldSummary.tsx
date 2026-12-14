@@ -31,7 +31,7 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
   }
 
   if ('icon' in left) {
-    return 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image;
+    return 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image && left.brand === right.brand;
   }
 
   if (!('role' in right) || left.role !== right.role || left.queued !== right.queued) {

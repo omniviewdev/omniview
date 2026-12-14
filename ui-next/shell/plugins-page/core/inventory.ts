@@ -1,3 +1,4 @@
+import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
@@ -65,6 +66,7 @@ export function pluginWebAddress(text: unknown): string {
 export function installedOf(entry: InventoryEntry): Installed {
   const { metadata } = entry;
   const name = bounded(metadata.name, BOUNDS.name);
+  const brand = brandMarkOfIconName(metadata.icon);
   return {
     id: entry.id,
     name: name === '' ? entry.id : name,
@@ -84,6 +86,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     iconUrl: typeof entry.iconUrl === 'string' ? entry.iconUrl : '',
+    ...(brand === undefined ? {} : { brand }),
     hasSettings: entry.capabilities?.includes('settings') === true,
     builtin: entry.origin === 'builtin',
     enabled: entry.enabled,

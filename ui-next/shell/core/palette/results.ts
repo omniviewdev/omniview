@@ -15,6 +15,7 @@ export type Owner = {
   readonly plugin: string;
   readonly pluginName?: string | undefined;
   readonly pluginIcon?: string | undefined;
+  readonly pluginBrand?: string | undefined;
   readonly section: SectionId;
 };
 

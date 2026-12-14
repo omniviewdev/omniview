@@ -348,6 +348,43 @@ describe('the PluginIcon stylesheet', () => {
   });
 });
 
+describe('PluginIcon brand mark', () => {
+  it('draws the mark of the brand in place of the glyph while there is no image, over no tint, in the box of the icon', () => {
+    const { container } = render(<PluginIcon brand="postgresql" fallback="package" size={24} tint tone="blue" />);
+    const root = rootOf(container);
+    expect(faceOf(root).getAttribute('data-ov-face')).toBe('brand');
+    expect(root.querySelector('svg')).toBeNull();
+    const mark = root.querySelector('[data-ov-brand]')!;
+    expect(mark.getAttribute('data-ov-brand')).toBe('postgresql');
+    expect(mark.getAttribute('data-ov-size')).toBe('24');
+    expect(root.querySelectorAll('img')).toHaveLength(2);
+    expect(root.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('is the plugin\'s own image first, and the mark where the image cannot be loaded, and never the glyph of a brand the kit has', () => {
+    const { container } = render(<PluginIcon src="/_/plugins/postgresql/icon?v=1" brand="postgresql" fallback="package" />);
+    const root = rootOf(container);
+    expect(faceOf(root).getAttribute('data-ov-face')).toBe('image');
+    fireEvent.error(root.querySelector('img')!);
+    expect(faceOf(root).getAttribute('data-ov-face')).toBe('brand');
+    expect(root.querySelector('svg')).toBeNull();
+  });
+
+  it('draws the glyph for a brand the kit has no mark for, and for none', () => {
+    for (const brand of ['docker', '', undefined]) {
+      const { container, unmount } = render(<PluginIcon brand={brand} fallback="package" />);
+      expect(faceOf(rootOf(container)).getAttribute('data-ov-face'), String(brand)).toBe('glyph');
+      expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('package');
+      unmount();
+    }
+  });
+
+  it('is drawn at the largest mark of the scale in the box of 28, which is the box of 24 with room', () => {
+    const { container } = render(<PluginIcon brand="postgresql" fallback="database" size={28} />);
+    expect(container.querySelector('[data-ov-brand]')?.getAttribute('data-ov-size')).toBe('24');
+  });
+});
+
 describe('the examples', () => {
   it.each(Object.entries(examples))('draws %s', (_name, Example) => {
     const { container, unmount } = render(<Example />);

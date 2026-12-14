@@ -1,4 +1,4 @@
-import { Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
+import { brandMarkOfIconName, Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
 import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { press, stopOf, toggled, visibleRows } from '../../core/tree';
 import type { PageView } from './Page';
@@ -22,6 +22,8 @@ type Item = {
   readonly icon?: IconName | undefined;
   /** Where the host serves the image the page's plugin ships: drawn in the glyph's place, which is what stands when it cannot be loaded. */
   readonly image?: string | undefined;
+  /** The brand the page's plugin is the product of: its mark stands in the glyph's place while there is no image. */
+  readonly brand?: string | undefined;
   readonly page?: PageView;
   readonly retry?: () => void;
   readonly children?: readonly Item[];
@@ -36,7 +38,7 @@ function branchesOf(pages: readonly PageView[], notices: readonly NavNotice[]): 
   const plugins: Item[] = [];
   for (const page of pages) {
     const icon = isIconName(page.icon) ? page.icon : kitGlyphOf(page.icon) ?? (page.branch === 'plugins' ? 'package' : undefined);
-    (page.branch === 'core' ? core : plugins).push({ id: pageKey(page.id), label: page.title, icon, image: page.iconUrl, page });
+    (page.branch === 'core' ? core : plugins).push({ id: pageKey(page.id), label: page.title, icon, image: page.iconUrl, brand: brandMarkOfIconName(page.icon), page });
   }
 
   plugins.push(...notices);
@@ -258,7 +260,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                   }}
                 >
                   {expandable ? <span className={styles.chevron}><Icon name={expanded ? 'chevron-down' : 'chevron-right'} /></span> : null}
-                  {node.icon ? <span className={styles.glyph}>{node.image === undefined ? <Icon name={node.icon} /> : <PluginIcon src={node.image} fallback={node.icon} size={16} />}</span> : null}
+                  {node.icon ? <span className={styles.glyph}>{node.image === undefined && node.brand === undefined ? <Icon name={node.icon} /> : <PluginIcon src={node.image} fallback={node.icon} brand={node.brand} size={16} />}</span> : null}
                   <span className={styles.label} data-settings-part="tree-label" data-ov-clip="">{node.label}</span>
                 </li>
               );

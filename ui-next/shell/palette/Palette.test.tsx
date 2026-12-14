@@ -726,6 +726,15 @@ describe('the states of the list', () => {
     expect(m.store.getSnapshot().total).toBe(0);
   });
 
+  it('draws the plugin\'s chip with the mark of its brand in place of its glyph, and the glyph for a plugin with no brand', () => {
+    const m = mount();
+    const dialog = open(m, { scope: seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', pluginBrand: 'postgresql', scope: { id: 'north', label: 'north' } }) });
+    const [first, second] = [...dialog.querySelectorAll('[data-palette-part="chip"]')];
+    expect(first?.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(first?.querySelector('svg[data-ov-glyph="server"]')).toBeNull();
+    expect(second?.querySelector('[data-ov-brand]')).toBeNull();
+  });
+
   it('puts Search everywhere first when the search is narrowed, and removing the scope is what it does', async () => {
     const m = mount();
     open(m, { scope: seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', scope: { id: 'north', label: 'north' } }) });

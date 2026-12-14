@@ -452,6 +452,7 @@ describe('scope chips (S69)', () => {
       { kind: 'plugin', id: 'stack', label: 'Stack', plugin: 'stack', noun: 'plugin', icon: 'boxes' },
       { kind: 'scope', id: 'prod-eu', label: 'a-very-long-connection-…', plugin: 'stack', noun: 'connection', icon: 'map-pin' },
     ]);
+    expect(seedChips({ plugin: 'stack', pluginName: 'Stack', pluginIcon: 'boxes', pluginBrand: 'postgresql', scope: { id: 'prod-eu', label: 'prod-eu' } })[0]).toEqual({ kind: 'plugin', id: 'stack', label: 'Stack', plugin: 'stack', noun: 'plugin', icon: 'boxes', brand: 'postgresql' });
     expect(seedChips({ plugin: 'stack', pluginName: 'Stack' })).toEqual([]);
     expect(seedChips({ plugin: 'stack', pluginName: 'Stack', scope: { id: 'x', label: 'x' }, seed: false })).toEqual([]);
   });

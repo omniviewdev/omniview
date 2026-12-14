@@ -10,6 +10,8 @@ import styles from './ChoiceCards.module.css';
 export type ChoiceCardVisual = Pick<KindTileProps, 'icon' | 'tone'> & {
   /** A path on the window's own origin (the address the host serves a plugin's icon at), never a remote or data URL. Anything else, and an image that fails to load: the glyph. */
   readonly image?: string | undefined;
+  /** The id of the brand the card is the product of (`BRAND_MARK_IDS`): its mark is drawn in place of the glyph when there is no image. */
+  readonly brand?: string | undefined;
 };
 
 /** One card of the gallery. */
@@ -192,7 +194,7 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
                     }}
                   >
                     <span className={styles.lead} data-ov-part="lead">
-                      {option.lead ?? (option.visual === undefined ? null : <PluginIcon src={option.visual.image} fallback={option.visual.icon} tone={reason === undefined ? option.visual.tone : 'neutral'} size={24} tint />)}
+                      {option.lead ?? (option.visual === undefined ? null : <PluginIcon src={option.visual.image} fallback={option.visual.icon} brand={option.visual.brand} tone={reason === undefined ? option.visual.tone : 'neutral'} size={24} tint />)}
                     </span>
                     <span id={titleId} className={styles.title} data-ov-clip={clip}>
                       {option.title}

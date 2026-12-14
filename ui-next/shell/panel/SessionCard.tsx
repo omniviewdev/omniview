@@ -110,7 +110,7 @@ export function SessionCard({ id }: { readonly id: SessionId }) {
           </>
         )
       }
-      plugin={plugin === undefined ? undefined : { name: plugin.name, icon: plugin.icon?.glyph, tone: plugin.icon?.tone }}
+      plugin={plugin === undefined ? undefined : { name: plugin.name, icon: plugin.icon?.glyph, tone: plugin.icon?.tone, brand: plugin.icon?.brand }}
       connection={connection === undefined ? undefined : { name: connection.name, visual: connection.visual }}
       rows={facts}
       note={card.state.reason}

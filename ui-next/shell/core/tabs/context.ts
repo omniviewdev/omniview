@@ -48,7 +48,8 @@ function readIcon(input: unknown): ContextIcon | undefined {
   }
 
   const tone = TONES.find((hue) => hue === input.tone);
-  return Object.freeze({ glyph, ...(tone === undefined ? {} : { tone }) });
+  const brand = member(input.brand, (text) => text.length <= CONTEXT_LIMITS.glyph);
+  return Object.freeze({ glyph, ...(tone === undefined ? {} : { tone }), ...(brand === undefined ? {} : { brand }) });
 }
 
 function readPlugin(input: unknown): ContextPlugin | undefined {
@@ -115,7 +116,7 @@ export function normaliseContext(input: unknown): TabContext | undefined {
 /** Whether two contexts say the same: a selector that compares them keeps its old answer, so what draws a tab's context renders only when it changed. */
 export function sameContext(a: TabContext | undefined, b: TabContext | undefined): boolean {
   return a === b
-    || (a?.plugin?.id === b?.plugin?.id && a?.plugin?.name === b?.plugin?.name && a?.plugin?.icon?.glyph === b?.plugin?.icon?.glyph && a?.plugin?.icon?.tone === b?.plugin?.icon?.tone
+    || (a?.plugin?.id === b?.plugin?.id && a?.plugin?.name === b?.plugin?.name && a?.plugin?.icon?.glyph === b?.plugin?.icon?.glyph && a?.plugin?.icon?.tone === b?.plugin?.icon?.tone && a?.plugin?.icon?.brand === b?.plugin?.icon?.brand
       && a?.connection?.id === b?.connection?.id && a?.connection?.name === b?.connection?.name && a?.connection?.visual === b?.connection?.visual
       && a?.resource?.kind === b?.resource?.kind && a?.resource?.name === b?.resource?.name);
 }

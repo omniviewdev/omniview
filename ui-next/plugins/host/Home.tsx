@@ -1,4 +1,4 @@
-import { Button, Icon, KindTile, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { BrandMark, Button, Icon, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import styles from './Home.module.css';
@@ -20,6 +20,8 @@ export type HomeEntry = {
   readonly label: string;
   readonly icon: IconName;
   readonly tone: KindTileTone;
+  /** The brand the plugin is the product of: its mark is the tile's, in place of the glyph. */
+  readonly brand?: string | undefined;
   /** "Loading", "Did not load", "Stopped" or "Starting again": the plugin opens, to a page that says so (ch16 S65, degraded). Absent for a plugin that is ready. */
   readonly state: string | undefined;
 };
@@ -149,7 +151,7 @@ const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
                 onOpen(entry.id, event);
               }}
             >
-              <KindTile icon={entry.icon} tone={entry.tone} />
+              <BrandMark brand={entry.brand} icon={entry.icon} tone={entry.tone} />
               <Line gap={8}>
                 <Text variant="title">{entry.label}</Text>
                 {entry.state === undefined ? null : (

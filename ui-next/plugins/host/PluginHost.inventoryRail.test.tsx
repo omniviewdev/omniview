@@ -63,4 +63,16 @@ describe('the rail over the inventory the real host sends', () => {
 
     expect(rail()).toEqual(['Name of pager']);
   });
+
+  it('draws the PostgreSQL plugin by the PostgreSQL mark, whose manifest names SiPostgresql and whose interface declares no glyph of its own, and not by the host\'s box', async () => {
+    await mount([
+      listedPlugin('postgresql', ['ui', 'resource'], { metadata: { name: 'Name of postgresql', icon: 'SiPostgresql', capabilities: ['ui', 'resource'] } }),
+      listedPlugin('plain', ['ui', 'resource']),
+    ]);
+
+    const button = (name: string) => within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name });
+    expect(button('Name of postgresql').querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    expect(button('Name of postgresql').querySelector('svg')).toBeNull();
+    expect(button('Name of plain').querySelector('[data-ov-brand]')).toBeNull();
+  });
 });
