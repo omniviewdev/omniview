@@ -549,7 +549,7 @@ func TestLeaseJournalAServedEntryIsOwedWhenTheJournalIsOpened(t *testing.T) {
 	f.settleAs(ended, leaseRevoked, reasonNone)
 	f.clock.advance(time.Minute)
 
-	recovered, err := f.journal.recover(t.Context())
+	recovered, err := f.journal.recover(t.Context(), func(string) bool { return false })
 
 	require.NoError(t, err)
 	require.Equal(t, 2, recovered)
@@ -565,7 +565,7 @@ func TestLeaseJournalAServedEntryIsOwedWhenTheJournalIsOpened(t *testing.T) {
 	}
 	require.Equal(t, leaseOwed, f.states()[owed])
 	require.Equal(t, leaseRevoked, f.states()[ended])
-	again, err := f.journal.recover(t.Context())
+	again, err := f.journal.recover(t.Context(), func(string) bool { return false })
 	require.NoError(t, err)
 	require.Zero(t, again)
 	kept, err := f.journal.read(t.Context(), owed)
@@ -759,7 +759,7 @@ func TestLeaseJournalACrashAtAnyCallOfTheStoreLeavesEachEntryAsItWasOrAsItIsToBe
 				require.Equal(t, want, statesOf(t, restarted), "the entries are as the last call that was made left them")
 
 				// And it can be recovered and written again.
-				_, err := restarted.recover(t.Context())
+				_, err := restarted.recover(t.Context(), func(string) bool { return false })
 				require.NoError(t, err)
 				require.NoError(t, restarted.create(t.Context(), f.entry("after the crash")))
 			})
@@ -832,4 +832,132 @@ func BenchmarkLeaseJournalWrite(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// A lease that was never given a revision cannot be revoked (the SDK admits none below one), so the journal does not write one down, whether
+// it is made so or changed so.
+func TestLeaseJournalRefusesALeaseWithRevisionZero(t *testing.T) {
+	f := newJournalFixture(t)
+	entry := f.entry("a lease")
+	entry.secret.revision = 0
+
+	require.ErrorIs(t, f.journal.create(t.Context(), entry), errLeaseEntryInvalid)
+	listed, err := f.journal.list(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed, "and nothing is written")
+
+	served := f.served("another lease")
+	err = f.journal.update(t.Context(), served.operation, func(e *journalEntry) error {
+		e.secret.revision = 0
+		return nil
+	})
+	require.ErrorIs(t, err, errLeaseEntryInvalid)
+	kept, err := f.journal.read(t.Context(), served.operation)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, kept.secret.revision, "the entry is as it was")
+	kept.wipe()
+}
+
+// An entry that was settled because the issuer gave nothing to revoke the lease by is the one settled entry that is taken back: a renewal that
+// brought the private state makes the lease one that is served again, with its secret, so that a host that finds it so owes it. An entry that
+// reached an end for any other reason is never changed, a live one has nothing to take back, and the cap of live entries holds.
+func TestLeaseJournalAnEntryThatCameWithNoStateIsTakenBackWhenARenewalBringsIt(t *testing.T) {
+	brought := func() *journalSecret {
+		return &journalSecret{
+			protectedValue: protectedValue{}, handle: []byte(journalCanaryHandle), revision: 1, state: []byte("state-that-a-renewal-brought"), inputs: nil,
+		}
+	}
+	// settledNoState is an entry as the backend writes it for a lease that came with no state: settled as it is written.
+	settledNoState := func(t *testing.T, f *journalFixture) *journalEntry {
+		t.Helper()
+		entry := f.entry("a lease")
+		entry.secret = nil
+		entry.settle(leaseUnknown, reasonNoState, f.clock.Now())
+		require.NoError(t, f.journal.create(t.Context(), entry))
+		return entry
+	}
+
+	t.Run("it is served again, and a host that finds it so owes it", func(t *testing.T) {
+		f := newJournalFixture(t)
+		written := settledNoState(t, f)
+		notAfter := written.notAfter.Add(2 * time.Hour)
+
+		require.NoError(t, f.journal.takeBack(t.Context(), written.operation, brought(), notAfter))
+
+		read, err := f.journal.read(t.Context(), written.operation)
+		require.NoError(t, err)
+		defer read.wipe()
+		require.Equal(t, leaseServing, read.state)
+		require.Equal(t, reasonNone, read.reason)
+		require.True(t, read.settled.IsZero())
+		require.Equal(t, []byte("state-that-a-renewal-brought"), read.secret.state)
+		require.True(t, notAfter.Equal(read.notAfter))
+		recovered, err := f.journal.recover(t.Context(), func(string) bool { return false })
+		require.NoError(t, err)
+		require.Equal(t, 1, recovered)
+		require.Equal(t, map[string]leaseState{written.operation: leaseOwed}, f.states())
+	})
+	t.Run("its last instant does not move back", func(t *testing.T) {
+		f := newJournalFixture(t)
+		written := settledNoState(t, f)
+
+		require.NoError(t, f.journal.takeBack(t.Context(), written.operation, brought(), written.notAfter.Add(-time.Hour)))
+
+		read, err := f.journal.read(t.Context(), written.operation)
+		require.NoError(t, err)
+		defer read.wipe()
+		require.True(t, written.notAfter.Equal(read.notAfter))
+	})
+	for name, end := range map[string]struct {
+		state  leaseState
+		reason leaseReason
+	}{
+		"revoked":                    {leaseRevoked, reasonNone},
+		"failed":                     {leaseFailed, reasonRefused},
+		"not needed":                 {leaseNotNeeded, reasonNone},
+		"unknown, the issuer cannot": {leaseUnknown, reasonIssuerCannot},
+		"unknown, an issue that may have made it": {leaseUnknown, reasonAttemptUnknown},
+	} {
+		t.Run("an entry that is "+name+" is not taken back", func(t *testing.T) {
+			f := newJournalFixture(t)
+			written := f.served("a lease")
+			f.settleAs(written.operation, end.state, end.reason)
+
+			err := f.journal.takeBack(t.Context(), written.operation, brought(), written.notAfter.Add(time.Hour))
+
+			require.ErrorIs(t, err, errLeaseSettled)
+			read, err := f.journal.read(t.Context(), written.operation)
+			require.NoError(t, err)
+			require.Equal(t, end.state, read.state)
+			require.Equal(t, end.reason, read.reason)
+			require.Nil(t, read.secret)
+		})
+	}
+	t.Run("a live entry has nothing to take back", func(t *testing.T) {
+		f := newJournalFixture(t)
+		written := f.served("a lease")
+
+		err := f.journal.takeBack(t.Context(), written.operation, brought(), written.notAfter.Add(time.Hour))
+
+		require.ErrorIs(t, err, errLeaseSettled)
+		read, err := f.journal.read(t.Context(), written.operation)
+		require.NoError(t, err)
+		defer read.wipe()
+		require.Equal(t, leaseServing, read.state)
+		require.Equal(t, []byte(journalCanaryState), read.secret.state, "what it holds is not replaced")
+	})
+	t.Run("the cap of live entries holds, and settling one makes room", func(t *testing.T) {
+		f := newJournalFixture(t)
+		f.journal.liveCap = 1
+		live := f.served("a live lease")
+		written := settledNoState(t, f)
+
+		err := f.journal.takeBack(t.Context(), written.operation, brought(), written.notAfter)
+		require.ErrorIs(t, err, errLeaseJournalFull)
+		require.Equal(t, leaseUnknown, f.states()[written.operation], "it stays as it was")
+
+		f.settleAs(live.operation, leaseRevoked, reasonNone)
+		require.NoError(t, f.journal.takeBack(t.Context(), written.operation, brought(), written.notAfter))
+		require.Equal(t, leaseServing, f.states()[written.operation])
+	})
 }

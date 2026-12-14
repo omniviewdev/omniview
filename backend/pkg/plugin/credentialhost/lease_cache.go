@@ -365,8 +365,12 @@ type IssueCall struct {
 // The attempt is silent, as an IssueCall is.
 type RenewCall struct {
 	protected
-	Recipe    Recipe
-	Operation string
+	Recipe Recipe
+	// Consumer is the plugin that the lease is for, and Credential the ID of the recipe, as an IssueCall has them: a backend that did
+	// not note the lease when it was issued, or whose note of it is gone, keeps them from here.
+	Consumer   string
+	Credential CredentialID
+	Operation  string
 	// IssueOperation is the operation ID of the issue that made the lease, which a renewal in place keeps: the name of the lease for a
 	// backend that noted it when it was issued.
 	IssueOperation string
@@ -1555,8 +1559,8 @@ func (c *LeaseCache) startFlightLocked(e *entry, kind attemptKind) {
 			Handle: nil,
 		},
 		renew: RenewCall{
-			protected: protected{}, Recipe: e.recipe, Operation: operation, IssueOperation: "", MaxTTL: e.limit, Handle: nil, Revision: 0,
-			State: nil,
+			protected: protected{}, Recipe: e.recipe, Consumer: e.key.plugin, Credential: e.key.id, Operation: operation, IssueOperation: "", MaxTTL: e.limit,
+			Handle: nil, Revision: 0, State: nil,
 		},
 		of: nil, cancel: cancel, deadline: nil, stale: false, handle: nil,
 	}

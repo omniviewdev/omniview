@@ -65,7 +65,8 @@ import (
 //
 // An entry that is serving or owed is live, holds a secret and counts against the cap (journalLiveCap). The other three are settled:
 // they are rewritten with no secret at all, and kept as a history that a person can read after the recipe is gone, for a day and at most
-// journalHistoryCap of them, the oldest first. A settled entry is never changed again.
+// journalHistoryCap of them, the oldest first. A settled entry is never changed again, but for one that was settled because the issuer gave
+// nothing to revoke the lease by: a renewal that brings the private state makes it live again (takeBack).
 //
 // How it is written. Every change of the journal is one Put or Delete of the store, which is whole or not done, so that a crash leaves
 // an entry as it was or as it is to be, and never half of either. Every change that reads a record to write it back takes the gate of
@@ -700,6 +701,40 @@ func (j *leaseJournal) update(ctx context.Context, operation string, change func
 	return nil
 }
 
+// takeBack makes an entry live again that was settled because the issuer gave nothing to revoke the lease by (reasonNoState), for a lease
+// that has something to revoke it by now: a renewal brought the private state. The entry is as one that is written before its lease is
+// served, with the secret, and its last instant is not before notAfter. Any other entry is refused with errLeaseSettled, as update refuses
+// a settled one: a live entry has nothing to take back, and an entry that reached an end for another reason is never changed again. It is
+// refused with errLeaseJournalFull when the journal holds as many live entries as it may. The secret stays the caller's to wipe.
+func (j *leaseJournal) takeBack(ctx context.Context, operation string, secret *journalSecret, notAfter time.Time) error {
+	ctx, view, leave, err := j.enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	entry, err := j.fetch(ctx, view, operation)
+	if err != nil {
+		return err
+	}
+	if entry.state != leaseUnknown || entry.reason != reasonNoState {
+		entry.wipe() // A live entry holds a secret that was read for this.
+		return errLeaseSettled
+	}
+	entries, err := j.listIn(ctx, view)
+	if err != nil {
+		return err
+	}
+	if countLive(entries) >= j.liveCap {
+		return errLeaseJournalFull
+	}
+	entry.state, entry.reason, entry.settled, entry.secret = leaseServing, reasonNone, time.Time{}, secret
+	entry.notAfter = later(entry.notAfter, notAfter.UTC())
+	if !entry.valid() {
+		return errLeaseEntryInvalid
+	}
+	return j.write(ctx, view, entry)
+}
+
 // abandon settles an entry whose meta is the journal's and whose secret this host cannot read, as failed because nothing that it holds
 // can be tried: it would otherwise be live for ever, with nothing to revoke it by and nothing that could end it. It is for the engine to
 // call when read answers that an entry that a list showed is not one. An entry that is settled already is left, and so is a record that
@@ -742,15 +777,16 @@ func (j *leaseJournal) abandon(ctx context.Context, operation string) error {
 }
 
 // recover makes every entry that the journal holds as served owed, for the cause that the host did not end cleanly (causeRestart): it
-// does not know whether the lease was in use, and revokes it. It says how many it changed. An entry that was changed meanwhile is left.
-func (j *leaseJournal) recover(ctx context.Context) (int, error) {
+// does not know whether the lease was in use, and revokes it. It leaves the leases that skip says are served by this run, says how many
+// it changed, and leaves an entry that was changed meanwhile.
+func (j *leaseJournal) recover(ctx context.Context, skip func(operation string) bool) (int, error) {
 	entries, err := j.list(ctx)
 	if err != nil {
 		return 0, err
 	}
 	recovered := 0
 	for _, entry := range entries {
-		if entry.state != leaseServing {
+		if entry.state != leaseServing || skip(entry.operation) {
 			continue
 		}
 		changed := false

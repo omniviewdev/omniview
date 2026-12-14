@@ -287,12 +287,13 @@ func (m issuedMeta) recipe() credentialhost.Recipe {
 }
 
 // issuerClient is what the host uses of the SDK's client of an issuer plugin (*credential.PluginClient): the candidates that
-// the issuer offers, and the issue and the renewal of a lease. A client that is not the SDK's, which is a fake of a test, may have
-// none of it.
+// the issuer offers, and the issue, the renewal and the revocation of a lease. A client that is not the SDK's, which is a fake of a test,
+// may have none of it.
 type issuerClient interface {
 	Discover(ctx context.Context, issuer string) ([]credential.Candidate, error)
 	Issue(ctx context.Context, r credential.IssueRequest) (credential.IssueResult, error)
 	Renew(ctx context.Context, op credential.LeaseOperation) (credential.IssueResult, error)
+	Revoke(ctx context.Context, op credential.LeaseOperation) (credential.Observation, error)
 }
 
 var _ issuerClient = (*credential.PluginClient)(nil)
@@ -316,17 +317,24 @@ type IssuedCredentials struct {
 	asking sync.Mutex
 	// asked is the asks of issuers for their candidates that are under way (credential_issued_discover.go).
 	asked map[discoveryKey]*discovery
+	// journal is the host's record of the leases of the issuers that revoke, and revoker the engine that revokes them from it
+	// (credential_revoke.go).
+	journal *leaseJournal
+	revoker *revoker
 }
 
 func newIssuedCredentials(
 	records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool), types func() credentialRegistry,
 	source func() credentialhost.LeaseSource,
 ) *IssuedCredentials {
+	journal := newLeaseJournal(records, time.Now)
+	revoker := newRevoker(journal, processOf, source, records.logger, wallRevokeClock{})
 	s := &IssuedCredentials{
 		records: records, processOf: processOf, cache: nil, types: types, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
-		asked: make(map[discoveryKey]*discovery),
+		asked: make(map[discoveryKey]*discovery), journal: journal, revoker: revoker,
 	}
-	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, source: source, logger: records.logger}, issuedBook{issued: s})
+	backend := issuedBackend{processOf: processOf, source: source, logger: records.logger, journal: journal, revoker: revoker}
+	s.cache = credentialhost.NewLeaseCache(backend, issuedBook{issued: s})
 	// The one way that the cache learns that a recipe was deleted, or that a credential that a recipe reads was: the door tells it of every
 	// credential that it deletes, whichever call of the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which
 	// deletes any credential that it is given).
@@ -356,7 +364,7 @@ func (s *IssuedCredentials) issuerFor(issuerPlugin, issuer, typeID string) (cred
 		return credentialProcess{}, ErrCredentialIssuerNotBound
 	}
 	declared, ok := issuerDeclared(process.declarations, issuer)
-	if !ok || !issuerServes(declared, typeID) {
+	if !ok || !issuerServes(process, declared, typeID) {
 		return credentialProcess{}, invalidIssued(IssuedReasonIssuer)
 	}
 	return process, nil
@@ -372,11 +380,11 @@ func issuerDeclared(inventory credential.Inventory, issuer string) (credential.I
 	return inventory.Issuers[i], true
 }
 
-// issuerServes says whether the declaration is one that this host serves for a recipe of the type: the issuer produces that type, asks
-// no person, and makes leases that end of themselves. The inputs that it takes are not asked here: a recipe names a credential for each
-// (declaresInputs).
-func issuerServes(declared credential.IssuerDeclaration, typeID string) bool {
-	return declared.Produces == typeID && unservedReason(declared) == IssuerReasonNone
+// issuerServes says whether the declaration is one that this host serves for a recipe of the type on this bind: the issuer produces that
+// type, asks no person, and its leases end of themselves or it revokes them (unservedReason). The inputs that it takes are not asked
+// here: a recipe names a credential for each (declaresInputs).
+func issuerServes(process credentialProcess, declared credential.IssuerDeclaration, typeID string) bool {
+	return declared.Produces == typeID && process.unservedReason(declared) == IssuerReasonNone
 }
 
 // declaresInputs says whether the credentials that a recipe names are for the inputs that the issuer declares: one for each, by the name
@@ -392,8 +400,8 @@ func declaresInputs(declared credential.IssuerDeclaration, inputs map[string]cre
 // type, and takes the inputs that the recipe names. The names are those of a recipe that was read whole; of one that was listed by its
 // metadata only the count is known, which is what is compared, as the first check of a start, which reads the recipe whole when it has
 // inputs (declaresRecipe).
-func recipeServed(declared credential.IssuerDeclaration, m issuedMeta) bool {
-	if !issuerServes(declared, m.typeID) {
+func recipeServed(process credentialProcess, declared credential.IssuerDeclaration, m issuedMeta) bool {
+	if !issuerServes(process, declared, m.typeID) {
 		return false
 	}
 	if m.inputs == nil {
@@ -402,16 +410,20 @@ func recipeServed(declared credential.IssuerDeclaration, m issuedMeta) bool {
 	return declaresInputs(declared, m.inputs)
 }
 
-// unservedReason is why this host does not serve the issuer that the declaration says, whatever it produces, and IssuerReasonNone for
-// one that it serves.
-func unservedReason(declared credential.IssuerDeclaration) IssuerReason {
+// unservedReason is why this host does not serve the issuer that the declaration says on this bind, whatever it produces, and
+// IssuerReasonNone for one that it serves: an issuer whose leases end of themselves, and one that revokes its leases when it implements
+// the revocation and, where it takes inputs, agreed with the host to be given them for it.
+func (p credentialProcess) unservedReason(declared credential.IssuerDeclaration) IssuerReason {
 	switch {
 	case len(declared.Interaction) != 0:
 		return IssuerReasonAsksAPerson
-	case declared.Revocation != credential.TTLBound:
-		return IssuerReasonRevokes
+	case declared.Revocation == credential.TTLBound:
+		return IssuerReasonNone
+	case declared.Revocation == credential.Explicit && p.serveExplicit && declared.Revokes &&
+		(len(declared.Requires) == 0 || p.agreesLeaseInputs()):
+		return IssuerReasonNone
 	}
-	return IssuerReasonNone
+	return IssuerReasonRevokes
 }
 
 // slotsAccept says whether any slot of the declarations takes a credential of the type.
@@ -495,7 +507,7 @@ func (s *IssuedCredentials) checkedIssuer(in NewIssuedCredential) (credential.Is
 	// issuerFor refuses a declaration whose type it was not told: the type is the issuer's own, so it is read from the declaration.
 	process, _ := s.processOf(in.IssuerPlugin)
 	declared, ok := issuerDeclared(process.declarations, in.Issuer)
-	if !ok || !issuerServes(declared, declared.Produces) {
+	if !ok || !issuerServes(process, declared, declared.Produces) {
 		return none, invalidIssued(IssuedReasonIssuer)
 	}
 	if !slices.ContainsFunc(s.types().takers(declared.Produces), func(taker credentialTaker) bool { return taker.Issuer == "" }) {
@@ -677,7 +689,7 @@ func (s *IssuedCredentials) Candidates(ctx context.Context, issuerPlugin, issuer
 	if !bound || process.issuer == nil {
 		return nil, ErrCredentialIssuerNotBound
 	}
-	if declared, ok := issuerDeclared(process.declarations, issuer); !ok || !issuerServes(declared, declared.Produces) {
+	if declared, ok := issuerDeclared(process.declarations, issuer); !ok || !issuerServes(process, declared, declared.Produces) {
 		return nil, invalidIssued(IssuedReasonIssuer)
 	}
 	return s.discover(ctx, issuerPlugin, process, issuer)
@@ -853,7 +865,7 @@ func (s *IssuedCredentials) canAsk(info IssuedCredentialInfo) bool {
 		return false
 	}
 	declared, declares := issuerDeclared(process.declarations, info.Issuer)
-	return declares && issuerServes(declared, info.Type) && declaresInputs(declared, info.Inputs)
+	return declares && issuerServes(process, declared, info.Type) && declaresInputs(declared, info.Inputs)
 }
 
 // failureWords is the fixed word for the answer that the lease cache kept of a failed attempt.
@@ -1001,6 +1013,8 @@ func (s *IssuedCredentials) forgetRecord(id string) {
 // (credentialhost.LeaseCache.InputReplaced).
 func (s *IssuedCredentials) parentReplaced(id credentialhost.CredentialID) {
 	s.cache.InputReplaced(id)
+	// A revocation that waits for a person to sign in again can be asked now.
+	s.revoker.wakeLogin(id)
 }
 
 // forgetPlugin makes the cache forget what the plugin held, and what its issuers made for any plugin: the entries that it had as a consumer
@@ -1300,7 +1314,7 @@ func (b issuedBook) Recipe(
 		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
 	}
 	declared, ok := issuerDeclared(process.declarations, meta.issuer)
-	if !ok || !recipeServed(declared, meta) {
+	if !ok || !recipeServed(process, declared, meta) {
 		return credentialhost.Recipe{}, credentialhost.ErrNotConfigured
 	}
 	recipe := meta.recipe()
@@ -1322,6 +1336,9 @@ type issuedBackend struct {
 	source    func() credentialhost.LeaseSource
 	// logger is told of a call that panicked (guarded).
 	logger logging.Logger
+	// journal and revoker are where the leases of the issuers that revoke are written down and revoked from (credential_revoke.go).
+	journal *leaseJournal
+	revoker *revoker
 }
 
 // issuer is the bind and the declaration of the issuer that a recipe names, as the issuer's current bind has them.
@@ -1331,17 +1348,23 @@ func (b issuedBackend) issuer(recipe credentialhost.Recipe) (credentialProcess, 
 		return credentialProcess{}, credential.IssuerDeclaration{}, credentialhost.ErrUnavailable
 	}
 	declared, ok := issuerDeclared(process.declarations, recipe.Issuer.Issuer)
-	if !ok || !issuerServes(declared, recipe.Type) || !declaresInputs(declared, recipe.Inputs) {
+	if !ok || !issuerServes(process, declared, recipe.Type) || !declaresInputs(declared, recipe.Inputs) {
 		return credentialProcess{}, credential.IssuerDeclaration{}, credentialhost.ErrNotConfigured
 	}
 	return process, declared, nil
 }
 
+// Issue asks the issuer for a lease. The lease of an issuer that revokes is written down before the cache is given it (noted), and an
+// attempt that ended in a way that may have made a lease that the host never learned of is recorded as such (mayHaveMade).
 func (b issuedBackend) Issue(ctx context.Context, call credentialhost.IssueCall) (credentialhost.Issued, error) {
 	return b.guarded(ctx, "issue", call.Recipe, func() (credentialhost.Issued, error) {
 		process, declared, err := b.issuer(call.Recipe)
 		if err != nil {
 			return credentialhost.Issued{}, err
+		}
+		if declared.Revocation == credential.Explicit && !b.revoker.hasRoom() {
+			// The engine holds as many leases as it can: a lease that is made now could not be revoked if it could not be written down.
+			return credentialhost.Issued{}, credentialhost.ErrUnavailable
 		}
 		inputs, err := b.begin(ctx, process, declared, call.Recipe, call.MaxTTL)
 		if err != nil {
@@ -1352,15 +1375,30 @@ func (b issuedBackend) Issue(ctx context.Context, call credentialhost.IssueCall)
 			IssuerID: declared.ID, CandidateKey: call.Recipe.Candidate, OperationID: call.Operation, Silent: true, PendingHandle: nil,
 			Target: nil, Parameters: call.Recipe.Parameters, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
 		})
-		return inputs.answered(ctx, declared, result, err)
+		issued, err := inputs.answered(ctx, declared, result, err)
+		switch {
+		case declared.Revocation != credential.Explicit:
+			return issued, err
+		case err != nil:
+			b.mayHaveMade(call, err)
+			return issued, err
+		}
+		return b.noted(ctx, call, issued)
 	})
 }
 
+// Renew asks the issuer to renew a lease. For an issuer that revokes, the journal's last instant for the lease grows first, so that no
+// attempt to revoke gives up on a lease that the renewal made live longer, and the private state that the renewal came back with is
+// written down after.
 func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall) (credentialhost.Issued, error) {
 	return b.guarded(ctx, "renew", call.Recipe, func() (credentialhost.Issued, error) {
 		process, declared, err := b.issuer(call.Recipe)
 		if err != nil {
 			return credentialhost.Issued{}, err
+		}
+		explicit := declared.Revocation == credential.Explicit
+		if explicit && b.raise(ctx, call) != nil {
+			return credentialhost.Issued{}, credentialhost.ErrUnavailable
 		}
 		inputs, err := b.begin(ctx, process, declared, call.Recipe, call.MaxTTL)
 		if err != nil {
@@ -1371,7 +1409,11 @@ func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall)
 			IssuerID: declared.ID, OperationID: call.Operation, LeaseHandle: call.Handle, IssuerPrivateState: call.State, PendingHandle: nil,
 			Revision: call.Revision, Silent: true, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
 		})
-		return inputs.answered(ctx, declared, result, err)
+		issued, err := inputs.answered(ctx, declared, result, err)
+		if explicit && err == nil {
+			b.renewed(ctx, call, issued)
+		}
+		return issued, err
 	})
 }
 
@@ -1395,10 +1437,17 @@ func (b issuedBackend) guarded(
 	return issued, err
 }
 
-// Retire does nothing: the leases that this host serves end of themselves (ttl-bound), so that there is nothing to revoke upstream.
-func (issuedBackend) Retire(credentialhost.RetireCall) {}
+// Retire hands a lease of an issuer that revokes to the engine, which owes the issuer a revocation of it. A lease that ends of itself
+// (ttl-bound) leaves nothing to revoke upstream.
+func (b issuedBackend) Retire(call credentialhost.RetireCall) {
+	// A lease that was written down as served is the engine's whatever class the entry of the cache pinned: an issuer that was bound again
+	// with another declaration made it after the entry was made.
+	if call.Recipe.Revocation == credential.Explicit || b.revoker.isServing(call.Operation) {
+		b.revoker.retired(call)
+	}
+}
 
-var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, source: nil, logger: nil}
+var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, source: nil, logger: nil, journal: nil, revoker: nil}
 
 // errIssuedPending is the failure of an attempt that the issuer answered with a continuation: this host serves issuers that do
 // not ask a person, and a silent attempt that is not finished is not one that it can wait for.

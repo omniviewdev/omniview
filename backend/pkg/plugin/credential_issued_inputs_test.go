@@ -916,8 +916,8 @@ func TestTheIssuersOfAChainAreListedAsServed(t *testing.T) {
 
 	declared := process.declarations.Issuers[0]
 
-	require.Equal(t, IssuerReasonNone, unservedReason(declared), "an issuer that takes inputs is served: the recipe names a credential for each")
-	require.True(t, issuerServes(declared, credential.TypeBearer))
+	require.Equal(t, IssuerReasonNone, process.unservedReason(declared), "an issuer that takes inputs is served: the recipe names a credential for each")
+	require.True(t, issuerServes(process, declared, credential.TypeBearer))
 	require.Equal(t, "session", declared.Requires[0].Name, fmt.Sprint(declared.Requires))
 }
 

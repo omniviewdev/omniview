@@ -43,7 +43,11 @@ type scriptedIssuerClient struct {
 	answered func()
 	issue    func(credential.IssueRequest) (credential.IssueResult, error)
 	renew    func(credential.LeaseOperation) (credential.IssueResult, error)
-	requests []credential.IssueRequest
+	revoke   func(credential.LeaseOperation) (credential.Observation, error)
+	// revokeWith, when a test sets it, answers a revocation in place of revoke and is given the context that the call came with, which a test of what
+	// ends the call needs.
+	revokeWith func(ctx context.Context, operation credential.LeaseOperation) (credential.Observation, error)
+	requests   []credential.IssueRequest
 }
 
 func (c *scriptedIssuerClient) Discover(context.Context, string) ([]credential.Candidate, error) {
@@ -75,6 +79,19 @@ func (c *scriptedIssuerClient) Renew(_ context.Context, operation credential.Lea
 		return nil, errors.New("not scripted")
 	}
 	return renew(operation)
+}
+
+func (c *scriptedIssuerClient) Revoke(ctx context.Context, operation credential.LeaseOperation) (credential.Observation, error) {
+	c.mu.Lock()
+	revoke, revokeWith := c.revoke, c.revokeWith
+	c.mu.Unlock()
+	if revokeWith != nil {
+		return revokeWith(ctx, operation)
+	}
+	if revoke == nil {
+		return credential.Observation{}, errors.New("not scripted")
+	}
+	return revoke(operation)
 }
 
 func (c *scriptedIssuerClient) asked() []credential.IssueRequest {
@@ -147,7 +164,7 @@ func (f *issuedFixture) issuerProcess(issuer, produces string) credentialProcess
 func (f *issuedFixture) rebuild() {
 	f.t.Helper()
 	if f.issued != nil {
-		f.issued.Cache().Close()
+		f.issued.Close()
 	}
 	f.issued = newIssuedCredentials(f.records, f.processOf, f.processTypes, func() credentialhost.LeaseSource {
 		if f.source != nil {
@@ -158,7 +175,7 @@ func (f *issuedFixture) rebuild() {
 	f.records.erased = func(plugin string) { f.issued.forgetPlugin(plugin) }
 	f.stored.replaced = f.issued.parentReplaced
 	issued := f.issued
-	f.t.Cleanup(issued.Cache().Close)
+	f.t.Cleanup(issued.Close)
 }
 
 // lock takes the key of the store away, which is a store that only a person can put right: it opens locked, and the records and the

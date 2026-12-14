@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -46,6 +48,22 @@ import (
 // session, ".", and the operation ID, and which cannot be renewed. Its line in the file of calls names the session by its digest and never
 // by its text.
 //
+// The fourth and fifth, explicit and explicit-login, declare that they revoke their leases (credential.Explicit), the second over the same
+// input as the third. What they make is a lease of a minute that cannot be renewed, whose token is "fake.", the key, ".", and the
+// operation ID, and whose private state is "key=", the key, ";op=" and the operation ID of the issue, which is what their revocation
+// finds the lease by: what a revocation does is decided by the key, as an issuer decides it by what it finds in its state:
+//
+//	revoke-ok           the lease is revoked
+//	revoke-unknown      the issuer cannot say
+//	revoke-unavailable  the issuer says that it cannot reach the service
+//	revoke-hang         the call is not answered until it is ended
+//	revoke-notfound     the issuer answers with a status of not found
+//	nostate             the lease comes back with no private state, so that nothing can revoke it
+//
+// and, for explicit-login, a session that begins with credentialIssuerRejectedSession is rejected (credential.ErrInteractionRequired
+// naming the input), which a login that was replaced is not. Each revocation is written to the file of calls with the key, the operation,
+// the operation of the issue, the revision and the digests of the handle and of the session, never a token, a handle or a state.
+//
 // Its token is "fake.", the key, ".", and the operation ID of the attempt that made it, so that the test knows what a plugin that was
 // served it reads without the issuer ever writing a token down. The issuer writes one line for each call it receives to the file that
 // the test names (credentialIssuerLogEnv): the call, the key, whether it was silent, the cap it was given, and the operation ID, and
@@ -70,6 +88,8 @@ const (
 	// credentialIssuerChained is the issuer that takes an input, credentialIssuerInput the name of the input, and credentialIssuerSessionType
 	// the type of the credential that it takes: the plugin's own.
 	credentialIssuerChained     = "chained"
+	credentialIssuerExplicit    = "explicit"
+	credentialIssuerExplicitLog = "explicit-login"
 	credentialIssuerInput       = "session"
 	credentialIssuerSessionType = "credissuer.session/v1"
 	// credentialIssuerRejectedSession and credentialIssuerMalformedSession begin the text of a session that the service rejects, and of one
@@ -127,9 +147,100 @@ func serveFakeIssuer(t *testing.T, id string) {
 			Requires: []credential.Slot{{Name: credentialIssuerInput, Accepts: []string{credentialIssuerSessionType}}},
 			Discover: credential.OneCandidate("ttl60s", credential.Metadata{Type: credential.TypeBearer, IdentityLabel: "ttl60s"}),
 			Issue:    issuer.issueChained,
+		}, {
+			ID: credentialIssuerExplicit, Produces: credential.TypeBearer, Revocation: credential.Explicit,
+			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(false), Revoke: issuer.revokeExplicit(false),
+		}, {
+			ID: credentialIssuerExplicitLog, Produces: credential.TypeBearer, Revocation: credential.Explicit,
+			Requires: []credential.Slot{{Name: credentialIssuerInput, Accepts: []string{credentialIssuerSessionType}}},
+			Discover: issuer.discoverExplicit, Issue: issuer.issueExplicit(true), Revoke: issuer.revokeExplicit(true),
 		}},
 	}))
 	plugin.Serve()
+}
+
+// explicitCandidates are the candidates of the issuers that revoke.
+func explicitCandidates() []string {
+	return []string{"revoke-ok", "revoke-unknown", "revoke-unavailable", "revoke-hang", "revoke-notfound", "nostate"}
+}
+
+func (f *fakeIssuer) discoverExplicit(context.Context) ([]credential.Candidate, error) {
+	var candidates []credential.Candidate
+	for _, key := range explicitCandidates() {
+		candidates = append(candidates, credential.Candidate{
+			Key: key, Metadata: credential.Metadata{Type: credential.TypeBearer, IdentityLabel: key},
+		})
+	}
+	return candidates, nil
+}
+
+// issueExplicit is the issue of the issuers that revoke: a lease of a minute whose state says how to find it, and, for the one that takes
+// an input, a read of the input.
+func (f *fakeIssuer) issueExplicit(chained bool) func(context.Context, credential.IssueRequest) (credential.IssueResult, error) {
+	return func(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
+		session := ""
+		if chained {
+			lease, err := in.Input(ctx, credentialIssuerInput)
+			if err != nil {
+				f.recordf("issue key=%s silent=%t max_ttl=%d op=%s input=failed", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID)
+				return nil, err
+			}
+			session = credentialDigest(lease.Material["token"])
+			lease.Wipe()
+		}
+		f.recordf("issue key=%s silent=%t max_ttl=%d op=%s session=%s", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID, session)
+		lease := credential.Issued(
+			credential.Material{"token": []byte("fake." + in.CandidateKey + "." + in.OperationID)}, credential.Until(time.Now().Add(time.Minute)),
+		)
+		if in.CandidateKey != "nostate" {
+			lease.IssuerPrivateState = []byte("key=" + in.CandidateKey + ";op=" + in.OperationID)
+		}
+		return lease, nil
+	}
+}
+
+// revokeExplicit is the revocation of the issuers that revoke (see the top of this file).
+func (f *fakeIssuer) revokeExplicit(chained bool) func(context.Context, credential.LeaseOperation) (credential.Observation, error) {
+	return func(ctx context.Context, op credential.LeaseOperation) (credential.Observation, error) {
+		key, issued := "", ""
+		for _, part := range strings.Split(string(op.IssuerPrivateState), ";") {
+			name, value, _ := strings.Cut(part, "=")
+			switch name {
+			case "key":
+				key = value
+			case "op":
+				issued = value
+			}
+		}
+		session, text := "", ""
+		if chained {
+			lease, err := op.Input(ctx, credentialIssuerInput)
+			if err != nil {
+				f.recordf("revoke key=%s op=%s issue=%s input=failed", key, op.OperationID, issued)
+				return credential.Observation{}, err
+			}
+			text = string(lease.Material["token"])
+			session = credentialDigest(lease.Material["token"])
+			lease.Wipe()
+		}
+		f.recordf("revoke key=%s op=%s issue=%s revision=%d silent=%t handle=%s session=%s", key, op.OperationID, issued, op.Revision, op.Silent,
+			credentialDigest(op.LeaseHandle), session)
+		if strings.HasPrefix(text, credentialIssuerRejectedSession) {
+			return credential.Observation{}, &credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: credentialIssuerInput, SuggestedIssuer: nil}
+		}
+		switch key {
+		case "revoke-unknown":
+			return credential.Observation{Outcome: credential.ObservationUnknown, ObservedAt: time.Now()}, nil
+		case "revoke-unavailable":
+			return credential.Observation{Outcome: credential.ObservationUnavailable, ObservedAt: time.Now()}, nil
+		case "revoke-hang":
+			<-ctx.Done()
+			return credential.Observation{}, ctx.Err()
+		case "revoke-notfound":
+			return credential.Observation{}, status.Error(codes.NotFound, "")
+		}
+		return credential.Observation{Outcome: credential.ObservationRevoked, ObservedAt: time.Now()}, nil
+	}
 }
 
 // fakeIssuerParameters are the parameters that the typed issuer declares.
@@ -313,9 +424,12 @@ type issuedChain struct {
 
 // newIssuedChain is the chain with both plugins loaded. The consumer's connections are conn-1, conn-2 and conn-3; the check of conn-3
 // closes the consumer's bind.
-func newIssuedChain(t *testing.T) *issuedChain {
+func newIssuedChain(t *testing.T, before ...func(*pluginManager)) *issuedChain {
 	t.Helper()
 	c := newUnloadedBindingChain(t)
+	for _, change := range before {
+		change(c.pm)
+	}
 	ic := &issuedChain{bindingChain: c}
 	ic.installIssuer(t)
 	t.Cleanup(c.pm.credentialBinds.closeIssued)

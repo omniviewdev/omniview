@@ -478,9 +478,9 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 	require.True(t, ok, "the issuer's client is the SDK's")
 
 	require.Equal(t, []protocol.Feature{
-		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
-		protocol.FeatureParameters, protocol.FeaturePresentation,
-	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name and the parameters that it takes")
+		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers,
+		protocol.FeatureLeaseInputs, protocol.FeatureMaterial, protocol.FeatureParameters, protocol.FeaturePresentation,
+	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name, the parameters that it takes and the inputs of a revocation")
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeaturePresentation, protocol.FeatureSlots,
 		protocol.FeatureTarget,

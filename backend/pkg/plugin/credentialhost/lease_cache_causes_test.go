@@ -264,6 +264,8 @@ func TestLeaseCacheTheHandleThatAnIssueIsGivenIsTheHandleOfTheLeaseItMakes(t *te
 	rig.step(70 * time.Second)
 	require.Equal(t, issueHandle, rig.issuer.call(1).handle, "and the renewal names it")
 	require.Equal(t, rig.issuer.call(0).operation, rig.issuer.call(1).issueOperation, "and the issue that made it")
+	require.Equal(t, rig.who.Plugin, rig.issuer.call(1).consumer, "and whom the lease is for")
+	require.Equal(t, rig.id, rig.issuer.call(1).credential, "and of which recipe")
 	renewed := rig.lease()
 	rig.reject(renewed)
 	rig.settle()
