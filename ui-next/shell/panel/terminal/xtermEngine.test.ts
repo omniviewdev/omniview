@@ -2646,9 +2646,12 @@ describe('the file links of a real emulator (#696 step 4)', () => {
       },
     };
     engine.setFileLinks(handler);
-    /** The clock is taken after the writes. */
-    const timed = () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    /**
+     * The clock is taken after the writes. The emulator draws on frames, which are the real clock's unless the test takes them too (`frames`): a test that moves the fake clock by hand and changes a row must have
+     * no frame come between two of its steps, or the emulator asks again about the row as it was. A frame that was asked for before the clock is taken stays the real clock's, so the test lets the frames of its writes pass first.
+     */
+    const timed = (frames = false) => {
+      vi.useFakeTimers({ toFake: frames ? ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] : ['setTimeout', 'clearTimeout'] });
     };
 
     /** The settle has passed and what the handler was asked is answered. */
@@ -2876,7 +2879,15 @@ describe('the file links of a real emulator (#696 step 4)', () => {
   it('asks about the new text when a row is rewritten under a resting pointer: the answer the host gave for the old text is not given to the new', async () => {
     const { engine, write, pointer, asked, hovers, timed, settle, close } = filed({ 'src/a.go:12:3': SRC });
     await write('see src/a.go:12:3 now\r\n');
-    timed();
+    // The write is drawn on a frame of the real clock: let it pass, so that no real frame waits when the fake clock is taken, and every frame after is the fake clock's.
+    const drawn = Promise.withResolvers<void>();
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        drawn.resolve();
+      });
+    });
+    await drawn.promise;
+    timed(true);
     pointer.over(8, 1, CMD);
     await settle();
     expect(hovers.at(-1)).toMatchObject({ path: '/work/src/a.go' });
@@ -2885,13 +2896,8 @@ describe('the file links of a real emulator (#696 step 4)', () => {
     const rewritten = write('\u001b[1;1Hsee src/z.go:12:3 now');
     await vi.advanceTimersByTimeAsync(10);
     await rewritten;
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          resolve();
-        });
-      });
-    });
+    // The emulator draws the row on its next frame and asks again, and that ask is the question the settle brings: two frames of the fake clock (it has one every 16 ms), the second for what the first asked.
+    await vi.advanceTimersByTimeAsync(32);
     await settle();
     expect(asked.at(-1)).toEqual({ row: 0, texts: ['src/z.go:12:3'] });
     expect(hovers.slice(before).filter((one) => one !== undefined)).toEqual([]);

@@ -578,6 +578,9 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 	_, err = search.ResolveObservedResource(t.Context(), hits[missing])
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, searchObserved(t, search, missing, ObservedResourceScope{ID: missing}).Hits)
+	// A removal leaves the results at once and the disk when the writer commits. The commit moves the revision of every partition it changed, and a resolution
+	// that straddles it is refused as unavailable, so a resolution that must succeed waits for the writer to finish.
+	synctest.Wait()
 	resolved, err := search.ResolveObservedResource(t.Context(), hits[deleted])
 	require.NoError(t, err)
 	_, err = ctrl.Mutate(owner.Context(t.Context()), estateTestPlugin, resourcev2.MutationRequest{
@@ -585,6 +588,7 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 	})
 	require.NoError(t, err)
 	require.Empty(t, searchObserved(t, search, deleted, ObservedResourceScope{ID: deleted}).Hits)
+	synctest.Wait()
 
 	denyOnline.Store(true)
 	require.Empty(t, searchObserved(t, search, "selector-proof-online", ObservedResourceScope{ID: "selector-proof-online"}).Hits)
