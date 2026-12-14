@@ -1,5 +1,7 @@
 import type { PluginDataSnapshot, PluginDataSwap } from '@omniviewdev/runtime/ui/v2';
-import type { LayoutBackend } from './store';
+import { vi, type Mock } from 'vitest';
+import { HOST_OWNER } from './hostColumns';
+import { createColumnLayouts, type ColumnLayouts, type LayoutBackend } from './store';
 
 // A stand-in for the runtime's `pluginData` store of one key, for the tests of the column layout store and of what draws from it. It is what the runtime's store is as far as the layout store reads it: a snapshot (`phase`, `value`,
 // `revision`) that changes when the host's key is read again, and a compare-and-swap that answers after the key was read again. The host's key is its own (`host`), and nothing reads it until the test says the host answered (`answer`),
@@ -135,4 +137,27 @@ export function fakeBackend(stored?: unknown): FakeBackend {
     },
     followers: () => listeners.size,
   };
+}
+
+export type HostWindow = {
+  readonly layouts: ColumnLayouts;
+  readonly backend: FakeBackend;
+  /** What the stores said of a problem of their own (a refused choice, a damaged document, a write the host could not take). */
+  readonly reported: Mock;
+};
+
+/**
+ * A window that keeps the choices of the host's own tables: the store of the host's owner over a stand-in for the host's saved state, started as the window starts it. The first read has been answered, unless `answered` says it has not
+ * (the test then answers it with `backend.answer()`).
+ */
+export function hostWindow(stored?: unknown, { answered = true }: { readonly answered?: boolean } = {}): HostWindow {
+  const backend = fakeBackend(stored);
+  const reported = vi.fn();
+  const layouts = createColumnLayouts({ backend: () => backend, lifecycle: { onHide: () => () => undefined }, report: reported });
+  layouts.activate(HOST_OWNER);
+  if (answered) {
+    backend.answer();
+  }
+
+  return { layouts, backend, reported };
 }
