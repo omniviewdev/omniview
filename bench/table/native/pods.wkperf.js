@@ -422,6 +422,20 @@ if (cfg.columns === 'all') {
 }
 
 mark('ntc.columns', { headers: region.querySelectorAll('thead th').length, revealed, withChooser: withChooser ? 1 : 0 });
+// cfg.sheetsOff: the style sheets whose address holds one of these words are switched off, with the columns shown and before anything is measured (an experiment: which sheet a number in the Timeline comes from).
+if (Array.isArray(cfg.sheetsOff)) {
+  let off = 0;
+  for (const sheet of document.styleSheets) {
+    if (sheet.href !== null && cfg.sheetsOff.some((part) => sheet.href.includes(part))) {
+      sheet.disabled = true;
+      off += 1;
+    }
+  }
+
+  mark('ntc.sheetsOff', { off });
+  await pause(cfg.settleMs);
+}
+
 // cfg.inspect: what in the page makes a layer or an animation (an experiment, for the Timeline's paint records: the export names no layer): the running animations, and the elements the engine composites
 // or paints on its own (sticky, will-change, a transform, an opacity under 1, a filter, a containment, a scroller), counted by what they are.
 if (cfg.inspect === true) {
@@ -464,6 +478,15 @@ if (cfg.inspect === true) {
   for (const [key, count] of [...running.entries(), ...[...kinds.entries()].toSorted((x, y) => y[1] - x[1]).slice(0, 56)]) {
     const safe = key.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
     detail[safe] = (detail[safe] ?? 0) + count;
+  }
+
+  for (const sheet of document.styleSheets) {
+    const name = sheet.href === null ? 'inline' : sheet.href.split('/').at(-1) ?? 'sheet';
+    try {
+      detail[`sheet.${name.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 70)}`] = sheet.cssRules.length;
+    } catch {
+      detail[`sheet.${name.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 70)}`] = -1;
+    }
   }
 
   const entries = Object.entries(detail);
