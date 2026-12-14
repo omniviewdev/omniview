@@ -215,7 +215,11 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     sending = true;
     try {
       let conflicts = 0;
-      while (owed.size > 0) {
+      // A choice made while a write was out belongs to the next burst: it waits for its own quiet time (`arm`) and is not sent the moment the write before it lands, which would write once for each choice of a burst
+      // that outlasts a round trip. Only the retry of a write that lost to another window goes on at once, with whatever is chosen by then.
+      let retrying = false;
+      while (owed.size > 0 && (retrying || timer === undefined)) {
+        retrying = false;
         const { snapshot, document } = stored();
         if (!loaded || document.foreign) {
           // `observe` has dropped what was owed when the host's document turned foreign.
@@ -271,6 +275,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
             return;
           }
 
+          retrying = true;
           continue;
         }
 
