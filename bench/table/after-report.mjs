@@ -5,7 +5,7 @@
 //   node bench/table/after-report.mjs counts  base-counts,base2-counts after-counts,after2-counts,after3-counts      counts.mjs: the exact counts, per engine
 //   node bench/table/after-report.mjs fit     base-fit,base2-fit after-fit,after2-fit                                 fit.mjs: B5 plan time, B1 of w3.mjs with `b1`
 //   node bench/table/after-report.mjs b1      base-w3,base2-w3 after-w3,after2-w3
-//   node bench/table/after-report.mjs columns <before-tag> <after-tag> [config=config,...]                           columns.mjs: pooled actions and frames of one workload, config by config
+//   node bench/table/after-report.mjs columns <before-tag|-> <after-tag> <b:cfg,a:cfg,...> [<cfg=cfg>,...]         columns.mjs: pooled actions and frames of one workload, the configs listed (b: of the BEFORE run, a: of the AFTER run), and per-trial changes of the pairs
 //
 // A change is `after / before - 1` of the medians of the per-trial figures; `p` is the two-sided Mann-Whitney test of the two sets of per-trial figures (normal approximation with the tie correction): a
 // difference with p under 0.01 and over 15 % (the noise floor of this machine: it is shared, and a trial is a fresh browser) is a finding to explain, anything smaller is noise.
@@ -108,6 +108,7 @@ const TIMING_METRICS = [
   ['rAF p50', 1, (trial) => quantileSorted(intervalsOf(trial), 0.5), false],
   ['rAF p95', 1, (trial) => quantileSorted(intervalsOf(trial), 0.95), false],
   ['rAF p99', 1, (trial) => quantileSorted(intervalsOf(trial), 0.99), false],
+  ['idle rAF p95 (before the scroll)', 1, (trial) => trial.idle?.intervals?.p95 ?? null, false],
   ['frames >20 ms', 0, (trial) => trial.frames.intervals.filter((value) => value > 20).length, false],
   ['work p95', 2, (trial) => quantileSorted(workOf(trial), 0.95), false],
   ['work mean', 2, (trial) => workOf(trial).reduce((total, value) => total + value, 0) / Math.max(1, workOf(trial).length), false],
@@ -115,7 +116,6 @@ const TIMING_METRICS = [
   ['style ms', 1, cdp('RecalcStyleDuration'), true],
   ['script ms', 1, cdp('ScriptDuration'), true],
   ['task ms', 1, cdp('TaskDuration'), true],
-  ['trials repeated', 0, (trial) => (trial.attempts > 1 ? 1 : 0), false],
 ];
 
 function timing(before, after) {
@@ -131,7 +131,7 @@ function timing(before, after) {
     }
 
     const loads = (trials) => trials.flatMap((trial) => [trial.load.before, trial.load.after]);
-    process.stdout.write(`\n#### ${engine} ${name}: before ${before} (${was.length / 2} rounds, load ${fixed(Math.min(...loads(was)), 1)}-${fixed(Math.max(...loads(was)), 1)}, median ${fixed(mid(loads(was)), 1)}), after ${after} (${now.length / 2} rounds, load ${fixed(Math.min(...loads(now)), 1)}-${fixed(Math.max(...loads(now)), 1)}, median ${fixed(mid(loads(now)), 1)})\n\n`);
+    process.stdout.write(`\n#### ${engine} ${name}: before ${before} (${was.length / 2} rounds, load ${fixed(Math.min(...loads(was)), 1)}-${fixed(Math.max(...loads(was)), 1)}, median ${fixed(mid(loads(was)), 1)}), after ${after} (${now.length / 2} rounds, load ${fixed(Math.min(...loads(now)), 1)}-${fixed(Math.max(...loads(now)), 1)}, median ${fixed(mid(loads(now)), 1)}); trials repeated: ${was.filter((trial) => trial.attempts > 1).length} before, ${now.filter((trial) => trial.attempts > 1).length} after\n\n`);
     process.stdout.write('| metric | S before | S after | change | p | C before | C after | change | p | S/C before | S/C after |\n|---|---|---|---|---|---|---|---|---|---|---|\n');
     for (const [label, digits, read, chromiumOnly] of TIMING_METRICS) {
       if (chromiumOnly && engine !== 'chromium') {
@@ -322,8 +322,12 @@ function columnFigures(trials) {
   };
 }
 
-function columns(beforeTag, afterTag, pairing) {
-  const before = readColumns(beforeTag);
+/**
+ * One table for one workload of the column bench, before and after: `rows` is a comma list of `b:<config>` (a config of the BEFORE run) and `a:<config>` (of the AFTER run), in the order they are printed;
+ * `pairs` is a comma list of `<before config>=<after config>`, for the table of per-trial changes under it.
+ */
+function columns(beforeTag, afterTag, rows, pairs) {
+  const before = beforeTag === '-' ? [] : readColumns(beforeTag);
   const after = readColumns(afterTag);
   const loads = (trials) => trials.flatMap((trial) => [trial.load?.before, trial.load?.after]).filter((value) => typeof value === 'number');
   const loadText = (trials) => (loads(trials).length === 0 ? '' : `load ${fixed(Math.min(...loads(trials)), 1)}-${fixed(Math.max(...loads(trials)), 1)}, median ${fixed(mid(loads(trials)), 1)}`);
@@ -331,33 +335,33 @@ function columns(beforeTag, afterTag, pairing) {
   const counting = after.some((trial) => trial.count === true) || before.some((trial) => trial.count === true);
   const chromium = [...before, ...after].some((trial) => trial.cdp !== null && trial.cdp !== undefined);
   const header = counting
-    ? ['pair', 'side', 'trials', 'commits', 'during the drag', 'after the release', 'per press', 'rows rendered', 'cell renders']
-    : ['pair', 'side', 'trials', 'handled-to-frame p50', 'p95', 'p99', 'max', 'follow p50', 'follow p95', 'frames', 'interval p99', 'max', 'over 20 ms %', 'work p95', 'p99', ...(chromium ? ['layout ms', 'style ms', 'script ms', 'long tasks', 'heap Δ KB'] : [])];
+    ? ['run', 'config', 'trials', 'commits', 'during the drag', 'after the release', 'per press', 'rows rendered', 'cell renders']
+    : ['run', 'config', 'trials', 'handled-to-frame p50', 'p95', 'p99', 'max', 'follow p50', 'follow p95', 'frames', 'interval p99', 'max', 'over 20 ms %', 'work p95', 'p99', ...(chromium ? ['layout ms', 'style ms', 'script ms', 'long tasks', 'heap KB'] : [])];
   process.stdout.write(`| ${header.join(' | ')} |\n|${header.map(() => '---').join('|')}|\n`);
-  for (const [was, now] of pairing) {
-    const x = columnFigures(before.filter((trial) => trial.config === was));
-    const y = columnFigures(after.filter((trial) => trial.config === now));
-    for (const [side, figures] of [[`before ${was}`, x], [`after ${now}`, y]]) {
-      if (figures === null) {
-        process.stdout.write(`| ${was}/${now} | ${side} | none |${' |'.repeat(header.length - 3)}\n`);
-        continue;
-      }
-
-      const cells = counting
-        ? [figures.trials, figures.commits, figures.duringDrag, figures.afterRelease, figures.perOp, figures.rows, figures.cells].map((value) => (value === null || value === undefined ? '-' : String(value)))
-        : [
-          String(figures.trials),
-          ...(figures.handled === null ? ['-', '-', '-', '-'] : figures.handled.map((value) => fixed(value))),
-          fixed(figures.followP50), fixed(figures.followP95), String(figures.frames), fixed(figures.intervalP99), fixed(figures.intervalMax), fixed(figures.over20, 2), fixed(figures.workP95, 2), fixed(figures.workP99, 2),
-          ...(chromium ? [fixed(figures.layoutMs), fixed(figures.styleMs), fixed(figures.scriptMs), fixed(figures.longTasks, 0), fixed(figures.heapKB, 0)] : []),
-        ];
-      process.stdout.write(`| ${was}/${now} | ${side} | ${cells.join(' | ')} |\n`);
+  for (const entry of rows) {
+    const [side, config] = entry.split(':');
+    const trials = (side === 'b' ? before : after).filter((trial) => trial.config === config);
+    const figures = columnFigures(trials);
+    const label = side === 'b' ? 'before' : 'after';
+    if (figures === null) {
+      process.stdout.write(`| ${label} | ${config} | ${trials.find((trial) => trial.skipped !== undefined)?.skipped ?? 'no trial'} |${' |'.repeat(header.length - 3)}\n`);
+      continue;
     }
+
+    const cells = counting
+      ? [figures.trials, figures.commits, figures.duringDrag, figures.afterRelease, figures.perOp, figures.rows, figures.cells].map((value) => (value === null || value === undefined ? '-' : String(value)))
+      : [
+        String(figures.trials),
+        ...(figures.handled === null ? ['-', '-', '-', '-'] : figures.handled.map((value) => fixed(value))),
+        fixed(figures.followP50), fixed(figures.followP95), String(figures.frames), fixed(figures.intervalP99), fixed(figures.intervalMax), fixed(figures.over20, 2), fixed(figures.workP95, 2), fixed(figures.workP99, 2),
+        ...(chromium ? [fixed(figures.layoutMs), fixed(figures.styleMs), fixed(figures.scriptMs), fixed(figures.longTasks, 0), fixed(figures.heapKB, 0)] : []),
+      ];
+    process.stdout.write(`| ${label} | ${config} | ${cells.join(' | ')} |\n`);
   }
 
-  if (!counting) {
-    process.stdout.write('\nper-trial changes (median of one number a trial; p is Mann-Whitney):\n\n| pair | handled p95 | work p95 | frames >20 ms | script ms | style ms | layout ms |\n|---|---|---|---|---|---|---|\n');
-    for (const [was, now] of pairing) {
+  if (!counting && pairs.length > 0) {
+    process.stdout.write('\nper-trial changes, before -> after (the median of one number a trial; p is Mann-Whitney):\n\n| pair | work p95 | frames >20 ms | script ms | style ms | layout ms |\n|---|---|---|---|---|---|\n');
+    for (const [was, now] of pairs) {
       const x = columnFigures(before.filter((trial) => trial.config === was));
       const y = columnFigures(after.filter((trial) => trial.config === now));
       if (x === null || y === null) {
@@ -365,7 +369,7 @@ function columns(beforeTag, afterTag, pairing) {
       }
 
       const cell = (key) => `${change(mid(x.perTrial[key]), mid(y.perTrial[key]))} (${percentText(mannWhitney(x.perTrial[key], y.perTrial[key]))})`;
-      process.stdout.write(`| ${was}/${now} | ${cell('handledP95')} | ${cell('workP95')} | ${cell('over20')} | ${cell('scriptMs')} | ${cell('styleMs')} | ${cell('layoutMs')} |\n`);
+      process.stdout.write(`| ${was} -> ${now} | ${cell('workP95')} | ${cell('over20')} | ${cell('scriptMs')} | ${cell('styleMs')} | ${cell('layoutMs')} |\n`);
     }
   }
 }
@@ -384,7 +388,7 @@ switch (mode) {
     b1(args[0] ?? 'base-w3,base2-w3', args[1] ?? 'after-w3,after2-w3');
     break;
   case 'columns':
-    columns(args[0], args[1], (args[2] ?? 's=s').split(',').map((entry) => entry.split('=')));
+    columns(args[0], args[1], (args[2] ?? 'a:s').split(','), (args[3] ?? '').split(',').filter((entry) => entry !== '').map((entry) => entry.split('=')));
     break;
   default:
     throw new Error('usage: after-report.mjs timing|counts|fit|b1|columns ...');

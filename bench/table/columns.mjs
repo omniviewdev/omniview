@@ -35,6 +35,8 @@
 //   --net-px     where a CR drag ends, from where it began (default 0: out +400 and back, as specified, so the column ends the width it began and the commit at
 //                the release changes nothing visible). `--net-px 150` ends 150 px wider: a strategy that commits once at the end then has a real width to lay out
 //   --drop       CO-DRAG: end the drag at the far point instead of back at the press, so that the release drops the column and the table commits once (the drop)
+//   --css        a stylesheet put into the page once it is open, before anything is measured: to find which rule a cost comes from (`--css '[data-ov-resize]{display:none}'` takes the handles out of the
+//                painted table without changing what React renders)
 //   --max-load   1-minute load average above which a trial waits (bounded) and is repeated (default 12; the load is recorded with every trial)
 //   --cpu        CPU throttle rate (Chromium only)
 //   --tag --dist --no-build   as in run.mjs; the page is built to .dist-columns-normal (.dist-columns-profiling with --count)
@@ -134,6 +136,7 @@ const { values: args } = parseArgs({
     distance: { type: 'string' },
     toggle: { type: 'string' },
     move: { type: 'string' },
+    css: { type: 'string' },
     'max-load': { type: 'string', default: '12' },
     tag: { type: 'string' },
     dist: { type: 'string' },
@@ -395,8 +398,9 @@ const profileOf = (page) =>
     actualMs: window.__bench.profile.actualMs,
     rows: window.__cellCalls ?? 0,
     cells: window.__cellRenders ?? 0,
+    entries: window.__bench.profile.log.length,
   }));
-const profileDelta = (before, after) => Object.fromEntries(Object.keys(after).map((key) => [key, Math.round((after[key] - before[key]) * 100) / 100]));
+const profileDelta = (before, after) => Object.fromEntries(Object.keys(after).filter((key) => key !== 'entries').map((key) => [key, Math.round((after[key] - before[key]) * 100) / 100]));
 
 /**
  * Which of the run's commits belong to which part of it. A drag: the commits of its steps (between the press and the release) and what came after the
@@ -419,6 +423,10 @@ async function trial(browser, config, round, order) {
   const loadStart = load1();
   const { context, page, cdp, info, problems } = await openPage(browser, pageUrl(config), { cpu });
   try {
+    if (args.css !== undefined) {
+      await page.addStyleTag({ content: args.css });
+    }
+
     const facts = await page.evaluate(() => window.__bench.columns?.facts() ?? null);
     const base = { engine, workload, cpu, config: config.name, variant: config.variant, resize: config.resize ?? null, cols: args.cols, cells: args.cells, rows: args.rows, count: counting, smoke, spec, round, order, info, facts };
     const finish = (extra) => ({ ...base, ...extra, load: { before: loadStart, started: before.started, waitedMs: before.waited, after: load1() }, problems });
@@ -546,6 +554,8 @@ async function trial(browser, config, round, order) {
     const widthSamples = isResize ? await page.evaluate(() => window.__bench.stopWatchWidth()) : [];
     const metricsAfter = counting ? null : await cdpMetrics(cdp);
     const profile = counting ? profileDelta(profileBefore, await profileOf(page)) : null;
+    // Each commit of the window as the Profiler saw it: [phase, actual ms, base ms]
+    const commitLog = counting ? await page.evaluate((index) => window.__bench.profile.log.slice(index), profileBefore.entries) : null;
     const heapAfter = counting ? null : await heapUsed(cdp);
     const widthEnd = isResize ? await page.evaluate((id) => window.__bench.headerWidth(id), resizeId) : null;
     const idsAfter = await page.evaluate(() => window.__bench.columns?.ids() ?? []);
@@ -591,6 +601,7 @@ async function trial(browser, config, round, order) {
       cdp: metricsDelta(metricsBefore, metricsAfter),
       heap: heapBefore === null || heapAfter === null ? null : { before: heapBefore, after: heapAfter, deltaUsed: heapAfter.usedSize - heapBefore.usedSize },
       counts: profile === null ? null : { ...profile, ...commitsAround(ops, profileBefore.commits, profile.commits) },
+      commitLog,
       cellCalls: record.cellCalls,
       cellRenders: record.cellRenders,
       updates: ledger,
