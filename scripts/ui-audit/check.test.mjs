@@ -90,7 +90,8 @@ test('the new trees may use native controls, which base-ui cannot supply there, 
   await put('packages/kit/src/Button.tsx', 'const a = <button style={{all:"unset"}}/>;');
   await put('ui-next/legacy.ts', "import Box from '@mui/material/Box';");
   await put('ui/View.tsx', 'const a = <button/>;');
-  assert.deepEqual(await checkFiles(root, ['ui-next/View.tsx', 'ui-next/view.css', 'packages/kit/src/Button.tsx']), []);
+  await put('bench/table/page/proto/Row.tsx', 'const a = <input type="checkbox"/>;');
+  assert.deepEqual(await checkFiles(root, ['ui-next/View.tsx', 'ui-next/view.css', 'packages/kit/src/Button.tsx', 'bench/table/page/proto/Row.tsx']), []);
   assert.deepEqual(rules(await checkFiles(root, ['ui-next/legacy.ts'])), ['legacy-ui-import']);
   assert.deepEqual(rules(await checkFiles(root, ['ui/View.tsx'])), ['native-control']);
 });
