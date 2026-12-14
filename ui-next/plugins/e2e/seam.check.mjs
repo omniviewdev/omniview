@@ -1228,7 +1228,8 @@ async function checkHealthy(page, base, engine) {
   const sortButton = (name) => page.getByRole('columnheader', { name, exact: true }).getByRole('button', { name, exact: true });
   assert.deepEqual(await itemsOrder(), ['flaky-gateway', 'ghost-service', 'ledger-sync', 'orders-api', 'vault-keeper'], `${engine}: the list opens in the sort its definition names, Name ascending, though the source gave the items in another order`);
   assert.deepEqual([await sortState('Name'), await sortState('Group'), await sortState('Opens as')], ['ascending', 'none', null], `${engine}: the header of the sort in force says so, the other sortable header says none, and a column with no key says nothing`);
-  assert.equal(await page.getByRole('columnheader', { name: 'Opens as', exact: true }).getByRole('button').count(), 0, `${engine}: a column that declares no key has no sort button`);
+  // The cell of a column the person may size ends in a resize handle, a button of its own ("Resize Opens as column"): the sort button is the one that holds the header's word.
+  assert.equal(await page.getByRole('columnheader', { name: 'Opens as', exact: true }).getByRole('button', { name: 'Opens as', exact: true }).count(), 0, `${engine}: a column that declares no key has no sort button`);
   await sortButton('Group').click();
   assert.deepEqual(await itemsOrder(), ['vault-keeper', 'orders-api', 'ledger-sync', 'ghost-service', 'flaky-gateway'], `${engine}: a press sorts the column ascending, and the two items of one group tie in the source's order`);
   assert.deepEqual([await sortState('Name'), await sortState('Group')], ['none', 'ascending'], `${engine}: and the column that was in force says none`);
