@@ -6,6 +6,8 @@ Tracker row N17, written 2026-11-16. Read-only inventory: no product code change
 
 For the later P0 action migration evidence, see [§13](#13-action-model-p0-baseline-2026-12-12). It uses different source pins and does not update the earlier inventory's findings.
 
+For the composable views baseline (V0), see [§17](#17-composable-views-v0-baseline-2026-12-14). It adds rows and keeps every existing one.
+
 ## 0. How to read this file
 
 **Pins.** Every `file:line` below is valid only at these commits. Re-check a line before relying on it after any of these moves.
@@ -1446,6 +1448,81 @@ GOWORK=off go test -short -run '^$' \
 Raw 17:07 results: workspace `evidence/p3/projection.log`.
 
 **Native macOS verification, separate from timing.** The two-window test used real WKWebViews: the non-consent window received HTTP 403 for both reading the request and submitting a decision; the consent window could respond. In a separate end-to-end MCP test with the built `next` consent assets and a synthetic provider, **Cancel** returned an MCP error and made zero provider changes; **Allow** produced exactly one provider change. Reopening Activity showed two durable terminal records, denied and succeeded, for the same host-issued agent session. These tests do not establish signed packaging, live-provider behavior, or parity on other platforms.
+
+## 17. Composable views V0 baseline (2026-12-14)
+
+This is the baseline for the performance budgets in section 12 of the composable views plan. It is measured on today's code, before any data plane exists, so that the phase that owns each budget starts from a number and not from a proposal. It changes no product code and removes or rewrites no row above. Every must-not-regress entry in §11 stays: 62 unique `MNR-` ids at this commit (D 11, E 5, K 5, L 6, P 5, S 6, T 20, X 4). The plan keeps all of them, "every row and not a chosen few" (plan 12.5), and the phases that touch them (D1 to D11, E1 to E3, S2, T4, T8, T16, T17, P1, K1) re-express them with the same count or time.
+
+**Label for every number below: local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner class.** Dataset, backend and commit are on each row. All numbers come from the base commit `cc4ef4617` (omniview `main`, plugin-sdk v0.43.0 from `go.mod`); the only files added are the measurement test and docs, so the product code measured is `main`'s.
+
+**Machine.** Apple M5 Max host (macOS, Darwin 27.0.0, 128 GiB), Docker Desktop VM with 18 CPUs, the CI image `ci2-linux-arm64` (Go 1.27.4 linux/arm64) run with `--cpus 2` and `GOMAXPROCS=2`, under the machine-wide measurement lock. The host was not idle: load averages 18.15 / 14.75 / 15.91 at 12:35 local, with other agents' work running outside the lock's reach. Treat any timing as a bound, not a precise figure: the two runs below differ by 2x at p95 for the same code. Counts and byte sizes are exact and do not move.
+
+**Backend.** The host's real source coordinator, view and emitter, with a scripted plugin stream in place of a plugin process and the Wails bridge. Nothing here crosses a bridge, a webview or a real plugin, so the UI half of each delivery number is not measured.
+
+### 17.1 Sharing (plan 12.1)
+
+| Measure | Plan budget | Today | Dataset and how |
+| --- | --- | --- | --- |
+| Plugin watches for one list open in two windows | exactly 1 | **2** | One Pod list, two window scopes, `OpenSourceView` and `SyncSourceView` in each; plugin stream opens counted |
+| Upstreams for 20 panels on 8 distinct bindings | exactly 8 | **8** sessions, 8 plugin opens, in one window | 20 views over 8 namespace-scoped bindings of one Pod type; one window. Two windows would open 16: row 1 shows one session per window (inferred, not measured) |
+| Extra plugin watches for a detail page beside its list | exactly 0 | **1** | A list view, then a second view scoped to one namespace through the same view methods (the detail page's own watch, `useKindObject`) |
+| Upstreams open 5 s after the linger with no readers | exactly 0 | **0**, at once | Last view closed: the plugin stream was closed and no session remained. There is no linger today, so the row passes trivially and says nothing about the 30 s linger |
+| Plugin calls for `QueryOnce` covered by a synced live session | exactly 0 | **1** plugin source open for a live `ifSupported` view of the same list; **0** extra enumerate calls when the live view has update mode `none` in the same window | A synced list view, then `QueryOnce`'s own acquisition (`finite_query.go:311`, mode `none`); and the finite-query fixture (3 enumerate pages before and after `QueryOnce` with a `none` view open) |
+
+The plan states that `QueryOnce` never joins a live session. It joins one of the same update mode, owner and target, and only that one (inventory section 5, `docs/views/inventory.md`). Counts are exact and are not adjusted.
+
+### 17.2 Delivery (plan 12.2)
+
+| Measure | Plan budget | Today | Dataset and how |
+| --- | --- | --- | --- |
+| Owner change to the window's store, resources, p95 | 150 ms | **Go part only:** plugin frame to the host's emitter p50 31 to 33 µs, p95 44 to 94 µs (two runs, n = 300 each). **Not measured:** the Wails bridge and the store commit | One list view, one change frame of one record per sample, in process. The runtime adds its own delivery throttle, `MIN_DELIVERY_INTERVAL_MS = 100` (`packages/omniviewdev-runtime/src/resource/v2/sourceViewLimits.ts:4`, read from code); the plan's 150 ms is that 100 ms plus the bridge |
+| Delay the data plane adds to graph, problems and telemetry, p95 | 20 ms | **Not measurable:** no data plane exists | Nothing to time. The graph hub's own 250 ms coalescing is the graph plan's baseline (G0) |
+| Fan-out of 1,000 deltas to 4 windows, Go, p95 | 1 ms | Nearest existing operation: one session with 4 views, 1,000 single-record deltas, frame to the last view's emit **p50 63 to 69 µs, p95 124 to 131 µs** (two runs) | Four views of one session in one window. Today 4 windows are 4 sessions with 4 plugin streams, so this is not the same operation; the budget is unadjusted |
+| Snapshot bytes for a 5-column list of 5,000 Pods against full objects | at most 25% | Full objects: **11,219,045 B** (2,244 B per Pod, JSON of the view events as the bridge carries them). The same records reduced to 5 columns with today's record envelope: **4,394,045 B, 39.2%** | 5,000 synthetic Pods from `hostSourceProfilePod` (labels, managed fields, one container, env, requests, one condition), 16 records per snapshot chunk. Five columns: name, namespace, node, IP, Ready |
+| Sustained bytes per window on the bridge | 4 MiB/s, 16 MiB burst | **No limit today.** The 5,000-Pod snapshot above is 10.7 MiB: 67% of the proposed burst, and 2.7 s at the sustained rate. The burst holds 7,477 such Pods (16 MiB over 2,244 B, a calculation) | Same dataset. The peak rate per second was not measured |
+| Wakeups with 1,000 idle bindings and no changes | 0 | **Not measured:** the host keeps no wakeup counter | 1,000 views were opened for the next row; no timer or wakeup count was read |
+| Cost of 1,000 idle bindings per change elsewhere | under 1 ms | p95 **44 to 78 µs** with 1,000 idle views on another binding, against 44 to 94 µs with none; the difference is below the noise of the two runs | One list view receives 300 changes with 0 and with 1,000 idle views on a second binding |
+| Data plane memory at 256 bindings | 16 MiB | **Not measurable:** no data plane exists | |
+| Dropped deliveries | 0, always | **Not measured as a count.** Each view's queue is bounded at 256 items and 32 MiB (`source_coordinator.go:32-33`) and an overflow sends a `reset` event, which the runtime answers with a resync | Read from code |
+
+**Adjustment proposed for the snapshot-bytes budget** (for the owner; the plan lets V0 "confirm or adjust"). The 25% budget cannot be met by projecting columns alone: with today's record envelope (key, address key, target id, route, reference, representation and coverage on every record), five small columns still cost 879 B per Pod. Either V2 slims the envelope too (a 25% budget needs at most 561 B per Pod at this fixture's size), or the budget becomes 40% against today's envelope. The fixture's Pod is 2.2 KB, smaller than a Pod from a real cluster, so the true ratio is lower; a real-cluster figure was not measured. Open question 4 (byte budgets): the proposed 16 MiB burst holds a 5,000-Pod snapshot and not a 20,000-Pod one (about 43 MiB, four times the measured 10.7 MiB, a calculation).
+
+### 17.3 Pages and parts (plan 12.3)
+
+| Measure | Plan budget | Today |
+| --- | --- | --- |
+| Schema list of 1,000 objects, first paint | 150 ms | **Not measurable:** schema lists do not exist (V5) |
+| Schema detail page, first paint, schema not cached | 600 ms | **Not measurable:** no schema detail page (V5) |
+| `resourcecatalog.Navigate` per tier | 5 ms | **26.3 µs per call**, median of five repetitions (range 23.4 to 28.1 µs), 50,992 B and 254 allocations per call. A mean over many calls, not a p95. Dataset: the Pod `spec` tier of the Kubernetes core/v1 OpenAPI 3.0 document in `backend/pkg/resourcecatalog/testdata`, existing benchmark `BenchmarkNavigatePodSpec`. The budget holds by about 190x |
+| `ObjectTree` with 10,000 nodes; `SchemaForm` with 500 fields; dry-run review | 60 fps; 50 ms; 100 ms | **Not measurable:** none of the three exists (V5) |
+| Dashboard of 20 panels; off-screen panels after the linger; focus change reaching 20 panels | 300 ms; 0; 16 ms | **Not measurable:** no dashboard, no off-screen pause, no linked selection (V8, V9) |
+| Cross-plugin highlight (graph read at depth 1) | 100 ms | Owned by the graph plan's G0 baseline. Not measured here |
+
+For the UI side of a list, the existing render benchmark (`pnpm bench:render`, `bench/render/k8s-pod-table.bench.tsx`) is the closest thing to a first-paint baseline. It runs on the Kubernetes plugin's UI against a faked backend, needs that checkout and a Chromium, and was not run here: it measures the Pods table, not a schema list.
+
+### 17.4 Documents (plan 12.4)
+
+| Measure | Plan budget | Today |
+| --- | --- | --- |
+| Validate a 64-panel document; one upgrade step; list 1,000 saved documents; import 100 files | 5 ms; 1 ms; 50 ms; 1 s | **Not measurable:** `omniview.view/v1`, the views store and its upgrade steps do not exist (V6, V9). The panel layout's upgrade framework (`persist.ts`) has no steps at version 1, and the nearest existing upgrade, the resource visual rules' version 1 to 2 (`internal/settings/resource_visuals.go:185`), moves inline images into an asset store and is not comparable |
+
+### 17.5 What V0 checked besides numbers
+
+- **Linger.** The plan proposes a 30 s Go linger "confirmed by V0's measurements of how often people come back to a list". No telemetry of returns to a list exists in this repository, so the 30 s is not confirmed or changed: it stays a proposal for V2. The runtime's lingers (`VIEW_LINGER_MS = 300_000`, `MAX_LINGERING_VIEWS = 16`, `MAX_LINGERING_RECORDS = 10_000`, `PREFETCH_VIEW_LINGER_MS = 30_000`, `sourceViewLimits.ts:10-25`) were read from code. The two lingers together were not measured (it needs real windows).
+- **Limits kept.** 4,096 views (`source_coordinator.go:31`), 256-item and 32 MiB queue per view (`:32-33`). The plan's 64 upstream sessions per plugin per connection and 256 bindings per window have no counterpart today.
+- **B-87 (`SyncSourceView` answering `NOT_FOUND` after a reconnect) is closed on `main`; no product code was changed for it.** Cause: a source view belongs to its window scope's owner (`source_coordinator.go`, `sourceView`, the owner compare), and in server mode every events-socket connection is a new Wails window with a new scope, so the old handle answers `NOT_FOUND` by design, as the existing test `TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket` pins; the defect the catalog described (a list that stays `ready` and never updates) was the runtime not reopening the view, which #1072 (2aee7c5ad) fixed in `sourceView.ts` by reopening on the socket's reconnect and on `NOT_FOUND`. Evidence, run in the same `--cpus 2` container: the runtime's `sourceView.test.ts` with `sourceView.ts` as on `main` passes (33 of 33); with `sourceView.ts` as it was at `2aee7c5ad^` and the same test file, 4 of 33 fail, all four of the reconnect and reopen tests: "reopens a mounted view after reconnect and waits out a full realm" fails with `TypeError: reconnect is not a function` (the view never subscribed to the socket's reconnect), "does not reuse rows or retry when the new socket is denied the source" fails the same way, and the other two fail on mocked rejections the first two tests queued and never consumed (`RESOURCE_LIMIT`, then `FORBIDDEN`). The host half is covered by that Go test and by a new one for a page whose socket stays absent past two sweeps (`TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn`): the old handle answers `NOT_FOUND`, an open while no socket is registered answers `UNAVAILABLE` (which the runtime retries), and a reopen under the returned socket syncs. The new Go test passes on the unchanged code. Raw: `evidence/v0/ui-before-after.log`.
+
+### 17.6 Reproduce
+
+The measurement test is `backend/pkg/plugin/resource/views_baseline_test.go`. It skips unless `OMNIVIEW_VIEWS_BASELINE` is set and asserts nothing about speed or counts. Inside a `--cpus 2` container of the CI image (`ghcr.io/omniviewdev/omniview-ci` in CI; `ci2-linux-arm64` is the local build of the same Dockerfile):
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2
+OMNIVIEW_VIEWS_BASELINE=1 go test ./backend/pkg/plugin/resource -run '^TestViewsBaseline' -count=1 -v
+go test ./backend/pkg/resourcecatalog -run '^$' -bench '^BenchmarkNavigatePodSpec$' -count=5 -benchmem -benchtime=200ms
+```
+
+Each measurement prints one `VIEWS-BASELINE` line. Raw logs of the two runs are kept outside the repository, under `evidence/v0/` in the parent worktree directory (`baseline-run1.log`, `baseline-run2.log`, `navigate.log`, `env.txt`).
 
 ## Appendix A. Work that is not on `main`
 

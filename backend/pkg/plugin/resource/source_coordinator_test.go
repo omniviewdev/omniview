@@ -181,6 +181,59 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 	})
 }
 
+// B-87: a page whose events socket is absent for two sweeps is retired with its views. What it sees on return: NOT_FOUND for the old handle,
+// a retryable refusal to open while no socket is registered, and a working replacement under the new socket.
+func TestSourceViewOfAPageAbsentPastTheSweepIsRetiredAndReopensOnReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm}
+		old := &graphPageWindow{id: 1, client: "original"}
+		returned := &graphPageWindow{id: 2, client: old.client}
+		pages.set(old.client, old)
+		call := func(window *graphPageWindow) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), window.client)
+		}
+		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+		opened, err := wrapper.OpenSourceView(call(old), "p1", request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, wrapper.SyncSourceView(call(old), "p1", opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+
+		pages.set(old.client, nil)
+		require.Equal(t, owner, <-retired)
+		select {
+		case <-first.stream.closed:
+		default:
+			t.Fatal("the retired owner's stream is still open")
+		}
+		err = wrapper.SyncSourceView(call(returned), "p1", opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle left with its owner")
+		_, err = wrapper.OpenSourceView(call(returned), "p1", request)
+		require.Error(t, err)
+		require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code, "no socket is registered for the page yet")
+
+		pages.set(returned.client, returned)
+		err = wrapper.SyncSourceView(call(returned), "p1", opened.ViewID)
+		require.Error(t, err)
+		require.Equal(t, "NOT_FOUND", apperror.ForResource(err, "").Code, "the old handle stays gone after the socket returns")
+		reopened, err := wrapper.OpenSourceView(call(returned), "p1", request)
+		require.NoError(t, err)
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, wrapper.SyncSourceView(call(returned), "p1", reopened.ViewID))
+		require.NoError(t, wrapper.CloseSourceView(call(returned), "p1", reopened.ViewID))
+		pages.set(returned.client, nil)
+		<-retired
+	})
+}
+
 func TestSourceCoordinatorSharesAndReleases(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	first := sourceTestOpen(t, ctrl, target)
