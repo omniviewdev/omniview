@@ -57,15 +57,27 @@
     --_hue: var(--ov-data-gray);
   }
 
-  /* Flowing cells fill each line, 2 px apart; with columns, lines of that many. */
+  /* Flowing cells, 2 px apart, wrap at the width they are given; in a box that takes their size (a table cell), they stay on one line. With columns, lines of that many. */
   .cells {
-    display: grid;
-    grid-auto-rows: var(--_tall);
-    grid-template-columns: repeat(auto-fill, var(--_cell));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--ov-spacing-2);
   }
 
+  .cells:not([data-ov-columns]) {
+    inline-size: max-content;
+    max-inline-size: 100%;
+  }
+
+  .cells:not([data-ov-columns]) > .cell {
+    flex: none;
+    inline-size: var(--_cell);
+    block-size: var(--_tall);
+  }
+
   .cells[data-ov-columns] {
+    display: grid;
+    grid-auto-rows: var(--_tall);
     grid-template-columns: repeat(var(--_columns, 1), var(--_cell));
   }
 
