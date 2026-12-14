@@ -612,8 +612,9 @@ func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.Creden
 // time, for the first), so that the user can delete it. List does not read the secret, so it does not say whether the material can be
 // read, and a record whose secret is not in a layout that this build reads is refused at Lease all the same. A recipe of a credential that
 // a plugin issues (credential_issued.go) was not entered, and is in a layout of its own: it is not listed here, as unreadable or at all
-// (IssuedCredentials.List lists it). A recipe whose record fails authentication cannot be told from any other record that does, and is
-// listed as damaged, with its id, as every such record is.
+// (IssuedCredentials.List lists it), and neither is a lease of the lease journal (credential_lease_journal.go). A recipe or a lease whose
+// record fails authentication cannot be told from any other record that does, and is listed as damaged, with its id, as every such
+// record is.
 func (s *StoredCredentials) List(ctx context.Context) ([]CredentialInfo, error) {
 	view, err := s.records.HostView(ctx)
 	if err != nil {
@@ -625,7 +626,7 @@ func (s *StoredCredentials) List(ctx context.Context) ([]CredentialInfo, error) 
 	}
 	infos := make([]CredentialInfo, 0, len(summaries))
 	for _, summary := range summaries {
-		if isIssuedSummary(summary) {
+		if isIssuedSummary(summary) || isJournalSummary(summary) {
 			continue
 		}
 		infos = append(infos, infoOfSummary(summary))
@@ -761,13 +762,14 @@ func (s *StoredCredentials) taken(ctx context.Context, view *OwnerRecords, id cr
 	return true, nil
 }
 
-// fetch reads the host's record of a credential. A record of another kind is not a credential's, and is not found.
+// fetch reads the host's record of a credential. A record of another kind is not a credential's, and is not found, and neither is a lease
+// of the lease journal.
 func (s *StoredCredentials) fetch(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID) (credentialstore.Record, error) {
 	record, err := view.Get(ctx, string(id))
 	if err != nil {
 		return credentialstore.Record{}, err
 	}
-	if record.Kind != credentialstore.KindCredential {
+	if _, journaled := decodeJournalMeta(record.Kind, record.Meta); record.Kind != credentialstore.KindCredential || journaled {
 		record.Wipe()
 		return credentialstore.Record{}, credentialstore.ErrNotFound
 	}

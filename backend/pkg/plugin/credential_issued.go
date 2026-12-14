@@ -981,8 +981,12 @@ func (s *IssuedCredentials) Delete(ctx context.Context, id credentialhost.Creden
 // it. A recipe: its subscribers are told that it is unbound, the lease that it served is withdrawn, and an attempt that is under way to
 // issue one is ended, so that nothing is served or issued for it from then on, for any plugin that read it. A credential that a person
 // entered, which recipes of any issuer may read as an input: the recipes that name it are stopped (credentialhost.LeaseCache.InputGone),
-// and the ID tells which of the two it is (isIssuedID), so that the entries are not looked through for a recipe.
+// and the ID tells which of the two it is (isIssuedID), so that the entries are not looked through for a recipe. A record of the lease
+// journal is neither, and the cache has nothing of it.
 func (s *IssuedCredentials) forgetRecord(id string) {
+	if strings.HasPrefix(id, journalIDPrefix) {
+		return
+	}
 	if !isIssuedID(credentialhost.CredentialID(id)) {
 		s.cache.InputGone(credentialhost.CredentialID(id))
 		return
@@ -1244,10 +1248,11 @@ func isIssuedSummary(summary credentialstore.Summary) bool {
 	return issued
 }
 
-// eraseIssuedBy removes the recipes of every plugin that name the plugin as their issuer, once the plugin's own records are erased. It
-// reads and removes only what a record that this host reads says: a record that fails authentication or is in a layout that it does not
-// read is not known to name anybody, and is nothing that could be served. It answers the first failure of the store, which the caller
-// treats as it does one of the erase of the owner's records.
+// eraseIssuedBy removes the recipes of every plugin that name the plugin as their issuer, once the plugin's own records are erased, and
+// settles the leases of the lease journal that the plugin's issuers made, so that none of what they gave is left for a plugin that is
+// installed under the ID later (settleJournalIn). It reads and removes only what a record that this host reads says: a record that
+// fails authentication or is in a layout that it does not read is not known to name anybody, and is nothing that could be served. It
+// answers the first failure of the store, which the caller treats as it does one of the erase of the owner's records.
 func eraseIssuedBy(ctx context.Context, store recordStore, issuer string) error {
 	summaries, err := store.ListWithDamaged(ctx, "", credentialstore.KindCredential)
 	if err != nil {
@@ -1264,7 +1269,7 @@ func eraseIssuedBy(ctx context.Context, store recordStore, issuer string) error 
 			return err
 		}
 	}
-	return nil
+	return settleJournalIn(ctx, store, summaries, issuer, time.Now())
 }
 
 // issuedBook is the recipe book of the lease cache: what a credential ID is a recipe of, read from the host's records, with the plugin that
