@@ -60,7 +60,7 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 18.5 (5.90) and 3.69 (1.56) | `Statement/names`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
 | Live fallback, neighbourhood depth 2, a 10,000-resource connection | 100 ms | Not measurable today | No live fallback read exists. |
 | Live key index at the Large estate | 48 MiB | Not measurable today | There are no keys and no index. |
-| Ingest with keys | under 5% more CPU than without | Not measurable today | Nothing derives keys at ingest, so there is no side with keys to compare with. No figure for ingest without keys was recorded. |
+| Ingest with keys | under 5% more CPU than without | Not measurable today | Nothing derives keys at ingest, so there is no side with keys to compare with. The side without keys is timed: 2,612 ns for each member of the whole projection (`BenchmarkGraphIngest/project`, 3,200 members of the estate-eks-small shapes), in [`docs/links/BASELINE.md`](../links/BASELINE.md). |
 | Watch, commit to delivery | 750 ms | Not measurable today | There is no watch read. |
 | Watch, 1,000 idle watches | under 1 ms added per commit, no wakeups between commits | Not measurable today | There are no watches. |
 | Agent tool result | 32 KiB by default | Not measurable today | There is no agent tool for the graph and no output budget package. |

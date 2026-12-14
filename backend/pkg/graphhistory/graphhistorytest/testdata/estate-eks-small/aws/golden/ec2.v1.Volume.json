@@ -1,0 +1,175 @@
+{
+  "type": "ec2::v1::Volume",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "vol-0a1b2c3d4e5f60001",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Attachments": [],
+        "AvailabilityZone": "eu-west-1a",
+        "AvailabilityZoneId": null,
+        "CreateTime": "2026-12-01T09:00:00Z",
+        "Encrypted": false,
+        "FastRestored": null,
+        "Iops": null,
+        "KmsKeyId": null,
+        "MultiAttachEnabled": null,
+        "Operator": null,
+        "OutpostArn": null,
+        "Region": "eu-west-1",
+        "Size": 20,
+        "SnapshotId": null,
+        "SourceVolumeId": null,
+        "SseType": "",
+        "State": "available",
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": "pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+          },
+          {
+            "Key": "ebs.csi.aws.com/cluster",
+            "Value": "true"
+          }
+        ],
+        "Throughput": 125,
+        "VolumeId": "vol-0a1b2c3d4e5f60001",
+        "VolumeInitializationRate": null,
+        "VolumeType": "gp3",
+        "_Name": "pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+      }
+    },
+    {
+      "id": "vol-0a1b2c3d4e5f60002",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Attachments": [
+          {
+            "AssociatedResource": null,
+            "AttachTime": "2026-12-01T09:00:00Z",
+            "DeleteOnTermination": true,
+            "Device": "/dev/xvda",
+            "EbsCardIndex": null,
+            "InstanceId": "i-0a1b2c3d4e5f60001",
+            "InstanceOwningService": null,
+            "State": "attached",
+            "VolumeId": "vol-0a1b2c3d4e5f60002"
+          }
+        ],
+        "AvailabilityZone": "eu-west-1a",
+        "AvailabilityZoneId": null,
+        "CreateTime": "2026-12-01T09:00:00Z",
+        "Encrypted": false,
+        "FastRestored": null,
+        "Iops": null,
+        "KmsKeyId": null,
+        "MultiAttachEnabled": null,
+        "Operator": null,
+        "OutpostArn": null,
+        "Region": "eu-west-1",
+        "Size": 8,
+        "SnapshotId": null,
+        "SourceVolumeId": null,
+        "SseType": "",
+        "State": "in-use",
+        "Tags": [],
+        "Throughput": 125,
+        "VolumeId": "vol-0a1b2c3d4e5f60002",
+        "VolumeInitializationRate": null,
+        "VolumeType": "gp3",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "vol-0a1b2c3d4e5f60003",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Attachments": [
+          {
+            "AssociatedResource": null,
+            "AttachTime": "2026-12-01T09:00:00Z",
+            "DeleteOnTermination": true,
+            "Device": "/dev/xvda",
+            "EbsCardIndex": null,
+            "InstanceId": "i-0a1b2c3d4e5f60002",
+            "InstanceOwningService": null,
+            "State": "attached",
+            "VolumeId": "vol-0a1b2c3d4e5f60003"
+          }
+        ],
+        "AvailabilityZone": "eu-west-1b",
+        "AvailabilityZoneId": null,
+        "CreateTime": "2026-12-01T09:00:00Z",
+        "Encrypted": false,
+        "FastRestored": null,
+        "Iops": null,
+        "KmsKeyId": null,
+        "MultiAttachEnabled": null,
+        "Operator": null,
+        "OutpostArn": null,
+        "Region": "eu-west-1",
+        "Size": 8,
+        "SnapshotId": null,
+        "SourceVolumeId": null,
+        "SseType": "",
+        "State": "in-use",
+        "Tags": [],
+        "Throughput": 125,
+        "VolumeId": "vol-0a1b2c3d4e5f60003",
+        "VolumeInitializationRate": null,
+        "VolumeType": "gp3",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "vol-0a1b2c3d4e5f60004",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Attachments": [
+          {
+            "AssociatedResource": null,
+            "AttachTime": "2026-12-01T09:00:00Z",
+            "DeleteOnTermination": true,
+            "Device": "/dev/xvda",
+            "EbsCardIndex": null,
+            "InstanceId": "i-0a1b2c3d4e5f60003",
+            "InstanceOwningService": null,
+            "State": "attached",
+            "VolumeId": "vol-0a1b2c3d4e5f60004"
+          }
+        ],
+        "AvailabilityZone": "eu-west-1a",
+        "AvailabilityZoneId": null,
+        "CreateTime": "2026-12-01T09:00:00Z",
+        "Encrypted": false,
+        "FastRestored": null,
+        "Iops": null,
+        "KmsKeyId": null,
+        "MultiAttachEnabled": null,
+        "Operator": null,
+        "OutpostArn": null,
+        "Region": "eu-west-1",
+        "Size": 8,
+        "SnapshotId": null,
+        "SourceVolumeId": null,
+        "SseType": "",
+        "State": "in-use",
+        "Tags": [],
+        "Throughput": 125,
+        "VolumeId": "vol-0a1b2c3d4e5f60004",
+        "VolumeInitializationRate": null,
+        "VolumeType": "gp3",
+        "_Name": ""
+      }
+    }
+  ]
+}

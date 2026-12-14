@@ -1,0 +1,63 @@
+{
+  "type": "eks::v1::Nodegroup",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "estate-eks-small/ng-default",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "AmiType": "AL2_x86_64",
+        "CapacityType": "ON_DEMAND",
+        "ClusterName": "estate-eks-small",
+        "CreatedAt": "2026-12-14T23:16:17.241Z",
+        "DiskSize": 20,
+        "Health": {
+          "Issues": []
+        },
+        "InstanceTypes": [
+          "t3.medium"
+        ],
+        "Labels": null,
+        "LaunchTemplate": null,
+        "ModifiedAt": "2026-12-14T23:16:17.241Z",
+        "NodeRepairConfig": null,
+        "NodeRole": "arn:aws:iam::111122223333:role/estate-eks-small-nodes",
+        "NodegroupArn": "arn:aws:eks:eu-west-1:111122223333:nodegroup/estate-eks-small/ng-default/0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+        "NodegroupName": "ng-default",
+        "Region": "eu-west-1",
+        "ReleaseVersion": "1.34-eks-1",
+        "RemoteAccess": null,
+        "Resources": {
+          "AutoScalingGroups": [
+            {
+              "Name": "eks-ng-default-9d4b6e7b"
+            }
+          ],
+          "RemoteAccessSecurityGroup": null
+        },
+        "ScalingConfig": {
+          "DesiredSize": 3,
+          "MaxSize": 3,
+          "MinSize": 3
+        },
+        "Status": "ACTIVE",
+        "Subnets": [
+          "subnet-0a1b2c3d4e5f60001",
+          "subnet-0a1b2c3d4e5f60002"
+        ],
+        "Tags": {
+          "app": "shop"
+        },
+        "Taints": null,
+        "UpdateConfig": {
+          "MaxUnavailable": 1,
+          "MaxUnavailablePercentage": null,
+          "UpdateStrategy": ""
+        },
+        "Version": "1.34"
+      }
+    }
+  ]
+}

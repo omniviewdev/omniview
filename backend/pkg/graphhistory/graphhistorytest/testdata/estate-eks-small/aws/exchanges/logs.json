@@ -1,0 +1,37 @@
+[
+  {
+    "service": "logs",
+    "region": "eu-west-1",
+    "operation": "DescribeLogGroups",
+    "origin": "floci",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-amz-json-1.1",
+      "target": "Logs_20140328.DescribeLogGroups",
+      "body": [
+        "{}"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/x-amz-json-1.1;charset=UTF-8",
+      "body": [
+        "{",
+        "  \"logGroups\": [",
+        "    {",
+        "      \"logGroupName\": \"/aws/eks/estate-eks-small/cluster\",",
+        "      \"logGroupClass\": \"STANDARD\",",
+        "      \"creationTime\": 1797290175025,",
+        "      \"arn\": \"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/eks/estate-eks-small/cluster:*\",",
+        "      \"logGroupArn\": \"arn:aws:logs:eu-west-1:111122223333:log-group:/aws/eks/estate-eks-small/cluster\",",
+        "      \"deletionProtectionEnabled\": false,",
+        "      \"storedBytes\": 0,",
+        "      \"metricFilterCount\": 0",
+        "    }",
+        "  ]",
+        "}"
+      ]
+    }
+  }
+]

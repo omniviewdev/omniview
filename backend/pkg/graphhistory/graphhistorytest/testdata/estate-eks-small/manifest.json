@@ -1,0 +1,84 @@
+{
+  "aws": {
+    "recording": {
+      "operations": [
+        "acm DescribeCertificate (floci) x2",
+        "acm ListCertificates (floci) x1",
+        "ec2 DescribeInstances (floci) x1",
+        "ec2 DescribeSecurityGroups (floci) x1",
+        "ec2 DescribeVolumes (floci) x1",
+        "ecr DescribeRepositories (floci) x1",
+        "ecr ListTagsForResource (floci) x1",
+        "eks GET /clusters (floci) x1",
+        "eks GET /clusters/estate-eks-small (handwritten) x1",
+        "eks GET /clusters/estate-eks-small/node-groups (floci) x1",
+        "eks GET /clusters/estate-eks-small/node-groups/ng-default (floci) x1",
+        "elasticloadbalancing DescribeListeners (floci) x2",
+        "elasticloadbalancing DescribeListeners (handwritten) x1",
+        "elasticloadbalancing DescribeLoadBalancerAttributes (floci) x3",
+        "elasticloadbalancing DescribeLoadBalancers (floci) x1",
+        "elasticloadbalancing DescribeTags (floci) x1",
+        "elasticloadbalancing DescribeTargetGroups (floci) x1",
+        "iam ListRoles (floci) x1",
+        "logs DescribeLogGroups (floci) x1",
+        "sts GetCallerIdentity (floci) x1"
+      ],
+      "scrubbedValues": 39
+    },
+    "types": [
+      "ec2::v1::Instance",
+      "ec2::v1::Volume",
+      "vpc::v1::SecurityGroup",
+      "elbv2::v1::LoadBalancer",
+      "elbv2::v1::TargetGroup",
+      "elbv2::v1::Listener",
+      "acm::v1::Certificate",
+      "iam::v1::Role",
+      "ecr::v1::Repository",
+      "cloudwatch::v1::LogGroup",
+      "eks::v1::Cluster",
+      "eks::v1::Nodegroup"
+    ]
+  },
+  "description": "One EKS cluster seen by two plugins. The Kubernetes plugin holds the objects of kubernetes/objects.json and the connection of kubernetes/connection.json. The AWS plugin lists what aws/exchanges holds, which floci answered (and a few responses that people wrote, each marked handwritten), and aws/golden holds what the real plugin listed. links.json says which links the estate must make, and relationships.json names the five resources whose Relationships sections L3 asserts, in both recording modes.",
+  "goldens": {
+    "awsCommit": "83d8e6d834c1cec898ba5daa7b5c06aaab8a1372",
+    "awsTreeChanged": false,
+    "sdk": "v0.43.0",
+    "types": [
+      "ec2::v1::Instance",
+      "ec2::v1::Volume",
+      "vpc::v1::SecurityGroup",
+      "elbv2::v1::LoadBalancer",
+      "elbv2::v1::TargetGroup",
+      "elbv2::v1::Listener",
+      "acm::v1::Certificate",
+      "iam::v1::Role",
+      "ecr::v1::Repository",
+      "cloudwatch::v1::LogGroup",
+      "eks::v1::Cluster",
+      "eks::v1::Nodegroup"
+    ]
+  },
+  "identity": {
+    "account": "111122223333",
+    "cluster": "estate-eks-small",
+    "clusterUID": "synthetic-cluster-0001",
+    "namespace": "shop",
+    "region": "eu-west-1"
+  },
+  "kubernetes": {
+    "plugin": "kubernetes",
+    "types": {
+      "k8s:/nodes": "core::v1::Node (the links plan)",
+      "k8s:/persistentvolumes": "core::v1::PersistentVolume",
+      "k8s:/pods": "core::v1::Pod",
+      "k8s:/serviceaccounts": "core::v1::ServiceAccount",
+      "k8s:/services": "core::v1::Service",
+      "k8s:elbv2.k8s.aws/targetgroupbindings": "elbv2.k8s.aws::v1beta1::TargetGroupBinding",
+      "k8s:networking.k8s.io/ingresses": "networking.k8s.io::v1::Ingress"
+    },
+    "typesNote": "The ids are the tokens that the Kubernetes plugin gives a discovered resource, k8s:<group>/<resource> (buildNativeTypes in pkg/plugin/resource/native_catalog.go, feature/ui-next e62ae79b). The plugin refuses the core::v1::Pod form that the plans use: TestNativeRegistrationUsesCatalogBindingAndIndependentOperations asserts UNSUPPORTED for it. The right side names what the plans call each type."
+  },
+  "name": "estate-eks-small"
+}
