@@ -45,8 +45,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/ui"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
@@ -162,7 +160,6 @@ func boundServiceTypes() []any {
 		(*pluginlogsv2.ServiceWrapper)(nil),
 		(*pluginmetric.ServiceWrapper)(nil),
 		(*data.ServiceWrapper)(nil),
-		(*ui.ServiceWrapper)(nil),
 		(*utils.Client)(nil),
 		(*devserver.ServiceWrapper)(nil),
 		(*devtools.ServiceWrapper)(nil),
@@ -663,13 +660,6 @@ func main() {
 	}
 	defer hostProfiling.Close()
 
-	// Create our plugin system managers
-	uiManager := ui.NewComponentManager(log)
-
-	managers := map[string]types.PluginManager{
-		"ui": uiManager,
-	}
-
 	utilsClient := utils.NewClient(log.Named("utils"))
 
 	// Setup the plugin systems
@@ -822,7 +812,7 @@ func main() {
 		logsV2Controller,
 		metricController,
 		toolsController,
-		managers,
+		nil,
 		settingsProvider,
 		pluginRegistryClient,
 		func(id string) (plugin.TelemetryEnvConfig, error) {
@@ -1087,7 +1077,6 @@ func main() {
 		application.NewService(&pluginlogsv2.ServiceWrapper{Ctrl: logsV2Controller, Realm: resourceUIRealm}),
 		application.NewService(&pluginmetric.ServiceWrapper{Ctrl: metricController, Realm: resourceUIRealm}),
 		application.NewService(&data.ServiceWrapper{Ctrl: dataController}),
-		application.NewService(ui.NewServiceWrapper(uiManager)),
 		application.NewService(utilsClient),
 		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager}),
 		// Follows the plugin and dev server events from before the bootstrap loads the plugins.

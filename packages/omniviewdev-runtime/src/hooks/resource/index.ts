@@ -1,5 +1,4 @@
 export * from './useResource';
-export * from './useResourceAreaComponent';
 export * from './useResourceGroups';
 export * from './useResourceSearch';
 export * from './useResourceType';

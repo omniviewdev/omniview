@@ -17,7 +17,6 @@ import (
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	hosttools "github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	hostui "github.com/omniviewdev/omniview/backend/pkg/plugin/ui"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
@@ -87,8 +86,7 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 	networker := hostnetworker.NewController(log, settingsProvider, resources)
 	logs := hostlogs.NewController(log, settingsProvider, resources)
 	tools := hosttools.NewController(log, boundary)
-	managers := map[string]plugintypes.PluginManager{"ui": hostui.NewComponentManager(log)}
-	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, tools, managers, settingsProvider, nil, nil, catalog)
+	manager := plugin.NewManager(log, roots.RootDir(), roots.Plugins(), resources, settings, exec, networker, logs, nil, metrics, tools, nil, settingsProvider, nil, nil, catalog)
 	defer manager.Shutdown()
 	activities, err := hostactivity.NewService(roots.RootDir(), nil)
 	require.NoError(t, err)
