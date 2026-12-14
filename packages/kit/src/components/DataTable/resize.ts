@@ -1,0 +1,434 @@
+// A person sizes a column by dragging the end edge of its header, or with the keys of the handle that stands there (T-30, MNR-T10).
+//
+// A drag does not go through React. Each animation frame the planner is run again over the inputs the last commit drew from, with the dragged column
+// at the width the pointer is at (a width of the person's: counted with the fixed columns, its kind kept, so that the pins are planned from it), and what
+// changed is written to the DOM by hand: the `<col>`s and the `<table>` get a `style.width`, which an inline width the stylesheet's `--_width` does not
+// beat. That is the cheapest live resize that was measured (P-B, `docs/ui-next/baseline/columns/COLUMNS-CAMPAIGN.md`: 0.06 ms of style a move, where a
+// custom property that the table's whole subtree inherits costs 14 to 18 times that), and no row renders. No pin offset is written: the pinned columns
+// are the selection column and the identity, and the identity is held to the width at which they stay pinned. At the release the owner is told the width,
+// once; the first commit after it takes the hand-written widths back, and the commit draws the same numbers.
+//
+// What the controller knows of the table it reads from `facts`, which the table writes in a layout effect: a drag reads what the last commit drew, and a
+// render never reads the controller (the React Compiler memoizes a render by its inputs, so a read of state that changes in a handler would be stale: T-10).
+import { planFit, type FitInput, type FitPlan } from '../TableFit/planFit';
+import type { DataTableLayout } from './types';
+
+/** The attribute of a handle (`TableHeader` draws it): its value is the id of the column the handle sizes. */
+const HANDLE_ATTRIBUTE = 'data-ov-resize';
+const HANDLE = `[${HANDLE_ATTRIBUTE}]`;
+
+/** What a handle says of its keys, as the mock's handle does. */
+export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter or Home fits content.';
+
+/** The widest the person makes a column, in px. */
+export const MAX_WIDTH = 800;
+/** What an arrow key moves the end edge by, in px; with Shift. */
+const STEP = 8;
+const BIG_STEP = 32;
+
+/** What the table drew with at the last commit, and who is told when the person changes a width. */
+export type ResizeFacts = {
+  /** The columns drawn, in order: the selection column, when there is one, is not among them. */
+  readonly columns: ReadonlyArray<{ readonly id: string; readonly header: string }>;
+  /** The slots before `columns` in the plan: the selection column. */
+  readonly lead: number;
+  /** The planner's inputs, one for each slot. */
+  readonly inputs: readonly FitInput[];
+  readonly plan: FitPlan;
+  /** The width the columns share, in px. */
+  readonly available: number;
+  readonly layout: DataTableLayout | undefined;
+  readonly onChange: (next: DataTableLayout) => void;
+  /** The live region of the table, where a key says what it did. */
+  readonly status: Element | null;
+};
+
+/** The plan with the column in `slot` at `width`: a width of the person's, which is counted with the fixed columns whatever the kind and leaves the kind for the pins. */
+export function planWith(inputs: readonly FitInput[], slot: number, width: number, available: number): FitPlan {
+  return planFit(inputs.map((input, index) => (index === slot ? { ...input, natural: width, min: width, read: width, full: width, user: true } : input)), available);
+}
+
+export type WidthLimits = {
+  /** What the column needs: its floor, so that a header is never cut. */
+  readonly floor: number;
+  readonly ceiling: number;
+};
+
+function samePins(a: readonly boolean[], b: readonly boolean[]): boolean {
+  return a.length === b.length && a.every((pinned, index) => pinned === b[index]);
+}
+
+/**
+ * How narrow and how wide the column in `slot` goes. A column that is pinned (the identity, and what is pinned with it) is held to the widest width at which
+ * the planner still pins what it pins now: a group that takes too much of the container is dropped whole (`planFit`: half of it, and the 96 px the rest keeps),
+ * and the identity would stop sticking where the person drags it. That width is found with the planner itself, and holds whatever the rules of the planner
+ * are: the room less the 96 px and what else is pinned, less the commands that end the row once the table scrolls and they are pinned too.
+ */
+export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inputs' | 'plan' | 'available'>, slot: number): WidthLimits {
+  const floor = inputs[slot]?.floor ?? 0;
+  if (!plan.pinned[slot]) {
+    return { floor, ceiling: MAX_WIDTH };
+  }
+
+  const holds = (width: number) => samePins(planWith(inputs, slot, width, available).pinned, plan.pinned);
+  if (holds(MAX_WIDTH)) {
+    return { floor, ceiling: MAX_WIDTH };
+  }
+
+  // The widths at which the pins hold are the narrow ones: the sums only grow with the width. A column that cannot hold them at its floor is held there.
+  let low = floor;
+  let high = MAX_WIDTH;
+  if (!holds(low)) {
+    return { floor, ceiling: low };
+  }
+
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (holds(middle)) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+
+  return { floor, ceiling: low };
+}
+
+const within = ({ floor, ceiling }: WidthLimits, width: number) => Math.max(floor, Math.min(ceiling, width));
+
+function slotOf(facts: ResizeFacts, id: string): number {
+  const at = facts.columns.findIndex((column) => column.id === id);
+  return at < 0 ? -1 : at + facts.lead;
+}
+
+/** The layout with `width` for the column `id`, or with none for it when `width` is undefined. The other widths are kept, those of columns the table does not draw included. */
+function widthsWith(facts: ResizeFacts, id: string, width: number | undefined): DataTableLayout {
+  const widths: Record<string, number> = {};
+  for (const [column, given] of Object.entries(facts.layout?.widths ?? {})) {
+    if (column !== id) {
+      widths[column] = given;
+    }
+  }
+
+  if (width !== undefined) {
+    widths[id] = width;
+  }
+
+  return { ...facts.layout, widths };
+}
+
+/** A drag in progress: where it began, where the pointer is, and what has been written to the DOM. */
+type Drag = {
+  readonly id: string;
+  readonly handle: HTMLElement;
+  readonly colgroup: HTMLTableColElement | null;
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startWidth: number;
+  /** The facts the limits were worked out from: a commit in the middle of the drag that changes them has them worked out again. */
+  basis: ResizeFacts;
+  limits: WidthLimits;
+  /** Where the pointer is, and the frame that will draw it (0: none). */
+  x: number;
+  frame: number;
+  /** The width drawn last. */
+  width: number;
+  /** What was written to each `<col>` and to the table: what the screen shows is that, and where nothing was written, what the last commit drew. */
+  readonly written: Array<number | undefined>;
+  total: number | undefined;
+};
+
+export type Resize = {
+  /** Listens on the table, for the handles in it. The facts are asked for when an event needs them; the returned function stops it all. */
+  readonly bind: (table: HTMLTableElement, facts: () => ResizeFacts | null) => () => void;
+  /** Called after every commit: the first one after a release takes the hand-written widths back, whether or not the plan changed. */
+  readonly settle: () => void;
+};
+
+/** One controller for one table: not one for each header. */
+export function createResize(): Resize {
+  let bound: HTMLTableElement | null = null;
+  /** A release told the owner a width, and the commit that draws it has not come. */
+  let waiting = false;
+  /** The frame that takes the written widths back when that commit does not come: the owner did not take the width. */
+  let rescue = 0;
+
+  const clear = () => {
+    if (bound === null) {
+      return;
+    }
+
+    bound.style.width = '';
+    for (const col of bound.querySelector('colgroup')?.children ?? []) {
+      (col as HTMLElement).style.width = '';
+    }
+  };
+
+  const settle = () => {
+    if (!waiting) {
+      return;
+    }
+
+    waiting = false;
+    cancelAnimationFrame(rescue);
+    rescue = 0;
+    clear();
+  };
+
+  const bind = (table: HTMLTableElement, facts: () => ResizeFacts | null) => {
+    let active: Drag | null = null;
+    bound = table;
+
+    /** The handle an event is for, when it is one of this table's own (a table inside a cell has handles of its own). */
+    const handleOf = (event: Event): { readonly handle: HTMLElement; readonly id: string } | null => {
+      const handle = event.target instanceof Element ? event.target.closest<HTMLElement>(HANDLE) : null;
+      const id = handle?.getAttribute(HANDLE_ATTRIBUTE) ?? null;
+      return handle === null || id === null || handle.closest('table') !== table ? null : { handle, id };
+    };
+
+    const say = (current: ResizeFacts, text: string) => {
+      if (current.status !== null) {
+        current.status.textContent = text;
+      }
+    };
+
+    // ---- the pointer ----
+
+    const paint = (drag: Drag, current: ResizeFacts, plan: FitPlan) => {
+      const cols = drag.colgroup?.children;
+      for (const [slot, width] of plan.widths.entries()) {
+        const col = cols?.[slot] as HTMLElement | undefined;
+        if (col !== undefined && width !== (drag.written[slot] ?? current.plan.widths[slot])) {
+          col.style.width = `${width}px`;
+          drag.written[slot] = width;
+        }
+      }
+
+      if (plan.total !== (drag.total ?? current.plan.total)) {
+        table.style.width = `${plan.total}px`;
+        drag.total = plan.total;
+      }
+    };
+
+    const stop = () => {
+      const drag = active;
+      if (drag === null) {
+        return;
+      }
+
+      active = null;
+      if (drag.frame !== 0) {
+        cancelAnimationFrame(drag.frame);
+      }
+
+      drag.handle.removeEventListener('pointermove', move);
+      drag.handle.removeEventListener('pointerup', up);
+      drag.handle.removeEventListener('pointercancel', abandon);
+      drag.handle.ownerDocument.removeEventListener('keydown', escape, true);
+      if (drag.handle.hasPointerCapture(drag.pointerId)) {
+        drag.handle.releasePointerCapture(drag.pointerId);
+      }
+    };
+
+    /** The drag ends and the table is as the last commit drew it: Escape, a pointer the browser took back, a column that is gone. */
+    function abandon() {
+      stop();
+      clear();
+    }
+
+    /** Draws `asked` held to the limits. False: there is no column to draw it in any more, and the drag is over. */
+    const draw = (drag: Drag, asked: number): boolean => {
+      const current = facts();
+      const slot = current === null ? -1 : slotOf(current, drag.id);
+      if (current === null || slot < 0) {
+        abandon();
+        return false;
+      }
+
+      if (current !== drag.basis) {
+        drag.basis = current;
+        drag.limits = widthLimits(current, slot);
+      }
+
+      const width = within(drag.limits, asked);
+      if (width !== drag.width) {
+        paint(drag, current, planWith(current.inputs, slot, width, current.available));
+        drag.width = width;
+      }
+
+      return true;
+    };
+
+    const widthAt = (drag: Drag, x: number) => Math.round(drag.startWidth + x - drag.startX);
+
+    function move(event: PointerEvent) {
+      const drag = active;
+      if (drag?.pointerId !== event.pointerId) {
+        return;
+      }
+
+      // The pointer can report faster than the screen draws: the frame draws where it is by then.
+      drag.x = event.clientX;
+      if (drag.frame === 0) {
+        drag.frame = requestAnimationFrame(frame);
+      }
+    }
+
+    function frame() {
+      const drag = active;
+      if (drag !== null) {
+        drag.frame = 0;
+        draw(drag, widthAt(drag, drag.x));
+      }
+    }
+
+    function up(event: PointerEvent) {
+      const drag = active;
+      if (drag?.pointerId !== event.pointerId) {
+        return;
+      }
+
+      drag.x = event.clientX;
+      if (!draw(drag, widthAt(drag, drag.x))) {
+        return;
+      }
+
+      const { id, width, startWidth } = drag;
+      stop();
+      if (width === startWidth) {
+        // A press and a release, or a drag that came back: nothing to tell, and the table is as it was.
+        clear();
+        return;
+      }
+
+      const current = facts();
+      if (current === null) {
+        clear();
+        return;
+      }
+
+      // The owner is told once. The commit that comes of it draws these widths and takes the hand-written ones back; if it does not come, the next frame does.
+      waiting = true;
+      rescue = requestAnimationFrame(() => {
+        rescue = 0;
+        settle();
+      });
+      current.onChange(widthsWith(current, id, width));
+    }
+
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        abandon();
+      }
+    }
+
+    const press = (event: PointerEvent) => {
+      const target = handleOf(event);
+      const current = facts();
+      if (target === null || current === null || event.button !== 0 || !event.isPrimary) {
+        return;
+      }
+
+      const slot = slotOf(current, target.id);
+      const startWidth = current.plan.widths[slot];
+      if (slot < 0 || startWidth === undefined) {
+        return;
+      }
+
+      // A drag that never ended (its handle went away) and a release whose commit has not come are over.
+      abandon();
+      settle();
+      const { handle } = target;
+      // A handle cancels its press (base.css): in WebKit a drag selects the nearest selectable text whatever the handle's own `user-select` is. `click` and `dblclick` still come.
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      active = {
+        id: target.id,
+        handle,
+        colgroup: table.querySelector('colgroup'),
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startWidth,
+        basis: current,
+        limits: widthLimits(current, slot),
+        x: event.clientX,
+        frame: 0,
+        width: startWidth,
+        written: [],
+        total: undefined,
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', abandon);
+      handle.ownerDocument.addEventListener('keydown', escape, true);
+    };
+
+    // ---- the keys ----
+
+    const change = (current: ResizeFacts, id: string, width: number | undefined) => {
+      current.onChange(widthsWith(current, id, width));
+    };
+
+    const nudge = (current: ResizeFacts, id: string, by: number) => {
+      const slot = slotOf(current, id);
+      const from = current.plan.widths[slot];
+      if (slot < 0 || from === undefined) {
+        return;
+      }
+
+      const width = within(widthLimits(current, slot), from + by);
+      say(current, `${current.columns[slot - current.lead]?.header ?? id} column width ${String(width)} pixels`);
+      if (width !== from) {
+        change(current, id, width);
+      }
+    };
+
+    /** The width the person gave is dropped: the planner gives the column the width it gives a column of its kind. */
+    const fit = (current: ResizeFacts, id: string) => {
+      say(current, `${current.columns.find((column) => column.id === id)?.header ?? id} column fitted to its content`);
+      if (current.layout?.widths !== undefined && Object.hasOwn(current.layout.widths, id)) {
+        change(current, id, undefined);
+      }
+    };
+
+    const key = (event: KeyboardEvent) => {
+      const target = handleOf(event);
+      const current = facts();
+      if (target === null || current === null || active !== null || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        // The arrow would scroll the region sideways.
+        event.preventDefault();
+        nudge(current, target.id, (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? BIG_STEP : STEP));
+      } else if (event.key === 'Enter' || event.key === 'Home') {
+        event.preventDefault();
+        fit(current, target.id);
+      }
+    };
+
+    const doubleClick = (event: MouseEvent) => {
+      const target = handleOf(event);
+      const current = facts();
+      if (target !== null && current !== null) {
+        fit(current, target.id);
+      }
+    };
+
+    table.addEventListener('pointerdown', press);
+    table.addEventListener('keydown', key);
+    table.addEventListener('dblclick', doubleClick);
+    return () => {
+      table.removeEventListener('pointerdown', press);
+      table.removeEventListener('keydown', key);
+      table.removeEventListener('dblclick', doubleClick);
+      abandon();
+      settle();
+      bound = null;
+    };
+  };
+
+  return { bind, settle };
+}

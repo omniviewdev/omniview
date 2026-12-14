@@ -129,6 +129,50 @@
     padding-block: 0;
   }
 
+  /* The handle on the end edge of a header cell (the mock's `column-resize`: 6 px wide, as tall as the header, 1 px in from the edge): a native button, so
+     that it is a Tab stop with a name. The header cell is sticky, so it is the handle's containing block. The cursor is the handle's and nothing else's: a
+     drag holds the pointer with the handle (pointer capture), so the page and its body keep the cursor they have (B7), and a touch on it is not a scroll. */
+  .resize {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 1px;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  /* The line of the edge: shown while the pointer is over the handle or holds it, and when the keys have it. */
+  .resize::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 2px;
+    background-color: var(--ov-border-raised);
+    opacity: 0;
+  }
+
+  .resize:hover::after,
+  .resize:focus-visible::after {
+    opacity: 1;
+  }
+
+  .resize:active::after {
+    background-color: var(--ov-accent);
+    opacity: 1;
+  }
+
+  .resize:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
   /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
      target and it has the radius of a control, so that its focus ring follows it (base.css 1229, 1243); the arrow keeps the icon colour
      at rest, on hover and in focus: only the word changes on hover. */

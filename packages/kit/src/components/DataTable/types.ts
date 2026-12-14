@@ -41,7 +41,7 @@ export type DataTableLayout = {
   /**
    * A column's width in px, its padding included (the unit of `DataTableColumn.width`). A column without an entry takes the width the table
    * plans for it. A width is never under what the column needs: 160 px for the identity column, 72 for the others, its header, and for a
-   * `fixed` column the width it declares.
+   * `fixed` column the width it declares. The handles of the table give a width of 800 px at the most, and the identity column one at which it is still pinned.
    */
   readonly widths?: Readonly<Record<string, number>> | undefined;
 };
@@ -64,7 +64,7 @@ export type DataTableColumn<TRow> = {
   readonly required?: boolean | undefined;
   /** The column is not drawn until the person shows it. It applies to a column they have not seen yet (see `DataTableLayout.order`): once they have, what they chose holds. */
   readonly defaultHidden?: true | undefined;
-  /** `false`: the table takes no width of the person's for this column, whatever the layout holds. */
+  /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. */
   readonly resizable?: false | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;
@@ -120,7 +120,13 @@ export type DataTableProps<TRow> = {
    * the same choice, renders none. Without it the table draws every column that is not `defaultHidden`, in the order declared, at the widths it plans.
    */
   readonly layout?: DataTableLayout | undefined;
-  /** Called with the whole next layout when the person changes it through a control of the table. A table without it draws no such control, and `layout` is only read. */
+  /**
+   * Called with the whole next layout when the person changes it through a control of the table: today, the width of a column, by dragging the end edge of its header or with the keys of the
+   * handle that stands there (Left and Right, Shift for more; Enter, Home or a double click fit the column to its content and drop the width). A drag tells the owner once, when the pointer
+   * is let go, and Escape ends it with nothing told. The owner applies the layout it is told in the same event, to the `layout` it gives back (state, or a store that notifies at once): the
+   * table draws the dragged width until the commit that follows and then draws the layout, so a layout that is kept for later or refused shows the table as it was. A table without it draws
+   * no such control, and `layout` is only read.
+   */
   readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */
   readonly lines?: 1 | 2 | undefined;

@@ -1,10 +1,11 @@
-// The BEFORE of the column workloads: the kit's DataTable as it is built (the package `ui-next` ships), given visibility and order the only way
-// it takes them today: a new, memoised `columns` array from the caller. It has no resize handle and no width override, so the resize workloads
-// (CR) have no baseline here: the old table (`ReferenceColumns`, `?variant=rc`) is their reference. The same table is measured on the narrow set
-// (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
+// The kit's DataTable as it is built (the package `ui-next` ships), given visibility and order the only way a caller that owns its columns gives
+// them: a new, memoised `columns` array. Its widths are the table's own: a layout that holds the widths and `onLayoutChange` (so the header ends in
+// resize handles, P-B: the drag writes the plan to the `<col>`s and renders no row), kept in state here as an owner keeps it. The old table
+// (`ReferenceColumns`, `?variant=rc`) is the resize workloads' reference. The same table is measured on the narrow set (`?cols=narrow`) and on the
+// wide one (the default), in plain or real cells.
 import '@omniviewdev/kit/styles.css';
-import { DataTable, ThemeProvider, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
-import { useMemo, useState } from 'react';
+import { DataTable, ThemeProvider, type DataTableLayout, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
+import { useCallback, useMemo, useState } from 'react';
 import { BenchControls } from '../BenchControls';
 import { columnTargets, createColumnSet, useColumnLayout } from '../columnsWide';
 import { headerAt, useColumnsApi } from '../columnsApi';
@@ -17,6 +18,7 @@ const noop = () => undefined;
 const label = (row: Row) => `Select ${row.name}`;
 const fixed: DataTableSelection<Row> = { selected: NO_SELECTION, onToggle: noop, label };
 const targets = columnTargets(new URLSearchParams(window.location.search));
+const NO_WIDTHS: DataTableLayout = { widths: {} };
 
 export const probe: Probe = {
   scroller: () => document.querySelector<HTMLElement>('[data-bench-scroller]'),
@@ -30,7 +32,12 @@ export default function KitColumnsVariant({ rows, cells, count, tick }: VariantP
   const all = useMemo(() => createColumnSet(targets.set, cells, count), [cells, count]);
   const layout = useColumnLayout(all, targets);
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  // What the table tells its owner at the release of a drag is the whole next layout; the owner keeps it, in the same event.
+  const [owned, setOwned] = useState<DataTableLayout>(NO_WIDTHS);
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_SELECTION);
+  const keep = useCallback((next: DataTableLayout) => {
+    setOwned(next);
+  }, []);
   const live = useMemo<DataTableSelection<Row>>(
     () => ({
       selected,
@@ -53,9 +60,12 @@ export default function KitColumnsVariant({ rows, cells, count, tick }: VariantP
       ids: () => layout.ids,
       // The selection column leads: its header is the first cell.
       header: (id) => headerAt(layout.ids.indexOf(id) + 1),
-      handle: () => null,
-      reset: layout.reset,
-      facts: () => ({ variant: 'kit', strategy: 'none', set: targets.set, columns: layout.ids.length }),
+      handle: (id) => document.querySelector<HTMLElement>(`[data-bench-scroller] thead [data-ov-resize="${id}"]`),
+      reset: () => {
+        layout.reset();
+        setOwned(NO_WIDTHS);
+      },
+      facts: () => ({ variant: 'kit', strategy: 'dom', set: targets.set, columns: layout.ids.length }),
     }),
     [layout],
   );
@@ -71,6 +81,8 @@ export default function KitColumnsVariant({ rows, cells, count, tick }: VariantP
           rows={rows}
           getRowKey={getRowKey}
           columns={layout.columns}
+          layout={owned}
+          onLayoutChange={keep}
           lines={2}
           sort={sort}
           onSortChange={setSort}

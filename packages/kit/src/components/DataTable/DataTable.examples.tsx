@@ -106,7 +106,7 @@ export const ColumnLayout = () => {
           setLayout({ ...layout, widths: wide ? {} : { group: 260 } });
         }}>Wide group column</Button>
       </Stack>
-      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} sort={sort} onSortChange={setSort} maxHeight={320} />
+      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} onLayoutChange={setLayout} sort={sort} onSortChange={setSort} maxHeight={320} />
     </>
   );
 };

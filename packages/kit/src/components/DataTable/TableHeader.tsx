@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Icon } from '../Icon';
 import styles from './DataTable.module.css';
+import { RESIZE_HINT } from './resize';
 import type { Pins } from './Row';
 import type { DataTableColumn, DataTableSelection, DataTableSort } from './types';
 
@@ -15,6 +16,8 @@ type HeaderProps<TRow> = {
   /** Present only when the table can change its sort: a header then holds a button. */
   readonly onSort: ((column: string) => void) | undefined;
   readonly pins: Pins;
+  /** Present only when the table can keep a width: for each column, whether the person may size it, and so whether its header ends in a handle. */
+  readonly sizable: readonly boolean[] | undefined;
 };
 
 type AllProps = {
@@ -62,8 +65,10 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
 /**
  * The header row, sticky to the top of the region: one cell a column, a native button in each sortable one, the sort state in `aria-sort`.
  * A column that has `hideHeader` and cannot be sorted names itself in a visually hidden word: no ink, and the name stays for assistive technology.
+ * A column the person may size ends in a handle, a native button after the word and its sort button: it is a Tab stop with a name and a hint of its own
+ * keys, and what it does is done from the table's one listener (`resize.ts`), not from here.
  */
-export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins }: HeaderProps<TRow>) {
+export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable }: HeaderProps<TRow>) {
   const shift = selection === undefined ? 0 : 1;
   return (
     <thead>
@@ -84,6 +89,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
           const slot = position + shift;
           const sortable = onSort !== undefined && column.sortKey !== undefined;
           const direction = sort?.column === column.id ? sort.direction : undefined;
+          const sized = sizable?.[position] === true;
           return (
             <th
               key={column.id}
@@ -94,6 +100,8 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
               data-ov-edge={pins.edge === slot ? '' : undefined}
               aria-sort={sortable ? (direction ?? 'none') : undefined}
+              // The handle is in the cell, and a cell is named from what is in it: the cell keeps the name of its column, not "Group Resize Group column".
+              aria-label={sized ? column.header : undefined}
             >
               {sortable ? (
                 <button
@@ -113,6 +121,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               ) : (
                 column.header
               )}
+              {sized ? <button type="button" className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
             </th>
           );
         })}

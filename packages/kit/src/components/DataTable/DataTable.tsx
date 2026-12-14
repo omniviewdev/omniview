@@ -8,6 +8,7 @@ import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
 import { useVisibleColumns } from './useVisibleColumns';
 
@@ -36,6 +37,15 @@ function nextDirection(sort: DataTableSort | undefined, column: string): DataTab
 }
 
 /**
+ * Whether the column in `index` is the row's commands: the last column, when it is fixed and has no word to show or sort by. They stay at the end
+ * edge while the table scrolls, and the person does not size them.
+ */
+function endsRow<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, index: number, sortable: boolean): boolean {
+  const column = columns[index];
+  return column !== undefined && index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !(sortable && column.sortKey !== undefined);
+}
+
+/**
  * The width the layout gives a column, when the table takes it: a column that cannot be resized and the commands that end the row keep the
  * width they have, and a number that is not a width (it is not finite, or not above zero) is none.
  */
@@ -53,8 +63,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
-    // The last column, when it is fixed and has no word to show or sort by, is the row's commands: they stay at the end edge while the table scrolls.
-    const trailing = index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !sorts;
+    const trailing = endsRow(columns, index, sortable);
     return {
       id: column.id,
       // What the fit remembers about the column is kept under the caller's column, not under this one, which the next list makes again.
@@ -81,6 +90,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
  * Virtual (the window). Rows have one fixed height from the density tokens, and nothing in a row measures or subscribes: a patch to one
  * record renders one row, a click on a checkbox two at most, hover none, and the table has one click handler however many rows it holds.
  * Column widths come from `TableFit`: declared widths, plus a sampled measurement for text columns, and the widths of the person's `layout`.
+ * A table that is given `onLayoutChange` ends each column the person may size in a resize handle: a drag renders no row and commits once, at the release (`resize.ts`).
  * The `layout` also chooses which of the declared columns are drawn and in what order; a column that is not drawn never mounts, and the
  * row model still has it, so a table sorted by a column the person hid stays in that order. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
@@ -134,7 +144,7 @@ export function DataTable<TRow>({
   const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
   const first = windowed.items[0];
   const last = windowed.items.at(-1);
-  const { plan } = useTableFit({
+  const { plan, inputs } = useTableFit({
     columns: fitted,
     rows: sorted,
     window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
@@ -142,6 +152,11 @@ export function DataTable<TRow>({
     scope: regionRef,
     epoch: rowHeight,
   });
+  // A handle on the end edge of each column the person may size, and only where the table can keep what they do. A drag runs outside React and the keys of a handle do not
+  // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
+  const resizing = onLayoutChange !== undefined;
+  const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
+  const { table: resizeRef, status: statusRef } = useResize({ columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
@@ -282,7 +297,9 @@ export function DataTable<TRow>({
           {selectReason}
         </span>
       )}
+      {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
       <table
+        ref={resizeRef}
         className={styles.table}
         style={{
           '--_table-width': `${plan.total}px`,
@@ -311,6 +328,7 @@ export function DataTable<TRow>({
             onSortChange({ column, direction: nextDirection(sort, column) });
           }}
           pins={pins}
+          sizable={sizable}
         />
         <TableBody
           rows={sorted}

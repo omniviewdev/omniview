@@ -5,10 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { planFit, type FitInput } from './planFit';
 
-const fixed = (id: string, width: number, utility = false): FitInput => ({ id, kind: 'fixed', natural: width, min: width, read: width, full: width, utility });
+const fixed = (id: string, width: number, utility = false): FitInput => ({ id, kind: 'fixed', natural: width, min: width, read: width, full: width, floor: width, utility });
 // A name column of 400 px natural width: 48 px before the text (inset, tile, gap), 160 px of text at the least, 22 px after it.
-const identity = (natural = 400): FitInput => ({ id: 'name', kind: 'id', natural, min: 160, read: Math.min(natural, 48 + 160 + 22), full: 48 + 160 + 22 });
-const text = (id: string, natural: number, min = 72, read = 100): FitInput => ({ id, kind: 'flex', natural, min, read, full: read });
+const identity = (natural = 400): FitInput => ({ id: 'name', kind: 'id', natural, min: 160, read: Math.min(natural, 48 + 160 + 22), full: 48 + 160 + 22, floor: 160 });
+const text = (id: string, natural: number, min = 72, read = 100): FitInput => ({ id, kind: 'flex', natural, min, read, full: read, floor: 72 });
 
 const narrow = [fixed('select', 46, true), identity(), fixed('ready', 59), fixed('status', 157), fixed('restarts', 72), fixed('age', 59), fixed('inspect', 46)];
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
@@ -58,7 +58,7 @@ describe('floors', () => {
   });
 
   it('a floor never exceeds the natural width: a short name is not padded', () => {
-    const plan = planFit([fixed('select', 46, true), { id: 'name', kind: 'id', natural: 120, min: 120, read: 120, full: 120 }, fixed('age', 59)], 1000, { stretch: false });
+    const plan = planFit([fixed('select', 46, true), { id: 'name', kind: 'id', natural: 120, min: 120, read: 120, full: 120, floor: 160 }, fixed('age', 59)], 1000, { stretch: false });
     expect(plan.widths).toEqual([46, 120, 59]);
   });
 
@@ -138,7 +138,7 @@ describe('the commands that end a row (LH7)', () => {
 // A width the person gave is the mock's `col.user`: it is counted with the fixed columns (`fitSolve`), whatever the column's kind. The kind stays,
 // because the pins are planned from it: an identity that the person made wider is still the identity.
 describe('a width the person gave', () => {
-  const sized = (id: string, kind: 'id' | 'flex', width: number): FitInput => ({ id, kind, natural: width, min: width, read: width, full: width, user: true });
+  const sized = (id: string, kind: 'id' | 'flex', width: number): FitInput => ({ id, kind, natural: width, min: width, read: width, full: width, floor: kind === 'id' ? 160 : 72, user: true });
 
   it('is counted with the fixed columns: extra room is shared by the others, and the column is not stretched', () => {
     const plan = planFit([sized('name', 'id', 300), text('group', 200, 72, 100), fixed('age', 59)], 1000);

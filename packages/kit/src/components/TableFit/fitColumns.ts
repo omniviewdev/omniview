@@ -57,23 +57,23 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
   return declared.map((column, index) => {
     const insetStart = index === 0 ? EDGE_INSET : CELL_INSET;
     const insetEnd = index === last ? EDGE_INSET : CELL_INSET;
+    const header = headerWidth(column, measure, insetStart, insetEnd);
+    // The narrowest a width of the person's goes, whatever the column has now. A fixed cell does not clip, so a fixed column only grows from the width it declares.
+    const floor = column.kind === 'fixed' ? Math.max(column.width ?? 0, header) : Math.max(USER_FLOOR[column.kind], header);
     if (column.user !== undefined) {
-      // The person's width, in whole pixels. A fixed cell does not clip, so a fixed column only grows from the width it declares.
-      const header = headerWidth(column, measure, insetStart, insetEnd);
-      const floor = column.kind === 'fixed' ? Math.max(column.width ?? 0, header) : Math.max(USER_FLOOR[column.kind], header);
+      // The person's width, in whole pixels.
       const width = Math.max(floor, Math.round(column.user));
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility, trailing: column.trailing, user: true };
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing, user: true };
     }
 
     if (column.kind === 'fixed') {
       const width = column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility, trailing: column.trailing };
+      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, floor, utility: column.utility, trailing: column.trailing };
     }
 
     const lead = insetStart + (column.lead ?? 0);
     const trail = insetEnd + (column.trail ?? 0);
     const sample = samples.get(column.id) ?? { textWidth: 0, tailWidth: 0 };
-    const header = headerWidth(column, measure, insetStart, insetEnd);
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);
@@ -81,6 +81,6 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     const min = Math.min(natural, Math.max(text, header));
     const read = Math.max(min, Math.min(natural, Math.max(Math.ceil(lead + text + trail), header)));
     const full = Math.max(read, Math.ceil(lead + text + trail));
-    return { id: column.id, kind: column.kind, natural, min, read, full, utility: column.utility };
+    return { id: column.id, kind: column.kind, natural, min, read, full, floor, utility: column.utility };
   });
 }

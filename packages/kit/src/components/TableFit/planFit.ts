@@ -30,6 +30,11 @@ export type FitInput = {
   readonly read: number;
   /** The identity column's floor when the table scrolls: the full leading offset, text floor and trailing inset, even when its names are shorter. */
   readonly full: number;
+  /**
+   * The narrowest the person may make the column, a cell width: what a width they give it is held to (`fitInputs`). The planner does not read it; the table does, to hold a width that is dragged outside
+   * React to the floor it holds one that is saved to.
+   */
+  readonly floor: number;
   /** A utility column (selection): it leads the table and is pinned with the identity. */
   readonly utility?: boolean | undefined;
   /** A column of commands that ends the row (the last, `fixed` and with no header word): it sticks to the end edge once the table scrolls. */
