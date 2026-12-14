@@ -501,13 +501,13 @@ describe('what the window says of a plugin\'s interface is what the page says', 
   });
 
   it('draws a plugin by the brand its manifest\'s icon names, whether or not its interface has loaded, and by none when it names none', async () => {
-    const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('docker', { metadata: { icon: 'SiDocker' } })]);
+    const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('terraform', { metadata: { icon: 'SiTerraform' } })]);
     const model = createPluginsModel(deps);
     const detach = model.attach();
     await settle();
 
     expect(model.row('postgresql')?.tile).toMatchObject({ icon: 'package', brand: 'postgresql' });
-    expect(model.row('docker')?.tile.brand).toBeUndefined();
+    expect(model.row('terraform')?.tile.brand).toBeUndefined();
     detach();
   });
 

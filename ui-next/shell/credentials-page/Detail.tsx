@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, EmptyState, IconButton, InspectorPanel, KeyValue, KindTile, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, tip, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { BrandMark, Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, tip, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
 import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
@@ -55,7 +55,7 @@ function Facts({ row }: { readonly row: Row }) {
         label: 'Type',
         value: (
           <span className={styles.facet} {...tip(row.type)}>
-            <KindTile icon={tile.icon} tone={tile.tone} size={16} data-cu-part="type-tile" />
+            <BrandMark brand={tile.brand} icon={tile.icon} tone={tile.tone} size={16} data-cu-part="type-tile" />
             {row.typeWord}
           </span>
         ),

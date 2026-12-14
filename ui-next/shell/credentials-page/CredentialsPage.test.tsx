@@ -1439,6 +1439,27 @@ describe('entering a credential', () => {
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
+  it('draws the official mark of its brand on the card of a kind that is a brand\'s product, and its category\'s glyph on a generic one', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const cardOf = (title: string): HTMLElement => {
+      const card = within(sheet).getAllByRole('radio').find((radio) => radio.textContent?.startsWith(title));
+      if (card === undefined) {
+        throw new Error(`No card of ${title}.`);
+      }
+
+      return card;
+    };
+
+    for (const [title, brand] of [['AWS access keys', 'amazonwebservices'], ['GitHub token', 'github'], ['Redis login', 'redis'], ['MongoDB login', 'mongodb']] as const) {
+      expect(cardOf(title).querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand'), title).toBe(brand);
+    }
+
+    for (const title of ['Bearer token', 'Database login', 'SSH private key']) {
+      expect(cardOf(title).querySelector('[data-ov-brand]'), title).toBeNull();
+    }
+  });
+
   it('labels the fields of a kind by their names read as words, groups them in the kind\'s sections, leaves out what the kind hides, and marks a secret by a lock, not by a word in or under its label', async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
     const sheet = await openNew();

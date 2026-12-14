@@ -27,6 +27,8 @@ export type PluginIconProps = {
   readonly fallback: IconName;
   /** The id of the brand the plugin is the product of (`BRAND_MARK_IDS`): its mark is drawn in place of the glyph while the plugin has no image, or its image cannot be loaded. An id the kit has no mark for is no brand. */
   readonly brand?: string | undefined;
+  /** Draws the brand's mark on a plate (`BrandMark`'s `plate`): for an icon-only place that has fills of its own, as the rail. */
+  readonly plate?: boolean | undefined;
   readonly tone?: PluginIconTone | undefined;
   readonly size?: PluginIconSize | undefined;
   /** The size of the fallback glyph, when it should not follow the box: the rail draws a 24 px glyph in its 24 px box. Absent: 16 px in a tile and in a 16 px box, 20 px in any other. */
@@ -42,7 +44,7 @@ export type PluginIconProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-function Mark({ src, fallback, brand, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
+function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
   // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const image = isLocalSource(src) && src !== failed ? src : undefined;
@@ -64,7 +66,7 @@ function Mark({ src, fallback, brand, tone = 'neutral', size = 20, glyph, tint =
       <span className={styles.face} data-ov-face={image !== undefined ? 'image' : marked !== undefined ? 'brand' : 'glyph'}>
         {marked !== undefined ? (
           // The owner's artwork, as `BrandMark` draws it: 16 px in a box of 16 or 20, 20 px in the boxes above, never recoloured, and over no tint.
-          <BrandMark brand={marked} icon={fallback} size={size === 16 || size === 20 ? size : 24} />
+          <BrandMark brand={marked} icon={fallback} size={size === 16 || size === 20 ? size : 24} plate={plate} />
         ) : image === undefined ? (
           // 16 px in a tile and in a 16 px icon, 20 px in any other box: the glyph fills the box up to the largest of the scale.
           <Icon name={fallback} size={glyph ?? (tint || size === 16 ? 16 : 20)} />

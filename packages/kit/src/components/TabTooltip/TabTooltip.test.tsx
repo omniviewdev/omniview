@@ -57,7 +57,7 @@ describe('TabTooltip', () => {
     const { container, rerender } = render(<TabTooltip title="x" plugin={{ name: 'PostgreSQL', icon: 'package', brand: 'postgresql' }} />);
     expect(container.querySelector('[data-ov-part="plugin"] [data-ov-brand="postgresql"]')).not.toBeNull();
     expect(container.querySelector('[data-ov-part="plugin"] [data-ov-glyph]')).toBeNull();
-    rerender(<TabTooltip title="x" plugin={{ name: 'Docker', icon: 'package', brand: 'docker' }} />);
+    rerender(<TabTooltip title="x" plugin={{ name: 'Unlisted', icon: 'package', brand: 'unlisted-brand' }} />);
     expect(container.querySelector('[data-ov-part="plugin"] [data-ov-glyph]')).toHaveProperty('dataset.ovGlyph', 'package');
   });
 

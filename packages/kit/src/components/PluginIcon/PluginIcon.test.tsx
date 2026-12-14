@@ -371,7 +371,7 @@ describe('PluginIcon brand mark', () => {
   });
 
   it('draws the glyph for a brand the kit has no mark for, and for none', () => {
-    for (const brand of ['docker', '', undefined]) {
+    for (const brand of ['unlisted-brand', '', undefined]) {
       const { container, unmount } = render(<PluginIcon brand={brand} fallback="package" />);
       expect(faceOf(rootOf(container)).getAttribute('data-ov-face'), String(brand)).toBe('glyph');
       expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('package');
