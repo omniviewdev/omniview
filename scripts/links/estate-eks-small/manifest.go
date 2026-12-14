@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ func readManifest(fixture string) (manifest, error) {
 		return nil, err
 	}
 	var m manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err = json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", manifestFile(fixture), err)
 	}
 	return m, nil
@@ -39,7 +40,7 @@ func (m manifest) awsTypes() ([]string, error) {
 		types = append(types, name)
 	}
 	if len(types) == 0 {
-		return nil, fmt.Errorf("the manifest lists no AWS type")
+		return nil, errors.New("the manifest lists no AWS type")
 	}
 	return types, nil
 }
@@ -80,7 +81,7 @@ func (m manifest) connection(fixture string) (clusterIdentity, error) {
 			} `json:"clusters"`
 		} `json:"kubeconfig"`
 	}
-	if err := json.Unmarshal(raw, &record); err != nil {
+	if err = json.Unmarshal(raw, &record); err != nil {
 		return clusterIdentity{}, err
 	}
 	if len(record.Kubeconfig.Clusters) != 1 {

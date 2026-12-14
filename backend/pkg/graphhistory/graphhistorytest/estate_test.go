@@ -20,13 +20,17 @@ import (
 )
 
 // The relationships of the links plan that the estate uses. Graph G5 closes the vocabulary, and G5b renames them in the data in the same change.
-var estateRelationships = []string{"runs_on", "backed_by", "authenticates_with", "uses", "same_resource"}
+func estateRelationships() []string {
+	return []string{"runs_on", "backed_by", "authenticates_with", "uses", "same_resource"}
+}
 
 // estateIngressTypes maps the type names of the fixture of the Ingress proof to the ids of the real plugins that the estate uses.
-var estateIngressTypes = map[string]string{
-	"ingresses": "k8s:networking.k8s.io/ingresses", "services": "k8s:/services",
-	"securitygroups": "vpc::v1::SecurityGroup", "certificates": "acm::v1::Certificate",
-	"loadbalancers": "elbv2::v1::LoadBalancer", "listeners": "elbv2::v1::Listener",
+func estateIngressTypes() map[string]string {
+	return map[string]string{
+		"ingresses": "k8s:networking.k8s.io/ingresses", "services": "k8s:/services",
+		"securitygroups": "vpc::v1::SecurityGroup", "certificates": "acm::v1::Certificate",
+		"loadbalancers": "elbv2::v1::LoadBalancer", "listeners": "elbv2::v1::Listener",
+	}
 }
 
 func loadEstate(t *testing.T) *Estate {
@@ -48,8 +52,12 @@ func countOf(estate *Estate, plugin, typeID string) int {
 
 // recordedExchange is the part of an exchange file that the tests read.
 type recordedExchange struct {
-	Origin, Note, Operation string
-	Response                struct{ Body []string }
+	Origin    string `json:"origin"`
+	Note      string `json:"note"`
+	Operation string `json:"operation"`
+	Response  struct {
+		Body []string `json:"body"`
+	} `json:"response"`
 }
 
 func TestEstateHoldsWhatTheKubernetesPluginHasAndWhatTheAWSPluginListed(t *testing.T) {
@@ -155,11 +163,12 @@ func TestEstateLinksNameAPlanRowAKindAndTheValueThatEachEndHolds(t *testing.T) {
 	estate := loadEstate(t)
 	require.NotEmpty(t, estate.Links)
 	phases := make(map[string]int)
+	relationships := estateRelationships()
 	for _, link := range estate.Links {
 		name := link.From + " -> " + link.To
 		assert.NotEmpty(t, link.Plan, name)
 		assert.NotEmpty(t, link.Phase, name)
-		assert.Contains(t, estateRelationships, link.Relationship, name)
+		assert.Contains(t, relationships, link.Relationship, name)
 		assert.Contains(t, []string{"strong", "weak"}, link.Strength, name)
 		require.NotEmpty(t, link.Via, name)
 		kinds := make([]string, 0, len(link.Keys))
@@ -179,13 +188,14 @@ func TestEstateLinksNameAPlanRowAKindAndTheValueThatEachEndHolds(t *testing.T) {
 
 // ingressHalf is the fixture of the Ingress proof run over the resources of the estate: its own engine, given the types of the real plugins.
 func ingressHalf(estate *Estate) *IngressFixture {
+	ingressTypes := estateIngressTypes()
 	var fields []KeyField
 	for _, field := range NewIngressFixture().Fields() {
-		field.Type = estateIngressTypes[field.Type]
+		field.Type = ingressTypes[field.Type]
 		fields = append(fields, field)
 	}
-	typeIDs := make([]string, 0, len(estateIngressTypes))
-	for _, typeID := range estateIngressTypes {
+	typeIDs := make([]string, 0, len(ingressTypes))
+	for _, typeID := range ingressTypes {
 		typeIDs = append(typeIDs, typeID)
 	}
 	var resources []IngressResource
@@ -201,13 +211,14 @@ func TestEstateIngressHalfGivesTheLinksOfTheFixtureOfTheIngressProof(t *testing.
 	t.Parallel()
 	estate := loadEstate(t)
 	fixture := NewIngressFixture()
+	ingressTypes := estateIngressTypes()
 
 	// The Ingresses and Services are those of the fixture, with the ids of the real Kubernetes plugin.
 	for _, want := range fixture.Resources() {
 		if want.Plugin != pluginKubernetes {
 			continue
 		}
-		got, ok := estate.Resource(want.Plugin + "/" + estateIngressTypes[want.Type] + "/" + want.Name)
+		got, ok := estate.Resource(want.Plugin + "/" + ingressTypes[want.Type] + "/" + want.Name)
 		require.True(t, ok, want.ID())
 		assert.Equal(t, want.Scope, got.Scope, want.ID())
 		assert.Equal(t, want.Labels, got.Labels, want.ID())
@@ -219,7 +230,7 @@ func TestEstateIngressHalfGivesTheLinksOfTheFixtureOfTheIngressProof(t *testing.
 	engine := ingressHalf(estate)
 	toEstate := func(id string) string {
 		resource, _ := fixture.Resource(id)
-		return resource.Plugin + "/" + estateIngressTypes[resource.Type] + "/" + resource.Name
+		return resource.Plugin + "/" + ingressTypes[resource.Type] + "/" + resource.Name
 	}
 	type triple struct{ from, to, kind string }
 	var want, got, listed []triple
@@ -264,14 +275,16 @@ func TestEstateAWSSideIsWhatTheRealPluginListedFromRecordedResponses(t *testing.
 	t.Parallel()
 	var manifest struct {
 		Goldens struct {
-			AWSCommit string
-			SDK       string
-			Types     []string
-		}
+			AWSCommit string   `json:"awsCommit"`
+			SDK       string   `json:"sdk"`
+			Types     []string `json:"types"`
+		} `json:"goldens"`
 		AWS struct {
-			Types     []string
-			Recording struct{ Operations []string }
-		}
+			Types     []string `json:"types"`
+			Recording struct {
+				Operations []string `json:"operations"`
+			} `json:"recording"`
+		} `json:"aws"`
 	}
 	raw, err := fs.ReadFile(estateFiles, path.Join(estateRoot, "manifest.json"))
 	require.NoError(t, err)
@@ -370,9 +383,11 @@ func TestEstateConnectionAndClusterHoldTheSameServerAndAuthority(t *testing.T) {
 	cluster, found := estate.Resource("aws/eks::v1::Cluster/estate-eks-small")
 	require.True(t, found)
 	var listed struct {
-		Endpoint             string
-		CertificateAuthority struct{ Data string }
-		Arn                  string
+		Endpoint             string `json:"endpoint"`
+		CertificateAuthority struct {
+			Data string `json:"data"`
+		} `json:"certificateAuthority"`
+		Arn string `json:"arn"`
 	}
 	require.NoError(t, json.Unmarshal(cluster.Body, &listed))
 	assert.Equal(t, record.Kubeconfig.Clusters[0].Cluster.Server, listed.Endpoint, "the connection's server is the endpoint of the cluster")

@@ -33,6 +33,13 @@ import (
 	"time"
 )
 
+const (
+	// exitUsage is the status of a call that the flags do not allow, as flag.ExitOnError gives it.
+	exitUsage = 2
+	// headerTimeout bounds how long the local server waits for the headers of a request.
+	headerTimeout = 10 * time.Second
+)
+
 const defaultFixture = "backend/pkg/graphhistory/graphhistorytest/testdata/estate-eks-small"
 
 type options struct {
@@ -54,7 +61,7 @@ func run(args []string, output, diagnostics io.Writer) int {
 	flags.StringVar(&o.scrubFile, "scrub", "", "the values that the emulator made up, each with the fixture's value, as seed.sh writes them")
 	flags.BoolVar(&o.verbose, "v", false, "show the log of the plugin")
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return exitUsage
 	}
 	modes := 0
 	for _, set := range []bool{o.check, o.update, o.record != ""} {
@@ -64,7 +71,7 @@ func run(args []string, output, diagnostics io.Writer) int {
 	}
 	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") {
 		fmt.Fprintln(diagnostics, "usage: estate-eks-small -aws-plugin <checkout> [-check | -update | -record <url> -scrub <file>]")
-		return 2
+		return exitUsage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -73,6 +80,55 @@ func run(args []string, output, diagnostics io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// source is what answers the plugin: the replay of the recorded exchanges, or the recorder that forwards to an emulator. One of the two is set.
+type source struct {
+	handler  http.Handler
+	replayed *replay
+	recorded *recorder
+}
+
+func newSource(o options) (source, error) {
+	if o.record != "" {
+		upstream, err := localURL(o.record)
+		if err != nil {
+			return source{}, err
+		}
+		recorded := newRecorder(upstream)
+		return source{handler: recorded, replayed: nil, recorded: recorded}, nil
+	}
+	exchanges, err := loadExchanges(o.fixture)
+	if err != nil {
+		return source{}, err
+	}
+	if len(exchanges) == 0 {
+		return source{}, fmt.Errorf("the fixture %s holds no recorded exchange", o.fixture)
+	}
+	replayed := newReplay(exchanges)
+	return source{handler: replayed, replayed: replayed, recorded: nil}, nil
+}
+
+// serveLocal serves a handler on a free port of this machine, and returns its address and the function that stops it.
+func serveLocal(ctx context.Context, handler http.Handler) (string, func(), error) {
+	var config net.ListenConfig
+	listener, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: headerTimeout}
+	go func() { _ = server.Serve(listener) }()
+	return listener.Addr().String(), func() { _ = server.Close() }, nil
+}
+
+// reportCaptured says what a failed recording had kept, to find what the emulator did not answer.
+func reportCaptured(recorded *recorder, diagnostics io.Writer) {
+	for _, captured := range recorded.captured {
+		fmt.Fprintf(diagnostics, "  %s %s %s -> %d\n", captured.Service, captured.Request.Method, captured.Request.Path, captured.Response.Status)
+	}
+	for _, failure := range recorded.failures {
+		fmt.Fprintf(diagnostics, "  %s\n", failure)
+	}
 }
 
 func execute(ctx context.Context, o options, output, diagnostics io.Writer) error {
@@ -93,50 +149,25 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	if err != nil {
 		return err
 	}
-
-	var handler http.Handler
-	var replayed *replay
-	var recorded *recorder
-	if o.record != "" {
-		upstream, err := localURL(o.record)
-		if err != nil {
-			return err
-		}
-		recorded = newRecorder(upstream)
-		handler = recorded
-	} else {
-		exchanges, err := loadExchanges(o.fixture)
-		if err != nil {
-			return err
-		}
-		if len(exchanges) == 0 {
-			return fmt.Errorf("the fixture %s holds no recorded exchange", o.fixture)
-		}
-		replayed = newReplay(exchanges)
-		handler = replayed
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	answers, err := newSource(o)
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
+	address, stop, err := serveLocal(ctx, answers.handler)
+	if err != nil {
+		return err
+	}
+	defer stop()
 
-	started, err := startPlugin(binary, filepath.Join(o.awsPlugin, "plugin.yaml"), "http://"+listener.Addr().String(), work, o.verbose)
+	started, err := startPlugin(ctx, binary, filepath.Join(o.awsPlugin, "plugin.yaml"), "http://"+address, work, o.verbose)
 	if err != nil {
 		return err
 	}
 	defer started.kill()
 	listings, err := started.list(ctx, types)
 	if err != nil {
-		if recorded != nil {
-			for _, captured := range recorded.captured {
-				fmt.Fprintf(diagnostics, "  %s %s %s -> %d\n", captured.Service, captured.Request.Method, captured.Request.Path, captured.Response.Status)
-			}
-			for _, failure := range recorded.failures {
-				fmt.Fprintf(diagnostics, "  %s\n", failure)
-			}
+		if answers.recorded != nil {
+			reportCaptured(answers.recorded, diagnostics)
 		}
 		return err
 	}
@@ -144,11 +175,11 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 		fmt.Fprintf(output, "%-28s %2d records, %s\n", listed.Type, len(listed.Records), listed.Coverage)
 	}
 
-	if recorded != nil {
-		return finishRecording(o, manifest, recorded, output)
+	if answers.recorded != nil {
+		return finishRecording(o, manifest, answers.recorded, output)
 	}
-	if len(replayed.unmatched) > 0 {
-		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(replayed.unmatched), strings.Join(replayed.unmatched, "\n  "))
+	if unmatched := answers.replayed.unmatched; len(unmatched) > 0 {
+		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(unmatched), strings.Join(unmatched, "\n  "))
 	}
 	switch {
 	case o.update:
@@ -238,7 +269,7 @@ func updateGoldens(ctx context.Context, o options, manifest manifest, listings [
 			return err
 		}
 		path := goldenFile(o.fixture, listed.Type)
-		if err := os.WriteFile(path, encoded, 0o644); err != nil {
+		if err = os.WriteFile(path, encoded, 0o600); err != nil {
 			return err
 		}
 		written = append(written, listed.Type)
@@ -272,7 +303,7 @@ func finishRecording(o options, manifest manifest, recorded *recorder, output io
 	for _, warning := range warnings {
 		fmt.Fprintln(output, "warning:", warning)
 	}
-	if err := writeExchanges(o.fixture, kept); err != nil {
+	if err = writeExchanges(o.fixture, kept); err != nil {
 		return err
 	}
 	summary := make(map[string]int)

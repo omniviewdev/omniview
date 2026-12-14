@@ -51,15 +51,15 @@ const (
 
 // keys are what an incoming request is matched by. The exact key holds every parameter. The loose key holds the call alone, and answers a
 // request whose parameters changed (the plugin asks for one more thing) while a single exchange was recorded for the call.
-func (e *exchange) keys() (exact, loose string) {
+func (e *exchange) keys() (string, string) {
 	body := joinBody(e.Request.ContentType, e.Request.Body)
 	return requestKeys(e.Service, e.Region, e.Request.Method, e.Request.Path, e.Request.Query, e.Request.ContentType, e.Request.Target, []byte(body))
 }
 
-func requestKeys(service, region, method, path, rawQuery, contentType, target string, body []byte) (exact, loose string) {
+func requestKeys(service, region, method, path, rawQuery, contentType, target string, body []byte) (string, string) {
 	canonical, operation := canonicalBody(contentType, target, body)
-	loose = strings.Join([]string{service, region, method, path, operation}, "|")
-	exact = strings.Join([]string{loose, canonicalQuery(rawQuery), canonical}, "|")
+	loose := strings.Join([]string{service, region, method, path, operation}, "|")
+	exact := strings.Join([]string{loose, canonicalQuery(rawQuery), canonical}, "|")
 	return exact, loose
 }
 
@@ -150,17 +150,25 @@ func loadExchanges(fixture string) ([]exchange, error) {
 	slices.Sort(files)
 	var all []exchange
 	for _, file := range files {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return nil, err
-		}
-		var list []exchange
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
+		list, loadErr := loadExchangeFile(file)
+		if loadErr != nil {
+			return nil, loadErr
 		}
 		all = append(all, list...)
 	}
 	return all, nil
+}
+
+func loadExchangeFile(file string) ([]exchange, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var list []exchange
+	if err = json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return list, nil
 }
 
 // writeExchanges writes the exchanges, one file for each service, in an order that does not depend on the order they were made in.
@@ -195,7 +203,7 @@ func writeJSON(path string, value any) error {
 	if err := writeJSONTo(&out, value); err != nil {
 		return err
 	}
-	return os.WriteFile(path, out.Bytes(), 0o644)
+	return os.WriteFile(path, out.Bytes(), 0o600)
 }
 
 func writeJSONTo(out io.Writer, value any) error {

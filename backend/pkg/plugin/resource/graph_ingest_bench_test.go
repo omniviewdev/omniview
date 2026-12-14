@@ -24,43 +24,54 @@ import (
 // Each leaf runs the members of the listing once for each iteration, and reports the time of one member as ns/member.
 func BenchmarkGraphIngest(b *testing.B) {
 	set := newIngestBenchSet(b)
-	b.Run("upsertOf", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			for i := range set.members {
-				if _, _, _, ok := set.types[set.kinds[i]].upsertOf(set.members[i]); !ok {
-					b.Fatal("a member of the benchmark cannot be named")
-				}
+	b.Run("upsertOf", func(b *testing.B) { benchUpsertOf(b, set) })
+	b.Run("edges", func(b *testing.B) { benchEdges(b, set) })
+	b.Run("project", func(b *testing.B) { benchProject(b, set) })
+}
+
+func benchUpsertOf(b *testing.B, set *ingestBenchSet) {
+	b.ReportAllocs()
+	for range b.N {
+		for i := range set.members {
+			if _, _, _, ok := set.types[set.kinds[i]].upsertOf(set.members[i]); !ok {
+				b.Fatal("a member of the benchmark cannot be named")
 			}
 		}
-		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(set.members)), "ns/member")
-	})
-	b.Run("edges", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			for i := range set.members {
-				if len(set.types[set.kinds[i]].edgesOf(set.environment, set.bodies[i])) < set.minEdges[i] {
-					b.Fatal("a member of the benchmark lost an edge")
-				}
+	}
+	reportPerMember(b, set)
+}
+
+func benchEdges(b *testing.B, set *ingestBenchSet) {
+	b.ReportAllocs()
+	for range b.N {
+		for i := range set.members {
+			if len(set.types[set.kinds[i]].edgesOf(set.environment, set.bodies[i])) < set.minEdges[i] {
+				b.Fatal("a member of the benchmark lost an edge")
 			}
 		}
-		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(set.members)), "ns/member")
-	})
-	b.Run("project", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			for i := range set.members {
-				typ := set.types[set.kinds[i]]
-				upsert, held, changing, ok := typ.upsertOf(set.members[i])
-				if !ok {
-					b.Fatal("a member of the benchmark cannot be named")
-				}
-				typ.attach(&upsert, set.environment, set.bodies[i], set.claimed[set.kinds[i]])
-				held.digest = digestOf(&upsert, changing)
+	}
+	reportPerMember(b, set)
+}
+
+func benchProject(b *testing.B, set *ingestBenchSet) {
+	b.ReportAllocs()
+	for range b.N {
+		for i := range set.members {
+			typ := set.types[set.kinds[i]]
+			upsert, held, changing, ok := typ.upsertOf(set.members[i])
+			if !ok {
+				b.Fatal("a member of the benchmark cannot be named")
 			}
+			typ.attach(&upsert, set.environment, set.bodies[i], set.claimed[set.kinds[i]])
+			held.digest = digestOf(&upsert, changing)
 		}
-		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(set.members)), "ns/member")
-	})
+	}
+	reportPerMember(b, set)
+}
+
+// reportPerMember reports the time of one member of the listing, whatever the iterations did.
+func reportPerMember(b *testing.B, set *ingestBenchSet) {
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(set.members)), "ns/member")
 }
 
 // ingestBenchSet is a listing of the benchmark: each member with the type it belongs to, the body its edges are read from, and the least

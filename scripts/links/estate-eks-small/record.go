@@ -52,11 +52,11 @@ func loadScrub(path string) (*scrub, error) {
 		}
 		pairs = append(pairs, [2]string{fields[1], fields[2]})
 	}
-	if err := scanner.Err(); err != nil {
+	if err = scanner.Err(); err != nil {
 		return nil, err
 	}
 	slices.SortStableFunc(pairs, func(a, b [2]string) int { return len(b[0]) - len(a[0]) })
-	arguments := make([]string, 0, 2*len(pairs))
+	var arguments []string
 	for _, pair := range pairs {
 		arguments = append(arguments, pair[0], pair[1])
 	}

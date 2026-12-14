@@ -130,7 +130,7 @@ func LoadEstate() (*Estate, error) {
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal(raw, into); err != nil {
+		if err = json.Unmarshal(raw, into); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		return nil
@@ -144,7 +144,9 @@ func LoadEstate() (*Estate, error) {
 	}
 	estate := &Estate{
 		Account: manifest.Identity.Account, Region: manifest.Identity.Region, Namespace: manifest.Identity.Namespace,
-		AWSTypes: manifest.AWS.Types, byID: make(map[string]int),
+		Resources: nil, Connection: EstateConnection{ID: "", Name: "", Body: nil}, Links: nil, Unmatched: nil, Undecided: nil,
+		Relationships: EstateRelationships{Resources: nil, Modes: nil},
+		AWSTypes:      manifest.AWS.Types, byID: make(map[string]int),
 	}
 
 	var objects []struct {
@@ -192,11 +194,11 @@ func LoadEstate() (*Estate, error) {
 		Unmatched []EstateReference
 		Undecided []EstateUndecided
 	}
-	if err := read("links.json", &links); err != nil {
+	if err = read("links.json", &links); err != nil {
 		return nil, err
 	}
 	estate.Links, estate.Unmatched, estate.Undecided = links.Links, links.Unmatched, links.Undecided
-	if err := read("relationships.json", &estate.Relationships); err != nil {
+	if err = read("relationships.json", &estate.Relationships); err != nil {
 		return nil, err
 	}
 	return estate, nil
@@ -251,11 +253,16 @@ func estateScope(entries map[string]string) string {
 
 // estateTags are the tags of an AWS body as labels, whether the service lists them as a list of keys with values or as a map.
 func estateTags(body json.RawMessage) map[string]string {
-	var tagged struct{ Tags json.RawMessage }
+	var tagged struct {
+		Tags json.RawMessage `json:"tags"`
+	}
 	if json.Unmarshal(body, &tagged) != nil || len(tagged.Tags) == 0 {
 		return nil
 	}
-	var list []struct{ Key, Value string }
+	var list []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
 	if json.Unmarshal(tagged.Tags, &list) == nil && len(list) > 0 {
 		labels := make(map[string]string, len(list))
 		for _, tag := range list {

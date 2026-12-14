@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 
-	"github.com/hashicorp/go-hclog"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -59,81 +59,119 @@ type plugin struct {
 	kill   func()
 }
 
-// startPlugin starts the plugin binary with an environment that reaches no AWS: a home directory that holds one profile, static keys
-// that mean nothing, and the endpoint that every AWS client of the plugin is sent to.
-func startPlugin(binary, manifest, endpoint, directory string, verbose bool) (*plugin, error) {
+// privateFile is the mode of the files of the sandbox: the owner reads and writes them, and no one else.
+const privateFile os.FileMode = 0o600
+
+// pluginStartTimeout bounds how long the plugin has to start and say its address.
+const pluginStartTimeout = 30 * time.Second
+
+// sandbox is the home directory and the state directory that the plugin runs in, and the files that name them.
+type sandbox struct {
+	home, state, pluginDir, config, credentials string
+}
+
+// writeSandbox makes the home directory that holds one profile, and the state directory that holds the declaration of the plugin.
+func writeSandbox(manifest, directory string) (sandbox, error) {
 	home := filepath.Join(directory, "home")
 	state := filepath.Join(directory, "state")
-	pluginDir := filepath.Join(state, "plugins", "aws")
-	for _, path := range []string{filepath.Join(home, ".aws"), pluginDir} {
+	box := sandbox{
+		home: home, state: state, pluginDir: filepath.Join(state, "plugins", "aws"),
+		config: filepath.Join(home, ".aws", "config"), credentials: filepath.Join(home, ".aws", "credentials"),
+	}
+	for _, path := range []string{filepath.Join(home, ".aws"), box.pluginDir} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
-			return nil, err
+			return box, err
 		}
 	}
-	config := filepath.Join(home, ".aws", "config")
-	if err := os.WriteFile(config, []byte("[profile "+profile+"]\nregion = "+region+"\n"), 0o600); err != nil {
-		return nil, err
+	if err := os.WriteFile(box.config, []byte("[profile "+profile+"]\nregion = "+region+"\n"), privateFile); err != nil {
+		return box, err
 	}
 	// The plugin loads the profile by name, and a profile that is named takes its keys from the files and from nowhere else, so the
 	// profile holds the static keys, which mean nothing to any account.
-	credentials := filepath.Join(home, ".aws", "credentials")
-	if err := os.WriteFile(credentials, []byte("["+profile+"]\naws_access_key_id = estate-replay\naws_secret_access_key = estate-replay\n"), 0o600); err != nil {
-		return nil, err
+	if err := os.WriteFile(box.credentials, []byte("["+profile+"]\naws_access_key_id = estate-replay\naws_secret_access_key = estate-replay\n"), privateFile); err != nil {
+		return box, err
 	}
 	declaration, err := os.ReadFile(manifest)
 	if err != nil {
-		return nil, err
+		return box, err
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.yaml"), declaration, 0o600); err != nil {
-		return nil, err
+	root, err := os.OpenRoot(box.pluginDir)
+	if err != nil {
+		return box, err
 	}
-	// The plugin gets the environment of this process: the plugin client appends it after the environment of the command, and a variable
-	// that is set twice has its last value. So the sandbox is made in this process, and whatever this machine has of AWS, of the home
-	// directory and of the host is replaced before the plugin starts and never reaches it.
+	defer root.Close()
+	return box, root.WriteFile("plugin.yaml", declaration, privateFile)
+}
+
+// enterSandbox gives the plugin the environment of this process: the plugin client appends it after the environment of the command, and a
+// variable that is set twice has its last value. So the sandbox is made in this process, and whatever this machine has of AWS, of the home
+// directory and of the host is replaced before the plugin starts and never reaches it.
+func enterSandbox(box sandbox, endpoint string) error {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if key == "HOME" || key == "USERPROFILE" || strings.HasPrefix(key, "AWS_") || strings.HasPrefix(key, "OMNIVIEW_") {
 			if err := os.Unsetenv(key); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	for key, value := range map[string]string{
-		"HOME": home, "USERPROFILE": home, "OMNIVIEW_STATE_DIR": state,
-		"AWS_CONFIG_FILE": config, "AWS_SHARED_CREDENTIALS_FILE": credentials,
+		"HOME": box.home, "USERPROFILE": box.home, "OMNIVIEW_STATE_DIR": box.state,
+		"AWS_CONFIG_FILE": box.config, "AWS_SHARED_CREDENTIALS_FILE": box.credentials,
 		"AWS_ENDPOINT_URL": endpoint, "AWS_EC2_METADATA_DISABLED": "true",
 	} {
 		if err := os.Setenv(key, value); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	command := exec.Command(binary)
+	return nil
+}
+
+// startPlugin starts the plugin binary with an environment that reaches no AWS: a home directory that holds one profile, static keys
+// that mean nothing, and the endpoint that every AWS client of the plugin is sent to.
+func startPlugin(ctx context.Context, binary, manifest, endpoint, directory string, verbose bool) (*plugin, error) {
+	box, err := writeSandbox(manifest, directory)
+	if err != nil {
+		return nil, err
+	}
+	if err = enterSandbox(box, endpoint); err != nil {
+		return nil, err
+	}
 	logger := hclog.NewNullLogger()
 	if verbose {
 		logger = hclog.New(&hclog.LoggerOptions{Name: "aws-plugin", Level: hclog.Debug})
 	}
 	process := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: goplugin.HandshakeConfig{ProtocolVersion: 1, MagicCookieKey: "OMNIVIEW", MagicCookieValue: "aws"},
-		Plugins:         map[string]goplugin.Plugin{"resource": &resourceplugin.GRPCPlugin{}},
-		Cmd:             command, AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC}, StartTimeout: 30 * time.Second,
+		Plugins: map[string]goplugin.Plugin{"resource": &resourceplugin.GRPCPlugin{
+			NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil, SettingsProvider: nil, OwnerID: "",
+		}},
+		Cmd: exec.CommandContext(ctx, binary), AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC}, StartTimeout: pluginStartTimeout,
 		Logger: logger,
 	})
-	rpc, err := process.Client()
+	client, err := dispenseResource(process)
 	if err != nil {
 		process.Kill()
+		return nil, err
+	}
+	return &plugin{client: client, kill: process.Kill}, nil
+}
+
+// dispenseResource connects to the started plugin and takes its resource capability.
+func dispenseResource(process *goplugin.Client) (*resourceplugin.Client, error) {
+	rpc, err := process.Client()
+	if err != nil {
 		return nil, fmt.Errorf("start the AWS plugin: %w", err)
 	}
 	dispensed, err := rpc.Dispense("resource")
 	if err != nil {
-		process.Kill()
 		return nil, fmt.Errorf("the AWS plugin has no resource capability: %w", err)
 	}
 	client, ok := dispensed.(*resourceplugin.Client)
 	if !ok {
-		process.Kill()
 		return nil, errors.New("the resource capability of the AWS plugin is not the SDK's resource client")
 	}
-	return &plugin{client: client, kill: process.Kill}, nil
+	return client, nil
 }
 
 // A listing is what the plugin lists of one type: the records of every page, by identity.
@@ -163,11 +201,11 @@ func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
 		}
 		return nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
 	}
-	if _, err := p.client.StartConnection(ctx, profile); err != nil {
+	if _, err = p.client.StartConnection(ctx, profile); err != nil {
 		return nil, fmt.Errorf("start the connection: %w", err)
 	}
 	route := resource.AccessRoute{Connection: profile}
-	catalog, err := p.client.Catalog(ctx, resource.CatalogRequest{Route: route})
+	catalog, err := p.client.Catalog(ctx, resource.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return nil, fmt.Errorf("read the catalog: %w", err)
 	}
@@ -178,9 +216,9 @@ func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
 		if index < 0 {
 			return nil, fmt.Errorf("the catalog has no %s", typeID)
 		}
-		listed, err := p.listType(ctx, route, catalog.Types[index])
-		if err != nil {
-			return nil, err
+		listed, listErr := p.listType(ctx, route, catalog.Types[index])
+		if listErr != nil {
+			return nil, listErr
 		}
 		listings = append(listings, listed)
 	}
@@ -190,7 +228,7 @@ func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
 func (p *plugin) listType(ctx context.Context, route resource.AccessRoute, descriptor resource.ResourceType) (listing, error) {
 	var scope resource.QueryScope
 	for _, dimension := range descriptor.QueryDimensions {
-		constraint := resource.ScopeConstraint{Dimension: dimension.Name, Match: resource.ScopeAny}
+		constraint := resource.ScopeConstraint{Dimension: dimension.Name, Match: resource.ScopeAny, Values: nil}
 		if dimension.Name == "region" {
 			regions := []string{region}
 			constraint = resource.ScopeConstraint{Dimension: dimension.Name, Match: resource.ScopeOneOf, Values: &regions}
@@ -199,7 +237,7 @@ func (p *plugin) listType(ctx context.Context, route resource.AccessRoute, descr
 	}
 	request := resource.EnumerateRequest{Target: resource.ReadTarget{
 		Route: route, Provider: "aws", Authority: "live", Type: descriptor.Type, Representation: "json", Scope: scope,
-	}}
+	}, PageSize: 0, Cursor: nil}
 	listed := listing{Type: descriptor.Type, Coverage: "complete", Records: []listedRecord{}}
 	for first := true; first || request.Cursor != nil; first = false {
 		page, err := p.client.Enumerate(ctx, request)
@@ -210,20 +248,29 @@ func (p *plugin) listType(ctx context.Context, route resource.AccessRoute, descr
 			listed.Coverage = page.Coverage.Kind
 		}
 		for _, record := range page.Records {
-			body, err := resource.NativeFromValue(record.Body)
-			if err != nil {
-				return listed, fmt.Errorf("decode a body of %s: %w", descriptor.Type, err)
+			kept, decodeErr := listRecord(record)
+			if decodeErr != nil {
+				return listed, fmt.Errorf("decode a body of %s: %w", descriptor.Type, decodeErr)
 			}
-			scopes := make(map[string]string, len(record.Reference.Address.Scope))
-			for _, entry := range record.Reference.Address.Scope {
-				scopes[entry.Dimension] = entry.Value
-			}
-			listed.Records = append(listed.Records, listedRecord{ID: record.Reference.Address.ID, Scope: scopes, Body: body})
+			listed.Records = append(listed.Records, kept)
 		}
 		request.Cursor = page.NextCursor
 	}
 	slices.SortFunc(listed.Records, func(a, b listedRecord) int { return strings.Compare(a.ID, b.ID) })
 	return listed, nil
+}
+
+// listRecord keeps the identity, the scope and the decoded body of a record of a page.
+func listRecord(record resource.Record) (listedRecord, error) {
+	body, err := resource.NativeFromValue(record.Body)
+	if err != nil {
+		return listedRecord{}, err
+	}
+	scopes := make(map[string]string, len(record.Reference.Address.Scope))
+	for _, entry := range record.Reference.Address.Scope {
+		scopes[entry.Dimension] = entry.Value
+	}
+	return listedRecord{ID: record.Reference.Address.ID, Scope: scopes, Body: body}, nil
 }
 
 // sdkVersion reads the pin of the plugin SDK in the go.mod of a checkout.
@@ -240,21 +287,25 @@ func sdkVersion(checkout string) string {
 
 // revisionOf reads the commit of a checkout, and whether its tree differs from it.
 func revisionOf(ctx context.Context, checkout string) (string, bool, error) {
-	git := func(arguments ...string) (string, error) {
-		command := exec.CommandContext(ctx, "git", append([]string{"-C", checkout}, arguments...)...)
-		var out bytes.Buffer
-		command.Stdout = &out
-		command.Stderr = io.Discard
-		err := command.Run()
-		return strings.TrimSpace(out.String()), err
-	}
-	commit, err := git("rev-parse", "--verify", "HEAD")
+	head := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "HEAD")
+	commit, err := gitOutput(head, checkout)
 	if err != nil {
 		return "", false, fmt.Errorf("read the commit of %s: %w", checkout, err)
 	}
-	status, err := git("status", "--porcelain", "--untracked-files=no")
+	changes := exec.CommandContext(ctx, "git", "status", "--porcelain", "--untracked-files=no")
+	status, err := gitOutput(changes, checkout)
 	if err != nil {
 		return "", false, fmt.Errorf("read the state of %s: %w", checkout, err)
 	}
 	return commit, status != "", nil
+}
+
+// gitOutput runs a git command in a checkout, and returns what it printed without the end of line.
+func gitOutput(command *exec.Cmd, checkout string) (string, error) {
+	var out bytes.Buffer
+	command.Dir = checkout
+	command.Stdout = &out
+	command.Stderr = io.Discard
+	err := command.Run()
+	return strings.TrimSpace(out.String()), err
 }

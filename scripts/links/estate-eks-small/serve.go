@@ -15,7 +15,7 @@ import (
 var credentialScope = regexp.MustCompile(`Credential=[^/,\s]+/[0-9]{8}/([^/]+)/([^/]+)/aws4_request`)
 
 // scopeOf reads the service and the region that a request was signed for.
-func scopeOf(r *http.Request) (service, region string) {
+func scopeOf(r *http.Request) (string, string) {
 	if match := credentialScope.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
 		return match[2], match[1]
 	}
@@ -32,7 +32,7 @@ type replay struct {
 }
 
 func newReplay(all []exchange) *replay {
-	p := &replay{exact: make(map[string]*exchange), loose: make(map[string][]*exchange)}
+	p := &replay{exact: make(map[string]*exchange), loose: make(map[string][]*exchange), mu: sync.Mutex{}, unmatched: nil}
 	for i := range all {
 		exact, loose := all[i].keys()
 		p.exact[exact] = &all[i]
@@ -83,9 +83,12 @@ type recorder struct {
 }
 
 func newRecorder(upstream *url.URL) *recorder {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
 	transport.DisableCompression = true
-	return &recorder{upstream: upstream, client: &http.Client{Transport: transport}}
+	return &recorder{upstream: upstream, client: &http.Client{Transport: transport}, mu: sync.Mutex{}, captured: nil, failures: nil}
 }
 
 func (p *recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +111,7 @@ func (p *recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		forward.Header[name] = values
 	}
-	response, err := p.client.Do(forward)
+	response, err := p.client.Do(forward) //nolint:gosec // G704: forwarding to the emulator is what recording is, and localURL has refused any host that is not on this machine.
 	if err != nil {
 		p.fail(fmt.Sprintf("%s %s: %v", r.Method, r.URL.Path, err))
 		http.Error(w, err.Error(), http.StatusBadGateway)
