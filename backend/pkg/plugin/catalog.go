@@ -315,6 +315,8 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	}
 	var cleanupErr error
 	if !enabled && (record.Phase == lifecycle.PhaseRunning || record.Backend != nil) {
+		// What the plugin's issuer is owed to revoke is asked before it stops.
+		pm.settleRevocations(id, false)
 		cleanupErr = errors.Join(pm.stopPlugin(record), pm.shutdownPlugin(id, record))
 	}
 	if cleanupErr != nil {

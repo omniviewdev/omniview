@@ -58,6 +58,7 @@ import (
 //	revoke-unavailable  the issuer says that it cannot reach the service
 //	revoke-hang         the call is not answered until it is ended
 //	revoke-notfound     the issuer answers with a status of not found
+//	revoke-later        the issuer says that it cannot reach the service until the file that the test names (credentialIssuerGateEnv) exists
 //	nostate             the lease comes back with no private state, so that nothing can revoke it
 //
 // and, for explicit-login, a session that begins with credentialIssuerRejectedSession is rejected (credential.ErrInteractionRequired
@@ -161,7 +162,7 @@ func serveFakeIssuer(t *testing.T, id string) {
 
 // explicitCandidates are the candidates of the issuers that revoke.
 func explicitCandidates() []string {
-	return []string{"revoke-ok", "revoke-unknown", "revoke-unavailable", "revoke-hang", "revoke-notfound", "nostate"}
+	return []string{"revoke-ok", "revoke-unknown", "revoke-unavailable", "revoke-hang", "revoke-notfound", "revoke-later", "nostate"}
 }
 
 func (f *fakeIssuer) discoverExplicit(context.Context) ([]credential.Candidate, error) {
@@ -233,6 +234,10 @@ func (f *fakeIssuer) revokeExplicit(chained bool) func(context.Context, credenti
 			return credential.Observation{Outcome: credential.ObservationUnknown, ObservedAt: time.Now()}, nil
 		case "revoke-unavailable":
 			return credential.Observation{Outcome: credential.ObservationUnavailable, ObservedAt: time.Now()}, nil
+		case "revoke-later":
+			if _, gateErr := os.Stat(f.gate); gateErr != nil {
+				return credential.Observation{Outcome: credential.ObservationUnavailable, ObservedAt: time.Now()}, gateErr
+			}
 		case "revoke-hang":
 			<-ctx.Done()
 			return credential.Observation{}, ctx.Err()

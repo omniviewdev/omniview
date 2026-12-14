@@ -321,6 +321,10 @@ type IssuedCredentials struct {
 	// (credential_revoke.go).
 	journal *leaseJournal
 	revoker *revoker
+	// fencing guards fenced: for each plugin whose removal is under way (drainIssuer), the generation of the bind that is being removed. It is
+	// a leaf: nothing is called and no other lock is taken while it is held.
+	fencing sync.Mutex
+	fenced  map[string]string
 }
 
 func newIssuedCredentials(
@@ -331,10 +335,9 @@ func newIssuedCredentials(
 	revoker := newRevoker(journal, processOf, source, records.logger, wallRevokeClock{})
 	s := &IssuedCredentials{
 		records: records, processOf: processOf, cache: nil, types: types, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
-		asked: make(map[discoveryKey]*discovery), journal: journal, revoker: revoker,
+		asked: make(map[discoveryKey]*discovery), journal: journal, revoker: revoker, fencing: sync.Mutex{}, fenced: make(map[string]string),
 	}
-	backend := issuedBackend{processOf: processOf, source: source, logger: records.logger, journal: journal, revoker: revoker}
-	s.cache = credentialhost.NewLeaseCache(backend, issuedBook{issued: s})
+	s.cache = credentialhost.NewLeaseCache(s.backendOver(source), issuedBook{issued: s})
 	// The one way that the cache learns that a recipe was deleted, or that a credential that a recipe reads was: the door tells it of every
 	// credential that it deletes, whichever call of the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which
 	// deletes any credential that it is given).
@@ -344,6 +347,44 @@ func newIssuedCredentials(
 
 // Cache is the lease source of the recipes: the one lease cache of the host.
 func (s *IssuedCredentials) Cache() *credentialhost.LeaseCache { return s.cache }
+
+// backendOver is the backend of the lease cache, which reads the inputs of a recipe from source. Its calls see the plugins that issue as
+// issuing shows them.
+func (s *IssuedCredentials) backendOver(source func() credentialhost.LeaseSource) issuedBackend {
+	return issuedBackend{processOf: s.issuing, source: source, logger: s.records.logger, journal: s.journal, revoker: s.revoker}
+}
+
+// issuing is the bind of the plugin's current process as the making of leases sees it: the recipe book and the backend's Issue and Renew. A
+// plugin whose removal is under way (fence) is not there for them, so that nothing is issued or renewed for its issuers from then on, and a
+// caller that asks is answered credentialhost.ErrUnavailable, as it is for a plugin that does not run. The engine reaches the plugin through
+// processOf, which still finds it, to have what it made revoked. A bind that replaced the one that was fenced is not fenced.
+func (s *IssuedCredentials) issuing(pluginID string) (credentialProcess, bool) {
+	process, bound := s.processOf(pluginID)
+	if !bound {
+		return process, false
+	}
+	s.fencing.Lock()
+	generation, fenced := s.fenced[pluginID]
+	s.fencing.Unlock()
+	if fenced && generation == process.generation {
+		var none credentialProcess
+		return none, false
+	}
+	return process, true
+}
+
+// fence ends the making of leases by the bind of the plugin that runs now, for the removal of the plugin: it is what the removal does
+// before anything else (drainIssuer), so that what it retires and waits for is all that its issuers will have made. It lasts as long as the
+// bind does, and until the plugin's records are erased (forgetPlugin).
+func (s *IssuedCredentials) fence(pluginID string) {
+	process, bound := s.processOf(pluginID)
+	if !bound {
+		return
+	}
+	s.fencing.Lock()
+	s.fenced[pluginID] = process.generation
+	s.fencing.Unlock()
+}
 
 // Reset ends the parking of a recipe that needs a person, and says whether it was parked (credentialhost.LeaseCache.Reset).
 func (s *IssuedCredentials) Reset(pluginID string, id credentialhost.CredentialID) bool {
@@ -1020,7 +1061,9 @@ func (s *IssuedCredentials) parentReplaced(id credentialhost.CredentialID) {
 // forgetPlugin makes the cache forget what the plugin held, and what its issuers made for any plugin: the entries that it had as a consumer
 // of a recipe, whose grants were erased with it, and the recipes that name it as their issuer, which were erased. A lease of a recipe that
 // the plugin issued is retired for the removal of the issuer, which no one is left to revoke it for, and one that the plugin held as a
-// consumer for the removal of the consumer.
+// consumer for the removal of the consumer. A lease of the plugin's issuers that a caller still holds a copy of, and whose retirement the
+// removal waited for (drainIssuer) as long as it could bear, is given up here (Abandon): the copy, given back later, tells nobody. The
+// fence of the removal is lifted: a plugin installed under the same ID is not held by it.
 func (s *IssuedCredentials) forgetPlugin(pluginID string) {
 	s.cache.Forget(func(plugin string, _ credentialhost.CredentialID, issuer credential.IssuerRef) (credentialhost.RetireCause, bool) {
 		switch {
@@ -1030,6 +1073,21 @@ func (s *IssuedCredentials) forgetPlugin(pluginID string) {
 			return credentialhost.CauseConsumerRemoved, true
 		}
 		return "", false
+	})
+	underWay := s.cache.Abandon(pluginID)
+	// What the engine holds for the plugin's issuer is given up with it: a plugin installed under its ID later is never asked to revoke
+	// what it made, and nothing that it gave is kept for it. A retirement that was under way is refused when it comes.
+	s.revoker.forgetIssuer(pluginID, underWay)
+	s.fencing.Lock()
+	delete(s.fenced, pluginID)
+	s.fencing.Unlock()
+}
+
+// retireIssuer makes the cache retire the leases that the plugin's issuers made, for the removal of the plugin that is about to be stopped:
+// the engine asks each issuer to revoke them while its process still runs. What a recipe is left with is erased with the plugin's records.
+func (s *IssuedCredentials) retireIssuer(pluginID string) {
+	s.cache.Forget(func(_ string, _ credentialhost.CredentialID, issuer credential.IssuerRef) (credentialhost.RetireCause, bool) {
+		return credentialhost.CauseIssuerRemoved, issuer.Plugin == pluginID
 	})
 }
 
@@ -1309,7 +1367,7 @@ func (b issuedBook) Recipe(
 		return credentialhost.Recipe{}, leaseFailure(err)
 	}
 	record.Wipe()
-	process, bound := b.issued.processOf(meta.issuerPlugin)
+	process, bound := b.issued.issuing(meta.issuerPlugin)
 	if !bound {
 		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
 	}

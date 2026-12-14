@@ -273,6 +273,8 @@ func (pm *pluginManager) installOpsLock(id string) *sync.Mutex {
 // it, UnloadReloaded to put a new build in its place). A plugin the manager does not hold is not told of: no window holds an interface of it.
 func (pm *pluginManager) unloadForReinstall(pluginID string, cause UnloadCause, tellWindow bool) error {
 	held := pm.holds(pluginID)
+	// What the plugin's issuer is owed to revoke is asked before it stops, and, for a plugin that is removed, what it made and still serves.
+	pm.settleRevocations(pluginID, cause == UnloadUninstalled)
 	if pm.healthChecker != nil {
 		pm.healthChecker.CancelRecovery(pluginID)
 	}
