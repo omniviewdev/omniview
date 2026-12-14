@@ -26,6 +26,16 @@ describe('ViewFrame', () => {
     expect(body?.getAttribute('role')).toBe('region');
   });
 
+  it('tells its stylesheet that a strip stands under the header, so the strip\'s own air is the gap between them', () => {
+    const strip = <Tabs id="t" label="Sections" tabs={[{ id: 'a', label: 'A' }]} selected="a" onSelect={() => undefined} />;
+    const { container, rerender } = render(<ViewFrame label="Sections" header={<h1>Title</h1>} tabs={strip}>x</ViewFrame>);
+    const chrome = container.querySelector('[data-ov-part="view-frame-chrome"]');
+    expect(chrome?.hasAttribute('data-ov-tabs')).toBe(true);
+
+    rerender(<ViewFrame label="Sections" header={<h1>Title</h1>}>x</ViewFrame>);
+    expect(container.querySelector('[data-ov-part="view-frame-chrome"]')?.hasAttribute('data-ov-tabs')).toBe(false);
+  });
+
   it('marks a body that owns its scrolling and does not make it a stop of its own', () => {
     render(<ViewFrame label="Items" fill><p>Table</p></ViewFrame>);
     const body = screen.getByRole('region', { name: 'Items' });

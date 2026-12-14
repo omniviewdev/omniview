@@ -75,6 +75,9 @@ describe('KindTile', () => {
     rerender(draw({ src: '/_visuals/a.png', icon: 'layers' }, 24));
     expect([tile.querySelector('img')?.width, tile.querySelector('img')?.height]).toEqual([20, 20]);
 
+    rerender(draw({ src: '/_visuals/a.png', icon: 'layers' }, 32));
+    expect([tile.querySelector('img')?.width, tile.querySelector('img')?.height]).toEqual([24, 24]);
+
     rerender(draw({ src: '/_visuals/broken.png', icon: 'layers' }));
     fireEvent.error(tile.querySelector('img')!);
     expect(tile.querySelector('img')).toBeNull();
@@ -147,8 +150,8 @@ describe('KindTile', () => {
     }
   });
 
-  it('keeps the glyph at 16 px in a 16 px tile as in a 20 px one, and at 20 px in a 24 px one: the tile gives the box, the scale the glyph', () => {
-    for (const [size, glyph] of [[16, '16'], [20, '16'], [24, '20']] as const) {
+  it('keeps the glyph at 16 px in a 16 px tile as in a 20 px one, at 20 px in a 24 px one and at 24 px in a 32 px one: the tile gives the box, the scale the glyph', () => {
+    for (const [size, glyph] of [[16, '16'], [20, '16'], [24, '20'], [32, '24']] as const) {
       const { container, unmount } = render(<KindTile icon="box" size={size} />);
       expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe(glyph);
       unmount();
@@ -172,7 +175,7 @@ describe('KindTile', () => {
     // @ts-expect-error a tone outside the closed set: any CSS colour is not one
     const unknownTone: KindTileProps = { icon: 'box', tone: 'chartreuse' };
     // @ts-expect-error a size outside the closed set
-    const unknownSize: KindTileProps = { icon: 'box', size: 32 };
+    const unknownSize: KindTileProps = { icon: 'box', size: 28 };
     // @ts-expect-error a kind is not a prop: the caller maps its kinds to glyphs
     const withKind: KindTileProps = { icon: 'box', kind: 'Server' };
     // @ts-expect-error className is not a prop of a kit part
@@ -238,7 +241,8 @@ describe('the KindTile stylesheet', () => {
     expect(Object.keys(rule('.root'))).not.toContain('background');
   });
 
-  it('is 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (20 px in the tile of 24, 16 px in the others)', () => {
+  it('is 32, 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (24 px in the tile of 32, 20 px in the tile of 24, 16 px in the others)', () => {
+    expect(rule('.root[data-ov-size=\'32\']')).toEqual({ width: '32px', height: '32px', 'vertical-align': 'calc((1cap - 24px) / 2)' });
     expect(rule('.root[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px', 'vertical-align': 'calc((1cap - 20px) / 2)' });
     expect(rule('.root[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
     expect(rule('.root[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
@@ -253,6 +257,7 @@ describe('the KindTile stylesheet', () => {
     expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
     expect(rule('.mask[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });
     expect(rule('.mask[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px' });
+    expect(rule('.mask[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px' });
     expect(rule('.mask')).toMatchObject({ 'background-color': 'var(--_tone)', 'mask-image': 'var(--_mask, none)', 'mask-size': 'contain' });
   });
 
