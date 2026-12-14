@@ -94,7 +94,7 @@ Order of the rows below the gate: O1b notices (the centre, the operations view, 
 
 | # | Item | Note |
 |---|---|---|
-| 1a.8–1a.10 | States, columns, CPU and memory of the Pods list | in the PLUGIN repo; CPU and memory wait for a metrics hook (B-33) |
+| 1a.8–1a.10 | States, columns, CPU and memory of the Pods list | in the PLUGIN repo; the metrics hooks are on `ui/v2` (B-33, runtime half), the columns are not built |
 | 1a.11, N12 | Native performance pass; real plugin load time in WKWebView; row cost on the real table | |
 | N2 | Review regime: required checks, merge queue, CODEOWNERS on contract paths (test on a scratch repo first) | no check is required by a ruleset yet: the lead's merge gate (head, mergeable, every check and every `pull_request` run green, review comments answered) stands in |
 | N7b | Dead files in the plugin repos (Kubernetes D-40/41/44, AWS D-49) | |
@@ -103,7 +103,7 @@ Order of the rows below the gate: O1b notices (the centre, the operations view, 
 | N13 | Rehearse "abandon" once; write the removal manifest | |
 | N15 | Drop raw `Call` and `Clipboard` from the plugin-shared `/runtime` surface (R11, B-12) | deferred by the owner |
 | N16 | Licensing per A9: root `LICENSING.md`, per-package `LICENSE` and `license` fields | before the first npm publish of the kit |
-| N18 | Metric trends (sparklines) in lists (B-10, B-33) | needs a history source |
+| N18 | Metric trends (sparklines) in lists (B-10, B-33) | the table hook asks for a range (`shape: 'range'`); needs a source that serves one (metrics-server is current-only; AWS CloudWatch serves ranges) |
 | N20 | Research: component workshop and a public kit site | before the gate |
 | N21 | Dev utilities: every status file has a "Dev tools" heading (AGENTS rule 18); find a home | |
 | N23 | Probe viewports: re-measure every pinned reference at 1440×900 and 1280×800, drop 1030×720 (A15) | |

@@ -107,6 +107,25 @@ export type {
   SchemaType,
 } from '../action/types';
 
+// The measurements of the records a page shows (B-33). The plugin's backend serves them through the SDK's finite metric capability; the host admits, batches, caches and polls, and pauses while the window is hidden. A page asks
+// for its records' latest values or their trend over a moving window and never schedules a read of its own: `useTableMetricObservation` asks for the rows a table has on screen (its cells register them), `useMetricObservation`
+// for the targets it names (an object's page), and `useMetricCatalog` says what a source serves for a type before anything is asked. They are the main entry's own hooks, in the runtime's own types. A MINOR addition, on the terms
+// of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
+export { useMetricCatalog, useMetricObservation } from '../hooks/metric/useMetricObservation';
+export type { MetricObservation, PreparedMetricResult, UseMetricCatalogOptions, UseMetricObservationOptions } from '../hooks/metric/useMetricObservation';
+export { useTableMetricObservation } from '../hooks/metric/useTableMetricObservation';
+export type { TableMetricObservation, UseTableMetricObservationOptions } from '../hooks/metric/useTableMetricObservation';
+export type {
+  MetricCatalog,
+  MetricDescriptor,
+  MetricSource,
+  MetricTarget,
+  MetricTargetReference,
+  PreparedMetricPoint,
+  PreparedMetricReference,
+  PreparedMetricUnit,
+} from '../hooks/metric/types';
+
 // One schema observation for an owner's acquired native target. Not linked to contribution roles.
 export { resolveResourceSchema } from './resolveResourceSchema';
 export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
