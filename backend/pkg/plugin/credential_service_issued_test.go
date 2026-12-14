@@ -786,8 +786,8 @@ func TestARecipeThatTwoPluginsReadIsToldWithALeaseForEachAndTheOneThatNeedsAPers
 	require.Equal(t, IssuedLeaseActive, issuance.Lease.State)
 
 	f.failing(&credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: "", SuggestedIssuer: nil})
-	f.cache().Forget(func(plugin string, _ credentialhost.CredentialID, _ credential.IssuerRef) bool {
-		return plugin == issuerOne
+	f.cache().Forget(func(plugin string, _ credentialhost.CredentialID, _ credential.IssuerRef) (credentialhost.RetireCause, bool) {
+		return credentialhost.CauseConsumerRemoved, plugin == issuerOne
 	})
 	_, err = f.cache().Lease(t.Context(), who(issuerOne), id)
 	require.Error(t, err)

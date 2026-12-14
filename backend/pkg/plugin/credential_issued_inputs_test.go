@@ -209,7 +209,8 @@ func TestARecipeThatNamesInputsIsWrittenInFormat4AndReadBackWholeAndListed(t *te
 	require.Equal(t, credentialhost.Recipe{
 		Issuer: credential.IssuerRef{Plugin: issuerOne, Issuer: "k8s"}, Type: credential.TypeBearer, Candidate: "ttl60s",
 		Inputs: map[string]credentialhost.CredentialID{"session": parent}, MaxTTL: 90 * time.Minute,
-	}, cf.recipeOf(id), "and what the lease cache is told")
+		Revocation: credential.TTLBound, Label: info.Label,
+	}, cf.recipeOf(id), "and what the lease cache is told, with the class of the issuer and the label that the person gave it")
 
 	// With typed parameters as well, which the meta counts and the secret holds before the inputs.
 	cf.chain(typedParameters()...)

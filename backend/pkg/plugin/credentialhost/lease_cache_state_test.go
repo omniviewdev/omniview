@@ -346,7 +346,7 @@ func TestLeaseCacheEveryChangeOfStateIsNotedForTheObserverOnceAndABeginningOrEnd
 	require.False(t, rig.cache.Reset(rig.who.Plugin, rig.id), "a reset of an entry that is not parked changes nothing")
 	require.Empty(t, noted())
 
-	rig.cache.Forget(func(string, CredentialID, credential.IssuerRef) bool { return true })
+	rig.cache.Forget(func(string, CredentialID, credential.IssuerRef) (RetireCause, bool) { return CauseRecipeDeleted, true })
 	require.Equal(t, want, noted(), "an entry that was forgotten")
 }
 

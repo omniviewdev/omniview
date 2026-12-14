@@ -32,9 +32,11 @@ import (
 // cache keeps is never handed out.
 //
 // What a lease is. The host stamps what it serves: the type and the issuer of the recipe, a handle of its own, a revision, the
-// expiry that the issuer gave, and the revocation class ttl-bound, the only one that is served. A handle is random and 16 bytes
-// long where a reference is longer, so it is never a reference, and no issuer chooses one. A renewal in place keeps the handle
-// and takes a new revision; an issue takes a new handle and retires the lease it replaces. What an issuer returns is checked
+// expiry that the issuer gave, and the revocation class of the recipe (ttl-bound when it names none). A handle is random and 16
+// bytes long where a reference is longer, so it is never a reference, and no issuer chooses one. The cache makes it when it starts
+// an issue and gives it to the backend with the call (IssueCall.Handle), so that the backend knows the lease by it before it is
+// served. A renewal in place keeps the handle and takes a new revision; an issue takes a new handle and retires the lease it
+// replaces. What an issuer returns is checked
 // before any of it is used, and a lease that fails the check is refused and delivered to nobody:
 //
 //	the expiry is an instant (not static, not unknown, not unset)
@@ -141,16 +143,24 @@ import (
 // Memory. The material of a lease is wiped at once when the lease is replaced, withdrawn or expired (the copies that were handed
 // out are the callers'). The handle and the issuer's private state are kept until nothing holds a copy of the lease any more,
 // which is when the backend is told that the lease is retired (Retire), and are wiped after that. A lease that was made and not
-// served (refused, or not wanted any more when it landed) is retired at once. Every type here that holds a lease, a handle or a
-// state renders as a fixed word.
+// served (refused, or not wanted any more when it landed) is retired at once. What Retire is told is who the lease was made for,
+// by which issue and why it ended (RetireCause), so that a backend that revokes knows what to revoke and whether to. The result of
+// a renewal that is not served is the lease that the entry serves or served, which is retired where that ends: it is wiped, and
+// not retired again. Every type here that holds a lease, a handle or a state renders as a fixed word.
 //
 // Close. Close ends the context of the attempts, stops every timer, tells the subscribers that their credential is gone
 // (UNBOUND), wipes and retires every lease, and returns when no goroutine of the cache is left and every retirement that a Release,
 // a Reject or a Forget began has returned. It is idempotent, and the cache answers ErrUnavailable afterwards. A copy that was
 // handed out before is still its holder's, and is wiped by its Release. Close retires the leases that still have copies out and
-// does not wait for the copies: it is the end of the host, where the Generations were closed and fenced before; the only class of
-// lease that is served ends of itself (ttl-bound), so that retiring it early takes nothing from the copies and there is nothing
-// upstream to revoke; and a backend that revokes would do it here, as the host does at shutdown, whoever still holds a copy.
+// does not wait for the copies: it is the end of the host, where the Generations were closed and fenced before, so that no plugin
+// is served a lease of it again. A lease that ends of itself loses nothing by it, and a backend that revokes does so here, whoever
+// still holds a copy (CauseShutdown).
+//
+// Recipes that revoke. An issuer that revokes what it makes (Recipe.Revocation is not ttl-bound) leaves a lease upstream that only
+// a revocation ends. An issue of such a recipe that is under way is therefore not ended by what ends the entry (Withdraw, Forget,
+// InputGone, Reset) but is left to land, as a lease that was made and is not wanted: it is retired at once, under the handle that
+// the call was given, which is how the backend learns that it exists. Only the attempt's own deadline and Close end it. A renewal
+// is the lease that the entry serves, and is ended as for any recipe.
 //
 // A backend that panics does not end the host: the attempt fails as any other that the backend failed (ErrUnavailable, with a
 // backoff), and a panic of Retire is dropped. Nothing of what was raised is kept.
@@ -250,7 +260,24 @@ type Recipe struct {
 	// MaxTTL is the longest that a lease of the recipe may live, from the moment it was received. Zero is DefaultLeaseTTL, and
 	// no recipe gets more than MaxLeaseTTL. A cap that is not zero and is below MinLeaseTTL is refused: no lease could be served.
 	MaxTTL time.Duration
+	// Revocation is the class of the issuer's declaration when the recipe was read: whether what the issuer makes ends of itself
+	// (ttl-bound, which is also what the empty class means) or is ended by a revocation (explicit, verified). The entry keeps it for
+	// its life.
+	Revocation credential.RevocationClass
+	// Label is the person's name for the recipe, which a record of a lease keeps for when the recipe is gone.
+	Label string
 }
+
+// class is the revocation class of the recipe: ttl-bound when it names none.
+func (r Recipe) class() credential.RevocationClass {
+	if r.Revocation == "" {
+		return credential.TTLBound
+	}
+	return r.Revocation
+}
+
+// revokes says whether what the issuer of the recipe makes is ended by a revocation and does not end of itself.
+func (r Recipe) revokes() bool { return r.class() != credential.TTLBound }
 
 // input says which input of the recipe names the credential, and whether one does. When several do, which is not something that a
 // recipe is made with, it is the first by name.
@@ -318,11 +345,20 @@ type RecipeBook interface {
 // anything of the user, and answers ErrSignInRequired for an issuer that would have. A later change adds fields (inputs, a
 // target, an attempt a person started) that a backend that does not read them does not need to know of.
 type IssueCall struct {
+	protected
 	Recipe Recipe
+	// Consumer is the plugin that the lease is made for, and Credential the ID of the recipe: the host's own account of whose lease it is,
+	// which the issuer is never told. A backend that notes the lease when it is made keeps them.
+	Consumer   string
+	Credential CredentialID
 	// Operation is the operation ID of the attempt, fresh for each: never the same for two attempts, a renewal included.
 	Operation string
 	// MaxTTL is the cap of the lease, always positive: the lease must have no more life left than this when it is received.
 	MaxTTL time.Duration
+	// Handle is the handle that the lease of the attempt has when it is served, which the cache made when it started the attempt: the
+	// backend knows the lease by it before the cache serves it, and a lease that is retired without having been served has it too. The
+	// slice is the cache's copy, wiped when the call returns: a backend that keeps it copies it.
+	Handle []byte
 }
 
 // RenewCall is one attempt to extend a lease in place, which the issuer made and the cache served under Handle and Revision.
@@ -331,7 +367,10 @@ type RenewCall struct {
 	protected
 	Recipe    Recipe
 	Operation string
-	MaxTTL    time.Duration
+	// IssueOperation is the operation ID of the issue that made the lease, which a renewal in place keeps: the name of the lease for a
+	// backend that noted it when it was issued.
+	IssueOperation string
+	MaxTTL         time.Duration
 	// Handle, Revision and State name the lease that is renewed: its handle, its revision, and the private state of the issuer
 	// that came back with it. The slices are the cache's and are wiped when the call returns.
 	Handle   []byte
@@ -339,12 +378,53 @@ type RenewCall struct {
 	State    []byte
 }
 
+// RetireCause says why a lease ended, as a fixed word. A backend that revokes upstream decides by it whether to: a lease that
+// reached its expiry ended of itself, and every other end is the host's doing.
+type RetireCause string
+
+const (
+	// CauseExpired: the lease reached its expiry.
+	CauseExpired RetireCause = "expired"
+	// CauseReplaced: an issue landed while the lease was served, because its renewal failed or it cannot be renewed, and the cache
+	// serves the new lease.
+	CauseReplaced RetireCause = "replaced"
+	// CauseRejected: the plugin reported that the target rejected the lease.
+	CauseRejected RetireCause = "rejected"
+	// CauseWithdrawn: the plugin that held the lease reads the recipe no more (Withdraw).
+	CauseWithdrawn RetireCause = "withdrawn"
+	// CauseRecipeDeleted: the recipe was deleted.
+	CauseRecipeDeleted RetireCause = "recipe-deleted"
+	// CauseConsumerRemoved: the plugin that held the lease was uninstalled.
+	CauseConsumerRemoved RetireCause = "consumer-removed"
+	// CauseIssuerRemoved: the plugin that issued the lease was uninstalled.
+	CauseIssuerRemoved RetireCause = "issuer-removed"
+	// CauseStoreReset: the credential store was reset.
+	CauseStoreReset RetireCause = "store-reset"
+	// CauseLoginDeleted: a credential that the recipe reads as an input was deleted (InputGone).
+	CauseLoginDeleted RetireCause = "login-deleted"
+	// CauseIdle: nothing used the entry for idleTimeout.
+	CauseIdle RetireCause = "idle"
+	// CauseShutdown: the cache was closed (Close).
+	CauseShutdown RetireCause = "shutdown"
+	// CauseDiscarded: the lease was made and was not served: the cache refused it, or it was not wanted when it landed.
+	CauseDiscarded RetireCause = "discarded"
+)
+
 // RetireCall is a lease that nothing reads any more and that the cache will not serve again. The slices are the cache's and
 // are wiped when Retire returns: a backend that keeps something of them copies it.
 type RetireCall struct {
 	protected
 	Recipe Recipe
-	// Handle and Revision are those of the lease as it was served, and empty and zero for a lease that was made and never served.
+	// Consumer is the plugin whose entry held the lease, and Credential the ID of the recipe that it is the lease of.
+	Consumer   string
+	Credential CredentialID
+	// Operation is the operation ID of the Issue that made the lease, which a renewal in place keeps: the name of the lease for a
+	// backend that noted it when it was issued.
+	Operation string
+	// Cause is why the lease ended.
+	Cause RetireCause
+	// Handle is the handle of the lease, the one that Issue was given in IssueCall.Handle, whether the lease was served or not.
+	// Revision is the revision that the lease was served at, and zero for a lease that was made and never served.
 	Handle   []byte
 	Revision uint64
 	// Expiry is when the lease ends of itself, and State the private state of the issuer that came back with it.
@@ -383,11 +463,13 @@ type IssuerBackend interface {
 	Issue(ctx context.Context, call IssueCall) (Issued, error)
 	// Renew extends the lease that the call names in place, and answers as Issue does.
 	Renew(ctx context.Context, call RenewCall) (Issued, error)
-	// Retire is told once of each lease that Issue or Renew returned, when the cache will not serve it again and nothing reads
-	// it: it was replaced, withdrawn at its expiry, for a rejection or because the plugin that held it reads the recipe no more
-	// (Withdraw), evicted, or the cache was closed, and for a lease that was refused or not wanted when it landed, at once. It is the
-	// place where a later change revokes a lease upstream, now or later; for a lease that ends of itself there is nothing to do. It
-	// is called with none of the cache's locks held, from the goroutine that ended the lease, and must not block.
+	// Retire is told once of each lease that Issue returned, when the cache will not serve it again and nothing reads it: it was
+	// replaced, ended at its expiry, rejected, withdrawn because the plugin that held it reads the recipe no more, evicted,
+	// forgotten, or its input was deleted, or the cache was closed, and at once for a lease that was refused or not wanted when it
+	// landed. The call says which (RetireCause). The lease that a Renew returned is the lease that it extended, which is retired
+	// where that ends: a renewal that is refused or not wanted is wiped, and not retired. It is the place where a later change
+	// revokes a lease upstream, now or later; for a lease that ends of itself there is nothing to do. It is called with none of the
+	// cache's locks held, from the goroutine that ended the lease, and must not block.
 	Retire(call RetireCall)
 }
 
@@ -459,6 +541,10 @@ type grant struct {
 	// ended is set when the grant is not the entry's current one any more: no copy of it is made, and it is retired once the
 	// copies are given back.
 	ended bool
+	// operation is the operation ID of the issue that made the lease, which a renewal in place keeps. cause is why the grant ended,
+	// which is set when it does and is what Retire says once the copies that are out have been given back.
+	operation string
+	cause     RetireCause
 }
 
 // flight is an attempt in progress.
@@ -473,6 +559,9 @@ type flight struct {
 	deadline *armed
 	// stale is set when the lease that the attempt renews has ended, so that what it returns is not wanted.
 	stale bool
+	// handle is the handle that an issue gives its lease, which is the cache's own copy of IssueCall.Handle: the grant that the lease
+	// becomes takes it over, as does the lease that is retired unserved, and what no lease took is wiped when the attempt lands.
+	handle []byte
 }
 
 // entry is the lease of one recipe for one plugin, and everything that is known of it. Its fields are guarded by the cache's
@@ -680,6 +769,10 @@ func (e *entry) refusal(now time.Time) error {
 	}
 }
 
+// keepsFlight says whether the attempt that is under way is left to land when something ends the entry, which is the issue of a
+// recipe that revokes (see Recipes that revoke).
+func (e *entry) keepsFlight(fl *flight) bool { return fl.kind == issueAttempt && e.recipe.revokes() }
+
 // clone is a copy of the grant's lease, which shares nothing with it.
 func (g *grant) clone() credential.Lease {
 	material := make(credential.Material, len(g.material))
@@ -690,7 +783,7 @@ func (g *grant) clone() credential.Lease {
 	return credential.Lease{
 		Type: recipe.Type, Issuer: recipe.Issuer, Handle: bytes.Clone(g.handle), Revision: g.revision,
 		Expiry: credential.Until(g.expiry), RenewAfter: time.Time{}, Renewable: g.renewable, MaxTTL: g.entry.limit,
-		Revocation: credential.TTLBound, ParentLeases: nil, Material: material,
+		Revocation: g.entry.recipe.class(), ParentLeases: nil, Material: material,
 	}
 }
 
@@ -931,7 +1024,7 @@ func (c *LeaseCache) Reject(_ context.Context, who Requester, id CredentialID, h
 	e.activity = now
 	e.cur = nil
 	c.endFlightLocked(e, g)
-	drop := c.endLocked(g)
+	drop := c.endLocked(g, CauseRejected)
 	if e.blocked != nil || (!e.rejectedAt.IsZero() && now.Sub(e.rejectedAt) < rejectWindow) {
 		c.blockLocked(e, ParkRejected, ErrSignInRequired)
 	} else {
@@ -1024,7 +1117,9 @@ func (c *LeaseCache) resetLocked(e *entry) {
 	}
 	if fl := e.flight; fl != nil {
 		fl.stale = true
-		fl.cancel()
+		if !e.keepsFlight(fl) {
+			fl.cancel()
+		}
 	} else {
 		c.startFlightLocked(e, e.nextKind(now))
 	}
@@ -1032,14 +1127,15 @@ func (c *LeaseCache) resetLocked(e *entry) {
 }
 
 // Forget ends the entries that match picks out (see Forget): match is called with the cache's lock held, once for each entry, with
-// the plugin the entry is for, the ID of its recipe and the issuer that the recipe names, and must not call the cache.
-func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer credential.IssuerRef) bool) {
+// the plugin the entry is for, the ID of its recipe and the issuer that the recipe names, and must not call the cache. It says
+// whether the entry is forgotten and why, which is what its lease is retired for.
+func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer credential.IssuerRef) (RetireCause, bool)) {
 	c.mu.Lock()
 	c.forgets++
 	var drop []*grant
 	for _, e := range c.entries {
-		if match(e.key.plugin, e.key.id, e.recipe.Issuer) {
-			drop = append(drop, c.endEntryLocked(e)...)
+		if cause, forgotten := match(e.key.plugin, e.key.id, e.recipe.Issuer); forgotten {
+			drop = append(drop, c.endEntryLocked(e, cause)...)
 		}
 	}
 	c.retiring.Add(len(drop))
@@ -1062,23 +1158,24 @@ func (c *LeaseCache) Withdraw(plugin string, id CredentialID, wanted func() bool
 		return false
 	}
 	e.withdrawn = true
-	drop := c.endEntryLocked(e)
+	drop := c.endEntryLocked(e, CauseWithdrawn)
 	c.retiring.Add(len(drop))
 	c.mu.Unlock()
 	c.retireCounted(drop)
 	return true
 }
 
-// endEntryLocked takes the entry out of the cache and ends what it serves: an attempt that is under way is cancelled, the lease is
-// withdrawn, and the subscribers are told that the recipe is unbound. It returns the grants to retire.
-func (c *LeaseCache) endEntryLocked(e *entry) []*grant {
+// endEntryLocked takes the entry out of the cache and ends what it serves: an attempt that is under way is cancelled, but for the
+// issue of a recipe that revokes, which lands (see Recipes that revoke), the lease is withdrawn, and the subscribers are told that
+// the recipe is unbound. It returns the grants to retire, which are retired for the cause.
+func (c *LeaseCache) endEntryLocked(e *entry, cause RetireCause) []*grant {
 	c.removeLocked(e)
-	if fl := e.flight; fl != nil {
+	if fl := e.flight; fl != nil && !e.keepsFlight(fl) {
 		fl.cancel()
 	}
 	cur := e.cur
 	e.cur = nil
-	drop := c.endLocked(cur)
+	drop := c.endLocked(cur, cause)
 	c.publishLocked(e, credential.StatusUnbound)
 	clear(e.subs)
 	return drop
@@ -1099,12 +1196,12 @@ func (c *LeaseCache) InputGone(id CredentialID) {
 		if !named {
 			continue
 		}
-		if fl := e.flight; fl != nil {
+		if fl := e.flight; fl != nil && !e.keepsFlight(fl) {
 			fl.cancel()
 		}
 		cur := e.cur
 		e.cur = nil
-		drop = append(drop, c.endLocked(cur)...)
+		drop = append(drop, c.endLocked(cur, CauseLoginDeleted)...)
 		c.publishLocked(e, credential.StatusUnbound)
 		clear(e.subs)
 		e.parked, e.blocked, e.input = ParkNone, nil, slot
@@ -1162,6 +1259,9 @@ func (c *LeaseCache) Close() {
 	}
 	drop := make([]*grant, 0, len(c.grants))
 	for _, g := range c.grants {
+		if !g.ended {
+			g.cause = CauseShutdown
+		}
 		g.ended = true
 		c.stopLocked(g.expiring)
 		g.expiring = nil
@@ -1347,7 +1447,7 @@ func (c *LeaseCache) idleCheck(e *entry) {
 			c.noteLocked(e)
 			cur := e.cur
 			e.cur = nil
-			drop := c.endLocked(cur)
+			drop := c.endLocked(cur, CauseIdle)
 			c.mu.Unlock()
 			c.retireAll(drop)
 			return
@@ -1370,12 +1470,13 @@ func (c *LeaseCache) removeLocked(e *entry) {
 
 // endLocked ends the service of a grant: no copy of it is made any more, its timer stops and its material is wiped (the copies
 // that were handed out are the callers'). It returns the grant when no copy of it is out, which is then to be retired, and
-// nothing when one is, which retires it when the last is given back. The caller has taken the grant out of the entry.
-func (c *LeaseCache) endLocked(g *grant) []*grant {
+// nothing when one is, which retires it when the last is given back. The grant is retired for the cause. The caller has taken the
+// grant out of the entry.
+func (c *LeaseCache) endLocked(g *grant, cause RetireCause) []*grant {
 	if g == nil {
 		return nil
 	}
-	g.ended = true
+	g.ended, g.cause = true, cause
 	c.stopLocked(g.expiring)
 	g.expiring = nil
 	g.material.Wipe()
@@ -1421,7 +1522,8 @@ func (c *LeaseCache) retire(g *grant) {
 	}()
 	defer func() { _ = recover() }()
 	c.backend.Retire(RetireCall{
-		protected: protected{}, Recipe: g.entry.recipe, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, State: g.state,
+		protected: protected{}, Recipe: g.entry.recipe, Consumer: g.entry.key.plugin, Credential: g.entry.key.id, Operation: g.operation,
+		Cause: g.cause, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, State: g.state,
 	})
 }
 
@@ -1447,15 +1549,24 @@ func (c *LeaseCache) startFlightLocked(e *entry, kind attemptKind) {
 	ctx, cancel := context.WithCancel(c.ctx)
 	operation := newOperation()
 	fl := &flight{
-		protected: protected{}, kind: kind, issue: IssueCall{Recipe: e.recipe, Operation: operation, MaxTTL: e.limit},
-		renew: RenewCall{
-			protected: protected{}, Recipe: e.recipe, Operation: operation, MaxTTL: e.limit, Handle: nil, Revision: 0, State: nil,
+		protected: protected{}, kind: kind,
+		issue: IssueCall{
+			protected: protected{}, Recipe: e.recipe, Consumer: e.key.plugin, Credential: e.key.id, Operation: operation, MaxTTL: e.limit,
+			Handle: nil,
 		},
-		of: nil, cancel: cancel, deadline: nil, stale: false,
+		renew: RenewCall{
+			protected: protected{}, Recipe: e.recipe, Operation: operation, IssueOperation: "", MaxTTL: e.limit, Handle: nil, Revision: 0,
+			State: nil,
+		},
+		of: nil, cancel: cancel, deadline: nil, stale: false, handle: nil,
 	}
 	if g := e.cur; kind == renewAttempt && g != nil {
 		fl.of = g
 		fl.renew.Handle, fl.renew.Revision, fl.renew.State = bytes.Clone(g.handle), g.revision, bytes.Clone(g.state)
+		fl.renew.IssueOperation = g.operation
+	} else {
+		fl.handle = newLeaseHandle()
+		fl.issue.Handle = bytes.Clone(fl.handle)
 	}
 	c.cancelAttemptLocked(e)
 	e.flight = fl
@@ -1474,11 +1585,12 @@ func (c *LeaseCache) fly(ctx context.Context, e *entry, fl *flight) {
 		err = errRefused
 	}
 	if err != nil && (len(issued.Material) > 0 || len(issued.State) > 0) {
-		drop = append(drop, discarded(e, issued))
+		drop = append(drop, discarded(e, fl, issued)...)
 	}
 	c.mu.Lock()
 	drop = append(drop, c.landLocked(e, fl, issued, err, now)...)
 	c.mu.Unlock()
+	clear(fl.handle) // What no lease took.
 	c.retireAll(drop)
 }
 
@@ -1493,13 +1605,14 @@ func (c *LeaseCache) call(ctx context.Context, fl *flight) (Issued, error) {
 	return issued, err
 }
 
-// callBackend is the backend call of an attempt, which wipes the copies of what a renewal was given once it returns or panics.
+// callBackend is the backend call of an attempt, which wipes the copies of what the call was given once it returns or panics.
 func (c *LeaseCache) callBackend(ctx context.Context, fl *flight) (Issued, error) {
 	if fl.kind == renewAttempt {
 		defer clear(fl.renew.Handle)
 		defer clear(fl.renew.State)
 		return c.backend.Renew(ctx, fl.renew)
 	}
+	defer clear(fl.issue.Handle)
 	return c.backend.Issue(ctx, fl.issue)
 }
 
@@ -1513,21 +1626,31 @@ func admit(issued *Issued, e *entry, now time.Time) bool {
 	return life >= minLeaseLife && life <= e.limit
 }
 
-// discarded is a lease that was made and will not be served, to be retired at once.
-func discarded(e *entry, issued Issued) *grant {
-	at, _ := issued.Expiry.ExpiresAt()
-	return &grant{
-		protected: protected{}, entry: e, handle: nil, digest: [sha256.Size]byte{}, revision: 0, material: issued.Material,
-		state: issued.State, expiry: at, audience: nil, renewable: false, expiring: nil, clones: 0, ended: true,
+// discarded is what is to be retired of a lease that was made and will not be served: the lease that an issue made, at once, under
+// the handle that the issue was given. The result of a renewal is the lease that the entry serves or served, which is retired
+// where that ends: it is wiped, and nothing is retired for it.
+func discarded(e *entry, fl *flight, issued Issued) []*grant {
+	if fl.kind == renewAttempt {
+		issued.Material.Wipe()
+		clear(issued.State)
+		return nil
 	}
+	at, _ := issued.Expiry.ExpiresAt()
+	handle := fl.handle
+	fl.handle = nil
+	return []*grant{{
+		protected: protected{}, entry: e, handle: handle, digest: [sha256.Size]byte{}, revision: 0, material: issued.Material,
+		state: issued.State, expiry: at, audience: nil, renewable: false, expiring: nil, clones: 0, ended: true,
+		operation: fl.issue.Operation, cause: CauseDiscarded,
+	}}
 }
 
 // unwanted is what is to be retired of a lease that landed and is not wanted: it, unless the attempt failed.
-func unwanted(e *entry, issued Issued, err error) []*grant {
+func unwanted(e *entry, fl *flight, issued Issued, err error) []*grant {
 	if err != nil {
 		return nil
 	}
-	return []*grant{discarded(e, issued)}
+	return discarded(e, fl, issued)
 }
 
 // landLocked is what becomes of the result of an attempt, with the cache's lock held. It returns the grants to retire.
@@ -1537,13 +1660,13 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 	fl.cancel()
 	switch {
 	case c.closed || e.removed:
-		return unwanted(e, issued, err)
+		return unwanted(e, fl, issued, err)
 	case e.blocked != nil:
 		c.wakeLocked(e)
-		return unwanted(e, issued, err)
+		return unwanted(e, fl, issued, err)
 	case fl.stale:
 		c.startFlightLocked(e, issueAttempt)
-		return unwanted(e, issued, err)
+		return unwanted(e, fl, issued, err)
 	case err != nil:
 		c.failLocked(e, err, c.clock.Now())
 		return nil
@@ -1553,7 +1676,7 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 			// It was admitted, and its life ended while the attempt waited for the lock: it is not served, and not published as
 			// active, and it fails as any lease that is refused does, with its backoff counted from now.
 			c.failLocked(e, errRefused, landed)
-			return unwanted(e, issued, nil)
+			return unwanted(e, fl, issued, nil)
 		}
 		return c.installLocked(e, fl, issued, now)
 	}
@@ -1616,11 +1739,13 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 	} else {
 		old := e.cur
 		e.cur = nil
-		drop = c.endLocked(old)
-		handle := newLeaseHandle()
+		drop = c.endLocked(old, CauseReplaced)
+		handle := fl.handle
+		fl.handle = nil
 		g = &grant{
 			protected: protected{}, entry: e, handle: handle, digest: sha256.Sum256(handle), revision: 0, material: issued.Material,
 			state: issued.State, expiry: at, audience: issued.Audience, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
+			operation: fl.issue.Operation, cause: "",
 		}
 		c.grants[g.digest] = g
 		e.cur = g
@@ -1645,7 +1770,7 @@ func (c *LeaseCache) expire(e *entry, g *grant, at time.Time) {
 	}
 	e.cur = nil
 	c.endFlightLocked(e, g)
-	drop := c.endLocked(g)
+	drop := c.endLocked(g, CauseExpired)
 	status := credential.StatusExpired
 	if e.blocked != nil {
 		status = credential.StatusNeedsInteraction
