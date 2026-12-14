@@ -30,7 +30,7 @@ func viewsBaselineOnly(t *testing.T) {
 	}
 }
 
-func viewsBaselineLine(t *testing.T, format string, args ...any) {
+func viewsBaselineLinef(t *testing.T, format string, args ...any) {
 	t.Helper()
 	t.Logf("VIEWS-BASELINE %s", fmt.Sprintf(format, args...))
 }
@@ -211,7 +211,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		first, second := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
 		viewsBaselineOpen(first.Context(context.Background()), t, ctrl, target)
 		viewsBaselineOpen(second.Context(context.Background()), t, ctrl, target)
-		viewsBaselineLine(t, "12.1 plugin watches for one list open in two windows = %d", drainOpens(provider))
+		viewsBaselineLinef(t, "12.1 plugin watches for one list open in two windows = %d", drainOpens(provider))
 		ctrl.RetireSourceOwner(first.Principal().Owner())
 		ctrl.RetireSourceOwner(second.Principal().Owner())
 	})
@@ -230,7 +230,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		ctrl.sources.mu.Lock()
 		sessions := len(ctrl.sources.sessions)
 		ctrl.sources.mu.Unlock()
-		viewsBaselineLine(t, "12.1 upstream sessions for 20 panels on 8 distinct bindings, one window = %d (plugin opens %d)", sessions, drainOpens(provider))
+		viewsBaselineLinef(t, "12.1 upstream sessions for 20 panels on 8 distinct bindings, one window = %d (plugin opens %d)", sessions, drainOpens(provider))
 		ctrl.RetireSourceOwner(window.Principal().Owner())
 	})
 
@@ -242,7 +242,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		listOpens := drainOpens(provider)
 		// The detail page opens a source view scoped to one object's namespace, as useKindObject does through the same view methods.
 		viewsBaselineOpen(ctx, t, ctrl, viewsBaselineTarget(t, ctrl, "ns-0"))
-		viewsBaselineLine(t, "12.1 extra plugin watches for a detail page beside its list = %d (list opened %d)", drainOpens(provider), listOpens)
+		viewsBaselineLinef(t, "12.1 extra plugin watches for a detail page beside its list = %d (list opened %d)", drainOpens(provider), listOpens)
 		ctrl.RetireSourceOwner(window.Principal().Owner())
 	})
 
@@ -258,7 +258,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		require.NoError(t, err)
 		interest, err := ctrl.sources.acquire(admitted, "p1", target.Target, "none")
 		require.NoError(t, err)
-		viewsBaselineLine(t, "12.1 plugin source opens a QueryOnce adds beside a synced live view (updates ifSupported) of the same list = %d", drainOpens(provider))
+		viewsBaselineLinef(t, "12.1 plugin source opens a QueryOnce adds beside a synced live view (updates ifSupported) of the same list = %d", drainOpens(provider))
 		ctrl.sources.releaseInterest(interest)
 		ctrl.RetireSourceOwner(window.Principal().Owner())
 	})
@@ -279,7 +279,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		ctrl.sources.mu.Lock()
 		sessions := len(ctrl.sources.sessions)
 		ctrl.sources.mu.Unlock()
-		viewsBaselineLine(t, "12.1 upstream sessions open after the last reader left, measured when the plugin stream had closed = %d (there is no linger)", sessions)
+		viewsBaselineLinef(t, "12.1 upstream sessions open after the last reader left, measured when the plugin stream had closed = %d (there is no linger)", sessions)
 		ctrl.RetireSourceOwner(window.Principal().Owner())
 	})
 }
@@ -327,10 +327,10 @@ func TestViewsBaselineDelivery(t *testing.T) {
 	}
 
 	quiet := measure(t, 0)
-	viewsBaselineLine(t, "12.2 frame to emitter, resources, no idle views, n=%d: p50=%s p95=%s", samples, percentile(quiet, 0.5), percentile(quiet, 0.95))
+	viewsBaselineLinef(t, "12.2 frame to emitter, resources, no idle views, n=%d: p50=%s p95=%s", samples, percentile(quiet, 0.5), percentile(quiet, 0.95))
 	busy := measure(t, 1000)
-	viewsBaselineLine(t, "12.2 frame to emitter, resources, with 1000 idle views on another binding, n=%d: p50=%s p95=%s", samples, percentile(busy, 0.5), percentile(busy, 0.95))
-	viewsBaselineLine(t, "12.2 cost of 1000 idle views per change elsewhere: p50 %s, p95 %s", percentile(busy, 0.5)-percentile(quiet, 0.5), percentile(busy, 0.95)-percentile(quiet, 0.95))
+	viewsBaselineLinef(t, "12.2 frame to emitter, resources, with 1000 idle views on another binding, n=%d: p50=%s p95=%s", samples, percentile(busy, 0.5), percentile(busy, 0.95))
+	viewsBaselineLinef(t, "12.2 cost of 1000 idle views per change elsewhere: p50 %s, p95 %s", percentile(busy, 0.5)-percentile(quiet, 0.5), percentile(busy, 0.95)-percentile(quiet, 0.95))
 }
 
 // Section 12.2: fan-out of 1,000 deltas to 4 readers. Today the readers of one session are its views; every window has a session of its own.
@@ -363,7 +363,7 @@ func TestViewsBaselineFanout(t *testing.T) {
 		}
 		latencies = append(latencies, last.Sub(sentAt))
 	}
-	viewsBaselineLine(t, "12.2 one session, %d views, %d single-record deltas, frame to the last view's emit: p50=%s p95=%s", readers, deltas, percentile(latencies, 0.5), percentile(latencies, 0.95))
+	viewsBaselineLinef(t, "12.2 one session, %d views, %d single-record deltas, frame to the last view's emit: p50=%s p95=%s", readers, deltas, percentile(latencies, 0.5), percentile(latencies, 0.95))
 }
 
 // Section 12.2: bytes of a snapshot for 5,000 Pods, as the bridge carries it (the JSON of each view event), against the same records reduced to
@@ -411,7 +411,7 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		projected += len(encoded)
 	}
 	require.Equal(t, pods, records)
-	viewsBaselineLine(t, "12.2 snapshot of %d Pods through the host's view events: %d bytes (%.0f B per Pod); the same records at 5 columns: %d bytes; ratio %.3f", pods, full, float64(full)/pods, projected, float64(projected)/float64(full))
+	viewsBaselineLinef(t, "12.2 snapshot of %d Pods through the host's view events: %d bytes (%.0f B per Pod); the same records at 5 columns: %d bytes; ratio %.3f", pods, full, float64(full)/pods, projected, float64(projected)/float64(full))
 }
 
 // podFiveColumns keeps the five values a Pods table draws first: name, namespace, node, IP and the Ready condition.
@@ -450,6 +450,6 @@ func TestViewsBaselineQueryOnce(t *testing.T) {
 	beforeQuery := fixture.pages.Load()
 	_, err = fixture.call(t)
 	require.NoError(t, err)
-	viewsBaselineLine(t, "12.1 plugin enumerate calls: %d for the open view (updates none), %d more for QueryOnce on the same list in the same window", beforeQuery, fixture.pages.Load()-beforeQuery)
+	viewsBaselineLinef(t, "12.1 plugin enumerate calls: %d for the open view (updates none), %d more for QueryOnce on the same list in the same window", beforeQuery, fixture.pages.Load()-beforeQuery)
 	require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, opened.ViewID))
 }
