@@ -1,6 +1,6 @@
 # Kit node graph: proposal (kit wave B, part 4)
 
-Status: proposal, waiting for approval. Nothing is built.
+Status: approved by Main (extend `GraphCanvas`, layout in-house, deterministic) and built on `feat/kit-wave-b`. What was built differs from the proposal in two places, marked "Built:" below.
 
 ## What the pages need
 
@@ -51,10 +51,9 @@ export type GraphNode = {
   readonly rank?: number | undefined;
 };
 
-// GraphCanvasReady becomes a union on `layout`:
-//   { layout?: 'rings' | 'layers'; centreId: string }                                  (unchanged)
-//   { layout: 'flow'; centreId?: string; direction?: GraphFlowDirection; groups?: readonly GraphGroup[] }
-// `centreId` in a flow graph only draws that node's double ring; `steps` and `ringLabels` do not apply.
+// Built: GraphCanvasReady stays one object type. A union on `layout` broke `Partial<GraphCanvasReady>` spreads at type level (GraphCanvas.stable.test.tsx),
+// so `layout` takes 'flow', `direction` and `groups` are optional members, and `centreId` is optional: a graph about a centre names one (without it the
+// node on the lowest ring is, as before); in a flow it only draws that node's double ring. `steps` and `ringLabels` do not apply to a flow.
 ```
 
 ### Layout (`flow.ts`, deterministic for the same input)
@@ -72,7 +71,7 @@ export type GraphNode = {
 - Frames are drawn under edges and nodes: border-subtle outline, island background, radius island, the label 12/16 secondary (or in the group's hue). Frames are not focusable and take no pointer events, so selection, `+N` and edges keep their targets.
 - The list view gains a Group column (the group path); a node's description and a screen reader's reading of it add "in <group path>".
 - Keyboard travel stays positional (`navigation.ts`), so it follows the flow; `Home` goes to the first node of rank 0.
-- The engine contract (`GraphScene`) gains `groups: readonly GraphSceneGroup[]` (rect, label, hue); an engine that does not draw them reports so and the part draws the graph itself.
+- The engine contract (`GraphScene`) gains `groups?: readonly GraphSceneGroup[]` (box, label, sublabel, hue, depth, labelAt). Built: it is optional and an engine that does not draw frames leaves them out; the list and the descriptions still name each node's groups.
 
 ### Tests
 
@@ -81,6 +80,8 @@ Layout: ranks respect edges in a DAG; given ranks hold; cycles terminate and kee
 ### Size
 
 About 400 lines of layout, 150 of drawing and list, 300 of tests; no change to existing behaviour. The pages build on it with their own nodes and kinds; nothing AWS-specific enters the kit.
+
+Measured layout cost (Node, Apple silicon, median of five): 400 nodes and 600 edges 1.3 ms; 1,600 nodes and 2,400 edges 7 to 8 ms; 3,200 nodes and 4,800 edges 13 ms without groups and 21 ms with 160 groups. A flow passes one 16.7 ms frame of layout between 1,600 and 3,200 nodes, about 2,500 nodes with groups. Drawing is separate: beyond `LABELLED_NODE_LIMIT` labels are not measured, and a very large graph takes an `engine`.
 
 ## Decision wanted
 
