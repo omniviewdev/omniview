@@ -40,10 +40,13 @@ type credentialManager struct {
 	bindErr      error
 	resetErr     error
 	resets       int
-	// unrevoked and unrevokedUntil are what a reset says that it could not revoke.
-	unrevoked      int
-	unrevokedUntil time.Time
-	applied        []plugin.BindingApply
+	// unrevoked and unrevokedUntil are what a reset says that it could not revoke, and unrevocable and unrevocableUntil what it says of the leases
+	// that could never be revoked.
+	unrevoked        int
+	unrevokedUntil   time.Time
+	unrevocable      int
+	unrevocableUntil time.Time
+	applied          []plugin.BindingApply
 	// bindings is what the manager lists for any plugin. A plugin that has a binding that names a credential has a grant of it on record, so
 	// that a bind of it is not put to a person, which this host has no one to ask: the tests that bind say which they have.
 	bindings []plugin.CredentialBinding
@@ -87,7 +90,7 @@ func (m *credentialManager) ResetCredentialStore(context.Context) (plugin.Creden
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.resets++
-	return plugin.CredentialStoreReset{Began: true, Unrevoked: m.unrevoked, UnrevokedUntil: m.unrevokedUntil}, m.resetErr
+	return plugin.CredentialStoreReset{Began: true, Unrevoked: m.unrevoked, UnrevokedUntil: m.unrevokedUntil, Unrevocable: m.unrevocable, UnrevocableUntil: m.unrevocableUntil}, m.resetErr
 }
 
 type recordingEmitter struct {
@@ -358,7 +361,9 @@ func TestTheResetIsTheServicesWithItsConfirmation(t *testing.T) {
 func TestTheResetTellsWhatItCouldNotRevokeInItsAnswerAlone(t *testing.T) {
 	manager, _, _, client := newCredentialFixture(t)
 	until := time.Date(2031, time.April, 5, 6, 7, 8, 0, time.UTC)
+	later := until.Add(time.Hour)
 	manager.unrevoked, manager.unrevokedUntil = 2, until
+	manager.unrevocable, manager.unrevocableUntil = 3, later
 
 	done, err := call(t, client, "credentials.reset", devcontrol.CredentialResetParams{Erase: devcontrol.CredentialEraseEverything})
 	if err != nil {
@@ -366,7 +371,8 @@ func TestTheResetTellsWhatItCouldNotRevokeInItsAnswerAlone(t *testing.T) {
 	}
 	var status devcontrol.CredentialStoreStatus
 	strictDecode(t, done.Result, &status)
-	if status.Unrevoked != 2 || status.UnrevokedUntil == nil || !status.UnrevokedUntil.Equal(until) {
+	if status.Unrevoked != 2 || status.UnrevokedUntil == nil || !status.UnrevokedUntil.Equal(until) ||
+		status.Unrevocable != 3 || status.UnrevocableUntil == nil || !status.UnrevocableUntil.Equal(later) {
 		t.Fatalf("the answer of the reset: %+v", status)
 	}
 	read, err := call(t, client, "credentials.status", devcontrol.EmptyParams{})
@@ -375,7 +381,7 @@ func TestTheResetTellsWhatItCouldNotRevokeInItsAnswerAlone(t *testing.T) {
 	}
 	var after devcontrol.CredentialStoreStatus
 	strictDecode(t, read.Result, &after)
-	if after.Unrevoked != 0 || after.UnrevokedUntil != nil {
+	if after.Unrevoked != 0 || after.UnrevokedUntil != nil || after.Unrevocable != 0 || after.UnrevocableUntil != nil {
 		t.Fatalf("the status that is read afterwards: %+v", after)
 	}
 }

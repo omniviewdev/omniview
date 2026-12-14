@@ -134,14 +134,26 @@ describe('pluginsOf and statusOf', () => {
 });
 
 describe('resetLossOf: what a reset says that it could not revoke', () => {
-  it('reads how many leases and until when the last can be valid, and nothing where the answer says none or says nothing', () => {
-    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 2, unrevokedUntil: '2031-04-05T06:07:08Z' })).toEqual({ count: 2, until: Date.UTC(2031, 3, 5, 6, 7, 8) });
-    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1 })).toEqual({ count: 1, until: undefined });
-    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1, unrevokedUntil: null })).toEqual({ count: 1, until: undefined });
+  it('reads how many leases and until when the last can be valid, and, apart from them, the leases that could never be revoked, and nothing where the answer says none or says nothing', () => {
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 2, unrevokedUntil: '2031-04-05T06:07:08Z' })).toEqual({
+      count: 2,
+      until: Date.UTC(2031, 3, 5, 6, 7, 8),
+      unrevocable: 0,
+      unrevocableUntil: undefined,
+    });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1 })).toEqual({ count: 1, until: undefined, unrevocable: 0, unrevocableUntil: undefined });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevoked: 1, unrevokedUntil: null })).toEqual({ count: 1, until: undefined, unrevocable: 0, unrevocableUntil: undefined });
+    expect(resetLossOf({ usable: true, reason: '', recovery: 'none', unrevocable: 3, unrevocableUntil: '2031-04-05T07:07:08Z' })).toEqual({
+      count: 0,
+      until: undefined,
+      unrevocable: 3,
+      unrevocableUntil: Date.UTC(2031, 3, 5, 7, 7, 8),
+    });
     expect(resetLossOf({ usable: true, reason: '', recovery: 'none' })).toBeUndefined();
     expect(resetLossOf({ unrevoked: 0, unrevokedUntil: '2031-04-05T06:07:08Z' })).toBeUndefined();
     expect(resetLossOf({ unrevoked: -3 })).toBeUndefined();
     expect(resetLossOf({ unrevoked: '2' })).toBeUndefined();
+    expect(resetLossOf({ unrevocable: 0, unrevocableUntil: '2031-04-05T07:07:08Z' })).toBeUndefined();
     expect(resetLossOf(null)).toBeUndefined();
   });
 });

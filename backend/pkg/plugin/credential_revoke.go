@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential/protocol"
@@ -596,6 +597,7 @@ func (r *revoker) run(ctx context.Context, it *revokeItem) {
 	defer r.wg.Done()
 	defer it.cancel()
 	var verdict revokeVerdict
+	stale := false
 	seq := r.adoptLate(it)
 	if it.pending != nil {
 		verdict = *it.pending
@@ -603,8 +605,10 @@ func (r *revoker) run(ctx context.Context, it *revokeItem) {
 		verdict = r.guarded(ctx, it)
 		if verdict.counted && r.lateSeq(it) != seq {
 			// A renewal answered after the lease was retired, and its handle came while this attempt was under way: what the issuer said of the
-			// handle that the attempt asked with settles nothing now. The item goes round again, with the handle that the lease has.
-			verdict = retry(reasonNotNow)
+			// handle that the attempt asked with settles nothing now. The item goes round again with the handle that the lease has, and at once:
+			// the answer that is dropped was not the issuer's last word on the lease, so that no wait of a failure is owed, and a barrier that
+			// waits for the lease (the delete of a login that it signs in with) is not ended by a retry that would meet a login that is gone.
+			verdict, stale = retry(reasonNotNow), true
 		}
 	}
 	if verdict.refused {
@@ -621,6 +625,9 @@ func (r *revoker) run(ctx context.Context, it *revokeItem) {
 		return
 	}
 	next := r.next(it, verdict)
+	if stale {
+		next = r.clock.Now()
+	}
 	recording, stop := r.within(ctx, revokeRecordTimeout)
 	outcome, err := r.record(recording, it, verdict, next)
 	stop()
@@ -1593,7 +1600,8 @@ func (r *revoker) forgetIssuer(pluginID string, underWay []string) {
 //
 // The wait is the delete budget on the engine's clock, shared by the steps, and each lease is asked once: a lease that is put off after that
 // (its issuer cannot be reached) is not waited for, and ends as a lease that could not be revoked because the login was deleted, which is what
-// the journal says of it (failed, login-deleted), with the instant that it can be valid until.
+// the journal says of it (failed, login-deleted), with the instant that it can be valid until. A lease whose first answer settled nothing, since a
+// renewal that was under way gave a new revocation handle meanwhile, is asked again at once and within the same wait (run).
 //
 // It returns the function that ends it, which the delete calls once it is over and says whether the credential was deleted: the recipes are
 // opened, and, for a delete that did not happen, the entries that were parked for the credential are made again (InputRestored): the person's
@@ -1633,37 +1641,78 @@ func (s *IssuedCredentials) settleAll(ctx context.Context) func() {
 	return open
 }
 
-// unconfirmed says how many leases the host holds that it could not confirm revoked, and the latest instant that one of them can be valid
-// at its service (the zero time when none is known): the leases that the engine still owes, and those that the cache has not told the engine of
-// yet. It is what the erase of the store takes with it, since the journal that records them is in it (CredentialRecords.reset).
-func (s *IssuedCredentials) unconfirmed() (int, time.Time) {
-	owed, until := s.revoker.unconfirmed()
-	pending, pendingUntil := s.cache.Pending(func(credentialhost.Recipe) bool { return true })
-	if !pendingUntil.IsZero() {
-		// As for a lease that the engine owes (boundOf), the margin that the host goes on trying for is counted after the instant that the cache holds.
-		until = later(until, pendingUntil.Add(revokeMargin))
-	}
-	return owed + pending, until
+// leaseTally is a number of leases and the latest instant that one of them can be valid at its service, and the zero time when none is known.
+type leaseTally struct {
+	count int
+	until time.Time
 }
 
-// unconfirmed says how many leases the engine still owes a revocation, and the latest instant that one of them can be alive. A lease whose
-// revocation was answered and whose record is owed, and one that ended of itself, is not one.
-func (r *revoker) unconfirmed() (int, time.Time) {
+// add counts a lease that can be valid until the instant, and the zero time for one whose last instant is not known.
+func (t *leaseTally) add(notAfter time.Time) {
+	t.count++
+	t.until = later(t.until, notAfter)
+}
+
+// merge counts the leases of the other tally as well.
+func (t *leaseTally) merge(other leaseTally) {
+	t.count += other.count
+	t.until = later(t.until, other.until)
+}
+
+// unconfirmed says what the erase of the store takes with it that the journal that records it is in (CredentialRecords.reset). The first tally
+// is the leases that the host owes a revocation of and could not confirm revoked: the ones that the engine still owes, and those that the cache
+// has not told the engine of yet. The second is the leases that the engine has given up on, or that the issuer states that it cannot revoke,
+// and whose record is owed: no duty is lost with them, since nobody was to revoke them, and the reset says them apart.
+func (s *IssuedCredentials) unconfirmed() (leaseTally, leaseTally) {
+	owed, gaveUp := s.revoker.unconfirmed()
+	pending, pendingUntil := s.cache.Pending(func(credentialhost.Recipe) bool { return true })
+	owed.count += pending
+	if !pendingUntil.IsZero() {
+		// As for a lease that the engine owes (boundOf), the margin that the host goes on trying for is counted after the instant that the cache holds.
+		owed.until = later(owed.until, pendingUntil.Add(revokeMargin))
+	}
+	return owed, gaveUp
+}
+
+// unconfirmed tallies the items that the engine holds, as the issued credentials' unconfirmed says them: the leases that it still owes a
+// revocation of, and those that it gave up on, whose record is owed. A lease whose revocation was answered and whose record is owed, one that
+// ended of itself, one past its last instant, and one that was dropped with its issuer, is none of them.
+func (r *revoker) unconfirmed() (leaseTally, leaseTally) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.clock.Now()
-	owed := 0
-	var until time.Time
+	var owed, gaveUp leaseTally
 	for _, it := range r.items {
-		settled := (it.pending != nil && !it.pending.state.live() && it.pending.state != leaseUnknown && it.pending.state != leaseFailed) ||
-			(it.done != nil && it.done.state == leaseNotNeeded)
-		if settled || it.gone || (!it.notAfter.IsZero() && !it.notAfter.After(now)) {
+		if it.gone || (!it.notAfter.IsZero() && !it.notAfter.After(now)) {
 			continue
 		}
-		owed++
-		until = later(until, it.notAfter)
+		verdict := it.pending
+		if verdict == nil {
+			verdict = it.done
+		}
+		switch {
+		case verdict == nil || verdict.state.live():
+			owed.add(it.notAfter)
+		case verdict.state == leaseUnknown || verdict.state == leaseFailed:
+			gaveUp.add(it.notAfter)
+		}
 	}
-	return owed, until
+	return owed, gaveUp
+}
+
+// givenUpIn tallies the leases that the host's records, as the store listed them, hold in the journal as ones that could not be revoked and
+// will not be (the issuer states that it cannot revoke them, or the host gave up on them), and that can still be valid. They are history that
+// the erase of the store takes with it, and the reset says them apart from the revocations that it lost. A store that could not be listed
+// gave no records, and tells none.
+func (s *IssuedCredentials) givenUpIn(host []credentialstore.Summary) leaseTally {
+	var tally leaseTally
+	now := s.revoker.clock.Now()
+	for _, entry := range journalEntriesOf(host) {
+		if (entry.state == leaseUnknown || entry.state == leaseFailed) && (entry.notAfter.IsZero() || entry.notAfter.After(now)) {
+			tally.add(entry.notAfter)
+		}
+	}
+	return tally
 }
 
 // settleRevocations is settleIssuer for the plugin manager: the plugin's issuer is asked for what it is owed before the plugin stops. A
