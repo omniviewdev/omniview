@@ -72,10 +72,15 @@ export type SettingsRequest = {
   readonly visible: boolean;
 };
 
-/** The host's window service as the Settings window uses it: what it was last asked, the event of each request and each show or hide, and hiding it (the window is kept, `HideSettings`). */
+/** The host's window service as the Settings window uses it: what it was last asked, the event of each request and each show or hide, saying that a request is drawn, and hiding it (the window is kept, `HideSettings`). */
 export type SettingsWindowClient = {
   readonly state: () => Promise<SettingsRequest>;
   readonly onState: (listener: (request: SettingsRequest) => void) => () => void;
   readonly hide: () => Promise<void>;
+  /**
+   * Says that the page has drawn the request `requestId` (`SettingsRendered`). The host shows its window only then, or when a short grace has passed, so that the window never shows the page it held before. Absent where no
+   * window waits for it: a browser.
+   */
+  readonly rendered?: ((requestId: number) => Promise<void>) | undefined;
   readonly findMoreThemes?: (() => void) | undefined;
 };

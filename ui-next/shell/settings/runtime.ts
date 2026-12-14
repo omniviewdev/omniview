@@ -60,7 +60,7 @@ function isRequest(value: unknown): value is SettingsRequest {
   return typeof value === 'object' && value !== null && 'requestId' in value && typeof value.requestId === 'number' && 'target' in value && typeof value.target === 'string' && 'visible' in value && typeof value.visible === 'boolean';
 }
 
-/** The window service as the Settings window reads it: `GetSettingsState`, the `settings/state` event and `HideSettings` (`backend/window/settings.go`). */
+/** The window service as the Settings window reads it: `GetSettingsState`, the `settings/state` event, `SettingsRendered` and `HideSettings` (`backend/window/settings.go`). */
 export function runtimeWindowClient(): SettingsWindowClient {
   return {
     state: async () => WindowClient.GetSettingsState(),
@@ -72,6 +72,8 @@ export function runtimeWindowClient(): SettingsWindowClient {
         }
       }),
     hide: async () => WindowClient.HideSettings(),
+    // Only a native window is held back for it; a browser's page is no window the host shows.
+    rendered: !isNativeWindow() ? undefined : async (requestId) => WindowClient.SettingsRendered(requestId),
     findMoreThemes: !isNativeWindow() ? undefined : () => {
       void Events.Emit(FIND_MORE_THEMES_EVENT, null)
         .then(async () => WindowClient.Focus(MAIN_WINDOW))

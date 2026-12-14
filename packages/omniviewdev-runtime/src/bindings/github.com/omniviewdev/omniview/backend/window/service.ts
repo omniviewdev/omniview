@@ -140,6 +140,8 @@ export function Open(req: $models.OpenRequest): $CancellablePromise<string> {
 
 /**
  * OpenSettings shows the single settings window. Empty targets preserve its location.
+ * A new request is shown once the page says it has drawn it, or after a short grace
+ * without that word, so the window never shows the page it held before.
  */
 export function OpenSettings(target: string): $CancellablePromise<string> {
     return $Call.ByID(520255202, target);
@@ -176,6 +178,16 @@ export function SaveState(name: string, slot: string, stateJSON: string): $Cance
  */
 export function SetSettingsLocation(target: string, requestID: number): $CancellablePromise<void> {
     return $Call.ByID(1547965995, target, requestID);
+}
+
+/**
+ * SettingsRendered is the Settings page saying it has drawn a request: the host
+ * shows the window on it. It counts only for the request the host waits on and
+ * only from the Settings window's own page, so a late or foreign answer changes
+ * nothing.
+ */
+export function SettingsRendered(requestID: number): $CancellablePromise<void> {
+    return $Call.ByID(1638302163, requestID);
 }
 
 // Private type creation functions

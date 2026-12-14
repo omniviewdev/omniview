@@ -2,6 +2,7 @@ package window
 
 import (
 	"context"
+	"maps"
 	"runtime"
 	"strconv"
 	"sync"
@@ -18,10 +19,14 @@ const firstPaintDeadline = 12 * time.Second
 type nativeFirstPaint struct {
 	appContext context.Context
 	findWindow func(uint) (application.Window, bool)
+	allWindows func() []application.Window
 	invoke     func(func())
 
 	mu      sync.Mutex
 	windows map[uint]*pendingFirstPaint
+	// held are the windows that only their own opener presents (Settings): they
+	// start hidden and stay hidden when ready, and a Dock click leaves them be.
+	held    map[uint]struct{}
 	started bool
 }
 
@@ -40,13 +45,17 @@ type pendingFirstPaint struct {
 	ready, closed bool
 	presentation  firstPaintPresentation
 	timer         *time.Timer
+	// afterHandoff runs once, on the goroutine of the page's reply, when that
+	// reply released the window. The deadline does not run it. Set before the
+	// application runs.
+	afterHandoff func()
 }
 
 func newNativeFirstPaint(app *application.App, enabled bool) *nativeFirstPaint {
 	if !runsNativeWindows || !enabled {
 		return nil
 	}
-	gate := newFirstPaintGate(app.Context(), app.Window.GetByID, application.InvokeSync)
+	gate := newFirstPaintGate(app.Context(), app.Window.GetByID, app.Window.GetAll, application.InvokeSync)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		gate.start()
 	})
@@ -58,10 +67,15 @@ func newNativeFirstPaint(app *application.App, enabled bool) *nativeFirstPaint {
 	return gate
 }
 
-func newFirstPaintGate(ctx context.Context, findWindow func(uint) (application.Window, bool), invoke func(func())) *nativeFirstPaint {
+func newFirstPaintGate(
+	ctx context.Context,
+	findWindow func(uint) (application.Window, bool),
+	allWindows func() []application.Window,
+	invoke func(func()),
+) *nativeFirstPaint {
 	return &nativeFirstPaint{
-		appContext: ctx, findWindow: findWindow, invoke: invoke,
-		mu: sync.Mutex{}, windows: make(map[uint]*pendingFirstPaint), started: false,
+		appContext: ctx, findWindow: findWindow, allWindows: allWindows, invoke: invoke,
+		mu: sync.Mutex{}, windows: make(map[uint]*pendingFirstPaint), held: make(map[uint]struct{}), started: false,
 	}
 }
 
@@ -82,24 +96,59 @@ func (g *nativeFirstPaint) reopen(hasVisibleWindows bool, cancel func()) {
 	}
 	// Wails would unconditionally show every hidden window on a dock click.
 	g.mu.Lock()
-	hasPending := len(g.windows) != 0
+	awaiting := false
+	for id := range g.windows {
+		if _, held := g.held[id]; !held {
+			awaiting = true
+			break
+		}
+	}
+	held := maps.Clone(g.held)
 	g.mu.Unlock()
-	if hasPending {
+	switch {
+	case awaiting:
 		cancel()
+	case len(held) != 0:
+		// The Settings window waits hidden for its own opener. Show what Wails
+		// would have shown, without it.
+		cancel()
+		g.showHiddenExcept(held)
 	}
 }
 
-func (g *nativeFirstPaint) track(window application.Window) *pendingFirstPaint {
+func (g *nativeFirstPaint) showHiddenExcept(held map[uint]struct{}) {
+	for _, window := range g.allWindows() {
+		if _, kept := held[window.ID()]; !kept && !window.IsVisible() {
+			window.Show()
+		}
+	}
+}
+
+// track puts a window under the gate. A held window starts hidden and stays
+// hidden when ready, until an activation asks for it.
+func (g *nativeFirstPaint) track(window application.Window, held bool) *pendingFirstPaint {
 	if g == nil {
 		return nil
 	}
-	p := &pendingFirstPaint{gate: g, window: window, ready: false, closed: false, presentation: firstPaintShow, timer: nil}
+	presentation := firstPaintShow
+	if held {
+		presentation = firstPaintHide
+	}
+	p := &pendingFirstPaint{
+		gate: g, window: window, ready: false, closed: false, presentation: presentation, timer: nil, afterHandoff: nil,
+	}
 	g.mu.Lock()
 	g.windows[window.ID()] = p
+	if held {
+		g.held[window.ID()] = struct{}{}
+	}
 	started := g.started
 	g.mu.Unlock()
 	window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 		g.forget(p)
+		g.mu.Lock()
+		delete(g.held, window.ID())
+		g.mu.Unlock()
 		g.invoke(p.close)
 	})
 	// Main is registered before app.Run starts the native dispatcher.
@@ -150,13 +199,15 @@ func (p *pendingFirstPaint) live() bool {
 	return ok && current == p.window
 }
 
-func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) {
+// reveal releases the window and reports whether it did: a window that is
+// ready, closed, forgotten or no longer live is left as it is.
+func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) bool {
 	if p.ready || p.closed || !p.gate.forget(p) {
-		return
+		return false
 	}
 	p.stopTimer()
 	if !p.live() {
-		return
+		return false
 	}
 	p.ready = true
 	if backdrop != nil {
@@ -170,6 +221,7 @@ func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) {
 	case firstPaintHide:
 		// Keep a hidden main or Settings window ready for its next activation.
 	}
+	return true
 }
 
 // FirstPaintReady releases the startup gate only for the calling native
@@ -199,5 +251,9 @@ func (g *nativeFirstPaint) handoff(window application.Window, backdrop string) {
 	}
 	const redShift, greenShift, componentMask = 16, 8, 0xff
 	colour := application.NewRGBA(uint8(rgb>>redShift), uint8((rgb>>greenShift)&componentMask), uint8(rgb&componentMask), componentMask)
-	g.invoke(func() { p.reveal(&colour) })
+	released := false
+	g.invoke(func() { released = p.reveal(&colour) })
+	if released && p.afterHandoff != nil {
+		p.afterHandoff()
+	}
 }

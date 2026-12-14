@@ -1,6 +1,7 @@
 package window
 
 import (
+	"context"
 	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -36,16 +37,28 @@ func NewService(
 	options ServiceOptions,
 ) *Service {
 	host := &wailsWindowHost{app: app, template: options.WindowTemplate, paint: newNativeFirstPaint(app, options.WindowTemplate.Hidden)}
-	main := wailsWindow{window: mainWindow, paint: host.paint.track(mainWindow)}
-	service := newService(serviceDependencies{
-		host:        host,
-		emitter:     wailsEmitter{app: app},
-		log:         options.Log,
-		mainWindow:  main,
-		sessionPath: options.SessionPath,
-		saveDelay:   sessionSaveDelay,
-		dropTimeout: dropResponseTimeout,
-	})
+	main := wailsWindow{window: mainWindow, paint: host.paint.track(mainWindow, false)}
+	deps := serviceDependencies{
+		host:          host,
+		emitter:       wailsEmitter{app: app},
+		log:           options.Log,
+		mainWindow:    main,
+		sessionPath:   options.SessionPath,
+		saveDelay:     sessionSaveDelay,
+		dropTimeout:   dropResponseTimeout,
+		settingsGrace: 0,
+	}
+	if host.paint != nil {
+		// Only the new UI has a first paint gate, and only its Settings page says
+		// when it has drawn a request.
+		deps.settingsGrace = settingsRenderGrace
+	}
+	service := newService(deps)
+	if main.paint != nil {
+		// Settings is created hidden once the main window has painted, so that its
+		// first open waits for no page to boot.
+		main.paint.afterHandoff = func() { go service.prewarmSettings() }
+	}
 	attachMainWindow(main, service)
 	return service
 }
@@ -95,18 +108,11 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if !runsNativeWindows {
 		return newRegistryWindow(h.app, window, spec, sink)
 	}
-	native := wailsWindow{window: window, paint: h.paint.track(window)}
+	native := wailsWindow{window: window, paint: h.paint.track(window, spec.Kind == KindSettings)}
 	wireFocusAndVisibility(window, spec.Name, sink)
 	wireBoundsTracking(window, spec.Name, sink)
 	if spec.Kind == KindSettings {
-		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-			if sink.shutdownStarted() {
-				return
-			}
-			event.Cancel()
-			native.Hide()
-			go sink.windowVisibilityChanged(spec.Name, false)
-		})
+		window.RegisterHook(events.Common.WindowClosing, hideOnClose(native, spec.Name, sink))
 	} else {
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
@@ -124,20 +130,27 @@ func (h *wailsWindowHost) workAreaNear(x, y int) (Bounds, bool) {
 	return Bounds{X: area.X, Y: area.Y, Width: area.Width, Height: area.Height}, true
 }
 
-// attachMainWindow keeps main alive (hide on close) and tracks its focus,
-// visibility and bounds.
-func attachMainWindow(main wailsWindow, sink windowEventSink) {
-	mainWindow := main.window
+// hideOnClose keeps a window that outlives its close (main, Settings) alive: a
+// close becomes a hide until the application shuts down, and then the window
+// closes with it.
+func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*application.WindowEvent) {
 	// Hooks run on the UI thread; the sink takes the service lock, so it is
 	// called from a goroutine.
-	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+	return func(event *application.WindowEvent) {
 		if sink.shutdownStarted() {
 			return
 		}
 		event.Cancel()
-		main.Hide()
-		go sink.windowVisibilityChanged(MainWindowName, false)
-	})
+		native.Hide()
+		go sink.windowVisibilityChanged(name, false)
+	}
+}
+
+// attachMainWindow keeps main alive (hide on close) and tracks its focus,
+// visibility and bounds.
+func attachMainWindow(main wailsWindow, sink windowEventSink) {
+	mainWindow := main.window
+	mainWindow.RegisterHook(events.Common.WindowClosing, hideOnClose(main, MainWindowName, sink))
 	wireFocusAndVisibility(mainWindow, MainWindowName, sink)
 	wireBoundsTracking(mainWindow, MainWindowName, sink)
 }
@@ -172,6 +185,13 @@ func wireBoundsTracking(window application.Window, name string, sink windowEvent
 type wailsWindow struct {
 	window application.Window
 	paint  *pendingFirstPaint
+}
+
+// ownsPage reports whether a bound call came from this window's own page: the
+// window Wails names for the call is this one, not another of the same name.
+func (w wailsWindow) ownsPage(ctx context.Context) bool {
+	caller, ok := ctx.Value(application.WindowKey).(*application.WebviewWindow)
+	return ok && caller != nil && application.Window(caller) == w.window
 }
 
 func (w wailsWindow) Activate() {
