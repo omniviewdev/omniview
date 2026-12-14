@@ -4,7 +4,7 @@ import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, type HostConnection, type RecentConnection } from './connections';
 import type { PluginEntry } from './pluginStore';
-import { DEFAULT_RAIL_ICON, railOf } from './rail';
+import { fallbackGlyphOf, railOf } from './rail';
 
 // What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and
 // the connections used last, shown above them. The mock's Home lists the connections that are IN USE only (shell-page-home.js, `connectionsSection`: "idle ones never show") and stops at six; the person this slice is for could not find their
@@ -125,7 +125,7 @@ export function homeEntriesOf(entries: readonly PluginEntry[]): readonly HomeEnt
   const ready = railOf(entries).map((entry): HomeEntry => ({ id: entry.id, label: entry.label, icon: entry.icon, tone: entry.accent ?? 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: undefined }));
   const others = entries
     .filter((entry) => entry.phase !== 'ready')
-    .map((entry): HomeEntry => ({ id: entry.id, label: entry.name, icon: DEFAULT_RAIL_ICON, tone: 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption }))
+    .map((entry): HomeEntry => ({ id: entry.id, label: entry.name, icon: fallbackGlyphOf(entry), tone: 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption }))
     .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : a.id < b.id ? -1 : 1));
   return [...ready, ...others];
 }

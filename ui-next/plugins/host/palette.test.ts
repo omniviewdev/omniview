@@ -658,6 +658,16 @@ describe('the pages source', () => {
     expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon, row.tile?.brand])).toEqual([['Beta', 'server', 'postgresql'], ['Acme', 'layers', undefined], ['Delta plugin', 'status-error', undefined]]);
   });
 
+  it('draws the home of a plugin that has not loaded by the glyph of its category, and by the generic one when it names none', () => {
+    const w = build({ entries: [{ ...GAMMA, categoryGlyph: 'database' }] });
+    w.store.open();
+    expect(rowsOf(w, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'database']]);
+
+    const plain = build({ entries: [GAMMA] });
+    plain.store.open();
+    expect(rowsOf(plain, 'goto').map((row) => [row.title.text, row.tile?.icon])).toEqual([['Gamma plugin', 'package']]);
+  });
+
   it('makes one row for the home of each plugin, whatever state it is in: its glyph, its words, and the page it opens; a plugin that is not ready is Degraded', () => {
     const w = build();
     w.store.open();

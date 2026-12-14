@@ -5,7 +5,7 @@ import type { RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionNames } from './connectionName';
 import type { PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
-import { DEFAULT_RAIL_ICON } from './rail';
+import { fallbackGlyphOf } from './rail';
 
 // The ONE place a tab's context is made (`TabContext`, shell/core/tabs/types.ts): the host's registration says which plugin a page belongs to, with the icon the rail draws it by, which connection it is read in, by the NAME the window holds
 // for it (`connectionName.ts`: the key is carried for telling connections apart and is never drawn), and which resource it is about, from the plugin's own definition. The tabs of the strip are described with it (`contributions.ts`), and so are the
@@ -26,7 +26,7 @@ export type ContextSources = {
 export function tabContextOf({ entry, connection, connectionName, resource }: ContextSources): TabContext {
   const loaded = entry.phase === 'ready' ? entry.contribution : undefined;
   const rail: RailV1 | undefined = loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
-  const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : DEFAULT_RAIL_ICON;
+  const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : fallbackGlyphOf(entry);
   const tone = loaded?.plugin.accent;
   const { brand } = entry;
   return {

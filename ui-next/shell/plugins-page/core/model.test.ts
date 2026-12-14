@@ -500,6 +500,17 @@ describe('what the window says of a plugin\'s interface is what the page says', 
     detach();
   });
 
+  it('draws a plugin whose interface never placed it by the glyph of the category its manifest declares, else by the generic one', async () => {
+    const { deps } = harness([inventoryEntry('stored', { metadata: { category: 'Database' } }), inventoryEntry('plain', { metadata: { category: 'networking' } })]);
+    const model = createPluginsModel(deps);
+    const detach = model.attach();
+    await settle();
+
+    expect(model.row('stored')?.tile.icon).toBe('database');
+    expect(model.row('plain')?.tile.icon).toBe('package');
+    detach();
+  });
+
   it('draws a plugin by the brand its manifest\'s icon names, whether or not its interface has loaded, and by none when it names none', async () => {
     const { deps } = harness([inventoryEntry('postgresql', { metadata: { icon: 'SiPostgresql' } }), inventoryEntry('terraform', { metadata: { icon: 'SiTerraform' } })]);
     const model = createPluginsModel(deps);

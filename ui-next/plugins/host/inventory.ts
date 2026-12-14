@@ -1,5 +1,6 @@
 import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
 import { readIncompatibility } from '../loader/failure';
+import { categoryGlyphOf } from './rail';
 import type { PluginDescriptor } from './pluginStore';
 
 // What the window reads of the host's inventory of plugins (`PluginManager.ListPlugins`, read by `useInstalledPlugins`): which plugins have an interface to load, under what name, which the host already holds as failed, and which it
@@ -27,6 +28,8 @@ export type InstalledPlugin = {
     readonly version?: string;
     /** The icon the manifest names (`icon:` of plugin.yaml): a React Icons name, which the window draws only where the kit has a brand mark for it (`brandMarkOfIconName`). */
     readonly icon?: string;
+    /** The category the manifest declares (`category:` of plugin.yaml): free text, drawn by a glyph only where the host has one for it (`categoryGlyphOf`). */
+    readonly category?: string;
     readonly capabilities?: readonly string[] | null;
     readonly roles?: PluginRoleOwner['roles'] | null;
   };
@@ -95,6 +98,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
         const brand = brandMarkOfIconName(plugin.metadata.icon);
+        const categoryGlyph = categoryGlyphOf(plugin.metadata.category);
         const resourceProvider = resourceProviderOf(plugin);
         return {
           id: plugin.id,
@@ -103,6 +107,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
           ...(plugin.iconUrl === undefined || plugin.iconUrl === '' ? {} : { iconUrl: plugin.iconUrl }),
           ...(brand === undefined ? {} : { brand }),
+          ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
