@@ -106,6 +106,14 @@ func sentenceCoverageReads(t T, harness Harness) {
 	if hood := k.neighbourhood(allow, w0, 0, 0); !hood.Coverage.Partial || !slices.Contains(hood.Coverage.Unobserved, widgets) {
 		t.Errorf("a neighbourhood of a resource whose population is not observed says that it is not partial: %+v", hood.Coverage)
 	}
+	// The largest instant that there is is a read as of a time after the observation ended, and says so as any other does.
+	const largest = graphhistory.Instant("9223372036854775807")
+	latest := findOf(typeWidgets, "")
+	latest.At = largest
+	if hood, window, found := k.neighbourhoodAt(allow, w0, largest, 0, 0), k.changes(allow, w0, 0, 0, "", largest, 0, ""), k.find(allow, latest); !hood.Coverage.Partial ||
+		!window.Coverage.Partial || !found.Coverage.Partial {
+		t.Errorf("reads as of the largest instant of a population that is not observed say that they are not partial: %+v, %+v, %+v", hood.Coverage, window.Coverage, found.Coverage)
+	}
 	k.snapshot(widgets, nameW0)
 	k.settle()
 
@@ -134,6 +142,36 @@ func sentenceCoverageReads(t T, harness Harness) {
 	}
 }
 
+func sentenceCoverageOfAScope(t T, harness Harness) {
+	k := start(t, harness)
+	recorded := k.pop(typeWidgets)
+	inside := graphhistory.Population{Environment: k.env, Type: typeWidgets, Scope: scopeOf("a")}
+	allow := []graphhistory.Population{inside}
+	w0 := ref(inside, nameW0)
+	// The widgets of two scopes are recorded for every scope of their type, and the list holds one of the scopes.
+	k.list(recorded, upsert(inside.Scope, nameW0, "1"), upsert(scopeOf("b"), nameW1, "1"))
+	k.settle()
+	k.must("Reset", k.b.Reset(recorded, graphhistory.ResetStopped))
+	k.settle()
+	catalog, err := k.b.Catalog(k.ctx, graphhistory.CatalogQuery{Allow: allow})
+	k.must("Catalog", err)
+
+	// The scope that the list holds has the observation of the whole, so every read of it says that it is partial, for that scope and for no other.
+	for read, coverage := range map[string]graphhistory.Coverage{
+		"history": k.history(allow, inside, nameW0).Coverage, "neighbourhood": k.neighbourhood(allow, w0, 0, 0).Coverage,
+		"find": k.find(allow, findOf(typeWidgets, "")).Coverage, "window of changes": k.changes(allow, w0, 0, 0, "", "", 0, "").Coverage, "catalog": catalog.Coverage,
+	} {
+		if !coverage.Partial || coverage.UnobservedTotal != 1 || !slices.Equal(coverage.Unobserved, []graphhistory.Population{inside}) {
+			t.Errorf("a %s whose list holds one scope of a population that is not observed says %+v, and not that it is partial for that scope alone", read, coverage)
+		}
+	}
+	statement, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name", 0)
+	k.must("Statement", err)
+	if meta := k.read(statement).Meta; !meta.Partial || meta.UnobservedTotal != 1 || len(meta.Unobserved) != 1 || meta.Unobserved[0]["scope"] != inside.Scope {
+		t.Errorf("a statement whose list holds one scope of a population that is not observed says %+v, and not that it is partial for that scope alone", meta)
+	}
+}
+
 func sentenceCatalogCounts(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop("gadgets")
@@ -154,19 +192,17 @@ func sentenceCatalogCounts(t T, harness Harness) {
 		}
 		return counts
 	}
-	for what, pair := range map[string][2]map[string]int{
-		"the types":         {want(catalog.Types), {"gadgets": 1, typeWidgets: widgetsRecorded}},
-		"the relationships": {want(catalog.Relationships), {relOwns: 1, relUses: 1}},
-		"the label keys":    {want(catalog.LabelKeys), {labelRev: labelledResources}},
+	for what, listed := range map[string]struct {
+		entries []graphhistory.CatalogEntry
+		counts  map[string]int
+	}{
+		"the types":         {catalog.Types, map[string]int{"gadgets": 1, typeWidgets: widgetsRecorded}},
+		"the relationships": {catalog.Relationships, map[string]int{relOwns: 1, relUses: 1}},
+		"the label keys":    {catalog.LabelKeys, map[string]int{labelRev: labelledResources}},
 	} {
-		if len(pair[0]) != len(pair[1]) {
-			t.Errorf("%s of the catalog are %v, and not %v: it counts what the populations hold now", what, pair[0], pair[1])
-			continue
-		}
-		for name, count := range pair[1] {
-			if pair[0][name] != count {
-				t.Errorf("%s of the catalog are %v, and not %v: it counts what the populations hold now", what, pair[0], pair[1])
-			}
+		// A name is listed once, so that the entries are as many as the names, which a map of them cannot say.
+		if len(listed.entries) != len(listed.counts) || !maps.Equal(want(listed.entries), listed.counts) {
+			t.Errorf("%s of the catalog are %v, and not %v: it counts what the populations hold now, each name once", what, listed.entries, listed.counts)
 		}
 	}
 	if !slices.IsSortedFunc(catalog.Types, func(a, b graphhistory.CatalogEntry) int { return strings.Compare(a.Name, b.Name) }) {

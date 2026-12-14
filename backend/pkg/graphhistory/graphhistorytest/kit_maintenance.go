@@ -78,7 +78,11 @@ func sentenceMaintenanceExpire(t T, harness Harness) {
 	k := start(t, harness)
 	a := k.pop(typeWidgets)
 	allow := []graphhistory.Population{a}
-	w0 := ref(a, nameW0)
+	k.snapshot(a, nameW0, nameW1)
+	k.settle()
+	// The widgets are not observed for a while, and listed again: this gap is of the history that the expiry deletes.
+	k.must("Reset", k.b.Reset(a, graphhistory.ResetStopped))
+	k.settle()
 	k.snapshot(a, nameW0, nameW1)
 	k.settle()
 	early := k.b.Clock()
@@ -101,6 +105,7 @@ func sentenceMaintenanceExpire(t T, harness Harness) {
 	defer cancel()
 	request := graphhistory.ExpireRequest{Horizon: horizon, MaxRows: 1}
 	var result graphhistory.ExpireResult
+	removed := 0
 	for range attempts {
 		var err error
 		result, err = k.b.Expire(ctx, request)
@@ -108,6 +113,7 @@ func sentenceMaintenanceExpire(t T, harness Harness) {
 		if result.Removed > request.MaxRows {
 			t.Errorf("a step of an expiry that may do %d rows of work did %d", request.MaxRows, result.Removed)
 		}
+		removed += result.Removed
 		wantList(t, "the revisions of a resource while its history expires", revisions(k.history(allow, a, nameW0).Versions), []string{"3", "2"})
 		if !result.More {
 			break
@@ -116,6 +122,11 @@ func sentenceMaintenanceExpire(t T, harness Harness) {
 	if result.More {
 		t.Fatalf("an expiry did not finish")
 	}
+	// The first version of w-0 and the only version of w-1 ended before the horizon: a pass that finishes has deleted them, and not only hidden them.
+	const endedBeforeTheHorizon = 2
+	if removed < endedBeforeTheHorizon {
+		t.Errorf("an expiry that finished removed %d rows, and not at least the %d versions that ended before its horizon", removed, endedBeforeTheHorizon)
+	}
 	if result.HistoryStart != horizon {
 		t.Errorf("an expiry says the history starts at %q, and not at its horizon %q", result.HistoryStart, horizon)
 	}
@@ -123,18 +134,86 @@ func sentenceMaintenanceExpire(t T, harness Harness) {
 		t.Errorf("Info says the history of the environment starts at %q after an expiry, and not at its horizon %q", started, horizon)
 	}
 
-	// A resource of which every version expired is not found, as one that was never recorded is. A read of an instant before the history
-	// starts holds nothing, and says so. A window that reaches before it holds the changes after it, and none at or before.
+	k.wantExpiredHistoryGone(allow, a, early, horizon)
+}
+
+// wantExpiredHistoryGone says what the reads of a history that was expired hold of the history that went. A resource of which every version expired is not found, as
+// one that was never recorded is. A read of an instant before the history starts holds nothing, and says so. A window that reaches before it holds the changes after
+// it, and none at or before.
+func (k *kit) wantExpiredHistoryGone(allow []graphhistory.Population, a graphhistory.Population, early, horizon graphhistory.Instant) {
+	k.t.Helper()
 	if _, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(a, nameW1), From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow}); !notFound(err) {
-		t.Errorf("the history of a resource of which every version expired was answered with %v, and not as one that is not found", err)
+		k.t.Errorf("the history of a resource of which every version expired was answered with %v, and not as one that is not found", err)
 	}
 	earlier := findOf(typeWidgets, "")
 	earlier.At = early
 	found := k.find(allow, earlier)
 	if len(found.Matches) != 0 || !found.Coverage.BeforeHistoryStart {
-		t.Errorf("a find of an instant before the history starts holds %d matches, and says before the history start %t", len(found.Matches), found.Coverage.BeforeHistoryStart)
+		k.t.Errorf("a find of an instant before the history starts holds %d matches, and says before the history start %t", len(found.Matches), found.Coverage.BeforeHistoryStart)
 	}
-	wantKinds(t, "a window that reaches before the history start", k.changes(allow, w0, 0, 0, "", "", 0, ""), map[string]string{nameW0: changeModified})
+	wantKinds(k.t, "a window that reaches before the history start", k.changes(allow, ref(a, nameW0), 0, 0, "", "", 0, ""), map[string]string{nameW0: changeModified})
+	k.wantReachAfterExpiry(allow, a, early, horizon)
+}
+
+// wantReachAfterExpiry says what the reads of a history that was expired say of how far they reach. A gap in the observation of a population before the history
+// starts went with the history that expired, so a read from the start of the history says nothing of it; a read from an instant before the start says that it
+// reaches before it; and a find that asks for what was removed reaches back without a bound, so it says so, whether or not a resource was left out, and a find that
+// does not ask never reaches before the instant it reads.
+func (k *kit) wantReachAfterExpiry(allow []graphhistory.Population, a graphhistory.Population, early, horizon graphhistory.Instant) {
+	k.t.Helper()
+	w0 := ref(a, nameW0)
+	if whole := k.history(allow, a, nameW0).Coverage; whole.Partial || whole.BeforeHistoryStart {
+		k.t.Errorf("a history from the start of the history says that it is partial, or reaches before the start, for a gap that expired: %+v", whole)
+	}
+	reaching, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: w0, From: early, To: "", Limit: pageSize, Cursor: "", Allow: allow})
+	k.must("History", err)
+	if !reaching.Coverage.BeforeHistoryStart || reaching.Coverage.Partial {
+		k.t.Errorf("a history from an instant before the history starts does not say so, or says that it is partial: %+v", reaching.Coverage)
+	}
+	if window := k.changes(allow, w0, 0, 0, "", "", 0, "").Coverage; window.Partial || window.BeforeHistoryStart {
+		k.t.Errorf("changes from the start of the history say that they are partial, or reach before the start, for a gap that expired: %+v", window)
+	}
+	asked := findOf(typeWidgets, "")
+	asked.IncludeRemoved = true
+	if removed := k.find(allow, asked).Coverage; !removed.BeforeHistoryStart || removed.HistoryStart != horizon {
+		k.t.Errorf("a find that asks for what was removed does not say that it reaches before the history start, %s: %+v", horizon, removed)
+	}
+	if plain := k.find(allow, findOf(typeWidgets, "")).Coverage; plain.BeforeHistoryStart {
+		k.t.Errorf("a find that asks for what exists says that it reaches before the history start: %+v", plain)
+	}
+}
+
+func sentenceMaintenanceQueued(t T, harness Harness) {
+	k := start(t, harness)
+	a := k.pop(typeWidgets)
+	allow := []graphhistory.Population{a}
+	k.snapshot(a, nameW0)
+	k.settle()
+	// Two revisions are queued, and the horizon of an expiry is later than both of them.
+	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
+	k.pass()
+	k.change(a, nameW0, "2")
+	k.pass()
+	k.change(a, nameW0, "3")
+	horizon := k.b.Clock()
+	ctx, cancel := context.WithTimeout(k.ctx, cmpOr(k.h.Timeout, eventuallyTimeout))
+	defer cancel()
+	for range attempts {
+		result, err := k.b.Expire(ctx, graphhistory.ExpireRequest{Horizon: horizon, MaxRows: 0})
+		k.must("Expire", err)
+		if !result.More {
+			break
+		}
+	}
+
+	// What ended at or before the horizon is not read, whenever it was written: the frames that were queued before it are written after, and are refused, or
+	// written and expired, and the version that goes on past the horizon is kept.
+	k.flush()
+	for _, version := range k.history(allow, a, nameW0).Versions {
+		if version.To != "" && micros(t, "the end of a version", version.To) <= micros(t, "the horizon", horizon) {
+			t.Errorf("a version that ended at %s, before the horizon %s of an expiry, is read after the frames that were queued when the expiry took it were written", version.To, horizon)
+		}
+	}
 }
 
 func sentenceMaintenanceClear(t T, harness Harness) {
@@ -256,11 +335,43 @@ func sentenceMaintenanceAbandon(t T, harness Harness) {
 	if abandoned.Removed != 0 || abandoned.More {
 		t.Errorf("a call that abandons a pass took a step, or says that more is left: %+v", abandoned)
 	}
+	if abandoned.Before != step.Before {
+		t.Errorf("a call that abandons a pass says it ended the pass of %q, and not the pass of %q that it abandoned", abandoned.Before, step.Before)
+	}
 	left := len(k.find(allow, findOf(typeWidgets, "")).Matches)
 	if left > len(names) || left < len(names)-step.Removed {
 		t.Errorf("an abandoned pass that removed %d rows left %d of %d resources", step.Removed, left, len(names))
 	}
 	if now := k.horizonOf(k.env); now == "" || micros(t, "the history start", now) > micros(t, "the history start before the pass", started) {
 		t.Errorf("an abandoned pass moved the history start from %s to %s", started, now)
+	}
+	k.wantRunsAfterAbandon()
+}
+
+// wantRunsAfterAbandon says that what an abandoned pass did not remove is there, and what it removed is not: an environment of two action runs
+// and no graph rows has nothing else for a step of one row to take, so the step takes a run, or none, and the pass ends with the others.
+func (k *kit) wantRunsAfterAbandon() {
+	k.t.Helper()
+	const runs = 2
+	other := k.otherEnvironment()
+	nodes := graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}
+	target := targetLink(nodes, "worker", "node-uid")
+	for i := range runs {
+		run := k.actionRun(numbered("run", i), "failed", target)
+		run.Environment = other
+		k.must("record an action run", k.recordAction(run))
+		k.pass()
+	}
+	ctx, cancel := context.WithTimeout(k.ctx, cmpOr(k.h.Timeout, eventuallyTimeout))
+	defer cancel()
+	step, err := k.b.Clear(ctx, graphhistory.ClearRequest{Environment: other, Before: "", MaxRows: 1, Abandon: false})
+	k.must("Clear", err)
+	if !step.More {
+		k.t.Fatalf("a clear of an environment of two action runs ended in a step of one row")
+	}
+	_, err = k.b.Clear(ctx, graphhistory.ClearRequest{Environment: other, Before: step.Before, MaxRows: 0, Abandon: true})
+	k.must("Clear (abandon)", err)
+	if left := len(k.actionPage(actionQuery(target, nodes)).Runs); left != runs-step.Removed {
+		k.t.Errorf("an abandoned pass that removed %d of %d action runs left %d", step.Removed, runs, left)
 	}
 }

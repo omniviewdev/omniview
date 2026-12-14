@@ -341,10 +341,35 @@ func (d document) column(position int) []string {
 	return cells
 }
 
-// trace reports whether the text of an answer holds the marker of what lies outside the list of the call, which an answer may not hold.
+// trace reports whether the text of an answer holds the marker of what lies outside the list of the call, which an answer may not hold. The answer is
+// read as the JSON it encodes to, so that a marker that the encoding spells with escapes is found as the text it is, in a string or in the name of a member.
 func trace(answer any) bool {
 	encoded, err := json.Marshal(answer)
-	return err != nil || strings.Contains(string(encoded), leak)
+	if err != nil {
+		return true
+	}
+	var decoded any
+	if err = json.Unmarshal(encoded, &decoded); err != nil {
+		return true
+	}
+	return marked(decoded)
+}
+
+// marked reports whether a value that was decoded from JSON holds the marker in a string, or in the name of a member of an object.
+func marked(value any) bool {
+	switch decoded := value.(type) {
+	case string:
+		return strings.Contains(decoded, leak)
+	case []any:
+		return slices.ContainsFunc(decoded, marked)
+	case map[string]any:
+		for name, member := range decoded {
+			if strings.Contains(name, leak) || marked(member) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // notFound reports whether an error says that a resource, a type or an environment is not recorded or may not be read.

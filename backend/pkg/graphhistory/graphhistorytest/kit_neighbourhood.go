@@ -47,6 +47,9 @@ func sentenceHistoryPages(t T, harness Harness) {
 			break
 		}
 	}
+	if cursor != "" {
+		t.Errorf("the pages of a history did not end in %d pages", attempts)
+	}
 	wantList(t, "the versions of the pages, followed to the last", revisions(paged), []string{"5", "4", "3", "2", "1"})
 
 	// A window holds the versions that were current in it: the end of the window is not part of it, and nor is the instant a version ended.
@@ -204,6 +207,21 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 		t.Errorf("a walk of at most 3 nodes holds %d, and says %v", len(result.Nodes), result.Truncation)
 	}
 	checkLinks(t, "a walk of at most 3 nodes", result)
+
+	// What the walk down did not reach for its depth the walk up may have: where the two meet round a ring, the answer lacks no resource, and the depth cut nothing.
+	const ringSize = 3
+	cycles := k.pop("cycles")
+	ring := make([]graphhistory.Upsert, ringSize)
+	for i := range ring {
+		ring[i] = linked("", numbered("c", i), "1", edgeTo(ref(cycles, numbered("c", (i+1)%ringSize)), relUses, false))
+	}
+	k.list(cycles, ring...)
+	k.flush()
+	around := k.neighbourhood(append(slices.Clone(allow), cycles), ref(cycles, "c-0"), 1, 1)
+	wantReached(t, "a ring that the walk follows both ways", around, map[string]int{"c-0": 0, "c-1": 1, "c-2": -1})
+	if around.Truncation.Truncated {
+		t.Errorf("a walk that reached every resource of a ring says %v", around.Truncation)
+	}
 }
 
 func sentenceNeighbourhoodStates(t T, harness Harness) {

@@ -108,8 +108,10 @@ func Sentences() []Sentence {
 		{"changes: the pages of a window hold every change of it once, in order of time", sentenceChangesPages},
 		{"statement: the answer is the envelope of the seam and holds only what the list holds", sentenceStatementEnvelope},
 		{"statement: text that writes, that is not a statement or that is too long is invalid", sentenceStatementRefusals},
+		{"statement: an instant before the history starts has no history to read, whether or not the statement names an environment", sentenceStatementBeforeTheStart},
 		{"coverage: a population says since when it is observed, and the gaps in the time after", sentenceCoverageGaps},
 		{"coverage: a read says that it is partial when it depends on a population that was not observed", sentenceCoverageReads},
+		{"coverage: a list that holds one scope of a population that was recorded for every scope has its gap, for that scope alone", sentenceCoverageOfAScope},
 		{"catalog: it counts what the allowed populations hold now", sentenceCatalogCounts},
 		{"settled: no read goes back for one list, whichever it is", sentenceSettledEveryReadKeepsOn},
 		{"reach: a root outside the list, or never recorded, is not found by any read", sentenceReachRoots},
@@ -117,12 +119,14 @@ func Sentences() []Sentence {
 		{"reach: a statement reads nothing outside the list", sentenceReachStatements},
 		{"listing: the parts of a listing commit as they come, in order with the changes that arrive while it is open, and the listing names them", sentenceListingParts},
 		{"listing: an end or a part of a listing that is not open records nothing, and a reset ends the listing that is open", sentenceListingNotOpen},
+		{"frames: a resource is of the scope of the population that holds it, and a frame that holds another is invalid and records nothing", sentenceFrameScope},
 		{"relationships: an edge that two origins declare is one link and one count, and the origin that opened it keeps it", sentenceEdgeOrigins},
 		{"relationships: a resource that is recreated closes its links, and the ones it declares open anew", sentenceEdgeRecreation},
 		{"history: an incarnation that is empty makes no claim, and one that differs from the one named recreates", sentenceHistoryIncarnation},
 		{"statement: the meta says an answer is complete only when no bound cut it and every population it depends on was observed", sentenceStatementMeta},
 		{"statement: an instant that the history noticed after a gap carries the gap, for a node and for a relationship, at its beginning and at its end", sentenceStatementGaps},
 		{"maintenance: an expiry raises the history start to its horizon, and what ended at or before it is not read", sentenceMaintenanceExpire},
+		{"maintenance: what ended at or before the horizon of an expiry is not read, though a frame that was queued before it is written after", sentenceMaintenanceQueued},
 		{"maintenance: a clear hides the environment until its pass ends, and its history starts at the fence of the pass", sentenceMaintenanceClear},
 		{"maintenance: an abandoned pass holds the environment again, with what it left", sentenceMaintenanceAbandon},
 	}
@@ -292,11 +296,20 @@ func (k *kit) flush() {
 	k.must("Flush", k.b.Flush(k.ctx))
 }
 
-// history reads the versions of a resource. A resource that the history does not hold yet is not found, as the seam says of one that was
-// never recorded, so its history is empty, and the instant an answer would be complete up to is that of a read of the same list that began
-// before the history was read: the seam takes the instant before a read begins, and one taken after would vouch for a commit that the read
-// did not see. So the list is read first.
+// history reads the versions of a resource that the history holds: any error of the read fails the sentence, a resource that is not found
+// as much as another.
 func (k *kit) history(allow []graphhistory.Population, population graphhistory.Population, name string) graphhistory.HistoryResult {
+	k.t.Helper()
+	result, err := k.b.History(k.ctx, graphhistory.HistoryQuery{Node: ref(population, name), From: "", To: "", Limit: pageSize, Cursor: "", Allow: allow})
+	k.must("History", err)
+	return result
+}
+
+// historySoFar reads the versions of a resource that the sink may not have committed yet, for a sentence that waits for it. A resource that the
+// history does not hold yet is not found, as the seam says of one that was never recorded, so its history is empty, and the instant an answer would
+// be complete up to is that of a read of the same list that began before the history was read: the seam takes the instant before a read begins, and
+// one taken after would vouch for a commit that the read did not see. So the list is read first.
+func (k *kit) historySoFar(allow []graphhistory.Population, population graphhistory.Population, name string) graphhistory.HistoryResult {
 	k.t.Helper()
 	catalog, catalogErr := k.b.Catalog(k.ctx, graphhistory.CatalogQuery{Allow: allow})
 	k.must("Catalog", catalogErr)
@@ -477,15 +490,21 @@ func sentenceSettledNotBeforeTheLastFrame(t T, harness Harness) {
 func sentenceSettledHoldsBack(t T, harness Harness) {
 	k := start(t, harness)
 	a := k.pop(typeWidgets)
-	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
+	allow := []graphhistory.Population{a}
+	// The history itself answers, and not the catalog: a version is committed, and then the next revision is held back.
 	k.snapshot(a, nameW0)
+	k.flush()
+	k.must("SetPromptness", k.b.SetPromptness(graphhistory.PromptnessEconomy))
+	k.change(a, nameW0, "2")
 	after := k.b.Clock()
-	result := k.history([]graphhistory.Population{a}, a, nameW0)
-	if len(result.Versions) == 0 && result.Settled != "" && after != "" && micros(t, "Settled", result.Settled) >= micros(t, "the clock", after) {
-		t.Errorf("an answer without a frame that the sink was given before the read says it is complete up to %s, which is not before the frame (the clock read %s)", result.Settled, after)
+	result := k.history(allow, a, nameW0)
+	if len(result.Versions) == 0 {
+		t.Errorf("the version that was committed before the next revision was given is not read")
+	} else if len(result.Versions) == 1 && result.Settled != "" && after != "" && micros(t, "Settled", result.Settled) >= micros(t, "the clock", after) {
+		t.Errorf("a history without a frame that the sink was given before the read says it is complete up to %s, which is not before the frame (the clock read %s)", result.Settled, after)
 	}
 	k.flush()
-	if len(k.history([]graphhistory.Population{a}, a, nameW0).Versions) == 0 {
+	if len(k.history(allow, a, nameW0).Versions) != twoVersions {
 		t.Errorf("a frame that was given is not committed after a flush")
 	}
 }
@@ -534,7 +553,7 @@ func sentenceSettledPerList(t T, harness Harness) {
 	k.pass()
 	k.change(a, nameW0, "2")
 	k.eventually("the frame of the population that is not held to be committed", func() bool {
-		return len(k.history([]graphhistory.Population{a}, a, nameW0).Versions) == twoVersions
+		return len(k.historySoFar([]graphhistory.Population{a}, a, nameW0).Versions) == twoVersions
 	})
 	result := k.history([]graphhistory.Population{a}, a, nameW0)
 	if result.Settled != "" && micros(t, "Settled", result.Settled) < micros(t, "the start of the newest version", result.Versions[0].From) {
@@ -593,7 +612,7 @@ func sentenceLiveCommitsWithoutAFlush(t T, harness Harness) {
 	a := k.pop(typeWidgets)
 	k.snapshot(a, nameW0)
 	k.eventually("a live sink to commit a frame that nothing flushed", func() bool {
-		return len(k.history([]graphhistory.Population{a}, a, nameW0).Versions) == 1 && k.events.namedSince(0, a)
+		return len(k.historySoFar([]graphhistory.Population{a}, a, nameW0).Versions) == 1 && k.events.namedSince(0, a)
 	})
 }
 

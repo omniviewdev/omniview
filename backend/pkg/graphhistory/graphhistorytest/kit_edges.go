@@ -24,12 +24,16 @@ func sentenceEdgeOrigins(t T, harness Harness) {
 	allow := []graphhistory.Population{widgets, gadgets}
 	w0, g0 := ref(widgets, nameW0), ref(gadgets, nameG0)
 	const first, second = "first", "second"
+	declares := func(origin string) graphhistory.Edge { return edgeFrom(origin, w0, relUses, false) }
 	k.list(widgets, upsert("", nameW0, "1"))
-	k.list(gadgets, declaredBy(linked("", nameG0, "1", edgeFrom(first, w0, relUses, false), edgeFrom(second, w0, relUses, false)), first, second))
+	k.list(gadgets, declaredBy(linked("", nameG0, "1", declares(first)), first))
+	k.settle()
+	k.give(gadgets, []graphhistory.Upsert{declaredBy(linked("", nameG0, "1", declares(first), declares(second)), first, second)})
 	k.settle()
 
 	// An edge is told by where it points, its relationship, its label and its sense, and not by the origin that declared it: two origins that
-	// declare the same relationship declare one, a link and a count of its relationship.
+	// declare the same relationship declare one, a link and a count of its relationship. The first origin opened it: the seam does not say which of two
+	// origins that declare an edge in one frame opens it.
 	hood := k.neighbourhood(allow, g0, 0, 1)
 	if len(hood.Links) != 1 {
 		t.Fatalf("a relationship that two origins declare is %d links, and not one: %v", len(hood.Links), hood.Links)
@@ -42,7 +46,7 @@ func sentenceEdgeOrigins(t T, harness Harness) {
 	// An origin that declares it later changes nothing: the edge stays as it was, and keeps the origin that opened it, which is the first to
 	// have declared it.
 	k.pass()
-	k.give(gadgets, []graphhistory.Upsert{declaredBy(linked("", nameG0, "1", edgeFrom(second, w0, relUses, false)), second)})
+	k.give(gadgets, []graphhistory.Upsert{declaredBy(linked("", nameG0, "1", declares(second)), second)})
 	k.settle()
 	if links := k.neighbourhood(allow, g0, 0, 1).Links; len(links) != 1 || links[0].From != opened || links[0].To != "" {
 		t.Errorf("an origin that declared a relationship that was declared already changed it: %v, which was opened at %s", links, opened)

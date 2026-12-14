@@ -101,14 +101,24 @@ func (r *Reference) Find(ctx context.Context, query graphhistory.FindQuery) (gra
 		return emptyFind(settled, emptyCoverage(environment.start, true)), nil
 	}
 	matches, more := r.matchesLocked(&request)
+	if r.is(mutFindFreezes) && request.after != nil {
+		matches = r.frozenLocked(matches, &request)
+	}
 	result := emptyFind(settled, emptyCoverage(0, false))
 	result.Matches = matches
 	if more {
 		result.Next = r.nextFindCursor(matches)
 		result.Truncation = graphhistory.Cut(graphhistory.CauseRows)
 	}
-	judging := judged{first: request.at, after: request.at + 1, named: true, now: request.at == 0}
+	if r.is(mutFindNeverEnds) && !more {
+		result.Next = r.endlessFindCursor(matches, query.Cursor)
+	}
+	judging := judged{first: request.at, after: r.past(request.at), named: true, now: request.at == 0}
 	result.Coverage = r.coverageLocked(allow, r.typePopulationsLocked(&request), judging, environment.start, false)
+	if request.includeRemoved && !r.is(mutFindRemovedKeepsQuiet) && retained(environment) {
+		// A find that asks for what was removed reaches back without a bound, so it says that it does once history was deleted, whether or not a resource was left out.
+		result.Coverage.BeforeHistoryStart = true
+	}
 	return result, nil
 }
 
@@ -122,16 +132,58 @@ func (r *Reference) nextFindCursor(matches []graphhistory.Match) string {
 	return findCursor + matches[last].Ref.Scope + findSplit + matches[last].Ref.Name
 }
 
+// endlessFindCursor is the cursor that a reference broken to page without end gives after the last page: the one that follows the last match of a page,
+// and the cursor that a page that holds none was asked for.
+func (r *Reference) endlessFindCursor(matches []graphhistory.Match, asked string) string {
+	if len(matches) == 0 {
+		return asked
+	}
+	return r.nextFindCursor(matches)
+}
+
+// frozenLocked leaves out of a page the resources that began after the one its cursor names, as a find does that goes on with the list that its first page read.
+func (r *Reference) frozenLocked(matches []graphhistory.Match, request *findRequest) []graphhistory.Match {
+	named := r.graph.resources[graphhistory.Ref{Environment: request.environment, Type: request.typ, Scope: request.after.scope, Name: request.after.name}]
+	if named == nil || len(named.versions) == 0 {
+		return matches
+	}
+	read := named.versions[0].from
+	return slices.DeleteFunc(matches, func(found graphhistory.Match) bool {
+		res := r.graph.resources[found.Ref]
+		return res != nil && len(res.versions) > 0 && res.versions[0].from > read
+	})
+}
+
 // typePopulationsLocked lists the populations that a find depends on: those of its type, in the scope it names or in every scope, that the
 // caller may read.
 func (r *Reference) typePopulationsLocked(request *findRequest) []graphhistory.Population {
 	var depends []graphhistory.Population
 	for id := range r.graph.populations {
 		if id.Environment == request.environment && id.Type == request.typ && (request.scope == "" || id.Scope == "" || id.Scope == request.scope) {
+			if id.Scope == "" && !covered(request.allow, id) && !r.is(mutScopedAllowLosesWideGap) {
+				// A population that was recorded for every scope has its observation in each scope that the list admits, and the list names those.
+				depends = append(depends, admittedScopes(request)...)
+				continue
+			}
 			depends = append(depends, id)
 		}
 	}
 	return depends
+}
+
+// admittedScopes are the populations of the type of a find that its list admits scope by scope: the scope that the find names, or every scope that the list
+// names for the type.
+func admittedScopes(request *findRequest) []graphhistory.Population {
+	if request.scope != "" {
+		return []graphhistory.Population{{Environment: request.environment, Type: request.typ, Scope: request.scope}}
+	}
+	var scopes []graphhistory.Population
+	for _, admitted := range request.allow {
+		if admitted.Environment == request.environment && admitted.Type == request.typ && admitted.Scope != "" {
+			scopes = append(scopes, admitted)
+		}
+	}
+	return scopes
 }
 
 // matchesLocked returns the page of resources that a find asks for, and whether more follow it.

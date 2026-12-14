@@ -121,8 +121,12 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	if !r.is(mutLeakHistory) && !admits(allow, query.Node) {
 		res = nil
 	}
-	if res == nil || len(res.versions) == 0 {
+	if res == nil || len(res.versions) == 0 || (r.is(mutHistoryNotFoundAfterChange) && len(res.versions) > 1) {
 		return emptyHistory("", emptyCoverage(0, false)), graphhistory.ErrNotFound
+	}
+	if r.is(mutHistoryOverstatesSettled) {
+		// The history says it is complete up to now, though the sink holds frames that it has not committed.
+		settled = instant(r.now)
 	}
 	start := r.graph.environments[query.Node.Environment].start
 	reached := request.from != 0 && request.from < start
@@ -142,13 +146,26 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 		after = r.now + 1
 	}
 	coverage := r.coverageLocked(
-		allow, []graphhistory.Population{res.population}, judged{first: request.from, after: after, named: request.from != 0, now: false}, start, reached,
+		allow, []graphhistory.Population{r.dependsLocked(allow, res.ref)}, judged{first: r.judgedFrom(request.from, start), after: after, named: request.from != 0, now: false},
+		start, reached,
 	)
 	result := graphhistory.HistoryResult{Versions: versions, Next: "", Coverage: coverage, Truncation: graphhistory.Cut(), Settled: settled}
 	if more {
 		result.Next, result.Truncation = historyCursor+strconv.FormatInt(r.nextHistoryInstant(picked), 10), graphhistory.Cut(graphhistory.CauseRows)
 	}
+	if r.is(mutHistoryNeverEnds) && !more {
+		result.Next = r.endlessHistoryCursor(picked, query.Cursor)
+	}
 	return result, nil
+}
+
+// endlessHistoryCursor is the cursor that a reference broken to page without end gives after the last page: the one that follows its last version, and the
+// cursor that a page that holds none was asked for.
+func (r *Reference) endlessHistoryCursor(picked []*version, asked string) string {
+	if len(picked) == 0 {
+		return asked
+	}
+	return historyCursor + strconv.FormatInt(r.nextHistoryInstant(picked), 10)
 }
 
 // nextHistoryInstant is the instant a cursor holds: the page that follows holds the versions that began before it. A reference that is

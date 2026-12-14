@@ -161,6 +161,8 @@ type parser struct {
 	token token
 	ok    bool
 	err   error
+	// anyProperty says that a node of a pattern may name any property: a reference that is broken to ignore the properties that it does not read sets it.
+	anyProperty bool
 }
 
 // refuse is the error of a statement the subset does not hold, with the place of the fault.
@@ -225,8 +227,8 @@ func (p *parser) name() string {
 }
 
 // parseStatement reads the text of a statement. A statement that writes is refused as one that this history does not read.
-func parseStatement(text string) (statementText, error) {
-	p := &parser{lexer: lexer{text: text, offset: 0}, token: token{kind: tokenEnd, text: "", offset: 0}, ok: true, err: nil}
+func parseStatement(text string, anyProperty bool) (statementText, error) {
+	p := &parser{lexer: lexer{text: text, offset: 0}, token: token{kind: tokenEnd, text: "", offset: 0}, ok: true, err: nil, anyProperty: anyProperty}
 	p.advance()
 	parsed := statementText{
 		explain: false, first: nodePattern{variable: "", typ: "", props: nil}, rel: nil, second: nil, items: nil, orderBy: nil,
@@ -307,7 +309,11 @@ func (p *parser) node() nodePattern {
 		p.advance()
 		node.props = make(map[string]operand)
 		for p.err == nil && !p.punct("}") {
+			at := p.token.offset
 			key := p.name()
+			if p.err == nil && !p.anyProperty && !patternProperty(key) {
+				p.err = p.refuse("a node of a pattern is told by its env, its scope and its name, and by no other property", at)
+			}
 			p.expectPunct(":")
 			node.props[key] = p.operand()
 			if p.punct(",") {
@@ -318,6 +324,18 @@ func (p *parser) node() nodePattern {
 	}
 	p.expectPunct(")")
 	return node
+}
+
+// The properties of a node of a pattern that the subset reads.
+const (
+	propertyEnv   = "env"
+	propertyScope = "scope"
+	propertyName  = "name"
+)
+
+// patternProperty reports whether a property of a node of a pattern is one that the subset reads.
+func patternProperty(property string) bool {
+	return property == propertyEnv || property == propertyScope || property == propertyName
 }
 
 func (p *parser) operand() operand {

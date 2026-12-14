@@ -29,6 +29,9 @@ func (r *Reference) Catalog(ctx context.Context, query graphhistory.CatalogQuery
 	typeEntries, typesCut := catalogEntries(types)
 	relationshipEntries, relationshipsCut := catalogEntries(relationships)
 	keyEntries, keysCut := catalogEntries(keys)
+	if r.is(mutCatalogRepeatsEntries) {
+		typeEntries, relationshipEntries, keyEntries = slices.Concat(typeEntries, typeEntries), slices.Concat(relationshipEntries, relationshipEntries), slices.Concat(keyEntries, keyEntries)
+	}
 	var causes causeSet
 	if typesCut || relationshipsCut || keysCut {
 		causes = causeRows
@@ -68,7 +71,7 @@ func (r *Reference) countResourcesLocked(allow []graphhistory.Population) (map[s
 			continue
 		}
 		types[ref.Type]++
-		holding[res.population] = struct{}{}
+		holding[r.dependsLocked(allow, ref)] = struct{}{}
 		for key := range v.labels {
 			keys[key]++
 		}

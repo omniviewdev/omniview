@@ -98,6 +98,9 @@ type hood struct {
 	nodes  map[graphhistory.Ref]int
 	links  map[*edge]struct{}
 	causes causeSet
+	// beyond are the resources that a sweep did not reach for its depth: the depth cut the answer when one of them is not among the nodes that the sweeps
+	// reached together.
+	beyond []graphhistory.Ref
 }
 
 // step is a relationship that a sweep follows from a resource: the edge, and the resource at the far end of it.
@@ -118,13 +121,19 @@ type sweep struct {
 // walkLocked reads the resources around the root, up and down, as of an instant. The two directions are separate sweeps from the root, and
 // a walk never goes up and then down.
 func (r *Reference) walkLocked(spec *walkSpec) *hood {
-	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0}
+	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil}
 	for _, s := range [...]*sweep{
 		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
 		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
 	} {
 		if s.depth > 0 {
 			r.sweepLocked(spec, s, found)
+		}
+	}
+	for _, ref := range found.beyond {
+		if _, reached := found.nodes[ref]; !reached {
+			found.causes |= causeDepth
+			break
 		}
 	}
 	return found
@@ -145,9 +154,10 @@ func (r *Reference) sweepLocked(spec *walkSpec, s *sweep, found *hood) {
 		cut := false
 		switch {
 		case round >= s.depth:
-			if len(fresh) > 0 {
+			if len(fresh) > 0 && r.is(mutNeighbourhoodDepthPerSweep) {
 				found.causes |= causeDepth
 			}
+			found.beyond = append(found.beyond, fresh...)
 			fresh = nil
 		case len(fresh) > room:
 			fresh, found.causes, cut = fresh[:room], found.causes|causeNodes, true
@@ -352,15 +362,10 @@ func (r *Reference) Neighbourhood(ctx context.Context, query graphhistory.Neighb
 func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled graphhistory.Instant) graphhistory.NeighbourhoodResult {
 	found := r.walkLocked(spec)
 	refs, links, cut := found.finish(spec.root, spec.capNodes)
-	judging := judged{first: spec.at, after: spec.at + 1, named: true, now: spec.at == 0}
+	judging := judged{first: spec.at, after: r.past(spec.at), named: true, now: spec.at == 0}
 	root := r.rootLocked(spec)
 	if root == nil {
-		var depends []graphhistory.Population
-		if res := r.graph.resources[spec.root]; res != nil {
-			depends = append(depends, res.population)
-		} else {
-			depends = append(depends, populationOfRef(spec.root))
-		}
+		depends := []graphhistory.Population{r.dependsLocked(spec.allow, spec.root)}
 		return emptyNeighbourhood(settled, r.coverageLocked(spec.allow, depends, judging, start, false))
 	}
 	nodes := make([]graphhistory.Node, 0, len(refs))
@@ -368,7 +373,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 	for _, ref := range refs {
 		node := r.nodeLocked(spec, ref, found.nodes[ref], root)
 		nodes = append(nodes, node)
-		depends = append(depends, r.populationOfLocked(ref))
+		depends = append(depends, r.dependsLocked(spec.allow, ref))
 	}
 	seamLinks := make([]graphhistory.Link, len(links))
 	for i, e := range links {

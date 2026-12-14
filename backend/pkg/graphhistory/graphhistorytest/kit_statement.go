@@ -1,6 +1,7 @@
 package graphhistorytest
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -95,6 +96,13 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 		t.Errorf("a statement that may return 2 rows returned %d: %q", len(rows), rows)
 	}
 
+	// The bounds are those of what is returned: a count is one row, whatever the bound on the rows that it counts.
+	counted, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN count(*)", pageOfTwo)
+	check("the count of the widgets under a bound of two rows", counted, err)
+	if rows := k.read(counted).Rows; len(rows) != 1 || string(rows[0][0]["int"]) != "3" {
+		t.Errorf("the count of three widgets under a bound of two rows is %s, and not one row of 3", rows)
+	}
+
 	// A plan is an answer of the same envelope.
 	explained, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{
 		Text: "MATCH (w:widgets {env: $env}) RETURN w.name", Params: k.params(), At: "", Explain: true, MaxRows: 0, Allow: allow,
@@ -134,6 +142,33 @@ func sentenceStatementMeta(t T, harness Harness) {
 	}
 	if meta = read(pageOfTwo).Meta; meta.Complete || !meta.Partial || !slices.Contains(meta.Truncated, cut) {
 		t.Errorf("an answer that is cut and partial is complete, or lacks one of the two: %+v", meta)
+	}
+
+	// What the statement returns of the widgets is not what it depends on: a name and a count are as partial as the node.
+	for _, projection := range []string{"w.name", "count(*)"} {
+		result, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN "+projection, 0)
+		k.must("the widgets", err)
+		if meta = k.read(result).Meta; meta.Complete || !meta.Partial || meta.UnobservedTotal != 1 {
+			t.Errorf("an answer that returns %s of a population that was not observed is complete, or does not say that it is partial: %+v", projection, meta)
+		}
+	}
+}
+
+func sentenceStatementBeforeTheStart(t T, harness Harness) {
+	k := start(t, harness)
+	allow := k.statementWorld()
+	// An instant before the history starts has no history to read, whether or not the statement names an environment: it reads those of its list.
+	for _, read := range []struct {
+		what, text string
+		params     json.RawMessage
+	}{
+		{"a pattern that names the environment", "MATCH (w:widgets {env: $env}) RETURN w.name", k.params()},
+		{"a pattern that names none", "MATCH (w:widgets) RETURN w.name", nil},
+	} {
+		_, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: read.text, Params: read.params, At: "1", Explain: false, MaxRows: 0, Allow: allow})
+		if !notFound(err) {
+			t.Errorf("a statement with %s, as of an instant before the history starts, was answered with %v, and not as one that is not found", read.what, err)
+		}
 	}
 }
 
@@ -187,6 +222,7 @@ func sentenceStatementRefusals(t T, harness Harness) {
 	for _, text := range []string{
 		"CREATE (w:widgets {env: $env, name: 'w-9'})",
 		"MATCH (w:widgets {env: $env}) DELETE w",
+		"MATCH (w:widgets {env: $env}) RETURN count(*) LIMIT 0",
 		"MATCH (w:widgets {env: $env}) SET w.name = 'x' RETURN w",
 		"this is not a statement",
 		"",
@@ -196,12 +232,22 @@ func sentenceStatementRefusals(t T, harness Harness) {
 		if !errorIs(err, graphhistory.ErrInvalid) || len(result.Envelope) != 0 {
 			t.Errorf("a statement that writes, or is not one, or is too long, was answered with %v and %d bytes, and not refused as invalid: %.40q", err, len(result.Envelope), text)
 		}
+		wantList(t, "the widgets after a statement was refused", k.widgetsNow(allow), []string{matchW0, matchW1, matchW2})
 	}
 	if _, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name", graphhistory.MaxStatementRows+1); !errorIs(err, graphhistory.ErrInvalid) {
 		t.Errorf("a statement that may return more rows than the seam holds was answered with %v, and not refused as invalid", err)
 	}
 	if _, err := k.statement(nil, "MATCH (w:widgets {env: $env}) RETURN w.name", 0); !errorIs(err, graphhistory.ErrInvalid) {
 		t.Errorf("a statement with no allow list was answered with %v, and not refused as invalid", err)
+	}
+
+	// A filter on a property that the language does not read is refused, or finds nothing: it is never read as no filter at all, which returns every widget.
+	filtered, err := k.statement(allow, "MATCH (w:widgets {env: $env, nam: 'w-9'}) RETURN w.name", 0)
+	switch {
+	case err != nil && !errorIs(err, graphhistory.ErrInvalid):
+		t.Errorf("a statement that filters on a property that no widget has was answered with %v, and not refused as invalid or answered with no row", err)
+	case err == nil && len(k.read(filtered).Rows) != 0:
+		t.Errorf("a statement that filters on a property that no widget has returned %d rows, and not none", len(k.read(filtered).Rows))
 	}
 
 	// A statement that was refused wrote nothing.

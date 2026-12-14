@@ -51,6 +51,39 @@ func sentenceListingParts(t T, harness Harness) {
 	}
 }
 
+func sentenceFrameScope(t T, harness Harness) {
+	k := start(t, harness)
+	a := graphhistory.Population{Environment: k.env, Type: typeWidgets, Scope: scopeOf("a")}
+	b := graphhistory.Population{Environment: k.env, Type: typeWidgets, Scope: scopeOf("b")}
+	wide := k.pop("gadgets")
+	allow := []graphhistory.Population{a, b, wide}
+	k.list(a, upsert(a.Scope, nameW0, "1"))
+	k.list(b, upsert(b.Scope, nameW1, "1"))
+	k.settle()
+
+	// A resource is of the scope of the population that holds it when the population has one: a change, a removal and a part of a listing that name another
+	// scope are refused as invalid, and record nothing.
+	invalid := func(what string, err error) {
+		t.Helper()
+		if !errorIs(err, graphhistory.ErrInvalid) {
+			t.Errorf("%s was answered with %v, and not refused as invalid", what, err)
+		}
+	}
+	invalid("a change that holds a resource of another scope", k.b.Update(a, []graphhistory.Upsert{upsert(b.Scope, "w-9", "1")}, nil))
+	invalid("a change that removes a resource of another scope", k.b.Update(a, nil, []graphhistory.Remove{remove(b.Scope, nameW1)}))
+	k.must("BeginSnapshot", k.b.BeginSnapshot(a))
+	invalid("a part of a listing that holds a resource of another scope", k.b.SnapshotPart(a, []graphhistory.Upsert{upsert(b.Scope, "w-9", "1")}))
+	k.must("SnapshotPart", k.b.SnapshotPart(a, []graphhistory.Upsert{upsert(a.Scope, nameW0, "1")}))
+	k.must("EndSnapshot", k.b.EndSnapshot(a, true))
+	k.settle()
+	wantList(t, "the widgets after frames that held resources of another scope", k.widgetsNow(allow), []string{"namespace=a|w-0", "namespace=b|w-1"})
+
+	// A population that has no scope holds every scope of its type.
+	k.give(wide, []graphhistory.Upsert{upsert(a.Scope, nameG0, "1"), upsert(b.Scope, nameG1, "1")})
+	k.settle()
+	wantList(t, "the gadgets of a population that holds every scope", matchNames(k.find(allow, findOf("gadgets", "")).Matches), []string{"namespace=a|g-0", "namespace=b|g-1"})
+}
+
 func sentenceListingNotOpen(t T, harness Harness) {
 	k := start(t, harness)
 	a := k.pop(typeWidgets)
@@ -69,11 +102,12 @@ func sentenceListingNotOpen(t T, harness Harness) {
 	// A reset ends the listing that is open: what its parts gave is recorded, and the end that follows is the end of no listing, which does not
 	// close what the listing did not name and does not begin the observation of the population again.
 	k.must("BeginSnapshot", k.b.BeginSnapshot(a))
-	k.must("SnapshotPart", k.b.SnapshotPart(a, []graphhistory.Upsert{upsert("", nameW0, "1")}))
+	k.must("SnapshotPart", k.b.SnapshotPart(a, []graphhistory.Upsert{upsert("", nameW0, "2")}))
 	k.must("Reset", k.b.Reset(a, graphhistory.ResetStopped))
 	k.ignored("the end of a listing that a reset ended", k.b.EndSnapshot(a, true))
 	k.settle()
 	wantList(t, "the widgets after the end of a listing that a reset ended", k.widgetsNow(allow), both)
+	wantList(t, "the revisions of a resource that a part of a listing gave before a reset ended the listing", revisions(k.history(allow, a, nameW0).Versions), []string{"2", "1"})
 	if observed := k.coverageOf(allow, unit(typeWidgets)).Populations; len(observed) != 1 || observed[0].ObservedSince != "" {
 		t.Errorf("the end of a listing that a reset ended began the observation of the population again: %+v", observed)
 	}

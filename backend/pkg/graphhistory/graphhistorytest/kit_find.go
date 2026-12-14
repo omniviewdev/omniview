@@ -67,13 +67,17 @@ func sentenceFindPages(t T, harness Harness) {
 			break
 		}
 	}
+	if cursor != "" {
+		t.Errorf("the pages of a find did not end in %d pages", attempts)
+	}
 	wantList(t, "the pages of a find, followed to the last", got, everyWidget())
 	if pages < fewestPages {
 		t.Errorf("seven matches in pages of two come in %d pages, and not in at least four", pages)
 	}
 
 	// A cursor holds no state of the history: a resource that is added between two pages is found or missed as it sorts, and none is
-	// returned twice.
+	// returned twice. The one that sorts after the last match of the page that was read is found by the pages that follow, and the one that
+	// sorts before it is missed.
 	first := findOf(typeWidgets, "")
 	first.Limit = 2
 	page := k.find(allow, first)
@@ -81,23 +85,23 @@ func sentenceFindPages(t T, harness Harness) {
 	k.give(widgets, []graphhistory.Upsert{upsert(scopeOf("a"), "aaa-0", "1"), upsert(scopeOf("a"), "zzz-9", "1")})
 	k.flush()
 	seen := matchNames(page.Matches)
-	for cursor = page.Next; cursor != ""; {
+	cursor = page.Next
+	for range attempts {
+		if cursor == "" {
+			break
+		}
 		next := findOf(typeWidgets, "")
 		next.Limit, next.Cursor = 2, cursor
 		page = k.find(allow, next)
 		seen = append(seen, matchNames(page.Matches)...)
 		cursor = page.Next
 	}
-	checked := slices.Clone(seen)
-	slices.Sort(checked)
-	if len(slices.Compact(checked)) != len(seen) {
-		t.Errorf("a find that went on while the history changed returned a resource twice: %q", seen)
+	if cursor != "" {
+		t.Errorf("a find that went on while the history changed did not end in %d pages", attempts)
 	}
-	for _, name := range everyWidget() {
-		if !slices.Contains(seen, name) {
-			t.Errorf("a find that went on while the history changed lost %q, which it holds throughout", name)
-		}
-	}
+	want := everyWidget()
+	want = slices.Insert(want, len(want)-1, "namespace=a|zzz-9")
+	wantList(t, "a find that went on while the history changed", seen, want)
 }
 
 func sentenceFindRemoved(t T, harness Harness) {

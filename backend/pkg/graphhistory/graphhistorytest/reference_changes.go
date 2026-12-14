@@ -152,7 +152,7 @@ func (r *Reference) Changes(ctx context.Context, query graphhistory.ChangesQuery
 		return emptyChanges("", emptyCoverage(0, false)), graphhistory.ErrNotFound
 	}
 	start := environment.start
-	if request.to != 0 && request.to <= start {
+	if request.to != 0 && (request.to < start || (request.to == start && r.is(mutChangesEndAtStartIsEmpty))) {
 		return emptyChanges(settled, emptyCoverage(start, true)), nil
 	}
 	request.floor = environment.cut
@@ -161,18 +161,22 @@ func (r *Reference) Changes(ctx context.Context, query graphhistory.ChangesQuery
 	}
 	members, causes := r.membersLocked(&request, start)
 	entries := r.gatherLocked(&request, members)
+	if r.is(mutChangesRepeatsInWindow) && request.from != 0 {
+		// A window that has a start tells each of its changes twice, which a window that reaches back to the start of the history does not.
+		entries = append(entries, slices.Clone(entries)...)
+	}
 	slices.SortFunc(entries, func(a, b changeEntry) int { return a.key.compare(b.key) })
 	result := r.pageLocked(&request, entries, causes)
 	depends := make([]graphhistory.Population, 0, len(members))
 	for ref := range members {
-		depends = append(depends, r.populationOfLocked(ref))
+		depends = append(depends, r.dependsLocked(allow, ref))
 	}
-	after := request.to + 1
+	after := r.past(request.to)
 	if request.to == 0 {
 		after = r.now + 1
 	}
 	result.Coverage = r.coverageLocked(
-		allow, depends, judged{first: request.from + 1, after: after, named: request.from != 0, now: false}, start,
+		allow, depends, judged{first: r.judgedFrom(request.from+1, start), after: after, named: request.from != 0, now: false}, start,
 		request.from != 0 && request.from < start,
 	)
 	result.Settled = settled

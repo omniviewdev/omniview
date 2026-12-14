@@ -139,7 +139,7 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 	if err != nil {
 		return emptyStatement(), err
 	}
-	parsed, err := parseStatement(query.Text)
+	parsed, err := parseStatement(query.Text, r.is(mutStatementIgnoresUnknownProps))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	settled, allow, readErr := r.readLocked(ctx, query.Allow)
@@ -150,6 +150,9 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 	if err != nil {
 		if _, refused := graphhistory.DiagnosticOf(err); refused && r.is(mutStatementWrites) && writes(query.Text) {
 			return r.answerLocked(&statementText{explain: false, first: nodePattern{variable: "", typ: "", props: nil}, rel: nil, second: nil, items: nil, orderBy: nil, descending: false, limit: -1}, &request, nil, settled, query.Explain), nil
+		}
+		if _, refused := graphhistory.DiagnosticOf(err); refused && r.is(mutStatementWritesThenRefuses) && writes(query.Text) {
+			r.renameLastLocked()
 		}
 		return emptyStatement(), err
 	}
@@ -168,6 +171,26 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 func writes(text string) bool {
 	words := strings.Fields(text)
 	return len(words) > 0 && isWriteWord(words[0])
+}
+
+// renameLastLocked is the write that a reference broken to write a statement and then refuse it makes: the last resource of the history is named otherwise.
+func (r *Reference) renameLastLocked() {
+	var last *resource
+	for _, res := range r.graph.resources {
+		if res.live() != nil && (last == nil || compareRefs(res.ref, last.ref) > 0) {
+			last = res
+		}
+	}
+	if last == nil {
+		return
+	}
+	stamp := r.tickLocked()
+	renamed := graphhistory.Upsert{
+		Scope: last.ref.Scope, Name: last.ref.Name + "-renamed", Incarnation: "", Labels: last.live().labels, WithheldLabels: nil, Attributes: nil,
+		SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
+	}
+	r.graph.remove(last.population, &graphhistory.Remove{Scope: last.ref.Scope, Name: last.ref.Name, Incarnation: "", EventTime: ""}, stamp)
+	r.graph.upsert(last.population, &renamed, stamp)
 }
 
 func emptyStatement() graphhistory.StatementResult {
@@ -197,6 +220,9 @@ func bind(parsed *statementText, variable string) (int, error) {
 
 // checkItemsLocked refuses a statement that returns or orders by what its pattern does not name, or a count with another item.
 func (r *Reference) checkItemsLocked(parsed *statementText) error {
+	if parsed.limit == 0 && !r.is(mutStatementBoundsBeforeCount) {
+		return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "LIMIT takes a whole number of at least 1", Line: 0, Column: 0})
+	}
 	items := parsed.items
 	if parsed.orderBy != nil {
 		items = append(slices.Clone(items), *parsed.orderBy)
@@ -281,8 +307,7 @@ func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest)
 			return nil, err
 		}
 	}
-	if environment := r.graph.environments[graphhistory.Environment(first.environment)]; first.hasEnvironment && environment != nil &&
-		request.at != 0 && request.at < environment.start {
+	if r.beforeHistoryLocked(&first, request) {
 		return nil, graphhistory.ErrNotFound
 	}
 	var rows []row
@@ -294,6 +319,28 @@ func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest)
 		rows = r.relateLocked(rows, res.ref, parsed.rel, &second, request)
 	}
 	return rows, nil
+}
+
+// beforeHistoryLocked reports whether the instant of a statement lies before the history starts for what the statement may read: the environment that its
+// pattern names or, when it names none, the environments of its list, from the earliest start of them. Such an instant has no history to read.
+func (r *Reference) beforeHistoryLocked(first *pattern, request *statementRequest) bool {
+	if request.at == 0 {
+		return false
+	}
+	if first.hasEnvironment {
+		environment := r.graph.environments[graphhistory.Environment(first.environment)]
+		return environment != nil && request.at < environment.start
+	}
+	if r.is(mutStatementStartNeedsEnv) {
+		return false
+	}
+	var earliest int64
+	for _, admitted := range request.allow {
+		if environment := r.graph.environments[admitted.Environment]; environment != nil && environment.start != 0 && (earliest == 0 || environment.start < earliest) {
+			earliest = environment.start
+		}
+	}
+	return earliest != 0 && request.at < earliest
 }
 
 func emptyRef() graphhistory.Ref {
@@ -349,7 +396,7 @@ func (r *Reference) relateLocked(rows []row, from graphhistory.Ref, rel *relPatt
 // answerLocked puts the rows of a statement in the envelope of the seam.
 func (r *Reference) answerLocked(parsed *statementText, request *statementRequest, rows []row, settled graphhistory.Instant, explain bool) graphhistory.StatementResult {
 	built := &envelopeBuilder{
-		reference: r, request: request, nodes: nil, nodeIndex: make(map[graphhistory.Ref]int), edges: nil, edgeIndex: make(map[*edge]int),
+		reference: r, request: request, rows: nil, nodes: nil, nodeIndex: make(map[graphhistory.Ref]int), edges: nil, edgeIndex: make(map[*edge]int),
 	}
 	doc := envelope{
 		Version: graphhistory.StatementEnvelopeVersion, Columns: []envColumn{}, Rows: [][]cell{}, Graph: envGraph{Nodes: []envNode{}, Edges: []envEdge{}},
@@ -362,6 +409,7 @@ func (r *Reference) answerLocked(parsed *statementText, request *statementReques
 		doc.Columns = []envColumn{{Name: "plan", Type: graphhistory.ColumnString}}
 		doc.Rows = [][]cell{{{graphhistory.StatementCellString: "match " + parsed.first.typ}}}
 	} else {
+		built.rows = rows
 		rows = r.boundRows(parsed, rows, request, &doc.Meta)
 		built.project(parsed, rows, &doc)
 	}
@@ -388,7 +436,8 @@ func formatInstant(micros, now int64) string {
 	return time.UnixMicro(micros).UTC().Format(envelopeInstantLayout)
 }
 
-// boundRows orders the rows as the statement says, and keeps as many as it and the query allow, which the meta says.
+// boundRows orders the rows as the statement says, and keeps as many as it and the query allow, which the meta says. The bounds are those of what the
+// statement returns: a count is one row, whatever the number of rows that it counts, so that the rows of a count are not cut.
 func (r *Reference) boundRows(parsed *statementText, rows []row, request *statementRequest, meta *envMeta) []row {
 	if parsed.orderBy != nil {
 		key := func(entry row) string { return sortKey(parsed, parsed.orderBy, entry) }
@@ -399,6 +448,9 @@ func (r *Reference) boundRows(parsed *statementText, rows []row, request *statem
 			return strings.Compare(key(a), key(b))
 		})
 	}
+	if counts(parsed) && !r.is(mutStatementBoundsBeforeCount) {
+		return rows
+	}
 	if parsed.limit >= 0 && len(rows) > parsed.limit {
 		rows, meta.LimitReached = rows[:parsed.limit], true
 	}
@@ -407,6 +459,9 @@ func (r *Reference) boundRows(parsed *statementText, rows []row, request *statem
 	}
 	return rows
 }
+
+// counts reports whether a statement returns a count alone, which is one row of its own.
+func counts(parsed *statementText) bool { return len(parsed.items) == 1 && parsed.items[0].count }
 
 // sortKey is the text that a row is ordered by.
 func sortKey(parsed *statementText, item *returnItem, entry row) string {
@@ -439,6 +494,9 @@ func fieldOf(ref graphhistory.Ref, field string) string {
 type envelopeBuilder struct {
 	reference *Reference
 	request   *statementRequest
+	// rows are the rows that the statement read, before the bounds on the rows that it returns: the answer depends on the populations of what it read, whatever it
+	// returns of it.
+	rows      []row
 	nodes     []graphhistory.Ref
 	nodeIndex map[graphhistory.Ref]int
 	edges     []*edge
@@ -483,7 +541,7 @@ func (b *envelopeBuilder) project(parsed *statementText, rows []row, doc *envelo
 		}
 		doc.Columns = append(doc.Columns, column)
 	}
-	if len(parsed.items) == 1 && parsed.items[0].count {
+	if counts(parsed) {
 		doc.Rows = [][]cell{{{"int": len(rows)}}}
 		return
 	}
@@ -521,12 +579,21 @@ func (b *envelopeBuilder) finish(doc *envelope) {
 	depends := make([]graphhistory.Population, 0, len(b.nodes))
 	for position, ref := range b.nodes {
 		doc.Graph.Nodes = append(doc.Graph.Nodes, b.nodeOf(position, ref))
-		depends = append(depends, r.populationOfLocked(ref))
+		depends = append(depends, r.dependsLocked(b.request.allow, ref))
+	}
+	for _, entry := range b.rows {
+		if r.is(mutStatementCoverageOfNodesOnly) {
+			break
+		}
+		depends = append(depends, r.dependsLocked(b.request.allow, entry.first))
+		if entry.second != emptyRef() {
+			depends = append(depends, r.dependsLocked(b.request.allow, entry.second))
+		}
 	}
 	for position, e := range b.edges {
 		doc.Graph.Edges = append(doc.Graph.Edges, b.edgeOf(position, e))
 	}
-	coverage := r.coverageLocked(b.request.allow, depends, judged{first: b.request.at, after: b.request.at + 1, named: true, now: b.request.at == 0}, 0, false)
+	coverage := r.coverageLocked(b.request.allow, depends, judged{first: b.request.at, after: r.past(b.request.at), named: true, now: b.request.at == 0}, 0, false)
 	doc.Meta.Partial, doc.Meta.UnobservedTotal = coverage.Partial, coverage.UnobservedTotal
 	for _, id := range coverage.Unobserved {
 		doc.Meta.Unobserved = append(doc.Meta.Unobserved, envPopulation{Env: string(id.Environment), Kind: id.Type, Scope: id.Scope})

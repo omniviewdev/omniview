@@ -21,6 +21,8 @@ type actionHistory struct {
 	runs    map[string]*recordedRun
 	clears  map[graphhistory.Environment]actionClear
 	expired int64
+	// restorable are the runs that a pass of a clear removed, which a reference that is broken to give them back to an environment whose pass was abandoned keeps.
+	restorable []*recordedRun
 }
 
 type actionClear struct {
@@ -36,7 +38,7 @@ type recordedRun struct {
 }
 
 func newActionHistory() actionHistory {
-	return actionHistory{runs: make(map[string]*recordedRun), clears: make(map[graphhistory.Environment]actionClear), expired: 0}
+	return actionHistory{runs: make(map[string]*recordedRun), clears: make(map[graphhistory.Environment]actionClear), expired: 0, restorable: nil}
 }
 
 func (r *Reference) EnsureEnvironment(ctx context.Context, spec graphhistory.EnvironmentSpec) (graphhistory.Environment, error) {
@@ -336,6 +338,9 @@ func (r *Reference) Expire(ctx context.Context, request graphhistory.ExpireReque
 		// The horizon is taken at once: no read sees what expired, as no read sees a half-expired past. The calls of the pass count the rows
 		// that it deleted a bound at a time.
 		r.graph.owed += r.graph.expire(a.expired)
+		if r.is(mutExpireCountsNothing) {
+			r.graph.owed = 0
+		}
 	}
 	limit := request.MaxRows
 	if limit == 0 {
@@ -365,17 +370,11 @@ func (r *Reference) Clear(ctx context.Context, request graphhistory.ClearRequest
 	if r.graph.environments[request.Environment] == nil {
 		return none, graphhistory.ErrNotFound
 	}
+	if request.Abandon {
+		return r.abandonLocked(request.Environment, before), nil
+	}
 	a := &r.actions
 	pass := a.clears[request.Environment]
-	if request.Abandon {
-		if pass.active != 0 && (before == 0 || before == pass.active) {
-			stamp := pass.active
-			pass.active = 0
-			a.clears[request.Environment] = pass
-			return graphhistory.ClearResult{Before: instant(stamp), Removed: 0, More: false}, nil
-		}
-		return none, nil
-	}
 	fence, completed, err := r.clearFenceLocked(request.Environment, pass, before)
 	if err != nil {
 		return none, err
@@ -396,6 +395,7 @@ func (r *Reference) Clear(ctx context.Context, request graphhistory.ClearRequest
 		return run.run.Environment == request.Environment && run.recorded < fence
 	}, func(run *recordedRun) {
 		pass.droppedThrough = max(pass.droppedThrough, fence-1, run.admitted)
+		a.keepToRestore(run, r.is(mutAbandonRestoresRuns))
 	})
 	if !more && !r.is(mutClearKeepsGraph) {
 		var cleared int
@@ -435,6 +435,41 @@ func (r *Reference) clearFenceLocked(handle graphhistory.Environment, pass actio
 		}
 	}
 	return before, false, nil
+}
+
+// abandonLocked ends the unfinished pass of an environment when the call names it, or names none, and says which pass it ended: the instant of the pass that ended,
+// and none when no pass was under way. What the pass removed stays removed.
+func (r *Reference) abandonLocked(handle graphhistory.Environment, before int64) graphhistory.ClearResult {
+	a := &r.actions
+	pass := a.clears[handle]
+	if pass.active == 0 || (before != 0 && before != pass.active) {
+		return graphhistory.ClearResult{Removed: 0, More: false, Before: ""}
+	}
+	ended := instant(pass.active)
+	pass.active = 0
+	a.clears[handle] = pass
+	if r.is(mutAbandonRestoresRuns) {
+		a.restoreRuns()
+	}
+	if r.is(mutAbandonForgetsFence) {
+		ended = ""
+	}
+	return graphhistory.ClearResult{Before: ended, Removed: 0, More: false}
+}
+
+// keepToRestore remembers a run that a pass removed when the reference is broken to give the runs back to an environment whose pass was abandoned.
+func (a *actionHistory) keepToRestore(run *recordedRun, broken bool) {
+	if broken {
+		a.restorable = append(a.restorable, run)
+	}
+}
+
+// restoreRuns gives back the runs that a pass removed, as a reference does that is broken to undo what an abandoned pass did.
+func (a *actionHistory) restoreRuns() {
+	for _, run := range a.restorable {
+		a.runs[run.run.RunID] = run
+	}
+	a.restorable = nil
 }
 
 func (a *actionHistory) removeRuns(limit int, selects func(*recordedRun) bool, onDelete func(*recordedRun)) (int, bool) {

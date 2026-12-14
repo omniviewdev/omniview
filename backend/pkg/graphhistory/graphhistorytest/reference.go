@@ -17,8 +17,9 @@ const (
 	// referenceStep is how far [Reference.Pass] moves the clock.
 	referenceStep = time.Millisecond
 	// eventQueueSize is how many events a reference holds for a handler that has not taken them yet, and brokenQueueSize how many it
-	// holds when it is broken to drop what comes past a bound.
-	eventQueueSize  = 1 << 16
+	// holds when it is broken to drop what comes past a bound or to wait for the handler: a reference that holds as many as it may keeps the
+	// environments of the commits that come after as overflowed, and never waits.
+	eventQueueSize  = 1 << 10
 	brokenQueueSize = 4
 	// settledSlip is how far a broken reference moves the instant an answer is complete up to.
 	settledSlip = 5000
@@ -53,12 +54,13 @@ type Reference struct {
 	now      int64
 	last     map[graphhistory.Population]int64
 	held     []frame
-	holding  map[graphhistory.Population]bool
+	holding  map[graphhistory.Population]int
 	staged   map[graphhistory.Population][]graphhistory.Upsert
 	named    map[graphhistory.Population]map[graphhistory.Ref]struct{}
 	graph    graph
 	actions  actionHistory
 	closed   bool
+	closing  bool
 	reads    int
 	given    int
 
@@ -67,6 +69,10 @@ type Reference struct {
 	stop    chan struct{}
 	done    chan struct{}
 	started bool
+	// spilled are the environments of the commits that came while the queue of events was full, each once, which spillMu guards: the handler is told that they
+	// overflowed when it has taken the events that it was given, and no commit is dropped or waits for it.
+	spillMu sync.Mutex
+	spilled []graphhistory.Environment
 }
 
 // frame is what the sink was given for one population, stamped when it was given.
@@ -102,18 +108,18 @@ func NewReference() *Reference { return newReference(mutNone) }
 
 func newReference(m mutation) *Reference {
 	capacity := eventQueueSize
-	if m == mutDropsPastBound {
+	if m == mutDropsPastBound || m == mutWaitsForHandler {
 		capacity = brokenQueueSize
 	}
 	return &Reference{
 		Backend: graphhistory.NewUnavailable(graphhistory.ReasonFile), mu: sync.Mutex{}, mutation: m,
 		level: graphhistory.PromptnessLive, now: referenceStart,
-		last: make(map[graphhistory.Population]int64), held: nil, holding: make(map[graphhistory.Population]bool),
+		last: make(map[graphhistory.Population]int64), held: nil, holding: make(map[graphhistory.Population]int),
 		staged: make(map[graphhistory.Population][]graphhistory.Upsert),
 		named:  make(map[graphhistory.Population]map[graphhistory.Ref]struct{}),
 		graph:  newGraph(m), actions: newActionHistory(), closed: false, reads: 0, given: 0,
 		handler: atomic.Pointer[func(graphhistory.Event)]{}, queue: make(chan graphhistory.Event, capacity),
-		stop: make(chan struct{}), done: make(chan struct{}), started: false,
+		stop: make(chan struct{}), done: make(chan struct{}), started: false, closing: false, spillMu: sync.Mutex{}, spilled: nil,
 	}
 }
 
@@ -125,10 +131,11 @@ func (r *Reference) tickLocked() int64 {
 	return r.now
 }
 
-// Advance makes time pass: the next frame is stamped later by d, to the microsecond.
+// Advance makes time pass: the next frame is stamped later by d, to the microsecond. A duration that is not positive passes none: the clock never goes back,
+// so that the stamps of the frames and the fences that Clock gives stay in the order they were given in.
 func (r *Reference) Advance(d time.Duration) {
 	r.mu.Lock()
-	r.now += d.Microseconds()
+	r.now += max(0, d.Microseconds())
 	r.mu.Unlock()
 }
 
@@ -136,20 +143,32 @@ func (r *Reference) Advance(d time.Duration) {
 func (r *Reference) Pass() { r.Advance(referenceStep) }
 
 // Hold holds back the frames of populations until the function that is returned is called. A population that is held commits nothing,
-// whatever the promptness, and the frames of every other commit as they would.
+// whatever the promptness, and the frames of every other commit as they would. A population that two calls hold is held until both of them have been released,
+// and a function that is called again releases nothing more. What a release lets commit is what the promptness commits: a live reference writes the frames that were
+// held back, and an economical one keeps them, with every other, until it is flushed.
 func (r *Reference) Hold(populations ...graphhistory.Population) func() {
 	r.mu.Lock()
 	for _, population := range populations {
-		r.holding[population] = true
+		r.holding[population]++
 	}
 	r.mu.Unlock()
+	var once sync.Once
 	return func() {
-		r.mu.Lock()
-		for _, population := range populations {
-			delete(r.holding, population)
-		}
-		r.mu.Unlock()
-		_ = r.Flush(context.Background())
+		once.Do(func() {
+			r.mu.Lock()
+			for _, population := range populations {
+				if r.holding[population] > 1 {
+					r.holding[population]--
+				} else {
+					delete(r.holding, population)
+				}
+			}
+			live := r.level == graphhistory.PromptnessLive && !r.is(mutLiveNeedsFlush)
+			r.mu.Unlock()
+			if live {
+				_ = r.Flush(context.Background())
+			}
+		})
 	}
 }
 
@@ -165,23 +184,37 @@ func (r *Reference) SetEventHandler(handler func(graphhistory.Event)) {
 	}
 }
 
-// deliver calls the handler for every event, in the order they were queued, and ends when the reference is closed.
+// deliver calls the handler for every event, in the order they were queued, and then for the environments of the commits that did not fit in the queue, and ends
+// when the reference is closed.
 func (r *Reference) deliver() {
 	defer close(r.done)
 	for {
 		select {
 		case event := <-r.queue:
 			r.tell(event)
+			r.tellSpilled()
 		case <-r.stop:
 			for {
 				select {
 				case event := <-r.queue:
 					r.tell(event)
 				default:
+					r.tellSpilled()
 					return
 				}
 			}
 		}
+	}
+}
+
+// tellSpilled tells the handler that the environments of the commits that came while its queue was full overflowed: it names no population of them.
+func (r *Reference) tellSpilled() {
+	r.spillMu.Lock()
+	spilled := r.spilled
+	r.spilled = nil
+	r.spillMu.Unlock()
+	if len(spilled) > 0 {
+		r.tell(committed(nil, spilled))
 	}
 }
 
@@ -210,7 +243,7 @@ func (r *Reference) Clock() graphhistory.Instant {
 
 // checkFrameLocked refuses a call about a population that no frame can carry or that the reference has not been told of.
 func (r *Reference) checkFrameLocked(population graphhistory.Population) error {
-	if r.closed {
+	if r.closed || r.closing {
 		return graphhistory.ErrClosed
 	}
 	if err := population.Validate(); err != nil {
@@ -243,6 +276,9 @@ func (r *Reference) BeginSnapshot(population graphhistory.Population) error {
 // the listing. A part of a listing that is not open is not recorded.
 func (r *Reference) SnapshotPart(population graphhistory.Population, upserts []graphhistory.Upsert) error {
 	if err := validateUpserts(upserts); err != nil {
+		return err
+	}
+	if err := r.inScope(population, upserts, nil); err != nil {
 		return err
 	}
 	return r.accept(frame{
@@ -293,6 +329,9 @@ func (r *Reference) Update(population graphhistory.Population, upserts []graphhi
 			return err
 		}
 	}
+	if err := r.inScope(population, upserts, removes); err != nil {
+		return err
+	}
 	return r.accept(frame{
 		population: population, stamp: 0, kind: frameUpdate, complete: false, upserts: upserts, removes: removes, named: nil,
 	}, nil)
@@ -321,6 +360,19 @@ func validateUpserts(upserts []graphhistory.Upsert) error {
 	return nil
 }
 
+// inScope refuses a frame that holds a resource of another scope than the population that holds it, when the population has one: a population with an empty
+// scope holds every scope of its type. No frame can carry such a resource, so that the graph never writes in a scope that the event of its commit does not name.
+func (r *Reference) inScope(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	if population.Scope == "" || r.is(mutFramesIgnoreScope) {
+		return nil
+	}
+	if slices.ContainsFunc(upserts, func(u graphhistory.Upsert) bool { return u.Scope != population.Scope }) ||
+		slices.ContainsFunc(removes, func(rm graphhistory.Remove) bool { return rm.Scope != population.Scope }) {
+		return invalid("the scope of a resource is the scope of the population that holds it")
+	}
+	return nil
+}
+
 // accept stamps a frame and commits it when the sink commits as it comes, or holds it. A frame that continues or ends a listing is checked,
 // and filled in, by prepare, which runs under the lock and says whether the frame is recorded: one of a listing that is not open is not.
 func (r *Reference) accept(f frame, prepare func(*frame) bool) error {
@@ -337,7 +389,7 @@ func (r *Reference) accept(f frame, prepare func(*frame) bool) error {
 	r.given++
 	r.last[f.population] = f.stamp
 	r.noteNamedLocked(&f)
-	commits := r.level == graphhistory.PromptnessLive && !r.holding[f.population] && !r.is(mutLiveNeedsFlush)
+	commits := r.level == graphhistory.PromptnessLive && r.holding[f.population] == 0 && !r.is(mutLiveNeedsFlush)
 	if !commits {
 		r.held = append(r.held, f)
 		r.mu.Unlock()
@@ -381,6 +433,9 @@ func (r *Reference) applyLocked(frames []frame) []graphhistory.Population {
 	for i := range frames {
 		f := &frames[i]
 		environment := r.graph.environments[f.population.Environment]
+		if r.refusedLocked(f, environment) {
+			continue
+		}
 		if environment.start == 0 {
 			environment.start = f.stamp
 		}
@@ -390,6 +445,19 @@ func (r *Reference) applyLocked(frames []frame) []graphhistory.Population {
 		}
 	}
 	return changed
+}
+
+// refusedLocked reports whether the frame of a commit is refused: a horizon moved past its stamp, so that it would give back a version of the history that expired. The
+// population is told to list again, as the seam says of a frame that the history has expired the time of. A reference that is broken to write it anyway gives the
+// version back.
+func (r *Reference) refusedLocked(f *frame, held *environment) bool {
+	if f.stamp > held.cut || r.is(mutExpireAdmitsQueuedFrames) {
+		return false
+	}
+	r.sendLocked(graphhistory.Event{
+		Kind: graphhistory.EventRelist, Population: f.population, Relist: graphhistory.RelistStale, Err: nil, Populations: nil, Overflow: nil,
+	})
+	return true
 }
 
 func committed(populations []graphhistory.Population, overflow []graphhistory.Environment) graphhistory.Event {
@@ -425,9 +493,35 @@ func (r *Reference) announce(changed []graphhistory.Population) {
 		}
 		return
 	}
+	if r.is(mutWaitsForHandler) {
+		// A sink that waits for room in the queue of its events holds a frame call up for a handler that does not return.
+		select {
+		case r.queue <- event:
+		case <-r.stop:
+		}
+		return
+	}
+	r.spillMu.Lock()
+	defer r.spillMu.Unlock()
 	select {
 	case r.queue <- event:
-	case <-r.stop:
+	default:
+		r.spillLocked(&event)
+	}
+}
+
+// spillLocked keeps the environments of a commit that did not fit in the queue of events, each once, for the handler to be told that they overflowed: a commit is
+// never lost and never waits.
+func (r *Reference) spillLocked(event *graphhistory.Event) {
+	for _, population := range event.Populations {
+		if !slices.Contains(r.spilled, population.Environment) {
+			r.spilled = append(r.spilled, population.Environment)
+		}
+	}
+	for _, handle := range event.Overflow {
+		if !slices.Contains(r.spilled, handle) {
+			r.spilled = append(r.spilled, handle)
+		}
 	}
 }
 
@@ -462,7 +556,7 @@ func (r *Reference) Flush(ctx context.Context) error {
 func (r *Reference) releaseLocked() []frame {
 	var keep, commit []frame
 	for i := range r.held {
-		if r.holding[r.held[i].population] {
+		if r.holding[r.held[i].population] > 0 {
 			keep = append(keep, r.held[i])
 		} else {
 			commit = append(commit, r.held[i])
@@ -472,11 +566,27 @@ func (r *Reference) releaseLocked() []frame {
 	return commit
 }
 
-// Close commits what is held, ends the observation of every population that is observed, and ends the reference: every call after it is
-// [graphhistory.ErrClosed].
+// Close refuses new frames, commits what was accepted, whatever a hold keeps back, ends the observation of every population that is observed, and ends the
+// reference: every call after it is [graphhistory.ErrClosed]. A call whose context has ended changes nothing and says so, and the call that follows it goes
+// on, so that a close that returns nil has committed every frame that it was given.
 func (r *Reference) Close(ctx context.Context) error {
-	if err := r.Flush(ctx); err != nil && r.closedNow() {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	r.closing = true
+	clear(r.holding)
+	r.mu.Unlock()
+	if err := r.Flush(ctx); err != nil {
+		if r.closedNow() {
+			return nil
+		}
+		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -668,6 +778,8 @@ func referenceHarness(m mutation) Harness {
 				test.Cleanup(func() {
 					_ = ref.Close(context.Background())
 					ref.wait()
+					// A reference that is closed is no fixture any more: Pass does not move its clock, and the harness does not keep its graph.
+					opened = slices.DeleteFunc(opened, func(known *Reference) bool { return known == ref })
 				})
 			}
 			return ref

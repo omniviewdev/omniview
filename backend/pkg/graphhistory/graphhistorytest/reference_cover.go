@@ -2,6 +2,7 @@ package graphhistorytest
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -43,12 +44,49 @@ func (r *Reference) runsLocked(id graphhistory.Population) []interval {
 	return merged
 }
 
-// coveredThroughout reports whether one period contains every instant of [first, after). A window that holds no instant is covered.
+// coveredThroughout reports whether one period contains every instant of [first, after). A window that holds no instant is covered. An end of zero is
+// no end: the window goes on to the largest instant, which only a period of observation that has not ended holds.
 func coveredThroughout(runs []interval, first, after int64) bool {
-	if first >= after {
+	if after != 0 && first >= after {
 		return true
 	}
-	return slices.ContainsFunc(runs, func(run interval) bool { return run.from <= first && (run.to == 0 || after <= run.to) })
+	return slices.ContainsFunc(runs, func(run interval) bool {
+		return run.from <= first && (run.to == 0 || (after != 0 && after <= run.to))
+	})
+}
+
+// past is the end, exclusive, of a window whose last instant is at: the instant after it, and zero for the largest instant there is, which none
+// follows. A reference that is broken to add one to it wraps to an end before the start, and takes the window for one that holds no instant.
+func (r *Reference) past(at int64) int64 {
+	if at == math.MaxInt64 && !r.is(mutCoverageEndWraps) {
+		return 0
+	}
+	return at + 1
+}
+
+// judgedFrom is the first instant of a window that a read judges: the history of an environment starts at its start, and a gap in the observation of a
+// population before it went with the history that expired, so it is not judged. A reference that is broken to judge from the instant that the read names
+// counts such a gap, and takes a window that reaches back to the start of the history for one that holds it.
+func (r *Reference) judgedFrom(first, start int64) int64 {
+	if r.is(mutHistoryCountsExpiredGaps) {
+		return first
+	}
+	return max(first, start)
+}
+
+// retained reports whether an environment lost history to the horizon of an expiry or the fence of a clear: its history starts at the cut, after its first
+// write.
+func retained(held *environment) bool { return held.start != 0 && held.cut >= held.start }
+
+// dependsLocked is the population that a read of a resource depends on: the one whose frame wrote it or, when the allow list admits only some scopes of that
+// population (a population with an empty scope holds every scope of its type), the scope of the resource, which has the observation of the whole. A
+// reference that is broken to depend on the writer alone loses the gap in the observation of a population that the list holds one scope of.
+func (r *Reference) dependsLocked(allow []graphhistory.Population, ref graphhistory.Ref) graphhistory.Population {
+	written := r.populationOfLocked(ref)
+	if covered(allow, written) || r.is(mutScopedAllowLosesWideGap) {
+		return written
+	}
+	return populationOfRef(ref)
 }
 
 // markLocked returns the start of the gap in which an instant noticed in a population lies: the last instant at which the population was

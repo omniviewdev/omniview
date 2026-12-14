@@ -20,11 +20,15 @@ func kinds(result graphhistory.ChangesResult) map[string]string {
 	return named
 }
 
-// wantKinds says what a page of changes must hold.
+// wantKinds says what a page of changes must hold: each of the changes of the window, and each of them once.
 func wantKinds(t T, what string, result graphhistory.ChangesResult, want map[string]string) {
 	t.Helper()
-	if got := kinds(result); !maps.Equal(got, want) {
+	got := kinds(result)
+	switch entries := len(result.Nodes) + len(result.Links); {
+	case !maps.Equal(got, want):
 		t.Errorf("%s: the changes are %v, and not %v", what, got, want)
+	case entries != len(want):
+		t.Errorf("%s: the page holds %d changes, and not the %d of the window, each once", what, entries, len(want))
 	}
 }
 
@@ -49,6 +53,8 @@ func sentenceChangesWindow(t T, harness Harness) {
 	k.list(widgets, upsert("", nameW0, "1"))
 	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, true)))
 	k.settle()
+	// The history starts with its first change, and the end of a window is part of it: the window that ends at that instant holds the change.
+	first := k.history(allow, widgets, nameW0).Versions[0].From
 	begin := k.b.Clock()
 	k.change(widgets, nameW0, "2")
 	k.settle()
@@ -78,6 +84,7 @@ func sentenceChangesWindow(t T, harness Harness) {
 
 	// A resource alone has the changes of itself.
 	wantKinds(t, "a resource alone", k.changes(allow, w0, 0, 0, begin, end, 0, ""), map[string]string{nameW0: changeModified})
+	wantKinds(t, "the window that ends at the first instant of the history", k.changes(allow, w0, 0, 0, "", first, 0, ""), map[string]string{nameW0: changeAdded})
 }
 
 // instantsOf lists the instants of the changes of resources.

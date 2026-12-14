@@ -89,6 +89,34 @@ const (
 	mutStatementNoEndGap
 	mutStatementEdgesUnmarked
 
+	// The mutations that the review of the kit added, each of them a way of being wrong that a sentence did not notice before.
+	mutChangesRepeatsInWindow
+	mutCatalogRepeatsEntries
+	mutFindNeverEnds
+	mutFindFreezes
+	mutHistoryNeverEnds
+	mutHistoryNotFoundAfterChange
+	mutHistoryOverstatesSettled
+	mutStatementWritesThenRefuses
+	mutExpireCountsNothing
+	mutAbandonForgetsFence
+	mutAbandonRestoresRuns
+
+	// The mutations that the review of the reference added, each of them a way of being wrong that the reference had.
+	mutChangesEndAtStartIsEmpty
+	mutFindRemovedKeepsQuiet
+	mutHistoryCountsExpiredGaps
+	mutScopedAllowLosesWideGap
+	mutStatementIgnoresUnknownProps
+	mutStatementStartNeedsEnv
+	mutStatementCoverageOfNodesOnly
+	mutStatementBoundsBeforeCount
+	mutNeighbourhoodDepthPerSweep
+	mutCoverageEndWraps
+	mutFramesIgnoreScope
+	mutWaitsForHandler
+	mutExpireAdmitsQueuedFrames
+
 	// The mutations of maintenance: what an expiry and a clear do to the graph, and what a read sees while a pass is under way.
 	mutExpireKeepsGraph
 	mutClearKeepsGraph
