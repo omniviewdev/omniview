@@ -24,6 +24,7 @@ import * as dataViewModule from '../components/DataView/DataView.examples';
 import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
+import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
@@ -31,6 +32,7 @@ import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
+import * as gaugeModule from '../components/Gauge/Gauge.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
@@ -138,6 +140,7 @@ export const partExamples = {
   DiffEditor: diffEditorModule,
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
+  Donut: donutModule,
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
   FacetLabel: facetLabelModule,
@@ -145,6 +148,7 @@ export const partExamples = {
   FileButton: fileButtonModule,
   FilterList: filterListModule,
   FormActions: formActionsModule,
+  Gauge: gaugeModule,
   GraphCanvas: graphCanvasModule,
   Guide: guideModule,
   HistoryList: historyListModule,

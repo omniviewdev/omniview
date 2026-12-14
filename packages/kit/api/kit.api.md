@@ -927,6 +927,30 @@ export type DisclosureProps = {
 } & ExpandState & DataAttributes;
 
 // @public
+export function Donut(input: DonutProps): JSX.Element;
+
+// @public (undocumented)
+export type DonutPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone: ChipTone | DataColor;
+    readonly valueText?: string | undefined;
+};
+
+// @public (undocumented)
+export type DonutProps = {
+    readonly label: string;
+    readonly parts: readonly DonutPart[];
+    readonly center?: string | undefined;
+    readonly centerNote?: string | undefined;
+    readonly size?: DonutSize | undefined;
+    readonly legend?: 'column' | 'row' | undefined;
+} & DataAttributes;
+
+// @public
+export type DonutSize = 96 | 128 | 160;
+
+// @public
 export type EditorCompletion = (request: EditorCompletionRequest) => readonly EditorCompletionItem[] | PromiseLike<readonly EditorCompletionItem[]>;
 
 // @public
@@ -1251,6 +1275,23 @@ export type FormCancel = {
     readonly label: string;
     readonly onSelect: () => void;
 };
+
+// @public
+export function Gauge(input: GaugeProps): JSX.Element;
+
+// @public (undocumented)
+export type GaugeProps = {
+    readonly label: string;
+    readonly value: number;
+    readonly max?: number | undefined;
+    readonly valueText?: string | undefined;
+    readonly note?: string | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly size?: GaugeSize | undefined;
+} & DataAttributes;
+
+// @public
+export type GaugeSize = 120 | 160;
 
 // @public
 export function GraphCanvas(props: GraphCanvasProps): JSX.Element;

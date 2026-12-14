@@ -130,6 +130,26 @@ export const entries = {
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
     ],
   },
+  Donut: {
+    category: 'Primitives',
+    summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
+    guidance: [
+      'Name the donut with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText.',
+      'Put the figure that matters in center, such as “18/22”, and a muted word under it in centerNote, such as “healthy”. A part of zero has no arc and keeps its item in the key; parts that add up to nothing draw the empty track.',
+      'The donut is one image named by its label, its middle and each part’s words, figure and share, which add up to 100; each arc’s tip says the same. Ask for the key with legend: column beside the ring, row under it.',
+      'Sizes are 96, 128 (the default) and 160. For the parts of a whole in a row or a table cell use StackBar; for one amount against a scale use Gauge or Meter.',
+    ],
+  },
+  Gauge: {
+    category: 'Primitives',
+    summary: 'One amount against a scale as a half ring, with the value and a note under the arch: reservation, a score, addresses in use.',
+    guidance: [
+      'Name the gauge with label; it draws no heading, so put it in a card or a row that has one. Give value in the unit of max, which is 100 by default, for a percent. Put the value in your words in valueText and what the scale is in note, such as “of 42 vCPU”.',
+      'The gauge does not decide what a level means: give the tone your thresholds say, success, warning or error, or a data hue. Without one it is the accent.',
+      'An amount beyond the scale fills the arc; one at or below zero draws none. A value that is not a number is no reading: a muted dash, never a zero.',
+      'Sizes are 120 and 160 (the default). For an amount against a bound in a row or a table cell use Meter.',
+    ],
+  },
   Legend: {
     category: 'Primitives',
     summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
