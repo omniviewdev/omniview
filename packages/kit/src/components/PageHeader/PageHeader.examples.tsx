@@ -44,7 +44,7 @@ export const ListWithCreate = () => (
   />
 );
 
-/** A resource page: breadcrumb, the tile of its kind, the one h1, the state first and then four facts, and the whole lane. The header is 84 px. */
+/** A resource page: breadcrumb, the tile of its kind beside the title and the identity line, the one h1, the state first and then four facts, and the whole lane. The header is 80 px. */
 export const Detail = () => (
   <PageHeader
     path={path}

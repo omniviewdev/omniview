@@ -90,7 +90,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
 }
 
 /**
- * The one line that leads an overview (design 12 FS1): "Available · 3/3 ready · up to date". Its parts are a status, a bold value with
+ * A compact line of statuses, values and facts: "Available · 3/3 ready · up to date". Its parts are a status, a bold value with
  * what it counts, and plain text, in the order given, with a muted dot between them that assistive technology skips. It is 24 px high
  * at least, wraps when the line is long, and is a group named by the caller. A tone colours a value or a text; the words still say what
  * it is. With no items it draws nothing. Props are closed: no `className`, no `style`; `data-*` passes through.

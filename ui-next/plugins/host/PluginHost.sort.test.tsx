@@ -93,7 +93,7 @@ const sprocketPage: DetailPageV1 = {
       state: { kind: 'ready' },
       refreshing: false,
       refresh: async () => undefined,
-      view: { state: { role: 'running', label: 'Running' }, facts: [], tabs: { overview: { kind: 'overview', summary: [], sections: [] } } },
+      view: { state: { role: 'running', label: 'Running' }, facts: [], tabs: { overview: { kind: 'overview', sections: [] } } },
     },
   }),
 };

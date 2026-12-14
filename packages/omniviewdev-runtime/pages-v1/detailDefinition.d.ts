@@ -14,7 +14,6 @@ import type {
   PageOperation,
   StackBarPart,
   StatItem,
-  StatusSummaryItem,
   TagItem,
 } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
@@ -231,8 +230,7 @@ export type DetailOutlet = { readonly point: string; readonly context: Readonly<
 export type DetailTabContent =
   | {
     readonly kind: 'overview';
-    /** The one line that leads the first screen ("Running · 2/2 ready · up to date": design 12 FS1). */
-    readonly summary?: readonly StatusSummaryItem[] | undefined;
+    /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
     readonly sections: readonly DetailSection[];
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */
     readonly outlets?: readonly DetailOutlet[] | undefined;

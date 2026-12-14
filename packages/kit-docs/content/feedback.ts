@@ -107,7 +107,7 @@ export const entries = {
       'Give each value a label that says what it is and the value as a number (grouped by thousands) or its short text, such as “9.2k” or “37%”. Put the unit in unit, not in the value, so the number keeps its size and the unit stays muted. Put what the value is made of or compared with in note: “32 segments · 9 zones”, “+18% vs yesterday”.',
       'A value that is not known is absent or null: it is drawn as the dash of MissingValue, never as a zero. A tone colours the value only; the label still says what the value is.',
       'A trend is the recent samples of the value, drawn as a Sparkline under it; its label says what the line is and what it spans. A StatStrip draws trends only when every value has one, so the values of a row line up.',
-      'Name the StatStrip with label. It fits as many columns as there is room for at 140 px; columns fixes 2 to 6 of them, and they step down when the strip is narrow. For facts with labels in rows use KeyValue; for the one line that leads an overview use StatusSummary.',
+      'Name the StatStrip with label. It fits as many columns as there is room for at 140 px; columns fixes 2 to 6 of them, and they step down when the strip is narrow. For facts with labels in rows use KeyValue; for a compact line of statuses, values and facts use StatusSummary.',
     ],
   },
   BarList: {

@@ -43,7 +43,6 @@ import type { StackBarPart } from '@omniviewdev/kit';
 import type { StatItem } from '@omniviewdev/kit';
 import type { StatusRefinement } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
-import type { StatusSummaryItem } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { Value } from '@omniviewdev/runtime/ui/v2';
@@ -330,7 +329,6 @@ export type DetailTab = {
 export type DetailTabContent =
 | {
     readonly kind: 'overview';
-    readonly summary?: readonly StatusSummaryItem[] | undefined;
     readonly sections: readonly DetailSection[];
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }

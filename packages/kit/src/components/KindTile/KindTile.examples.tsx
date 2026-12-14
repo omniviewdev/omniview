@@ -9,6 +9,9 @@ export const Blue = () => <KindTile icon="box" tone="blue" />;
 /** The 16 px tile of a dense tree: the glyph stays 16 px, the box shrinks to it. */
 export const Small = () => <KindTile icon="box" tone="blue" size={16} />;
 
+/** The 32 px tile that a page header with an identity line draws beside its title and that line: the glyph is 24 px. */
+export const Large = () => <KindTile icon="box" tone="blue" size={32} />;
+
 /** The whole tone scale: the icon role and the seven brand hues. */
 export const AllTones = () => (
   <Stack direction="row" gap={8}>

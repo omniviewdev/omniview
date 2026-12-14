@@ -5,8 +5,8 @@ import styles from './KindTile.module.css';
 
 /** The colour of the glyph: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). */
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
-/** The box in pixels: 20 beside a name in a list, 16 in a dense tree, 24 in a card. The glyph inside is 16 px in the first two and 20 in the last. */
-export type KindTileSize = 16 | 20 | 24;
+/** The box in pixels: 20 beside a name in a list, 16 in a dense tree, 24 in a card, 32 beside the two lines of a page header. The glyph inside is 16 px in the first two, 20 in the third and 24 in the last. */
+export type KindTileSize = 16 | 20 | 24 | 32;
 /** How a visual's image is drawn: a monochrome glyph tinted by the tone (`mask`), or full-colour artwork (`image`). */
 export type TileVisualMode = 'mask' | 'image';
 
@@ -95,7 +95,7 @@ function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefin
 export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabel, badge, ...rest }: KindTileProps) {
   return (
     <span {...dataAttributes(rest)} className={styles.root} aria-hidden={visualLabel ? undefined : true} data-ov-tone={visual?.tone ?? tone} data-ov-size={size}>
-      <Art visual={visual} fallback={icon} size={size === 24 ? 20 : 16} />
+      <Art visual={visual} fallback={icon} size={size === 32 ? 24 : size === 24 ? 20 : 16} />
       {badge === undefined ? null : (
         <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'}>
           <Art visual={badge} fallback={badge.fallback} size={12} />

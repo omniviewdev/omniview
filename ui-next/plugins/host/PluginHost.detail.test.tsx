@@ -36,7 +36,6 @@ const view = (): DetailView => ({
   tabs: {
     overview: {
       kind: 'overview',
-      summary: [{ status: { role: 'running', label: 'Running' } }, { value: '2/2', label: 'ready' }],
       sections: [
         { id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] },
         { id: 'empty', kind: 'kv', title: 'Nothing here', rows: [] },
@@ -173,14 +172,15 @@ describe('a link of a list row to a detail page', () => {
 });
 
 describe('the detail page of a route', () => {
-  it('draws the header, the strip and the Overview from the object: the state, the facts, the commands, the summary, the sections with something to say, the aside and the tab count', () => {
+  it('draws the header, the strip and the Overview from the object: the state, the facts, the commands, the sections with something to say, the aside and the tab count', () => {
     mount({ link: deep('alpha') });
 
     expect(selectedTab()).toHaveAccessibleName(/alpha · Sprocket/);
     expect(screen.getByRole('heading', { level: 1, name: 'alpha' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Scale' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'alpha status' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
+    // The first section is the first thing under the strip: no line comes with the data and moves it.
+    expect(document.querySelector('[data-detail-part="main"]')?.firstElementChild?.firstElementChild).toHaveAttribute('data-detail-section', 'details');
     expect(screen.queryByRole('heading', { name: 'Nothing here' })).toBeNull();
     expect(within(screen.getByRole('group', { name: 'Labels' })).getByText('app')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Notes\s*2/ })).toBeInTheDocument();

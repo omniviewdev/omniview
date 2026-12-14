@@ -17,6 +17,12 @@
     color: var(--_tone);
   }
 
+  .root[data-ov-size='32'] {
+    width: 32px;
+    height: 32px;
+    vertical-align: calc((1cap - 24px) / 2);
+  }
+
   .root[data-ov-size='24'] {
     width: 24px;
     height: 24px;
@@ -61,6 +67,11 @@
   .mask[data-ov-size='20'] {
     width: 20px;
     height: 20px;
+  }
+
+  .mask[data-ov-size='24'] {
+    width: 24px;
+    height: 24px;
   }
 
   /* The corner mark: 8 px of art in a 1 px ring of the surface colour, over the glyph's corner and outside the layout. */

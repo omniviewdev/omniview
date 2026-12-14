@@ -277,6 +277,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Neutral: { glyphs: ['box'], tones: ['neutral'], sizes: ['20'] },
   Blue: { glyphs: ['box'], tones: ['blue'], sizes: ['20'] },
   Small: { glyphs: ['box'], tones: ['blue'], sizes: ['16'] },
+  Large: { glyphs: ['box'], tones: ['blue'], sizes: ['32'] },
   AllTones: { glyphs: Array.from({ length: 8 }, () => 'box'), tones: [...TONES], sizes: Array.from({ length: 8 }, () => '20') },
   DistinctKinds: { glyphs: ['box', 'server', 'folder-tree', 'layers'], tones: ['blue', 'blue', 'blue', 'blue'], sizes: ['20', '20', '20', '20'] },
 };

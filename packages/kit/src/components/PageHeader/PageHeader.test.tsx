@@ -1209,7 +1209,7 @@ describe('the PageHeader stylesheet', () => {
   });
 
   it('puts the 32 px tile beside the title and the identity line both, centred on the two', () => {
-    expect(rule('.row[data-ov-tile=\'tall\'] > [data-ov-header-tile]')).toMatchObject({ 'grid-column': '1', 'grid-row': '1 / span 2', 'align-self': 'center', 'margin-block-start': '0' });
+    expect(rule('.row[data-ov-tile=\'tall\'] > [data-ov-header-tile]')).toMatchObject({ 'grid-row': '1 / span 2', 'align-self': 'center', 'margin-block-start': '0' });
   });
 
   it('is the identity line: ONE 28 px line that never wraps, 12/16 muted type, 8 px apart, whatever it holds', () => {

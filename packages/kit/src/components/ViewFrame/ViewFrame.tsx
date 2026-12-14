@@ -22,6 +22,7 @@ export type ViewFrameProps = {
  * tab changes. While the body is scrolled a 1 px rule shows at the chrome's bottom edge (drawn over its own air, so nothing moves). The frame fills its parent and shrinks inside it (a pane:
  * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The frame owns its 12 px inline inset and
  * the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. The parent adds no inline inset (the host's `frame` layout).
+ * The header has 12 px under it, or 2 when a strip follows: the strip's own 6 px of air make the 8 px between the header's last line and the faces.
  *
  * Build a large view with this, not with a scrolling page: put the title, the actions and the tabs in `header` and `tabs`, the active section in `children`. A section that is itself a
  * virtualized table sets `fill` and lets the table scroll; a section that is a document leaves `fill` off and the frame scrolls it. Never nest a second scroller around a section.
@@ -112,7 +113,7 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="view-frame">
       {!hasChrome ? null : (
-        <div ref={chrome} className={styles.chrome} data-ov-part="view-frame-chrome">
+        <div ref={chrome} className={styles.chrome} data-ov-part="view-frame-chrome" data-ov-tabs={tabs === undefined ? undefined : ''}>
           {header === undefined ? null : <div className={styles.header} data-ov-part="view-frame-header">{header}</div>}
           {tabs === undefined ? null : <div className={styles.tabs} data-ov-part="view-frame-tabs">{tabs}</div>}
         </div>

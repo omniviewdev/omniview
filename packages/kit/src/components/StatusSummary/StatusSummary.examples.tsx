@@ -2,7 +2,7 @@ import { StatusSummary } from '@omniviewdev/kit';
 import { REPEATED_STARTUP_FAILURE } from '../Status/exampleRefinement';
 import styles from './StatusSummary.examples.module.css';
 
-/** The line that leads an overview: a status, a bold value with what it counts, plain facts, a muted dot between the parts. */
+/** A line of statuses and facts: a status, a bold value with what it counts, plain facts, a muted dot between the parts. */
 export const OverviewLine = () => (
   <StatusSummary
     label="orders-api status"

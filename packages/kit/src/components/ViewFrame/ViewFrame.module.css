@@ -41,6 +41,11 @@
     padding-block-end: var(--ov-spacing-12);
   }
 
+  /* With a strip under it the strip's own 6 px of air are most of the gap, so the faces stand 8 px under the header's last line and not 18. */
+  .chrome[data-ov-tabs] > .header {
+    padding-block-end: var(--ov-spacing-2);
+  }
+
   .tabs {
     min-inline-size: 0;
   }

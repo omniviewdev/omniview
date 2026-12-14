@@ -129,7 +129,6 @@ function viewOf(name: string, group: string, controls: Controls): DetailView {
     tabs: {
       overview: {
         kind: 'overview',
-        summary: [{ status: { role: 'running', label: 'Running' } }, { value: `${String(controls.replicas)}/${String(controls.replicas)}`, label: 'ready' }, { text: 'up to date' }, { text: 'last change 3 days ago' }],
         sections: sectionsOf(group, controls),
       },
       parts: { kind: 'custom', content: <Text>{`The parts of ${name} are listed in the Overview.`}</Text> },

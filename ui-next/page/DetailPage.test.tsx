@@ -61,12 +61,14 @@ it('uses the object\'s visual only while showing its authorized view', () => {
   const tile = container.querySelector('[data-ov-header-tile]');
   const glyph = () => tile?.querySelector('svg')?.getAttribute('data-ov-glyph');
   expect(glyph()).toBe('box');
+  // The identity line is there from the first frame, so the tile beside it is the same 32 px one before the object arrives and after.
+  expect(tile).toHaveAttribute('data-ov-size', '32');
   expect(screen.queryByText('Assembly')).toBeNull();
 
   rerender(drawn(page(source({ kind: 'ready' }, shown))));
   expect(glyph()).toBe('layers');
   expect(tile).toHaveAttribute('data-ov-tone', 'teal');
-  expect(tile).toHaveAttribute('data-ov-size', '20');
+  expect(tile).toHaveAttribute('data-ov-size', '32');
   expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
   expect(screen.getByText('Assembly')).toBeInTheDocument();
   expect(screen.getByText('Running')).toBeInTheDocument();
