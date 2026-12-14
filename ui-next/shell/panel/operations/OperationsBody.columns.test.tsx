@@ -9,7 +9,7 @@ import { createActivityFeed, type ActivityRecordLike } from '../activity';
 import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
 import { OperationsBody } from './OperationsBody';
-import { names, T0, task } from './testing';
+import { names, T0, task, units } from './testing';
 
 // The columns a person chose for the Operations tool, which no plugin owns: the host keeps them under `host:operations`. The Columns command is in the column of tools at the left of the tool's body, as the mock puts a tool's
 // commands (`.panel__tools`); the table draws the layout the host holds from its first frame, and a choice costs the table what the kit's table says it costs (docs/ui-next/optimisations.md G-C1 to G-C13). jsdom lays nothing out:
@@ -81,7 +81,7 @@ function mount(feed: readonly ActivityRecordLike[], { document, answered = true,
     </Profiler>
   );
   const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider> : body);
-  return { view, backend, layouts, commits };
+  return { view, backend, layouts, commits, control };
 }
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
@@ -173,6 +173,22 @@ describe('the columns the host holds for the Operations tool', () => {
     expect(held.cells.get('operation')).toBe(3);
     expect(held.cells.get('source')).toBeUndefined();
     expect(held.cells.get('started')).toBeUndefined();
+  });
+
+  it('draws the one row that changed and no other, in the columns that are drawn: the table is handed the columns and the layout it had', () => {
+    const { control, commits } = mount(records(3), { document: stored(HIDING) });
+    const before = lastTable();
+    held.cells.clear();
+    commits.length = 0;
+
+    act(() => {
+      control.push(control.feed.getSnapshot().map((record) => (record.id === 't1' ? { ...record, presentation: { ...record.presentation, progress: units('9', '14', 'files') } } : record)));
+    });
+
+    expect(commits).toEqual(['update']);
+    expect(lastTable().columns).toBe(before.columns);
+    expect(lastTable().layout).toBe(before.layout);
+    expect(Object.fromEntries(held.cells)).toEqual({ operation: 1, target: 1, state: 1, progress: 1, actions: 1 });
   });
 
   it('holds the drawing while the first read of the host is out, then draws the layout it answers with and never the declared columns first', () => {

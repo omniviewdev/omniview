@@ -174,6 +174,23 @@ describe('the columns the host holds for the Problems tool', () => {
     expect(held.cells.get('source')).toBeUndefined();
   });
 
+  it('draws the one row that changed and no other, in the columns that are drawn: the table is handed the columns and the layout it had', () => {
+    const rows = conditions(3);
+    const { problems, commits } = mount(rows, { document: stored(HIDING) });
+    const before = lastTable();
+    held.cells.clear();
+    commits.length = 0;
+
+    act(() => {
+      problems.set('p', rows.map((row, index) => (index === 1 ? { ...row, label: 'Another label' } : row)));
+    });
+
+    expect(commits).toEqual(['update']);
+    expect(lastTable().columns).toBe(before.columns);
+    expect(lastTable().layout).toBe(before.layout);
+    expect(Object.fromEntries(held.cells)).toEqual({ condition: 1, target: 1, open: 1 });
+  });
+
   it('applies them to the table that has the fix commands as well: it is the same list under the same ids', () => {
     mount([condition('f', { fixes: [{ label: 'Restart the plugin', run: vi.fn() }] }), ...conditions(2)], { document: stored(HIDING) });
     expect(headers()).toEqual(['Condition', 'Target', 'Actions']);
