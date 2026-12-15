@@ -570,6 +570,219 @@ func TestMaxSampleAgeAndWindowPartitionReuse(t *testing.T) {
 	})
 }
 
+func TestUnionCannotExhaustAnotherReadersPointBudget(t *testing.T) {
+	const points = signals.MaxPoints/2 + 1
+	for _, tc := range []struct {
+		name  string
+		step  int64
+		calls int
+	}{
+		{"grid fits one series per call", time.Millisecond.Microseconds(), 2},
+		{"unknown density splits after admission", 0, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, fake := setup(t, "cpu")
+				warm(t, h)
+				frames := map[string]signals.Frame{"a": seriesOf(t, pods("a")[0], points), "b": seriesOf(t, pods("b")[0], points)}
+				fake.OnQuery(func(_ context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+					var answer signals.QueryResponse
+					for _, s := range q.Subjects {
+						answer.Frames = append(answer.Frames, frames[s.Subject.Reference.Address.ID])
+					}
+					return answer, nil
+				})
+				ask := func(id string) <-chan queryReply {
+					q := current(id, "cpu")
+					from := micro(-time.Hour)
+					to := from + (points-1)*time.Millisecond.Microseconds()
+					q.Window = signals.ReadWindow{Range: &signals.Window{From: from, To: to, Step: tc.step}}
+					return start(t.Context(), h, host(), q)
+				}
+				a, b := ask("a"), ask("b")
+				synctest.Wait()
+				for _, ch := range []<-chan queryReply{a, b} {
+					got := <-ch
+					require.NoError(t, got.err)
+					require.Equal(t, points, got.answer.Frames[0].Rows)
+				}
+				require.Len(t, fake.Queries(), tc.calls)
+			})
+		})
+	}
+}
+
+func TestSubjectTableBytesBoundTheUnionBeforeCallingTheProvider(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ids := make([]string, signals.MaxSignals)
+		for i := range ids {
+			ids[i] = "id" + strconv.Itoa(i)
+		}
+		h, fake := setup(t, ids...)
+		warm(t, h)
+		// The ID occurs in both the address and its key, once per signal. Each reader's table fits,
+		// but sending the combined tables would already exceed the cap without a single value.
+		const subjects = 40
+		read := func(prefix string) <-chan queryReply {
+			stem := prefix + strings.Repeat("x", 980)
+			q := current(stem, ids...)
+			for i := 1; i < subjects; i++ {
+				name := stem + strconv.Itoa(i)
+				q.Subjects = append(q.Subjects, hubtest.Subject(hubtest.Alpha, connection, "pods", name))
+			}
+			return start(t.Context(), h, host(), q)
+		}
+		a, b := read("a"), read("b")
+		synctest.Wait()
+		for _, ch := range []<-chan queryReply{a, b} {
+			got := <-ch
+			require.NoError(t, got.err)
+			require.Len(t, got.answer.Frames, len(ids))
+			for _, frame := range got.answer.Frames {
+				require.Equal(t, subjects, frame.Rows)
+			}
+		}
+		require.Len(t, fake.Queries(), 2, "a predictable oversize union should never be sent")
+	})
+}
+
+func TestUnexpectedUnionOverflowSplitsAndIsolatesOneBadPair(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		warm(t, h)
+		one := seriesOf(t, pods("a")[0], 1)
+		bad := seriesOf(t, pods("b")[0], 1)
+		fake.OnQuery(func(_ context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			if len(q.Subjects) == 1 && q.Subjects[0].Subject.Reference.Address.ID == "a" {
+				return respond(one), nil
+			}
+			return respond(slices.Repeat([]signals.Frame{bad}, signals.MaxSeriesPerSubject+1)...), nil
+		})
+		q := current("a", "cpu")
+		q.Window = rangeAsk(q.Subjects...).Request.Window
+		a := start(t.Context(), h, host(), q)
+		q.Subjects = pods("b")
+		b := start(t.Context(), h, host(), q)
+		synctest.Wait()
+		good := <-a
+		require.NoError(t, good.err)
+		require.Equal(t, []signals.Frame{one}, good.answer.Frames)
+		require.ErrorIs(t, (<-b).err, hub.NewError(hub.ClassTooLarge))
+		require.Len(t, fake.Queries(), 3, "split strictly shrinks and stops at one pair")
+		require.Len(t, fake.Queries()[0].Subjects, 2)
+	})
+}
+
+func TestDispatchRotatesBetweenPrincipalsAndKeepsTheirFIFO(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := hubtest.NewFake()
+		fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+		fake.OnQuery(echo)
+		owner := route(hubtest.Alpha, connection)
+		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: fake}, Policy: hubtest.Policy(nil, owner)})
+		warm(t, h)
+		agent := invocation.ForAgent("session").Principal()
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		var reads []<-chan queryReply
+		for _, item := range []struct {
+			who invocation.Principal
+			at  int64
+		}{{agent, 1}, {agent, 2}, {agent, 3}, {window, 4}, {window, 5}} {
+			q := current("a", "cpu")
+			q.Window.Current.At = item.at
+			reads = append(reads, start(t.Context(), h, item.who, q))
+			synctest.Wait()
+		}
+		for _, ch := range reads {
+			require.NoError(t, (<-ch).err)
+		}
+		var order []int64
+		for _, request := range fake.Queries() {
+			order = append(order, request.Window.Current.At)
+		}
+		require.Equal(t, []int64{1, 4, 2, 5, 3}, order)
+	})
+}
+
+func TestPrincipalSharesLeaveRoomForWindowAndReleaseOnCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := hubtest.NewFake()
+		fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+		fake.OnQuery(echo)
+		owner := route(hubtest.Alpha, connection)
+		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: fake}, Policy: hubtest.Policy(nil, owner)})
+		agent := invocation.ForAgent("session").Principal()
+		grant := invocation.NewGrantHandle("grant-0001", owner.Plugin, owner.Connection)
+		automation := invocation.ForAutomation(grant).Principal()
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		full := current("a", "cpu")
+		for i := 1; i < signals.MaxSubjects; i++ {
+			full.Subjects = append(full.Subjects, pods(strconv.Itoa(i))[0])
+		}
+		for i := 1; i < signals.MaxSignals; i++ {
+			full.Signals = append(full.Signals, "id"+strconv.Itoa(i))
+		}
+		again := invocation.ForAgent(agent.Session()).Principal()
+		nextRun := invocation.ForAutomation(grant).Principal()
+		ordinary := host()
+		for _, test := range []struct {
+			principal, next invocation.Principal
+			q               hub.QueryRequest
+			limit           int
+		}{
+			{agent, again, current("a", "cpu"), hub.MaxBackgroundInterests},
+			{automation, nextRun, current("a", "cpu"), hub.MaxBackgroundInterests},
+			{ordinary, ordinary, current("a", "cpu"), hub.MaxPrincipalInterests},
+			{agent, again, full, 1}, {automation, nextRun, full, 1}, {ordinary, ordinary, full, 2},
+		} {
+			ctx, cancel := context.WithCancel(t.Context())
+			var pending []<-chan queryReply
+			for range test.limit {
+				pending = append(pending, start(ctx, h, test.principal, test.q))
+			}
+			synctest.Wait()
+			overflow := start(ctx, h, test.next, current("extra", "cpu"))
+			person := start(ctx, h, window, current("person", "cpu"))
+			synctest.Wait()
+			require.Len(t, overflow, 1, "the limit must reject immediately, before I/O")
+			require.ErrorIs(t, (<-overflow).err, hub.NewError(hub.ClassTooLarge))
+			require.Empty(t, person)
+			cancel()
+			require.ErrorIs(t, (<-person).err, context.Canceled)
+			for _, read := range pending {
+				require.ErrorIs(t, (<-read).err, context.Canceled)
+			}
+			_, err := h.Query(t.Context(), test.next, current("reentered", "cpu"))
+			require.NoError(t, err)
+			h.Retire(owner.Plugin, owner.Connection)
+		}
+	})
+}
+
+func TestBackgroundSessionsCannotFillAllReaderSlots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := route(hubtest.Alpha, connection)
+		fake := hubtest.NewFake()
+		fake.SetCatalog(catalogOf(owner.Plugin, "cpu"))
+		fake.OnQuery(echo)
+		h := configured(t, hub.Config{Providers: hubtest.Providers{owner.Plugin: fake}, Policy: hubtest.Policy(nil, owner)})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		for i := range hub.MaxPrincipalInterests {
+			agent := invocation.ForAgent(strconv.Itoa(i)).Principal()
+			start(ctx, h, agent, current("a", "cpu"))
+		}
+		synctest.Wait()
+		other := invocation.ForAgent("extra").Principal()
+		_, err := h.Query(t.Context(), other, current("b", "cpu"))
+		require.ErrorIs(t, err, hub.NewError(hub.ClassTooLarge))
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		answer, err := h.Query(t.Context(), window, current("b", "cpu"))
+		require.NoError(t, err)
+		require.Equal(t, "b", answer.Frames[0].Meta.Subjects[0].Subject.Reference.Address.ID)
+	})
+}
+
 func TestAggregatePointsAcrossCacheAndJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, count := range []int{signals.MaxPoints / 2, signals.MaxPoints/2 + 1} {

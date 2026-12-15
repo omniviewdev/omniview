@@ -32,6 +32,13 @@ func TestNewRefusesAMissingPort(t *testing.T) {
 	require.Error(t, err)
 }
 
+func testReach(t *testing.T, h *Hub, caller invocation.Principal, key access.Key) (signals.Provider, error) {
+	t.Helper()
+	r := newReader(t.Context(), caller, 0)
+	defer h.release(r)
+	return h.reach(r, key)
+}
+
 func TestAutomationCannotUseItsGrantToQueryAnotherConnection(t *testing.T) {
 	fake := hubtest.NewFake()
 	grantKey, other := key(hubtest.Alpha, "a1"), key(hubtest.Alpha, "other")
@@ -43,9 +50,9 @@ func TestAutomationCannotUseItsGrantToQueryAnotherConnection(t *testing.T) {
 		Reach(context.Context, invocation.Principal, access.Key) (signals.Provider, error)
 	}
 	require.NotImplements(t, (*rawLookup)(nil), h)
-	_, err := h.reach(t.Context(), caller, grantKey)
+	_, err := testReach(t, h, caller, grantKey)
 	require.NoError(t, err)
-	provider, err := h.reach(t.Context(), caller, other)
+	provider, err := testReach(t, h, caller, other)
 	require.ErrorIs(t, err, NewError(ClassDenied))
 	require.Nil(t, provider)
 	require.Empty(t, fake.Queries())
@@ -61,7 +68,7 @@ func TestReachReturnsTheProviderForACallerThatMayReadTheConnection(t *testing.T)
 		invocation.ForPlugin(hubtest.Alpha).Principal(),
 		invocation.ForAgent("session-1").Principal(),
 	} {
-		provider, err := h.reach(t.Context(), caller, open[0])
+		provider, err := testReach(t, h, caller, open[0])
 		require.NoError(t, err)
 		require.Same(t, fake, provider)
 	}
@@ -77,7 +84,7 @@ func TestReachAnswersTheRulesBeforeAnythingTheHostKnows(t *testing.T) {
 
 	var answers []error
 	for _, refused := range []access.Key{key(hubtest.Beta, "b1"), key(hubtest.Beta, "not-open"), key("gamma", "g1")} {
-		_, err := h.reach(t.Context(), caller, refused)
+		_, err := testReach(t, h, caller, refused)
 		answers = append(answers, err)
 	}
 
@@ -95,11 +102,11 @@ func TestReachDeniesAnAgentThatHasNoPolicyAndAKindWithNoRule(t *testing.T) {
 	h := newHub(t, hubtest.Providers{hubtest.Alpha: fake}, hubtest.Policy(open)) // The agents' policy reads nothing.
 
 	agent := invocation.ForAgent("session-1").Principal()
-	_, err := h.reach(t.Context(), agent, open[0])
+	_, err := testReach(t, h, agent, open[0])
 	require.ErrorIs(t, err, NewError(ClassDenied))
 
 	var zero invocation.Principal
-	_, err = h.reach(t.Context(), zero, open[0])
+	_, err = testReach(t, h, zero, open[0])
 	require.ErrorIs(t, err, NewError(ClassDenied))
 	require.ErrorIs(t, err, access.ErrNotPermitted)
 }
@@ -109,7 +116,7 @@ func TestReachSaysUnavailableForAConnectionThatMayBeReadAndHasNoProvider(t *test
 	h := newHub(t, hubtest.Providers{}, hubtest.Policy(open))
 	host := invocation.NewScope(invocation.KindHost).Principal()
 
-	_, err := h.reach(t.Context(), host, open[0])
+	_, err := testReach(t, h, host, open[0])
 
 	require.ErrorIs(t, err, NewError(ClassUnavailable))
 }
@@ -120,10 +127,10 @@ func TestReachAfterCloseIsUnavailableButStillDeniedForACallerThatMayNotRead(t *t
 	h.Close()
 	h.Close()
 
-	_, err := h.reach(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), open[0])
+	_, err := testReach(t, h, invocation.NewScope(invocation.KindHost).Principal(), open[0])
 	require.ErrorIs(t, err, NewError(ClassUnavailable))
 
-	_, err = h.reach(t.Context(), invocation.ForPlugin(hubtest.Beta).Principal(), open[0])
+	_, err = testReach(t, h, invocation.ForPlugin(hubtest.Beta).Principal(), open[0])
 	require.ErrorIs(t, err, NewError(ClassDenied))
 }
 

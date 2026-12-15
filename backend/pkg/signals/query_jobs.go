@@ -148,29 +148,56 @@ func (h *Hub) timeoutLocked(j *job) {
 	}
 }
 
+// A turn is charged to the principal whose oldest eligible demand seeds the call. Other principals
+// can share that call for free. A new principal joins behind those already waiting, but ahead of
+// the last one served. Both queued descriptions and samples participate in the same rotation.
 func (h *Hub) oldestLocked(now time.Time) *job {
-	var catalog *description
-	var seed *demand
-	for _, d := range h.catalogs {
-		if d.job == nil && d.expires.IsZero() && now.Sub(d.queued) >= CoalesceDelay && (catalog == nil || d.order < catalog.order) {
-			catalog = d
+	var next dispatchChoice
+	for r := range h.readers {
+		rank := r.share.turn
+		if rank == h.lastTurn {
+			rank = ^uint64(0)
+		}
+		if next.share == nil || rank <= next.rank {
+			next.consider(r, rank, now)
 		}
 	}
-	for _, p := range h.demand {
-		if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && (seed == nil || p.order < seed.order) {
-			seed = p
-		}
-	}
-	if catalog != nil && (seed == nil || catalog.order < seed.order) {
-		j := new(job)
-		j.key, j.provider = catalog.key, catalog.provider
-		j.catalog, catalog.job = catalog, j
-		return j
-	}
-	if seed == nil {
+	if next.share == nil {
 		return nil
 	}
-	return h.batchLocked(seed)
+	h.lastTurn = h.sequenceLocked()
+	next.share.turn = h.lastTurn
+	if next.catalog != nil {
+		j := new(job)
+		j.key, j.provider = next.catalog.key, next.catalog.provider
+		j.catalog, next.catalog.job = next.catalog, j
+		return j
+	}
+	return h.batchLocked(next.seed)
+}
+
+type dispatchChoice struct {
+	share       *share
+	rank, order uint64
+	catalog     *description
+	seed        *demand
+}
+
+func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
+	earlier := func(order uint64) bool {
+		return c.share == nil || rank < c.rank || order < c.order
+	}
+	for _, d := range r.catalogs {
+		if d != nil && d.job == nil && d.expires.IsZero() && now.Sub(d.queued) >= CoalesceDelay && earlier(d.order) {
+			*c = dispatchChoice{r.share, rank, d.order, d, nil}
+		}
+	}
+	for i := range r.pairs {
+		p := r.pairs[i].pending
+		if p != nil && p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) {
+			*c = dispatchChoice{r.share, rank, p.order, nil, p}
+		}
+	}
 }
 
 type bundle struct {
@@ -189,7 +216,7 @@ func (h *Hub) batchLocked(seed *demand) *job {
 	}
 	groups := make(map[subjectKey]*bundle)
 	for _, p := range h.demand {
-		if p.job != nil || p.key.partition != seed.key.partition {
+		if p.job != nil || p.maxBatch != seed.maxBatch || p.key.partition != seed.key.partition {
 			continue
 		}
 		b := groups[p.key.subject]
@@ -201,6 +228,7 @@ func (h *Hub) batchLocked(seed *demand) *job {
 		b.signals[p.key.signal] = p
 	}
 	base := groups[seed.key.subject]
+	base.first = 0 // Another principal's older demand must not displace the seed at a cap.
 	var rows []*bundle
 	for _, b := range groups {
 		if b.matches(base) {
@@ -208,16 +236,80 @@ func (h *Hub) batchLocked(seed *demand) *job {
 		}
 	}
 	slices.SortFunc(rows, func(a, b *bundle) int { return cmp.Compare(a.first, b.first) })
-	ids := base.oldestSignals()
-	for _, b := range rows[:min(len(rows), signals.MaxSubjects)] {
+	j.fill(rows, seed)
+	return j
+}
+
+// A grid implies a known number of points for each series. Off-grid density, extra labelled series
+// and their labels are unknown until admission, so a refusal can still require a smaller batch.
+func (j *job) fill(rows []*bundle, seed *demand) {
+	points := 1
+	if w := seed.key.window.span; w.Step > 0 {
+		points = int((w.To-w.From)/w.Step + 1)
+	}
+	pairs := signals.MaxPoints / points
+	if seed.maxBatch != 0 {
+		pairs = min(pairs, seed.maxBatch)
+	}
+	ids := rows[0].oldestSignals(seed, min(pairs, signals.MaxSignals))
+	left, headers := signals.MaxResponseBytes, 0
+	cost := seed.subjectBytes(points)
+	for i, id := range ids {
+		header := rows[0].signals[id].headerBytes()
+		if i != 0 && cost+header > left {
+			ids = ids[:i]
+			break
+		}
+		left -= cost + header
+		headers += header
+	}
+	if seed.key.window.kind == signals.KindNumeric {
+		headers = 0 // One frame per signal packs all subjects; only the first row pays for the header.
+	}
+	slices.Sort(ids)
+	for i, row := range rows[:min(len(rows), signals.MaxSubjects, pairs/len(ids))] {
+		if i != 0 {
+			left -= len(ids)*row.signals[ids[0]].subjectBytes(points) + headers
+			if left < 0 {
+				break
+			}
+		}
 		for _, id := range ids {
-			p := b.signals[id]
+			p := row.signals[id]
 			p.job = j
 			j.pairs = append(j.pairs, p)
 		}
 	}
 	j.needed = len(j.pairs)
-	return j
+}
+
+func (p *demand) headerBytes() int {
+	var frame signals.Frame
+	frame.Meta.Source = p.key.source
+	size := frame.Size() + len(p.key.signal) + len(p.desc.Display) + len(p.desc.Unit)
+	if p.key.window.kind == signals.KindNumeric {
+		return size + len("subject") + len("status") + len("observedAt")
+	}
+	return size + len("time")
+}
+
+// Use the SDK's own charge for the subject table. Budget one explicit time, one number and validity
+// per point. A numeric sample also has a subject reference and status code.
+func (p *demand) subjectBytes(points int) int {
+	const (
+		timeBytes       = 8
+		gridBytes       = 2 * timeBytes
+		valueBytes      = 8 + 1
+		numericRowBytes = 8 + 8 + 4 + 2 + 2
+	)
+	entry := signals.SubjectEntry{PluginID: p.subject.PluginID, Subject: p.subject.Subject, AddressKey: p.key.subject.address, N: 0}
+	entry.Subject.Route.Connection = p.key.provider.Connection
+	var frame signals.Frame
+	frame.Meta.Subjects = []signals.SubjectEntry{entry}
+	if p.key.window.kind == signals.KindNumeric {
+		return frame.Size() + numericRowBytes
+	}
+	return frame.Size() + points*valueBytes + max(gridBytes, points*timeBytes)
 }
 
 func (b *bundle) matches(other *bundle) bool {
@@ -232,17 +324,16 @@ func (b *bundle) matches(other *bundle) bool {
 	return true
 }
 
-func (b *bundle) oldestSignals() []string {
+func (b *bundle) oldestSignals(seed *demand, limit int) []string {
 	ids := make([]string, 0, len(b.signals))
+	ids = append(ids, seed.key.signal)
 	for id := range b.signals {
-		ids = append(ids, id)
+		if id != seed.key.signal {
+			ids = append(ids, id)
+		}
 	}
-	if len(ids) > signals.MaxSignals {
-		slices.SortFunc(ids, func(a, c string) int { return cmp.Compare(b.signals[a].order, b.signals[c].order) })
-		ids = ids[:signals.MaxSignals]
-	}
-	slices.Sort(ids)
-	return ids
+	slices.SortFunc(ids[1:], func(a, c string) int { return cmp.Compare(b.signals[a].order, b.signals[c].order) })
+	return ids[:min(limit, len(ids))]
 }
 
 func (h *Hub) run(j *job) {
@@ -270,6 +361,17 @@ func (h *Hub) run(j *job) {
 		h.timeoutLocked(j)
 	case j.catalog != nil:
 		h.describedLocked(j.catalog, catalog, failure)
+	case failure == ClassTooLarge && len(j.pairs) > 1:
+		// A union-level refusal says nothing about any single reader. Keep the original age,
+		// waiters and cancellation links, but strictly shrink every subsequent attempt. Only a
+		// refusal of one pair, or a reader's own assembled limit, can fail that reader.
+		const splitFactor = 2
+		for _, p := range j.pairs {
+			if h.demand[p.key] == p {
+				p.job = nil
+				p.maxBatch = len(j.pairs) / splitFactor
+			}
+		}
 	default:
 		for _, p := range j.pairs {
 			h.settleLocked(p, results[p.key], failure)

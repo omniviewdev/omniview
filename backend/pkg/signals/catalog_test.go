@@ -262,7 +262,7 @@ func TestCatalogBoundAndQueuedCancellation(t *testing.T) {
 		firstCtx, cancelFirst := context.WithCancel(ctx)
 		first := discover(firstCtx, h, "removed")
 		var waiting []<-chan catalogReply
-		for i := range hub.CatalogEntries - 2 {
+		for i := range hub.CatalogEntries - 1 {
 			waiting = append(waiting, discover(ctx, h, strconv.Itoa(i)))
 		}
 		synctest.Wait()
@@ -279,6 +279,75 @@ func TestCatalogBoundAndQueuedCancellation(t *testing.T) {
 		require.NoError(t, (<-replacement).err)
 		require.Equal(t, []signals.DescribeRequest{{Connection: connection}, {Connection: "replacement"}}, fake.Describes())
 	})
+}
+
+func TestCatalogEvictsLeastRecentlyUsedIdleKeyBeforeTTL(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		read := func(id string) {
+			got, err := h.Catalog(t.Context(), host(), catalogRequest(id))
+			require.NoError(t, err)
+			require.Equal(t, "cpu", got.Descriptors[0].Selected.Descriptor.ID)
+		}
+		for i := range hub.CatalogEntries {
+			read(strconv.Itoa(i))
+		}
+		read("0") // Touch the oldest entry. The second oldest must leave instead.
+		read("new")
+		read("0")
+		require.Len(t, fake.Describes(), hub.CatalogEntries+1)
+		read("1")
+		require.Len(t, fake.Describes(), hub.CatalogEntries+2)
+	})
+}
+
+type pausedLookup struct {
+	current hubtest.Providers
+	plugin  string
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (p *pausedLookup) Provider(plugin string) (signals.Provider, bool) {
+	provider, ok := p.current[plugin]
+	if plugin == p.plugin && p.entered != nil {
+		close(p.entered)
+		<-p.resume
+		p.entered = nil
+	}
+	return provider, ok
+}
+
+func TestRetireWhileLookingUpProviderFencesBothRoutes(t *testing.T) {
+	for _, plugin := range []string{hubtest.Alpha, hubtest.Beta} {
+		t.Run(plugin, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, b := hubtest.NewFake(), hubtest.NewFake()
+				config := withSources(a, b)
+				lookup := &pausedLookup{
+					current: hubtest.Providers{hubtest.Alpha: a, hubtest.Beta: b},
+					plugin:  plugin, entered: make(chan struct{}), resume: make(chan struct{}),
+				}
+				config.Providers = lookup
+				h := configured(t, config)
+				reading := discover(t.Context(), h, connection)
+				<-lookup.entered
+				id := connection
+				if plugin == hubtest.Beta {
+					id = "provider-route"
+				}
+				fresh := hubtest.NewFake()
+				fresh.SetCatalog(catalogOf(plugin, "fresh"))
+				lookup.current[plugin] = fresh
+				h.Retire(plugin, id)
+				close(lookup.resume)
+				require.ErrorIs(t, (<-reading).err, hub.NewError(hub.ClassUnavailable))
+				require.Empty(t, a.Calls())
+				require.Empty(t, b.Calls())
+				require.Equal(t, "fresh", warm(t, h).Descriptors[0].Selected.Descriptor.ID)
+			})
+		})
+	}
 }
 
 func TestCatalogRetireReleasesQueuedAndRunningReads(t *testing.T) {

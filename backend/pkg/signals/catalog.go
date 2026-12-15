@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -187,6 +188,7 @@ type routes struct {
 type reader struct {
 	ctx      context.Context
 	caller   invocation.Principal
+	share    *share
 	routes   map[access.Key]routes
 	serving  map[access.Key]signals.Provider
 	catalogs map[access.Key]*description
@@ -200,49 +202,144 @@ type reader struct {
 	err      error
 }
 
-// Authorize the subjects first. Reserve their generation before asking for host settings: a concurrent
-// Retire during source resolution fences the settings just as it fences a running provider.
-func (h *Hub) authorize(ctx context.Context, caller invocation.Principal, subjects []signals.QuerySubject, count int) (*reader, error) {
+func newReader(ctx context.Context, caller invocation.Principal, count int) *reader {
 	r := new(reader)
 	r.ctx, r.caller, r.count = ctx, caller, count
 	r.routes = make(map[access.Key]routes)
 	r.serving = make(map[access.Key]signals.Provider)
 	r.catalogs = make(map[access.Key]*description)
 	r.aborted = make(chan struct{})
+	return r
+}
+
+func (h *Hub) authorize(ctx context.Context, caller invocation.Principal, subjects []signals.QuerySubject, count int) (*reader, error) {
+	r := newReader(ctx, caller, count)
+	if err := h.subjects(r, subjects); err != nil {
+		h.release(r)
+		return nil, err
+	}
+	return r, nil
+}
+
+func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
 	for _, subject := range subjects {
 		key := ownerOf(subject)
 		if _, seen := r.routes[key]; !seen {
-			provider, err := h.reach(ctx, caller, key)
+			provider, err := h.reach(r, key)
+			if err != nil && ClassOf(err) != ClassDenied && ClassOf(err) != ClassUnavailable {
+				return err
+			}
 			r.routes[key] = routes{sources: []access.Key{key}, err: err}
 			if err == nil {
-				if invalid := checkKey(key); invalid != nil {
-					return nil, invalid
-				}
 				r.serving[key] = provider
-				r.catalogs[key] = nil
 			}
 		}
 		if r.routes[key].err == nil && resourcev2.ValidateSubject(subject.Subject) != nil {
-			return nil, NewError(ClassInvalid)
+			return NewError(ClassInvalid)
 		}
 	}
 	if len(r.serving) == 0 {
-		return nil, r.routes[ownerOf(subjects[0])].err
+		return r.routes[ownerOf(subjects[0])].err
 	}
+	return h.current(r)
+}
+
+// An automation gets a new scope for every run. Group those scopes by grant, and agent scopes by
+// session, so opening another scope cannot multiply a background principal's share.
+type principalKey struct {
+	kind invocation.Kind
+	id   string
+}
+
+func principalOf(caller invocation.Principal) principalKey {
+	key := principalKey{kind: caller.Kind(), id: ""}
+	switch key.kind {
+	case invocation.KindHost, invocation.KindWindow, invocation.KindPlugin, invocation.KindPluginUI:
+		key.id = caller.Owner()
+	case invocation.KindAgent:
+		key.id = caller.Session()
+	case invocation.KindAutomation:
+		key.id, _, _ = caller.Grant()
+	}
+	return key
+}
+
+func (k principalKey) background() bool {
+	return k.kind == invocation.KindAgent || k.kind == invocation.KindAutomation
+}
+
+type usage struct {
+	readers int
+	pairs   int
+}
+
+func (u usage) full(count int) bool {
+	return u.readers >= MaxPrincipalInterests || count > MaxPrincipalPairs-u.pairs
+}
+
+type share struct {
+	usage
+	key  principalKey
+	turn uint64
+}
+
+func (h *Hub) reserve(r *reader, key access.Key) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if err := r.ctx.Err(); err != nil {
+		return err
 	}
-	if h.closed.Load() {
-		return nil, NewError(ClassUnavailable)
+	if r.err != nil {
+		return r.err
 	}
-	if len(r.serving) > CatalogEntries || len(h.readers) >= MaxInterests || count > MaxRequestedPairs-h.requested {
-		return nil, NewError(ClassTooLarge)
+	if h.closed {
+		return NewError(ClassUnavailable)
 	}
-	h.readers[r] = true
-	h.requested += count
-	return r, nil
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	if len(r.catalogs) == CatalogEntries {
+		return NewError(ClassTooLarge)
+	}
+	if !h.readers[r] {
+		if len(h.readers) >= MaxInterests || r.count > MaxRequestedPairs-h.requested {
+			return NewError(ClassTooLarge)
+		}
+		if !h.admitShareLocked(r) {
+			return NewError(ClassTooLarge)
+		}
+		h.readers[r] = true
+		h.requested += r.count
+	}
+	r.catalogs[key] = nil
+	return nil
+}
+
+func (h *Hub) admitShareLocked(r *reader) bool {
+	key := principalOf(r.caller)
+	s := h.shares[key]
+	var used usage
+	if s != nil {
+		used = s.usage
+	}
+	if key.background() {
+		if h.background.full(r.count) || used.readers >= MaxBackgroundInterests || r.count > MaxBackgroundPairs-used.pairs {
+			return false
+		}
+		h.background.readers++
+		h.background.pairs += r.count
+	} else if used.full(r.count) {
+		return false
+	}
+	if s == nil {
+		s = new(share)
+		s.key, s.turn = key, h.sequenceLocked()
+		h.shares[key] = s
+	}
+	s.readers++
+	s.pairs += r.count
+	r.share = s
+	return true
 }
 
 func (h *Hub) discover(r *reader) error {
@@ -269,15 +366,12 @@ func (h *Hub) resolve(r *reader, owner access.Key, route routes) error {
 			continue
 		}
 		if r.serving[key] == nil {
-			provider, err := h.reach(r.ctx, r.caller, key)
+			provider, err := h.reach(r, key)
 			if err != nil {
-				continue
-			}
-			if invalid := checkKey(key); invalid != nil {
-				return invalid
-			}
-			if len(r.serving) == CatalogEntries {
-				return NewError(ClassTooLarge)
+				if ClassOf(err) == ClassDenied || ClassOf(err) == ClassUnavailable {
+					continue
+				}
+				return err
 			}
 			r.serving[key] = provider
 		}
@@ -313,6 +407,7 @@ type description struct {
 	provider signals.Provider
 	queued   time.Time
 	order    uint64
+	used     uint64
 	job      *job
 	refs     int
 	done     chan struct{}
@@ -333,17 +428,13 @@ func (h *Hub) joinCatalogs(r *reader) error {
 	}
 	now := time.Now()
 	needed := 0
-	for key := range r.serving {
-		r.catalogs[key] = nil
+	for key := range r.catalogs {
 		if h.catalogs[key] == nil {
 			needed++
 		}
 	}
-	if len(h.catalogs)+needed > CatalogEntries {
-		h.pruneCatalogsLocked(now, r)
-		if len(h.catalogs)+needed > CatalogEntries {
-			return NewError(ClassTooLarge)
-		}
+	if excess := len(h.catalogs) + needed - CatalogEntries; excess > 0 && !h.pruneCatalogsLocked(r, excess) {
+		return NewError(ClassTooLarge)
 	}
 	for key := range r.catalogs {
 		d := h.catalogs[key]
@@ -357,6 +448,7 @@ func (h *Hub) joinCatalogs(r *reader) error {
 			d = fresh
 			h.catalogs[key] = d
 		}
+		d.used = h.sequenceLocked()
 		d.refs++
 		r.catalogs[key] = d
 	}
@@ -364,14 +456,25 @@ func (h *Hub) joinCatalogs(r *reader) error {
 	return nil
 }
 
-func (h *Hub) pruneCatalogsLocked(now time.Time, r *reader) {
+// Never evict a joined description, or a hit needed by the reader itself. A full cache is not a
+// full queue: only live readers can keep an idle catalog from making room for a new connection.
+func (h *Hub) pruneCatalogsLocked(r *reader, excess int) bool {
+	var candidates [CatalogEntries]*description
+	idle := candidates[:0]
 	for key, d := range h.catalogs {
-		_, needed := r.catalogs[key]
-		if !needed && d.refs == 0 && !now.Before(d.expires) {
-			h.cache.invalidate(key)
-			delete(h.catalogs, key)
+		if _, needed := r.catalogs[key]; !needed && d.refs == 0 {
+			idle = append(idle, d)
 		}
 	}
+	if len(idle) < excess {
+		return false
+	}
+	slices.SortFunc(idle, func(a, b *description) int { return cmp.Compare(a.used, b.used) })
+	for _, d := range idle[:excess] {
+		h.cache.invalidate(d.key)
+		delete(h.catalogs, d.key)
+	}
+	return true
 }
 
 func (r *reader) waitCatalogs() error {
@@ -474,8 +577,10 @@ func (h *Hub) current(r *reader) error {
 func (h *Hub) release(r *reader) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.detachLocked(r)
-	h.scheduleLocked()
+	if h.readers[r] {
+		h.detachLocked(r)
+		h.scheduleLocked()
+	}
 }
 
 func (h *Hub) abortLocked(r *reader, err error) {
@@ -493,6 +598,16 @@ func (h *Hub) detachLocked(r *reader) {
 	}
 	delete(h.readers, r)
 	h.requested -= r.count
+	s := r.share
+	s.readers--
+	s.pairs -= r.count
+	if s.key.background() {
+		h.background.readers--
+		h.background.pairs -= r.count
+	}
+	if s.readers == 0 {
+		delete(h.shares, s.key)
+	}
 	for key, d := range r.catalogs {
 		if d == nil {
 			continue // Still resolving sources.

@@ -175,6 +175,7 @@ type demand struct {
 	desc     *signals.Descriptor
 	queued   time.Time
 	order    uint64
+	maxBatch int
 	job      *job
 	waiters  map[*reader]int
 }

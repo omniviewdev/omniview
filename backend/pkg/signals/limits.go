@@ -12,6 +12,15 @@ const (
 	// MaxRequestedPairs keeps the coordinator's readFiniteLane bound on all outstanding subject and signal pairs.
 	MaxRequestedPairs = 32_768
 
+	// MaxPrincipalInterests and MaxPrincipalPairs leave at least half the queue for other principals.
+	// Agents and automations together also stay within this half, so new sessions cannot crowd out windows.
+	MaxPrincipalInterests = MaxInterests / 2
+	MaxPrincipalPairs     = MaxRequestedPairs / 2
+	// MaxBackgroundInterests and MaxBackgroundPairs apply to one agent session or automation grant.
+	// A full SDK query still fits, but a single background principal cannot consume the shared half.
+	MaxBackgroundInterests = MaxInterests / 8
+	MaxBackgroundPairs     = MaxRequestedPairs / 4
+
 	// CoalesceDelay keeps finiteCoalesceDelay so one call can serve reads that arrive together.
 	CoalesceDelay = 25 * time.Millisecond
 	// DispatchInterval keeps finiteDispatchInterval between provider starts, with no catch-up burst.
