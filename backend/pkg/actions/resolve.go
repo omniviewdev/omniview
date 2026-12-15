@@ -196,7 +196,7 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 		return err
 	}
 	if !reflect.DeepEqual(plan.Type, action.Type) || plan.PreparedActions != action.PreparedActions ||
-		plan.ActionCancellation != action.ActionCancellation {
+		plan.ActionCancellation != action.ActionCancellation || plan.ActionPreview != action.ActionPreview {
 		return errRegistryChanged
 	}
 	if err = checkApprovalStamp(ctx, action.source, stamp); err != nil {

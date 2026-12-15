@@ -71,6 +71,7 @@ type Plan struct {
 	Type               resourcev2.ResourceType
 	PreparedActions    bool
 	ActionCancellation bool
+	ActionPreview      bool
 	Check              func(context.Context) error
 	Verify             func(context.Context) error
 	Invalidate         func()
@@ -120,6 +121,7 @@ type actionFeatures struct {
 	prepared     bool
 	cancellation bool
 	streaming    bool
+	preview      bool
 }
 
 type descriptorSnapshot struct {
@@ -344,6 +346,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		Type:               ownResourceType(descriptor),
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
+		ActionPreview:      entry.features.preview,
 		Check: func(ctx context.Context) error {
 			return r.check(ctx, source, actionKey, catalog, entry, false)
 		},
@@ -833,8 +836,9 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 	_, prepares := source.Provider.(preparedActioner)
 	_, preparesStream := source.Provider.(preparedStreamingActioner)
 	_, streams := source.Provider.(resourcev2.StreamingActioner)
-	if !negotiates || !cancels && !prepares && !preparesStream && !streams {
-		return actionFeatures{prepared: false, cancellation: false, streaming: streams}, nil
+	_, previews := source.Provider.(resourcev2.ActionPreviewer)
+	if !negotiates || !cancels && !prepares && !preparesStream && !streams && !previews {
+		return actionFeatures{prepared: false, cancellation: false, streaming: streams, preview: false}, nil
 	}
 	features, err := negotiator.Features(ctx)
 	if err != nil {
@@ -850,6 +854,7 @@ func negotiateActionFeatures(ctx context.Context, source Source, route resourcev
 		prepared:     features.Has(resourcev2.FeaturePreparedActions),
 		cancellation: cancels && features.Has(resourcev2.FeatureActionCancellation),
 		streaming:    streams && features.Has(resourcev2.FeatureStreamingActions),
+		preview:      previews && features.Has(resourcev2.FeatureActionPreview),
 	}, nil
 }
 

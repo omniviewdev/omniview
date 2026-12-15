@@ -1,6 +1,6 @@
 # Author a resource action
 
-Use [Plugin SDK v0.41.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.41.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
+Use [Plugin SDK v0.46.1](https://github.com/omniviewdev/plugin-sdk/tree/v0.46.1) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
 
 ## 1. Declare what the action does
 
@@ -13,6 +13,16 @@ Declare inputs with `ParamsSchema`. Cordon uses a closed object with no properti
 Advertise `OperationAction` on the resource type for the scope it serves. Bind the same descriptors to `resourcev2.Registration.Actions` and the unary handler to `Registration.Action`. Bind `StreamAction` too if any registered action streams. The Kubernetes [catalog assembly][catalog] gets the descriptors from the Node resourcer and registers them for `k8s:/nodes`. Its handler delegates to `NodeResourcer.ExecuteAction`.
 
 Discover by route and type. Dispatch with the exact discovered `ExpectedDescriptor`, the observed catalog revision, and the original instance `Reference`. The route selects a connection; the reference names the node and carries its observed Kubernetes UID in `Incarnation`. Cordon includes that UID in the same patch that changes `spec.unschedulable`. Kubernetes rejects the patch if the name now identifies a different node. Do not replace the observed UID with a fresh lookup before writing. Return the action's typed `resourcev2.Value` or a provider error; do not replay a mutation automatically.
+
+### Offer a dry run
+
+Only declare `Preview: action.PreviewDryRun` on a non-streaming `write` or `destructive` action. **If the backend ignores a dry run or can perform the change anyway, do not declare one.** Test that the target stays unchanged after both a successful and a blocked preview.
+
+Register `Registration.PreviewAction` alongside `Registration.Action`. A direct provider implements `resourcev2.ActionPreviewer`. The preview handler receives the same pinned `resourcev2.ActionRequest` as a run, without an operation ID. Honor the caller's context and the same target, identity, and revision preconditions. Use the backend's dry-run operation, never the write handler. The host allows at most 30 seconds, less if the descriptor or caller has an earlier deadline.
+
+Return `action.Preview` with `Changes`, `Warnings`, and `Blockers`. Give each `action.Change` a JSON Pointer `Path` and an `Op` of `action.ChangeAdd`, `action.ChangeReplace`, or `action.ChangeRemove`. `Before` and `After` hold JSON text, not display labels. Omit the missing side of an add or remove, values that do not fit, and values that must not be shown. Keep secrets out of paths and messages too. The host redacts text and withholds both values for a type marked `History.Sensitive`.
+
+Report a reason the change cannot succeed in `Blockers`, not as a warning. Return an error when the preview itself fails. Keep the entire preview within 32 KiB: up to 64 changes, 8 warnings, and 8 blockers. Each path, warning, or blocker fits in 256 bytes and each value in 512 bytes. Check `Preview.Validate()` before returning the answer.
 
 ## 3. Let the host present and record the action
 
