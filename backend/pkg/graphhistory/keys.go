@@ -2,6 +2,7 @@ package graphhistory
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -14,8 +15,15 @@ const (
 	MaxKeyValueBytes = 2048
 	// MaxKeyLinkRules is the most rules that are in force at once.
 	MaxKeyLinkRules = 256
-	// MaxKeyKinds is the most kinds of key that one read of the key changes names.
+	// MaxKeyKinds is the most kinds of key that one read of the key changes names, and the most that a rule that joins holders compares them on.
 	MaxKeyKinds = 64
+	// MaxLinksPerReference bounds the other holders joined from one resource at an instant: per reference, per shared value of a
+	// holders rule, and per pair rule. After reach and strength filtering, take the first eight other holders in ascending byte order of
+	// environment, type, scope key and name. Apply this bound from either end of a symmetric join, regardless of which holds the link.
+	// Report omissions with [LinkCut] and [CauseFanOut]. Only the reverse side of a reference (holder to referrers) is exempt.
+	MaxLinksPerReference = 8
+	// MaxBeyondLinks is the most links to what lies outside the allow list that a read that asks for them returns: [BeyondLink].
+	MaxBeyondLinks = MaxNeighbourhoodNodes
 )
 
 // Key is a value that a resource holds or refers to, and that another resource, of another plugin or in another environment, may hold or
@@ -78,36 +86,79 @@ const (
 // Valid reports whether the text is a strength.
 func (s KeyStrength) Valid() bool { return s == KeyStrong || s == KeyWeak }
 
+// KeyJoin says which keys a rule joins.
+type KeyJoin string
+
+// The joins of a rule.
+const (
+	// JoinReference joins a reference to the holders of the value it refers to.
+	JoinReference KeyJoin = "reference"
+	// JoinHolders joins two resources that hold the same value of an exclusive kind: one thing seen from two places.
+	JoinHolders KeyJoin = "holders"
+	// JoinPair joins two resources that hold the same value of each of two kinds, and only when both match.
+	JoinPair KeyJoin = "pair"
+)
+
+// Valid reports whether the text is a join.
+func (j KeyJoin) Valid() bool { return j == JoinReference || j == JoinHolders || j == JoinPair }
+
 // KeyLinkRule says when keys link resources, and what the link is. The history joins the keys of its resources when it reads, and never
 // writes a link: a link exists while the keys that make it do, so a resource that is listed again, a key that goes and a rule that is replaced
 // need no repair of anything the history holds. A link is only made by a rule, so a resource that refers to a value of a kind that no rule names
-// is linked to nothing.
+// is linked to nothing, and a link is never made between a resource and itself. A link lasts while the keys that make it are held together,
+// in the pieces described below. The lesser reference and the first holders use the same order: environment, type, scope key and name, byte
+// for byte. All three joins are subject to [MaxLinksPerReference] after reach and strength filtering.
 //
-// This rule joins a reference to an identity: a resource that refers to a value of Kind under Relationship is linked to every resource that holds
-// that value as a key of Kind, as a relationship that the referring resource holds is linked to its target. The link is of Relationship, its sense
-// is Sense, it begins when the later of the two keys began and ends when the earlier of them ended, and a resource is never linked to itself.
+// A rule joins keys in one of three ways, which Join says:
+//
+//   - [JoinReference] joins a reference to an identity: a resource that refers to a value of Kind under Relationship is linked to every resource that
+//     holds that value as a key of Kind, as a relationship that the referring resource holds is linked to its target. The link is of Relationship, it reads
+//     in Sense, and the resource that refers holds it. A reference joins at most [MaxLinksPerReference] holders, and a read says how many more there were.
+//   - [JoinHolders] joins two resources that hold the same value of Kind, which is an exclusive kind: one thing holds a value of it, so two resources
+//     that hold the same value are that thing seen from two places ("same resource"). The link is of Relationship and reads both ways ([SenseSymmetric]), the
+//     resource whose reference sorts first holds it, and it is returned once, never as two. When the two resources each hold a value of a kind that
+//     Agree names, another exclusive kind, and share none, the link says that they disagree ([Link.Conflict]): neither is hidden. Split the overlap at
+//     every start or end of a held key of an Agree kind on either resource, even when the verdict stays the same. Judge each piece with the keys
+//     held at its start. A simultaneous change closes one piece and opens one, with no empty piece between them.
+//   - [JoinPair] joins two resources that hold the same value of Kind and the same value of With, kinds that many resources hold a value of, so that neither
+//     links them alone. The rule makes one link per pair of resources, not one per combination of values. The lesser reference holds it and it
+//     reads both ways. Report the least shared value of Kind in [LinkVia.Value] and of With in [LinkVia.With], each in byte order. A piece lasts
+//     while those four keys are held together and remain the chosen evidence. A change of evidence closes it and opens the next piece.
 type KeyLinkRule struct {
 	// Name names the rule among the rules in force, and is the Rule of the [LinkVia] of every link it makes. At most MaxNameBytes bytes of valid
 	// text.
 	Name string `json:"name"`
-	// Kind is the kind of key that the rule joins.
+	// Join says which keys the rule joins. It is required.
+	Join KeyJoin `json:"join"`
+	// Kind is the kind of key that the rule joins: that of the references and of the holders of a rule of references, the exclusive kind of a rule of
+	// holders, and the first kind of a pair.
 	Kind string `json:"kind"`
-	// Relationship is the relationship of the link, and the relationship of the reference keys that the rule joins: a reference key of another
+	// With is the second kind of a pair, a kind other than Kind. It is required by a rule of a pair and empty for the others.
+	With string `json:"with"`
+	// Agree is, for a rule of holders, the other exclusive kinds that two holders of a value are compared on: see [KeyLinkRule]. At most MaxKeyKinds kinds, each
+	// valid, none Kind and none twice. It is empty for the other rules.
+	Agree []string `json:"agree"`
+	// Relationship is the relationship of the link, and the relationship of the reference keys that a rule of references joins: a reference key of another
 	// relationship is joined by the rule that names that one, or by none.
 	Relationship string `json:"relationship"`
 	// Sense is the sense of the link, as [Edge.Sense] says it of an edge: [SenseForward] when Relationship reads from the resource that refers to the
 	// resource that holds the value, [SenseInverse] when it reads from the holder to the resource that refers ("owns", which the owned resource refers to),
-	// and [SenseSymmetric] when it reads both ways. It is required.
+	// and [SenseSymmetric] when it reads both ways. It is required, and is [SenseSymmetric] for a rule of holders and a rule of a pair.
 	Sense Sense `json:"sense"`
 	// Strength says how sure the links of the rule are.
 	Strength KeyStrength `json:"strength"`
 }
 
-// Validate refuses a rule the history cannot use: no name, a name or a relationship that is not valid text, a kind that is not one a key can
-// have, a relationship that holds a slash, a sense that is none of the three, or a strength that is none.
+// Validate refuses a rule the history cannot use: no name, a name or a relationship that is not valid text, a join that is none of the three, a kind that is
+// not one a key can have, a relationship that holds a slash, a sense that is none of the three, or a strength that is none; a rule of a pair with no second kind
+// or with the first one again, a rule that joins holders or a pair and does not read both ways, a second kind or kinds to agree on that a rule of another
+// join names, and kinds to agree on that are not valid, are more than MaxKeyKinds, repeat or name Kind.
 func (r KeyLinkRule) Validate() error {
 	if r.Name == "" || !ValidText(r.Name) {
 		return fmt.Errorf("%w: a rule needs a name that is text the history can hold", ErrInvalid)
+	}
+	if !r.Join.Valid() {
+		return fmt.Errorf("%w: a rule joins references, holders or a pair", ErrInvalid)
 	}
 	if r.Relationship == "" {
 		return fmt.Errorf("%w: a rule needs the relationship of the links it makes", ErrInvalid)
@@ -121,32 +172,99 @@ func (r KeyLinkRule) Validate() error {
 	if !r.Strength.Valid() {
 		return fmt.Errorf("%w: a rule says whether its links are strong or weak", ErrInvalid)
 	}
+	return r.validateJoin()
+}
+
+// validateJoin refuses what a rule says that its join does not allow.
+func (r KeyLinkRule) validateJoin() error {
+	if r.Join != JoinReference && r.Sense != SenseSymmetric {
+		return fmt.Errorf("%w: a rule that joins holders or a pair says that two resources are one thing, which reads both ways", ErrInvalid)
+	}
+	if r.Join == JoinPair {
+		if err := (Key{Kind: r.With, Value: "-", Relationship: ""}).Validate(); err != nil || r.With == r.Kind {
+			return fmt.Errorf("%w: a rule of a pair names a second kind, valid and not the first", ErrInvalid)
+		}
+	} else if r.With != "" {
+		return fmt.Errorf("%w: only a rule of a pair names a second kind", ErrInvalid)
+	}
+	if r.Join != JoinHolders {
+		if len(r.Agree) > 0 {
+			return fmt.Errorf("%w: only a rule that joins holders names kinds to agree on", ErrInvalid)
+		}
+		return nil
+	}
+	if len(r.Agree) > MaxKeyKinds {
+		return fmt.Errorf("%w: a rule compares holders on at most %d kinds", ErrInvalid, MaxKeyKinds)
+	}
+	for i, kind := range r.Agree {
+		if err := (Key{Kind: kind, Value: "-", Relationship: ""}).Validate(); err != nil || kind == r.Kind || slices.Contains(r.Agree[:i], kind) {
+			return fmt.Errorf("%w: a rule compares holders on kinds that are valid, other than its own and each once", ErrInvalid)
+		}
+	}
 	return nil
 }
 
+// sameAs reports whether two rules are one rule.
+func (r KeyLinkRule) sameAs(other KeyLinkRule) bool {
+	return r.Name == other.Name && r.Join == other.Join && r.Kind == other.Kind && r.With == other.With && slices.Equal(r.Agree, other.Agree) &&
+		r.Relationship == other.Relationship && r.Sense == other.Sense && r.Strength == other.Strength
+}
+
+// EqualKeyLinkRules reports whether two sets are the same set, in the same order: the test of a set that is the one in force, which changes nothing and is told to
+// no one.
+func EqualKeyLinkRules(a, b []KeyLinkRule) bool { return slices.EqualFunc(a, b, KeyLinkRule.sameAs) }
+
 // ValidateKeyLinkRules refuses a set of rules that cannot be in force together: more than MaxKeyLinkRules, a rule that is not valid, two rules of
-// one name, or two of one kind and relationship, which would make two links of one pair of resources and one reference. An empty set is valid: it
-// leaves every key unlinked.
+// one name, two that join the same thing (a kind and a relationship of references, a kind of holders, a pair of kinds in either order), which would make two
+// links of one pair of resources, or a kind that a set makes both exclusive and shared: a kind that a rule of holders joins or compares on is one that one
+// thing holds a value of, and the two kinds of a pair are kinds that many resources hold, so a rule of holders on a kind that a pair names is refused. An empty
+// set is valid: it leaves every key unlinked.
 func ValidateKeyLinkRules(rules []KeyLinkRule) error {
 	if len(rules) > MaxKeyLinkRules {
 		return fmt.Errorf("%w: at most %d rules are in force", ErrInvalid, MaxKeyLinkRules)
 	}
 	names := make(map[string]struct{}, len(rules))
-	joins := make(map[[2]string]struct{}, len(rules))
+	joins := make(map[[4]string]struct{}, len(rules))
+	exclusive, shared := make(map[string]struct{}), make(map[string]struct{})
 	for _, rule := range rules {
 		if err := rule.Validate(); err != nil {
 			return err
 		}
-		join := [2]string{rule.Kind, rule.Relationship}
+		join := [4]string{string(rule.Join), rule.Kind, rule.Relationship, ""}
+		switch rule.Join {
+		case JoinHolders:
+			join[2] = ""
+			exclusive[rule.Kind] = struct{}{}
+			for _, kind := range rule.Agree {
+				exclusive[kind] = struct{}{}
+			}
+		case JoinPair:
+			join[1], join[2] = min(rule.Kind, rule.With), max(rule.Kind, rule.With)
+			shared[rule.Kind], shared[rule.With] = struct{}{}, struct{}{}
+		case JoinReference:
+		}
 		if _, repeated := names[rule.Name]; repeated {
 			return fmt.Errorf("%w: two rules are named alike", ErrInvalid)
 		}
 		if _, repeated := joins[join]; repeated {
-			return fmt.Errorf("%w: two rules join one kind under one relationship", ErrInvalid)
+			return fmt.Errorf("%w: two rules join one thing: a kind under one relationship, the holders of a kind, or a pair of kinds", ErrInvalid)
 		}
 		names[rule.Name], joins[join] = struct{}{}, struct{}{}
 	}
+	for kind := range exclusive {
+		if _, both := shared[kind]; both {
+			return fmt.Errorf("%w: a rule of holders joins or compares on a kind that a pair joins, which many resources hold a value of", ErrInvalid)
+		}
+	}
 	return nil
+}
+
+// LinkKey is a key that a link rests on beside the one that its [LinkVia] names first: the second key of a rule of a pair.
+type LinkKey struct {
+	// Kind is the kind of the key.
+	Kind string `json:"kind"`
+	// Value is the value, as the keys carried it, and a keyed hash for a kind that the host treats as sensitive.
+	Value string `json:"value"`
 }
 
 // LinkVia says why a link exists, when keys made it: the key kind and value that the two resources share, the rule that joined them and how sure
@@ -161,6 +279,38 @@ type LinkVia struct {
 	Rule string `json:"rule"`
 	// Strength is the strength of that rule.
 	Strength KeyStrength `json:"strength"`
+	// With is the second key that a link made by a rule of a pair rests on, the one the rule names in With. It is nil on every link that one key made.
+	With *LinkKey `json:"with,omitempty"`
+}
+
+// LinkCut counts distinct visible holders omitted under [MaxLinksPerReference], by rule. A holder counts if any
+// visited node's join left it out, even if another visit linked it. A window counts the union of the holders left
+// out at either endpoint. Each holder counts once per rule, however many visits or endpoints left it out.
+type LinkCut struct {
+	// Rule is the name of the [KeyLinkRule] whose links were cut.
+	Rule string `json:"rule"`
+	// Count is the number of distinct holders left out under Rule.
+	Count int `json:"count"`
+}
+
+// DanglingCount counts references that matched no other holder under one reference rule. It names neither a resource nor a value.
+type DanglingCount struct {
+	// Rule is the name of the [KeyLinkRule] that joins the references.
+	Rule string `json:"rule"`
+	// Count is how many references of the rule had no holder.
+	Count int `json:"count"`
+}
+
+// BeyondLink is a link made by keys to a resource outside the allow list. Only the host sets [NeighbourhoodQuery.Beyond], after reach.
+// Each visible [Node] lists each distinct combination once: kind, rule, strength, environment and type of the far end; no value, name or count.
+type BeyondLink struct {
+	// Kind, Rule and Strength are those of [LinkVia].
+	Kind     string      `json:"kind"`
+	Rule     string      `json:"rule"`
+	Strength KeyStrength `json:"strength"`
+	// Environment and Type are those of the far end.
+	Environment Environment `json:"environment"`
+	Type        string      `json:"type"`
 }
 
 // KeyChange is a key that began to be carried or stopped being carried by a resource. A key that a resource carries and then carries no more, or

@@ -68,7 +68,9 @@ func keyed(scope, name, revision string, keys ...graphhistory.Key) graphhistory.
 // ruleFor is the rule that joins the references of a kind to the holders of their values, under the relationship the references of the kit use, and says
 // which way the links it makes read.
 func ruleFor(kind string, sense graphhistory.Sense, strength graphhistory.KeyStrength) graphhistory.KeyLinkRule {
-	return graphhistory.KeyLinkRule{Name: "kit-" + kind, Kind: kind, Relationship: relUses, Sense: sense, Strength: strength}
+	return graphhistory.KeyLinkRule{
+		Name: "kit-" + kind, Join: graphhistory.JoinReference, Kind: kind, With: "", Agree: nil, Relationship: relUses, Sense: sense, Strength: strength,
+	}
 }
 
 // rules gives the history the rules that join keys.
@@ -431,7 +433,10 @@ func sentenceRulesJoinByKindAndValue(t T, harness Harness) {
 	// A rule joins the references that name its relationship, and no others.
 	k.rules(
 		ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong),
-		graphhistory.KeyLinkRule{Name: "kit-depends", Kind: kindOther, Relationship: relDepends, Sense: graphhistory.SenseForward, Strength: graphhistory.KeyStrong},
+		graphhistory.KeyLinkRule{
+			Name: "kit-depends", Join: graphhistory.JoinReference, Kind: kindOther, With: "", Agree: nil, Relationship: relDepends, Sense: graphhistory.SenseForward,
+			Strength: graphhistory.KeyStrong,
+		},
 	)
 	k.give(referrers, []graphhistory.Upsert{keyed("", nameR2, "1", referring(kindOther, valueV2))})
 	k.settle()
@@ -449,7 +454,10 @@ func sentenceRulesSayWhatMadeTheLink(t T, harness Harness) {
 	r0 := ref(referrers, nameR0)
 	k.rules(
 		ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong),
-		graphhistory.KeyLinkRule{Name: "kit-weak", Kind: kindOther, Relationship: relUses, Sense: graphhistory.SenseForward, Strength: graphhistory.KeyWeak},
+		graphhistory.KeyLinkRule{
+			Name: "kit-weak", Join: graphhistory.JoinReference, Kind: kindOther, With: "", Agree: nil, Relationship: relUses, Sense: graphhistory.SenseForward,
+			Strength: graphhistory.KeyWeak,
+		},
 	)
 	// The holder also holds a relationship that it declares, which no key made.
 	declared := linked("", nameH0, "1", edgeTo(r0, relOwns, graphhistory.SenseForward))
@@ -465,8 +473,8 @@ func sentenceRulesSayWhatMadeTheLink(t T, harness Harness) {
 		}
 	}
 	want := map[string]graphhistory.LinkVia{
-		kindID:    {Kind: kindID, Value: valueV1, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong},
-		kindOther: {Kind: kindOther, Value: valueV2, Rule: "kit-weak", Strength: graphhistory.KeyWeak},
+		kindID:    {Kind: kindID, Value: valueV1, Rule: "kit-" + kindID, Strength: graphhistory.KeyStrong, With: nil},
+		kindOther: {Kind: kindOther, Value: valueV2, Rule: "kit-weak", Strength: graphhistory.KeyWeak, With: nil},
 	}
 	if len(byKind) != len(want) {
 		t.Fatalf("the links that two rules made carry %d of what made them, and not %d: %v", len(byKind), len(want), links)
@@ -558,9 +566,23 @@ func sentenceRulesAreASet(t T, harness Harness) {
 	noStrength := ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrength("maybe"))
 	hidden := ruleFor("@"+kindID, graphhistory.SenseForward, graphhistory.KeyStrong)
 	noSense := ruleFor(kindID, graphhistory.Sense("sideways"), graphhistory.KeyStrong)
+	noJoin := ruleFor(kindID, graphhistory.SenseForward, graphhistory.KeyStrong)
+	noJoin.Join = ""
+	forwardHolders := holdersRule()
+	forwardHolders.Sense = graphhistory.SenseForward
+	oneKindPair := pairRule()
+	oneKindPair.With = kindID
+	noSecondKind := pairRule()
+	noSecondKind.With = ""
 	for what, set := range map[string][]graphhistory.KeyLinkRule{
 		"a rule named twice": twice, "a rule of no kind": {noKind}, "a rule of a strength that is none": {noStrength}, "a rule of a kind that no key has": {hidden},
-		"a rule of a sense that is none": {noSense},
+		"a rule of a sense that is none": {noSense}, "a rule that joins nothing": {noJoin}, "holders that read one way": {forwardHolders},
+		"a pair of one kind": {oneKindPair}, "a pair that names no second kind": {noSecondKind},
+		"two rules that join the holders of one kind": {holdersRule(), graphhistory.KeyLinkRule{
+			Name: "kit-same-again", Join: graphhistory.JoinHolders, Kind: kindID, With: "", Agree: nil, Relationship: relSame, Sense: graphhistory.SenseSymmetric,
+			Strength: graphhistory.KeyStrong,
+		}},
+		"holders of a kind that a pair joins": {holdersRule(), pairRule()},
 	} {
 		if err := k.b.SetKeyLinkRules(k.ctx, set); !errors.Is(err, graphhistory.ErrInvalid) {
 			t.Errorf("a set with %s was answered with %v, and not as one that is not valid", what, err)

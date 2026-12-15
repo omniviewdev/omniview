@@ -14,7 +14,8 @@
 // # What the host guarantees, and what it asks
 //
 // Every read but Info carries an allow list, computed by the host from the caller's permissions at the time of the
-// call, and an implementation reads nothing outside it. An empty list admits nothing; [ValidateAllow] refuses it, so
+// call, and an implementation reads nothing outside it except for the key matches described by [NeighbourhoodQuery.Beyond].
+// An empty list admits nothing; [ValidateAllow] refuses it, so
 // that an implementation never hands an empty list to a backend that reads one as unrestricted. Every read carries a
 // context with a deadline, and requests are held to the bounds in this package before they arrive.
 //
@@ -126,16 +127,33 @@
 // A resource carries keys: values that it holds ("this security group is sg-0abc") and values that it refers to ("this Ingress uses sg-0abc"), sent
 // with the resource as [Upsert.Keys], the complete set each time. The history never sees two plugins name each other: a resource of one plugin
 // refers to a value, and the history joins it to the resource of another plugin, in another environment, that holds it. The host tells the history how, with
-// [Sink.SetKeyLinkRules]: a link is made only by a rule of the kind of key and the relationship of the reference, and the rule says the sense and the
-// strength of the link.
+// [Sink.SetKeyLinkRules]: a link is made only by a rule, and the rule says the sense and the strength of the link. A rule joins keys in one of three ways ([KeyJoin]). A rule of
+// references ([JoinReference]) joins a reference, by the kind of the key and the relationship of the reference, to the holders of its value. A rule of holders ([JoinHolders])
+// says that two resources that hold one value of an exclusive kind are one thing seen from two places, and joins them in a link that reads both ways. A rule of a pair
+// ([JoinPair]) says the same of two resources that hold the same value of each of two kinds that many resources hold a value of, so that neither kind joins them alone: the link
+// exists only where both match, and says the second key in [LinkVia.With]. The history knows kinds as text, and the host's table says which are exclusive: a rule of holders names, in
+// [KeyLinkRule.Agree], the other exclusive kinds that two holders of a value are compared on, and a set that makes one kind both exclusive and shared is refused.
 //
-// The history joins the keys when it reads, and writes no link. A link exists for as long as the two keys it is made of are held together, so it begins when
-// the later of them began and ends when the earlier ended, and a resource that is listed again, a key that goes, a resource that is recreated or removed and a
-// rule that is replaced leave nothing to repair. A reference to a value that no resource holds links nothing, a resource is never linked to itself, and
-// a link to a resource that the allow list leaves out does not exist for the read. A read that crosses links says so ([NeighbourhoodQuery.Links], and the
-// same of a path, of changes, of a diff and of a statement): it follows each as it follows an edge, in its sense, and returns it among the links of its answer with
-// [Link.Via], so that a link that keys made says what joined its two ends. A read that does not say so sees declared edges alone. A statement follows the link in the
-// direction it is held in, from the resource that refers to the one that holds the value, as a pattern follows an edge, and its answer says the sense and what joined the ends
+// The history joins keys when it reads, and writes no link. It compares values byte for byte, including keyed hashes of sensitive values.
+// There are no self links. A link lasts for the overlap of its keys. Split a holders link at every change of a held key of an Agree kind on
+// either end and judge [Link.Conflict] separately for each piece, hiding neither resource. A pair rule gives one link per pair of resources,
+// with the least shared value of each kind in byte order. Split it when the chosen evidence changes. See [KeyLinkRule].
+//
+// A neighbourhood, path, changes, diff or statement follows declared edges alone unless Links is set. With Links, it also follows strong
+// key links. Weak links are opt-in: only the host sets Weak. Otherwise they are neither walked nor reported and consume no part of any bound.
+// Apply reach and strength before the cap. From each visited node, [MaxLinksPerReference] takes the first eight other holders per reference,
+// per shared value of a holders rule, or per pair rule. For both the first eight and the lesser reference that holds a symmetric join, compare
+// environment, type, scope key and name in ascending byte order. Only the reverse of a reference, from a holder to its referrers, is uncapped.
+// Report [CauseFanOut] and [LinkCut] by rule, counting distinct visible holders left out at either end of a window once. Looking beyond the last
+// level to check depth reports no such cut.
+//
+// Only the host sets [NeighbourhoodQuery.Beyond], after reach. Each visible [Node] lists each distinct combination once: kind, rule, strength,
+// environment and type of the far end; no value, name or count. These [BeyondLink]s are key matches, never declared edges or steps of the walk.
+// Without Beyond a holder outside the list changes nothing in the answer, including the links, cuts and [Coverage.Dangling]. The latter counts
+// references with no matching holder per rule; only with Beyond does a holder outside the list resolve a reference.
+//
+// A walk follows a key link in its sense and returns it with [Link.Via]. A statement follows it in the direction it is held in, as a pattern
+// follows an edge, and its answer says the sense and what joined the ends
 // (see "What a statement answers"). A link may join a resource to one of any environment that Allow holds, and a key that expired with the history of one of them
 // makes no link, so a neighbourhood, a path, changes or a diff that crosses links depends on the start of the history of every environment that Allow holds, and not on
 // its root's alone: it says [Coverage.BeforeHistoryStart] when its instant lies before the latest of those starts, whether or not a resource of that environment is
@@ -242,8 +260,9 @@
 // that resources declared alone. Such an edge is held, as a [Link] is, by the resource that refers to the value: "src" and "src_ref" name it, "dst" and "dst_ref"
 // name the resource that holds the value, whatever the sense of the rule, which "sense" and "inverse" say as they say it of a declared edge, and a pattern crosses
 // it in that held direction, from "src" to "dst", as it crosses a declared edge. "via" says what joined its two ends, {"kind", "value", "rule", "strength"}: the kind and the
-// value of the key, the name of the rule ([KeyLinkRule.Name]) and how sure it is ([LinkVia]). It is absent on an edge that a resource declared, and the host
-// refuses one that names no kind, value or rule, or a strength that is none ([StatementResult.Validate]).
+// value of the key, the name of the rule ([KeyLinkRule.Name]) and how sure it is ([LinkVia]), and, when a rule of a pair made the relationship, "with", {"kind", "value"}, the second
+// key. It is absent on an edge that a resource declared, and the host refuses one that names no kind, value or rule, or a strength that is none, and a "with" that names no kind
+// or value ([StatementResult.Validate]). A statement follows the cap on a reference as a walk does, and says it as "fan_out" in "truncated".
 //
 // An instant of a node or an edge may be only a bound. The history notices a change that happened while nobody observed at the first
 // listing after the gap, and its true time lies in the gap ([Version.FromGap]). So a node and an edge may carry "valid_from_gap" and

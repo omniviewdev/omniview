@@ -109,12 +109,20 @@ type statementEdge struct {
 	statementTimes
 }
 
-// statementVia is what joined the two ends of a relationship that keys made: the kind and the value of the key, the rule and how sure it is.
+// statementVia is what joined the two ends of a relationship that keys made: the kind and the value of the key, the rule and how sure it is, and the second key of a
+// rule of a pair when it made the relationship.
 type statementVia struct {
-	Kind     string `json:"kind"`
-	Value    string `json:"value"`
-	Rule     string `json:"rule"`
-	Strength string `json:"strength"`
+	Kind     string        `json:"kind"`
+	Value    string        `json:"value"`
+	Rule     string        `json:"rule"`
+	Strength string        `json:"strength"`
+	With     *statementKey `json:"with"`
+}
+
+// statementKey is the second key that a relationship rests on: its kind and its value.
+type statementKey struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // Validate refuses an answer to a statement that breaks the rules of this package, so that the host and a test of an
@@ -256,6 +264,9 @@ func (e statementEdge) validateSense() error {
 	}
 	if e.Via.Kind == "" || e.Via.Value == "" || e.Via.Rule == "" || !ValidText(e.Via.Kind) || !ValidText(e.Via.Rule) || !KeyStrength(e.Via.Strength).Valid() {
 		return answerBroken("what joined the ends of a relationship that keys made is a kind, a value, a rule and a strength")
+	}
+	if with := e.Via.With; with != nil && (with.Kind == "" || with.Value == "" || !ValidText(with.Kind)) {
+		return answerBroken("the second key of a relationship that a pair of keys made is a kind and a value")
 	}
 	return nil
 }

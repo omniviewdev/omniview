@@ -172,6 +172,13 @@ func viaOf(kind, value, rule, strength string) map[string]any {
 	return map[string]any{"kind": kind, "value": value, "rule": rule, "strength": strength}
 }
 
+// pairViaOf is what joined the ends of a relationship that a rule of a pair of keys made: the first key as viaOf says it, and the second beside it.
+func pairViaOf(withKind, withValue string) map[string]any {
+	via := viaOf("kit.id", "v1", "kit-pair", "strong")
+	via["with"] = map[string]any{"kind": withKind, "value": withValue}
+	return via
+}
+
 func TestAStatementAnswerMayNameTheSenseOfARelationshipAndWhatJoinedItsEnds(t *testing.T) {
 	for name, edge := range map[string]map[string]any{
 		"a relationship that reads as it is stored":                       {"inverse": false, "sense": "forward"},
@@ -179,6 +186,7 @@ func TestAStatementAnswerMayNameTheSenseOfARelationshipAndWhatJoinedItsEnds(t *t
 		"a relationship that reads either way":                            {"inverse": false, "sense": "symmetric"},
 		"a relationship that keys made":                                   {"inverse": false, "sense": "forward", "via": viaOf("kit.id", "v1", "kit-id", "strong")},
 		"a relationship that a weak key made":                             {"inverse": true, "sense": "inverse", "via": viaOf("kit.id", "v1", "kit-id", "weak")},
+		"a relationship that a pair of keys made":                         {"inverse": false, "sense": "symmetric", "via": pairViaOf("kit.other", "v2")},
 		"a relationship of an implementation that does not say its sense": {"inverse": true},
 	} {
 		document := envelope()
@@ -198,6 +206,9 @@ func TestAStatementAnswerWhoseRelationshipsSaySomethingTheSeamDoesNotMeanIsRefus
 		"a via that names no kind":                         {"sense": "forward", "inverse": false, "via": viaOf("", "v1", "kit-id", "strong")},
 		"a via that names no value":                        {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "", "kit-id", "strong")},
 		"a via that names no rule":                         {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "v1", "", "strong")},
+		"a via whose second key names no kind":             {"sense": "symmetric", "inverse": false, "via": pairViaOf("", "v2")},
+		"a via whose second key names no value":            {"sense": "symmetric", "inverse": false, "via": pairViaOf("kit.other", "")},
+		"a via whose second key is not an object":          {"sense": "symmetric", "inverse": false, "via": map[string]any{"kind": "kit.id", "value": "v1", "rule": "r", "strength": "strong", "with": "kit.other"}},
 		"a via whose strength is none that the seam names": {"sense": "forward", "inverse": false, "via": viaOf("kit.id", "v1", "kit-id", "certain")},
 		"a via whose kind holds a NUL byte":                {"sense": "forward", "inverse": false, "via": viaOf("kit\x00id", "v1", "kit-id", "strong")},
 		"a via that is not an object":                      {"sense": "forward", "inverse": false, "via": "kit.id"},

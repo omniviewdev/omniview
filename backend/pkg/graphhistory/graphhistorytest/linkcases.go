@@ -1,79 +1,81 @@
 package graphhistorytest
 
-// LinkJoin says which join a link case runs against. The hub joins the live ends from the live key index, and the store joins the recorded ends
-// from key intervals; some cases run against both, and one joins a recorded end to a live end.
-type LinkJoin string
+// The cases of the conformance of links are the SDK's: linktest.Cases() holds them as data, the resources of a world with their keys over ticks, the rules in force and the links that
+// a read at a tick makes, for every plugin and every join to run. This file holds what is the host's of them, which is the map from each case to what covers it in this tree: the
+// sentences of the seam kit that say the rules of its store half in words, each with the mutations of the reference that break it, and the tests of the hub that run its hub half.
+// The store half is run by the cases themselves: [StoreEvaluator] joins a scenario through a history, and a provider runs it over its own.
 
-const (
-	JoinHub   LinkJoin = "hub"
-	JoinStore LinkJoin = "store"
-	JoinBoth  LinkJoin = "both"
-)
-
-// LinkCase is one case of the conformance of links: the cases that the links plan lists for `linktest`, which graph G5b builds as an SDK package
-// (this is not that package, which does not exist yet). Each case says what turns it on.
-//
-// A case is covered when the sentences of the seam kit say all of it, and pending when something is still to be built: Phase names the phase
-// that turns it on. A case that the kit says the store half of keeps both: Sentences names what covers the store, and Phase the hub join.
-type LinkCase struct {
-	// Name is the case in the words of the links plan.
-	Name string
-	// Join is the join that the case runs against.
-	Join LinkJoin
-	// Phase is the phase that turns the case on, and none for a case that Sentences covers whole.
-	Phase string
-	// Sentences are the names of the sentences of the seam kit that cover the case, as [Sentences] lists them.
+// LinkCoverage is what covers one case of linktest.Cases() in this tree.
+type LinkCoverage struct {
+	// Sentences are the sentences of the seam kit that say the rules of the store half of the case, by name as [Sentences] lists them. A case that the store runs names at least one.
 	Sentences []string
-	// Plan says where in the links plan the case comes from.
-	Plan string
+	// HubTests are the tests of the hub that run the hub half of the case, by name. A case that the hub runs names at least one, or says what it waits for in Pending.
+	HubTests []string
+	// Pending is what the hub half of the case waits for, when no test of the hub runs it yet.
+	Pending string
 }
 
-// The sentences of the seam kit that the cases name.
+// The sentences of the seam kit that the map names.
 const (
-	sentenceLinkLasts    = "keys: a link lasts while both of its keys are carried"
-	sentenceKeysEnd      = "keys: a resource that is recreated or removed ends its keys, and the links they made"
-	sentenceRuleJoins    = "rules: a link is made by a rule, between a reference and a holder of the same kind and value"
-	sentenceRuleEvidence = "rules: a link says what made it: the kind, the value, the rule and its strength"
-	sentenceRuleSense    = "rules: a rule gives the link it makes the sense it names"
-
-	// The phases that turn cases on. G5b builds the key link rules, the live key index and both joins; G3 PR 2 is the store layout of graph-store.
-	phaseG5b  = "G5b"
-	phaseG3P2 = "G3 PR 2"
-	phaseL5   = "L5"
-	phaseL9   = "L9"
-	planRow   = "Tests, `linktest` row"
+	sentenceLinkLasts        = "keys: a link lasts while both of its keys are carried"
+	sentenceKeysEnd          = "keys: a resource that is recreated or removed ends its keys, and the links they made"
+	sentenceRuleJoins        = "rules: a link is made by a rule, between a reference and a holder of the same kind and value"
+	sentenceRuleEvidence     = "rules: a link says what made it: the kind, the value, the rule and its strength"
+	sentenceRuleSense        = "rules: a rule gives the link it makes the sense it names"
+	sentenceHoldersJoin      = "rules: two resources that hold one value of an exclusive kind are one thing, which reads both ways, is returned once, and is never a resource with itself"
+	sentencePairJoin         = "rules: a pair of kinds links two resources only where both kinds match, and says the second key"
+	sentenceConflictMarked   = "rules: two holders of one value that disagree on another exclusive key are marked, and neither is hidden"
+	sentenceFanOutCapped     = "rules: a reference joins at most eight holders, the first by reference, and says how many it left out, while the reverse side is not capped"
+	sentencePairEvidence     = "rules: a pair rule makes one link per resource pair with the least shared values"
+	sentenceConflictPieces   = "rules: a holders link splits at every change of an agreement key at either end"
+	sentenceReachBeforeCap   = "reach: a holder the read cannot see changes neither the links nor the cut"
+	sentenceWindowCut        = "rules: a window counts distinct holders left out at either end"
+	sentenceSymmetricCap     = "rules: holders and pair joins each reach the first eight other holders from either end"
+	sentenceStrongOnly       = "rules: a read follows and reports strong links alone unless the host opts into weak links"
+	sentenceDangling         = "coverage: a reference to a value that nothing holds is counted by rule, and never named"
+	sentenceBeyondTold       = "reach: a link to what lies outside the list is told only when asked, once per visible node, kind, rule, strength, environment and type"
+	sentenceKeysBounded      = "keys: a resource carries at most the bound, and an upsert of more is not valid and changes nothing"
+	sentenceLinkWritesNoKey  = "keys: a link writes no key: reading the links of two holders adds no key to either"
+	sentenceValuesByteByByte = "keys: a value is compared byte for byte, so that a keyed hash joins as any value does"
 )
 
-// LinkCases lists every case of the plan, each covered by a sentence of the kit or pending a phase.
-func LinkCases() []LinkCase {
-	return []LinkCase{
-		{
-			Name: "either end first: both orders give the same links", Join: JoinBoth, Phase: phaseG5b, Plan: planRow,
-			// The interval world of the sentence begins a link both ways in turn (the reference before the holder, then the holder before the
-			// reference), and says the same link each time. The hub join is G5b's.
-			Sentences: []string{sentenceLinkLasts},
+// What the hub half of a case waits for. The hub's join, its stubs and its coverage are PR 7 of G5b, and the checks that leave weak links out are the checks plan's.
+const (
+	pendingHub    = "G5b PR 7: the hub joins the live ends, and makes the stub"
+	pendingChecks = "L9: the checks leave weak links out by default"
+)
+
+// LinkCoverages says what covers each case of linktest.Cases(), by the name of the case. A test holds it to the cases: every case has an entry, and an entry names a case.
+func LinkCoverages() map[string]LinkCoverage {
+	return map[string]LinkCoverage{
+		"either end first: both orders give the same links": {Sentences: []string{sentenceLinkLasts}, HubTests: nil, Pending: pendingHub},
+		"as-of before, during and after":                    {Sentences: []string{sentenceLinkLasts}, HubTests: nil, Pending: ""},
+		"removal of either key closes the link":             {Sentences: []string{sentenceLinkLasts, sentenceKeysEnd}, HubTests: nil, Pending: pendingHub},
+		"same_resource is symmetric and returned once":      {Sentences: []string{sentenceHoldersJoin, sentenceRuleSense}, HubTests: nil, Pending: pendingHub},
+		"same_resource writes no extra key rows":            {Sentences: []string{sentenceLinkWritesNoKey}, HubTests: nil, Pending: ""},
+		"combined spki and origin rule":                     {Sentences: []string{sentencePairJoin, sentencePairEvidence, sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
+		"no self link":                                      {Sentences: []string{sentenceRuleJoins, sentenceHoldersJoin}, HubTests: nil, Pending: pendingHub},
+		"out of reach gives a stub without value":           {Sentences: []string{sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
+		"weak is marked weak":                               {Sentences: []string{sentenceRuleEvidence}, HubTests: nil, Pending: pendingHub},
+		"weak is left out of checks by default":             {Sentences: []string{sentenceStrongOnly}, HubTests: nil, Pending: pendingChecks},
+		"conflict on one exclusive identity with two accounts": {
+			Sentences: []string{sentenceConflictMarked, sentenceConflictPieces}, HubTests: nil, Pending: pendingHub,
 		},
-		{Name: "as-of before, during and after", Join: JoinStore, Phase: "", Plan: planRow, Sentences: []string{sentenceLinkLasts}},
-		{
-			Name: "removal of either key closes the link", Join: JoinBoth, Phase: phaseG5b, Plan: planRow,
-			Sentences: []string{sentenceLinkLasts, sentenceKeysEnd},
+		"fan-out truncates at 8 with a count, and the reverse side paginates": {
+			Sentences: []string{sentenceFanOutCapped, sentenceReachBeforeCap, sentenceWindowCut}, HubTests: nil, Pending: pendingHub,
 		},
-		{
-			Name: "same_resource is symmetric and returned once", Join: JoinBoth, Phase: phaseG5b, Plan: planRow,
-			// The seam carries the sense; the rule that makes an exclusive kind a same_resource link is G5b's.
-			Sentences: []string{sentenceRuleSense},
-		},
-		{Name: "same_resource writes no extra key rows", Join: JoinStore, Phase: phaseG3P2, Plan: planRow, Sentences: nil},
-		{Name: "combined spki and origin rule", Join: JoinBoth, Phase: phaseG5b + " store and hub, " + phaseL5 + " data", Plan: planRow, Sentences: nil},
-		{Name: "no self link", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: []string{sentenceRuleJoins}},
-		{Name: "out of reach gives a stub without value", Join: JoinHub, Phase: phaseG5b, Plan: planRow, Sentences: nil},
-		{Name: "weak is marked weak", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: []string{sentenceRuleEvidence}},
-		{Name: "weak is left out of checks by default", Join: JoinHub, Phase: phaseL9, Plan: planRow, Sentences: nil},
-		{Name: "conflict on one exclusive identity with two accounts", Join: JoinBoth, Phase: phaseG5b + ", " + phaseL9 + " problem", Plan: planRow, Sentences: nil},
-		{Name: "fan-out truncates at 8 with a count, and the reverse side paginates", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: nil},
-		{Name: "sensitive values are hashed and withheld", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: nil},
-		{Name: "MaxNodeKeys is respected", Join: JoinStore, Phase: phaseG3P2, Plan: planRow, Sentences: nil},
-		{Name: "a recorded end joins a live end", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: nil},
-		{Name: "exclusive same_resource across two profiles of one account", Join: JoinBoth, Phase: phaseG5b, Plan: planRow, Sentences: nil},
+		"sensitive values are hashed and withheld":                   {Sentences: []string{sentenceValuesByteByByte}, HubTests: nil, Pending: pendingHub},
+		"MaxNodeKeys is respected":                                   {Sentences: []string{sentenceKeysBounded}, HubTests: nil, Pending: ""},
+		"a recorded end joins a live end":                            {Sentences: []string{sentenceRuleJoins}, HubTests: nil, Pending: pendingHub},
+		"exclusive same_resource across two profiles of one account": {Sentences: []string{sentenceHoldersJoin}, HubTests: nil, Pending: pendingHub},
+		"reach precedes the fan-out cap":                             {Sentences: []string{sentenceReachBeforeCap, sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
+		"conflict follows agreement keys over time":                  {Sentences: []string{sentenceConflictPieces}, HubTests: nil, Pending: ""},
+		"a pair reports one link with the least shared values":       {Sentences: []string{sentencePairEvidence}, HubTests: nil, Pending: pendingHub},
+		"holders sort by environment type scope and name":            {Sentences: []string{sentenceReachBeforeCap}, HubTests: nil, Pending: pendingHub},
+		"holders cap visible peers per shared key":                   {Sentences: []string{sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
+		"pairs cap visible peers after matching both keys":           {Sentences: []string{sentenceSymmetricCap}, HubTests: nil, Pending: pendingHub},
+		"strength precedes caps and dangling counts are per rule":    {Sentences: []string{sentenceStrongOnly, sentenceDangling}, HubTests: nil, Pending: pendingHub},
+		"a window cuts distinct holders at either endpoint":          {Sentences: []string{sentenceWindowCut}, HubTests: nil, Pending: ""},
+		"beyond links are distinct under each near end":              {Sentences: []string{sentenceBeyondTold}, HubTests: nil, Pending: pendingHub},
 	}
 }

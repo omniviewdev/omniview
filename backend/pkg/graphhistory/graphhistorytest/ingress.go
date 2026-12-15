@@ -201,7 +201,8 @@ func (f *IngressFixture) Rules() []graphhistory.KeyLinkRule {
 			continue
 		}
 		rules = append(rules, graphhistory.KeyLinkRule{
-			Name: field.Relationship + "-" + field.Kind, Kind: field.Kind, Relationship: field.Relationship, Sense: graphhistory.SenseForward, Strength: graphhistory.KeyStrong,
+			Name: field.Relationship + "-" + field.Kind, Join: graphhistory.JoinReference, Kind: field.Kind, With: "", Agree: nil, Relationship: field.Relationship,
+			Sense: graphhistory.SenseForward, Strength: graphhistory.KeyStrong,
 		})
 	}
 	slices.SortFunc(rules, func(a, b graphhistory.KeyLinkRule) int { return strings.Compare(a.Kind, b.Kind) })

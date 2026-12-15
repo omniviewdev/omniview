@@ -124,7 +124,7 @@ func routeOf(role envelopeRole, name memberName) envelopeRoute {
 		if string(name.text) == "src_ref" || string(name.text) == "dst_ref" {
 			return routeRef
 		}
-	case graphhistory.EnvelopeColumn, graphhistory.EnvelopeRef, graphhistory.EnvelopeVia:
+	case graphhistory.EnvelopeColumn, graphhistory.EnvelopeRef, graphhistory.EnvelopeVia, graphhistory.EnvelopeKey:
 	}
 	return routeNone
 }

@@ -101,7 +101,7 @@ no trailing newline, and an invalid address has no key. The SDK keeps the golden
 | none                                            | `resourcev2.Part` and `resourcev2.Subject` (SDK, v0.44.0)    |
 
 Nothing stored changes, since the bytes are the same: a key that a store wrote before is the key it computes now, and no history, pin, selection, layout or action run needs a
-migration or a reset. The host pins plugin SDK v0.46.0, and `devsdk.FloorVersion` is `v0.46.0` with it, so a development workspace admits plugins from v0.46.0 on.
+migration or a reset. The host pins plugin SDK v0.46.1, and `devsdk.FloorVersion` is `v0.46.1` with it, so a development workspace admits plugins from v0.46.1 on.
 
 ## Removed services
 
@@ -434,3 +434,47 @@ for what the history says `env`. Version 3 (typed, with the references of the gr
 - `graphquery.Diagnostic` and `GraphHistoryDiagnostic` gain `code`, `endLine` and `endColumn` (the runtime's are optional, as a window that reads an older host meets none). The editor offers no `env` as a property of a node or a key of
   a pattern (`ui-next/graph/core/language/vocabulary.ts`), and no completion test or example writes one. A statement that a person wrote with `env` is refused at the word.
 - The envelope's `meta.notices` is always empty.
+
+## The graph history seam, keys version 3 (G5b)
+
+Rules that join two holders and a pair of keys, conflict marks, a cap on what a reference joins, the links to what the allow list leaves out and the references that nothing holds. This lists what changed in
+`backend/pkg/graphhistory` (the seam) and `graphhistorytest` (the kit and its reference) for anyone who implements the seam or reads it. The rule and its reasons are in `DECISIONS.md` ("Rules that join holders and
+pairs, and what marks and bounds their links"; "`LinkVia` names one key, and the second key of a pair"). The seam gains no method: a history that implements `Backend` still does, and its build fails or its kit
+fails until it implements the members below.
+
+### What an implementation must change
+
+- **`KeyLinkRule` has a join.** `Join` is required (`reference`, `holders` or `pair`, `graphhistory.JoinReference`, `JoinHolders`, `JoinPair`): a rule with none is `ErrInvalid`, and the host names `reference` for the rule
+  that the seam had. `With` is the second kind of a pair and `Agree` the other exclusive kinds that a rule of holders compares two holders on. A rule is no longer comparable with `==`: `graphhistory.EqualKeyLinkRules`
+  says whether two sets are the same set, which is the test of a set that changes nothing and is told to no one. `ValidateKeyLinkRules` refuses a rule of holders or of a pair that reads one way, a pair with no
+  second kind or with the first one again, a rule that names a second kind or kinds to agree on that its join does not, two rules that join one thing (a kind and a relationship of references, the holders of a kind, a pair
+  of kinds in either order), and a set that makes a kind both exclusive and shared. A store that keeps the rules keeps the three new members with them.
+- **A link of holders or of a pair.** Two resources that hold one value of the kind of a rule of holders are one link: of the relationship the rule names, reading both ways, held by the resource whose reference sorts first,
+  returned once whichever of the two a read starts from, lasting while both keys do, never between a resource and itself. A rule of a pair makes the link only where the two resources hold the same value of both kinds, and says
+  the second key in `LinkVia.With`. Neither writes a key: `Find` and the feed of keys tell what the resources were given and no more.
+- **`Link.Conflict`** is true on a link of holders whose resources each hold a value of a kind of `Agree` and share none. It is judged with the keys that the two held when the link began, in every read that tells the link,
+  and neither resource is hidden.
+- **The cap on a reference.** A reference joins at most `MaxLinksPerReference` (8) holders, the first in the order of their references among those that the read may see and that held the value at its instant. The read says how
+  many it left out, `LinkCuts` (`LinkCut{Rule, Count}`, by rule) on `NeighbourhoodResult`, `PathResult`, `ChangesResult` and `DiffResult`, and names `CauseFanOut`; a statement says `fan_out` in `meta.truncated`. The reverse side is
+  not capped. The links between two resources that a window already holds are not cut. A resource at the last level of a walk tells no cut.
+- **`NeighbourhoodQuery.Beyond`** asks, with `Links`, for the links that keys made to resources that `Allow` leaves out: `NeighbourhoodResult.Beyond` holds one `BeyondLink` for each (the resource of the walk, relationship, sense,
+  whether it holds the link, kind and rule, strength, and the environment and the type of the far end), each once, in order, at most `MaxBeyondLinks`, and `CauseEdges` when more were left out. The far end is no node and no link of
+  the answer names it, and a read that does not ask is answered as if it did not exist. A relationship that a resource declared to such a resource is never told.
+- **`Coverage.Dangling`** counts, by kind, the references of the resources of a neighbourhood that crosses links that a rule joins and that no resource the read may see holds the value of at the instant. It names no value. It is
+  absent from the encoding when it is empty, as `LinkCuts`, `Beyond`, `Link.Conflict` and `LinkVia.With` are.
+- **The envelope of a statement says `via.with`** for a relationship that a pair made: `{"kind", "value"}`. The host reads its members by their names (`graphhistory.EnvelopeKey`, and `"with"` among those of
+  `graphhistory.EnvelopeVia`), and `StatementResult.Validate` refuses one that names no kind or value. A history that writes the envelope writes `with` under the same rules as the other members of `via`.
+- **The kit.** Nine sentences, each with the mutations of the reference that fail it: `rules: two resources that hold one value of an exclusive kind ...`, `rules: a pair of kinds ...`, `rules: two holders of one value that
+  disagree ...`, `rules: a reference joins at most eight holders ...`, `reach: a link to what lies outside the list is told only when asked ...`, `coverage: a reference to a value that nothing holds ...`, `keys: a resource carries at
+  most the bound ...`, `keys: a link writes no key ...` and `keys: a value is compared byte for byte ...`; `rules: a set replaces the one before it` refuses the new sets that are not valid. `graphhistorytest.StoreEvaluator` runs
+  the SDK's `linktest` cases through a history: `linktest.Run(t, linktest.JoinStore, graphhistorytest.StoreEvaluator(harness))` is the conformance of a history's join, and the reference passes it.
+
+### Removed
+
+- `graphhistorytest.LinkCases()`, `LinkCase`, `LinkJoin` (`JoinHub`, `JoinStore`, `JoinBoth`) and the phases of the table: the cases are the SDK's (`linktest.Cases()`), and `LinkCoverages()` is the map from each case to the sentences
+  that say its store half and the tests of the hub that run its hub half. The name of the history provider is gone from the kit.
+
+### For the host
+
+- The host's SDK is v0.46.1, which has `pkg/link` (the key kinds, the declarations and `linktest`). The bindings of the runtime gain the two `Feature` members that the SDK added (`actionPreview`, `linkKeys`) and nothing else.
+- The hub and the window read no new member yet: the hub's reads pass `Links: false` and no `Beyond`, as before.

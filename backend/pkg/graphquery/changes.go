@@ -31,7 +31,7 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 		return Changes{}, err
 	}
 	out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
-		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false,
+		Root: c.root, Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false, Weak: false,
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow(),
 	})
 	if err != nil {

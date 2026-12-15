@@ -73,7 +73,11 @@ func route(object EnvelopeObject, name []byte) (exactValue, EnvelopeObject) {
 		case "via":
 			return valueObject, EnvelopeVia
 		}
-	case EnvelopeColumn, EnvelopeRef, EnvelopeVia:
+	case EnvelopeVia:
+		if string(name) == "with" {
+			return valueObject, EnvelopeKey
+		}
+	case EnvelopeColumn, EnvelopeRef, EnvelopeKey:
 	}
 	return valueSkipped, EnvelopeRoot
 }

@@ -12,7 +12,8 @@ import "fmt"
 // in no entry, and nor is one that changed and changed back. A diff of two instants and the changes of the window between them agree on that net: a
 // resource is added when it exists at To and did not at From, removed when it existed at From and does not at To, and modified when it exists at both
 // and its incarnation, labels, withheld label keys or attributes differ. A relationship or a key is added or removed by the same measure, and has no
-// other form: one that was current at both instants is no difference, though it may have ended and begun again between them.
+// other form: one that was current at both instants is no difference, though it may have ended and begun again between them. On a link
+// made by keys, the evidence (including With) and Conflict are part of its identity: different endpoint values remove one link and add another.
 //
 // An entry says when the difference came about, as an entry of changes does: for an addition or a modification the instant the state at To began, for a
 // removal the instant the state at From ended, and the gap that qualifies it. A From that lies before the history starts is read as the start of the history,
@@ -27,6 +28,8 @@ type DiffQuery struct {
 	Relationships []string `json:"relationships"`
 	// Links says whether the scope crosses the links that keys make, and whether the result holds the links that differ: see [ChangesQuery].
 	Links bool `json:"links"`
+	// Weak opts into weak links for both the scope and its differences, as [NeighbourhoodQuery.Weak] does.
+	Weak bool `json:"weak"`
 	// From is the earlier instant, and is required. To is the later, and now when empty. From must be before To.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -71,6 +74,8 @@ type DiffResult struct {
 	// Truncation names the bounds that cut either neighbourhood, as that of [ChangesResult] does, and [CauseRows] when the differences are more
 	// than MaxChangeEntries: the entries that are held are the first in order of time.
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts counts distinct holders left out at either end of the window, by rule, as [LinkCut] describes. It is omitted when none was.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`

@@ -42,7 +42,7 @@ func (r *Reference) Diff(ctx context.Context, query graphhistory.DiffQuery) (gra
 	}
 	farStart, farReached := r.linkStartLocked(query.Links, allow, start, asked)
 	request := &changesRequest{
-		root: query.Root, up: query.Up, down: query.Down, relationships: query.Relationships, links: query.Links, cache: newLinkCache(),
+		root: query.Root, up: query.Up, down: query.Down, relationships: query.Relationships, links: query.Links, cache: newLinkCache(query.Weak), report: newLinkReport(),
 		from: from, to: to, floor: environment.cut, limit: graphhistory.MaxChangeEntries, after: changeKey{at: 0, class: 0, kind: 0, tie: 0}, cursorEnd: 0,
 		allow: allow, depths: nil, inclusive: false,
 	}
@@ -74,6 +74,7 @@ func (r *Reference) Diff(ctx context.Context, query graphhistory.DiffQuery) (gra
 		swapDiff(&result)
 	}
 	result.Truncation = causes.truncation()
+	result.LinkCuts = request.report.linkCuts(r)
 	depends := make([]graphhistory.Population, 0, len(members))
 	for ref := range members {
 		depends = append(depends, r.populationOfLocked(ref))
@@ -144,18 +145,22 @@ func (r *Reference) nodeDiffLocked(entries []changeEntry, res *resource, request
 }
 
 // linkIdentity is what makes two relationships between the same two resources one: where it points, its relationship, its label, its sense and, for a
-// link that keys made, the rule and the value.
+// link that keys made, the rule, both values and the verdict on agreement.
 type linkIdentity struct {
 	target                      graphhistory.Ref
 	relationship, label, origin string
-	rule, value                 string
+	rule, value, with           string
+	conflict                    bool
 	sense                       graphhistory.Sense
 }
 
 func identityOf(e *edge) linkIdentity {
-	identity := linkIdentity{target: e.target, relationship: e.relationship, label: e.label, origin: "", rule: "", value: "", sense: e.sense}
+	identity := linkIdentity{target: e.target, relationship: e.relationship, label: e.label, origin: "", rule: "", value: "", with: "", conflict: e.conflict, sense: e.sense}
 	if e.via != nil {
 		identity.origin, identity.rule, identity.value = linkOrigin, e.via.Rule, e.via.Value
+		if e.via.With != nil {
+			identity.with = e.via.With.Value
+		}
 	}
 	return identity
 }
@@ -168,7 +173,10 @@ func (r *Reference) linkDiffLocked(entries []changeEntry, ref graphhistory.Ref, 
 		candidates = append(candidates, set.all...)
 	}
 	if request.links {
-		for _, e := range r.keyLinksLocked(request.cache, ref) {
+		if request.cache.window == nil {
+			r.windowKeysLocked(request.cache, members)
+		}
+		for _, e := range r.keyLinksLocked(request.cache, nil, ref) {
 			if e.holder == ref {
 				candidates = append(candidates, e)
 			}

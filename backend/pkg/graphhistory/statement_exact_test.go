@@ -98,6 +98,7 @@ func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsRefused(t *testin
 		{`a second "KIND" in a via`, viaNamed, "KIND", "scope"},
 		{`a second "kind" in a via spelt with the sign of the kelvin`, viaNamed, "\u212aind", "scope"},
 		{`a second "kind" in a via spelt with the escape of the sign of the kelvin`, viaNamed, `\u212aind`, "scope"},
+		{`the second key of a via`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"sense":"forward","via":{"kind":"k","value":"v","rule":"r","strength":"strong","with":{"kind":"k2","value":"v2","MEMBER":"x"}},"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "KIND", "extra"},
 		{`the name of a column`, whole(`"columns":[{"name":"n","type":"node","MEMBER":"x"}]`, rows, graph, meta), "NAME", "alias"},
 		{`the populations that are not observed`, whole(columns, rows, graph, `"meta":{"MEMBER":[]}`), "Unobserved", "unobserved"},
 		{`a member of a reference`, whole(columns, rows, `"graph":{"nodes":[{"ref":{"env":"environment-1","kind":"pods","scope":"namespace=shop","name":"web-1","MEMBER":"x"}}],"edges":[]}`, meta), "ENV", "extra"},
@@ -155,7 +156,7 @@ func everyMember() string {
 	instants := `"valid_from":` + at + `,"valid_to":` + at + `,"valid_from_gap":` + at + `,"valid_to_gap":` + at
 	return `{"version":1,"columns":[{"name":"n","type":"node"}],"rows":[],"graph":{` +
 		`"nodes":[{"ref":` + ref + `,"labels":{"app":"web"},"withheld_labels":["secret"],` + instants + `}],` +
-		`"edges":[{"label":"owns","inverse":false,"sense":"forward","via":{"kind":"k","value":"v","rule":"r","strength":"strong"},` +
+		`"edges":[{"label":"owns","inverse":false,"sense":"forward","via":{"kind":"k","value":"v","rule":"r","strength":"strong","with":{"kind":"k2","value":"v2"}},` +
 		`"src_ref":` + ref + `,"dst_ref":` + ref + `,` + instants + `}]},` +
 		`"meta":{"unobserved":[{"env":"environment-1","kind":"pods","scope":"namespace=shop","name":""}],"notices":[]}}`
 }
@@ -168,7 +169,7 @@ func TestEveryMemberTheHostReadsIsHeldToItsSpellingWhereverItStands(t *testing.T
 	names := make(map[string]bool)
 	for _, object := range [...]graphhistory.EnvelopeObject{
 		graphhistory.EnvelopeRoot, graphhistory.EnvelopeColumn, graphhistory.EnvelopeGraph, graphhistory.EnvelopeMeta,
-		graphhistory.EnvelopeNode, graphhistory.EnvelopeEdge, graphhistory.EnvelopeRef, graphhistory.EnvelopeVia,
+		graphhistory.EnvelopeNode, graphhistory.EnvelopeEdge, graphhistory.EnvelopeRef, graphhistory.EnvelopeVia, graphhistory.EnvelopeKey,
 	} {
 		for _, name := range graphhistory.ReadNames(object) {
 			names[name] = true

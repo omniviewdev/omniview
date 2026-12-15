@@ -30,7 +30,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 	}
 	c.maxRows = request.MaxRows
 	out, err := h.reader.Statement(ctx, graphhistory.StatementQuery{
-		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
+		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Weak: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	})
 	if diagnostic, refused := diagnosticOf(request.Text, err); refused {
 		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: "", Skipped: c.skipped()}, nil

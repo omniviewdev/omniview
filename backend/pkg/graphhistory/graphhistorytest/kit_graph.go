@@ -315,10 +315,17 @@ type document struct {
 
 // documentVia is what the envelope of a statement says joined the ends of a relationship that keys made.
 type documentVia struct {
-	Kind     string `json:"kind"`
-	Value    string `json:"value"`
-	Rule     string `json:"rule"`
-	Strength string `json:"strength"`
+	Kind     string       `json:"kind"`
+	Value    string       `json:"value"`
+	Rule     string       `json:"rule"`
+	Strength string       `json:"strength"`
+	With     *documentKey `json:"with"`
+}
+
+// documentKey is the second key that the envelope of a statement says a relationship that a pair of keys made rests on.
+type documentKey struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // node returns the instants of the node of the graph that a name names, and whether the graph holds one.

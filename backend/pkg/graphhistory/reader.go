@@ -63,7 +63,7 @@ const (
 // coverage entry that belongs to a population the list leaves out does not exist for the read: it is not returned, not
 // counted, not expanded through and not named in a result, and a root it leaves out is [ErrNotFound], as is a resource that never
 // was recorded, so that the two cannot be told apart. An empty list admits nothing and is [ErrInvalid]; see
-// [ValidateAllow].
+// [ValidateAllow]. The only exception is the existence of a key match described by [NeighbourhoodQuery.Beyond], never a resource or a value.
 //
 // A read at an instant, or over a window, that reaches before the history start is not an error: it returns what the
 // history holds from its start on, with [Coverage.BeforeHistoryStart] set, or an empty result when the instant itself
@@ -141,6 +141,10 @@ type Coverage struct {
 	// the resources that were removed ([FindQuery.IncludeRemoved]) reaches back without a bound, so it is true of it whenever
 	// the retention has deleted history, whether or not a removed resource was left out.
 	BeforeHistoryStart bool `json:"beforeHistoryStart"`
+	// Dangling counts, in order of rule name, the references on nodes of a neighbourhood that match no other holder at its instant.
+	// Count only reference rules selected by Links, Weak and Relationships. A holder outside Allow counts as a match only with Beyond.
+	// No value or resource is named. Other reads and neighbourhoods with no such reference omit it.
+	Dangling []DanglingCount `json:"dangling,omitempty"`
 }
 
 // Cause is a bound that cut a result.
@@ -154,7 +158,8 @@ const (
 	CauseNodes Cause = "nodes"
 	// CauseEdges means the cap on links withheld a link.
 	CauseEdges Cause = "edges"
-	// CauseFanOut means a resource had more links in a direction than the implementation follows.
+	// CauseFanOut means a resource had more links in a direction than the implementation follows, or a key join reached more holders than [MaxLinksPerReference]
+	// ([LinkCut] says how many were left out).
 	CauseFanOut Cause = "fanOut"
 	// CauseRows means the cap on rows or entries of the page was reached.
 	CauseRows Cause = "rows"
@@ -293,6 +298,13 @@ type NeighbourhoodQuery struct {
 	// on the start of the history of every environment that Allow holds, and not on their root's alone, so that they say [Coverage.BeforeHistoryStart] for an instant before
 	// the latest of them. See [KeyLinkRule].
 	Links bool `json:"links"`
+	// Weak opts into weak as well as strong links when Links is set. Only the host sets it. Without it weak rules are not followed, counted against
+	// any bound or reported in links, cuts, Beyond or Dangling.
+	Weak bool `json:"weak"`
+	// Beyond asks, with Links, for key matches outside Allow. Only the host sets it, after reach. Each visible [Node] lists each distinct
+	// combination once: kind, rule, strength, environment and type of the far end; no value, name or count. The walk never crosses these
+	// links or reports declared edges this way. Without Beyond the answer is the same whether an excluded resource exists or not.
+	Beyond bool `json:"beyond"`
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
 	// value is lowered to it.
 	MaxNodes int `json:"maxNodes"`
@@ -348,11 +360,14 @@ type Node struct {
 	// says that the resource existed at the instant. The root of a neighbourhood is unresolved only when it has no state at the
 	// instant and a relationship names it then.
 	Unresolved bool `json:"unresolved"`
+	// Beyond lists the [BeyondLink]s of this node when the neighbourhood asked for them, in byte order of kind, rule, strength, environment
+	// and type. Keep at most [MaxBeyondLinks] across the result in node order and report [CauseEdges] when more were left out.
+	Beyond []BeyondLink `json:"beyond,omitempty"`
 }
 
 // Link is an edge as the history returns it, in the orientation it was stored: from the resource that holds it to its
-// target. Sense says which way its relationship reads. A link that keys made is returned in the same form: the resource that refers
-// holds it, and Via says what joined the two.
+// target. Sense says which way its relationship reads. A link that keys made is held by the resource that refers, or by the lesser
+// reference for a holders or pair rule, and Via says what joined the two.
 type Link struct {
 	Source Ref `json:"source"`
 	Target Ref `json:"target"`
@@ -365,12 +380,15 @@ type Link struct {
 	Sense Sense `json:"sense"`
 	// Label is the label of the edge as it was sent, and empty for a link that keys made.
 	Label string `json:"label"`
-	// From is the instant the edge began, and To the instant it ended, empty while it is current. A link that keys made lasts as long as both
-	// of the keys do: it begins when the later of them began and ends when the earlier of them ended.
+	// From is the inclusive start and To the exclusive end, empty while current. For a link that keys made these bound one piece of
+	// the overlap, split on changes of agreement keys or pair evidence as [KeyLinkRule] describes.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
 	// Via is set on a link that keys made, and says what joined the two resources. It is nil on an edge that a resource declared.
 	Via *LinkVia `json:"via"`
+	// Conflict is true on a link that a rule of holders made between two resources that disagree on another exclusive key: see [KeyLinkRule]. It is false, and absent from
+	// the encoding, on every other link.
+	Conflict bool `json:"conflict,omitempty"`
 }
 
 // NeighbourhoodResult is the resources around a root and the links between them.
@@ -381,6 +399,9 @@ type NeighbourhoodResult struct {
 	Links      []Link     `json:"links"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts reports distinct holders left out of any key join by [MaxLinksPerReference], in order of rule name. It is omitted when
+	// none was left out; otherwise the truncation names [CauseFanOut].
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`
@@ -519,8 +540,8 @@ type FindResult struct {
 // neighbour of Root in the window, and a view that shows it says so.
 //
 // With Links, the neighbourhoods cross the links that keys make, as [NeighbourhoodQuery.Links] says, and the result holds the links of that
-// kind that opened and closed in the window between two resources of the union, each at the instant its two keys first held together and the
-// instant they last did, so that a change of a key of a resource of another plugin appears as the opening or the closing of a link, and
+// kind that opened and closed in the window between two resources of the union. Each piece of a [KeyLinkRule] is added when it begins
+// and removed when it ends. A change of which holders the cap admits does not itself open or close a link. Thus
 // a change of a resource that is linked to Root appears among the changes of Root's scope. Without it the result holds no such link; the key changes
 // are there all the same.
 //
@@ -536,6 +557,8 @@ type ChangesQuery struct {
 	Relationships []string `json:"relationships"`
 	// Links says whether the scope crosses the links that keys make, and whether the result holds the changes of those links: see above.
 	Links bool `json:"links"`
+	// Weak opts into weak links for both the scope and its changes, as [NeighbourhoodQuery.Weak] does.
+	Weak bool `json:"weak"`
 	// From is the start of the window, exclusive, and To its end, inclusive. An empty To is fixed by the first page at its Settled, and the cursor carries
 	// it to the pages that follow: see [PopulationChangesQuery].
 	From Instant `json:"from"`
@@ -603,6 +626,9 @@ type ChangesResult struct {
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts counts distinct holders left out at either end of the window, by rule, as [LinkCut] describes. It is omitted for a feed
+	// and when no holder was left out.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`
@@ -682,10 +708,12 @@ type StatementQuery struct {
 	// starts has no history to read: the statement is [ErrNotFound].
 	At Instant `json:"at"`
 	// Links says whether the relationships that the pattern of the statement follows may be the links that keys make, as [NeighbourhoodQuery.Links] says of a
-	// walk: such a link is a relationship of the graph of the envelope, held by the resource that refers to the one that holds the value, with its sense and with
+	// walk: such a link is a relationship of the graph of the envelope, oriented as [Link] says, with its sense and with
 	// "via", which says what joined the two (see "What a statement answers" in the package documentation). False follows the relationships that resources
 	// declared alone, and a statement that does not say so never finds a link that keys made.
 	Links bool `json:"links"`
+	// Weak opts into weak links for the pattern and its answer, as [NeighbourhoodQuery.Weak] does.
+	Weak bool `json:"weak"`
 	// Explain asks for the plan of the statement instead of its rows. The implementation compiles the text, reads nothing of the history, and answers
 	// with the plan and its cost ([StatementResult.Cost]): it is how a caller learns what a statement may cost before it pays, and refuses one that costs
 	// more than it will.

@@ -202,6 +202,21 @@ func Sentences() []Sentence {
 		{"reach: what an answer says of where the history starts, and of reaching before it, is that of what the list holds, whatever a population outside it began recording since", sentenceReachStarts},
 		{"rules: the rules that join keys are kept with the history, so that a history that is opened again joins keys with them, and the same set sent again is no change", sentenceRulesAreKept},
 		{"cap: the cap of an environment is kept with the history, and the history of the environment gives way to it after the history is opened again", sentenceCapIsKept},
+		{sentenceHoldersJoin, sentenceRulesJoinHoldersOfOneValue},
+		{sentencePairJoin, sentenceRulesJoinAPairOfKinds},
+		{sentencePairEvidence, sentencePairUsesLeastValues},
+		{sentenceConflictMarked, sentenceRulesMarkTheDisagreementOfTwoHolders},
+		{sentenceConflictPieces, sentenceConflictFollowsTime},
+		{sentenceFanOutCapped, sentenceRulesCapWhatAReferenceJoins},
+		{sentenceReachBeforeCap, sentenceReachPrecedesTheCap},
+		{sentenceWindowCut, sentenceCutCountsDistinctHolders},
+		{sentenceSymmetricCap, sentenceSymmetricJoinsAreCapped},
+		{sentenceStrongOnly, sentenceWeakLinksAreOptIn},
+		{sentenceBeyondTold, sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked},
+		{sentenceDangling, sentenceCoverageCountsTheReferencesNothingHolds},
+		{"keys: a resource carries at most the bound, and an upsert of more is not valid and changes nothing", sentenceKeysAResourceCarriesAtMostTheBound},
+		{"keys: a link writes no key: reading the links of two holders adds no key to either", sentenceKeysALinkWritesNoKey},
+		{"keys: a value is compared byte for byte, so that a keyed hash joins as any value does", sentenceKeysAreComparedByteForByte},
 	}
 }
 

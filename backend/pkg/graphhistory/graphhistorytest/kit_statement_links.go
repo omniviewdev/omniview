@@ -21,7 +21,7 @@ func sentenceStatementCrossesLinksWhenAsked(t T, harness Harness) {
 	read := func(rule graphhistory.KeyLinkRule, links bool) document {
 		t.Helper()
 		k.rules(rule)
-		result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: links, Explain: false, MaxRows: 0, Allow: allow})
+		result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: links, Weak: true, Explain: false, MaxRows: 0, Allow: allow})
 		k.must("Statement", err)
 		if validation := result.ValidateWithin(allow); validation != nil {
 			t.Errorf("a statement that crosses links broke the rules of the seam: %v", validation)
@@ -65,7 +65,7 @@ func wantOneMadeAndOneDeclared(t T, doc document, rule graphhistory.KeyLinkRule)
 		switch {
 		case edge.Via == nil:
 			declared++
-		case *edge.Via == documentVia{Kind: kindID, Value: valueV1, Rule: rule.Name, Strength: string(rule.Strength)}:
+		case *edge.Via == documentVia{Kind: kindID, Value: valueV1, Rule: rule.Name, Strength: string(rule.Strength), With: nil}:
 			made++
 		default:
 			t.Errorf("a relationship that a key made says it was joined by %+v, and not by the key and the rule that made it", *edge.Via)
