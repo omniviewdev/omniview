@@ -3,7 +3,7 @@
 - Agent: CertViewerFinish, shipped by CertShipAndPin
 - Goal: a person who opens a TLS Secret, a pull Secret, a service account token Secret or a ConfigMap that holds a CA bundle reads what it holds (who it is for, who issued it, when it ends, which chain it makes) without `kubectl get ... | base64 -d | openssl x509 -text`, and without a private key, a password or a token ever reaching the page.
 - Worktrees: host (this file and the screenshots, docs only) `~/Repos/omniviewdev/worktrees/host-cert-viewer` (branch `docs/ui-next-cert1`); plugin `~/Repos/omniviewdev/worktrees/k8s-cert-viewer` (branch `ui-next/cert-viewer`, base `origin/feature/ui-next` at `1e4ef849`, after NO1 (#404), RBAC1 (#405) and UB1b (#406)).
-- Plugin PR and merge SHA: pending until the plugin PR merges; recorded in the log below. No host code changed, so no re-vendor; the pin bump is its own PR.
+- Plugin PR and merge SHA: omniview-plugin-kubernetes#407, merged into `feature/ui-next` as `676eeeb86020f91203fe44b02dd6c39bec6e6ac8`; host docs PR #1177 (`fb605ec682326126fbe66e9dd21631b7dad0f22c`). No host code changed, so no re-vendor; the pin bump is its own PR.
 
 ## What was built
 
@@ -49,3 +49,4 @@ The native window; Windows and Linux; a cluster with an RBAC denial on `get` of 
 ## Log
 
 - 2026-12-14: plugin code done and tested; baseline counts fixed; screenshots captured.
+- 2026-12-14: host docs #1177 merged; plugin #407 merged as `676eeeb8` (Go checks, lint, race tests, UI checks green); the Pods cluster check is pinned to it (`pin.mjs` ok).
