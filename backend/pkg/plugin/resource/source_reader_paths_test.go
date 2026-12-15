@@ -42,24 +42,37 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		"publishSearchSnapshotLocked": {"(*controller).OpenSourceView", "(*sourceSession).observeSearchSnapshotLocked"},
 		"observeSearchSnapshotLocked": {"(*sourceSession).commitSnapshotLocked"},
 		"observeSearchChangesLocked":  {"(*sourceSession).applyLocked"},
+		// A session reads its source again and sends the rows it holds to its readers again: a refresh. Each of its callers takes the ticket first (lockAdmitted), which the check below
+		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, the end of an action run (source_run_refresh.go) and the host's own reading
+		// again of a linked source that no view reads.
+		"refreshBoundLocked": {
+			"(*sourceSession).refresh", "(*sourceSession).refreshView", "(*sourceSession).refreshForRun", "(*visualDemand).refresh",
+		},
 	}
-	found, gates := callSitesOf(t, expected)
+	found, gates, calls := callSitesOf(t, expected)
 	for callee, callers := range expected {
 		slices.Sort(callers)
 		require.Equal(t, callers, found[callee], "the functions that call %s are the ones listed", callee)
 	}
 	require.True(t, gates["(*sourceView).syncLocked"], "a view asks the ticket before it is built from the rows of the session")
 	require.True(t, gates["(*sourceView).changesLocked"], "and before it is given a batch of changes")
+	for _, refresher := range expected["refreshBoundLocked"] {
+		require.True(t, calls[refresher]["lockAdmitted"], "%s takes the session's lock with the host's answers (lockAdmitted) before it refreshes the session", refresher)
+	}
 }
 
-// callSitesOf finds, in the files of the package that are not tests, the functions that call each of the callees, and the functions that ask the ticket (admitsLocked).
-func callSitesOf(t *testing.T, callees map[string][]string) (map[string][]string, map[string]bool) {
+// callSitesOf finds, in the files of the package that are not tests, the functions that call each of the callees, the functions that ask the ticket (admitsLocked), and what every
+// function calls.
+func callSitesOf(t *testing.T, callees map[string][]string) (map[string][]string, map[string]bool, map[string]map[string]bool) {
 	t.Helper()
 	found := map[string][]string{}
 	gates := map[string]bool{}
+	calls := map[string]map[string]bool{}
 	for _, fn := range productionFunctions(t) {
 		owner := functionName(fn)
+		calls[owner] = map[string]bool{}
 		for _, callee := range calledIn(fn.Body) {
+			calls[owner][callee] = true
 			if _, listed := callees[callee]; listed && (callee != "changesLocked" || owner != "(*sourceView).changesLocked") {
 				found[callee] = append(found[callee], owner)
 			}
@@ -72,7 +85,7 @@ func callSitesOf(t *testing.T, callees map[string][]string) (map[string][]string
 		slices.Sort(callers)
 		found[callee] = slices.Compact(callers)
 	}
-	return found, gates
+	return found, gates, calls
 }
 
 // productionFunctions are the functions, with their bodies, of the files of the package that are not tests.

@@ -286,7 +286,7 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		ctrl, events := newTestControllerWithEmitter(t)
 		views := &deliveryViewWindows{emitter: events, mu: sync.Mutex{}, windows: make(map[string]*deliveredWindow)}
 		if scenario.targeted {
-			ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+			ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		}
 		ctrl.sources.delivery.setWindows(views)
 		providers := map[string]*requesterSourceProvider{"p1": newRequesterProvider("p1"), "p2": newRequesterProvider("p2")}

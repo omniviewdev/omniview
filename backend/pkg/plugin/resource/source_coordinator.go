@@ -67,6 +67,10 @@ type HostSourceStatus struct {
 	Coverage   *resourcev2.SourceCoverage         `json:"coverage,omitempty"`
 	Count      resourcev2.Count                   `json:"count"`
 	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
+	// Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
+	// larger batches further apart (source_budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
+	// (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+	Degraded bool `json:"degraded,omitempty"`
 }
 
 // The coordinator stores immutable source coverage. Consumers get their own
@@ -177,7 +181,7 @@ type sourceCoordinator struct {
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
 	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
-	sc.delivery = newSourceDelivery(sc.resyncOwner)
+	sc.delivery = newSourceDelivery(sc.resyncOwner, sc.announceOwner)
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)

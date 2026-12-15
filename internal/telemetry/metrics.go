@@ -33,6 +33,9 @@ type Metrics struct {
 	PipelineWork             metric.Int64Counter
 	PipelineResponseBytes    metric.Int64Histogram
 	WailsCalls               metric.Int64Counter
+
+	// sourceViews holds the sources of the state that the source view measurements sample when they are collected.
+	sourceViews *sourceViewRegistry
 }
 
 // NewMetrics registers all application metrics with the given MeterProvider.
@@ -90,6 +93,10 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 		return nil, err
 	}
 	if err = registerMeasurements(meter, &m); err != nil {
+		return nil, err
+	}
+	m.sourceViews = newSourceViewRegistry()
+	if err = registerSourceViewMeasurements(meter, m.sourceViews); err != nil {
 		return nil, err
 	}
 	// Fresh sessions must distinguish zero cancellations from missing coverage.

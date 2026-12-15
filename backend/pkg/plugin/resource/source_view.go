@@ -74,6 +74,8 @@ type sourceView struct {
 	snapshotMode        string
 	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
 	resync bool
+	// announce says that what the budget of the view's window says of the view changed, so the worker tells the window the view's status again (announceLater).
+	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
 	pullCursor string
 	pullNext   string
@@ -108,6 +110,58 @@ func (v *sourceView) takeResync() bool {
 	resync := v.resync && !v.closed && v.synced
 	v.resync = false
 	return resync
+}
+
+// degraded says that the budget of the view's window holds back what the window is told. It is asked of the delivery when the view makes a status, and not kept, so that no status is
+// older than the window's budget: when the budget changes the delivery asks every view of the window to make its status again (announceLater).
+func (v *sourceView) degraded() bool {
+	return v.session.coordinator.delivery.degraded(v.owner)
+}
+
+// announceLater asks the worker of the view to tell its window the view's status again. It holds no lock of the session.
+func (v *sourceView) announceLater() {
+	v.mu.Lock()
+	v.announce = true
+	v.mu.Unlock()
+	v.signal()
+}
+
+// takeAnnounce says whether the window is to be told the view's status again, and takes the request. A view that is not built has no status to tell: its first one says what the budget
+// says then.
+func (v *sourceView) takeAnnounce() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	announce := v.announce && !v.closed && v.synced
+	v.announce = false
+	return announce
+}
+
+// announceStatus tells the window the view's status again, as it is now. It is advice and not a state of the view: it carries no row, so it asks the host about no one, and a view whose
+// queue is full goes without it, since the reset that the overflow makes tells the window what the budget says as well.
+func (v *sourceView) announceStatus() {
+	s := v.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.views[v.id] != v {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed || !v.synced {
+		return
+	}
+	event := v.nextLocked("status")
+	status := s.status
+	status.Degraded = v.degraded()
+	event.Status = &status
+	if !v.appendLocked(event) {
+		// The sequence of an event that was never queued is not used: the window would take the gap for a loss.
+		v.sequence--
+		return
+	}
+	if status.Coverage != nil {
+		v.queue[len(v.queue)-1].provenance = s.provenance.retain()
+	}
 }
 
 // resyncAdmitted builds the view again from the rows the session holds, for a window that was not told what the view made: the host is asked about the reader first, as it is for a
@@ -503,6 +557,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Coverage:   nil,
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
+			Degraded:   false,
 		},
 		bytes:        sourceControlBytes,
 		provenance:   nil,
@@ -678,6 +733,7 @@ func (v *sourceView) syncLocked(reason string) {
 		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
 	}
 	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, bytes: 0, provenance: nil, syncFailed: false, syncDeferred: false}
+	status.Degraded = v.degraded()
 	base.Kind = "snapshotEnd"
 	base.Status = &status.HostSourceStatus
 	if status.bytes, ok = sourceViewSize(base, sourceBatchBytes); !ok {
@@ -715,6 +771,7 @@ func (v *sourceView) statusLocked() {
 	}
 	event := v.nextLocked("status")
 	status := v.session.status
+	status.Degraded = v.degraded()
 	event.Status = &status
 	if !v.appendLocked(event) {
 		v.mu.Unlock()
@@ -955,6 +1012,9 @@ func (v *sourceView) emitLoop() {
 		for {
 			if v.takeResync() {
 				v.resyncAdmitted()
+			}
+			if v.takeAnnounce() {
+				v.announceStatus()
 			}
 			v.mu.Lock()
 			var item queuedSourceViewEvent

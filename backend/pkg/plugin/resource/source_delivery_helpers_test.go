@@ -27,8 +27,10 @@ func (w *testViewWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	}
 }
 
-// tellViewsTo makes the coordinator tell the events of its views to the emitter, as testViewWindows says.
+// tellViewsTo makes the coordinator tell the events of its views to the emitter, as testViewWindows says. A window of it has no budget to keep to: what a test of a view makes of a
+// snapshot is told as it is made. The budget is tested in source_budget_test.go.
 func tellViewsTo(sc *sourceCoordinator, emitter EventEmitter) {
 	sc.delivery.interval = 0
+	sc.delivery.sustained, sc.delivery.burst = 1<<32, 1<<32
 	sc.delivery.setWindows(testViewWindows{emitter: emitter})
 }

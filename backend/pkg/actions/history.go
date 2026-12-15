@@ -99,6 +99,82 @@ type runResultReferenceBinder interface {
 	BindResultReference(resourcev2.ResourceReference)
 }
 
+// JoinRunHistories makes one history of several, so that a run is observed by each of them: the graph's record of it, and whatever else follows the runs that the host tracks (the
+// resource service refreshes the sources that read a target when a run for it ends). A nil history is left out. A run is bound to the observers of the histories that bound it, and
+// to none if none did. Each observer is told each frame and the end of the run, in the order of the histories, and the optional parts of an observer (ReserveFinish and
+// BindResultReference) reach the observers that have them.
+func JoinRunHistories(histories ...RunHistory) RunHistory {
+	var kept []RunHistory
+	for _, history := range histories {
+		if history != nil {
+			kept = append(kept, history)
+		}
+	}
+	switch len(kept) {
+	case 0:
+		return nil
+	case 1:
+		return kept[0]
+	default:
+		return &joinedRunHistory{histories: kept}
+	}
+}
+
+type joinedRunHistory struct{ histories []RunHistory }
+
+func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	var bound []RunObserver
+	for _, history := range j.histories {
+		if observer := history.BindActionRun(ctx, start); observer != nil {
+			bound = append(bound, observer)
+		}
+	}
+	switch len(bound) {
+	case 0:
+		return nil
+	case 1:
+		return bound[0]
+	default:
+		return &joinedRunObserver{observers: bound}
+	}
+}
+
+type joinedRunObserver struct{ observers []RunObserver }
+
+func (j *joinedRunObserver) Affected(frame *sdkaction.AffectedFrame) {
+	for _, observer := range j.observers {
+		observer.Affected(frame)
+	}
+}
+
+func (j *joinedRunObserver) Finish(outcome sdkaction.Outcome) {
+	for _, observer := range j.observers {
+		observer.Finish(outcome)
+	}
+}
+
+func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {
+	for _, observer := range j.observers {
+		if reserver, ok := observer.(runFinishReserver); ok {
+			reserver.ReserveFinish(outcome)
+		}
+	}
+}
+
+func (j *joinedRunObserver) BindResultReference(reference resourcev2.ResourceReference) {
+	for _, observer := range j.observers {
+		if binder, ok := observer.(runResultReferenceBinder); ok {
+			binder.BindResultReference(reference)
+		}
+	}
+}
+
+// Dispatched says that a run which ended with this outcome asked the provider to act, so that it may have changed its target. A run that was refused before dispatch (denied) or never
+// reached it (skipped, a child of a batch that was stopped) changed nothing.
+func Dispatched(outcome sdkaction.Outcome) bool {
+	return outcome != sdkaction.OutcomeDenied && outcome != runOutcomeSkipped
+}
+
 // BindDeleteResultReference forwards only the reference of a successful native
 // Delete after the host validates its exact address against the admitted request.
 func BindDeleteResultReference(ctx context.Context, consent *DeleteConsent, reference resourcev2.ResourceReference) {

@@ -113,6 +113,10 @@ type sourceSession struct {
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket
+	// runRefreshedAt is when the session was last refreshed because an action run ended, and runRefreshOwed says that a refresh for the runs that ended since is waiting for the least
+	// time between two to be over (source_run_refresh.go). The session's lock guards both.
+	runRefreshedAt time.Time
+	runRefreshOwed bool
 }
 
 func (s *sourceSession) updateCount() {

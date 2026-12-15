@@ -1006,6 +1006,7 @@ export interface HostSourceStatus {
     count: Count;
     // (undocumented)
     coverage?: SourceCoverage;
+    degraded?: boolean;
     // (undocumented)
     error?: {
         code: string;

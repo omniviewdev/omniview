@@ -56,6 +56,20 @@ func (c *deliveryClock) afterFunc(wait time.Duration, call func()) func() bool {
 	}
 }
 
+// nextTimer is when the timer that falls due first does, if there is one.
+func (c *deliveryClock) nextTimer() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var next time.Time
+	found := false
+	for _, timer := range c.timers {
+		if !timer.stopped && (!found || timer.at.Before(next)) {
+			next, found = timer.at, true
+		}
+	}
+	return next, found
+}
+
 // advance moves the time, and runs the timers that fall due on the way in the order they fall due.
 func (c *deliveryClock) advance(by time.Duration) {
 	c.mu.Lock()
@@ -181,7 +195,9 @@ type deliveryUnderTest struct {
 	windows  *deliveryWindows
 	mu       sync.Mutex
 	resynced []string
-	views    map[string]*sourceView
+	// announced lists the owners whose views the delivery asked to tell their window their status again, in order: each time what the budget of their window says of them changed.
+	announced []string
+	views     map[string]*sourceView
 }
 
 func newDeliveryUnderTest() *deliveryUnderTest {
@@ -189,6 +205,10 @@ func newDeliveryUnderTest() *deliveryUnderTest {
 	d.sourceDelivery = newSourceDelivery(func(owner string) {
 		d.mu.Lock()
 		d.resynced = append(d.resynced, owner)
+		d.mu.Unlock()
+	}, func(owner string) {
+		d.mu.Lock()
+		d.announced = append(d.announced, owner)
 		d.mu.Unlock()
 	})
 	d.now, d.afterFunc = d.clock.Now, d.clock.afterFunc
@@ -664,7 +684,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 			return nil
 		}, time.Second))
 		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm, MutationWindows: invocation.NewAuthenticatedWindows(realm)}
-		ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+		ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner, ctrl.sources.announceOwner)
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)
 		ctx := invocation.WithPage(direct, page.ClientID())

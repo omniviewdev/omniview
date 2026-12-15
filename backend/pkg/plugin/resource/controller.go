@@ -123,6 +123,9 @@ type Controller interface {
 	SetDerived(*derived.Engine)
 	// SetViewWindows installs the windows that the events of the source views are told to: each window is told those of its own views, and no other. Native composition only.
 	SetViewWindows(ViewWindows)
+	// RefreshAfterRuns is the history of action runs that refreshes the sources that read what a run changed, when the run ends (source_run_refresh.go). It is composed with the other
+	// histories of runs by actions.JoinRunHistories. Native composition only.
+	RefreshAfterRuns() actions.RunHistory
 	// ConfigureEstateInventory installs the shared native inventory worker at startup.
 	ConfigureEstateInventory(EstateInventoryPolicy, ...EstateInventoryOptions) *EstateInventory
 	ConfigureEstateSearch(*os.File, EstateSearchOptions) error
@@ -219,12 +222,14 @@ type controller struct {
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
-	sources         *sourceCoordinator
-	boundary        *invocation.Boundary
-	actionWarmups   chan struct{}
-	finite          finiteState
-	inventory       inventorySubscriptions
-	estateInventory atomic.Pointer[EstateInventory]
+	sources *sourceCoordinator
+	// unobserveSources ends the sampling of the source sessions by the metrics, which the service registers when it starts (source_diagnostics.go).
+	unobserveSources func()
+	boundary         *invocation.Boundary
+	actionWarmups    chan struct{}
+	finite           finiteState
+	inventory        inventorySubscriptions
+	estateInventory  atomic.Pointer[EstateInventory]
 	// live is the walk of the live graph, which the review of a deletion asks what a resource owns. NewGraphLive sets it.
 	live atomic.Pointer[GraphLive]
 
@@ -333,6 +338,7 @@ func (c *controller) Run(_ context.Context) {
 func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	c.app = application.Get()
 	c.emitter = newAppEmitter(c.app)
+	c.unobserveSources = c.sources.observeSourceViews()
 	return nil
 }
 
@@ -340,6 +346,9 @@ const actionDrainTimeout = 5 * time.Second
 
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
+	if c.unobserveSources != nil {
+		c.unobserveSources()
+	}
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
 	err := c.ShutdownActions(ctx)
