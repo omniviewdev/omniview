@@ -37,8 +37,8 @@ Measured on the real host (browser server mode, kind v1.34 node, a history provi
 
 ## Backend catalog
 
-| ID | Class | Where | What | Evidence | Interim in the UI |
-|---|---|---|---|---|---|
+| ID | Class | Where | What, with the evidence (file:line) | Interim in the UI |
+|---|---|---|---|---|
 | UB1-1 | BLOCKER (public builds) | host runtime fence | A plugin of the new UI has no reverse-reference read: `@omniviewdev/runtime/ui/v2` exports no relationship or graph hook, though the host answers `related` reads with `direction: "incoming"` and keeps them live (`GraphService.GetRelated`, `backend/pkg/plugin/resource/graph_service.go:67`; `HostGraphObservationRequest{Kind: "related"}`, `graph_observation.go:21`; the hook `useRelatedResources`, `packages/omniviewdev-runtime/src/hooks/resource/useRelatedResources.ts`, is in the main entry only) | `ContextV1.history.neighbourhood` and `onChange` (`ui/src/history/useHistoryTabs.tsx` pattern) |
 | UB1-2 | BLOCKER (public builds) | host build | The history is an optional provider linked from outside the tree (`docs/development-native-toolchain.md:30`, `main.go:715`): a build without it gives a page no handle, so the card is absent there. Today only a build that links `graph-store/hostglue` has "Used by" | the card is not drawn without a handle (a window with no history has none of the plugin's History or Topology tabs either) |
 | UB1-3 | TANGENTIAL / WIRE | host runtime + graph-store | `GraphHistoryResource` is `{ pluginID, route, reference, addressKey }` (`packages/omniviewdev-runtime/src/resource/v2/graph-history.ts:430`): no attributes, though the store keeps them per version (`backend/pkg/graphhistory/doc.go`, "A version of a resource holds its incarnation, its labels and its attributes"). No Pod phase, status or start time in a row | none: no status in a row |
