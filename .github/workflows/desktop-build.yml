@@ -422,10 +422,25 @@ jobs:
         working-directory: ./bin
         run: Rename-Item -Path "Omniview.exe" -NewName "Omniview_${{ inputs.version }}_windows_amd64.exe"
 
+      - name: Install NSIS
+        run: |
+          choco install nsis --no-progress -y
+          Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
+
+      - name: Build setup
+        shell: bash
+        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" "${{ inputs.version }}" bin
+
+      - name: Smoke-test setup
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
+
+      # The updater publishes the bare .exe; the setup only goes to GitHub Releases.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}windows-binary
-          path: bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+          path: |
+            bin/Omniview_${{ inputs.version }}_windows_amd64.exe
+            bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe
           if-no-files-found: error
           retention-days: 1
