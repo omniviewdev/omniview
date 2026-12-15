@@ -172,8 +172,7 @@ func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
 		w.retry(retry.at)
 		return Observation{}, context.DeadlineExceeded
 	}
-	limit := min(time.Second, observationBudget/time.Duration(w.expected))
-	wait := limit
+	wait := min(time.Second, observationBudget/time.Duration(w.expected))
 	if deadline, ok := ctx.Deadline(); ok {
 		wait = min(wait, time.Until(deadline)/deadlineDivisor)
 	}
@@ -185,10 +184,10 @@ func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
 		return Observation{}, parentErr
 	}
 	if errors.Is(ended, context.DeadlineExceeded) {
-		if wait == limit {
+		if wait == time.Second {
 			w.retry(p.backoff(key, retry))
 		} else {
-			// A short caller deadline must not put the connection in backoff for other callers.
+			// A short caller deadline or a small share of a wide walk's budget is local to this walk.
 			w.retry(time.Now().Add(time.Second))
 		}
 		return Observation{}, ended

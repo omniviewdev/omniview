@@ -128,8 +128,10 @@ type entry struct {
 	marked, dirty, computing bool
 	// Marks from the old index are provisional. Retain their origin until we know which ones still apply.
 	deferred map[graphhistory.Population]resets
-	// generation counts invalidations of this entry, applied the generation of the last successful refresh.
-	generation, applied uint64
+	// generation counts invalidations, resolved the latest one covered by a successful refresh.
+	generation, resolved uint64
+	// applied counts all successful refreshes, including retries that raced a read without an invalidation.
+	applied uint64
 	// A failed refresh stays dirty, with a bounded delay until it can take a worker again.
 	retryAt time.Time
 	backoff time.Duration
@@ -143,9 +145,8 @@ type entry struct {
 	failing bool
 }
 
-// A successful partial reach stays live while a skipped connection backs off. An invalidation
-// suspends it immediately, through the time a completed computation waits to be applied.
-func (e *entry) suspended() bool { return e.generation != e.applied }
+// A partial reach stays live during retries. Only an invalidation suspends it until a fresh answer is applied.
+func (e *entry) suspended() bool { return e.generation != e.resolved }
 
 // typeIndex holds the entries that read one type of one environment, by the scopes of their reach.
 type typeIndex struct {
@@ -447,7 +448,7 @@ func (r *registry) reachChanged(key access.Key) {
 // dirtyLocked supersedes even an answer awaiting application. A change may refresh a partial reach
 // immediately (each failed connection keeps its own delay), but cannot bypass a failed walk's backoff.
 func (r *registry) dirtyLocked(e *entry) bool {
-	partial := e.dirty && !e.suspended()
+	partial := e.dirty && !e.suspended() && e.backoff == 0
 	e.generation++
 	if partial {
 		e.retryAt = time.Time{}
@@ -460,7 +461,7 @@ func (r *registry) dirtyLocked(e *entry) bool {
 	return true
 }
 
-// retryPartialLocked shares the pump's timer. Keep serving the healthy connections until the retry starts.
+// retryPartialLocked shares the pump's timer without suspending the healthy connections.
 func (r *registry) retryPartialLocked(e *entry) bool {
 	if at := e.reach.RetryAt(); !at.IsZero() {
 		e.retryAt, e.dirty = at, true
@@ -795,7 +796,7 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 			key: key, changes: changes, targets: changes.targets(), admission: n.admission,
 			live: true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
 			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, last: time.Time{},
-			deferred: nil, generation: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
+			deferred: nil, generation: 0, resolved: 0, applied: 0, retryAt: time.Time{}, backoff: 0, peeked: n.start, peekedAt: 0, failing: false,
 		}
 		e.root, e.rooted = e.resolveRoot(&n.reach)
 		e.peekedAt, _ = e.peeked.Micros()

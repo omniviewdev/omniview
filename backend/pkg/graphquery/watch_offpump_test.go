@@ -173,6 +173,101 @@ func TestWatchSkipsStalledCatalog(t *testing.T) {
 	})
 }
 
+func TestWatchBudgetShareCannotBackOffSingleRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchRig(t, true)
+		rig.hub.watches.clock = systemClock{}
+		rig.listPods("web-0")
+		rig.settle()
+		for i := range 18 {
+			rig.sources.set(accesstest.Observing(rigOther, fmt.Sprintf("extra-%d", i), rig.other, "nodes"))
+		}
+		// A catalog that takes 300 ms outlasts the 200 ms share of a twenty-connection watch.
+		key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+		ready := time.After(300 * time.Millisecond)
+		rig.sources.stall(key, true)
+		window, ctx := rig.window()
+		rig.watchEvery(window, ctx, "wide")
+		rig.sources.stall(key, false)
+		rig.sources.observed = func(k access.Key) {
+			if k == key {
+				<-ready
+			}
+		}
+		page, read := rig.window()
+		answer, err := rig.hub.Catalog(read, page, CatalogRequest{Target: Target{PluginID: rigPlugin, Route: connectionRoute(rigConnection)}})
+		require.NoError(t, err, "the Graph page has its own full observation budget")
+		assert.NotEmpty(t, answer.Types)
+	})
+}
+
+func TestWatchPartialRetryKeepsHealthyNudgesLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchRig(t, true)
+		registry := rig.hub.watches
+		registry.clock = systemClock{}
+		rig.listPods("web-0")
+		rig.settle()
+		key := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+		rig.sources.stall(key, true)
+		window, ctx := rig.window()
+		watched := rig.watchEvery(window, ctx, "partial")
+		rig.step()
+		retrying := make(chan struct{})
+		rig.sources.observed = func(k access.Key) {
+			if k == key {
+				close(retrying)
+			}
+		}
+		<-time.After(time.Second)
+		registry.step(ctx)
+		<-retrying
+		rig.updatePod("web-0", "2")
+		rig.settle()
+		registry.step(ctx)
+		assert.Len(t, rig.log.of(watched.Token), 1, "the healthy commit is delivered while the skipped catalog is still pending")
+		registry.workers.Wait()
+	})
+}
+
+func TestWatchPartialRetryRestoresRacingRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchRig(t, true)
+		rig.hub.watches.clock = systemClock{}
+		rig.listPods("web-0")
+		rig.settle()
+		window, ctx := rig.window()
+		watched := rig.watchEvery(window, ctx, "full")
+		key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+		rig.sources.stall(key, true)
+		rig.hub.ReachChanged(rigPlugin, rigConnection)
+		rig.step()
+		require.Len(t, rig.log.of(watched.Token), 1)
+
+		// Next skips the first connection in backoff, then pauses on the second. The retry
+		// restores the original reach before this read can record its narrower one.
+		<-time.After(WatchInterval)
+		taken, resume := rig.holdObservation()
+		result := make(chan outcome, 1)
+		go func() {
+			delta, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed)
+			result <- outcome{delta: delta, err: err}
+		}()
+		<-taken
+		rig.sources.stall(key, false)
+		<-time.After(time.Second - WatchInterval)
+		rig.step()
+		assert.Len(t, rig.log.of(watched.Token), 1)
+		resume()
+		read := <-result
+		require.NoError(t, read.err)
+		require.NotNil(t, read.delta.Reset)
+		assert.Equal(t, []WatchedConnection{{Plugin: rigOther, Connection: rigOtherConn}}, read.delta.Reset.Connections)
+		rig.step()
+		assert.Len(t, rig.log.of(watched.Token), 2, "a restored reach must be announced after the narrower read returns")
+	})
+}
+
 func TestWatchForeignConnectionsCannotShortenObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		delay := func(hidden int) time.Duration {
