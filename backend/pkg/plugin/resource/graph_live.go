@@ -151,6 +151,7 @@ type liveWalk struct {
 	// permitted says, for each type in a scope, whether the caller may read it, asked once of each; followed holds what reads the members of a type for the relationships the walk was
 	// asked for; noted says which sweeps have recorded what the declarations of a type are read by, and providerOnly and computed what they found.
 	permitted    map[livePermit]bool
+	scopes       map[string][][]resourcev2.ScopeEntry
 	followed     map[string]graphextract.Reader
 	noted        map[string]uint8
 	providerOnly bool
@@ -502,20 +503,18 @@ func (w *liveWalk) expand(ctx context.Context, nodes []liveNode, sign int) error
 		for held, other := range w.readers {
 			// A member may carry a link to the resource, whatever else its type declares: the types that declare the relation for their links are read whole.
 			if _, linkable := other.Links.Targets[typ]; linkable && w.wantsLink(other) {
-				if err := w.addTarget(ctx, held, nil, true); err != nil {
+				if err := w.addHolders(ctx, held); err != nil {
 					return err
 				}
-				w.whole[held] = true
 			}
 			for i := range other.Rules {
 				rule := &other.Rules[i]
 				if rule.Target != typ || !w.wants(rule.Descriptor.Type) || !crossesFromTarget(rule.Sense, sign) {
 					continue
 				}
-				if err := w.addTarget(ctx, held, nil, true); err != nil {
+				if err := w.addHolders(ctx, held); err != nil {
 					return err
 				}
-				w.whole[held] = true
 				if rule.Selecting() {
 					if err := w.addTarget(ctx, typ, node.address.Scope, false); err != nil {
 						return err
@@ -525,6 +524,87 @@ func (w *liveWalk) expand(ctx context.Context, nodes []liveNode, sign int) error
 		}
 	}
 	return nil
+}
+
+// addHolders has the walk read every member of a type that can hold an edge to a resource, to find the edges they hold: in every scope of the type, or, for a caller that may read it in some scopes
+// only, in each of those and in no other. What the walk finds is then the edges of the members the caller may read, and the members of any other scope are not listed.
+func (w *liveWalk) addHolders(ctx context.Context, typ string) error {
+	for _, scope := range w.readScopes(typ) {
+		if err := w.addTarget(ctx, typ, scope, true); err != nil {
+			return err
+		}
+	}
+	w.whole[typ] = true
+	return nil
+}
+
+// readScopes lists the scopes that the walk lists the members of a type in to find the edges that point at a resource, asked once of each type: the one scope that names no entry when the caller
+// may read the type in every scope, each scope that it may read it in otherwise, and none for a type it may not read. A request that says no scopes reads every type in every scope.
+func (w *liveWalk) readScopes(typ string) [][]resourcev2.ScopeEntry {
+	if w.request.ReadScopes == nil {
+		return [][]resourcev2.ScopeEntry{nil}
+	}
+	if scopes, asked := w.scopes[typ]; asked {
+		return scopes
+	}
+	scopes := w.listScopes(typ)
+	if w.scopes == nil {
+		w.scopes = make(map[string][][]resourcev2.ScopeEntry)
+	}
+	w.scopes[typ] = scopes
+	return scopes
+}
+
+// listScopes lists once each the scopes that the caller may read a type in, which are all of its scopes as soon as one capability of the type allows them.
+func (w *liveWalk) listScopes(typ string) [][]resourcev2.ScopeEntry {
+	var scopes [][]resourcev2.ScopeEntry
+	seen := make(map[string]bool)
+	for _, allowed := range w.request.ReadScopes(typ) {
+		for _, entries := range scopeEntries(allowed) {
+			if len(entries) == 0 {
+				return [][]resourcev2.ScopeEntry{nil}
+			}
+			if key := access.ScopeKey(entries); !seen[key] {
+				seen[key] = true
+				scopes = append(scopes, entries)
+			}
+		}
+	}
+	return scopes
+}
+
+// scopeEntries lists the scopes that a scope of a type is read in: a population is read in one scope, the entries that name its dimensions, so that a scope that allows several values of a
+// dimension is read in each of them, and one that allows every value of every dimension is the one scope that names no entry, which reads the type whole. A scope that allows no value of a
+// dimension, or is not a scope, lists none. It lists at most one more than the populations a walk reads, which the walk refuses.
+func scopeEntries(scope resourcev2.QueryScope) [][]resourcev2.ScopeEntry {
+	scopes := [][]resourcev2.ScopeEntry{nil}
+	for _, constraint := range scope {
+		if constraint.Match == resourcev2.ScopeAny {
+			continue
+		}
+		if constraint.Match != resourcev2.ScopeOneOf || constraint.Values == nil {
+			return nil
+		}
+		var next [][]resourcev2.ScopeEntry
+		for _, entries := range scopes {
+			for _, value := range *constraint.Values {
+				if len(next) > maxGraphPopulations {
+					break
+				}
+				next = append(next, append(slices.Clone(entries), resourcev2.ScopeEntry{Dimension: constraint.Dimension, Value: value}))
+			}
+		}
+		scopes = next
+	}
+	return scopes
+}
+
+// readsSome says whether the caller may read the members of a type in some scope.
+func (w *liveWalk) readsSome(typ string) bool {
+	if w.request.ReadScopes != nil {
+		return len(w.readScopes(typ)) > 0
+	}
+	return w.reads(typ, nil)
 }
 
 func (w *liveWalk) acquire(ctx context.Context) error {
@@ -539,7 +619,10 @@ func (w *liveWalk) acquire(ctx context.Context) error {
 		if w.interests[key] != nil {
 			continue
 		}
-		target := w.targets[key]
+		target, wanted := w.targets[key]
+		if !wanted {
+			continue // a population of a type that the plugin refused: the walk has dropped them all
+		}
 		admitted, err := w.live.boundary.Admit(ctx, w.operation, readTarget(w.pluginID, target))
 		if err != nil {
 			return err
@@ -642,7 +725,7 @@ func (w *liveWalk) noteDeclared(typ string, sign int) {
 	for sourceType, declarations := range w.declarations {
 		for i := range declarations {
 			declaration := &declarations[i]
-			if !declaredAt(sourceType, declaration, typ, sign) || !w.wants(declaration.Type) || !w.reads(sourceType, nil) || !w.reads(declaration.TargetType, nil) {
+			if !declaredAt(sourceType, declaration, typ, sign) || !w.wants(declaration.Type) || !w.readsSome(sourceType) || !w.readsSome(declaration.TargetType) {
 				continue
 			}
 			switch {

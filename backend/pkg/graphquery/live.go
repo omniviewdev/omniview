@@ -40,6 +40,11 @@ type LiveRequest struct {
 	// the scope it refuses, makes no edge to a resource of it and counts nothing of it toward a bound, so that what the caller may not read neither moves what the walk cuts nor is listed
 	// from the plugin for it, and a type it refuses is never reported unread. A nil Reads reads every type, as the hub does.
 	Reads func(typ string, scope resourcev2.QueryScope) bool
+	// ReadScopes lists the scopes in which the caller may read the members of a type, each as a scope of the query dimensions of the type: the walk lists the members that can hold an edge to a
+	// resource in exactly these, which is every scope for a type that the caller may read in all of them, and none for a type that it may read in none. A scope that allows several values of a
+	// dimension is listed in each, in at most the populations a walk reads. A population that it lists in a scope the caller may read is one it tried, so that the types it reports unread name only
+	// what the caller may see. A nil ReadScopes lists every type in every scope, as the hub does.
+	ReadScopes func(typ string) []resourcev2.QueryScope
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.
@@ -131,7 +136,7 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
 			return c.hub.admit(ctx, c.operation, access.Location{PluginID: request.Target.PluginID, Route: request.Target.Route, Reference: reference})
 		},
-		Reads: nil,
+		Reads: nil, ReadScopes: nil,
 	})
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)

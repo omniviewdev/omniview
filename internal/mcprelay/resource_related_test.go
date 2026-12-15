@@ -367,6 +367,11 @@ func TestLiveRelatedReadsAndCitesOnlyWhatTheGetToolOfTheTypeWouldRead(t *testing
 	require.False(t, reads("opaque/secrets", every), "a type the lane does not advertise is never listed")
 	require.False(t, reads("opaque/scoped", every), "a type that is readable in a namespace is not listed in every one")
 	require.True(t, reads("opaque/scoped", one))
+	scopes := live.request.ReadScopes
+	require.Equal(t, []resourcev2.QueryScope{every}, scopes("opaque/items"), "a type that the call may list in every namespace is read in every one")
+	require.Equal(t, []resourcev2.QueryScope{one}, scopes("opaque/scoped"), "a type that it may list in one namespace is read in that one, and in no other")
+	require.Empty(t, scopes("opaque/secrets"), "a type the lane does not advertise is read in none")
+	require.Empty(t, scopes("opaque/getonly"), "and neither is one that the call may get and not list")
 
 	live = &fakeLive{answer: answer}
 	secret := relatedRequest("outgoing")
@@ -409,24 +414,21 @@ func TestLiveRelatedSaysTruncatedOnlyForWhatCutWhatTheCallAskedFor(t *testing.T)
 	}
 }
 
-// The walk reports a type it could not list. An agent that may read the type is told, in the host's words, that the answer is not complete, as the old graph failed it; a type that it may not read
-// changes nothing: the answer says no more than it says without the type.
-func TestLiveRelatedFailsForAnUnreadTypeTheCallMayReadAndIgnoresOthers(t *testing.T) {
-	answer := relatedAnswer()
-	answer.Unread = []graphquery.Unread{{Connection: "route-a", Type: "opaque/items", Reason: graphquery.UnreadRefused}}
+// The walk reports a population it tried and the plugin refused to list. It tries only what the call may read, in the scopes that it may read it, so that what it reports reveals nothing: the
+// call fails, in the host's words, as the old graph failed it, whether the call may read the type in every scope or in some.
+func TestLiveRelatedFailsForAnyPopulationTheWalkTriedAndCouldNotList(t *testing.T) {
+	for _, typ := range []string{"opaque/items", "opaque/scoped"} {
+		t.Run(typ, func(t *testing.T) {
+			answer := relatedAnswer()
+			answer.Unread = []graphquery.Unread{{Connection: "route-a", Type: typ, Reason: graphquery.UnreadRefused}}
 
-	result, err := related(t, answer, relatedRequest("both"))
+			result, err := related(t, answer, relatedRequest("both"))
 
-	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
-	require.Contains(t, err.Error(), relatedUnreadWords)
-	require.Empty(t, result.Edges)
-
-	answer.Unread = []graphquery.Unread{{Connection: "route-a", Type: "opaque/secrets", Reason: graphquery.UnreadRefused}}
-	result, err = related(t, answer, relatedRequest("both"))
-
-	require.NoError(t, err)
-	require.Len(t, result.Edges, 2)
-	require.False(t, result.Truncated, "a type that the call may not read is not told by truncation either")
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+			require.Contains(t, err.Error(), relatedUnreadWords)
+			require.Empty(t, result.Edges)
+		})
+	}
 }
 
 // A declaration that only the plugin resolves is not an empty answer: with nothing the host computed the read is unsupported, as it was, and with edges that it did compute they are answered and

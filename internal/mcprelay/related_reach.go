@@ -32,17 +32,29 @@ func (r relatedReach) lists(typ string, scope resourcev2.QueryScope) bool {
 	return r.allows(typ, resourcev2.OperationEnumerate, scope)
 }
 
-// readable says whether the call may read the members of a type in every scope.
-func (r relatedReach) readable(typ string) bool {
+// scopes lists the scopes in which the call may list the members of a type, one for each capability of enumeration of the type, as a scope of its query dimensions: a capability that has no scope
+// allows every value of each dimension. It is what the walk lists the members of a type in to find the edges that point at a resource, so that a type that the call may read in some scopes only is
+// read in those, and in no other.
+func (r relatedReach) scopes(typ string) []resourcev2.QueryScope {
 	route, advertised := r.types[typ]
 	if !advertised {
-		return false
+		return nil
 	}
-	every := make(resourcev2.QueryScope, 0, len(route.Descriptor.QueryDimensions))
-	for _, dimension := range route.Descriptor.QueryDimensions {
-		every = append(every, resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil})
+	var scopes []resourcev2.QueryScope
+	for _, capability := range route.Descriptor.Capabilities {
+		if capability.Operation != resourcev2.OperationEnumerate {
+			continue
+		}
+		scope := capability.Scope
+		if scope == nil {
+			scope = make(resourcev2.QueryScope, 0, len(route.Descriptor.QueryDimensions))
+			for _, dimension := range route.Descriptor.QueryDimensions {
+				scope = append(scope, resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil})
+			}
+		}
+		scopes = append(scopes, scope)
 	}
-	return r.lists(typ, every)
+	return scopes
 }
 
 // enumerates says whether the call may list the members of the type of a resource in its scope. The walk reads the edges that a resource holds from the members of its type, so that a resource

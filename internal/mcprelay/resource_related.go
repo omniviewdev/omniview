@@ -155,7 +155,7 @@ func (r *LiveRelated) GetRelated(ctx context.Context, request RelatedRequest) (R
 			return walkErr
 		}
 		var citeErr error
-		result, citeErr = r.cite(request, reach, answer)
+		result, citeErr = r.cite(request, answer)
 		return citeErr
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func relatedSweeps(request RelatedRequest) (int, int, error) {
 func (r *LiveRelated) walk(request RelatedRequest, reach relatedReach, up, down int) graphquery.LiveRequest {
 	live := graphquery.LiveRequest{
 		Operation: opGraphRelated, Target: graphquery.Target{PluginID: request.PluginID, Route: request.Route, Reference: &request.Reference}, Up: up, Down: down,
-		Relationships: nil, MaxNodes: graphquery.MaxNeighbourhoodNodes, Reads: reach.lists,
+		Relationships: nil, MaxNodes: graphquery.MaxNeighbourhoodNodes, Reads: reach.lists, ReadScopes: reach.scopes,
 		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
 			if !reach.cites(reference) || !safeReference(request.PluginID, request.Route, reference) {
 				return errRelatedExcluded
@@ -200,19 +200,18 @@ func (r *LiveRelated) walk(request RelatedRequest, reach relatedReach, up, down 
 	return live
 }
 
-// relatedUnreadWords is what a call is told when the connection refused to list a type that it may read and that can hold some of what it asked for.
+// relatedUnreadWords is what a call is told when the connection refused to list a population that the walk tried, which can hold some of what it asked for. The walk tries only what the call may
+// read, in the scopes that it may read it, so that a population it reports reveals nothing that the call may not see.
 const relatedUnreadWords = "The related resources cannot be listed completely: the connection refused to list a type that holds some of them."
 
 // cite makes the edges of the resource from what the walk found. The first node of the answer is the resource itself, and an edge that the walk found between two others is not one of its
-// edges. Every node of the answer was admitted by the walk. Truncation is what the caller did not choose: the depth of a call is its own scope, and what the walk could not read of a type the
-// call may not read is not told.
-func (r *LiveRelated) cite(request RelatedRequest, reach relatedReach, answer graphquery.LiveNeighbourhood) (RelatedResult, error) {
+// edges. Every node of the answer was admitted by the walk. Truncation is what the caller did not choose: the depth of a call is its own scope, and what the call may not read the walk does not
+// list, so that it is neither cut nor told.
+func (r *LiveRelated) cite(request RelatedRequest, answer graphquery.LiveNeighbourhood) (RelatedResult, error) {
 	const root = 0
 	var none RelatedResult
-	for _, unread := range answer.Unread {
-		if reach.readable(unread.Type) {
-			return none, resourcev2.NewError("UNAVAILABLE", relatedUnreadWords)
-		}
+	if len(answer.Unread) > 0 {
+		return none, resourcev2.NewError("UNAVAILABLE", relatedUnreadWords)
 	}
 	if answer.ProviderOnly && !answer.Computed {
 		return none, resourcev2.NewError(codeUnsupported, "Graph declaration requires provider-side relationship resolution.")

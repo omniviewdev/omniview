@@ -567,12 +567,15 @@ the delta with a call. No alias is left: every caller moved.
   to for an agent:
   - **Reach.** After the resource the call names, the call may cite and list only what the get tool of the type would read: the types its lane advertises, in the scopes of their capabilities (`relatedReach`). The authority checks it
     for every citation and every population the walk reads, and the walk is given it as `LiveRequest.Reads`, so that a type the agent may not read is never listed from the plugin for the call and never cited. The person's choice is
-    per tool and connection, so the type and the scope are what is left to decide. A resource whose type the call may get but not list is answered UNSUPPORTED, since its edges are read from the members of its type.
+    per tool and connection, so the type and the scope are what is left to decide. A resource whose type the call may get but not list is answered UNSUPPORTED, since its edges are read from the members of its type. A type that the
+    agent may list in some scopes only (a capability of `oneOf` namespaces) is listed in those: the walk is given the scopes as `LiveRequest.ReadScopes` and lists the members that can hold an edge to the resource in each, in at most
+    its 64 populations (more is `RESOURCE_LIMIT`), so that its members of any other scope are not listed and are neither counted, cut nor told.
   - **Denied things change nothing visible.** The walk is given a bound `LiveRequest.Admit`, as the hub's walk is: a resource the call may not cite, or that cannot be shown to an agent as it is, is left out before it counts toward
     any bound, and never fails the call or moves `truncated`. The walk reads only the relationships it was asked for, and makes no edge to a type or scope the caller may not read before the 256-edge limit of a member counts it
     (`graphextract.Member.Keep`), so that neither an unrelated extractor nor hidden names flip truncation.
   - **`truncated`** says that a bound cut what the call asked for, or that a declaration only the plugin resolves may be missing; the depth of the call is its own scope and is not a cut. A relationship that only the plugin resolves,
-    with no inverse that the host reads, answers UNSUPPORTED, as before. A type that the plugin refused to list fails the call, UNAVAILABLE, when the agent may read it, as the old graph failed it, and changes nothing when it may not.
+    with no inverse that the host reads, answers UNSUPPORTED, as before. A population that the plugin refused to list fails the call, UNAVAILABLE, as the old graph failed it: the walk tries only what the agent may read, in the
+    scopes it may read it, so that what it reports reveals nothing.
   - **Output.** Every string is made safe before it is clipped (`agentout.Redact`, then `agentout.Plain`). A resource whose identifier is not safe to show, or whose incarnation is longer than 1 KiB (the schema's `maxLength`), is
     left out and never altered. An answer is counted before it is encoded, and refused over 8 MiB (`RESOURCE_LIMIT`), as the old graph's result budget refused it.
   - **One edge bound: 1,000.** The tool answers at most 1,000 edges (`graphquery.DefaultRelated`, the old bound), within the 250 nodes (the resource and 249 neighbours) that the live walk reads: a resource with more neighbours than
