@@ -41,7 +41,7 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 
 func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	// The refresh sends the snapshot the session holds again, to the owners that the host admits.
-	if !s.lockAdmitted(s.targetNow(), true, false) {
+	if !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()

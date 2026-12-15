@@ -323,8 +323,11 @@ func (v *sourceView) retrySnapshotLocked(required int) {
 				return
 			}
 		}
-		v.session.mu.Lock()
-		defer v.session.mu.Unlock()
+		// The snapshot is built again from the rows the session holds: the host is asked about the reader before it is.
+		if !v.session.lockAdmitted(true, false) {
+			return
+		}
+		defer v.session.unlockAdmitted()
 		v.mu.Lock()
 		if v.closed || v.retryCancel != cancel || v.generation != generation {
 			v.mu.Unlock()
@@ -514,6 +517,11 @@ func (v *sourceView) syncLocked(reason string) {
 	// No source membership is authoritative before the first snapshot boundary.
 	// Keep an established snapshot available while a refresh is in progress.
 	if !v.session.hasSnapshot && v.session.status.State != "failed" && v.session.status.State != "finished" {
+		return
+	}
+	// The rows the session holds are copied out only for a reader that the host admitted in this critical section (see admitsLocked). A session that holds no rows has none
+	// to give, and an empty snapshot still tells a reader that access was lost.
+	if len(v.session.members) != 0 && !v.session.admitsLocked(v.owner) {
 		return
 	}
 	v.mu.Lock()
@@ -729,6 +737,9 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 }
 
 func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.ResourceReference) {
+	if !v.session.admitsLocked(v.owner) {
+		return
+	}
 	overflow := func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -952,17 +963,19 @@ func (v *sourceView) emitLoop() {
 				}
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
-					s.mu.Lock()
-					v.mu.Lock()
-					current := !v.closed && v.deliveryRevision == revision
-					v.mu.Unlock()
-					// Honor a deferred sync during local failure; after denial,
-					// catch up if the provider state changed before delivery.
-					if current && (retirement.syncFailed || s.status.Error != retirement.Error) {
-						v.resetLocked("resync", "Source view resynchronized.")
-						v.syncLocked("")
+					// The catch-up builds the snapshot again from the rows the session holds: the host is asked about the reader first.
+					if s.lockAdmitted(true, false) {
+						v.mu.Lock()
+						current := !v.closed && v.deliveryRevision == revision
+						v.mu.Unlock()
+						// Honor a deferred sync during local failure; after denial,
+						// catch up if the provider state changed before delivery.
+						if current && (retirement.syncFailed || s.status.Error != retirement.Error) {
+							v.resetLocked("resync", "Source view resynchronized.")
+							v.syncLocked("")
+						}
+						s.unlockAdmitted()
 					}
-					s.mu.Unlock()
 				}
 			}()
 		}

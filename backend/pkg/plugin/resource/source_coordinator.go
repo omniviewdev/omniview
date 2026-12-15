@@ -863,15 +863,20 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	if err != nil {
 		return HostSourceViewOpened{}, err
 	}
-	searchAllowed := c.allowSearchWatch(ctx, pluginID, request.Target)
 	s, owner := interest.session, interest.owner
 	sc := c.sources
-	s.mu.Lock()
+	// A window that joins a session another reads is fed the rows it holds only if the host admits the window for the session as it is when the view is published: the
+	// answer that the lock is taken with is for the session at that moment, and is asked again if the session moved while the host answered.
+	if !s.lockAdmitted(true, true) {
+		sc.releaseInterest(interest)
+		return HostSourceViewOpened{}, resourcev2.NewError("NOT_FOUND", "Source retired.")
+	}
+	searchAllowed := s.ticket.search.has(owner)
 	sc.mu.Lock()
 	_, retired := sc.retiredOwners[owner]
 	if err := ctx.Err(); err != nil || retired || interest.closed || len(sc.views) >= maxSourceViews || s.closed {
 		sc.mu.Unlock()
-		s.mu.Unlock()
+		s.unlockAdmitted()
 		sc.releaseInterest(interest)
 		if err != nil {
 			return HostSourceViewOpened{}, err
@@ -906,7 +911,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		s.publishSearchSnapshotLocked(s.ctx, readerSet{owner: {}}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
-	s.mu.Unlock()
+	s.unlockAdmitted()
 	go v.emitLoop()
 	return HostSourceViewOpened{ViewID: id, Topic: "resource/source-view/" + id, Mode: mode}, nil
 }
@@ -950,10 +955,15 @@ func (c *controller) SyncSourceView(ctx context.Context, pluginID, id string) (r
 	if v == nil {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	v.session.mu.Lock()
-	defer v.session.mu.Unlock()
-	if v.session.views[v.id] != v {
-		// The reader left while the host answered: its view is no longer the session's.
+	// The reader may sync a view that it may no longer open: the session asks the host about the reader for the rows it holds, as it does for every frame, and retires the
+	// reader if the host refuses.
+	s := v.session
+	if !s.lockAdmitted(true, false) {
+		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+	}
+	defer s.unlockAdmitted()
+	if s.views[v.id] != v {
+		// The reader left while the host answered, or was retired: its view is no longer the session's.
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	v.syncLocked("resync")

@@ -418,7 +418,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		givesRows := frame.SnapshotEnd != nil || frame.Changes != nil || frame.Reset != nil || frame.Failed != nil
 		searchable := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil)
-		if !s.lockAdmitted(request.Target, givesRows, searchable) {
+		if !s.lockAdmitted(givesRows, searchable) {
 			// Every reader of the session is refused: nobody is left to read it.
 			return
 		}
@@ -559,7 +559,7 @@ func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
 
 func (s *sourceSession) receiveError(generation string, err error) {
 	// A reset sends the snapshot the session holds again, to the owners that the host admits.
-	if !s.lockAdmitted(s.targetNow(), true, false) {
+	if !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()
@@ -685,7 +685,7 @@ func (s *sourceSession) resetLocked(message string) {
 	}()
 }
 func (s *sourceSession) refresh(ctx context.Context) error {
-	if !s.lockAdmitted(s.targetNow(), true, false) {
+	if !s.lockAdmitted(true, false) {
 		return ctx.Err()
 	}
 	defer s.unlockAdmitted()

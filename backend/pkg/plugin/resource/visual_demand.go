@@ -600,7 +600,7 @@ func (vd *visualDemand) refresh(s *sourceSession) {
 	}
 	refresher.timer = time.AfterFunc(visualDemandRefresh, func() { vd.refresh(s) })
 	vd.mu.Unlock()
-	if !s.lockAdmitted(s.targetNow(), true, false) {
+	if !s.lockAdmitted(true, false) {
 		return
 	}
 	defer s.unlockAdmitted()

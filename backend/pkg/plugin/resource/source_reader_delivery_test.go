@@ -100,7 +100,7 @@ func TestAnOwnerThatLeftIsGivenNothingWhileItsViewsAreStillBeingTakenOut(t *test
 		return left.generation
 	}
 	before := generationOf()
-	session.ticket = session.askReaders(session.target, true, false)
+	session.ticket = session.askReaders(session.stampLocked(), true, false)
 	session.deliverSnapshotLocked("resync")
 	session.ticket = readerTicket{owners: nil, admitted: nil, search: nil, refused: nil}
 	after := generationOf()
@@ -274,5 +274,167 @@ func TestAFrameThatGivesRowsAsksTheHostOnceForEachOwner(t *testing.T) {
 		synctest.Wait()
 		require.Equal(t, 1, asked(a)-beforeA)
 		require.Equal(t, 1, asked(b)-beforeB)
+	})
+}
+
+// An answer of the host is for the target, the generation and the epoch the session had when it was asked. B's answer is held while the session is bound again, and the
+// host refuses it when it comes: the refusal is about the old binding, and B, who is admitted for the new one, is not retired for it.
+func TestARefusalForABindingThatWasReplacedRetiresNoReader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog := newBumpableCatalog(t)
+		rig := newAudienceRig(t, catalog.get)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		rig.open(actx, t)
+		viewB := rig.open(bctx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+
+		park := gate.parkNext(b, observedWatchOperation, errReaderRefused)
+		upserted(opens[0], resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(opens[0].request.Target, "r2", ""))})
+		synctest.Wait()
+		<-park.reached
+		catalog.rebind(t, rig)
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Len(t, opens, 1, "the session is bound again")
+		snapshot(opens[0], "r3")
+		synctest.Wait()
+
+		close(park.release)
+		synctest.Wait()
+		require.True(t, rig.hasView(viewB), "the refusal was for the binding that was replaced")
+		require.Equal(t, []string{"r3"}, rig.rows(t, viewB))
+	})
+}
+
+// B joined the session that A reads and has not synced. The host refuses B, and a frame that fails the session leaves its view unsynced: the status that the failure
+// publishes does not send B the rows the session holds.
+func TestAFailureOfTheSessionSendsNoRowsToAReaderThatTheHostRefuses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		rig.open(actx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+		viewB, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		gate.refuse(b)
+		sourceSend(opens[0].stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observationsOf(opens[0].request.Target, "r9")}})
+		synctest.Wait()
+		require.Empty(t, rig.delivered(t, viewB), "the failure of the session sends the reader the host refuses nothing")
+	})
+}
+
+// B may sync a view that it may not open: the host answers the sync, and the session answers for the reader's rights to the rows it holds. B is not sent them.
+func TestASyncOfAReaderThatMayNotOpenTheSourceIsSentNoRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		gate := rig.gate()
+		_, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		rig.open(actx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+		viewB, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+		require.NoError(t, err)
+
+		gate.refuseOperation(b, observedWatchOperation)
+		requireCode(t, "NOT_FOUND", rig.ctrl.SyncSourceView(bctx, "p1", viewB.ViewID))
+		synctest.Wait()
+		require.Empty(t, rig.delivered(t, viewB))
+		require.False(t, rig.hasView(viewB))
+	})
+}
+
+// B's open waits for the host while A refreshes the session and its new snapshot commits. The host then answers that B may be fed, as it would have a moment before: the
+// answer is for the session as it was, B is asked again, and refused, and the search of B is not given rows that it may not read.
+func TestAWarmWindowThatWasRefusedWhileItsOpenWaitedIsNotGivenTheRowsTheSessionHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		gate := rig.gate()
+		a, actx := rig.window(t)
+		b, bctx := rig.window(t)
+		_ = a
+		searchB := NewObservedResourceSearch(rig.ctrl, b)
+		viewA := rig.open(actx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "web-1")
+		synctest.Wait()
+
+		park := gate.parkAt(b, observedWatchOperation, 2, nil)
+		opened := make(chan error, 1)
+		go func() {
+			_, err := rig.ctrl.OpenSourceView(bctx, "p1", rig.request)
+			opened <- err
+		}()
+		<-park.reached
+		gate.refuseOperation(b, observedWatchOperation)
+		require.NoError(t, rig.ctrl.RefreshSourceView(actx, "p1", viewA.ViewID))
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "web-1", "web-2")
+		synctest.Wait()
+
+		close(park.release)
+		synctest.Wait()
+		require.NoError(t, <-opened)
+		gate.restore(b)
+		require.Empty(t, searched(t, searchB, "web"), "the window that was refused was not fed")
+	})
+}
+
+// A view is built from the rows the session holds, or given a batch of changes, only inside a critical section that took the lock with the host's answers, and for an
+// owner that they admit: with no answers, the view stays as it was.
+func TestAViewIsNotBuiltFromTheRowsTheSessionHoldsWithoutTheAnswersOfTheHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		_, actx := rig.window(t)
+		view := rig.open(actx, t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+		session := rig.sessionOf(view)
+		session.mu.Lock()
+		defer session.mu.Unlock()
+		held := session.views[view.ViewID]
+		generationOf := func() string {
+			held.mu.Lock()
+			defer held.mu.Unlock()
+			return held.generation
+		}
+		before := generationOf()
+		held.syncLocked("resync")
+		require.Equal(t, before, generationOf(), "with no answers of the host the view is not built again")
+		session.ticket = session.askReaders(session.stampLocked(), true, false)
+		held.syncLocked("resync")
+		require.NotEqual(t, before, generationOf(), "with them it is")
+		session.ticket = readerTicket{}
+		sequence := func() uint64 {
+			held.mu.Lock()
+			defer held.mu.Unlock()
+			return held.sequence
+		}
+		next := sequence()
+		held.changesLocked(nil, []resourcev2.ResourceReference{{}})
+		require.Equal(t, next, sequence(), "and a batch of changes is not given to it")
 	})
 }

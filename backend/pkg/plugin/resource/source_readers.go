@@ -40,8 +40,31 @@ func (r *readerSet) add(owner string) {
 	(*r)[owner] = struct{}{}
 }
 
-// readerTicket is what the host answered of the owners of a session, for the owner set it was asked about.
+// readerStamp is what the session was when the host was asked: the target it reads, the stream it is on and the binding (plugin generation and epoch) it is under. An
+// answer is for that, and is used only while the session is still that.
+type readerStamp struct {
+	target     resourcev2.ReadTarget
+	generation string
+	admission  catalogAdmission
+}
+
+// stampLocked is what the session is now. The caller holds the session's lock.
+func (s *sourceSession) stampLocked() readerStamp {
+	var admission catalogAdmission
+	if s.ctx != nil {
+		admission = captureCatalogAdmission(s.ctx, s.pluginGeneration)
+	}
+	return readerStamp{target: s.target, generation: s.generation, admission: admission}
+}
+
+func (a readerStamp) same(b readerStamp) bool {
+	return a.generation == b.generation && a.admission == b.admission && reflect.DeepEqual(a.target, b.target)
+}
+
+// readerTicket is what the host answered of the owners of a session, for the owner set and the session it was asked about.
 type readerTicket struct {
+	// stamp is the session the answers were made for.
+	stamp readerStamp
 	// owners is the owner set the answers were made for.
 	owners *sourceOwners
 	// admitted are the owners that are given rows: the owners of views and of linked sources that the host admits.
@@ -56,14 +79,14 @@ func (t readerTicket) admits(owner string) bool { return t.admitted.has(owner) }
 
 // askReaders asks the host about the owners that read the session, each by its own principal, for the operation of opening the source on the target. A frame that gives
 // no rows asks nothing. It holds no lock.
-func (s *sourceSession) askReaders(target resourcev2.ReadTarget, rows, searchable bool) readerTicket {
+func (s *sourceSession) askReaders(stamp readerStamp, rows, searchable bool) readerTicket {
 	owners := s.owners.Load()
-	ticket := readerTicket{owners: owners, admitted: nil, search: nil, refused: nil}
+	ticket := readerTicket{stamp: stamp, owners: owners, admitted: nil, search: nil, refused: nil}
 	if owners == nil || !rows {
 		return ticket
 	}
 	c := s.coordinator.ctrl
-	at := readTarget(s.pluginID, target)
+	at := readTarget(s.pluginID, stamp.target)
 	for owner, held := range *owners {
 		given := held.views > 0 || held.demands > 0
 		observes := searchable && held.window
@@ -86,23 +109,24 @@ func (s *sourceSession) askReaders(target resourcev2.ReadTarget, rows, searchabl
 	return ticket
 }
 
-// targetNow is the target the session reads.
-func (s *sourceSession) targetNow() resourcev2.ReadTarget {
+// lockAdmitted takes the session's lock with every owner that the host refuses retired, and the answers in the session's ticket. The answers are used, and the refusals
+// applied, only if the session is still what it was when the host was asked: the same owners, target, stream and binding. If it is not, the host is asked again, under no
+// lock. It returns false, holding no lock, when the host refused every owner there was: the session is closed. The caller lets the lock go with unlockAdmitted.
+func (s *sourceSession) lockAdmitted(rows, searchable bool) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.target
-}
-
-// lockAdmitted takes the session's lock with every owner that the host refuses retired, and the answers in the session's ticket. It returns false, holding no lock,
-// when the host refused every owner there was: the session is closed. The caller lets the lock go with unlockAdmitted.
-func (s *sourceSession) lockAdmitted(target resourcev2.ReadTarget, rows, searchable bool) bool {
-	ticket := s.askReaders(target, rows, searchable)
-	s.mu.Lock()
-	for s.owners.Load() != ticket.owners {
-		// An owner came or left while the host answered: ask again, under no lock.
+	if !rows {
+		s.ticket = readerTicket{stamp: s.stampLocked(), owners: s.owners.Load(), admitted: nil, search: nil, refused: nil}
+		return true
+	}
+	var ticket readerTicket
+	for {
+		stamp := s.stampLocked()
 		s.mu.Unlock()
-		ticket = s.askReaders(target, rows, searchable)
+		ticket = s.askReaders(stamp, rows, searchable)
 		s.mu.Lock()
+		if s.owners.Load() == ticket.owners && s.stampLocked().same(stamp) {
+			break
+		}
 	}
 	if len(ticket.refused) != 0 && s.retireRefusedLocked(ticket.refused) {
 		s.mu.Unlock()
@@ -115,25 +139,30 @@ func (s *sourceSession) lockAdmitted(target resourcev2.ReadTarget, rows, searcha
 
 // unlockAdmitted lets go of the session's lock, and of the answers.
 func (s *sourceSession) unlockAdmitted() {
-	s.ticket = readerTicket{owners: nil, admitted: nil, search: nil, refused: nil}
+	var none readerTicket
+	s.ticket = none
 	s.mu.Unlock()
 }
 
-// deliverChangesLocked gives a batch of changes to the views of the owners that the ticket admits.
+// admitsLocked says whether the rows the session holds may be given to the owner: the ticket of this critical section admits it. The ticket was validated against the
+// session when the lock was taken (lockAdmitted), and is let go with the lock, so it never outlives the target, stream and binding it was made for. It is the one question
+// that a view asks before it copies rows out of the session (sourceView.syncLocked, sourceView.changesLocked), so a path that gives rows to a reader without the host's
+// answers gives it nothing.
+func (s *sourceSession) admitsLocked(owner string) bool {
+	return s.ticket.admits(owner)
+}
+
+// deliverChangesLocked gives a batch of changes to the views of the session.
 func (s *sourceSession) deliverChangesLocked(upserts []sourceMember, removes []resourcev2.ResourceReference) {
 	for _, v := range s.views {
-		if s.ticket.admits(v.owner) {
-			v.changesLocked(upserts, removes)
-		}
+		v.changesLocked(upserts, removes)
 	}
 }
 
-// deliverSnapshotLocked gives the snapshot the session holds to the views of the owners that the ticket admits.
+// deliverSnapshotLocked builds the views of the session from the snapshot it holds.
 func (s *sourceSession) deliverSnapshotLocked(reason string) {
 	for _, v := range s.views {
-		if s.ticket.admits(v.owner) {
-			v.syncLocked(reason)
-		}
+		v.syncLocked(reason)
 	}
 }
 
@@ -171,7 +200,7 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 // target, which the reader was never admitted for. The caller asks the host again in the second case. Every owner of the session is asked before the refresh sends the
 // snapshot the session holds again.
 func (s *sourceSession) refreshView(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget) error {
-	if !s.lockAdmitted(s.targetNow(), true, false) {
+	if !s.lockAdmitted(true, false) {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	defer s.unlockAdmitted()
