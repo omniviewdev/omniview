@@ -179,6 +179,19 @@ func retiredLifetime(lifetime context.Context) bool {
 	return lifetime != nil && lifetime.Err() != nil
 }
 
+// relatedReach is what the related read of the call may name: the types of the lane the call was bound through, which a resolved call of a group has resolved to, and none for a call that
+// has no lane.
+func (c *authorityCall) relatedReach() relatedReach {
+	binding := c.tool.Resource
+	if c.resolved != nil {
+		binding = c.resolved.Resource
+	}
+	if binding == nil {
+		return relatedReach{types: nil}
+	}
+	return relatedReach{types: binding.Types}
+}
+
 func (c *authorityCall) watchGeneration(lifetime context.Context) {
 	if lifetime == nil {
 		return
@@ -475,7 +488,8 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		return errAuthority
 	}
 	// Graph output admission re-admits each cited node under the bound operation.
-	// Policy is plugin/connection-granular and results carry references only.
+	// Policy is per tool and connection, so a citation or a population is admitted
+	// only for what the lane's get tool of its type would read: see relatedReach.
 	if c.operation == opGraphRelated && operation == opGraphRelated {
 		// The first admission is the bound root reference; only later citations relax.
 		if !c.graphRootAdmitted {
@@ -485,7 +499,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 			c.graphRootAdmitted = true
 			return nil
 		}
-		if target.Provider == c.target.Provider && target.Connection == c.target.Connection && target.Action == "" {
+		if target.Provider == c.target.Provider && target.Connection == c.target.Connection && target.Action == "" && c.relatedReach().admits(target) {
 			return nil
 		}
 		return errAuthority

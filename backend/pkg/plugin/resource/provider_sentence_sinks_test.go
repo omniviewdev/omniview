@@ -136,9 +136,6 @@ func failingProvider(fail func() error) *mockProvider {
 		GetRelationshipsFunc: func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 			return nil, fail()
 		},
-		ResolveRelationshipsFunc: func(context.Context, resourcev2.RelationshipResolutionRequest) ([]resourcev2.ResolvedRelationship, error) {
-			return nil, fail()
-		},
 		GetHealthFunc: func(context.Context, resourcev2.GetRequest, resourcev2.Value) (*resourcev2.ResourceHealth, error) {
 			return nil, fail()
 		},
@@ -217,10 +214,6 @@ func TestProviderSentenceReachesNoUngatedSink(t *testing.T) {
 				},
 				"GetRelationships": func(ctx context.Context) error {
 					_, err := ctrl.GetRelationships(ctx, "p1", route, "native::Pod")
-					return err
-				},
-				"ResolveRelationships": func(ctx context.Context) error {
-					_, err := ctrl.ResolveRelationships(ctx, "p1", getRequest.Request)
 					return err
 				},
 				"GetHealth": func(ctx context.Context) error {

@@ -142,10 +142,9 @@ func threeOwned(t *testing.T) func(open scriptedSourceOpen) {
 	}
 }
 
-func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwnsWithNoResolverRegistered(t *testing.T) {
+func TestDeleteReviewListsWhatTheGraphOfTheHostSaysAHolderOwns(t *testing.T) {
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: ""}
 	provider.GetRelationshipsFunc = ownedByName
-	require.Nil(t, provider.ResolveRelationshipsFunc, "no plugin resolves what a resource owns: the host reads it from the members that name it")
 
 	evidence, err := reviewOf(t, provider, nil, threeOwned(t))
 

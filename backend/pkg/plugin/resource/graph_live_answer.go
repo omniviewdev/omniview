@@ -79,7 +79,7 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 	if err := w.current(ctx); err != nil {
 		return graphquery.LiveNeighbourhood{}, err
 	}
-	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread}, nil
+	return graphquery.LiveNeighbourhood{Nodes: nodes, Edges: edges, Truncation: causes.truncation(), Unread: unread, ProviderOnly: w.providerOnly, Computed: w.computed}, nil
 }
 
 // visible says whether the caller may be shown a resource the walk reached, by the admission that came with the call, asked once of each. A resource it refuses is not part of the

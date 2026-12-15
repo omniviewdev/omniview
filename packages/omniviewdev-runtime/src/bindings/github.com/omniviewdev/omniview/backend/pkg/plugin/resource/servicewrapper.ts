@@ -237,25 +237,19 @@ export function ResolveReference(pluginID: string, request: $models.ResolveRefer
     });
 }
 
-export function ResolveRelationships(pluginID: string, request: resourcev2$0.GetRequest): $CancellablePromise<resourcev2$0.ResolvedRelationship[]> {
-    return $Call.ByID(3987850310, pluginID, request).then(($result: any) => {
-        return $$createType34($result);
-    });
-}
-
 export function ResolveSchema(pluginID: string, request: resourcev2$0.SchemaRequest): $CancellablePromise<resourcev2$0.SchemaBinding> {
     return $Call.ByID(1737425188, pluginID, request);
 }
 
 export function ResolveTarget(pluginID: string, request: $models.ResolveTargetRequest): $CancellablePromise<$models.ResolvedTarget> {
     return $Call.ByID(2601101110, pluginID, request).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType33($result);
     });
 }
 
 export function ResolveTargetEditorSchema(pluginID: string, request: $models.TargetEditorSchemaRequest): $CancellablePromise<$models.TargetEditorSchemaResult> {
     return $Call.ByID(2867750008, pluginID, request).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType34($result);
     });
 }
 
@@ -329,7 +323,5 @@ const $$createType29 = $models.HostSourceViewOpened.createFrom;
 const $$createType30 = $models.FiniteQueryResult.createFrom;
 const $$createType31 = $models.EditorSchemaResult.createFrom;
 const $$createType32 = $models.ResolvedReference.createFrom;
-const $$createType33 = resourcev2$0.ResolvedRelationship.createFrom;
-const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = $models.ResolvedTarget.createFrom;
-const $$createType36 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType33 = $models.ResolvedTarget.createFrom;
+const $$createType34 = $models.TargetEditorSchemaResult.createFrom;

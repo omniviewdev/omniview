@@ -205,9 +205,6 @@ func (s *ServiceWrapper) GetSchemaDocument(ctx context.Context, pluginID string,
 func (s *ServiceWrapper) GetRelationships(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
 	return s.Ctrl.GetRelationships(s.realmContext(ctx), pluginID, route, resourceType)
 }
-func (s *ServiceWrapper) ResolveRelationships(ctx context.Context, pluginID string, request resourcev2.GetRequest) ([]resourcev2.ResolvedRelationship, error) {
-	return s.Ctrl.ResolveRelationships(s.realmContext(ctx), pluginID, request)
-}
 func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded string) (*resourcev2.ResourceHealth, error) {
 	var args struct {
 		Request resourcev2.GetRequest `json:"request"`

@@ -73,7 +73,6 @@ type Service interface {
 	ResolveSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error)
 	GetSchemaDocument(ctx context.Context, pluginID string, request resourcev2.SchemaDocumentRequest) (resourcev2.SchemaDocument, error)
 	GetRelationships(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error)
-	ResolveRelationships(ctx context.Context, pluginID string, request resourcev2.GetRequest) ([]resourcev2.ResolvedRelationship, error)
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
 	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)

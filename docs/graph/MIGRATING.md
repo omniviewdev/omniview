@@ -554,11 +554,29 @@ the delta with a call. No alias is left: every caller moved.
 - **Runtime:** `GraphClient` (`@omniviewdev/runtime/api`), `useRelatedResources`, `useDependencyTree`, `useResourceGraph`, `useGraphObservation`, `relationshipLabel`, `toRelatedResources`, `sameGraphNode` and the
   types of `resource/v2/graph.ts` (`GraphNode`, `GraphEdge`, `DependencyTree`, `Subgraph` and the `HostGraphObservation*` and `RelatedRequest`/`RelatedResult` models). The vite plugin's shims no longer list them.
 - `graphextract.Selector.Pairs` and `Selector.Bytes`, which only the deleted cache used.
+- **`ResolveRelationships`**, which nothing called: `controller.ResolveRelationships`, the `Service` and `ServiceWrapper` methods (its Wails binding and its row in `internal/auditgate/policy.json`),
+  `ResourceClient.ResolveRelationships` and the runtime's `ResolvedRelationship` and `RelationshipTarget` types, and the target builder they stood on (`relationship_bindings.go`), with their tests. The plugin SDK's own
+  `RelationshipProvider.ResolveRelationships` stays, as a method of the plugins' wire contract that the host no longer calls; the SDK is not changed here.
 
 ### Kept, and moved
 
 - The limits of the live graph (HGO-29: 64 populations, 128 MiB of metadata and retained members for one walk, 256 MiB retained, 128 MiB of scratch and 32 MiB of results for all walks, 10,000 resources reached, 8 MiB of
   result) are in `graph_live_population.go` beside the population reader the live walk uses (`graphPopulation`), moved from `graph_demand.go` unchanged. The demand-ownership tests are `TestDemandOwnership*` and `TestGraphLive*`.
 - **The agent's `related` tool** keeps its JSON. `mcprelay.ResourceGraphReader` has mcprelay's own types (`RelatedRequest`, `RelatedResult`, `RelatedEdge`, `RelatedNode`) and `mcprelay.NewLiveRelated` reads it from the live
-  walk: it admits the resource first, as the relay's authority requires, and every resource the answer cites again, under the operation the call is bound to. It does not read the hub: the hub answers an agent nothing
-  until the access policy has a rule for one (G7), and G7 deletes the tool and this reader together. The tool answers a neighbourhood now, which is at most 249 edges of the resource (250 nodes) where it answered 1,000.
+  walk. It does not read the hub: the hub answers an agent nothing until the access policy has a rule for one (G7), and G7 deletes the tool, this reader and the authority's `graphRootAdmitted` rule together. What the walk is held
+  to for an agent:
+  - **Reach.** After the resource the call names, the call may cite and list only what the get tool of the type would read: the types its lane advertises, in the scopes of their capabilities (`relatedReach`). The authority checks it
+    for every citation and every population the walk reads, and the walk is given it as `LiveRequest.Reads`, so that a type the agent may not read is never listed from the plugin for the call and never cited. The person's choice is
+    per tool and connection, so the type and the scope are what is left to decide. A resource whose type the call may get but not list is answered UNSUPPORTED, since its edges are read from the members of its type.
+  - **Denied things change nothing visible.** The walk is given a bound `LiveRequest.Admit`, as the hub's walk is: a resource the call may not cite, or that cannot be shown to an agent as it is, is left out before it counts toward
+    any bound, and never fails the call or moves `truncated`. The walk reads only the relationships it was asked for, and makes no edge to a type or scope the caller may not read before the 256-edge limit of a member counts it
+    (`graphextract.Member.Keep`), so that neither an unrelated extractor nor hidden names flip truncation.
+  - **`truncated`** says that a bound cut what the call asked for, or that a declaration only the plugin resolves may be missing; the depth of the call is its own scope and is not a cut. A relationship that only the plugin resolves,
+    with no inverse that the host reads, answers UNSUPPORTED, as before. A type that the plugin refused to list fails the call, UNAVAILABLE, when the agent may read it, as the old graph failed it, and changes nothing when it may not.
+  - **Output.** Every string is made safe before it is clipped (`agentout.Redact`, then `agentout.Plain`). A resource whose identifier is not safe to show, or whose incarnation is longer than 1 KiB (the schema's `maxLength`), is
+    left out and never altered. An answer is counted before it is encoded, and refused over 8 MiB (`RESOURCE_LIMIT`), as the old graph's result budget refused it.
+  - **One edge bound: 1,000.** The tool answers at most 1,000 edges (`graphquery.DefaultRelated`, the old bound), within the 250 nodes (the resource and 249 neighbours) that the live walk reads: a resource with more neighbours than
+    that is answered with the edges of the first 249 and `truncated: true`, and so is an answer of more than 1,000 edges. Two relationships to each of 125 peers are 250 edges, and are whole.
+  - A symmetric edge is an edge of each of its ends, for every direction, whichever end held it.
+  - **Work.** A session of an agent runs at most two reads at once (`access.CallLimit(KindAgent)`); every read takes a slot of the pool the graph services share (`resource.GraphReadPool`, so that the guests' half of it bounds all
+    agents together) and runs under the 5 s read deadline of the graph services.

@@ -36,6 +36,10 @@ type LiveRequest struct {
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
 	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
+	// Reads says whether the caller may read the members of a type, in a scope: the answer that its get tool of the type would get. The walk reads no population of a type that it refuses, in
+	// the scope it refuses, makes no edge to a resource of it and counts nothing of it toward a bound, so that what the caller may not read neither moves what the walk cuts nor is listed
+	// from the plugin for it, and a type it refuses is never reported unread. A nil Reads reads every type, as the hub does.
+	Reads func(typ string, scope resourcev2.QueryScope) bool
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.
@@ -48,6 +52,10 @@ type LiveNeighbourhood struct {
 	Truncation Truncation
 	// Unread lists the types that can hold what the walk asked for and that it could not read: the plugin refused to list them.
 	Unread []Unread
+	// ProviderOnly says that a declaration that only the plugin resolves, one with no extractor and none on the type it points back from, says a relationship that the walk was asked
+	// for, between types that the caller may read: what such a declaration holds is not in the answer, which the host cannot compute. Computed says that a declaration that the host
+	// reads, one with an extractor, said one as well, so that the answer holds the edges of that one. The hub does not read either.
+	ProviderOnly, Computed bool
 }
 
 // Holders says which types of a connection can hold the edges of the relationships that point at the resources of a type, from what the plugin of the connection declares of
@@ -123,6 +131,7 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 		Admit: func(ctx context.Context, reference resourcev2.ResourceReference) error {
 			return c.hub.admit(ctx, c.operation, access.Location{PluginID: request.Target.PluginID, Route: request.Target.Route, Reference: reference})
 		},
+		Reads: nil,
 	})
 	if err != nil {
 		return Neighbourhood{}, c.liveWords(ctx, err)

@@ -1045,7 +1045,7 @@ func main() {
 		Logs:                logsController,
 		LogsV2:              logsV2Controller,
 		Metrics:             metricController,
-		Graph:               mcprelay.NewLiveRelated(graphLive, resourceBoundary, resourceController.ValidateReference),
+		Graph:               mcprelay.NewLiveRelated(graphLive, resourceBoundary, resourceController.ValidateReference, resource.NewGraphReadPool(graphHistoryAdmission)),
 		Facts:               visualEngine,
 		Broker:              broker,
 		Recorder:            agentRecorder,

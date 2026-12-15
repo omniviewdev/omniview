@@ -315,7 +315,6 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RenameConnection", "decision": "deny", "reason": "writes the name a person gave a connection into the plugin's host store"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResetConnectionProfile", "decision": "deny", "reason": "writes or removes connection profiles and credentials"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveReference", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
-    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveRelationships", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveTarget", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RetryConnectionSources", "decision": "allow", "reason": "re-binds the source sessions of an existing connection; user-approved (Q2)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.SaveConnectionProfile", "decision": "deny", "reason": "writes or removes connection profiles and credentials"},

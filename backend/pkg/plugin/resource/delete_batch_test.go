@@ -664,9 +664,6 @@ func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
 				}
 				return record, nil
 			}
-			provider.ResolveRelationshipsFunc = func(context.Context, resourcev2.RelationshipResolutionRequest) ([]resourcev2.ResolvedRelationship, error) {
-				return nil, resourcev2.NewError("UNSUPPORTED", "No relationship evidence.")
-			}
 			registerMockPlugin(ctrl, "p1", provider)
 			input := nativeDeleteBatchRequest(t, ctrl, "one")
 			presented := make(chan access.Confirmation, 1)

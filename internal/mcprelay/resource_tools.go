@@ -92,6 +92,10 @@ const (
 	metricShapeTimeseries   = "timeseries"
 )
 
+// resourceIncarnationMaxLength is the most bytes an incarnation of a reference holds: the token that a plugin gives a resource it observed is a few dozen bytes, and a reference is repeated
+// in every edge it is in.
+const resourceIncarnationMaxLength = 1 << 10
+
 func isReadLane(operation string) bool {
 	switch operation {
 	case opGetResourceEvents, opGetHealth, opGraphRelated, opMetricQuery:
@@ -689,7 +693,7 @@ func routeReferenceSchema(binding ResourceBinding) map[string]any {
 	}
 	return map[string]any{
 		schemaType:                 schemaObjectType,
-		schemaProperties:           map[string]any{"address": address, "incarnation": map[string]any{schemaType: schemaStringType}},
+		schemaProperties:           map[string]any{"address": address, "incarnation": map[string]any{schemaType: schemaStringType, "maxLength": resourceIncarnationMaxLength}},
 		schemaRequired:             []string{"address"},
 		schemaAdditionalProperties: false,
 	}
@@ -721,6 +725,9 @@ func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resour
 		return args, resourcev2.ReadTarget{}, resourcev2.NewError(codeInvalidRequest, "Arguments do not match the resource tool's schema.")
 	}
 	target, descriptor, resourceType := binding.Target, binding.Descriptor, binding.Type
+	if args.Reference != nil && args.Reference.Incarnation != nil && len(*args.Reference.Incarnation) > resourceIncarnationMaxLength {
+		return args, resourcev2.ReadTarget{}, resourcev2.NewError(codeInvalidRequest, "Reference incarnation is too long.")
+	}
 	needsReference := binding.Types != nil || binding.requiresReference()
 	if needsReference && args.Reference == nil {
 		return args, target, resourcev2.NewError(codeInvalidRequest, "reference required")
@@ -963,7 +970,7 @@ func dispatchRouteLane(
 		}
 		result, err := binding.Graph.GetRelated(ctx, RelatedRequest{
 			PluginID: binding.PluginID, Reference: *args.Reference, Route: binding.Route,
-			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated,
+			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated, Types: binding.Types,
 		})
 		if err != nil {
 			return nil, err

@@ -1366,44 +1366,6 @@ export class RelationshipExtractor {
 }
 
 /**
- * RelationshipTarget carries independently bound target identity and access.
- * Route must come from an explicit matching host binding, not source authority.
- */
-export class RelationshipTarget {
-    "reference": ResourceReference;
-    "route": AccessRoute;
-    "displayName"?: string;
-
-    /** Creates a new RelationshipTarget instance. */
-    constructor($$source: Partial<RelationshipTarget> = {}) {
-        if (!("reference" in $$source)) {
-            this["reference"] = (new ResourceReference());
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new RelationshipTarget instance from a string or object.
-     */
-    static createFrom($$source: any = {}): RelationshipTarget {
-        const $$createField0_0 = $$createType22;
-        const $$createField1_0 = $$createType10;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("reference" in $$parsedSource) {
-            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
-        }
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
-        }
-        return new RelationshipTarget($$parsedSource as Partial<RelationshipTarget>);
-    }
-}
-
-/**
  * RelationshipType describes the semantic link; it does not authorize following
  * that link or accessing its target. The vocabulary is closed: the core types
  * below, and a plugin's own relation named <plugin>.<name>. Valid tells them
@@ -1500,44 +1462,6 @@ export class Representation {
     }
 }
 
-/**
- * ResolvedRelationship returns concrete observed links under one descriptor.
- * Empty Targets cannot stand in for unsupported resolution or a missing binding.
- * Result slices and nested descriptor containers must remain stable for callers.
- */
-export class ResolvedRelationship {
-    "descriptor": RelationshipDescriptor;
-    "targets": RelationshipTarget[];
-
-    /** Creates a new ResolvedRelationship instance. */
-    constructor($$source: Partial<ResolvedRelationship> = {}) {
-        if (!("descriptor" in $$source)) {
-            this["descriptor"] = (new RelationshipDescriptor());
-        }
-        if (!("targets" in $$source)) {
-            this["targets"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ResolvedRelationship instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ResolvedRelationship {
-        const $$createField0_0 = $$createType34;
-        const $$createField1_0 = $$createType36;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("descriptor" in $$parsedSource) {
-            $$parsedSource["descriptor"] = $$createField0_0($$parsedSource["descriptor"]);
-        }
-        if ("targets" in $$parsedSource) {
-            $$parsedSource["targets"] = $$createField1_0($$parsedSource["targets"]);
-        }
-        return new ResolvedRelationship($$parsedSource as Partial<ResolvedRelationship>);
-    }
-}
-
 export class ResourceActionIntent {
     "pluginID": string;
     "request": ActionRequest;
@@ -1590,7 +1514,7 @@ export class ResourceDefinition {
      * Creates a new ResourceDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceDefinition {
-        const $$createField0_0 = $$createType38;
+        const $$createField0_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columnDefs" in $$parsedSource) {
             $$parsedSource["columnDefs"] = $$createField0_0($$parsedSource["columnDefs"]);
@@ -1679,7 +1603,7 @@ export class ResourceGroup {
      * Creates a new ResourceGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceGroup {
-        const $$createField4_0 = $$createType39;
+        const $$createField4_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resources" in $$parsedSource) {
             $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
@@ -1713,7 +1637,7 @@ export class ResourceHealth {
      * Creates a new ResourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceHealth {
-        const $$createField4_0 = $$createType41;
+        const $$createField4_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conditions" in $$parsedSource) {
             $$parsedSource["conditions"] = $$createField4_0($$parsedSource["conditions"]);
@@ -1853,7 +1777,7 @@ export class ResourceOperationError {
      * Creates a new ResourceOperationError instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceOperationError {
-        const $$createField3_0 = $$createType39;
+        const $$createField3_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
@@ -1926,7 +1850,7 @@ export class SchemaDocument {
      * Creates a new SchemaDocument instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaDocument {
-        const $$createField0_0 = $$createType42;
+        const $$createField0_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2067,7 +1991,7 @@ export class SourceCoverage {
      * Creates a new SourceCoverage instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceCoverage {
-        const $$createField2_0 = $$createType39;
+        const $$createField2_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("limitations" in $$parsedSource) {
             $$parsedSource["limitations"] = $$createField2_0($$parsedSource["limitations"]);
@@ -2160,12 +2084,9 @@ const $$createType30 = ScopeEntry.createFrom;
 const $$createType31 = $Create.Array($$createType30);
 const $$createType32 = ScopeExtractor.createFrom;
 const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = RelationshipDescriptor.createFrom;
-const $$createType35 = RelationshipTarget.createFrom;
-const $$createType36 = $Create.Array($$createType35);
-const $$createType37 = ColumnDefinition.createFrom;
+const $$createType34 = ColumnDefinition.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = $Create.Array($Create.Any);
+const $$createType37 = HealthCondition.createFrom;
 const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = $Create.Array($Create.Any);
-const $$createType40 = HealthCondition.createFrom;
-const $$createType41 = $Create.Array($$createType40);
-const $$createType42 = SchemaDocumentReference.createFrom;
+const $$createType39 = SchemaDocumentReference.createFrom;

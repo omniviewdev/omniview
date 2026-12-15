@@ -1,6 +1,7 @@
 package graphextract
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -169,6 +170,35 @@ func TestReadKeepsTheFirstEdgesByNameAndSaysHowManyItCut(t *testing.T) {
 
 	assert.Equal(t, []string{"zone=a/w0", "zone=a/w1", "zone=a/w2"}, selected(result))
 	assert.Equal(t, 2, result.Cut)
+}
+
+// What the reader of a member is not to be shown is left out before the limit counts it: a field that names more resources of a hidden type than a member may hold neither fills the limit
+// of the member nor makes the cut that says there were more, and the edges of the other rules are kept whole.
+func TestReadLeavesOutWhatTheCallerMayNotBeShownBeforeTheLimitCountsIt(t *testing.T) {
+	hidden := inZone(declared(resourcev2.RelUses, "secrets", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, "spec.hidden"))
+	shown := inZone(declared(resourcev2.RelUses, "gizmos", resourcev2.EdgeOutgoing, resourcev2.MethodFieldPath, "spec.shown"))
+	reader := Reader{Rules: []Rule{NewRule(hidden, []string{"zone"}), NewRule(shown, []string{"zone"})}}
+	names := make([]string, edgeLimit+1)
+	for i := range names {
+		names[i] = fmt.Sprintf("s%03d", i)
+	}
+	encoded, err := json.Marshal(names)
+	require.NoError(t, err)
+	body := []byte(`{"meta":{"zone":"a"},"spec":{"hidden":` + string(encoded) + `,"shown":["g1"]}}`)
+
+	every := reader.Read(environment, Member{Body: body}, nil, edgeLimit)
+	assert.Positive(t, every.Cut, "left alone, the names of the hidden type fill the limit and are cut")
+
+	var asked []string
+	kept := reader.Read(environment, Member{Body: body, Keep: func(typ, scope string) bool {
+		asked = append(asked, typ+" "+scope)
+		return typ != "secrets"
+	}}, nil, edgeLimit)
+
+	assert.Zero(t, kept.Cut, "what is not shown is not counted, so nothing is cut")
+	assert.Equal(t, []string{"gizmos/g1"}, []string{kept.Edges[0].Target.Type + "/" + kept.Edges[0].Target.Name})
+	assert.Len(t, kept.Edges, 1)
+	assert.ElementsMatch(t, []string{"secrets zone=a", "gizmos zone=a"}, asked, "the rule is asked once for its type and its scope, not once for each name")
 }
 
 func linksOf(t *testing.T, links ...resourcev2.DerivedLink) []derived.Link {
