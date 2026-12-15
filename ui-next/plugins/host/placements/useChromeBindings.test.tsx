@@ -268,7 +268,7 @@ describe('the gate of the bars', () => {
     expect(stopped).toHaveBeenCalledOnce();
   });
 
-  it('hands a command the navigation of the moment it asks, and is not made again when the navigation changes', async () => {
+  it('hands a command or a press the navigation of the moment it asks, tells the bars only when it is another, and is not made again when it changes', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([contributor('alpha')]);
     const first = navigationOf();
@@ -276,12 +276,21 @@ describe('the gate of the bars', () => {
     const view = render(<Probe authority={authority} navigation={first} />);
     await paint();
     await arrived();
-    const [{ now }] = started.mock.calls[0];
+    const [{ now, navigated }] = started.mock.calls[0];
     expect(now().navigation).toBe(first);
+    const told = vi.fn();
+    const stop = navigated(told);
+    view.rerender(<Probe authority={authority} navigation={first} />);
+    expect(told).not.toHaveBeenCalled(); // The window drew again and its navigation is the one it was.
 
     view.rerender(<Probe authority={authority} navigation={second} />);
     expect(now().navigation).toBe(second);
+    expect(told).toHaveBeenCalledOnce();
     expect(started).toHaveBeenCalledOnce();
     expect(stopped).not.toHaveBeenCalled();
+
+    stop();
+    view.rerender(<Probe authority={authority} navigation={first} />);
+    expect(told).toHaveBeenCalledOnce();
   });
 });

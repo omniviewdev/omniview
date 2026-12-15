@@ -4,9 +4,10 @@ import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../.
 import { line } from '../../../shell/core/notices/text';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionPlacement } from '../extensionAuthority';
 import { commandKey } from '../extensionCommand';
-import { commandActionOf } from '../extensionDeclarations';
+import { commandActionOf, openViewActionOf } from '../extensionDeclarations';
 import { messageOf, tell } from '../extensionDiagnostics';
 import type { MenuActs } from '../extensionMenu';
+import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import { arranged, hintOf, type Arranged } from '../extensionOrder';
 import { EXTENSION_DEADLINE_MS, loadExtensionFeature, type Feature } from '../extensionRoleLoader';
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
@@ -30,6 +31,10 @@ import { readItem, refusal, type BarFace, type ItemPlacement, type ItemRead } fr
 //
 // PRESS. An item that carries a command is chosen by a press and by nothing else: the press takes a lease of its own, as the opening of a menu does for the item it offers, and the run is the one every surface has (`carryOutCommand`, through the `command` the window gives
 // the controller). The item shows its busy mark for as long as the command runs, and a press while it runs does nothing. No chord, no timer and no `watch` has a part in it.
+//
+// OPEN. An item that opens a view is a button only while the window has somewhere to open it: the view is a local offer of its contributor, bound to the sidebar point the item names, and the window can open it only in the sidebar it has mounted now, the shown plugin's, for
+// the connection of the tab on screen (`ExtensionMenuNavigation.canOpenSidebar`). Anywhere else the item is a mark, never a button that does nothing. The controller asks again when the window's navigation or the connection changes, and never loads the view: the window does,
+// when the person arrives at it, and the module of the view is not read for an item that is only drawn.
 
 /** At most this many loads and first calls of an item's `watch` are in flight at once. */
 export const ITEM_LANE = 4;
@@ -48,7 +53,7 @@ export type BarEntry = {
   /** What it shows. Nothing for an item that failed, which draws its failure look. */
   readonly face: BarFace | undefined;
   readonly failed: boolean;
-  /** What a press does: nothing, draws information in a popover, or acts. */
+  /** What a press does: nothing, draws information in a popover, or acts (runs a command, or opens the view that the item names, where the window has somewhere to open it). */
   readonly press: 'none' | 'popover' | 'press';
   /** Its command runs now: the bar draws its busy mark, whatever the item emitted, and a press does nothing until the run ends. */
   readonly busy: boolean;
@@ -74,6 +79,12 @@ export type ItemController = {
   readonly failed: (placement: ItemPlacement, id: string, error: unknown) => void;
 };
 
+/** The window's navigation as it is now, and when it changes (the page on screen, the sidebar that is mounted): what an item that opens a view asks whether there is somewhere to open it, and opens it with. `null` while the window has none. */
+export type ChromeNavigation = {
+  readonly current: () => ExtensionMenuNavigation | null;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
 export type ItemControllerOptions = {
   readonly authority: ExtensionAuthority;
   /** The facts of the chrome points: the tab on screen. */
@@ -83,6 +94,8 @@ export type ItemControllerOptions = {
   readonly hostItems: HostItemStore;
   /** What runs a command: the window's record of what runs and the run itself, as every surface that offers commands is given them (`commandActs`). A press on an item that carries a command is run by it. */
   readonly command: NonNullable<MenuActs['command']>;
+  /** Where an item that opens a view opens it. */
+  readonly navigation: ChromeNavigation;
 };
 
 /** What an item shows or its failure: frozen, and compared by content. */
@@ -120,6 +133,10 @@ type Item = {
   readonly key: string | undefined;
   /** Whether its command runs now: what its entry says. */
   busy: boolean;
+  /** The item names a view to open. */
+  readonly opens: boolean;
+  /** The window has somewhere to open that view now: what its entry says. */
+  openable: boolean;
 };
 
 type View = { readonly ids: readonly string[]; readonly entries: ReadonlyMap<string, BarEntry> };
@@ -175,8 +192,8 @@ function afterPaint(then: () => void): () => void {
   };
 }
 
-const pressOf = ({ declaration }: ExtensionBinding): BarEntry['press'] => {
-  if (commandActionOf(declaration) !== undefined) {
+const pressOf = ({ declaration }: ExtensionBinding, openable: boolean): BarEntry['press'] => {
+  if (commandActionOf(declaration) !== undefined || (openViewActionOf(declaration) !== undefined && openable)) {
     return 'press';
   }
 
@@ -188,6 +205,7 @@ class Items implements ItemController {
   readonly #layouts: ChromeLayoutStore;
   readonly #hostItems: HostItemStore;
   readonly #command: ItemControllerOptions['command'];
+  readonly #navigation: ChromeNavigation;
   readonly #factsStore: ChromeFactsStore;
   /** One for the controller's life: a lease that is placed again with another visit is closed and made anew, and so is every demand of it. */
   readonly #visit: Record<string, unknown> = {};
@@ -214,11 +232,12 @@ class Items implements ItemController {
   #queued = false;
   #disposed = false;
 
-  constructor({ authority, facts, layouts, hostItems, command }: ItemControllerOptions) {
+  constructor({ authority, facts, layouts, hostItems, command, navigation }: ItemControllerOptions) {
     this.#authority = authority;
     this.#layouts = layouts;
     this.#hostItems = hostItems;
     this.#command = command;
+    this.#navigation = navigation;
     this.#factsStore = facts;
     this.#facts = facts.getSnapshot();
     this.#hidden = document.hidden;
@@ -236,6 +255,10 @@ class Items implements ItemController {
       }),
       // What runs is told by whoever runs it, and a bar draws the busy mark of its items for it.
       command.commands.subscribe(() => {
+        this.#commit();
+      }),
+      // Where a view can be opened is the window's navigation, which changes with the page on screen.
+      navigation.subscribe(() => {
         this.#commit();
       }),
       // What the authority admits at a point changes when an offer comes or goes, is turned off or reloads: it says so, and nothing here polls.
@@ -262,8 +285,13 @@ class Items implements ItemController {
 
     const slot = this.#slots.find((candidate) => candidate.placement === placement)!;
     for (const item of slot.items.values()) {
-      if (item.binding.offer === id && item.key !== undefined && slot.view.entries.has(id)) {
-        this.#press(slot, item, item.key);
+      if (item.binding.offer === id && slot.view.entries.has(id)) {
+        if (item.key !== undefined) {
+          this.#press(slot, item, item.key);
+        } else if (item.openable) {
+          this.#openView(slot, item);
+        }
+
         return;
       }
     }
@@ -427,6 +455,31 @@ class Items implements ItemController {
     });
   }
 
+  /**
+   * A press on an item that opens a view. As every choice is, it is checked when it is made: it takes a lease of its own at the item's point, with the facts as they are, and begins a demand of it, which the authority refuses when the item no longer applies (its
+   * conditions, the person's hiding). The window then opens the view the item names in the sidebar it has mounted, for the connection of the tab on screen, or opens nothing where it has none. The lease ends with the call: what the navigation waits for after it, the person's answer
+   * to a question about unsaved changes, is held to the destination it was chosen for when it comes (`openSidebar` asks the window again), and the item's own `watch` is untouched.
+   */
+  #openView(slot: Slot, item: Item): void {
+    const navigation = this.#navigation.current();
+    if (navigation === null) {
+      return;
+    }
+
+    const lease = this.#authority.setPlacement({}, this.#outlet(slot));
+    if (lease === undefined) {
+      return;
+    }
+
+    try {
+      if (this.#authority.beginDemand(lease, item.binding) !== undefined) {
+        navigation.openSidebar(item.binding, this.#facts.connection, () => !this.#disposed);
+      }
+    } finally {
+      this.#authority.endPlacement(lease);
+    }
+  }
+
   /** The leases end, and with them every demand and every `watch`. */
   #close(): void {
     for (const slot of this.#slots) {
@@ -490,9 +543,11 @@ class Items implements ItemController {
         let item = slot.items.get(binding);
         if (item === undefined) {
           const key = commandActionOf(binding.declaration) === undefined ? undefined : commandKey(binding, { subject: HOST_OWNER });
+          const opens = openViewActionOf(binding.declaration) !== undefined;
           item = {
             binding, placement: slot.placement, shown: BLANK, want: BLANK, at: 0, run: undefined, entry: undefined, reported: undefined,
-            key, busy: key !== undefined && this.#command.commands.running(key),
+            // Where it opens is asked of the window with what every bar shows, at the end of this.
+            key, busy: key !== undefined && this.#command.commands.running(key), opens, openable: false,
           };
           slot.items.set(binding, item);
         }
@@ -807,7 +862,7 @@ class Items implements ItemController {
 
   #entryOf(item: Item): BarEntry {
     const { binding, shown } = item;
-    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding), busy: item.busy });
+    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding, item.openable), busy: item.busy });
     return item.entry;
   }
 
@@ -832,8 +887,11 @@ class Items implements ItemController {
       const candidates: Array<{ readonly id: string; readonly hint: number; readonly entry: BarEntry }> = [];
       for (const item of slot.items.values()) {
         const busy = item.key !== undefined && this.#command.commands.running(item.key);
-        if (busy !== item.busy) {
+        // Somewhere to open the view it names: in the sidebar the window has mounted, for the connection of the tab on screen.
+        const openable = item.opens && this.#navigation.current()?.canOpenSidebar(item.binding, this.#facts.connection) === true;
+        if (busy !== item.busy || openable !== item.openable) {
           item.busy = busy;
+          item.openable = openable;
           item.entry = undefined;
         }
 

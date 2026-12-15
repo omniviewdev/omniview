@@ -18,6 +18,7 @@ import { Shell } from '../../../shell/Shell';
 import { staticTabs } from '../../../shell/testing';
 import type { PluginSource } from '../contributions';
 import { ExtensionAuthority, type ExtensionSource } from '../extensionAuthority';
+import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
 import type * as Chunk from './chrome';
 import { createHostItems, type HostBarSpec, type HostItemStore } from './hostItems';
 import type { ItemPlacement } from './itemResult';
@@ -138,17 +139,34 @@ const moduleOf = (plugin: string, { ids, commands }: Exports) => `System.registe
 const ran: Array<{ readonly key: string; readonly input: unknown; readonly context: CommandContextV1 }> = [];
 const answers = new Map<string, () => unknown>();
 
-type Wanted = { readonly id: string; readonly info?: true; readonly hint?: number; readonly command?: true };
+type Wanted = { readonly id: string; readonly info?: true; readonly hint?: number; readonly command?: true; readonly opens?: true };
+/** The view an item opens: an offer of its contributor at the sidebar point of another plugin, whose code nothing here reads. */
+const VIEW = { offer: 'panel-view', point: 'owner/sidebar' } as const;
 /** A route-less contributor with the items it offers at a bar: the status bar's unless it is said. */
 function contributor(plugin: string, items: readonly Wanted[], placement: ItemPlacement = 'status-bar'): ExtensionSource {
   modules.set(plugin, { ids: items.map((item) => item.id), commands: items.filter((item) => item.command === true).map((item) => item.id) });
   const { hostPoint } = PLACEMENTS[placement];
-  const offers = items.map(({ id, info, hint, command }) => ({
+  const offers: unknown[] = items.map(({ id, info, hint, command, opens }) => ({
     id, label: id, kind: 'item', protocol: hostPoint.protocol, requests: [],
     ...(hint === undefined ? {} : { order: hint }), ...(info === undefined ? {} : { action: { kind: 'info' } }), ...(command === undefined ? {} : { action: { kind: 'command' } }),
+    ...(opens === undefined ? {} : { action: { kind: 'openView', point: VIEW.point, offer: VIEW.offer } }),
   }));
-  const bindings = items.map(({ id }) => ({ offer: id, target: `host/${hostPoint.id}` }));
+  const bindings: unknown[] = items.map(({ id }) => ({ offer: id, target: `host/${hostPoint.id}` }));
+  if (items.some((item) => item.opens !== undefined)) {
+    offers.push({ id: VIEW.offer, label: 'Panel', kind: 'view', protocol: 'owner/panel@1', fields: {}, requests: [] });
+    bindings.push({ offer: VIEW.offer, target: VIEW.point });
+  }
+
   return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: plugin, points: [], offers, bindings }) };
+}
+
+/** A navigation of the window whose sidebar is mounted for the connections `can` says, and that opens a view where it can, while the guard it is given holds. */
+function navigationOf(can: (connection: string | undefined) => boolean) {
+  const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>((_menu, connection, current) => current() && can(connection));
+  const navigation: ExtensionMenuNavigation = {
+    canOpenSidebar: (_menu, connection) => can(connection), openSidebar, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false,
+  };
+  return { navigation, openSidebar };
 }
 
 // ── the stores the controller reads, and the shell over them ──────────────────
@@ -195,11 +213,13 @@ type WindowProps = {
   readonly tabs: TabsStore;
   readonly notices: Fixture;
   readonly panel?: PanelBindings | undefined;
+  /** The window's navigation, which is another with every page: none where the window has none. */
+  readonly navigation: ExtensionMenuNavigation | null;
 };
 
 /** What the host makes of a window: the gate, and the shell that draws what the gate gives it. */
-function Window({ authority, layouts, hostItems, tabs, notices, panel }: WindowProps) {
-  const chrome = useChromeBindings({ authority, layouts: { chrome: layouts.store }, hostItems, tabs, notices: notices.store, plugins, navigation: null });
+function Window({ authority, layouts, hostItems, tabs, notices, panel, navigation }: WindowProps) {
+  const chrome = useChromeBindings({ authority, layouts: { chrome: layouts.store }, hostItems, tabs, notices: notices.store, plugins, navigation });
   return (
     <MenuHost>
       <Shell registration={registration} tabs={tabs} renderPage={() => null} empty={null} chrome={chrome} panel={panel} />
@@ -217,6 +237,8 @@ type Options = {
   readonly open?: boolean;
   /** The window has a bottom panel, and so its toggle in the status bar: a control of the bar that has the focus. */
   readonly panel?: boolean;
+  /** The window's navigation as it is when it opens. */
+  readonly navigation?: ExtensionMenuNavigation;
 };
 type World = {
   readonly authority: ExtensionAuthority;
@@ -229,6 +251,8 @@ type World = {
   readonly row: HTMLElement;
   /** What the person was told, as the notices hold it: the contributor, the title, the text and the severity of each record. */
   readonly told: () => ReadonlyArray<readonly [string, string, string, string]>;
+  /** The window goes to another page: its navigation is another one. */
+  readonly navigate: (navigation: ExtensionMenuNavigation | null) => void;
   /** Runs the window's frames and timers, and what they cause: the first paint, a publish. */
   readonly pass: () => Promise<void>;
   readonly emit: (key: string, value: unknown) => Promise<void>;
@@ -245,7 +269,13 @@ async function mount(sources: readonly ExtensionSource[], options: Options = {})
 
   const tabs = tabsOf();
   const notices = makeNotices();
-  render(<Window authority={authority} layouts={layouts} hostItems={hostItems} tabs={tabs} notices={notices} panel={options.panel === true ? staticPanel() : undefined} />);
+  const panel = options.panel === true ? staticPanel() : undefined;
+  const draw = (navigation: ExtensionMenuNavigation | null) => <Window authority={authority} layouts={layouts} hostItems={hostItems} tabs={tabs} notices={notices} panel={panel} navigation={navigation} />;
+  const view = render(draw(options.navigation ?? null));
+  const navigate = (navigation: ExtensionMenuNavigation | null) => {
+    view.rerender(draw(navigation));
+  };
+
   const pass = async () => {
     await act(async () => {
       frame();
@@ -266,7 +296,7 @@ async function mount(sources: readonly ExtensionSource[], options: Options = {})
 
   const told = () => notices.store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity] as const);
   const world: World = {
-    authority, layouts, hostItems, tabs, user: userEvent.setup({ delay: null }), bar: screen.getByRole('contentinfo', { name: 'Status bar' }), row: screen.getByRole('banner', { name: 'Window' }), told, pass, emit,
+    authority, layouts, hostItems, tabs, user: userEvent.setup({ delay: null }), bar: screen.getByRole('contentinfo', { name: 'Status bar' }), row: screen.getByRole('banner', { name: 'Window' }), told, navigate, pass, emit,
   };
   if (options.open !== false) {
     await pass();
@@ -640,6 +670,31 @@ describe('the status bar over the item controller', () => {
     await until(() => ran.length === 2, 'the next run');
   });
 
+  it('presses an item that opens a view where the window has somewhere to open it, and is a mark where it has none: the click opens the view for the connection of the tab, and a page with another sidebar makes it a mark and back', async () => {
+    const mounted = navigationOf((connection) => connection === undefined);
+    const world = await mount([contributor('alpha', [{ id: 'tools', opens: true }])], { navigation: mounted.navigation });
+    await world.emit('alpha/tools', { text: 'Tools', icon: 'activity' });
+
+    const items = () => within(toolbar(world.bar)!);
+    await world.user.click(items().getByRole('button', { name: 'tools, Tools' }));
+    // The tab on screen has no connection, and says so; nothing ran and nobody is told: opening a view is the window's navigation, and the code of the view is read when the person is there.
+    expect(mounted.openSidebar).toHaveBeenCalledOnce();
+    expect(mounted.openSidebar).toHaveBeenCalledWith(expect.objectContaining({ offer: 'alpha/tools', point: 'host/status-bar' }), undefined, expect.any(Function));
+    expect(world.told()).toEqual([]);
+    expect(native).toHaveBeenCalledTimes(1);
+    expectNoProse(world.bar, { tips: true });
+
+    world.navigate(navigationOf(() => false).navigation);
+    await world.pass();
+    expect(items().queryByRole('button', { name: 'tools, Tools' })).toBeNull();
+    expect(items().getByRole('img', { name: 'tools, Tools' }).hasAttribute('data-roving-item')).toBe(true); // Still a stop of the toolbar: what the eye reads, the keyboard reaches.
+    expectNoProse(world.bar, { tips: true });
+
+    world.navigate(mounted.navigation);
+    await world.pass();
+    expect(items().getByRole('button', { name: 'tools, Tools' })).toBeTruthy();
+  });
+
   it('opens the list of Customize layout from the bar\'s own menu with every item, the hidden ones too, and writes what is chosen', async () => {
     const world = await mount([contributor('alpha', [{ id: 'jobs', hint: 10 }, { id: 'sync', hint: 20 }])], { layout: [{ id: 'alpha/sync', hidden: true }] });
     await world.emit('alpha/jobs', { text: 'one' });
@@ -910,6 +965,31 @@ describe('the top row over the item controller', () => {
     await until(() => world.told().length === 1, 'the notice');
     expect(world.told()).toEqual([['alpha', 'sweep', 'Swept.', 'info']]);
     await until(() => button.getAttribute('aria-busy') === null, 'the item to be free');
+  });
+
+  it('presses an item that opens a view where the window has somewhere to open it, and is a mark where it has none: the click opens the view for the connection of the tab, and a page with another sidebar makes it a mark and back', async () => {
+    const mounted = navigationOf((connection) => connection === undefined);
+    const world = await mount([contributor('alpha', [{ id: 'tools', opens: true }], TOP)], { navigation: mounted.navigation });
+    await world.emit('alpha/tools', { icon: 'activity', tip: 'Tools' });
+
+    const items = () => within(topToolbar(world.row)!);
+    await world.user.click(items().getByRole('button', { name: 'tools, Tools' }));
+    expect(mounted.openSidebar).toHaveBeenCalledOnce();
+    expect(mounted.openSidebar).toHaveBeenCalledWith(expect.objectContaining({ offer: 'alpha/tools', point: 'host/top-bar' }), undefined, expect.any(Function));
+    expect(world.told()).toEqual([]);
+    expect(native).toHaveBeenCalledTimes(1);
+
+    world.navigate(navigationOf(() => false).navigation);
+    await world.pass();
+    expect(items().queryByRole('button', { name: 'tools, Tools' })).toBeNull();
+    expect(items().getByRole('img', { name: 'tools, Tools' }).hasAttribute('data-roving-item')).toBe(true);
+    const group = world.row.querySelector<HTMLElement>('[data-shell-part="barGroup"]')!;
+    expectNoProse(group, { tips: true });
+
+    world.navigate(mounted.navigation);
+    await world.pass();
+    expect(items().getByRole('button', { name: 'tools, Tools' })).toBeTruthy();
+    expectNoProse(group, { tips: true });
   });
 
   it('draws again only the item that changed, and none when the tab changes and the facts do not', async () => {

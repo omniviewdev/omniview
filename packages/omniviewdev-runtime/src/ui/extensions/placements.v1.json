@@ -63,7 +63,7 @@
           "busy": { "type": "flag", "optional": true }
         }
       },
-      "actions": ["info", "command"],
+      "actions": ["info", "openView", "command"],
       "read": false,
       "scoped": false,
       "caps": { "surface": 8, "contributor": 2, "edgeWindow": 32 },
@@ -86,7 +86,7 @@
           "count": { "type": "whole", "min": 0, "max": 99, "optional": true }
         }
       },
-      "actions": ["info", "command"],
+      "actions": ["info", "openView", "command"],
       "read": false,
       "scoped": false,
       "caps": { "surface": 4, "contributor": 1, "edgeWindow": 32 },

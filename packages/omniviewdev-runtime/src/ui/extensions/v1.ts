@@ -200,7 +200,8 @@ type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
 
 /**
  * An offer of an item at a point the host declares. The point gives it its protocol and its one binding, so there is nothing to name twice; `when` narrows what the offer applies to, as a target's does.
- * Its feature is exported under its id and is an `ItemWatchV1`. An item whose action is a `command` exports the command too, under `<id>Command`, as an `ItemCommandV1`.
+ * Its feature is exported under its id and is an `ItemWatchV1`. An item whose action is a `command` exports the command too, under `<id>Command`, as an `ItemCommandV1`. An item whose action is `openView` names a view offer of its own plugin, bound to the sidebar point it names, and
+ * the window opens it in the sidebar it has mounted, for the connection of the tab on screen, when the item is pressed; where it has none the item is a mark. It exports nothing for the view.
  */
 export function defineItemOffer<const T extends HostPoint, const A extends ItemOptions<NoInfer<T>['protocol']>>(
   point: T,

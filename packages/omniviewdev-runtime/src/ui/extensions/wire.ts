@@ -479,10 +479,12 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
   for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers);
   for (const { offer, at, targets } of offers.values()) {
     if (!targets.size) fail(at, 'at least one binding for each offer');
-    if (offer.kind === 'menu' && offer.action.kind === 'openView') {
-      const destination = offers.get(offer.action.offer);
+    // A menu's action is always there and an item's may not be: either names the view it opens, which is a local offer of the contributor, bound to the exact point the action names.
+    const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
+    if (action?.kind === 'openView') {
+      const destination = offers.get(action.offer);
       if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
-      if (!destination.targets.has(offer.action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
+      if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
     }
   }
 }

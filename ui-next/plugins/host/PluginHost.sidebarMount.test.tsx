@@ -12,7 +12,7 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContributionV1, CustomPageV1, DetailPageV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -110,6 +110,12 @@ async function workspace(options: Options = {}) {
       { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 1, id: owner, points: [{ ...pointRow, placement: options.menu }, menuPoint], offers: [], bindings: [] }) },
       { ...contributor, manifest: JSON.stringify(manifest) },
     ]);
+  } else if (options.item) {
+    // An item of the status bar that opens the contributor's `manager` view, which is bound to the owner's sidebar point.
+    const item = { id: 'show-manager', label: 'Show manager', protocol: 'host/status-item@1', kind: 'item', requests: [], action: { kind: 'openView', point: target, offer: 'manager' } };
+    const manifest = { schemaVersion: 1, id: peer, points: [], offers: [...roles.map(role => ({ ...protocol, ...role, requests: [] })), item],
+      bindings: [...roles.map(role => ({ offer: role.id, target })), { offer: item.id, target: 'host/status-bar' }] };
+    await authority.replaceSources([ownerSource, { ...contributor, manifest: JSON.stringify(manifest) }]);
   } else if (options.capable) {
     readRole.mockReturnValue(Object.assign(Promise.resolve(capableModule), { cancel: async () => undefined }));
     await authority.replaceSources([capableOwner, options.contributor ?? capablePeer]);
@@ -838,6 +844,69 @@ describe('a conditional leaf of the sidebar point', () => {
 
     expect(ended).toHaveBeenCalled();
     expect(screen.queryByText(/Capable Body/)).toBeNull();
+  });
+
+  // What the bars' item controller asks of the window for an item that opens a view, asked of the real navigation of the window: the sidebar that is mounted is the owner's, for the connection of the tab, and nothing else is a place to open it.
+  describe('an item of a bar that opens a view', () => {
+    let answers: Record<string, boolean | undefined> = {};
+    let first: ExtensionBinding | undefined;
+    /** What the bars' controller asks of the window, from a page that has its navigation and the authority as the window gives them. */
+    function Probe() {
+      const menu = useContext(ExtensionMenuNavigationContext);
+      const authority = useContext(ExtensionAuthorityContext);
+      first ??= authority?.point('host/status-bar')[0];
+      return <>
+        <button onClick={() => {
+          const bound = authority?.point('host/status-bar')[0];
+          for (const connection of ['west', 'east', undefined]) {
+            answers[String(connection)] = bound === undefined ? undefined : menu?.canOpenSidebar(bound, connection);
+          }
+
+          answers.first = first === undefined ? undefined : menu?.canOpenSidebar(first, 'west');
+        }}>Ask</button>
+        <button onClick={() => {
+          const bound = authority?.point('host/status-bar')[0];
+          answers.opened = bound === undefined ? undefined : menu?.openSidebar(bound, 'west', () => true);
+        }}>Open</button>
+      </>;
+    }
+
+    const start: Route = { plugin: owner, contribution: 'console', params: { connection: 'west' } };
+    const asked = async () => {
+      const probe: CustomPageV1 = { ...custom('Console'), Body: Probe };
+      const world = await workspace({ item: true, routeLess: true, owner: { ...contribution, pages: { ...contribution.pages, console: probe } }, documents: [saved('T', [start])] });
+      await screen.findByRole('treeitem', { name: 'Extensions' });
+      return world;
+    };
+
+    beforeEach(() => {
+      first = undefined;
+      answers = {};
+    });
+
+    // The window's own answer, which the item controller asks for the connection of the tab on screen: the sidebar that is mounted is the owner's, for one connection, and nothing else is a place to open the view.
+    it('opens the view it names in the sidebar that is mounted, for the tab\'s connection and no other, and reads no code of the view to say whether it can', async () => {
+      const { tabs } = await asked();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask' }));
+      expect(answers).toMatchObject({ west: true, east: false, undefined: false, first: true });
+      expect(readRole).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      expect(answers.opened).toBe(true);
+      await screen.findByText(managerBody);
+      expect(tabs.getSnapshot().tabs.T?.history.entries).toEqual([start, view()]);
+    });
+
+    it('refuses an item the window has since replaced: the contributor loaded again is another binding', async () => {
+      const { authority } = await asked();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask' }));
+      expect(answers.first).toBe(true);
+      const item = { id: 'show-manager', label: 'Show manager', protocol: 'host/status-item@1', kind: 'item', requests: [], action: { kind: 'openView', point: target, offer: 'manager' } };
+      const manifest = { schemaVersion: 1, id: peer, points: [], offers: [...offers.map(role => ({ ...protocol, ...role, requests: [] })), item],
+        bindings: [...offers.map(role => ({ offer: role.id, target })), { offer: item.id, target: 'host/status-bar' }] };
+      await act(async () => authority.replaceSources([ownerSource, { ...peerWith(offers), generation: 'peer-reloaded', manifest: JSON.stringify(manifest) }]));
+      fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+      expect(answers.first).toBe(false);
+    });
   });
 
   it('never loads a Body for a sidebar entry that asks for a read, whichever way its binding says so', async () => {
