@@ -1,3 +1,4 @@
+import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
@@ -12,6 +13,13 @@ const ANSWER = neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 
 afterEach(() => {
   cleanup();
 });
+
+/** Lets what an answer that nobody waits for any longer does reach the screen, if it could. */
+const settled = async (): Promise<void> => {
+  for (let turn = 0; turn < 8; turn += 1) {
+    await Promise.resolve();
+  }
+};
 
 describe('the slot a detail page is given', () => {
   it('is one section for one object: another record of the same name is another section, and reads once', async () => {
@@ -29,6 +37,33 @@ describe('the slot a detail page is given', () => {
     await waitFor(() => {
       expect(asked).toHaveLength(2);
     });
+  });
+
+  it('draws nothing of an answer for the object the page left, whenever it comes, and what the object the page is at says', async () => {
+    const answers = new Map<string, PromiseWithResolvers<GraphHistoryNeighbourhood>>();
+    const { source } = createSourceDouble(async (request) => {
+      const held = Promise.withResolvers<GraphHistoryNeighbourhood>();
+      answers.set(request.target.reference?.address.id ?? '', held);
+      return held.promise;
+    });
+    const refreshes = createRefreshes();
+    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
+    await waitFor(() => {
+      expect(answers.has('alpha')).toBe(true);
+    });
+
+    view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { address: { ...REQUEST.reference.address, id: 'beta' } } }} refreshes={refreshes} />);
+    await waitFor(() => {
+      expect(answers.has('beta')).toBe(true);
+    });
+
+    // The answer for the object the page left comes after the page moved on.
+    answers.get('alpha')?.resolve(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'from-alpha', 1)], [link(0, 1, 'uses')]));
+    await settled();
+    expect(screen.queryByText('from-alpha')).toBeNull();
+    answers.get('beta')?.resolve(neighbourhood([node('widgets', 'beta', 0), node('gadgets', 'from-beta', 1)], [link(0, 1, 'uses')]));
+    expect(await screen.findByText('from-beta')).toBeInTheDocument();
+    expect(screen.queryByText('from-alpha')).toBeNull();
   });
 
   it('is the section\'s failure, in its own card with a Retry, when what it draws throws: the page around it stays', async () => {

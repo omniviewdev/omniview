@@ -49,9 +49,10 @@ export function RelationshipsSection({ port, request, refreshes }: Props) {
 
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
 function Marks({ relationships, port, request }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request'>) {
-  const { live, cut, partial, skipped, count } = relationships;
+  const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
+      {gone === undefined ? null : <Badge {...ROW_MARKS[gone]} tone="warning" />}
       {live ? <Badge {...MARKS.live} /> : null}
       {cut.length === 0 ? null : <Badge {...MARKS.cut(cut)} tone="warning" count={count} atLeast />}
       {partial ? <Badge {...MARKS.partial} tone="warning" /> : null}
@@ -64,14 +65,13 @@ function Marks({ relationships, port, request }: { readonly relationships: Relat
 }
 
 function Said({ relationships, port, request }: { readonly relationships: Relationships } & Pick<Props, 'port' | 'request'>) {
-  const { groups, count, cut, notRead, notReadAtLeast } = relationships;
-  const atLeast = cut.length > 0;
+  const { groups, count, exact, notRead, notReadAtLeast } = relationships;
   return (
-    <SectionCard title={TITLE} count={atLeast ? undefined : count} actions={<Marks relationships={relationships} port={port} request={request} />} data-detail-section={SECTION_ID}>
+    <SectionCard title={TITLE} count={exact ? count : undefined} actions={<Marks relationships={relationships} port={port} request={request} />} data-detail-section={SECTION_ID}>
       {groups.length === 0 && notRead.length === 0 ? null : (
         <div className={styles.body}>
           {groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={atLeast} />
+            <GroupRows key={group.id} group={group} atLeast={!exact} />
           ))}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
@@ -83,7 +83,7 @@ function Said({ relationships, port, request }: { readonly relationships: Relati
               </Line>
               <ListRows
                 label={NOT_READ.title}
-                rows={notRead.map((item): ListRow => ({ id: item.key, title: item.name, meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" focusable={false} /> }))}
+                rows={notRead.map((item): ListRow => ({ id: item.key, title: item.name, meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" /> }))}
               />
             </section>
           )}
@@ -112,9 +112,9 @@ function rowOf(row: Row): ListRow {
     meta:
       row.states.length === 0 && !row.live && row.since === undefined ? undefined : (
         <span className={styles.meta}>
-          {row.live ? <Badge {...MARKS.live} focusable={false} /> : null}
+          {row.live ? <Badge {...MARKS.live} /> : null}
           {row.states.map((state) => (
-            <Badge key={state} {...ROW_MARKS[state]} focusable={false} />
+            <Badge key={state} {...ROW_MARKS[state]} />
           ))}
           {row.since === undefined ? null : <CellView cell={row.since} />}
         </span>

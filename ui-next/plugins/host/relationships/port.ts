@@ -10,7 +10,7 @@ import type { KindNames } from './model';
 export type RelationshipsPort = {
   /** The resources around one resource, made with the authority that is current for its kind: a reference of another provider than the connection's plugin serves its kind under is refused before anything is read. */
   readonly neighbourhood: GraphHistoryReads['neighbourhood'];
-  /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. */
+  /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. Each ask is a call into the plugin: the section asks once for as long as it is drawn (`read.ts`). */
   readonly kinds: (plugin: string, connection: string) => Cancellable<KindNames>;
   /** What tells the section that the history of a connection changed: the window's follower, one for every page. */
   readonly changes: GraphHistoryFollower;
@@ -27,10 +27,7 @@ export type RelationshipsSource = {
 
 const ports = new WeakMap<RelationshipsSource, RelationshipsPort>();
 
-/**
- * The port over a window's sources: one for each, so that what the window has read of a catalog is kept for every section it opens. The catalog of a connection is asked of its plugin once while the window lives: it names kinds, which do not change while a window
- * is open, and each ask is a call into the plugin that the host observes. One that failed is asked again by the next section that opens.
- */
+/** The port over a window's sources: one for each, whatever number of sections the window draws. */
 export function relationshipsPortOf(source: RelationshipsSource): RelationshipsPort {
   const existing = ports.get(source);
   if (existing !== undefined) {
@@ -40,26 +37,14 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
   const { reads, changes, authority, catalog } = source;
   const read = withCurrentAuthority(reads, authority);
   const catalogOf = createKindsPort({ catalog });
-  const named = new Map<string, Promise<KindNames>>();
   const port: RelationshipsPort = {
     neighbourhood: read.neighbourhood,
     changes,
     kinds: (plugin, connection) => {
-      const key = JSON.stringify([plugin, connection]);
-      let names = named.get(key);
-      if (names === undefined) {
-        const asked = Promise.resolve(catalogOf(plugin, connection)).then((kinds) => kinds.names);
-        named.set(key, asked);
-        asked.catch(() => {
-          if (named.get(key) === asked) {
-            named.delete(key);
-          }
-        });
-        names = asked;
-      }
-
-      // The promise that is kept is shared, so each section gets one of its own: ending one read ends nobody else's, and the catalog call that is under way is not ended.
-      return cancellable(names.then((held) => held), () => undefined);
+      const call = catalogOf(plugin, connection);
+      return cancellable(Promise.resolve(call).then(({ names }) => names), () => {
+        call.cancel();
+      });
     },
   };
 

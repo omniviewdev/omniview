@@ -2,6 +2,7 @@ import type { GraphHistoryEdge, GraphHistoryNode } from '@omniviewdev/runtime/mo
 import { describe, expect, it } from 'vitest';
 import { COMPLETE, neighbourhood, node } from '../../../graph/testing';
 import { relationshipsOf, type Group, type KindNames } from './model';
+import { incarnate } from './testing';
 
 // The model of the Relationships section over invented resources: widgets, gadgets and sprockets. It is a function of what the hub answered, so each state of the section is a case here.
 
@@ -217,6 +218,13 @@ describe('what stands of a resource', () => {
     expect(missing?.removed).toBe(true);
   });
 
+  it('says a resource that only a live read cited is only referenced, whatever the hub marked it with, and never struck: the walk did not check that nothing of that name exists', () => {
+    const cited = relationshipsOf(neighbourhood([alpha, node('gadgets', 'g', 1, 'removed', [], true)], [link(0, 1, 'uses', { origin: 'live', from: '' })]), NAMES).groups[0]?.rows[0];
+
+    expect(cited?.states).toEqual(['only-referenced']);
+    expect(cited?.removed).toBe(false);
+  });
+
   it('says a resource that was removed, and one whose name holds another object, and strikes only the first', () => {
     const gone = read(node('gadgets', 'g', 1, 'removed'));
     expect(gone?.states).toEqual(['removed']);
@@ -311,6 +319,22 @@ describe('how far to trust the answer', () => {
     expect(relationshipsOf(neighbourhood(some, edges, { partial: true, unobserved: [{ type: 'widgets', scope: '' }], unobservedTotal: 1 }), NAMES).notReadAtLeast).toBe(false);
   });
 
+  it('is exact only when no bound cut the read and nothing was left unread, unobserved, skipped or partly observed', () => {
+    expect(relationshipsOf(neighbourhood(some, edges), NAMES).exact).toBe(true);
+    expect(relationshipsOf(neighbourhood(some, edges, {}, ['depth']), NAMES).exact).toBe(true);
+    const answers = [
+      neighbourhood(some, edges, {}, ['nodes']),
+      neighbourhood(some, edges, { partial: true }),
+      neighbourhood(some, edges, { partial: true, unread: [{ connection: 'north', type: 'widgets', reason: 'pending' }] }),
+      neighbourhood(some, edges, { partial: true, unobserved: [{ type: 'widgets', scope: '' }], unobservedTotal: 1 }),
+      neighbourhood(some, edges, { skipped: [{ plugin: 'acme', connection: 'north', reason: 'notObserved' }] }),
+    ];
+
+    expect(answers.map((answer) => relationshipsOf(answer, NAMES).exact)).toEqual([false, false, false, false, false]);
+    // Nothing related, and not everything read: no total either.
+    expect(relationshipsOf(neighbourhood([alpha], [], { partial: true }), NAMES)).toMatchObject({ exact: false, visible: true, count: 0 });
+  });
+
   it('says it was partly observed when it names no kind for it', () => {
     expect(relationshipsOf(neighbourhood(some, edges, { partial: true }), NAMES).partial).toBe(true);
     expect(relationshipsOf(neighbourhood(some, edges), NAMES).partial).toBe(false);
@@ -332,6 +356,31 @@ describe('how far to trust the answer', () => {
       { reason: 'notObserved', connections: 2 },
       { reason: 'notPermitted', connections: 1 },
     ]);
+  });
+});
+
+describe('the resource the section is about', () => {
+  const related = [node('gadgets', 'g', 1)];
+
+  it('is the incarnation the section is for: an answer about another incarnation of the name says nothing', () => {
+    const answer = neighbourhood([incarnate(alpha, 'two'), ...related], [link(0, 1, 'uses')]);
+
+    expect(relationshipsOf(answer, NAMES, 'one')).toMatchObject({ visible: false, count: 0, groups: [], gone: undefined });
+    expect(relationshipsOf(answer, NAMES, 'two').groups).toHaveLength(1);
+  });
+
+  it('is any incarnation when the section was not told which, or when the answer does not say', () => {
+    const answer = neighbourhood([incarnate(alpha, 'two'), ...related], [link(0, 1, 'uses')]);
+
+    expect(relationshipsOf(answer, NAMES).groups).toHaveLength(1);
+    expect(relationshipsOf(answer, NAMES, '').groups).toHaveLength(1);
+    expect(relationshipsOf(neighbourhood([alpha, ...related], [link(0, 1, 'uses')]), NAMES, 'one').groups).toHaveLength(1);
+  });
+
+  it('is said gone when it was removed, or when another object holds its name, and drawn for it though nothing is related', () => {
+    expect(relationshipsOf(neighbourhood([node('widgets', 'alpha', 0, 'removed')]), NAMES)).toMatchObject({ gone: 'removed', visible: true });
+    expect(relationshipsOf(neighbourhood([node('widgets', 'alpha', 0, 'historical')]), NAMES)).toMatchObject({ gone: 'replaced', visible: true });
+    expect(relationshipsOf(neighbourhood([alpha]), NAMES)).toMatchObject({ gone: undefined, visible: false });
   });
 });
 

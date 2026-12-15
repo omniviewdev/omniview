@@ -74,9 +74,19 @@ export type Relationships = {
   readonly partial: boolean;
   /** The connections the read reached for and did not read. */
   readonly skipped: readonly Skipped[];
+  /** The resource the section is about no longer exists: it was removed, or another object holds its name now. */
+  readonly gone: Gone | undefined;
+  /** What is listed is all there is: no bound cut the read and nothing was left unread or unobserved. Only then is a count the number of resources, and not at least that. */
+  readonly exact: boolean;
   /** The section has something to say: an answer that is complete and has no relationship is not drawn. */
   readonly visible: boolean;
 };
+
+/** How the resource the section is about is gone. */
+export type Gone = 'removed' | 'replaced';
+
+/** An answer about another incarnation of the resource than the one the section is for: nothing of it is drawn. */
+const ELSEWHERE: Relationships = { groups: [], count: 0, cut: [], live: false, notRead: [], notReadAtLeast: false, partial: false, skipped: [], gone: undefined, exact: false, visible: false };
 
 /** The names of a connection's kinds by their type token, as its plugin gives them. */
 export type KindNames = ReadonlyMap<string, string>;
@@ -109,9 +119,13 @@ function endsOf(edge: GraphHistoryEdge): { readonly reading: Reading; readonly f
 
 const placeOf = ({ resource }: GraphHistoryNode): string => resource.reference.address.scope.map((entry) => entry.value).join(' / ');
 
-function statesOf(node: GraphHistoryNode, unobserved: boolean): readonly RowState[] {
+/**
+ * What stands of a resource, besides that it is there. `unchecked`: every relationship to it was read live. A walk of the connection as it is now cites the name of a resource it did not list and reads nothing of it, so that nothing of that name exists is not
+ * something it checked: the name is only referenced, whatever the hub marked it with.
+ */
+function statesOf(node: GraphHistoryNode, unobserved: boolean, unchecked: boolean): readonly RowState[] {
   if (node.unresolved) {
-    return [node.state === 'removed' ? 'not-found' : 'only-referenced'];
+    return [node.state === 'removed' && !unchecked ? 'not-found' : 'only-referenced'];
   }
 
   const states: RowState[] = [];
@@ -254,8 +268,16 @@ function collect(edges: readonly GraphHistoryEdge[], nodes: readonly GraphHistor
 }
 
 /** What the hub's answer says of the neighbourhood of a resource, as the section draws it. A kind is said by the name its plugin gave it, and by its token when the plugin gave none. */
-export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNames): Relationships {
+export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNames, wanted?: string): Relationships {
   const { nodes, coverage, truncation } = answer;
+  const root: GraphHistoryNode | undefined = nodes[0];
+  // The hub finds the resource by its address: after it was deleted and made again, the answer can be about the one that came after it, and what that one is related to is not what this one was.
+  const found = root?.resource.reference.incarnation ?? '';
+  if (wanted !== undefined && wanted !== '' && found !== '' && found !== wanted) {
+    return ELSEWHERE;
+  }
+
+  const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
   const kindName = (type: string): string => names.get(type) ?? type;
   const missing = unobservedSet(coverage.unobserved);
   const order = rowOrder(nodes, names);
@@ -270,6 +292,7 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
         const { address, incarnation } = node.resource.reference;
         const detail = [kindName(address.type), placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
         related.add(node.resource.addressKey);
+        const unchecked = node.unresolved && !held.recorded;
         return {
           key: `${id}\u0000${node.resource.addressKey}\u0000${incarnation ?? ''}`,
           depth: Math.min(depth, MOST_DEPTH),
@@ -278,8 +301,8 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
           detail: detail === '' ? undefined : { kind: 'text', text: detail },
           since: held.since === undefined ? undefined : { kind: 'age', at: dateFromInstant(held.since.toString()).getTime() },
           live: held.live && !everyLive,
-          states: statesOf(node, missing.holds(address)),
-          removed: node.state === 'removed',
+          states: statesOf(node, missing.holds(address), unchecked),
+          removed: node.state === 'removed' && !unchecked,
         };
       });
       return { id, type, reading, label: relationshipName(type, reading), count: rows.length, rows };
@@ -310,6 +333,8 @@ export function relationshipsOf(answer: GraphHistoryNeighbourhood, names: KindNa
     notReadAtLeast: coverage.unobservedTotal > coverage.unobserved.length,
     partial,
     skipped,
-    visible: groups.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial,
+    gone,
+    exact: cut.length === 0 && notRead.length === 0 && skipped.length === 0 && !partial,
+    visible: groups.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial || gone !== undefined,
   };
 }

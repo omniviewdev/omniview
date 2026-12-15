@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSection } from './RelationshipsSection';
-import { createPortDouble, link, REQUEST, type PortDouble } from './testing';
+import { createPortDouble, incarnate, link, REQUEST, type PortDouble } from './testing';
 
 // The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
 
@@ -149,6 +149,72 @@ describe('what is drawn', () => {
     const [owner, child] = within(screen.getByRole('list', { name: 'Used by' })).getAllByRole('listitem');
     expect(owner?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '0');
     expect(child?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '1');
+  });
+});
+
+describe('what it says of the resource and of how far to trust what it lists', () => {
+  it('says no total for an empty answer that could be only partly observed, and is drawn by its mark and not as 0', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha], [], { partial: true }));
+
+    expect(within(section()!).getByRole('img', { name: 'Partly observed' })).toBeInTheDocument();
+    expect(section()?.querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+
+  it('gives the counts of the groups as at least what they say, and none for the section, when a connection was not read', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(2)], uses(2), { skipped: [{ plugin: 'acme', connection: 'south', reason: 'notObserved' }] }));
+
+    expect(within(section()!).getByRole('img', { name: /Not read just now/ })).toBeInTheDocument();
+    expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
+  });
+
+  it('says a resource that no longer exists is removed, and draws the section for it though nothing is related', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([node('widgets', 'alpha', 0, 'removed')]));
+
+    expect(within(section()!).getByRole('img', { name: 'Removed' })).toBeInTheDocument();
+  });
+
+  it('draws nothing of an answer about another incarnation of the resource, and draws what the right one says', async () => {
+    const double = createPortDouble();
+    const refreshes = createRefreshes();
+    render(<RelationshipsSection port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } }} refreshes={refreshes} />);
+
+    await answer(double, 0, neighbourhood([incarnate(alpha, 'two'), ...gadgets(1)], uses(1)));
+    expect(section()).toBeNull();
+    act(() => {
+      refreshes.ask();
+    });
+    await answer(double, 1, neighbourhood([incarnate(alpha, 'one'), ...gadgets(1)], uses(1)));
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('says a resource that only a live read cited is only referenced, and not that it does not exist: the walk did not check', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'removed', [], true)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
+
+    const row = within(screen.getByRole('list', { name: 'Uses' })).getByRole('listitem');
+    expect(within(row).getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
+    expect(within(row).queryByRole('img', { name: 'Not found' })).toBeNull();
+  });
+
+  it('says of a row that was read live only what is true of the row, and nothing of the connection', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(2)], [link(0, 1, 'uses'), link(0, 2, 'uses', { origin: 'live', from: '' })]));
+
+    const mark = within(section()!).getByRole('img', { name: 'Live' });
+    expect(mark).toHaveAccessibleDescription(/as it is now/);
+    expect(mark).not.toHaveAccessibleDescription(/recorded/);
+  });
+
+  it('lets the marks of a row take focus from the keyboard, so that what they say can be reached', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [], true)], uses(1)));
+
+    await double.user.tab();
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('img', { name: 'Only referenced' })).toHaveFocus();
   });
 });
 

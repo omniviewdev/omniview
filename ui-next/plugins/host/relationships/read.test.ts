@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { createRelationshipsRead, problemOf, type RelationshipsState } from './read';
-import { createPortDouble, link, REQUEST } from './testing';
+import { createPortDouble, incarnate, link, REQUEST } from './testing';
 
 // How the Relationships section reads, with no screen: what it asks of the hub and when, one read at a time, and what it says of a read that failed. Every read waits for the test to answer it.
 
@@ -18,6 +18,25 @@ const settled = async (): Promise<void> => {
 
 const unavailable = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'The connection is not connected.' };
 const invalid = { code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Name a plugin and a connection together, or neither.' };
+const forbidden = { code: 'FORBIDDEN', title: 'Forbidden', message: 'The caller may not read it.' };
+const cancelled = { code: 'CANCELLED', title: 'Cancelled', message: 'The call was cancelled.' };
+
+/** What a test started and has not stopped: a section that is not stopped is still told when the window is shown. */
+const running: Array<() => void> = [];
+
+afterEach(() => {
+  for (const stop of running.splice(0)) {
+    stop();
+  }
+
+  Reflect.deleteProperty(document, 'hidden');
+});
+
+/** The window is hidden or shown, as the browser says it: `document.hidden`, and the event that tells it changed. */
+function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 
 function started() {
   const double = createPortDouble();
@@ -26,7 +45,9 @@ function started() {
   read.subscribe(() => {
     changes.push(read.getSnapshot());
   });
-  return { ...double, read, changes, stop: read.start() };
+  const stop = read.start();
+  running.push(stop);
+  return { ...double, read, changes, stop };
 }
 
 describe('the first read', () => {
@@ -137,6 +158,134 @@ describe('what reads it again', () => {
   });
 });
 
+describe('the incarnation of the object', () => {
+  it('is asked of the hub as it is, and an answer about another incarnation is not drawn, where the right one is', async () => {
+    const double = createPortDouble();
+    const read = createRelationshipsRead(double.port, { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'one' } });
+    running.push(read.start());
+
+    expect(double.asked[0]?.request.target.reference?.incarnation).toBe('one');
+    double.asked[0]?.answer(neighbourhood([incarnate(alpha, 'two'), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
+    await settled();
+    expect(read.getSnapshot()).toMatchObject({ kind: 'ready', relationships: { visible: false, groups: [] } });
+
+    double.follower.signal({ data: true });
+    double.asked[1]?.answer(neighbourhood([incarnate(alpha, 'one'), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
+    await settled();
+    expect(read.getSnapshot()).toMatchObject({ kind: 'ready', relationships: { visible: true, count: 1 } });
+  });
+});
+
+describe('a window that is hidden', () => {
+  it('reads nothing for the signals that come, and one read when it is shown, for all of them', async () => {
+    const { asked, follower } = started();
+    asked[0]?.answer(one);
+    await settled();
+
+    setHidden(true);
+    follower.signal({ data: true });
+    follower.signal({ recording: true });
+    expect(asked).toHaveLength(1);
+    setHidden(false);
+    expect(asked).toHaveLength(2);
+    // Nothing was missed since: showing it again reads nothing.
+    setHidden(true);
+    setHidden(false);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('does not read at all while it is hidden, and reads once when it is shown', () => {
+    setHidden(true);
+    const { asked, read } = started();
+
+    expect(asked).toHaveLength(0);
+    expect(read.getSnapshot()).toEqual({ kind: 'loading' });
+    setHidden(false);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('holds the read that signals were waiting for the read in flight to make, until it is shown', async () => {
+    const { asked, follower } = started();
+    follower.signal({ data: true });
+    setHidden(true);
+    asked[0]?.answer(one);
+    await settled();
+
+    expect(asked).toHaveLength(1);
+    setHidden(false);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('holds the person\'s Refresh, and a section that was stopped reads nothing when it is shown', async () => {
+    const { asked, read, stop } = started();
+    asked[0]?.answer(one);
+    await settled();
+
+    setHidden(true);
+    read.refresh();
+    expect(asked).toHaveLength(1);
+    stop();
+    setHidden(false);
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe('an answer that causes a signal', () => {
+  it('is one more read and not a loop: the read it causes finds the same, says nothing, and so causes none', async () => {
+    const { asked, follower, read } = started();
+    let told = false;
+    read.subscribe(() => {
+      if (!told) {
+        told = true;
+        follower.signal({ data: true });
+      }
+    });
+
+    asked[0]?.answer(one);
+    await settled();
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer(one);
+    await settled();
+    expect(asked).toHaveLength(2);
+    expect(read.getSnapshot().kind).toBe('ready');
+  });
+});
+
+describe('the names of the kinds', () => {
+  it('are asked once for as long as the section is drawn, and again for a Refresh and for a change of what is recorded of the connection, and not for a change of the history', async () => {
+    const { asked, follower, read, named } = started();
+    asked[0]?.answer(one);
+    await settled();
+    expect(named()).toBe(1);
+
+    follower.signal({ data: true });
+    asked[1]?.answer(one);
+    await settled();
+    expect(named()).toBe(1);
+    follower.signal({ recording: true });
+    asked[2]?.answer(one);
+    await settled();
+    expect(named()).toBe(2);
+    read.refresh();
+    expect(named()).toBe(3);
+  });
+
+  it('are asked again when the section is drawn again, and by the next read when the catalog could not be read', async () => {
+    const double = createPortDouble({ catalog: 'fails' });
+    const read = createRelationshipsRead(double.port, REQUEST);
+    const stop = read.start();
+    double.asked[0]?.answer(one);
+    await settled();
+    expect(double.named()).toBe(1);
+
+    double.follower.signal({ data: true });
+    expect(double.named()).toBe(2);
+    stop();
+    running.push(read.start());
+    expect(double.named()).toBe(3);
+  });
+});
+
 describe('a read that failed', () => {
   it('says the host\'s sentence and that asking again can help, and a signal reads it again', async () => {
     const { asked, follower, read } = started();
@@ -171,6 +320,28 @@ describe('a read that failed', () => {
     follower.signal({ data: true });
     follower.signal({ recording: true });
     expect(asked).toHaveLength(1);
+  });
+
+  it('drops the signals that waited for the read that was refused for good', async () => {
+    const { asked, follower } = started();
+    follower.signal({ data: true });
+    follower.signal({ recording: true });
+    asked[0]?.fail(forbidden);
+    await settled();
+
+    expect(asked).toHaveLength(1);
+  });
+
+  it('is not busy any more when the call the person asked for ended with no answer', async () => {
+    const { asked, read } = started();
+    asked[0]?.fail(unavailable);
+    await settled();
+    read.refresh();
+    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: true });
+
+    asked[1]?.fail(cancelled);
+    await settled();
+    expect(read.getSnapshot()).toMatchObject({ kind: 'failed', busy: false, problem: { retry: true } });
   });
 
   it('is told by the class of the refusal: the request, the caller\'s reach and what the connection does not support cannot be asked again', () => {

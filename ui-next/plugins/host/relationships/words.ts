@@ -71,7 +71,7 @@ const SKIPPED: Readonly<Record<GraphHistorySkipReason, MarkWords>> = {
 
 /** What the section's own marks say. */
 export const MARKS = {
-  live: { icon: 'radar', label: 'Live', description: 'Read from the connection as it is now. Nothing is recorded of this connection.' } satisfies MarkWords,
+  live: { icon: 'radar', label: 'Live', description: 'Read from the connection as it is now.' } satisfies MarkWords,
   /** The bound that cut the read, by its name; what it cut is in the description. */
   cut: (causes: readonly string[]): MarkWords => ({
     icon: 'circle-half',
