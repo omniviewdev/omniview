@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
@@ -37,7 +38,7 @@ func (c *controller) launcher() nativeTerminalLauncher {
 
 func (c *controller) GetNativeTerminalSupport() bool {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetNativeTerminalSupport")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetNativeTerminalSupport")
 	defer end(&err)
 	return c.launcher().Supported()
 }
@@ -49,7 +50,7 @@ func (c *controller) GetNativeTerminalSupport() bool {
 func (c *controller) OpenNativeSession(
 	ctx context.Context, plugin, connectionID string, opts execsdk.SessionOptions,
 ) (err error) {
-	ctx, end := startOp(ctx, "exec.OpenNativeSession",
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
 		attribute.String("plugin_id", plugin),
 		attribute.String("connection_id", connectionID),
 	)

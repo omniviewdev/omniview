@@ -16,7 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"

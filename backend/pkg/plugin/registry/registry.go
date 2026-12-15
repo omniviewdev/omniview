@@ -25,7 +25,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/mod/semver"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"

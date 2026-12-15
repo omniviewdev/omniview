@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // quarantineBadRecoveryMarker moves a recovery marker that cannot be read or

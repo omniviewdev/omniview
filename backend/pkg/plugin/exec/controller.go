@@ -17,9 +17,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -383,7 +383,7 @@ func (c *controller) dispatchProviderOutput(output execProviderOutput) {
 }
 
 func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
-	ctx, end := startOp(context.Background(), "exec.OnPluginInit", attribute.String("plugin_id", pluginID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.OnPluginInit", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
@@ -573,7 +573,7 @@ func (c *controller) OnPluginShutdown(pluginID string, meta config.PluginMeta) e
 }
 
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
-	ctx, end := startOp(context.Background(), "exec.OnPluginDestroy", attribute.String("plugin_id", pluginID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
@@ -585,7 +585,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 
 func (c *controller) ListPlugins() ([]string, error) {
 	var err error
-	_, end := startOp(context.Background(), "exec.ListPlugins")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ListPlugins")
 	defer end(&err)
 	c.logger.Debugw(context.Background(), "ListPlugins")
 	c.mu.RLock()
@@ -599,7 +599,7 @@ func (c *controller) ListPlugins() ([]string, error) {
 
 func (c *controller) HasPlugin(pluginID string) bool {
 	var err error
-	_, end := startOp(context.Background(), "exec.HasPlugin", attribute.String("plugin_id", pluginID))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.HasPlugin", attribute.String("plugin_id", pluginID))
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -645,7 +645,7 @@ func (c *controller) getUnconnectedCtx(
 
 func (c *controller) GetPluginHandlers(plugin string) map[string]exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetPluginHandlers", attribute.String("plugin_id", plugin))
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetPluginHandlers", attribute.String("plugin_id", plugin))
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -662,7 +662,7 @@ func (c *controller) GetPluginHandlers(plugin string) map[string]exec.Handler {
 
 func (c *controller) GetHandlers() map[string]map[string]exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetHandlers")
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetHandlers")
 	defer end(&err)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -682,7 +682,7 @@ func (c *controller) GetHandler(
 	resource string,
 ) *exec.Handler {
 	var err error
-	_, end := startOp(context.Background(), "exec.GetHandler",
+	_, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetHandler",
 		attribute.String("plugin_id", plugin), attribute.String("resource_type", resource))
 	defer end(&err)
 	c.mu.RLock()
@@ -704,7 +704,7 @@ func (c *controller) CreateSession(
 	connectionID string,
 	opts exec.SessionOptions,
 ) (_ *exec.Session, err error) {
-	ctx, end := startOp(ctx, "exec.CreateSession")
+	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.CreateSession")
 	defer end(&err)
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("plugin_id", plugin),
@@ -850,8 +850,8 @@ func (c *controller) closeTerminal(ctx context.Context, sessionID string) error 
 }
 
 func (c *controller) ListSessions() (_ []*exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.ListSessions")
-	defer finishOp(span, &err)
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ListSessions")
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "ListSessions")
 	pctx := c.getUnconnectedCtx(ctx, "")
@@ -900,17 +900,15 @@ func (c *controller) lookupSession(sessionID string) (sessionIndex, Provider, bo
 func (c *controller) GetSession(
 	sessionID string,
 ) (_ *exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.GetSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.GetSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "GetSession")
 	index, client, ok := c.lookupSession(sessionID)
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.terminalManager.GetSession(sessionID)
 	}
@@ -924,16 +922,15 @@ func (c *controller) GetSession(
 }
 
 func (c *controller) AttachSession(sessionID string) (_ *exec.Session, _ []byte, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.AttachSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.AttachSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "AttachSession")
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
 		return nil, nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID),
 		attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.terminalManager.AttachSession(sessionID)
@@ -955,17 +952,15 @@ func (c *controller) AttachSession(sessionID string) (_ *exec.Session, _ []byte,
 }
 
 func (c *controller) DetachSession(sessionID string) (_ *exec.Session, err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.DetachSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.DetachSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.logger.Debugw(ctx, "DetachSession")
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
 		return nil, apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.terminalManager.DetachSession(sessionID)
 	}
@@ -993,9 +988,8 @@ func (c *controller) WriteSession(
 	sessionID string,
 	data []byte,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.WriteSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.WriteSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	c.mu.RLock()
 	index, ok := c.sessionIndex[sessionID]
@@ -1008,8 +1002,7 @@ func (c *controller) WriteSession(
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.terminalManager.Write(sessionID, 0, data)
 	}
@@ -1026,9 +1019,8 @@ func (c *controller) WriteSession(
 func (c *controller) CloseSession(
 	sessionID string,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.CloseSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.CloseSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	index, client, ok := c.lookupSessionOrEnded(sessionID)
 	if !ok {
@@ -1040,8 +1032,7 @@ func (c *controller) CloseSession(
 		}
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.closeTerminal(ctx, sessionID)
 	}
@@ -1072,16 +1063,14 @@ func (c *controller) ResizeSession(
 	sessionID string,
 	rows, cols uint16,
 ) (err error) {
-	ctx, span := tracer.Start(context.Background(), "exec.ResizeSession")
-	defer finishOp(span, &err)
-	span.SetAttributes(attribute.String("session_id", sessionID))
+	ctx, end := telemetryutil.StartOp(context.Background(), tracer, "exec.ResizeSession", attribute.String("session_id", sessionID))
+	defer end(&err)
 
 	index, client, ok := c.lookupSession(sessionID)
 	if !ok {
 		return apperror.SessionNotFound(sessionID)
 	}
-	span.SetAttributes(attribute.String("plugin_id", index.pluginID),
-		attribute.String("connection_id", index.connectionID))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("plugin_id", index.pluginID), attribute.String("connection_id", index.connectionID))
 	if index.local {
 		return c.terminalManager.Resize(sessionID, 0, int(rows), int(cols))
 	}

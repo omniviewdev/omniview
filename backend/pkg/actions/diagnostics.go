@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"errors"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -10,15 +9,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
-	resourceOutcomeSuccess  = "success"
-	resourceOutcomeFailure  = "failure"
-	resourceOutcomeCanceled = "canceled"
-	resourceOutcomeError    = "error"
+	resourceOutcomeError = "error"
 
 	resourceTraceScope   = "omniview.resource"
 	actionResolveSpan    = "resource.action.resolve"
@@ -29,11 +25,6 @@ const (
 )
 
 func resourceTracer() trace.Tracer { return otel.Tracer(resourceTraceScope) }
-
-func startOperation(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, func(*error)) {
-	ctx, span := resourceTracer().Start(ctx, name, trace.WithAttributes(attrs...))
-	return ctx, func(err *error) { endActionStage(span, *err) }
-}
 
 // TraceStageFilter reports whether a recording provider should start action stages.
 type TraceStageFilter func(trace.TracerProvider) bool
@@ -94,11 +85,7 @@ func endActionStage(span trace.Span, err error) {
 	if span == nil {
 		return
 	}
-	if span.IsRecording() {
-		span.SetAttributes(attribute.String("outcome", diagnosticOutcome(err)))
-		telemetryutil.RecordError(span, err)
-	}
-	span.End()
+	telemetryutil.EndSpan(span, err)
 }
 
 // Terminal recording can outlive its invocation. Retain only trace identity,
@@ -126,16 +113,6 @@ func (d *actionRecordDiagnostic) terminalSpan() trace.Span {
 	ctx := trace.ContextWithSpanContext(context.Background(), d.parent)
 	_, span := d.provider.Tracer(resourceTraceScope).Start(ctx, actionRecordSpan, trace.WithAttributes(attribute.String("phase", "terminal")))
 	return span
-}
-
-func diagnosticOutcome(err error) string {
-	if err == nil {
-		return resourceOutcomeSuccess
-	}
-	if errors.Is(err, context.Canceled) {
-		return resourceOutcomeCanceled
-	}
-	return resourceOutcomeFailure
 }
 
 type actionDiagnosticKey struct{}
@@ -166,7 +143,7 @@ func (d *actionDiagnostic) record(ctx context.Context, stage, outcome string, er
 		return
 	}
 	if outcome == resourceOutcomeError {
-		outcome = diagnosticOutcome(err)
+		outcome = telemetryutil.Outcome(err)
 	}
 	class := telemetryutil.ErrorClass(err)
 	d.span.AddEvent("resource.action."+stage, trace.WithAttributes(attribute.String("outcome", outcome), attribute.String("error_class", class)))
@@ -176,7 +153,7 @@ func (d *actionDiagnostic) record(ctx context.Context, stage, outcome string, er
 }
 
 func (d *actionDiagnostic) finish(ctx context.Context, stage string, err error) {
-	outcome := diagnosticOutcome(err)
+	outcome := telemetryutil.Outcome(err)
 	class := telemetryutil.ErrorClass(err)
 	if err != nil {
 		d.span.SetStatus(codes.Error, class)

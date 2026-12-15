@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 

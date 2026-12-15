@@ -3,8 +3,8 @@ package resource
 import (
 	"context"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
 // SetFatalTransportCallback reports a retired backend to its lifecycle owner.

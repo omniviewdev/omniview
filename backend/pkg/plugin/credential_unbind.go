@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
 )
 

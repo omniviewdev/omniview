@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -30,10 +31,9 @@ type preparedStreamingActioner interface {
 // The producer owns its lifetime before it starts; request cancellation is bridged
 // through the commit, never reparented after a request-bound producer has started.
 func (h *Hub) StreamAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (string, error) {
-	ctx, end := startOperation(ctx, "resource.StreamAction.Open",
+	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.StreamAction.Open",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Route.Connection),
-	)
+		attribute.String("connection_id", input.Route.Connection))
 	var err error
 	defer end(&err)
 	id, err := h.streamAction(ctx, pluginID, input, nil)
@@ -721,7 +721,7 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 		return false
 	}
 
-	label := resourceOutcomeSuccess
+	label := telemetryutil.OutcomeSuccess
 	var diagnosticErr error
 	if event.Error != nil {
 		diagnosticErr = event.Error
@@ -730,7 +730,7 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 	case sdkaction.OutcomeFailed:
 		label = resourceOutcomeError
 	case sdkaction.OutcomeCancelled:
-		label, diagnosticErr = resourceOutcomeCanceled, context.Canceled
+		label, diagnosticErr = telemetryutil.OutcomeCanceled, context.Canceled
 	case sdkaction.OutcomeUnknown:
 		label = string(outcome)
 	case sdkaction.OutcomeSucceeded, sdkaction.OutcomeDenied:
@@ -749,7 +749,7 @@ func (h *Hub) actionInvocation(ctx context.Context, id, operation string) (conte
 }
 
 func (h *Hub) AttachStreamAction(ctx context.Context, id string) (ActionSnapshot, error) {
-	ctx, end := startOperation(ctx, "resource.AttachStreamAction")
+	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.AttachStreamAction")
 	var err error
 	defer end(&err)
 	ctx, err = h.actionInvocation(ctx, id, "resource.AttachStreamAction")
@@ -762,7 +762,7 @@ func (h *Hub) AttachStreamAction(ctx context.Context, id string) (ActionSnapshot
 }
 
 func (h *Hub) CancelStreamAction(ctx context.Context, id string) error {
-	ctx, end := startOperation(ctx, "resource.CancelStreamAction")
+	ctx, end := telemetryutil.StartOp(ctx, resourceTracer(), "resource.CancelStreamAction")
 	var err error
 	defer end(&err)
 	ctx, err = h.actionInvocation(ctx, id, "resource.CancelStreamAction")
