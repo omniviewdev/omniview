@@ -9,6 +9,8 @@
 
 - 2026-12-14: read AGENTS.md (host), the plugin's `kinds/README.md`, SEC1 (the Secret projection), the kit's `CodeEditor`, `DiffEditor`, `SensitiveValue`, `SecretInput`, the runtime's `ui/v2` entry and the Go side of Reveal and the editor actions.
 
+- 2026-12-14: finished the tests of the page source hook and of `useDiagnostics`, the README section and the Go CI set; built the plugin and the host; seeded `cms1-demo` on kind-kind; shots in browser server mode and in the native app (the Reveal confirmation cannot be approved in server mode); opened plugin PR #402. Next: host docs PR, merge the plugin PR, pin bump and the Pods check.
+
 ## Findings that changed the plan
 
 - **The plugin does not hold a Secret's values.** The brief said that if the person can read the Secret the plugin already has the data. It does not, by design (SEC1, `resourcers/projection.go`): every read (list, Get, live source, result of a mutation) sends each key's NAME and SIZE and nothing else. The one way to a value is `kubernetes.secret-value.v1` (one key, one press, a confirmation by the host). The Data tab of a Secret therefore reveals key by key through that action, never decodes anything it was not handed, and edits only the keys the person opened.
@@ -32,28 +34,56 @@ Class, where, evidence, interim. Plugin paths are in `omniview-plugin-kubernetes
 5. **TANGENTIAL (kit): `SensitiveValue` has no highlight slot.** A revealed Secret value is plain monospace. A ConfigMap value is highlighted by the plugin's own tokenizers (`ui/src/kinds/data/tokens.ts`) and the `--ov-syntax-*` tokens.
 6. **Open dependency: the certificate viewer.** `UsedByFoundation` did not build it (its PR 1 merged as plugin `ca8a8bd0`; PR 2 was not started). A PEM key shows its block chips (Certificate, Private key) and no link. No stub was added. When the viewer has an API, add a "View certificate" button on the non-private blocks that `detect.ts` returns for a key.
 
+7. **TANGENTIAL (host): browser server mode cannot approve a native confirmation.**
+   - Where: `docs/actions/README.md:42` (browser/server mode cannot approve); `kubernetes.secret-value.v1` declares a confirmation.
+   - Evidence: in server mode (CMS1 run, 2026-12-14) Reveal answers `UNAVAILABLE` and the card shows "Couldn't reveal" (`CMS1-assets/secret-reveal-refused.png`); in the native app the confirmation window opens and Reveal works (`native-confirm.png`, `secret-revealed.png`).
+   - Interim: none needed; a Secret's reveal is proven in the native window only, so the host cluster check cannot cover it.
+
 ## Language seam (proposal)
 
 - Each key has a language id (`languageOf` in `ui/src/kinds/data/languages.ts`: from the person's choice, the key's extension and the content). The kit `CodeEditor` gets it as its language; yaml and json use the kit's built-ins, which already have engine diagnostics, and `data-toml`, `data-ini`, `data-env`, `data-properties`, `data-pem`, `data-shell` and `data-xml` are definitions of the plugin.
 - `LanguageService` (`diagnose`, `schema`, `complete`) is registered for a content type with `registerLanguageService`, and `useDiagnostics` feeds its markers to the editor. The `env`, `ini` and `toml` linters are services of that kind.
 - Proposal: a language-server client, or a schema validator for a known key (for example a Prometheus or Helm values file in a ConfigMap), registers a `LanguageService` for a content type. A later step is a contribution point in the extension-points package, so another plugin contributes services without a change to this tab. The editor and the cards need no change for either.
 
-## State at hand-off
+## Result
 
-Built, with tests:
-- Go: the actions `kubernetes.data-update.v1` and `kubernetes.data-access.v1`, declared on `k8s:/secrets` and `k8s:/configmaps` when the API serves `get` and `update`. 62 subtests (`go test ./pkg/plugin/resource -run TestData`) and the package's full tests passed.
-- TypeScript model in `ui/src/kinds/data/`: bytes, content, type detection and PEM blocks, tokenizers, language ids and services, entries, draft, line diff, save input and result, review, store, files.
-- Components: `ValueView`, `EntryCard`, `EntryEditor`, `ReviewSheet`, `DataTab`, and the page source hook `useDataSource.tsx`. The tab is registered after Overview with `KindDetail.data` (`kinds/definition.ts`, `kinds/detail/page.ts`, `secrets/data.ts`, `configmaps/data.ts`). Overview files are untouched.
-- Checks: 237 tests in `ui/src/kinds/data` (ConfigMap flows: cards, filter, copy, download, draft, add, rename, upload, review, save, conflict, live change, immutable, no access; Secret flows: covered values, reveal, re-cover on leave, edit after read, blind replace, remove, rename, conflict, refused and declined reads, required keys, immutable, no access). The whole UI suite passed (266 files, 7942 tests), `tsc --noEmit` is clean and eslint has no errors.
-- Commits on the plugin branch `ui-next/secret-config-data`: `e1f2d949`, `cbe7930b`. Backup: `wip/ui-next/secret-config-data` on the plugin's origin.
+Plugin PR: https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/402 (base `feature/ui-next`). The branch holds the Go actions `kubernetes.data-update.v1`, `kubernetes.data-access.v1` and `kubernetes.secret-value.v1` (declared on `k8s:/secrets` and `k8s:/configmaps`), the model in `ui/src/kinds/data/` and the tab.
 
-Not done:
-- No PR, CI run, CodeRabbit round, merge, pin bump or Pods cluster check.
-- No run on the real host: no plugin build, no host server, no seeded namespace and no screenshots, so `CMS1-assets/` is empty.
-- No Data tab section in `ui/src/kinds/README.md`.
-- No test of the page source hook (a kind has the Editor tab or the Data tab, never both; the tab lists of the two pages) and none of the asynchronous path of `useDiagnostics`.
-- The Go CI set was not run again after the last edit (`go vet ./...`, `go test ./pkg/...` without `-short`).
-- The certificate viewer link (item 6).
-- The native window (download, confirmation, editor) was never driven.
+Checks run on the plugin branch (load average 9 to 28 on a shared laptop):
+- `pnpm test` 268 files, 7,956 tests (237 in `ui/src/kinds/data`, and the page source hook `useDataSource.test.tsx`, the tab lists in `detail/page.test.ts` and the asynchronous path of `useDiagnostics.test.ts`); `pnpm lint` 0 errors; `pnpm typecheck` clean; `pnpm test:scripts` 46 pass; `hack/package.sh` builds the bundle and the Go binary.
+- `go vet ./...` clean; `go test ./pkg/...` green (resource package 31 s); `go test -race -run TestData ./pkg/plugin/resource` green. The plugin's CI lint (golangci-lint on the changed lines) could not run here: the local binary was built with go1.26 and the module targets 1.27.
+- A fault the new tests found: `detailPage(kind, resolve, withEditor)` listed the Data tab of a kind that also asked for the Editor, whose page has one source hook, so the tab would have had no content. The Data tab is listed only without the Editor.
 
-To resume: finish the three test and doc gaps, run the plugin's CI commands (`pnpm lint`, `pnpm test`, `pnpm test:scripts`, `pnpm build`, `go vet`, `go test ./pkg/...`), build the plugin (`hack/package.sh <version> darwin_arm64`) and the host server (`OMNIVIEW_UI=next task build:server`), seed a namespace on `kind-kind`, take the screenshots at 1440x900 into `CMS1-assets/`, then open the plugin PR against `feature/ui-next` and the host docs PR against `main`, merge the plugin first, bump `KUBERNETES_PLUGIN_REF` in `.github/workflows/ui-next-pods.yml` with `node scripts/ui-next-pods/pin.mjs`, run the Pods check and merge the host PR.
+### On the real host
+
+Surfaces: **browser server mode** (Chromium through Playwright, 1440x900; host `OMNIVIEW_UI=next task build:server` from `origin/main` 2634d36e, a clean `HOME`, `OMNIVIEW_CHANNEL=feature-ui-next`, the plugin from `hack/package.sh`) and the **native macOS app** (`task dev:native-next`, WKWebView, window set to 1440x900 and captured with `screencapture -l`; the confirmation window pressed by a System Events click). Cluster: kind `kind-kind`, node v1.34.0, namespace `cms1-demo` (deleted at the end), seeded with ConfigMaps `storefront` (`app.yaml`, `config.json`, `.env`, `limits.toml`, `motd`), `assets` (text and a 96-byte binary), `release-info` (immutable) and Secrets `db-credentials` (opaque), `storefront-tls` (PEM pair made with `openssl`), `registry-auth` (`kubernetes.io/dockerconfigjson`), `pinned-token` (immutable).
+
+| Shot (`CMS1-assets/`) | Surface | What it shows |
+|---|---|---|
+| `configmap-data.png` | browser | ConfigMap `storefront`: a card for each key, its type chip, size, lines, value in the colours of its type |
+| `configmap-binary.png` | browser | text key and a binary key as a hex dump with its size |
+| `configmap-edit.png` | browser | `app.yaml` in the host's editor, edited, with the unsaved bar |
+| `configmap-review.png` | browser | the review sheet: the key, `108 B -> 109 B`, the editor's comparison, Back and Save |
+| `configmap-saved.png` | browser | after Save: "Saved", the new text on the card; `kubectl get cm storefront` holds `port: 9090`, `timeout: 45s`, `level: debug` |
+| `configmap-changed-under-draft.png` | browser | a `kubectl patch` of the same key under an open draft: "Edited" and "Changed in the cluster" on the card, Keep mine and Use cluster's |
+| `configmap-conflict-review.png`, `configmap-conflict.png` | browser | Save pressed against the changed key: nothing written (the cluster kept the other writer's `port: 7000`, `level: warn`), the page says "Changed in the cluster, 1 key marked" |
+| `configmap-immutable.png`, `secret-immutable.png` | browser | "Immutable, Read-only": Add key and Upload file disabled, Edit and Remove disabled on each card |
+| `secret-hidden.png`, `secret-tls.png`, `secret-dockerconfig.png` | browser | every value covered, with its size; PEM chips on the TLS pair |
+| `secret-replace.png` | browser | a key replaced without reading it: the masked field, which holds no copy |
+| `secret-reveal-refused.png` | browser | Reveal in browser server mode: "Couldn't reveal" (the host cannot approve a native confirmation here, catalog item 7) |
+| `native-confirm.png` | native | the host's Action Confirmation window: "Reveal a value from Secret db-credentials?" |
+| `secret-revealed.png` | native | after the confirmation: `username` reads `shop_app`; `password` and `url` stay covered (Download of the covered keys is disabled) |
+| `secret-recovered-after-tab.png` | native | after Overview and back to Data: `username` is covered again |
+
+Also checked: the saved write landed (`kubectl` read after Save), and the conflict wrote nothing.
+
+### Not verified
+
+- Download in the native window (the icon is disabled by design, catalog item 4); Edit of a Secret key after Reveal, and the Secret review, in the native window (the browser run covers the blind replace only); Reveal of the TLS and dockerconfig keys.
+- Windows and Linux; WebKit in browser mode (Chromium was used); Firefox.
+- The Pods cluster check on the pin bump: see the log.
+- The certificate viewer link (catalog item 6): no viewer exists.
+
+## Dev tools
+
+`/tmp/cms1-run/` (not committed): `seed.sh` (delete and recreate `cms1-demo` from `fixtures/` and `pki/`), `start.sh` (start and stop the server-mode host on a throwaway `HOME` with the plugin installed by directory; the pid is recorded), `lib.mjs` and `shots.mjs` (Playwright: open an object through the sidebar and the list search, the Data tab, edit one line of an editor with keys and no newline so that the editor's auto-indent does not alter it, review, save, conflict by `kubectl patch`, each scenario to its own PNG), `n.sh` (native window by System Events: click, key, `screencapture -l` of the window and of the confirmation window).
