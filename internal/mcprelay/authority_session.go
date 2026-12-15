@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -14,6 +15,10 @@ type authoritySession struct {
 	epoch  uint64
 	ctx    context.Context
 	cancel context.CancelFunc
+	// receipt is the credential receipt of the connection that opened the session (see [Authority.Authenticate]). It lets the relay
+	// admit, for the session, a read that no request of the session makes, as it admits one that a request makes: a subscription
+	// that is admitted again after the policy changed. The first call of Session sets it, under the authority's lock.
+	receipt *authorityCall
 }
 
 // Session binds authenticated bearer possession to the SDK's actual native
@@ -42,6 +47,9 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 	if session.epoch != a.epoch || session.ctx.Err() != nil {
 		a.mu.Unlock()
 		return ctx, errAuthority
+	}
+	if session.receipt == nil {
+		session.receipt = receipt
 	}
 	scope := invocation.ForAgent(session.id)
 	sessionCtx, cancel := context.WithCancel(scope.Context(ctx))

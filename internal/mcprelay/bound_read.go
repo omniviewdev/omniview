@@ -26,6 +26,10 @@ const (
 	ResourcesRead      ReadOperation = "resources.read"
 	PromptsGet         ReadOperation = "prompts.get"
 	CompletionComplete ReadOperation = "completion.complete"
+	// ResourcesSubscribe and ResourcesUnsubscribe are the requests to be told when a resource changed, and to stop being told
+	// (subscriptions.go). A subscription is admitted as a read of the URI is.
+	ResourcesSubscribe   ReadOperation = "resources.subscribe"
+	ResourcesUnsubscribe ReadOperation = "resources.unsubscribe"
 )
 
 // What a client is told when a read does not complete. They are fixed: no provider's text reaches a client.
@@ -63,6 +67,8 @@ type BoundRead struct {
 	operation ReadOperation
 	config    *Config
 	reach     *access.Policy
+	// policy is the revision of the policy that the read was admitted under (see [Authority.UpdatePolicy]).
+	policy uint64
 }
 
 // Principal is the agent of the call, for a read of the graph through its hub.
@@ -142,7 +148,7 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 	a.mu.Unlock()
 	a.record(c, auditAdmitted)
 	return context.WithValue(callCtx, authorityContextKey{}, c),
-		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach}, nil
+		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach, policy: c.policy}, nil
 }
 
 // EndRead releases a bound read and audits how it ended. err is what the provider answered. The reply of a read that was

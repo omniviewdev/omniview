@@ -18,7 +18,7 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 		return session
 	}
 	sessionCtx, cancel := context.WithCancel(context.Background())
-	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel}
+	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
 	a.sessions[server] = session
 	go func(owned *authoritySession) {
 		_ = server.Wait()
