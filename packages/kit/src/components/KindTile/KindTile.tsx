@@ -5,6 +5,12 @@ import styles from './KindTile.module.css';
 
 /** The colour of the glyph: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). */
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+const TONES: Readonly<Record<KindTileTone, true>> = { neutral: true, orange: true, green: true, blue: true, purple: true, pink: true, red: true, teal: true };
+
+/** Whether a name that came from outside (a plugin's contribution) is one of the tile's tones: checked before it is drawn, as `isIconName` checks a glyph. */
+export const isKindTileTone = (name: string): name is KindTileTone => Object.hasOwn(TONES, name);
+
 /** The box in pixels: 20 beside a name in a list, 16 in a dense tree, 24 in a card, 32 beside the two lines of a page header. The glyph inside is 16 px in the first two, 20 in the third and 24 in the last. */
 export type KindTileSize = 16 | 20 | 24 | 32;
 /** How a visual's image is drawn: a monochrome glyph tinted by the tone (`mask`), or full-colour artwork (`image`). */

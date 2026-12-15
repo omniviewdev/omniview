@@ -4,10 +4,19 @@ import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { KindTile, type KindTileProps, type KindTileTone } from './KindTile';
+import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
 
 const TONES: readonly KindTileTone[] = ['neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'];
+
+describe('isKindTileTone', () => {
+  it('knows the eight tones of the tile and no other word, however it is spelled or inherited', () => {
+    expect(TONES.every(isKindTileTone)).toBe(true);
+    for (const word of ['danger', 'Orange', '', 'toString', '__proto__', 'healthy']) {
+      expect(isKindTileTone(word), word).toBe(false);
+    }
+  });
+});
 
 describe('KindTile', () => {
   it('is a decorative tile: a span hidden from assistive technology that holds one glyph', () => {
