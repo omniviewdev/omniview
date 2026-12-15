@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -104,13 +105,15 @@ func TestGraphHistoryAWarmReadFollowsEveryEventThatChangesWhatItMayReach(t *test
 		}
 	}
 	for name, test := range map[string]struct {
-		event func(*readBench)
-		check func(*testing.T, int, error)
+		event        func(*testing.T, *readBench)
+		check        func(*testing.T, int, error)
+		endsSessions bool
 		// populations are what the call allowed the history to read after the event, and nil when it reached nothing.
 		populations []graphhistory.Population
 	}{
 		"the history asks for the pods to be listed again": {
-			event: func(b *readBench) {
+			event: func(t *testing.T, b *readBench) {
+				t.Cleanup(b.history.hold("pods"))
 				b.history.sink.emit(graphhistory.Event{
 					Kind: graphhistory.EventRelist, Relist: graphhistory.RelistStale,
 					Population: graphhistory.Population{Environment: "env-1", Type: "pods", Scope: graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "ns-0"}})},
@@ -124,7 +127,7 @@ func TestGraphHistoryAWarmReadFollowsEveryEventThatChangesWhatItMayReach(t *test
 			populations: []graphhistory.Population{{Environment: "env-1", Type: "nodes", Scope: ""}},
 		},
 		"a catalog of another revision was read": {
-			event: func(b *readBench) {
+			event: func(_ *testing.T, b *readBench) {
 				held := b.ingest.connection("p1", reachFull)
 				held.mu.Lock()
 				revision := held.revision
@@ -134,36 +137,47 @@ func TestGraphHistoryAWarmReadFollowsEveryEventThatChangesWhatItMayReach(t *test
 			check: ended("UNAVAILABLE"),
 		},
 		"recording was turned off for the connection": {
-			event: func(b *readBench) { b.settings.enabled.Store(false) },
+			event: func(_ *testing.T, b *readBench) { b.settings.enabled.Store(false) },
 			check: ended("UNAVAILABLE"),
 		},
 		"the connection stopped": {
-			event: func(b *readBench) { b.ingest.connectionStopped("p1", reachFull) },
-			check: ended("UNAVAILABLE", "NOT_FOUND"),
+			event:        func(_ *testing.T, b *readBench) { b.ingest.connectionStopped("p1", reachFull) },
+			check:        ended("UNAVAILABLE", "NOT_FOUND"),
+			endsSessions: true,
 		},
 		"the connection was cancelled": {
-			event: func(b *readBench) { b.ingest.connection("p1", reachFull).cancel() },
-			check: ended("UNAVAILABLE", "NOT_FOUND"),
+			event:        func(_ *testing.T, b *readBench) { b.ingest.connection("p1", reachFull).cancel() },
+			check:        ended("UNAVAILABLE", "NOT_FOUND"),
+			endsSessions: true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			bench := smallReadBench(t)
-			ctx := context.Background()
-			nodes, err := bench.reads()["neighbourhood"](ctx)
-			require.NoError(t, err)
-			require.Equal(t, 4, nodes, "the node and the pods that run on it are read while they are observed")
-			require.Zero(t, bench.catalogReads.Load(), "and the plugin is not asked for anything")
-			before := bench.history.allowOf("neighbourhood")
+			synctest.Test(t, func(t *testing.T) {
+				bench := smallReadBench(t)
+				synctest.Wait() // Finish the connection's initial planning before changing what it observes.
+				ctx := t.Context()
+				nodes, err := bench.reads()["neighbourhood"](ctx)
+				require.NoError(t, err)
+				require.Equal(t, 4, nodes, "the node and the pods that run on it are read while they are observed")
+				require.Zero(t, bench.catalogReads.Load(), "and the plugin is not asked for anything")
+				before := bench.history.allowOf("neighbourhood")
 
-			test.event(bench)
+				if test.endsSessions {
+					// A stop ends the reach immediately. Hold the sink's resets, which also invalidate the binding, until after the warm read.
+					bench.history.sink.mu.Lock()
+					defer bench.history.sink.mu.Unlock()
+				}
+				test.event(t, bench)
+				require.NotNil(t, bench.ctrl.currentRouteBinding("p1", reachFull), "the binding is still warm")
 
-			nodes, err = bench.reads()["neighbourhood"](ctx)
-			test.check(t, nodes, err)
-			assert.Zero(t, bench.catalogReads.Load(), "the read after the event did not ask the plugin")
-			if test.populations != nil {
-				assert.Equal(t, test.populations, bench.history.allowOf("neighbourhood"), "the allow list of the read is what is observed after the event")
-				assert.NotEqual(t, before, bench.history.allowOf("neighbourhood"))
-			}
+				nodes, err = bench.reads()["neighbourhood"](ctx)
+				test.check(t, nodes, err)
+				assert.Zero(t, bench.catalogReads.Load(), "the read after the event did not ask the plugin")
+				if test.populations != nil {
+					assert.Equal(t, test.populations, bench.history.allowOf("neighbourhood"), "the allow list of the read is what is observed after the event")
+					assert.NotEqual(t, before, bench.history.allowOf("neighbourhood"))
+				}
+			})
 		})
 	}
 }
@@ -265,52 +279,59 @@ func TestRouteBindingIsNotUsedWhileTheConnectionChangesOrTheGenerationEnds(t *te
 // Reads that ask for the binding of a route while the catalog is being read wait for that one fetch, and one that is given up does
 // not take it from the others.
 func TestRouteBindingReadsShareOneFetchOfTheCatalog(t *testing.T) {
-	bench := smallReadBench(t)
-	bench.forgetBinding()
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	inner := bench.provider.CatalogFunc
-	bench.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		once.Do(func() {
-			close(entered)
+	synctest.Test(t, func(t *testing.T) {
+		bench := smallReadBench(t)
+		bench.forgetBinding()
+		entered, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		inner := bench.provider.CatalogFunc
+		bench.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			once.Do(func() { close(entered) })
 			<-release
-		})
-		return inner(ctx, request)
-	}
-	given, giveUp := context.WithCancel(testInvocationContext())
-	type taken struct {
-		bound *routeBinding
-		err   error
-	}
-	leader, followers := make(chan taken, 1), make(chan taken, 4)
-	go func() {
-		bound, err := bench.ctrl.bindingOf(given, "p1", bench.route())
-		leader <- taken{bound, err}
-	}()
-	<-entered
-	for range 4 {
-		go func() {
-			bound, err := bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())
-			followers <- taken{bound, err}
-		}()
-	}
-
-	giveUp()
-	left := <-leader
-	require.ErrorIs(t, left.err, context.Canceled, "a read that is given up leaves at once")
-	close(release)
-
-	var bound *routeBinding
-	for range 4 {
-		got := <-followers
-		require.NoError(t, got.err, "and the reads that came after it get the binding the fetch took")
-		if bound == nil {
-			bound = got.bound
+			return inner(ctx, request)
 		}
-		assert.Same(t, bound, got.bound)
-	}
-	assert.Equal(t, int64(1), bench.catalogReads.Load(), "the plugin was asked for its catalog once for all of them")
-	assert.Same(t, bound, bench.binding(t), "and what it said is kept")
+		given, giveUp := context.WithCancel(testInvocationContext())
+		type taken struct {
+			bound *routeBinding
+			err   error
+		}
+		leader, followers := make(chan taken, 1), make(chan taken, 4)
+		go func() {
+			bound, err := bench.ctrl.bindingOf(given, "p1", bench.route())
+			leader <- taken{bound, err}
+		}()
+		<-entered
+		for range 4 {
+			go func() {
+				bound, err := bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())
+				followers <- taken{bound, err}
+			}()
+		}
+		synctest.Wait()
+		require.Empty(t, followers, "all four followers are waiting for the fetch")
+
+		giveUp()
+		left := <-leader
+		require.ErrorIs(t, left.err, context.Canceled, "a read that is given up leaves at once")
+
+		// Split another read at bindingOf's cache miss. It resumes in bindRoute only after the shared flight has ended.
+		require.Nil(t, bench.ctrl.currentRouteBinding("p1", bench.route().Connection))
+		close(release)
+		var bound *routeBinding
+		for range 4 {
+			got := <-followers
+			require.NoError(t, got.err, "and the reads that came after it get the binding the fetch took")
+			if bound == nil {
+				bound = got.bound
+			}
+			assert.Same(t, bound, got.bound)
+		}
+		late, err := bench.ctrl.bindRoute(testInvocationContext(), "p1", bench.route())
+		require.NoError(t, err)
+		assert.Same(t, bound, late, "the delayed read reuses the binding the flight kept")
+		assert.Equal(t, int64(1), bench.catalogReads.Load(), "the plugin was asked for its catalog once for all of them")
+		assert.Same(t, bound, bench.binding(t), "and what it said is kept")
+	})
 }
 
 // waitUntilBlockedIn waits until count goroutines are waiting in a select inside a function.
