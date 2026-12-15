@@ -43,6 +43,9 @@ type Service struct {
 	GraphHistory interface{ SettingsChanged() }
 	// Keymap is told what a person bound for host commands when the keyboard bindings change, so that the native menu shows it. Nil does nothing.
 	Keymap func(keymap.Bound)
+	// InstalledPlugins is told which plugins are installed once the plugin system has initialized them, so that the host closes what it recorded of the connections of one that is
+	// gone. Nil does nothing.
+	InstalledPlugins func(ids []string)
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -71,6 +74,13 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	if err := b.PluginManager.Initialize(ctx); err != nil {
 		b.Log.Errorw(ctx, "error while initializing plugin system",
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))
+	} else if b.InstalledPlugins != nil {
+		installed := b.PluginManager.ListPlugins()
+		ids := make([]string, len(installed))
+		for i := range installed {
+			ids[i] = installed[i].ID
+		}
+		b.InstalledPlugins(ids)
 	}
 	b.PluginManager.Run(ctx)
 	b.Log.Infow(ctx, "host services started", "durationMs", time.Since(startedAt).Milliseconds())

@@ -52,6 +52,10 @@ type graphQueryGate struct {
 func (g graphQueryGate) Active() bool { return g.settings.Active() }
 
 func (g graphQueryGate) Enabled(pluginID, connection string) bool {
+	// What the host records of itself follows the person's switch of the history as a whole, and no switch of a connection.
+	if pluginID == access.HostPlugin && connection == access.HostConnection {
+		return true
+	}
 	return g.settings.Enabled(pluginID, connection)
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -29,6 +30,8 @@ func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return ti
 type graphIngestSink interface {
 	graphhistory.Sink
 	SetCap(ctx context.Context, request graphhistory.CapRequest) error
+	// Find is the history's own read, which the host environment reads back through what an earlier run left in it (see [GraphIngest.liveScopes]).
+	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 }
 
 type ingestConnectionKey struct {
@@ -39,7 +42,9 @@ type ingestConnectionKey struct {
 // GraphIngest records what the host observes of the connections whose history a person turned on: it holds a standing
 // interest in the types of such a connection that take part in a recorded relationship, follows each through the source
 // sessions the host already keeps, and hands what it sees to the history's sink. It is the only caller of the sink's
-// frames, and a unit of the history, a type of an environment in a scope, has one writer: the source that follows it.
+// frames, and a unit of the history, a type of an environment in a scope, has one writer: the source that follows it. What the
+// host knows of itself is recorded in an environment of its own by writers of their own (graph_host_writers.go), under the same
+// switches, and a unit of that environment has one writer too.
 //
 // It owns its interests. They are not the connection interests of the source coordinator, which belong to a plugin's
 // own policy, and they end when the connection stops, recording is turned off for it, the host can no longer read the
@@ -74,6 +79,15 @@ type GraphIngest struct {
 	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
+	// host writes the populations of the host environment. It is nil for an ingest that has none, and is set once, before the ingest is used.
+	host atomic.Pointer[hostgraph.Host]
+	// connectionListsMu guards connectionLists, the plugins whose connections the host knows (see connectionsListed). It is a leaf lock.
+	connectionListsMu sync.Mutex
+	connectionLists   map[string]struct{}
+	// removedPlugins holds the plugins that are gone for good, whose connections the host environment closes (see connectionsRemoved), and installed the plugins that are
+	// installed, once the plugin system has said which (see PluginsInstalled): it is nil until then.
+	removedPlugins map[string]struct{}
+	installed      map[string]struct{}
 
 	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
 	// sink or a source.
@@ -95,6 +109,10 @@ func NewGraphIngest(ctrl Controller, sink graphIngestSink, settings GraphHistory
 	if details != nil {
 		details.notify = ingest.stateChanged
 	}
+	// A set of writers that cannot be written together is a mistake of the host's own, which a test of the ingest holds out: the history goes on without them.
+	if err := ingest.attachHost(); err != nil {
+		log.Errorw(context.Background(), "graph history could not start the writers of the host environment", "errorClass", telemetryutil.ErrorClass(err))
+	}
 	if implementation != nil {
 		implementation.graphIngest.Store(ingest)
 	}
@@ -108,6 +126,8 @@ func newGraphIngest(ctrl *controller, sink graphIngestSink, settings GraphHistor
 	ingest.ctx, ingest.cancel = context.WithCancel(context.Background())
 	ingest.connections = make(map[ingestConnectionKey]*ingestConnection)
 	ingest.ending = make(map[*ingestConnection]struct{})
+	ingest.connectionLists = make(map[string]struct{})
+	ingest.removedPlugins = make(map[string]struct{})
 	ingest.signals = newGraphHistorySignals(ingest, clock, func(payload GraphHistoryChangedPayload) {
 		if ctrl != nil && ctrl.emitter != nil {
 			ctrl.emitter.Emit(EventGraphHistoryChanged, payload)
@@ -143,27 +163,40 @@ func (g *GraphIngest) capEnvironment(ctx context.Context, environment graphhisto
 	return g.sink.SetCap(ctx, graphhistory.CapRequest{Environment: environment, Bytes: g.settings.MaxSizeBytes()})
 }
 
-// applyCaps gives every environment that a connection has named the size the person now allows it, once each: the cap of an environment that is new to the
-// ingest is given when a connection names it ([ingestConnection.ensureEnvironments]), before anything is written into it. A history that is not there has no
-// environment to cap, and an environment that the history does not hold, because it is being cleared, is capped when a connection names it again.
+// applyCaps gives every environment that a connection has named, and the host environment, the size the person now allows it, once each: the cap of an environment that
+// is new to the ingest is given when a connection names it ([ingestConnection.ensureEnvironments]) or the host does (hostgraph), before anything is written into it. A
+// history that is not there has no environment to cap, and an environment that the history does not hold, because it is being cleared, is capped when it is named again.
 func (g *GraphIngest) applyCaps() {
 	given := make(map[graphhistory.Environment]struct{})
-	for _, held := range g.held() {
-		for _, environment := range held.environmentHandles() {
-			if _, done := given[environment]; done {
-				continue
-			}
-			given[environment] = struct{}{}
-			err := g.capEnvironment(g.ctx, environment)
-			switch {
-			case err == nil || errors.Is(err, graphhistory.ErrNotFound) || g.ctx.Err() != nil:
-			case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
-				return
-			default:
-				g.log.Warnw(g.ctx, "graph history could not take the size cap of an environment", "errorClass", telemetryutil.ErrorClass(err))
-			}
+	for _, environment := range g.capped() {
+		if _, done := given[environment]; done {
+			continue
+		}
+		given[environment] = struct{}{}
+		err := g.capEnvironment(g.ctx, environment)
+		switch {
+		case err == nil || errors.Is(err, graphhistory.ErrNotFound) || g.ctx.Err() != nil:
+		case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
+			return
+		default:
+			g.log.Warnw(g.ctx, "graph history could not take the size cap of an environment", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
+}
+
+// capped lists the environments the ingest has named to the history, and so has given a cap: the ones its connections named, and the host environment when the host named
+// it. An environment may be listed more than once.
+func (g *GraphIngest) capped() []graphhistory.Environment {
+	var environments []graphhistory.Environment
+	if host := g.host.Load(); host != nil {
+		if environment := host.Environment(); environment != "" {
+			environments = append(environments, environment)
+		}
+	}
+	for _, held := range g.held() {
+		environments = append(environments, held.environmentHandles()...)
+	}
+	return environments
 }
 
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
@@ -206,6 +239,8 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) *ingestConn
 		held.cancel()
 	}
 	g.stateChangedOf(key)
+	// What the connection's plugin declared of what it reaches goes with the connection.
+	g.hostChangedFor(pluginID)
 	return held
 }
 
@@ -228,6 +263,7 @@ func (g *GraphIngest) pluginStopped(pluginID string) {
 		held.cancel()
 	}
 	g.stateChanged()
+	g.connectionsForgotten(pluginID)
 }
 
 // catalogObserved says that a source session read the catalog of a connection. A revision other than the one the
@@ -269,6 +305,8 @@ func (g *GraphIngest) decideAgain() {
 	for _, held := range g.held() {
 		held.wake()
 	}
+	// The writers of the host environment follow the same switches, and the same clearings.
+	g.hostChanged()
 }
 
 // clearing reports whether the history is being cleared: a person chose to clear it and the host has not finished. A connection reads
@@ -309,6 +347,9 @@ func (g *GraphIngest) stopRecordingIn(environment graphhistory.Environment) {
 	g.mu.Unlock()
 	for _, held := range all {
 		held.stopRecordingIn(environment)
+	}
+	if host := g.host.Load(); host != nil {
+		host.Stop(g.ctx, environment)
 	}
 	if writing != nil {
 		<-writing
@@ -391,15 +432,22 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 			for _, held := range g.held() {
 				held.forgetEnvironments()
 			}
+			if host := g.host.Load(); host != nil {
+				host.Forget()
+			}
 		}
 		g.each(func(source *ingestSource) {
 			if source.covers(event.Population) {
 				source.relistSoon()
 			}
 		})
+		if host := g.host.Load(); host != nil {
+			host.Relist(event.Population)
+		}
 	case graphhistory.EventResumed:
 		g.noRoom.Store(false)
 		g.each((*ingestSource).relistSoon)
+		g.hostRelisted()
 		g.stateChanged()
 	case graphhistory.EventFailed:
 		g.fail(event.Err)

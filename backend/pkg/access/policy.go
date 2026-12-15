@@ -24,6 +24,20 @@ type Key struct {
 	Connection string
 }
 
+// The name under which the host is a source of populations of its own. No plugin serves them: they are what the host records of itself in the host environment, and a call
+// names them as it names a connection, with this plugin and this connection. The plugin identifier is the host's, so a plugin that took it would be shadowed: no rule reads a
+// connection under [HostKey] but the one of the host.
+const (
+	HostPlugin     = "omniview"
+	HostConnection = "host"
+	// HostAuthority is the authority of the types of the host's own source. An address needs one, and no connection assigns it: the host does, for what it records of
+	// itself.
+	HostAuthority = "host"
+)
+
+// HostKey is the key of the host's own source.
+func HostKey() Key { return Key{Plugin: HostPlugin, Connection: HostConnection} }
+
 // Sources is what the host says of its connections: which it has open, and what the history reads of each. The ingest of
 // the history implements it. Every method may be called from many goroutines.
 type Sources interface {
@@ -34,6 +48,16 @@ type Sources interface {
 	// other error says that the connection cannot be read just now, and the call is not failed by it. An observation is
 	// read, never changed, by the policy, and the source must not change what it returned.
 	Observe(ctx context.Context, plugin, connection string) (Observation, error)
+}
+
+// HostSource is what the host says of the populations it records of itself. It is a source of its own, and not a connection: the host has it whether or not a connection is
+// open, no plugin serves it, and the person's switch of the recording of a connection says nothing of it. The ingest of the history implements it with [Sources].
+type HostSource interface {
+	// ObserveHost says what the history reads of the host's own populations now: the types the host has listed, in the environment the history named for the host, and of each
+	// the scopes that a caller may read now. The host asks its own switches at each call and leaves out a scope that it no longer records, so that what is read of it ends at
+	// once and not when it lists again. The host that records none, and a build with no history, answer [ErrNotConnected]; any other error says that they cannot be read just
+	// now. An observation is read, never changed, by the policy, and the source must not change what it returned.
+	ObserveHost(ctx context.Context) (Observation, error)
 }
 
 // Observation is what the history reads of one open connection now: a connection reads from the history only what it is
@@ -99,6 +123,9 @@ type Policy struct {
 	agents    AgentPolicy
 	windows   Windows
 	recording func(plugin, connection string) bool
+	host      HostSource
+	// hostWindows says which windows the host created itself, which the host environment is read by and no other window is.
+	hostWindows invocation.HostWindows
 
 	mu   sync.Mutex
 	slow map[Key]observationRetry
@@ -124,9 +151,20 @@ func WithWindows(windows Windows) Option {
 	return func(p *Policy) { p.windows = windows }
 }
 
+// WithHost sets what the host says of the populations it records of itself. Without it the host has none, and a call that names [HostKey] reads nothing of it.
+func WithHost(host HostSource) Option {
+	return func(p *Policy) { p.host = host }
+}
+
+// WithHostWindows sets the realm that says which windows the host created itself. The host's own source is read by the host and by those windows: the page of a browser and the
+// session of the audit gateway are windows too, and read none of it. Without it no window reads the host's own source.
+func WithHostWindows(windows invocation.HostWindows) Option {
+	return func(p *Policy) { p.hostWindows = windows }
+}
+
 // New returns the policy over the connections of sources.
 func New(sources Sources, options ...Option) *Policy {
-	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil, mu: sync.Mutex{}, slow: nil}
+	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil, host: nil, hostWindows: nil, mu: sync.Mutex{}, slow: nil}
 	for _, option := range options {
 		option(policy)
 	}
@@ -146,7 +184,7 @@ func (p *Policy) Admits(caller invocation.Principal) error {
 // connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents, may read no connection, and an automation reads the one connection of its
 // grant. It says nothing of how much of a connection is read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
 func (p *Policy) Permits(caller invocation.Principal, key Key) bool {
-	rule, err := ruleOf(caller, p.agents)
+	rule, err := p.ruleOf(caller)
 	return err == nil && rule.permits(key)
 }
 

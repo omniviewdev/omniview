@@ -641,6 +641,8 @@ func (c *controller) emitConnectionSync(pluginID string) {
 	if c.visuals != nil {
 		c.visuals.SetConnections(pluginID, visualConnections(displayed))
 	}
+	// The list that was just told is the host's list of the plugin's connections: the host environment records it, as a window shows it.
+	c.graphIngest.Load().connectionsListed(pluginID)
 }
 
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.

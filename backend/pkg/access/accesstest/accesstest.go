@@ -16,6 +16,7 @@ import (
 
 var (
 	_ access.Sources     = (*Sources)(nil)
+	_ access.HostSource  = (*HostSource)(nil)
 	_ access.AgentPolicy = (*Agents)(nil)
 	_ access.Windows     = (*Windows)(nil)
 )
@@ -74,6 +75,33 @@ func (s *Sources) Observe(_ context.Context, plugin, connection string) (access.
 		return none, access.ErrNotConnected
 	}
 	return access.Observation{Provider: held.Provider, Types: held.Observed, Unobserved: held.Unobserved}, nil
+}
+
+// HostSource is a fixed answer for the host's own source: what the host records of itself, in the environment its history named. It implements [access.HostSource].
+type HostSource struct {
+	observation access.Observation
+	err         error
+}
+
+// Hosted returns the host's own source observing each of the types, in every scope, in one environment. Its provider is the host's own ([access.HostPlugin]) and the
+// authority of its types is the host's ([access.HostAuthority]): no plugin serves them.
+func Hosted(environment graphhistory.Environment, types ...string) *HostSource {
+	observed := make([]access.Observed, len(types))
+	for i, typ := range types {
+		observed[i] = access.Observed{Type: typ, Authority: access.HostAuthority, Environment: environment, Scopes: []string{""}}
+	}
+	slices.SortFunc(observed, func(a, b access.Observed) int { return cmp.Compare(a.Type, b.Type) })
+	return &HostSource{observation: access.Observation{Provider: access.HostPlugin, Types: observed, Unobserved: nil}, err: nil}
+}
+
+// HostFailing returns the host's own source that answers err: [access.ErrNotConnected] for a host that records none, any other for one that cannot be read just now.
+func HostFailing(err error) *HostSource {
+	return &HostSource{observation: access.Observation{Provider: "", Types: nil, Unobserved: nil}, err: err}
+}
+
+// ObserveHost says what the host records of itself, or the error the source was made with.
+func (h *HostSource) ObserveHost(context.Context) (access.Observation, error) {
+	return h.observation, h.err
 }
 
 // Agents is the policy of a fake relay: it lets an agent read the connections it was made with, and no other. It

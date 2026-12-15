@@ -10,6 +10,9 @@ type GraphHistorySettings interface {
 	Active() bool
 	// Enabled says whether recording is on for a connection of a plugin.
 	Enabled(pluginID, connection string) bool
+	// Recording reads the person's switches of recording once, and returns what answers for any number of connections from that reading: it is as old as the moment it was
+	// taken, and asking it reads nothing. A caller that asks about many connections takes it once, so that the settings are read once and not for each of them.
+	Recording() func(pluginID, connection string) bool
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with.
 	NeighbourhoodDepth() int
 	// RetentionDays is how many days of history are kept.

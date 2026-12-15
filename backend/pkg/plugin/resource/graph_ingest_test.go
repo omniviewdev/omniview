@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -133,6 +134,11 @@ func (s *ingestSink) emit(event graphhistory.Event) {
 	handler := s.handler
 	s.mu.Unlock()
 	handler(event)
+}
+
+// Find reads nothing: what a run of the host left in the host environment is not what the tests of the ingest are about.
+func (s *ingestSink) Find(context.Context, graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	return graphhistory.FindResult{}, nil
 }
 
 // SetCap notes the cap the ingest gave an environment, and keeps it unless the test made the history refuse it (see refuseCaps).
@@ -321,6 +327,8 @@ func (s *ingestSettings) MaxSizeBytes() int64 {
 	return 1 << 30
 }
 
+func (s *ingestSettings) Recording() func(string, string) bool { return s.Enabled }
+
 // Promptness is the level the test chose, live until it chooses.
 func (s *ingestSettings) Promptness() graphhistory.Promptness {
 	if level, chosen := s.level.Load().(graphhistory.Promptness); chosen {
@@ -389,6 +397,8 @@ type ingestProvider struct {
 	history map[string]*resourcev2.HistoryPolicy
 	// links are the relations the plugin declares for the derived links of each type: none for a type with no entry.
 	links map[string][]string
+	// connectionKeys are the keys the plugin declares for what its connections reach: none until a test sets some.
+	connectionKeys []link.ConnectionKey
 	// refuse, when set, is asked before a session is opened: an error it returns is what the plugin answers the host, as it
 	// does for a credential that cannot read what a session lists.
 	refuse func(resourcev2.SourceOpenRequest) error
@@ -458,6 +468,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 		defer rig.provider.mu.Unlock()
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = rig.provider.revision
+		catalog.ConnectionKeys = rig.provider.connectionKeys
 		pods, nodes := catalog.Types[0], catalog.Types[0]
 		nodes.Type, nodes.DisplayName = "nodes", "nodes"
 		for _, descriptor := range []*resourcev2.ResourceType{&pods, &nodes} {
