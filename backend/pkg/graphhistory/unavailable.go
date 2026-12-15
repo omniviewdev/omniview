@@ -47,6 +47,18 @@ func (u unavailable) Find(context.Context, FindQuery) (FindResult, error) {
 	return FindResult{}, u.err()
 }
 
+func (u unavailable) Count(context.Context, CountQuery) (CountResult, error) {
+	return CountResult{}, u.err()
+}
+
+func (u unavailable) Tally(context.Context, TallyQuery) (TallyResult, error) {
+	return TallyResult{}, u.err()
+}
+
+func (u unavailable) Linked(context.Context, LinkedQuery) (LinkedResult, error) {
+	return LinkedResult{}, u.err()
+}
+
 func (u unavailable) Changes(context.Context, ChangesQuery) (ChangesResult, error) {
 	return ChangesResult{}, u.err()
 }

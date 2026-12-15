@@ -28,6 +28,7 @@ type findRequest struct {
 	typ, scope     string
 	prefix, name   string
 	labels         map[string]string
+	attributes     []string
 	key            graphhistory.Key
 	at             int64
 	limit          int
@@ -43,30 +44,22 @@ func keyNamed(key graphhistory.Key) bool {
 
 func (r *Reference) checkFind(q *graphhistory.FindQuery) (findRequest, error) {
 	var request findRequest
-	limit, err := pageLimit(q.Limit, graphhistory.DefaultFindResults, graphhistory.MaxFindResults)
-	if err != nil {
+	if r.is(mutProjectionUnchecked) {
+		q.Attributes = nil
+	}
+	// The two broken finds accept a missing scope or a scope without its type.
+	unscoped := r.is(mutFindNeedsNoScope) && q.Scope == "" || r.is(mutFindScopeNeedsNoType) && q.Scope != "" && q.Type == ""
+	if err := q.Validate(); err != nil && !unscoped {
 		return request, err
 	}
-	at, err := q.At.Micros()
-	if err != nil {
-		return request, err
-	}
-	if !graphhistory.ValidText(string(q.Environment)) || !graphhistory.ValidText(q.Type) || !graphhistory.ValidText(q.Scope) ||
-		!graphhistory.ValidText(q.Prefix) || !graphhistory.ValidText(q.Name) {
-		return request, invalid("a find reads names that are valid text of at most 512 bytes")
-	}
-	if err = r.checkFindFilters(q); err != nil {
-		return request, err
-	}
-	if err = graphhistory.ValidateAllow(q.Allow); err != nil {
-		return request, err
-	}
-	if err = checkCursor(q.Cursor); err != nil {
-		return request, err
+	at, _ := q.At.Micros()
+	limit := q.Limit
+	if limit == 0 {
+		limit = graphhistory.DefaultFindResults
 	}
 	request = findRequest{
 		environment: q.Environment, typ: q.Type, scope: q.Scope, prefix: q.Prefix, name: q.Name, labels: q.Labels, key: q.Key, at: at, limit: limit,
-		after: nil, includeRemoved: q.IncludeRemoved, allow: q.Allow,
+		after: nil, includeRemoved: q.IncludeRemoved, allow: q.Allow, attributes: q.Attributes,
 	}
 	if q.Cursor != "" {
 		rest, ok := strings.CutPrefix(q.Cursor, findCursor)
@@ -81,33 +74,6 @@ func (r *Reference) checkFind(q *graphhistory.FindQuery) (findRequest, error) {
 
 // findCursorParts is how many parts the position of a cursor of a find has.
 const findCursorParts = 4
-
-// checkFindFilters refuses the filters of a find that break the bounds of the seam, and a find that has no scope that can be answered exactly: it names
-// a key, labels or a name, or it names the one type of the one environment that it reads. A reference that is broken to answer a find that names no scope
-// answers one that names none, and one that is broken to take a scope for the scope of no type answers a scope with no type.
-func (r *Reference) checkFindFilters(q *graphhistory.FindQuery) error {
-	if len(q.Labels) > graphhistory.MaxFindLabels {
-		return invalid("a find names at most 16 labels")
-	}
-	for key, value := range q.Labels {
-		if key == "" || !graphhistory.ValidText(key) || !graphhistory.ValidLabelValue(value) {
-			return invalid("a label of a find is a key and a value that the history can hold")
-		}
-	}
-	if keyNamed(q.Key) {
-		if err := q.Key.Validate(); err != nil {
-			return err
-		}
-	}
-	selective := keyNamed(q.Key) || q.Name != "" || len(q.Labels) > 0
-	if !selective && (q.Environment == "" || q.Type == "") && !r.is(mutFindNeedsNoScope) {
-		return invalid("a find reads one type of one environment, unless it names a key, labels or a name")
-	}
-	if q.Scope != "" && q.Type == "" && !r.is(mutFindScopeNeedsNoType) {
-		return invalid("a scope is the scope of a type")
-	}
-	return nil
-}
 
 // admitsFind reports whether the list admits what a find reads: the type in the scope the query names, or in some scope when it names none, in which case
 // the find leaves out the scopes that the list does not admit. A find that names no environment or no type is admitted by any entry of the rest.
@@ -357,12 +323,18 @@ func (r *Reference) holdsFilters(res *resource, state *version, request *findReq
 // matchLocked says whether a resource is found by a find, and how: as it was at the instant, or as the last state it had when it was
 // removed before the instant and the find asks for the resources that were removed.
 func (r *Reference) matchLocked(res *resource, request *findRequest) (graphhistory.Match, bool) {
-	none := graphhistory.Match{Ref: res.ref, State: "", Removed: false, RemovedAt: "", RemovedGap: ""}
+	none := graphhistory.Match{Ref: res.ref, State: "", Removed: false, RemovedAt: "", RemovedGap: "", Attributes: nil}
 	if then := res.at(request.at); then != nil {
 		if !r.holdsFilters(res, then, request, false) {
 			return none, false
 		}
-		return graphhistory.Match{Ref: res.ref, State: standing(res, then), Removed: false, RemovedAt: "", RemovedGap: ""}, true
+		found := none
+		found.State = standing(res, then)
+		if r.is(mutFindLatestFacts) {
+			then = res.live()
+		}
+		found.Attributes = r.project(then, request.attributes)
+		return found, true
 	}
 	includeRemoved := request.includeRemoved
 	if r.is(mutFindHidesRemoved) {
@@ -380,6 +352,6 @@ func (r *Reference) matchLocked(res *resource, request *findRequest) (graphhisto
 	}
 	return graphhistory.Match{
 		Ref: res.ref, State: standing(res, last), Removed: true, RemovedAt: instant(last.to),
-		RemovedGap: instant(r.markLocked(res.population, last.to)),
+		RemovedGap: instant(r.markLocked(res.population, last.to)), Attributes: r.project(last, request.attributes),
 	}, true
 }

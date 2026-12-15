@@ -63,22 +63,10 @@ type walkSpec struct {
 
 func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
 	var spec walkSpec
-	at, err := q.At.Micros()
-	if err != nil {
+	if err := q.Validate(); err != nil {
 		return spec, err
 	}
-	if err = q.Root.Validate(); err != nil {
-		return spec, err
-	}
-	if err = graphhistory.ValidateAllow(q.Allow); err != nil {
-		return spec, err
-	}
-	if q.MaxNodes < 0 {
-		return spec, invalid("a neighbourhood holds at least no nodes")
-	}
-	if err = checkScope(q.Up, q.Down, q.Relationships); err != nil {
-		return spec, err
-	}
+	at, _ := q.At.Micros()
 	capNodes := q.MaxNodes
 	if capNodes == 0 || capNodes > graphhistory.MaxNeighbourhoodNodes {
 		capNodes = graphhistory.MaxNeighbourhoodNodes
@@ -298,7 +286,7 @@ func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int)
 	slices.SortFunc(steps, func(a, b step) int {
 		return cmp.Or(
 			compareRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
-			cmp.Compare(a.edge.from, b.edge.from),
+			cmp.Compare(a.edge.from, b.edge.from), cmp.Compare(a.edge.sense, b.edge.sense), compareRefs(a.edge.holder, b.edge.holder),
 		)
 	})
 	return steps
@@ -391,7 +379,7 @@ func (r *Reference) Neighbourhood(ctx context.Context, query graphhistory.Neighb
 	if spec.at != 0 && spec.at < environment.start {
 		return emptyNeighbourhood(settled, emptyCoverage(environment.start, true)), nil
 	}
-	return r.neighbourhoodLocked(&spec, environment.start, settled), nil
+	return r.neighbourhoodLocked(&spec, environment.start, settled, query.Attributes), nil
 }
 
 // linkStartLocked is where the history starts for a read that crosses the links that keys make, and whether its instant lies before it. A link may join a resource to one
@@ -412,7 +400,7 @@ func (r *Reference) linkStartLocked(links bool, allow []graphhistory.Population,
 }
 
 // neighbourhoodLocked reads the neighbourhood of a root that the caller may read.
-func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled graphhistory.Instant) graphhistory.NeighbourhoodResult {
+func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled graphhistory.Instant, names []string) graphhistory.NeighbourhoodResult {
 	found := r.walkLocked(spec)
 	refs, links, cut := found.finish(spec.root, spec.capNodes)
 	judging := judged{first: spec.at, after: r.past(spec.at), named: true, now: spec.at == 0}
@@ -425,7 +413,7 @@ func (r *Reference) neighbourhoodLocked(spec *walkSpec, start int64, settled gra
 	nodes := make([]graphhistory.Node, 0, len(refs))
 	depends := make([]graphhistory.Population, 0, len(refs))
 	for _, ref := range refs {
-		node := r.nodeLocked(spec, ref, found.nodes[ref], root)
+		node := r.nodeLocked(spec, ref, found.nodes[ref], root, names)
 		nodes = append(nodes, node)
 		depends = append(depends, r.dependsLocked(spec.allow, ref))
 	}
@@ -488,7 +476,7 @@ func (r *Reference) namedLocked(spec *walkSpec) bool {
 
 // nodeLocked returns a resource of a neighbourhood: how far it is from the root, what it was at the instant of the read, and how its name
 // stands now.
-func (r *Reference) nodeLocked(spec *walkSpec, ref graphhistory.Ref, depth int, root *rootedState) graphhistory.Node {
+func (r *Reference) nodeLocked(spec *walkSpec, ref graphhistory.Ref, depth int, root *rootedState, names []string) graphhistory.Node {
 	res := r.graph.resources[ref]
 	var then *version
 	switch {
@@ -497,17 +485,17 @@ func (r *Reference) nodeLocked(spec *walkSpec, ref graphhistory.Ref, depth int, 
 	case res != nil:
 		then = res.at(spec.at)
 	}
-	if r.is(mutNeighbourhoodAlwaysLive) {
-		incarnation := ""
-		if then != nil {
-			incarnation = then.incarnation
-		}
-		return graphhistory.Node{Ref: ref, Depth: depth, State: graphhistory.NodeLive, Incarnation: incarnation, Unresolved: false, Beyond: nil}
-	}
-	node := graphhistory.Node{Ref: ref, Depth: depth, State: standing(res, then), Incarnation: "", Unresolved: then == nil, Beyond: nil}
+	node := graphhistory.Node{Ref: ref, Depth: depth, State: standing(res, then), Incarnation: "", Unresolved: then == nil, Attributes: nil, Beyond: nil}
 	if then != nil {
 		node.Incarnation = then.incarnation
 	}
+	if r.is(mutNeighbourhoodAlwaysLive) {
+		node.State, node.Unresolved = graphhistory.NodeLive, false
+	}
+	if r.is(mutNeighbourhoodLatestFacts) {
+		then = r.stateAtLocked(ref, 0)
+	}
+	node.Attributes = r.project(then, names)
 	return node
 }
 

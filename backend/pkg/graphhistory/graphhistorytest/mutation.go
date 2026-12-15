@@ -292,6 +292,45 @@ const (
 	mutKeysUnbounded
 	mutKeysFoldValues
 
+	// Recorded facts and version counts.
+	mutProjectionAll
+	mutProjectionNull
+	mutProjectionInventsFacts
+	mutProjectionUnchecked
+	mutNeighbourhoodLatestFacts
+	mutFindLatestFacts
+	mutHistoryLatestFacts
+	mutHistoryCountWhole
+	mutHistoryCountPage
+	mutHistoryCountExact
+
+	// Population counts and walks that count before they list.
+	mutLeakCount
+	mutCountIgnoresScope
+	mutCountZeros
+	mutCountNow
+	mutCountAlwaysExact
+	mutLeakTally
+	mutTallyNow
+	mutTallyFirstHop
+	mutTallyAllKinds
+	mutTallyDropsMissing
+	mutTallyNodeLimit
+	mutTallyUnbounded
+	mutTallyEdgesExact
+	mutTallyInvalidAttribute
+	mutLeakLinkedRoot
+	mutLeakLinkedFar
+	mutLinkedNow
+	mutLinkedAllKinds
+	mutLinkedSeparateReads
+	mutLinkedIgnoresLimit
+	mutLinkedCountsListed
+	mutLinkedEdgesExact
+	mutLinkedNeedsNoKinds
+	mutLinkedTooManyRoots
+	mutLinkedTooManyNodes
+
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount
 )

@@ -3,6 +3,9 @@ package graphhistory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"unicode/utf8"
 )
 
 // Hard bounds of the reads. The host holds a request to them before it asks the implementation, which holds itself to
@@ -29,6 +32,22 @@ const (
 	MaxFindResults = 250
 	// MaxFindLabels is the most labels a find may name.
 	MaxFindLabels = 16
+	// MaxAttributeNames is the most recorded facts a projection may name.
+	MaxAttributeNames = 16
+	// MaxAttributeNameBytes is the longest name of a recorded fact.
+	MaxAttributeNameBytes = 64
+	// MaxCount bounds each population count, a count of versions and a one-hop count without a breakdown by fact.
+	MaxCount = 50_000
+	// MaxTally bounds a count that reads node details or follows more than one hop.
+	MaxTally = 1_000
+	// MaxKindFilters is the most far types a tally or a linked read may name.
+	MaxKindFilters = 64
+	// MaxLinkedRoots is the most roots one linked read may name.
+	MaxLinkedRoots = 50
+	// DefaultLinkedPerRoot is the limit when PerRoot is zero.
+	DefaultLinkedPerRoot = 10
+	// MaxLinkedPerRoot is the most neighbours listed for any one root.
+	MaxLinkedPerRoot = 100
 	// MaxCursorBytes is the longest cursor. It is long enough to hold the longest environment handle, resource type, scope key and name of a
 	// resource, which a find continues from, with room for what an implementation adds.
 	MaxCursorBytes = 4*MaxNameBytes + 128
@@ -62,7 +81,8 @@ const (
 // permissions at the time of the call. An implementation reads nothing outside it. A resource, an edge or a
 // coverage entry that belongs to a population the list leaves out does not exist for the read: it is not returned, not
 // counted, not expanded through and not named in a result, and a root it leaves out is [ErrNotFound], as is a resource that never
-// was recorded, so that the two cannot be told apart. An empty list admits nothing and is [ErrInvalid]; see
+// was recorded, so that the two cannot be told apart. Linked answers both with Found false in the root's place instead.
+// An empty list admits nothing and is [ErrInvalid]; see
 // [ValidateAllow]. The only exception is the existence of a key match described by [NeighbourhoodQuery.Beyond], never a resource or a value.
 //
 // A read at an instant, or over a window, that reaches before the history start is not an error: it returns what the
@@ -73,7 +93,7 @@ type Reader interface {
 	// Info says whether the history can be served, and how large it is. It is the one call that needs no allow list, and
 	// it never returns [ErrUnavailable]: an unavailable backend answers with Available false and a Reason.
 	Info(ctx context.Context) (Info, error)
-	// History returns the versions of one resource, newest first, a page at a time.
+	// History returns the versions of one resource, newest first, a page at a time, or counts them in a window.
 	History(ctx context.Context, query HistoryQuery) (HistoryResult, error)
 	// ActionRuns pages terminal attempts that link to one exact identity and incarnation. It returns only links
 	// that match that identity, even when the caller may read a run's other links. It does not resolve other runs
@@ -90,6 +110,12 @@ type Reader interface {
 	// Find returns the resources that hold a key or a name, carry labels or have a name that begins with a prefix, as of an instant or now,
 	// in order of environment, type, scope key and name, a page at a time. See [FindQuery].
 	Find(ctx context.Context, query FindQuery) (FindResult, error)
+	// Count counts the resources of each population of the allow list at one instant.
+	Count(ctx context.Context, query CountQuery) (CountResult, error)
+	// Tally counts the resources a walk reaches, without listing them.
+	Tally(ctx context.Context, query TallyQuery) (TallyResult, error)
+	// Linked lists and counts the first hop of several roots in one read.
+	Linked(ctx context.Context, query LinkedQuery) (LinkedResult, error)
 	// Changes returns what changed in a window among one resource and its neighbours, as slim entries. See
 	// [ChangesQuery] for what the neighbours are, in time.
 	Changes(ctx context.Context, query ChangesQuery) (ChangesResult, error)
@@ -196,6 +222,34 @@ const (
 	EndAbsent EndReason = "absent"
 )
 
+// ValidateAttributeNames checks a projection. Names are literal top-level keys, not paths: a lower-case ASCII letter
+// followed by up to 63 ASCII letters, digits or dots. A name repeated in the list still selects just one fact.
+func ValidateAttributeNames(names []string) error {
+	if len(names) > MaxAttributeNames {
+		return fmt.Errorf("%w: a projection names at most %d facts", ErrInvalid, MaxAttributeNames)
+	}
+	for _, name := range names {
+		if !validAttributeName(name) {
+			return fmt.Errorf("%w: a fact name must match [a-z][a-zA-Z0-9.]{0,63}", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+func validAttributeName(name string) bool {
+	if len(name) == 0 || len(name) > MaxAttributeNameBytes || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // HistoryQuery asks for the versions of one resource.
 type HistoryQuery struct {
 	Node Ref `json:"node"`
@@ -204,6 +258,11 @@ type HistoryQuery struct {
 	From Instant `json:"from"`
 	// To is the end of the window, exclusive. Empty means now.
 	To Instant `json:"to"`
+	// Attributes limits each version to these recorded facts (see [ValidateAttributeNames]). Empty keeps the full projection.
+	Attributes []string `json:"attributes,omitempty"`
+	// CountOnly counts versions current at any time in [From, To) instead of returning a page. Limit and Attributes
+	// do not narrow the count, and a cursor is invalid. A version ending at From or beginning at To does not count.
+	CountOnly bool `json:"countOnly,omitempty"`
 	// Limit is the number of versions of a page: DefaultHistoryVersions when zero, at most MaxHistoryVersions.
 	Limit int `json:"limit"`
 	// Cursor continues a result: the Next of the page before it. It is opaque to the host.
@@ -212,10 +271,26 @@ type HistoryQuery struct {
 	Allow []Population `json:"allow"`
 }
 
-// HistoryResult is a page of the versions of one resource.
+// Validate checks the reference, window, projection, page bounds and allow list. Only the implementation can interpret a cursor.
+func (q HistoryQuery) Validate() error {
+	if err := q.Node.Validate(); err != nil {
+		return err
+	}
+	if err := ValidateAttributeNames(q.Attributes); err != nil {
+		return err
+	}
+	if q.CountOnly && q.Cursor != "" {
+		return fmt.Errorf("%w: a count of versions has no cursor", ErrInvalid)
+	}
+	return validFeed(q.From, q.To, q.Limit, MaxHistoryVersions, q.Cursor, q.Allow)
+}
+
+// HistoryResult is a page of the versions of one resource, or their count.
 type HistoryResult struct {
 	// Versions are newest first.
 	Versions []Version `json:"versions"`
+	// Count is present only for CountOnly, including when zero. Versions and Next are then empty.
+	Count *Count `json:"count,omitempty"`
 	// Next is the cursor of the next page, empty when this is the last.
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
@@ -250,7 +325,8 @@ type Version struct {
 	// its value is not recorded, and never that it has none or an empty one. A key is in Labels or here and never both.
 	// The list is empty, never null, when there is none.
 	WithheldLabels []string `json:"withheldLabels"`
-	// Attributes is the recorded projection of the version, a JSON object, or empty for none. A fact its plugin declares as
+	// Attributes is the recorded projection of the version, a JSON object, or empty for none. When [HistoryQuery.Attributes]
+	// names facts, it holds only those present in this version, as [Node.Attributes] does. A fact its plugin declares as
 	// last known holds the value it had when the version began. While the host goes on observing the resource's type a
 	// change of such facts alone opens no version, and the first listing after it starts observing the type again may open
 	// one for a resource whose only difference from its live version is one of them: see [Upsert.Attributes].
@@ -305,6 +381,8 @@ type NeighbourhoodQuery struct {
 	// combination once: kind, rule, strength, environment and type of the far end; no value, name or count. The walk never crosses these
 	// links or reports declared edges this way. Without Beyond the answer is the same whether an excluded resource exists or not.
 	Beyond bool `json:"beyond"`
+	// Attributes names the recorded facts to return on each node (see [ValidateAttributeNames]). Empty asks for none.
+	Attributes []string `json:"attributes,omitempty"`
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
 	// value is lowered to it.
 	MaxNodes int `json:"maxNodes"`
@@ -312,6 +390,26 @@ type NeighbourhoodQuery struct {
 	// is not walked through, and a link is returned only when both of its ends are in the list, so that no link names a node
 	// that is not returned. A population outside it is not named in the coverage of the result.
 	Allow []Population `json:"allow"`
+}
+
+// Validate checks the root, instant, walk, projection, node limit and allow list.
+func (q NeighbourhoodQuery) Validate() error {
+	if err := q.Root.Validate(); err != nil {
+		return err
+	}
+	if _, err := q.At.Micros(); err != nil {
+		return err
+	}
+	if err := ValidateWalk(q.Up, q.Down, q.Relationships); err != nil {
+		return err
+	}
+	if err := ValidateAttributeNames(q.Attributes); err != nil {
+		return err
+	}
+	if q.MaxNodes < 0 {
+		return fmt.Errorf("%w: the node limit cannot be negative", ErrInvalid)
+	}
+	return ValidateAllow(q.Allow)
 }
 
 // NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
@@ -360,6 +458,9 @@ type Node struct {
 	// says that the resource existed at the instant. The root of a neighbourhood is unresolved only when it has no state at the
 	// instant and a relationship names it then.
 	Unresolved bool `json:"unresolved"`
+	// Attributes is the JSON object of the requested facts of the state returned. A missing fact is absent, never
+	// supplied as null. An unresolved node or a type recorded without details has none. Omitted when not requested.
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// Beyond lists the [BeyondLink]s of this node when the neighbourhood asked for them, in byte order of kind, rule, strength, environment
 	// and type. Keep at most [MaxBeyondLinks] across the result in node order and report [CauseEdges] when more were left out.
 	Beyond []BeyondLink `json:"beyond,omitempty"`
@@ -450,6 +551,8 @@ type FindQuery struct {
 	Key Key `json:"key"`
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
+	// Attributes names the recorded facts to return on each match (see [ValidateAttributeNames]). Empty asks for none.
+	Attributes []string `json:"attributes,omitempty"`
 	// Limit is the page size: DefaultFindResults when zero, at most MaxFindResults.
 	Limit int `json:"limit"`
 	// Cursor continues a result: the Next of the page before it. It is opaque to the host.
@@ -471,6 +574,48 @@ type FindQuery struct {
 	// [Coverage.BeforeHistoryStart] set and [Coverage.HistoryStart] says since when the resources that were removed are found,
 	// whether or not any was left out. A find without the option never reaches before the instant it reads.
 	IncludeRemoved bool `json:"includeRemoved"`
+}
+
+// Validate checks the scope, filters, instant, projection, page bounds and allow list. The cursor is opaque text.
+func (q FindQuery) Validate() error {
+	if _, err := q.At.Micros(); err != nil {
+		return err
+	}
+	if !ValidText(string(q.Environment)) || !ValidText(q.Type) || !ValidText(q.Scope) || !ValidText(q.Prefix) || !ValidText(q.Name) {
+		return fmt.Errorf("%w: a find reads names of at most %d bytes of valid text", ErrInvalid, MaxNameBytes)
+	}
+	if q.Limit < 0 || q.Limit > MaxFindResults || len(q.Cursor) > MaxCursorBytes || !utf8.ValidString(q.Cursor) {
+		return fmt.Errorf("%w: a find needs a valid cursor and a page of at most %d matches", ErrInvalid, MaxFindResults)
+	}
+	if err := q.validateFilters(); err != nil {
+		return err
+	}
+	if err := ValidateAttributeNames(q.Attributes); err != nil {
+		return err
+	}
+	return ValidateAllow(q.Allow)
+}
+
+func (q FindQuery) validateFilters() error {
+	if len(q.Labels) > MaxFindLabels {
+		return fmt.Errorf("%w: a find names at most %d labels", ErrInvalid, MaxFindLabels)
+	}
+	for key, value := range q.Labels {
+		if key == "" || !ValidText(key) || !ValidLabelValue(value) {
+			return fmt.Errorf("%w: a find needs valid label keys and values", ErrInvalid)
+		}
+	}
+	if q.Key.Kind != "" || q.Key.Value != "" || q.Key.Relationship != "" {
+		if err := q.Key.Validate(); err != nil {
+			return err
+		}
+	} else if q.Name == "" && len(q.Labels) == 0 && (q.Environment == "" || q.Type == "") {
+		return fmt.Errorf("%w: a find without a key, labels or a name needs a type and an environment", ErrInvalid)
+	}
+	if q.Scope != "" && q.Type == "" {
+		return fmt.Errorf("%w: a scope is the scope of a type", ErrInvalid)
+	}
+	return nil
 }
 
 // Match is one resource of a find.
@@ -508,6 +653,8 @@ type Match struct {
 	// later than RemovedAt. It is empty when the history saw the removal, and when Removed is false. A result whose truncation
 	// names [CauseScan] may leave it empty for a removal that was found after a gap.
 	RemovedGap Instant `json:"removedGap"`
+	// Attributes holds only the requested facts of the matching state, the last state for a removed match. See [Node.Attributes].
+	Attributes json.RawMessage `json:"attributes,omitempty"`
 }
 
 // FindResult is a page of the resources a find matched, in ascending order of environment, type, scope key and then name, byte for byte, as [FindQuery] says. Its
@@ -522,6 +669,182 @@ type FindResult struct {
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`
+}
+
+// Count is exact up to and including its bound. AtLeast says that N is only a lower bound.
+type Count struct {
+	N       int  `json:"n"`
+	AtLeast bool `json:"atLeast"`
+}
+
+// CountQuery counts resources live at At (now when empty) in each distinct population of Allow. An empty scope counts
+// every scope of that type in that environment. An overlapping narrower entry asks for a separate count.
+type CountQuery struct {
+	Allow []Population `json:"allow"`
+	At    Instant      `json:"at"`
+}
+
+// Validate checks the instant and the allow list.
+func (q CountQuery) Validate() error {
+	if _, err := q.At.Micros(); err != nil {
+		return err
+	}
+	return ValidateAllow(q.Allow)
+}
+
+// PopulationCount is the number of live resources of one population, bounded by MaxCount.
+type PopulationCount struct {
+	Population Population `json:"population"`
+	Count      Count      `json:"count"`
+}
+
+// CountResult lists populations with live resources once each in request order. No row means no recorded match,
+// not that the caller could list that population. Only the host knows why a population is outside reach.
+type CountResult struct {
+	Populations []PopulationCount `json:"populations"`
+	Coverage    Coverage          `json:"coverage"`
+	Truncation  Truncation        `json:"truncation"`
+	Settled     Instant           `json:"settled,omitempty"`
+}
+
+// TallyQuery counts distinct resources reached by the declared edges of a walk, not the root. It follows Up and Down
+// separately as [NeighbourhoodQuery] does, without the neighbourhood's node, link or fan-out limits. Kinds, when set,
+// limits each step to these far types. A step may reach an unresolved name but never a resource outside Allow.
+// A root outside Allow or never recorded is [ErrNotFound]. At defaults to now.
+type TallyQuery struct {
+	Root          Ref      `json:"root"`
+	At            Instant  `json:"at"`
+	Up            int      `json:"up"`
+	Down          int      `json:"down"`
+	Relationships []string `json:"relationships"`
+	Kinds         []string `json:"kinds"`
+	// Attribute also groups the reached resources by this recorded fact. Empty asks for no such breakdown.
+	Attribute string       `json:"attribute"`
+	Allow     []Population `json:"allow"`
+}
+
+// Validate checks the root, walk, filters, instant and allow list.
+func (q TallyQuery) Validate() error {
+	if err := q.Root.Validate(); err != nil {
+		return err
+	}
+	if err := ValidateWalk(q.Up, q.Down, q.Relationships); err != nil {
+		return err
+	}
+	if err := validateKinds(q.Kinds); err != nil {
+		return err
+	}
+	if q.Attribute != "" {
+		if err := ValidateAttributeNames([]string{q.Attribute}); err != nil {
+			return err
+		}
+	}
+	return (CountQuery{Allow: q.Allow, At: q.At}).Validate()
+}
+
+func validateKinds(kinds []string) error {
+	if len(kinds) > MaxKindFilters || slices.ContainsFunc(kinds, func(kind string) bool { return kind == "" || !ValidText(kind) }) {
+		return fmt.Errorf("%w: at most %d far types, each nonempty valid text", ErrInvalid, MaxKindFilters)
+	}
+	return nil
+}
+
+// TallyDirection is the direction a walk took to reach a counted resource, not the direction the edge is stored in.
+type TallyDirection string
+
+const (
+	TallyDown TallyDirection = "down"
+	TallyUp   TallyDirection = "up"
+)
+
+// RelationshipCount groups resources by the last step of the shortest walk to each. Down wins ties with Up.
+// Within a direction take the first such step in breadth-first order, visiting neighbours in reference order,
+// then by relationship, label, start, sense and holder. A cycle or a second path never adds another resource.
+type RelationshipCount struct {
+	Relationship string         `json:"relationship"`
+	Sense        Sense          `json:"sense"`
+	Direction    TallyDirection `json:"direction"`
+	Kind         string         `json:"kind"`
+	Count        Count          `json:"count"`
+}
+
+// AttributeCount groups resources by the JSON value of the requested fact. An absent Value is the group without
+// that fact, distinct from false, zero and the empty string.
+type AttributeCount struct {
+	Value json.RawMessage `json:"value,omitempty"`
+	Count Count           `json:"count"`
+}
+
+// TallyResult partitions Total by relationship and, when asked, by attribute. Groups are in order of first encounter.
+// Total is bounded by MaxCount for one hop without attributes, MaxTally otherwise. When another resource would
+// exceed the bound, only the first N contribute to the groups: all their counts are lower bounds and other groups
+// may exist. A count cut by either bound, here or in another read, names [CauseScan].
+type TallyResult struct {
+	Total          Count               `json:"total"`
+	ByRelationship []RelationshipCount `json:"byRelationship"`
+	ByAttribute    []AttributeCount    `json:"byAttribute"`
+	Coverage       Coverage            `json:"coverage"`
+	Truncation     Truncation          `json:"truncation"`
+	Settled        Instant             `json:"settled,omitempty"`
+}
+
+// LinkedQuery asks for the first hop in both directions from each of Roots at one instant (now when At is empty).
+// It follows declared relationships only. Kinds is required. Apply reach and both filters before counting or listing.
+type LinkedQuery struct {
+	Roots         []Ref    `json:"roots"`
+	At            Instant  `json:"at"`
+	Kinds         []string `json:"kinds"`
+	Relationships []string `json:"relationships"`
+	// Attributes selects the facts of the far ends as in [NeighbourhoodQuery.Attributes].
+	Attributes []string `json:"attributes,omitempty"`
+	// PerRoot limits the list, never the count. Zero takes DefaultLinkedPerRoot.
+	PerRoot int          `json:"perRoot"`
+	Allow   []Population `json:"allow"`
+}
+
+// Validate checks the roots, filters, projection, per-root limit, instant and allow list. A root outside Allow is
+// valid: it is answered as one never recorded.
+func (q LinkedQuery) Validate() error {
+	if len(q.Roots) == 0 || len(q.Roots) > MaxLinkedRoots {
+		return fmt.Errorf("%w: a linked read names from one to %d roots", ErrInvalid, MaxLinkedRoots)
+	}
+	for _, root := range q.Roots {
+		if err := root.Validate(); err != nil {
+			return err
+		}
+	}
+	if len(q.Kinds) == 0 || q.PerRoot < 0 || q.PerRoot > MaxLinkedPerRoot {
+		return fmt.Errorf("%w: a linked read needs far types and lists at most %d neighbours per root", ErrInvalid, MaxLinkedPerRoot)
+	}
+	if err := validateKinds(q.Kinds); err != nil {
+		return err
+	}
+	if err := ValidateWalk(0, 0, q.Relationships); err != nil {
+		return err
+	}
+	if err := ValidateAttributeNames(q.Attributes); err != nil {
+		return err
+	}
+	return (CountQuery{Allow: q.Allow, At: q.At}).Validate()
+}
+
+// LinkedRoot lists distinct neighbours of one root, down then up, as [RelationshipCount] chooses them. Links[i]
+// is the stored edge that reached Nodes[i]. Count includes neighbours past PerRoot, up to MaxCount.
+// A root outside Allow or with no recorded state at the instant has Found false, no entries and a zero count.
+type LinkedRoot struct {
+	Found bool   `json:"found"`
+	Nodes []Node `json:"nodes"`
+	Links []Link `json:"links"`
+	Count Count  `json:"count"`
+}
+
+// LinkedResult has one answer for each root, in request order, without echoing the roots. [CauseNodes] says
+// that PerRoot withheld a neighbour of at least one root. [CauseScan] says that a count exceeded MaxCount.
+type LinkedResult struct {
+	Roots      []LinkedRoot `json:"roots"`
+	Coverage   Coverage     `json:"coverage"`
+	Truncation Truncation   `json:"truncation"`
+	Settled    Instant      `json:"settled,omitempty"`
 }
 
 // ChangesQuery asks what changed among one resource and its neighbours in a window.

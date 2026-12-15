@@ -6,7 +6,8 @@
 // population (an environment, a resource type and a scope) snapshots, changes and resets, with the keys that resources carry and the rules that join
 // keys into links. The [Reader] answers the reads
 // of the windows: the history of one resource, the neighbourhood of a resource at an instant, the shortest path between two resources, the resources
-// that hold a key, carry labels or have a name (and, when asked, those of them that are gone), the changes of a window around one resource or in
+// that hold a key, carry labels or have a name (and, when asked, those of them that are gone), counts of populations and walks, the first hop of
+// several roots at once, the changes of a window around one resource or in
 // populations, what differs between two instants, the keys that began or ended, the action runs of populations, the coverage of
 // a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age the person chose, one paced step at a time, and
 // within the size that each environment is capped to. The host has no other way in.
@@ -70,6 +71,26 @@
 // reconnect of the connection, recording turned off and on, or a change of the plugin's catalog) sends the values they
 // have then, and the history opens a version for each resource whose only difference from its live version is one of
 // them. An implementation opens a version when the content it is given differs from the live version's.
+//
+// # Projecting facts and counting without listing
+//
+// A neighbourhood, a find and a [LinkedQuery] return only the facts their Attributes name. History returns the whole
+// recorded projection unless the query names facts, and then projects each version separately. Names select literal
+// members of the recorded object, not paths into it. A requested projection with no matching facts is an empty object.
+// In particular the host sends no facts for a sensitive type; the history neither decides sensitivity nor fills in a
+// missing value. The state returned determines the facts, not what the resource holds now.
+//
+// [HistoryQuery.CountOnly] counts versions overlapping its window, not pages or changes. [CountQuery] counts live
+// resources separately for each population the host names. An absent population has no row: the history does not
+// decide which connections could list a type. [TallyQuery] counts distinct neighbours without listing them, by
+// relationship, direction, sense and far type, and optionally by one recorded fact. [LinkedQuery] counts and lists
+// the first hop of up to [MaxLinkedRoots] roots at one instant. It returns one answer per position: a hidden root and
+// one never recorded both have Found false. A bound on the list of one root does not affect its count or another root.
+//
+// Apply the allow list before expansion, grouping or any limit. These reads do not cross key links or report hidden
+// matches. A count is exact through [MaxCount], or [MaxTally] for an attribute breakdown or a deeper walk. Only a
+// further match sets [Count.AtLeast] and [CauseScan]. Never use a neighbourhood's node or fan-out cap to count.
+// Coverage and Settled qualify these answers just as they qualify a list.
 //
 // # When a change happened
 //

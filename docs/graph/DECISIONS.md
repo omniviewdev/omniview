@@ -221,6 +221,33 @@ the connections. Decided here, in the order a reader meets them:
   No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No edge is written between host nodes: credentials and issuers are the links
   plan's L6.
 
+## Recorded facts and counts: decided (G4)
+
+**Projection.** A name selects a top-level fact of the state returned, not a path and not its latest live value.
+`Neighbourhood`, `Find` and `Linked` return no facts by default. `History` already returns the recorded projection:
+naming facts narrows each version independently. A request names at most 16 facts. A fact not held has no member,
+not a null. The host sends no facts for a sensitive type. The history needs neither a type catalog nor a sensitivity rule.
+
+**Count before listing.** A neighbourhood stops at 250 nodes and cannot answer how many matches there are.
+`Count` returns one positive count per distinct requested population at a single instant. The empty scope covers
+every scope of that environment and type. No population outside `Allow` contributes a resource or a name. Only
+the host knows why a type could not be listed. `History` in count mode counts versions overlapping its window,
+including one that began earlier and was still current. Neither a page size nor a projection narrows that count.
+
+**Walks.** `Tally` counts a reached resource once, not once per path. The shortest approach determines its group;
+down wins a tie, as in a neighbourhood. Grouping by a fact keeps a separate group for resources without the fact.
+`Linked` takes one snapshot for up to 50 roots. Each root has an independent list (10 by default, at most 100)
+with one stored edge per neighbour, and a count before the list limit. Answer in input order without echoing
+the roots: a root outside reach and a missing root have the same empty answer, never a batch error.
+
+**Bounds.** Apply reach before any filter can consume a place or contribute to a count. Population, version and
+plain first-hop counts are exact through 50,000. A deeper walk or grouping by fact needs node reads, so its bound
+is 1,000. Only another match sets `AtLeast` and the scan cut. Groups of a cut tally are lower bounds over the
+same counted prefix. No new read joins keys or asks about resources outside reach.
+
+Tested by `graphhistorytest`'s `attributes:`, `history: a count`, `count:`, `tally:`, `linked:`, `reach: a count`
+and `bounds: counts` sentences and the mutations for each. The batch sentence also checks the reference's read counter.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

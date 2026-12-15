@@ -605,3 +605,21 @@ Nothing is removed. A neighbourhood follows the links that keys make when the ho
 - **Host.** `graphquery.Config.Links` (`LinkSource`, given by `graph_query_linksource.go`), `graphquery.WithPerson()` and `graphquery.WithStubs()` (set by `GraphQueryService.Neighbourhood` for the person's own window and for no other caller),
   `LiveNeighbourhood.Keys`, and `access.Policy.ServedBy` (used by the hub for stubs and for nothing else). `links.Reader` is imported by the hub's `links*.go` files, which the import test lists.
 - **Test support.** `graphhistorytest.LinkCoverages` names `TestTheHubMakesTheLinksOfTheCasesOfTheSDK` for the hub half of the cases it runs; its constants `pendingHub` and `pendingChecks` are gone, and the two pair cases that name values say what they wait for.
+
+## Projected facts, counts and linked reads (G4)
+
+A history provider must now implement `Reader.Count`, `Reader.Tally` and `Reader.Linked`. A build linked to a
+provider without them will not compile. The default build requires no provider. There is no change to recorded
+data or to the window API.
+
+- Validate `Attributes` on `HistoryQuery`, `NeighbourhoodQuery`, `FindQuery` and `LinkedQuery`. Return only
+  requested facts on `Node` and `Match` and narrow each `Version` when names are supplied. With no names,
+  keep the full version and omit the new node and match members. `Match` now contains JSON bytes and cannot
+  be compared with `==`.
+- `HistoryQuery.CountOnly` returns `HistoryResult.Count` instead of a page, even for a zero count.
+  `Count` reads the distinct populations of `Allow` in one snapshot. Omit populations without live matches.
+- `Tally` returns counts, not a neighbourhood page. `Linked` answers up to 50 roots in one call; the root's
+  position identifies the answer. Report `Found: false` for missing and excluded roots alike.
+- Enforce `Allow` before counting, walking or applying any limit. Report the count bounds with `AtLeast`
+  and `CauseScan`; `CauseNodes` on `Linked` reports only the list limit. Keep coverage and `Settled` for
+  all three reads. Run `graphhistorytest.Run` against the provider for the new conformance sentences.

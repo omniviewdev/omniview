@@ -114,6 +114,20 @@ func Sentences() []Sentence {
 		{"action runs: a new clear fence must follow every durable recording stamp", sentenceActionClearFence},
 		{"action runs: admission, not wall-clock start, decides whether a run can be recorded after clear", sentenceActionClearAdmission},
 		{"history: versions come newest first, a page at a time, each replacing the one before it", sentenceHistoryPages},
+		{sentenceNamedFacts, sentenceAttributesOfEachState},
+		{sentenceBareFacts, sentenceBareAndHiddenFacts},
+		{sentenceFactNames, sentenceAttributeBounds},
+		{sentenceCountWindow, sentenceHistoryCountWindow},
+		{sentenceCountPast, sentenceHistoryCountBound},
+		{sentenceCountScopes, sentenceCountPopulations},
+		{sentenceCountLimit, sentenceCountBound},
+		{sentenceTallyGroups, sentenceTallyFirstHop},
+		{sentenceTallyWalk, sentenceTallyDeeper},
+		{sentenceTallyBound, sentenceTallyLimits},
+		{sentenceLinkedBatch, sentenceLinkedManyRoots},
+		{sentenceLinkedAt, sentenceLinkedInstant},
+		{sentenceCountReach, sentenceReachBeforeCounting},
+		{sentenceReadLimits, sentenceCountedReadBounds},
 		{"neighbourhood: down crosses an edge from the end its relationship reads from, and up from the other, whichever way it is stored", sentenceNeighbourhoodSense},
 		{"neighbourhood: a list of relationships limits the edges that are followed", sentenceNeighbourhoodRelationships},
 		{"neighbourhood: a bound that cuts the answer is named, and no link names a node that is not returned", sentenceNeighbourhoodBounds},
@@ -616,6 +630,9 @@ func (k *kit) settledOfSeam(allow []graphhistory.Population, population graphhis
 	runs, err := k.b.PopulationActionRuns(k.ctx, runsOf([]graphhistory.Population{population}, allow))
 	k.must("PopulationActionRuns", err)
 	answers["PopulationActionRuns"] = runs.Settled
+	answers["Count"] = k.counts(allow, "").Settled
+	answers["Tally"] = k.tally(tallyQuery(allow, root)).Settled
+	answers["Linked"] = k.linked(linkedQuery(allow, []graphhistory.Ref{root}, population.Type)).Settled
 	return answers
 }
 
