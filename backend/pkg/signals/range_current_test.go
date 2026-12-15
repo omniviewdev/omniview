@@ -302,10 +302,35 @@ func TestRangeCurrentFutureEndKeepsLastSample(t *testing.T) {
 			}
 			return samples(ctx, q)
 		})
-		mustQuery(t, h, ending(end.Add(time.Hour), time.Hour+5*time.Second, time.Second))
+		// The sample is the last grid point reached at receipt. A later lookup must not
+		// infer absence from points that were still in the future when the answer landed.
+		mustQuery(t, h, ending(end.Add(time.Hour), time.Hour+5*time.Second, 5*time.Second))
+		advance(6 * time.Second)
 		got := mustQuery(t, h, asOf(time.Now(), "cpu"))
 		require.Equal(t, []int64{end.Add(-time.Second).UnixMicro()}, got.Frames[0].Fields[3].Times)
 		require.Len(t, f.Queries(), 1)
+	})
+}
+
+func TestRangeCurrentOmissionBeforeReceiptBlocksPromotion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, f, _ := recent(t)
+		base := time.Now()
+		last := base.Add(-5 * time.Minute)
+		f.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			if q.Window.Range != nil {
+				return respond(terminalSeries(q.Subjects[0], "cpu", wire(q), last.UnixMicro(), "number")), nil
+			}
+			return samples(ctx, q)
+		})
+		mustQuery(t, h, ending(base.Add(10*time.Minute), 20*time.Minute, time.Minute))
+		read := asOf(last, "cpu")
+		read.Window.Current.MaxSampleAge = 10 * time.Minute
+		require.Equal(t, []float64{2}, mustQuery(t, h, read).Frames[0].Fields[1].Numbers)
+		read.Window.Current.At = base.UnixMicro()
+		got := mustQuery(t, h, read)
+		require.Equal(t, []float64{9}, got.Frames[0].Fields[1].Numbers)
+		require.Len(t, f.Queries(), 2)
 	})
 }
 

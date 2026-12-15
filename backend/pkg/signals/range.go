@@ -54,6 +54,19 @@ func grid(w signals.Window) span {
 	return span{w.From, w.To - (w.To-w.From)%w.Step}
 }
 
+// Completeness settles only positions that could already have been evaluated at receipt.
+// A later cache hit cannot turn the rest of a future-ending window into evidence of absence.
+func reachedWindow(w signals.Window, at int64) (signals.Window, bool) {
+	w.To = min(w.To, at)
+	if w.To < w.From {
+		return w, false
+	}
+	if w.Step > 0 {
+		w.To = grid(w).to
+	}
+	return w, true
+}
+
 func overlap(a, b signals.Window) (span, bool) {
 	if a.Step != b.Step || (a.From-b.From)%a.Step != 0 {
 		return span{0, 0}, false
@@ -156,28 +169,40 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 	return true, h.fetchLocked(r, index, reserved.holes(w), now)
 }
 
-// Visit cache entries newest first and take only the still-unsettled parts of each. In particular
-// an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
-func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
-	type match struct {
-		entry cachedPair
-		span  span
-		exact bool
-	}
+type rangeMatch struct {
+	entry cachedPair
+	span  span
+	exact bool
+}
+
+func (c *pairCache) rangeMatches(p *demand, now time.Time) []rangeMatch {
 	w, base := p.key.window.span, p.key.withoutWindow()
-	var matches []match
+	var matches []rangeMatch
 	for key, entry := range c.pairs {
 		if key.window.kind != signals.KindSeries || key.withoutWindow() != base || !entry.valid(p, now) {
 			continue
 		}
-		if x, ok := overlap(w, key.window.span); ok && (entry.reusable || key == p.key) {
-			matches = append(matches, match{entry, x, key == p.key})
+		reached, ok := reachedWindow(key.window.span, entry.received)
+		if !ok {
+			continue
+		}
+		// Even identical wire bounds need a tail fetch if the cached read ended in the future.
+		exact := key == p.key && reached.To == grid(w).to
+		if x, overlaps := overlap(w, reached); overlaps && (entry.reusable || exact) {
+			matches = append(matches, rangeMatch{entry, x, exact})
 		}
 	}
-	slices.SortFunc(matches, func(a, b match) int { return cmp.Compare(b.entry.order, a.entry.order) })
+	slices.SortFunc(matches, func(a, b rangeMatch) int { return cmp.Compare(b.entry.order, a.entry.order) })
+	return matches
+}
+
+// Visit cache entries newest first and take only the still-unsettled parts of each. In particular
+// an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
+func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
+	w := p.key.window.span
 	var covered coverage
 	var pieces []piece
-	for _, m := range matches {
+	for _, m := range c.rangeMatches(p, now) {
 		if m.exact && len(covered) == 0 {
 			return nil, m.entry.result, nil
 		}

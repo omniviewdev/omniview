@@ -108,6 +108,42 @@ func TestRangeClipsAndOwnsGaps(t *testing.T) {
 	})
 }
 
+func TestRangeCoverageStopsAtReceipt(t *testing.T) {
+	const step = 5 * time.Second
+	for _, tc := range []struct {
+		name         string
+		seed, second time.Duration
+		hole         time.Duration
+	}{
+		{"overlap", 45 * time.Second, 30 * time.Second, 0},
+		{"same bounds", 45 * time.Second, 45 * time.Second, 0},
+		{"not yet begun", step, step, 10 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, f := ranges(t, "cpu")
+				base := time.Now()
+				end := base.Add(15 * time.Second)
+				f.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+					w := wire(q)
+					w.To = min(w.To, time.Now().UnixMicro())
+					q.Window.Range = &w
+					return squares(ctx, q)
+				})
+				mustQuery(t, h, ending(end, tc.seed, step))
+				advance(20 * time.Second)
+				got := mustQuery(t, h, ending(end, tc.second, step)).Frames[0]
+				require.Len(t, f.Queries(), 2)
+				hole := wire(f.Queries()[1])
+				require.Equal(t, base.Add(tc.hole).UnixMicro(), hole.From)
+				require.Equal(t, end.UnixMicro(), hole.To)
+				require.Equal(t, int(tc.second/step)+1, got.Rows)
+				require.Equal(t, end.UnixMicro(), got.Fields[0].TimeAt(got.Rows-1))
+			})
+		})
+	}
+}
+
 func TestRangeHolesAreIndependentAndOnGrid(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, f := ranges(t, "cpu", "memory")

@@ -416,7 +416,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 	clear(p.waiters)
 	if keep && failure == "" {
-		h.cache.store(p, result, time.Now())
+		h.cache.store(p, result, p.job.received)
 	}
 }
 

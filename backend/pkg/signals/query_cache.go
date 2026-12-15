@@ -40,6 +40,7 @@ func noDataResult(kind signals.Kind, status signals.Status, message string) *pai
 
 type cachedPair struct {
 	result     *pairResult
+	received   int64 // Host receipt in the same microseconds as the requested grid.
 	expires    time.Time
 	order      uint64
 	reusable   bool
@@ -123,7 +124,7 @@ func (c *pairCache) store(p *demand, result *pairResult, now time.Time) {
 	}
 	c.order++
 	c.pairs[key] = cachedPair{
-		result: result, expires: until, order: c.order,
+		result: result, received: now.UnixMicro(), expires: until, order: c.order,
 		reusable: p.reusable(), promotable: key.window.kind == signals.KindSeries && p.desc.RangeToCurrent,
 	}
 	c.bytes += result.bytes

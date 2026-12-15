@@ -42,38 +42,34 @@ func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
 // A numeric row cannot identify which of multiple labelled series it represents. An ambiguous
 // evaluation cannot supply a value, but it still supersedes an older unambiguous answer.
 func (e cachedPair) terminal(w signals.Window, at int64) (int64, bool, bool) {
-	received := e.expires.Add(-CacheTTL).UnixMicro()
+	window, ok := reachedWindow(w, min(e.received, at))
+	if !ok {
+		return 0, false, false
+	}
 	var latest int64
 	var reached, value bool
 	for i := range e.result.frames {
-		t, present, ok := terminal(&e.result.frames[i], w, received, at)
-		if ok && (!reached || t > latest) {
+		t, present, evaluated := terminal(&e.result.frames[i], window)
+		if evaluated && (!reached || t > latest) {
 			latest, reached, value = t, true, present
 		}
 	}
 	return latest, value && len(e.result.frames) == 1, reached
 }
 
-// An empty future-ending answer can rule out an older value only through the last grid point already
-// reached at receipt. A lookup must not advance that fence. A nonempty future-ending answer keeps its
-// last evaluated point until the requested terminal position itself becomes due.
-func terminal(frame *signals.Frame, w signals.Window, received, at int64) (int64, bool, bool) {
+// The window ends at the last position reached by both receipt and the requested instant.
+// On a grid, omission there settles absence even if earlier rows still fit MaxSampleAge.
+func terminal(frame *signals.Frame, w signals.Window) (int64, bool, bool) {
 	if frame.Rows == 0 {
-		w.To = min(w.To, received, at)
-		if w.To < w.From || w.Step == 0 {
-			return 0, false, false
-		}
-		return grid(w).to, false, true
+		return w.To, false, w.Step > 0
 	}
 	last := frame.Rows - 1
 	evaluation := frame.Fields[seriesTimeField].TimeAt(last)
-	if evaluation > at {
+	if evaluation > w.To {
 		return 0, false, false
 	}
-	if w.Step > 0 {
-		if end := grid(w).to; end <= at && evaluation < end {
-			return end, false, true
-		}
+	if w.Step > 0 && evaluation < w.To {
+		return w.To, false, true
 	}
 	return evaluation, !frame.Fields[valueField].IsNull(last), true
 }

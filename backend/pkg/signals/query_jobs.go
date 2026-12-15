@@ -21,6 +21,7 @@ type job struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	deadline time.Time
+	received time.Time // Set and read only by run: admission and all cached pairs use the same instant.
 	retired  bool
 }
 
@@ -430,7 +431,8 @@ func (j *job) read() (map[pairKey]*pairResult, Class) {
 		request.Subjects[i].Subject = cloneSubject(request.Subjects[i].Subject)
 	}
 	response, err := j.provider.Query(j.ctx, request)
-	ask.Now = time.Now()
+	j.received = time.Now()
+	ask.Now = j.received
 	admitted := Admit(&ask, response)
 	if len(response.NextCursor) > signals.MaxCursorBytes || overLimit(admitted) {
 		return nil, ClassTooLarge
