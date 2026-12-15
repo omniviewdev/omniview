@@ -2,7 +2,7 @@
 // ids that went into it. `scripts/ui-flavour.test.mjs` reads it to prove the new build carries none of the previous UI libraries, and to measure what the
 // modules the host shares with a plugin cost it.
 //
-//   node scripts/ui-next-bundle.mjs [--probe barrel|editor-core] [--out <directory>]
+//   node scripts/ui-next-bundle.mjs [--probe barrel|editor-core] [--out <directory>] [--emptyOutDir]
 //
 // `--probe barrel` is the control: it adds one more entry to the same build that imports the runtime's WHOLE barrel (`@omniviewdev/runtime`), which is what
 // registering the barrel in the shared list (`ui-next/plugins/loader/shared.ts`) would do, instead of its curated entry. The guard must go red on that build.
@@ -73,7 +73,13 @@ if (probe !== undefined) {
 }
 
 try {
-  await build({ configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', plugins });
+  await build({
+    configFile: path.join(root, 'vite.config.ts'),
+    logLevel: 'error',
+    plugins,
+    // External output is not ours to clear unless explicitly requested, just as in the Vite CLI.
+    build: args.includes('--emptyOutDir') ? { emptyOutDir: true } : undefined,
+  });
   const html = await readFile(path.join(output, 'index.html'), 'utf8');
   const initialAssets = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="\/([^"]+)"/g)].map(match => match[1]);
   process.stdout.write(`${JSON.stringify({ probe: probe ?? null, chunks, initialAssets })}\n`);
