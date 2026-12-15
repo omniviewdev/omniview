@@ -17,7 +17,7 @@ export type HistoryOffer = {
   readonly settle: () => Promise<void>;
 };
 
-/** What the offer asks of the host: the runtime's `GraphHistoryClient.Info`. */
+/** What the offer asks of the host: the runtime's `GraphQueryClient.Info`. */
 export type InfoRead = (request: GraphHistoryInfoRequest) => PromiseLike<GraphHistoryInfo>;
 
 export function createHistoryOffer(info: InfoRead, within: number = OFFER_WITHIN_MS): HistoryOffer {

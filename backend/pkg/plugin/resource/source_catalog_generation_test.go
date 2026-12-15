@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {

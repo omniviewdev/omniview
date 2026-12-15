@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // The rules of the record: what the host does when it meets a type recorded in another way than it was, and what a choice does.
@@ -675,8 +676,8 @@ func (d *GraphHistoryDetailsRecord) viewLocked(question *detailsQuestion, cover 
 	}
 	entry := d.entries[detailsKey{plugin: cover.Plugin, connection: cover.Connection, typ: question.Type}]
 	return GraphHistoryOlderDetails{
-		Type: question.Type, Name: name, State: older.State, Recorded: older.Recorded, Stopped: older.Stopped, Decided: older.Decided,
-		Before: older.Before, Removed: older.Removed, Finished: older.Finished, Failure: older.Failure,
+		Type: question.Type, Name: name, State: older.State, Recorded: older.Recorded, Stopped: graphquery.Instant(older.Stopped), Decided: graphquery.Instant(older.Decided),
+		Before: graphquery.Instant(older.Before), Removed: older.Removed, Finished: graphquery.Instant(older.Finished), Failure: older.Failure,
 		Compacted: older.State == GraphHistoryOlderDetailsRemoved && compacted > finished,
 		Also:      also, Previous: entry != nil && entry.Environment != question.Environment,
 	}

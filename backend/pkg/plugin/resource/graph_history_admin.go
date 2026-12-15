@@ -7,11 +7,20 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // graphHistoryCloseTimeout is how long shutdown waits for the history to write what it holds.
 const graphHistoryCloseTimeout = 5 * time.Second
+
+// graphHistoryStore is what the admin service keeps the history with: the sink it flushes and closes, and the maintenance it asks to expire, clear, redact and
+// compact. It reads nothing of the graph: what it needs to know of the history it asks the hub.
+type graphHistoryStore interface {
+	graphhistory.Sink
+	graphhistory.Maintenance
+}
 
 // GraphHistoryAdminService is what a person does to the history, at a window of the host: clears the history a
 // connection recorded into, removes or keeps the details recorded of a type before its plugin declared it sensitive,
@@ -22,10 +31,12 @@ const graphHistoryCloseTimeout = 5 * time.Second
 // Only a window of the host may call it: a call from any other caller is refused before it touches the history or the
 // host's record. What it lists it reads from the host's own record, and no call of it reads a resource of the history.
 //
-// It shares one admission with [GraphHistoryService], which reads the history: the same slots, the same deadlines and
+// It shares one admission with [GraphQueryService], which reads the history: the same slots, the same deadlines and
 // the same words for what failed.
 type GraphHistoryAdminService struct {
 	*GraphHistoryAdmission
+	hub           *graphquery.Hub
+	store         graphHistoryStore
 	activity      GraphHistoryActivity
 	maintenance   graphHistoryMaintenance
 	redactTimeout time.Duration
@@ -33,12 +44,13 @@ type GraphHistoryAdminService struct {
 }
 
 // NewGraphHistoryAdminService returns the service over the admission it shares with the service that reads the
-// history. The activity, which may be nil, shows the long work of the history in the host's activity list.
+// graph, and the hub that tells it whether the history can be used. The activity, which may be nil, shows the long work of
+// the history in the host's activity list.
 func NewGraphHistoryAdminService(
-	admission *GraphHistoryAdmission, activity GraphHistoryActivity, options ...GraphHistoryAdminOption,
+	admission *GraphHistoryAdmission, hub *graphquery.Hub, store graphHistoryStore, activity GraphHistoryActivity, options ...GraphHistoryAdminOption,
 ) *GraphHistoryAdminService {
 	service := &GraphHistoryAdminService{
-		GraphHistoryAdmission: admission, activity: activity,
+		GraphHistoryAdmission: admission, hub: hub, store: store, activity: activity,
 		maintenance:   graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil, wake: make(chan struct{}, 1)},
 		redactTimeout: graphHistoryRedactTimeout, diskFree: nil,
 	}
@@ -59,9 +71,41 @@ func (s *GraphHistoryAdminService) ServiceShutdown() error {
 	ctx, cancel := context.WithTimeout(context.Background(), graphHistoryCloseTimeout)
 	defer cancel()
 	ingestErr := s.ingest.Shutdown(ctx)
-	if err := s.backend.Flush(ctx); err != nil &&
+	if err := s.store.Flush(ctx); err != nil &&
 		!errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
 		s.log.Warnw(ctx, "graph history could not write what it held", "errorClass", telemetryutil.ErrorClass(err))
 	}
-	return errors.Join(ingestErr, s.backend.Close(ctx))
+	return errors.Join(ingestErr, s.store.Close(ctx))
+}
+
+// serve runs a call of the person's choices about the history, and of the reads that show what a choice is about. Only a window the host created itself may make it:
+// a page of a browser and a session of the audit gateway are refused, as is every other kind of caller.
+func (s *GraphHistoryAdminService) serve(
+	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration, run func(context.Context, *graphHistoryCall) error,
+) error {
+	return s.serveWith(ctx, s.realm, operation, target, timeout, true, true, run)
+}
+
+// open says whether the history can be used by what keeps it: the hub says whether it is on and open.
+func (s *GraphHistoryAdminService) open(ctx context.Context) bool {
+	info, err := s.hub.Info(ctx, principalOf(ctx), graphquery.InfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
+	return err == nil && info.Available
+}
+
+// available says whether the history can serve the connection of a call: the hub says the same to a window that asked first, so that a window that asked is never
+// refused. What it answers is in the host's words.
+func (s *GraphHistoryAdminService) available(ctx context.Context, operation string, target graphquery.Target) error {
+	info, err := s.hub.Info(ctx, principalOf(ctx), graphquery.InfoRequest{PluginID: target.PluginID, Route: target.Route})
+	if err != nil {
+		return err
+	}
+	if !info.Available {
+		return s.hub.Words(ctx, operation, graphhistory.Unavailable(graphhistory.Reason(info.Reason)))
+	}
+	return nil
+}
+
+// backendError turns what the history returned into the host's words: the hub's, so that a window is told one thing whichever service it asked.
+func (s *GraphHistoryAdminService) backendError(ctx context.Context, operation string, err error) error {
+	return s.hub.Words(ctx, operation, err)
 }

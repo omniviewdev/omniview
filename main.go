@@ -154,7 +154,7 @@ func boundServiceTypes() []any {
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
-		(*resource.GraphHistoryService)(nil),
+		(*resource.GraphQueryService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
@@ -737,10 +737,12 @@ func main() {
 	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
-	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
+	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
 		graphHistorySettings, graphIngest, log.Named("graph-history"))
-	graphHistory := resource.NewGraphHistoryService(graphHistoryAdmission, resource.WithAuthenticatedActionHistory(authenticatedWindows))
-	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, resource.NewGraphHistoryActivity(activityService),
+	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
+	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission)
+	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, resource.WithAuthenticatedActionHistory(authenticatedWindows))
+	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphHistoryBackend, resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)
@@ -1075,7 +1077,7 @@ func main() {
 		// controller settle action observations before graph history closes,
 		// and only the admin service closes it.
 		application.NewService(graphHistoryAdmin),
-		application.NewService(graphHistory),
+		application.NewService(graphQuery),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,

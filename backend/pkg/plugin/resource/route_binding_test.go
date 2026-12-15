@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -794,7 +795,7 @@ func TestGraphHistoryTheRealValidationRefusesExactlyTheReferencesAnEventMadeStal
 			}
 			after := bench.binding(t).types["pods"].authority
 
-			_, err := bench.service.History(context.Background(), GraphHistoryRequest{Target: bench.pod})
+			_, err := bench.service.History(context.Background(), graphquery.HistoryRequest{Target: bench.pod})
 
 			refused := err != nil && codeOf(t, err) == "RESET_REQUIRED"
 			assert.Equal(t, before != after, refused, "refused when the host assigns another authority, and not otherwise")

@@ -67,7 +67,7 @@ func (s *GraphHistoryAdminService) maintainClears(ctx context.Context) bool {
 	if _, pending := details.nextClear(nil); !pending {
 		return false
 	}
-	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
+	if !s.open(ctx) {
 		if ctx.Err() == nil {
 			details.clearFailedAll()
 		}
@@ -132,7 +132,7 @@ func (s *GraphHistoryAdminService) clearStep(ctx context.Context, details *Graph
 	if pass.before == "" {
 		s.ingest.stopRecordingIn(pass.environment)
 		flushCtx, cancelFlush := context.WithTimeout(ctx, s.redactTimeout)
-		err := s.backend.Flush(flushCtx)
+		err := s.store.Flush(flushCtx)
 		cancelFlush()
 		if err != nil {
 			return s.clearFailure(ctx, details, pass, err), 0
@@ -140,7 +140,7 @@ func (s *GraphHistoryAdminService) clearStep(ctx context.Context, details *Graph
 	}
 	began := s.clock.Now()
 	stepCtx, cancel := context.WithTimeout(ctx, s.redactTimeout)
-	result, err := s.backend.Clear(stepCtx, graphhistory.ClearRequest{Environment: pass.environment, Before: pass.before, MaxRows: graphhistory.DefaultClearRows, Abandon: false})
+	result, err := s.store.Clear(stepCtx, graphhistory.ClearRequest{Environment: pass.environment, Before: pass.before, MaxRows: graphhistory.DefaultClearRows, Abandon: false})
 	cancel()
 	cost := s.clock.Now().Sub(began)
 	switch {
@@ -180,7 +180,7 @@ func (s *GraphHistoryAdminService) clearStep(ctx context.Context, details *Graph
 func (s *GraphHistoryAdminService) abandonStep(ctx context.Context, details *GraphHistoryDetailsRecord, pass clearPass) (clearOutcome, time.Duration) {
 	began := s.clock.Now()
 	stepCtx, cancel := context.WithTimeout(ctx, s.redactTimeout)
-	_, err := s.backend.Clear(stepCtx, graphhistory.ClearRequest{Environment: pass.environment, Before: pass.before, MaxRows: 0, Abandon: true})
+	_, err := s.store.Clear(stepCtx, graphhistory.ClearRequest{Environment: pass.environment, Before: pass.before, MaxRows: 0, Abandon: true})
 	cancel()
 	cost := s.clock.Now().Sub(began)
 	if err != nil && !errors.Is(err, graphhistory.ErrNotFound) {

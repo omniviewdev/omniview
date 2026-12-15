@@ -68,7 +68,7 @@ describe('the one banner', () => {
 
   it('is a warning, with an eye-off glyph before the time, for a time inside a stretch nobody observed; the sentence says what is shown and that what changed is not known', async () => {
     const made = await drawn(READ, { params: PAST });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
     await settle();
     const [banner] = bannersOf(made.model.getSnapshot(), say);
 
@@ -86,7 +86,7 @@ describe('the one banner', () => {
   });
 
   it('is a warning, with a half-filled glyph before the time, for a time at which only a part was observed, and the description names the kinds', async () => {
-    const partial = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }] });
+    const partial = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'sprockets', scope: '' }] });
     const made = await drawn(partial, { params: PAST });
     const [banner] = bannersOf(made.model.getSnapshot(), say);
 
@@ -96,7 +96,7 @@ describe('the one banner', () => {
 
   it('stays plain information, with no glyph of its own, for a time that was fully observed', async () => {
     const made = await drawn(READ, { params: PAST });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
     const [banner] = bannersOf(made.model.getSnapshot(), say);
 
@@ -135,7 +135,7 @@ describe('the one banner', () => {
   });
 
   it('is not said for what the page marks instead: a gap, a start of history, what was not observed, a limit and the steps are never a banner', async () => {
-    const hard = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth', 'nodes']);
+    const hard = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth', 'nodes']);
     const made = await drawn(hard);
 
     expect(bannersOf(made.model.getSnapshot(), say)).toEqual([]);
@@ -246,7 +246,7 @@ describe('the status line', () => {
   it('tells observed with no changes from nothing observed, and never says no changes for a range that was cut', async () => {
     const made = await drawn(READ);
     made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] } });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
     expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'circle-check', label: 'No changes', description: 'Observed, and no changes in this range.' });
 
@@ -264,7 +264,7 @@ describe('the status line', () => {
     const partial = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], {
       partial: true,
       unobservedTotal: 3,
-      unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }],
+      unobserved: [{ type: 'sprockets', scope: '' }],
     });
     const made = await drawn(partial);
 
@@ -585,7 +585,7 @@ describe('the banner and the marks of a comparison', () => {
   const BASE = paramsOf({ ...REQUEST, at: FROM, compare: TO });
   const PAIR = [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)];
   const JOINED = [edge(0, 1)];
-  const UNOBSERVED = { partial: true, unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }], unobservedTotal: 1 } as const;
+  const UNOBSERVED = { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 } as const;
   const BEFORE_START = { beforeHistoryStart: true, historyStart: '5000' } as const;
   const AFTER_A_GAP = changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '1699994000000000', CHECKOUT)]);
 
@@ -639,7 +639,7 @@ describe('the banner and the marks of a comparison', () => {
 
   it('marks a gap in the window by its count, and puts the sentence about changes with no time of their own in its tip and not in a second mark', async () => {
     const made = await compared({ changes: AFTER_A_GAP });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699993000000000', to: '1699994000000000' }] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699993000000000', to: '1699994000000000' }] }]));
     await settle();
 
     expect(marksOfComparison(made)).toHaveLength(1);

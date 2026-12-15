@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -20,7 +21,7 @@ import (
 // validation of a reference and the plugin of a cluster-sized catalog; the history is the in-memory fake, so what they time is the
 // host. Run them with
 //
-//	go test -run '^$' -bench GraphHistory -benchmem ./backend/pkg/plugin/resource/
+//	go test -run '^$' -bench GraphQuery -benchmem ./backend/pkg/plugin/resource/
 //
 // The custom metrics say how many times the plugin was asked for its catalog for each read, which is what a read must not do
 // when nothing has changed.
@@ -46,7 +47,7 @@ type readBench struct {
 	// catalogReads counts the times the plugin was asked for the catalog of the connection.
 	catalogReads atomic.Int64
 	// connection names the connection, root the node that every pod runs on, and pod one of the pods.
-	connection, root, pod GraphHistoryTarget
+	connection, root, pod graphquery.Target
 	// open are the sessions the plugin was asked for, by type: a test ends one as the plugin does when it replaces its native client.
 	open map[string]scriptedSourceOpen
 }
@@ -75,7 +76,8 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 		}
 		return read, nil
 	}
-	rig.service = NewGraphHistoryService(NewGraphHistoryAdmission(rig.ingest.ValidateReference, invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.history, rig.settings, rig.ingest, logging.NewNop()))
+	admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
+	rig.service = NewGraphQueryService(admission, NewGraphHub(rig.history, admission))
 
 	rig.ingest.connectionReady("p1", reachFull)
 	nodeSession, podSession := rig.session(tb, reachFull, "nodes"), rig.session(tb, reachFull, "pods")
@@ -96,10 +98,10 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 	bench.connection = reachTarget(reachFull)
 	reach, err := rig.ingest.reach(testInvocationContext(), ingestAdmitAll(), bench.connection)
 	require.NoError(tb, err)
-	named := func(typ, scope, name string) GraphHistoryTarget {
+	named := func(typ, scope, name string) graphquery.Target {
 		location, found := reach.Locate(graphhistory.Ref{Environment: reach.Environment, Type: typ, Scope: scope, Name: name})
 		require.True(tb, found)
-		return GraphHistoryTarget{PluginID: location.PluginID, Route: location.Route, Reference: &location.Reference}
+		return graphquery.Target{PluginID: location.PluginID, Route: location.Route, Reference: &location.Reference}
 	}
 	bench.root = named("nodes", "", "node-0")
 	bench.pod = named("pods", graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: namespaces[1]}}), "pod-1")
@@ -121,35 +123,35 @@ func benchListing(open scriptedSourceOpen, observations []resourcev2.SourceObser
 func (b *readBench) reads() map[string]func(context.Context) (int, error) {
 	return map[string]func(context.Context) (int, error){
 		"neighbourhood": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: b.root, Up: 1, Down: 1})
+			answer, err := b.service.Neighbourhood(ctx, graphquery.NeighbourhoodRequest{Target: b.root, Up: 1, Down: 1})
 			return len(answer.Nodes), err
 		},
 		"changes": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Changes(ctx, GraphHistoryChangesRequest{Target: b.root, Up: 1, Down: 1})
+			answer, err := b.service.Changes(ctx, graphquery.ChangesRequest{Target: b.root, Up: 1, Down: 1})
 			return len(answer.Nodes), err
 		},
 		"find": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Find(ctx, GraphHistoryFindRequest{Target: b.connection, Type: "pods", Limit: graphhistory.MaxFindResults})
+			answer, err := b.service.Find(ctx, graphquery.FindRequest{Target: b.connection, Type: "pods", Limit: graphquery.MaxFindResults})
 			return len(answer.Matches), err
 		},
 		"history": func(ctx context.Context) (int, error) {
-			answer, err := b.service.History(ctx, GraphHistoryRequest{Target: b.pod})
+			answer, err := b.service.History(ctx, graphquery.HistoryRequest{Target: b.pod})
 			return len(answer.Versions), err
 		},
 		"coverage": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: b.connection})
+			answer, err := b.service.Coverage(ctx, graphquery.CoverageRequest{Target: b.connection})
 			return len(answer.Populations), err
 		},
 		"statement": func(ctx context.Context) (int, error) {
-			_, err := b.service.Statement(ctx, GraphHistoryStatementRequest{Target: b.connection, Text: "MATCH (n) RETURN n"})
+			_, err := b.service.Statement(ctx, graphquery.StatementRequest{Target: b.connection, Text: "MATCH (n) RETURN n"})
 			return 0, err
 		},
 		"catalog": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: b.connection})
+			answer, err := b.service.Catalog(ctx, graphquery.CatalogRequest{Target: b.connection})
 			return len(answer.Types), err
 		},
 		"info": func(ctx context.Context) (int, error) {
-			answer, err := b.service.Info(ctx, GraphHistoryInfoRequest{PluginID: b.connection.PluginID, Route: b.connection.Route})
+			answer, err := b.service.Info(ctx, graphquery.InfoRequest{PluginID: b.connection.PluginID, Route: b.connection.Route})
 			return len(answer.Settings), err
 		},
 	}
@@ -195,9 +197,9 @@ func (b *readBench) measure(tb *testing.B, read func(context.Context) (int, erro
 	tb.ReportMetric(float64(b.catalogReads.Load())/float64(tb.N), "catalog-reads/op")
 }
 
-// BenchmarkGraphHistoryNeighbourhood reads the neighbourhood of a node that holds 10, 100 and 250 resources in a catalog of 18
+// BenchmarkGraphQueryNeighbourhood reads the neighbourhood of a node that holds 10, 100 and 250 resources in a catalog of 18
 // types, 100 in a catalog of 152, and 250 in a cluster of 300 namespaces: what a page of the graph asks of the host at each refresh.
-func BenchmarkGraphHistoryNeighbourhood(b *testing.B) {
+func BenchmarkGraphQueryNeighbourhood(b *testing.B) {
 	for _, size := range []readBenchSize{
 		{10, readBenchKinds, readBenchNamespaces}, {100, readBenchKinds, readBenchNamespaces}, {250, readBenchKinds, readBenchNamespaces},
 		{100, readBenchClusterKinds, readBenchNamespaces}, {250, readBenchKinds, readBenchManyNamespaces},
@@ -213,15 +215,15 @@ func BenchmarkGraphHistoryNeighbourhood(b *testing.B) {
 	}
 }
 
-// BenchmarkGraphHistoryNeighbourhoodParallel is the same read of 100 resources asked from four goroutines at once: ns/op is the
+// BenchmarkGraphQueryNeighbourhoodParallel is the same read of 100 resources asked from four goroutines at once: ns/op is the
 // time of the host for one read when four are asked together.
-func BenchmarkGraphHistoryNeighbourhoodParallel(b *testing.B) {
+func BenchmarkGraphQueryNeighbourhoodParallel(b *testing.B) {
 	bench := newReadBench(b, readBenchSize{100, readBenchKinds, readBenchNamespaces})
 	bench.measureParallel(b, bench.reads()["neighbourhood"])
 }
 
-// BenchmarkGraphHistoryReads is every other read of the history, about 100 resources where the read names many.
-func BenchmarkGraphHistoryReads(b *testing.B) {
+// BenchmarkGraphQueryReads is every other read of the history, about 100 resources where the read names many.
+func BenchmarkGraphQueryReads(b *testing.B) {
 	for _, name := range []string{"changes", "find", "history", "coverage", "statement", "catalog", "info"} {
 		b.Run(name, func(b *testing.B) {
 			bench := newReadBench(b, readBenchSize{100, readBenchKinds, readBenchNamespaces})

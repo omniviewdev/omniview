@@ -1,0 +1,332 @@
+package graphquery
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The handles of the environments of the fixture are text that nothing else of an answer holds, so that a test can tell that one reached a window.
+const (
+	handleOwn   = "ENV-HANDLE-OWN"
+	handleOther = "ENV-HANDLE-OTHER"
+)
+
+//nolint:gochecknoglobals // A value computed once by the seam's own function, which the tests only read.
+var namespaceDefault = graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "default"}})
+
+// countingReader counts the reads that reach the history, so that a test can say that a call never did.
+type countingReader struct {
+	Reader
+	mu    sync.Mutex
+	reads int
+}
+
+func (r *countingReader) count() {
+	r.mu.Lock()
+	r.reads++
+	r.mu.Unlock()
+}
+
+func (r *countingReader) readCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads
+}
+
+func (r *countingReader) Info(ctx context.Context) (graphhistory.Info, error) {
+	return r.Reader.Info(ctx)
+}
+
+func (r *countingReader) History(ctx context.Context, query graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+	r.count()
+	return r.Reader.History(ctx, query)
+}
+
+func (r *countingReader) ActionRuns(ctx context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+	r.count()
+	return r.Reader.ActionRuns(ctx, query)
+}
+
+func (r *countingReader) Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+	r.count()
+	return r.Reader.Neighbourhood(ctx, query)
+}
+
+func (r *countingReader) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	r.count()
+	return r.Reader.Find(ctx, query)
+}
+
+func (r *countingReader) Changes(ctx context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+	r.count()
+	return r.Reader.Changes(ctx, query)
+}
+
+func (r *countingReader) Coverage(ctx context.Context, query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+	r.count()
+	return r.Reader.Coverage(ctx, query)
+}
+
+func (r *countingReader) Statement(ctx context.Context, query graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+	r.count()
+	return r.Reader.Statement(ctx, query)
+}
+
+func (r *countingReader) Catalog(ctx context.Context, query graphhistory.CatalogQuery) (graphhistory.CatalogResult, error) {
+	r.count()
+	return r.Reader.Catalog(ctx, query)
+}
+
+// scriptedGate is a gate a test sets.
+type scriptedGate struct {
+	mu       sync.Mutex
+	off      bool
+	disabled bool
+	cleared  graphhistory.Instant
+	clearing bool
+}
+
+func (g *scriptedGate) Active() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.off
+}
+
+func (g *scriptedGate) Enabled(string, string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.disabled
+}
+
+func (g *scriptedGate) ClearedIn([]graphhistory.Environment) graphhistory.Instant {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.cleared
+}
+
+func (g *scriptedGate) ClearingIn(graphhistory.Environment) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.clearing
+}
+
+func (g *scriptedGate) set(change func(*scriptedGate)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	change(g)
+}
+
+// recordedFailures is a reporter that keeps what it was told.
+type recordedFailures struct {
+	mu     sync.Mutex
+	failed []error
+	broke  []error
+}
+
+func (r *recordedFailures) Failed(_ context.Context, _ string, err error) {
+	r.mu.Lock()
+	r.failed = append(r.failed, err)
+	r.mu.Unlock()
+}
+
+func (r *recordedFailures) Broke(_ context.Context, _ string, err error) {
+	r.mu.Lock()
+	r.broke = append(r.broke, err)
+	r.mu.Unlock()
+}
+
+// fixture is a hub over the reference history of the kit and a reach a test scripts: one environment holds a cluster of one node, one replica set and two pods, and
+// the caller reads the types of the cluster and none other.
+type fixture struct {
+	t         *testing.T
+	ref       *graphhistorytest.Reference
+	env       graphhistory.Environment
+	other     graphhistory.Environment
+	reader    *countingReader
+	gate      *scriptedGate
+	reporter  *recordedFailures
+	hub       *Hub
+	principal invocation.Principal
+	ctx       context.Context
+	allow     []graphhistory.Population
+	reaches   int
+	admitted  []string
+	denied    map[string]bool
+	reachErr  error
+	// outside is the type that the caller may not read, when the fixture has one.
+	outside string
+}
+
+func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
+	return graphhistory.Ref{Environment: env, Type: "pods", Scope: namespaceDefault, Name: name}
+}
+
+func upsertOf(scope, name, revision, incarnation string, edges ...graphhistory.Edge) graphhistory.Upsert {
+	return graphhistory.Upsert{
+		Scope: scope, Name: name, Incarnation: incarnation, Labels: map[string]string{"rev": revision}, WithheldLabels: nil, Attributes: nil, SourceRevision: "",
+		EventTime: "", Edges: edges, EdgeOrigins: []string{"test"},
+	}
+}
+
+func edgeOf(target graphhistory.Ref, relationship string, sense graphhistory.Sense) graphhistory.Edge {
+	return graphhistory.Edge{Relationship: relationship, Sense: sense, Label: "", Target: target, Origin: "test"}
+}
+
+func listing(t *testing.T, ref *graphhistorytest.Reference, population graphhistory.Population, upserts ...graphhistory.Upsert) {
+	t.Helper()
+	require.NoError(t, ref.BeginSnapshot(population))
+	require.NoError(t, ref.SnapshotPart(population, upserts))
+	require.NoError(t, ref.EndSnapshot(population, true))
+}
+
+// newFixture records the cluster and, when outside is set, a type of the same environment that the caller may not read, which the pods hold a relationship to and
+// which has history, changes and runs of its own, recorded after everything the caller may read.
+func newFixture(t *testing.T, withOutside bool) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	ref := graphhistorytest.NewReference()
+	t.Cleanup(func() { require.NoError(t, ref.Close(ctx)) })
+	env, err := ref.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: handleOwn, Strong: true, Exclusive: false}}, DisplayName: "own"})
+	require.NoError(t, err)
+	other, err := ref.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{Fingerprints: []graphhistory.Fingerprint{{Scheme: "test.target", Value: handleOther, Strong: true, Exclusive: false}}, DisplayName: "other"})
+	require.NoError(t, err)
+	f := &fixture{t: t, ref: ref, env: env, other: other, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
+	scope := invocation.NewScope(invocation.KindWindow)
+	f.principal = scope.Principal()
+	f.ctx, err = invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationActionRuns, invocation.Target{Provider: "kubernetes", Connection: "c1"})
+	require.NoError(t, err)
+	population := func(typ string) graphhistory.Population {
+		return graphhistory.Population{Environment: env, Type: typ, Scope: ""}
+	}
+	f.allow = []graphhistory.Population{population("nodes"), population("replicasets"), population("pods")}
+	node, set := graphhistory.Ref{Environment: env, Type: "nodes", Scope: "", Name: "node-1"}, graphhistory.Ref{Environment: env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
+	listing(t, ref, population("nodes"), upsertOf("", "node-1", "1", ""))
+	listing(t, ref, population("replicasets"), upsertOf(namespaceDefault, "rs-1", "1", ""))
+	listing(t, ref, population("pods"),
+		upsertOf(namespaceDefault, "web-0", "1", "uid-web-0", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
+		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward)),
+	)
+	for revision := 2; revision <= 4; revision++ {
+		ref.Advance(time.Second)
+		require.NoError(t, ref.Update(population("pods"), []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", string(rune('0'+revision)), "uid-web-0", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward))}, nil))
+	}
+	ref.Advance(time.Second)
+	stamp := ref.Clock()
+	digest := strings.Repeat("a", 64)
+	require.NoError(t, ref.RecordActionRun(ctx, graphhistory.ActionRun{
+		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: podRef(env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
+	}))
+	if withOutside {
+		f.outside = "secrets"
+		f.recordOutside(t)
+	}
+	f.reader = &countingReader{Reader: ref}
+	f.hub = New(Config{Reader: f.reader, Reach: f.reachFunc, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	return f
+}
+
+// recordOutside records a type the caller may not read, and has the pods hold a relationship to one of its resources.
+func (f *fixture) recordOutside(t *testing.T) {
+	t.Helper()
+	population := graphhistory.Population{Environment: f.env, Type: "secrets", Scope: ""}
+	secret := graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
+	f.ref.Advance(time.Second)
+	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token"))
+	f.ref.Advance(time.Second)
+	node := graphhistory.Ref{Environment: f.env, Type: "nodes", Scope: "", Name: "node-1"}
+	set := graphhistory.Ref{Environment: f.env, Type: "replicasets", Scope: namespaceDefault, Name: "rs-1"}
+	require.NoError(t, f.ref.Update(graphhistory.Population{Environment: f.env, Type: "pods", Scope: ""}, []graphhistory.Upsert{
+		upsertOf(namespaceDefault, "web-1", "1", "uid-web-1", edgeOf(set, "owns", graphhistory.SenseInverse), edgeOf(node, "runs_on", graphhistory.SenseForward), edgeOf(secret, "mounts", graphhistory.SenseForward)),
+	}, nil))
+}
+
+// reachFunc is the reach of the fixture: its environment, and the types the caller may read.
+func (f *fixture) reachFunc(_ context.Context, _ invocation.Principal, target Target) (Reach, error) {
+	f.reaches++
+	if f.reachErr != nil {
+		return Reach{}, f.reachErr
+	}
+	return Reach{Environment: f.env, Allow: f.allow, Locate: f.locate(target)}, nil
+}
+
+func (f *fixture) locate(_ Target) func(graphhistory.Ref) (Location, bool) {
+	return func(ref graphhistory.Ref) (Location, bool) {
+		if ref.Environment != f.env {
+			return Location{}, false
+		}
+		entries, err := graphhistory.ParseScopeKey(ref.Scope)
+		if err != nil {
+			return Location{}, false
+		}
+		scope := make([]resourcev2.ScopeEntry, len(entries))
+		for i, entry := range entries {
+			scope[i] = resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value}
+		}
+		address := resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "authority:c1", Type: ref.Type, Scope: scope, ID: ref.Name}
+		return Location{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: resourcev2.ResourceReference{Address: address, Incarnation: nil}}, true
+	}
+}
+
+func (f *fixture) admit(_ context.Context, _ string, location Location) error {
+	f.admitted = append(f.admitted, location.Reference.Address.ID)
+	if f.denied[location.Reference.Address.ID] {
+		return resourcev2.NewError("FORBIDDEN", "denied")
+	}
+	return nil
+}
+
+func (f *fixture) pod(name string) Target {
+	address := resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "authority:c1", Type: "pods", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}, ID: name}
+	uid := "uid-" + name
+	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: &uid}}
+}
+
+func (f *fixture) connection() Target {
+	return Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}
+}
+
+// answers reads everything the hub answers for the connection and the first pod, as the JSON a window would be sent, so that two worlds can be compared and a
+// test can look for what must never be there.
+func (f *fixture) answers() map[string]string {
+	f.t.Helper()
+	answers := make(map[string]string)
+	put := func(name string, value any, err error) {
+		f.t.Helper()
+		require.NoError(f.t, err, name)
+		encoded, marshalErr := json.Marshal(value)
+		require.NoError(f.t, marshalErr, name)
+		answers[name] = string(encoded)
+	}
+	p, ctx := f.principal, f.ctx
+	info, err := f.hub.Info(ctx, p, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
+	put("info", info, err)
+	history, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0")})
+	put("history", history, err)
+	runs, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+	put("actionRuns", runs, err)
+	hood, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+	put("neighbourhood", hood, err)
+	found, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", IncludeRemoved: true})
+	put("find", found, err)
+	changes, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+	put("changes", changes, err)
+	coverage, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()})
+	put("coverage", coverage, err)
+	statement, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+	put("statement", statement, err)
+	catalog, err := f.hub.Catalog(ctx, p, CatalogRequest{Target: f.connection()})
+	put("catalog", catalog, err)
+	return answers
+}

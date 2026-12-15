@@ -1043,6 +1043,37 @@ export enum Operation {
 };
 
 /**
+ * Part names one part of a resource that has no address of its own, such as a
+ * container of a pod or a condition of a node. Kind and Name are opaque text:
+ * the SDK never splits, normalizes, case-folds or validates them, and the
+ * plugin that owns the resource decides what they mean.
+ */
+export class Part {
+    "kind": string;
+    "name": string;
+
+    /** Creates a new Part instance. */
+    constructor($$source: Partial<Part> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Part instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Part {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Part($$parsedSource as Partial<Part>);
+    }
+}
+
+/**
  * QueryScope intersects constraints across dimensions. Each declared query
  * dimension must appear exactly once, including unrestricted dimensions.
  * Nil or empty scope therefore applies only to a type with no query dimensions;

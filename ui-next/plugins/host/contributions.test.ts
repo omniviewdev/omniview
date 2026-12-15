@@ -6,7 +6,7 @@ import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
 import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
-import { HOME_ROUTE } from './hostPages';
+import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -407,6 +407,15 @@ describe('complete', () => {
 
   it('fills in the connection and the home together', () => {
     expect(world([ready()]).contributions.complete?.(route('acme', HOME_PAGE), from('acme', { connection: 'north' }))).toEqual(route('acme', 'widgets', { connection: 'north' }));
+  });
+
+  // The Graph page is read with a plugin and a connection together, or with neither: the palette opens it with no parameters, and the connection of the Graph tab it is opened from must not be carried to it alone.
+  it('opens a host page as its route says, without the connection of the host tab it is opened from', () => {
+    registerHostPage({ id: 'scoped', title: 'Scoped', icon: 'box', Page: () => null });
+    const { contributions } = world([ready()]);
+    const opened = route(HOST_PLUGIN, 'scoped');
+
+    expect(contributions.complete?.(opened, { from: route(HOST_PLUGIN, 'scoped', { plugin: 'acme', connection: 'north' }), source: 'palette' })).toBe(opened);
   });
 });
 

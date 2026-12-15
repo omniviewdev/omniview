@@ -283,7 +283,13 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	scope := ForWindow(r.browserWindow, client, window)
+	// A native window that this realm saw the host create is the host's own. Without a creation hook (the server build) no window is.
+	var scope *Scope
+	if client == "" && r.native != nil {
+		scope = ForHostWindow(window)
+	} else {
+		scope = ForWindow(r.browserWindow, client, window)
+	}
 	entry := &windowEntry{scope: scope, client: client, browser: nil, absent: 0}
 	if client != "" {
 		entry.browser = window

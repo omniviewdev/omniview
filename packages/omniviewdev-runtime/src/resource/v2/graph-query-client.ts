@@ -26,7 +26,7 @@ import type {
 // cannot be opened, and `Info` says which before any read is asked. What a person does to the history (clearing it, removing
 // older details, compacting it) is `GraphHistoryAdminClient`'s.
 
-const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService';
+const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService';
 
 /** Whether the history can be served, for a connection or as a whole. Ask before any read. */
 export function Info(request: GraphHistoryInfoRequest): CancellablePromise<GraphHistoryInfo> {

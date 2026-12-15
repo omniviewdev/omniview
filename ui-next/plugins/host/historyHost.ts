@@ -18,7 +18,7 @@ import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 
-// The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphHistoryClient`,
+// The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphQueryClient`,
 // `backend/pkg/graphhistory`); this only binds it. It is the one place a plugin's page reaches the history, and what keeps a plugin to its own: no request has a member that names a plugin or a connection, and every read is made for the plugin and the
 // connection the handle was made for, whatever the request carries (a member that is not one of the request's is dropped, not passed on). A resource is named by its reference, and a reference of another provider than the plugin's is refused
 // before anything is read (`withCurrentAuthority`, which also reads with the authority that is current, as the Graph page does). The handle reads and never writes, and has no statement of the history's language: a statement is the host's.
@@ -32,7 +32,7 @@ export type HistoryOffered = () => boolean;
 
 /** What the window's history handles are made over. */
 export type HistorySource = {
-  /** The reads of the history: the runtime's `GraphHistoryClient`, as it is. */
+  /** The reads of the history: the runtime's `GraphQueryClient`, as it is. */
   readonly reads: GraphHistoryReads;
   /** What tells the window that the history of a connection changed: the runtime's follower of the host's signal, one for the window, so that every page and plugin that listens to a connection shares one interest of the window's at the host. */
   readonly changes: GraphHistoryFollower;

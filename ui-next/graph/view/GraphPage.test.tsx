@@ -297,7 +297,7 @@ describe('the Graph page', () => {
     expect(states()).toContain('present');
 
     await act(async () => {
-      made.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
+      made.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
       await settle();
     });
 
@@ -321,7 +321,7 @@ describe('the Graph page', () => {
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {
     const made = await finding();
 
-    expect(made.history.calls.find.at(-1)?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: false });
+    expect(made.history.calls.find.at(-1)?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: true });
     const other = address('widgets', 'checkout-api', CHECKOUT);
     await act(async () => {
       made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
@@ -426,29 +426,19 @@ describe('the Graph page', () => {
     expect(screen.getByText('No matches')).toBeDefined();
   });
 
-  it('offers to include the resources that were removed, on once a name is typed, and says what the finder finds for each choice', async () => {
+  it('has one switch of the removed resources, which says what the finder finds as it says what the canvas draws', async () => {
     const made = await finding();
-    const include = () => screen.getByRole('switch', { name: 'Include removed resources' });
+    const removed = () => screen.getByRole('switch', { name: 'Show removed resources' });
 
-    expect(include().getAttribute('aria-checked')).toBe('false');
-    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
-    await act(async () => {
-      await userEvent.setup().type(screen.getByRole('searchbox', { name: 'Find by name' }), 'c');
-    });
-    await act(async () => {
-      made.timers.rest();
-      await settle();
-    });
+    expect(screen.queryByRole('switch', { name: 'Include removed resources' })).toBeNull();
+    expect(screen.getAllByRole('switch', { name: /removed resources/u })).toHaveLength(1);
+    expect(removed().getAttribute('aria-checked')).toBe('true');
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: true });
 
-    expect(include().getAttribute('aria-checked')).toBe('true');
-    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: true });
-    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
+    await userEvent.setup().click(removed());
 
-    await act(async () => {
-      await userEvent.setup().click(include());
-    });
-    expect(include().getAttribute('aria-checked')).toBe('false');
-    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: false });
+    expect(removed().getAttribute('aria-checked')).toBe('false');
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: false });
   });
 
   it('lists a resource that was removed with when it was, and opens the graph as it was just before, with a banner that says it was removed', async () => {
@@ -849,7 +839,7 @@ describe('the Graph page: the axis and what was left out', () => {
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(card.getByText('w1'));
+      await userEvent.setup().click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
     });
 
     expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'w1', CHECKOUT)));
@@ -866,7 +856,7 @@ describe('the Graph page: the axis and what was left out', () => {
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(within(screen.getByRole('complementary', { name: 'Details' })).getByText('w1'));
+      await userEvent.setup().click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
     });
     await act(async () => {
       made.history.calls.neighbourhood[0]?.resolve(READ);
@@ -1279,7 +1269,7 @@ describe('the Graph page: no sentence in the History view', () => {
     return made;
   }
 
-  const GAPPED = coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699994000000000', to: '1699995000000000' }] }]);
+  const GAPPED = coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699994000000000', to: '1699995000000000' }] }]);
 
   it('says no sentence over the list with a gap, the current version, the first, a removal, and a version found after a gap', async () => {
     const made = await inHistory(
@@ -1399,7 +1389,7 @@ describe('the Graph page: the comparison of two times', () => {
   });
 
   it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {
-    const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 });
+    const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 });
     await comparing({ then: unobserved, changes: changePage() });
 
     expect(screen.getByText('No change found')).toBeDefined();
@@ -1410,7 +1400,7 @@ describe('the Graph page: the comparison of two times', () => {
     const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });
     expect(screen.queryByText('Nothing changed')).toBeNull();
     await act(async () => {
-      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
       await settle();
     });
     expect(screen.getByText('Nothing changed')).toBeDefined();
@@ -1470,7 +1460,7 @@ describe('the Graph page: no sentence on a main surface', () => {
     cleanup();
 
     const cut = mount();
-    await ready(cut, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['nodes', 'edges']));
+    await ready(cut, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['nodes', 'edges']));
     noProse();
   });
 
@@ -1564,7 +1554,7 @@ describe('the Graph page: no sentence on a main surface', () => {
       await settle();
     });
     await act(async () => {
-      made.history.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth']));
+      made.history.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth']));
       made.history.calls.neighbourhood[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]));
       made.history.calls.changes.filter((call) => call.request.from === '1699990000000000').at(-1)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '1699994000000000', CHECKOUT)]));
       await settle();

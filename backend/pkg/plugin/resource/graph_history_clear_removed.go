@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // A connection that a person removed keeps the history it recorded, unless the person chose to clear it with the removal, and a history that no
@@ -39,7 +40,7 @@ type detailsRemoved struct {
 
 // valid reports whether a removed connection read from the file is one the host could have written.
 func (r detailsRemoved) valid() bool {
-	return r.Plugin != "" && graphHistoryText(r.Plugin) && r.Connection != "" && graphHistoryText(r.Connection) && graphHistoryText(r.Name) &&
+	return r.Plugin != "" && graphquery.ValidText(r.Plugin) && r.Connection != "" && graphquery.ValidText(r.Connection) && graphquery.ValidText(r.Name) &&
 		len(r.Name) <= graphhistory.MaxNameBytes && r.At != "" && validInstantOrNone(r.At)
 }
 

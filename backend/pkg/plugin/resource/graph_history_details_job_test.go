@@ -116,8 +116,8 @@ func newRemovalRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	ingest.details = details
-	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		realm, invocation.NewBoundary(nil), history, settings, ingest, logging.NewNop()), activity)
+	service := adminOver(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		realm, invocation.NewBoundary(nil), settings, ingest, logging.NewNop()), history, activity)
 	service.clock = clock
 	return &removalRig{service: service, history: history, clock: clock, activity: activity, ingest: ingest, details: details, root: root}
 }
@@ -208,8 +208,8 @@ func TestRemovalGoesOnInBoundedPacedStepsUntilTheHistorySaysItIsDone(t *testing.
 		older := rig.older("secrets")
 		assert.Equal(t, GraphHistoryOlderDetailsRemoved, older.State)
 		assert.Equal(t, 1040, older.Removed)
-		assert.Equal(t, removalInstant, older.Before, name+": the history names the instant, not the clock of the host")
-		assert.Equal(t, graphhistory.InstantOf(rig.clock.Now()), older.Finished)
+		assert.Equal(t, boundInstant(removalInstant), older.Before, name+": the history names the instant, not the clock of the host")
+		assert.Equal(t, boundInstantOf(rig.clock.Now()), older.Finished)
 		assert.Equal(t, []string{graphHistoryRemovalTitle}, rig.activity.begun, name+": a removal is in the activity list, once")
 		assert.Equal(t, []bool{true}, rig.activity.ended)
 	}

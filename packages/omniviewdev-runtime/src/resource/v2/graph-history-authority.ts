@@ -43,7 +43,7 @@ export type AuthorityClient = {
   readonly resolve: (plugin: string, request: ResolveTargetRequest) => Cancellable<ResolvedAuthority>;
 };
 
-/** The reads of the graph history that a window makes, as `GraphHistoryClient` offers them: each answers a promise that can be cancelled. */
+/** The reads of the graph history that a window makes, as `GraphQueryClient` offers them: each answers a promise that can be cancelled. */
 export type GraphHistoryReads = {
   readonly info: (request: GraphHistoryInfoRequest) => Cancellable<GraphHistoryInfo>;
   readonly neighbourhood: (request: GraphHistoryNeighbourhoodRequest) => Cancellable<GraphHistoryNeighbourhood>;

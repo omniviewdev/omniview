@@ -391,6 +391,11 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       return { state: 'degraded', reason: entry.failure.kind === 'unloaded' ? entry.failure.message : 'This plugin did not load.' };
     },
     complete: (route, { from, source }) => {
+      // A host page is not a plugin's page: its route says what it reads, and the Graph page's `plugin` and `connection` go together. The connection of the tab it is opened from is not its connection, so a route that names none stays as it is.
+      if (hostPageOf(route) !== undefined) {
+        return route;
+      }
+
       const entry = entryOf(route.plugin);
       const loaded = entry?.phase === 'ready' ? entry.contribution : undefined;
       // A route that names no page the plugin has is its first page, the plugin's `home`: what a connection opens.

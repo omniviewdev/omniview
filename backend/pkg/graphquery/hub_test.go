@@ -1,0 +1,473 @@
+package graphquery
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// updateGoldenEnv names the environment variable that rewrites the golden files from what the hub answers: GRAPHQUERY_UPDATE_GOLDEN=1 go test ./backend/pkg/graphquery/.
+// Read the difference before it is committed: the files are what a window is sent, and the runtime holds its hand-written types to them.
+const updateGoldenEnv = "GRAPHQUERY_UPDATE_GOLDEN"
+
+func codeOf(err error) string { return apperror.ForResource(err, "").Code }
+
+// calls is every read the hub makes of a connection or one pod of the fixture, so that a property of every read is one loop.
+func calls(f *fixture) map[string]func() error {
+	p, ctx := f.principal, f.ctx
+	return map[string]func() error{
+		"info": func() error {
+			_, err := f.hub.Info(ctx, p, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
+			return err
+		},
+		"history": func() error { _, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0")}); return err },
+		"actionRuns": func() error {
+			_, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+			return err
+		},
+		"neighbourhood": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+			return err
+		},
+		"find": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods"})
+			return err
+		},
+		"changes":  func() error { _, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0")}); return err },
+		"coverage": func() error { _, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection()}); return err },
+		"statement": func() error {
+			_, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods) RETURN p.name"})
+			return err
+		},
+		"catalog": func() error { _, err := f.hub.Catalog(ctx, p, CatalogRequest{Target: f.connection()}); return err },
+	}
+}
+
+func TestEveryReadComputesTheReachBeforeItAsksTheHistory(t *testing.T) {
+	for name, call := range calls(newFixture(t, false)) {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, false)
+			f.reachErr = resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
+			call = calls(f)[name]
+
+			err := call()
+
+			if name == "info" {
+				require.NoError(t, err, "Info answers for a connection that reaches nothing")
+			} else {
+				assert.Equal(t, "UNAVAILABLE", codeOf(err))
+			}
+			assert.Zero(t, f.reader.readCount(), "the history is asked nothing of a caller that reaches nothing")
+			assert.Equal(t, 1, f.reaches)
+		})
+	}
+}
+
+func TestEveryReadRefusesWhatTheHistoryCannotServeBeforeItReaches(t *testing.T) {
+	for _, off := range []string{"history off", "connection off"} {
+		for name, call := range calls(newFixture(t, false)) {
+			t.Run(off+"/"+name, func(t *testing.T) {
+				f := newFixture(t, false)
+				f.gate.set(func(g *scriptedGate) { g.off, g.disabled = off == "history off", off == "connection off" })
+				call = calls(f)[name]
+
+				err := call()
+
+				if name == "info" {
+					require.NoError(t, err)
+				} else {
+					assert.Equal(t, "UNAVAILABLE", codeOf(err))
+				}
+				assert.Zero(t, f.reader.readCount())
+				assert.Zero(t, f.reaches, "a history that cannot serve the connection is not asked what the caller may read")
+			})
+		}
+	}
+}
+
+func TestInfoSaysWhyTheHistoryCannotBeRead(t *testing.T) {
+	f := newFixture(t, false)
+	f.gate.set(func(g *scriptedGate) { g.off = true })
+
+	info, err := f.hub.Info(f.ctx, f.principal, InfoRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, unavailableInfo(ReasonOff), info)
+	assert.Empty(t, f.reader.readCount())
+
+	f.gate.set(func(g *scriptedGate) { g.off = false })
+	info, err = f.hub.Info(f.ctx, f.principal, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
+	require.NoError(t, err)
+	assert.True(t, info.Available)
+	assert.Equal(t, 2, info.NeighbourhoodDepth)
+	assert.NotEmpty(t, info.HistoryStart, "a connection that reaches the history is told when it starts")
+}
+
+func TestARequestThatBreaksABoundNeverReachesTheHistory(t *testing.T) {
+	f := newFixture(t, false)
+	p, ctx := f.principal, f.ctx
+	for name, call := range map[string]func() error{
+		"a plugin without a connection": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: ""}, Reference: f.pod("web-0").Reference}})
+			return err
+		},
+		"a depth over the limit": func() error {
+			_, err := f.hub.Neighbourhood(ctx, p, NeighbourhoodRequest{Target: f.pod("web-0"), Up: MaxNeighbourhoodDepth + 1})
+			return err
+		},
+		"a page over the limit": func() error {
+			_, err := f.hub.History(ctx, p, HistoryRequest{Target: f.pod("web-0"), Limit: MaxHistoryVersions + 1})
+			return err
+		},
+		"a window that ends before it starts": func() error {
+			_, err := f.hub.Changes(ctx, p, ChangesRequest{Target: f.pod("web-0"), From: "20", To: "10"})
+			return err
+		},
+		"an instant that is not canonical": func() error {
+			_, err := f.hub.Find(ctx, p, FindRequest{Target: f.connection(), Type: "pods", At: "0123"})
+			return err
+		},
+		"a statement over the limit": func() error {
+			_, err := f.hub.Statement(ctx, p, StatementRequest{Target: f.connection(), Text: strings.Repeat("x", MaxStatementBytes+1)})
+			return err
+		},
+		"action runs without an incarnation": func() error {
+			target := f.pod("web-0")
+			target.Reference.Incarnation = nil
+			_, err := f.hub.ActionRuns(ctx, p, HistoryRequest{Target: target}, DetailFull)
+			return err
+		},
+		"coverage of units and a type": func() error {
+			_, err := f.hub.Coverage(ctx, p, CoverageRequest{Target: f.connection(), Type: "pods", Units: []Unit{{Type: "pods"}}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, "INVALID_REQUEST", codeOf(call()))
+		})
+	}
+	assert.Zero(t, f.reader.readCount())
+	assert.Zero(t, f.reaches)
+}
+
+func TestAResourceOutsideTheAllowListIsAnsweredAsOneThatWasNeverRecorded(t *testing.T) {
+	f := newFixture(t, true)
+	secret := f.pod("token")
+	secret.Reference.Address.Type = "secrets"
+
+	_, err := f.hub.History(f.ctx, f.principal, HistoryRequest{Target: secret})
+
+	assert.Equal(t, "NOT_FOUND", codeOf(err))
+	assert.Zero(t, f.reader.readCount(), "the history is not asked about a resource the caller may not read")
+}
+
+func TestAnswersWithAndWithoutAPopulationOutsideTheAllowListAreIdentical(t *testing.T) {
+	without, with := newFixture(t, false).answers(), newFixture(t, true).answers()
+
+	for name, answer := range without {
+		assert.JSONEq(t, withoutSettled(t, answer), withoutSettled(t, with[name]), name)
+	}
+}
+
+// withoutSettled drops the instants an answer says of itself: the one it is complete up to belongs to one answer, for what the caller may read, and the time a
+// statement is as of is the clock of the history, which moved when the population the caller may not read was recorded.
+func withoutSettled(t *testing.T, answer string) string {
+	t.Helper()
+	var value any
+	require.NoError(t, json.Unmarshal([]byte(answer), &value))
+	var strip func(any)
+	strip = func(node any) {
+		switch typed := node.(type) {
+		case map[string]any:
+			delete(typed, "settled")
+			delete(typed, "as_of")
+			for _, child := range typed {
+				strip(child)
+			}
+		case []any:
+			for _, child := range typed {
+				strip(child)
+			}
+		}
+	}
+	strip(value)
+	stripped, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(stripped)
+}
+
+func TestNoEnvironmentHandleReachesAWindow(t *testing.T) {
+	for _, outside := range []bool{false, true} {
+		for name, answer := range newFixture(t, outside).answers() {
+			assert.NotContains(t, answer, handleOwn, name)
+			assert.NotContains(t, answer, handleOther, name)
+			assert.NotContains(t, answer, `"env"`, name)
+			assert.NotContains(t, answer, `"environment"`, name)
+		}
+	}
+}
+
+func TestTheStatementEnvelopeNamesConnectionsAndIsVersionTwo(t *testing.T) {
+	f := newFixture(t, true)
+
+	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+
+	require.NoError(t, err)
+	assert.Equal(t, StatementEnvelopeVersion, result.EnvelopeVersion)
+	var envelope struct {
+		Version int `json:"version"`
+		Graph   struct {
+			Nodes []struct {
+				Ref map[string]string `json:"ref"`
+			} `json:"nodes"`
+			Edges []struct {
+				Src map[string]string `json:"src_ref"`
+				Dst map[string]string `json:"dst_ref"`
+			} `json:"edges"`
+		} `json:"graph"`
+	}
+	require.NoError(t, json.Unmarshal(result.Envelope, &envelope))
+	assert.Equal(t, 2, envelope.Version)
+	require.NotEmpty(t, envelope.Graph.Nodes)
+	require.NotEmpty(t, envelope.Graph.Edges)
+	for _, node := range envelope.Graph.Nodes {
+		assert.Equal(t, "c1", node.Ref["connection"])
+		assert.NotContains(t, node.Ref, "env")
+	}
+	for _, edge := range envelope.Graph.Edges {
+		assert.Equal(t, "c1", edge.Src["connection"])
+		assert.Equal(t, "c1", edge.Dst["connection"])
+	}
+}
+
+func TestAStatementTheHistoryRefusesIsAnsweredWithItsDiagnostic(t *testing.T) {
+	f := newFixture(t, false)
+
+	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH ("})
+
+	if err == nil {
+		require.NotNil(t, result.Diagnostic)
+		assert.Zero(t, result.EnvelopeVersion)
+		assert.Nil(t, result.Envelope)
+		return
+	}
+	assert.Equal(t, "INVALID_REQUEST", codeOf(err), "a refusal without a diagnostic is the host's error for an invalid request")
+}
+
+func TestAHandleThatDoesNotLocateFailsTheCall(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reach = func(ctx context.Context, p invocation.Principal, target Target) (Reach, error) {
+		reach, err := f.reachFunc(ctx, p, target)
+		reach.Locate = func(graphhistory.Ref) (Location, bool) { return Location{}, false }
+		return reach, err
+	}
+	for name, call := range calls(f) {
+		// A history, a catalog and a statement name no resource that the test of the statement below does not, and Info and action runs name the connection alone.
+		if name == "info" || name == "actionRuns" || name == "statement" || name == "history" || name == "catalog" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, "RESET_REQUIRED", codeOf(call()))
+		})
+	}
+	_, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name"})
+	assert.Equal(t, "RESET_REQUIRED", codeOf(err))
+}
+
+func TestEachResourceOfAnAnswerIsAdmittedOnceForTheCall(t *testing.T) {
+	f := newFixture(t, false)
+
+	hood, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"web-0", "rs-1", "node-1"}, f.admitted)
+	assert.Len(t, hood.Nodes, 3)
+}
+
+func TestAResourceTheHostRefusesFailsTheWholeCall(t *testing.T) {
+	f := newFixture(t, false)
+	f.denied["rs-1"] = true
+
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+
+	assert.Equal(t, "FORBIDDEN", codeOf(err))
+}
+
+func TestAnEdgeReadsFromItsSourceToItsTargetInTheSenseOfItsRelationship(t *testing.T) {
+	f := newFixture(t, false)
+
+	hood, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+
+	require.NoError(t, err)
+	names := make([]string, len(hood.Nodes))
+	for i, node := range hood.Nodes {
+		names[i] = node.Resource.Reference.Address.ID
+	}
+	require.Equal(t, "web-0", names[0])
+	for _, edge := range hood.Edges {
+		switch edge.Type {
+		case "owns":
+			assert.Equal(t, SenseInverse, edge.Sense)
+			assert.Equal(t, "rs-1", names[edge.Source], "the owner is the source of owns, though the pod holds the edge")
+			assert.Equal(t, "web-0", names[edge.Target])
+		case "runs_on":
+			assert.Equal(t, SenseForward, edge.Sense)
+			assert.Equal(t, "web-0", names[edge.Source])
+			assert.Equal(t, "node-1", names[edge.Target])
+		default:
+			t.Fatalf("an edge the fixture did not record: %s", edge.Type)
+		}
+		assert.Equal(t, OriginStored, edge.Origin)
+		assert.Nil(t, edge.Via)
+	}
+	assert.Len(t, hood.Edges, 2)
+}
+
+func TestAHistoryThatReturnsALinkItWasNotAskedForIsItsFault(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = viaReader{Reader: f.reader}
+
+	_, err := f.hub.Neighbourhood(f.ctx, f.principal, NeighbourhoodRequest{Target: f.pod("web-0"), Up: 1, Down: 1})
+
+	assert.Equal(t, "INTERNAL", codeOf(err))
+}
+
+// viaReader answers a neighbourhood whose edges say that keys made them, which a read that asked for none never has.
+type viaReader struct{ Reader }
+
+func (r viaReader) Neighbourhood(ctx context.Context, query graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
+	result, err := r.Reader.Neighbourhood(ctx, query)
+	for i := range result.Links {
+		result.Links[i].Via = &graphhistory.LinkVia{Kind: "aws.arn", Value: "arn", Rule: "rule", Strength: graphhistory.KeyStrong}
+	}
+	return result, err
+}
+
+func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
+	f := newFixture(t, false)
+	request := HistoryRequest{Target: f.pod("web-0")}
+
+	full, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+	require.NoError(t, err)
+	trimmed, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+
+	require.Len(t, full.Runs, 1)
+	assert.Equal(t, "a1b2c3d4", full.Runs[0].SessionLabel)
+	assert.Equal(t, strings.Repeat("a", 64), full.Runs[0].ParamsHash)
+	require.Len(t, trimmed.Runs, 1)
+	assert.Empty(t, trimmed.Runs[0].SessionLabel)
+	assert.Empty(t, trimmed.Runs[0].ParamsHash)
+	trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
+	assert.Equal(t, full, trimmed, "the same runs, and nothing else differs")
+}
+
+func TestActionRunsAreRefusedWhileTheHistoryIsBeingCleared(t *testing.T) {
+	f := newFixture(t, false)
+	f.gate.set(func(g *scriptedGate) { g.clearing = true })
+
+	_, err := f.hub.ActionRuns(f.ctx, f.principal, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+
+	assert.Equal(t, "UNAVAILABLE", codeOf(err))
+	assert.Zero(t, f.reader.readCount())
+}
+
+func TestActionRunsReadWhileTheHistoryWasClearedAreNotShown(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = clearingReader{Reader: f.reader, gate: f.gate}
+
+	_, err := f.hub.ActionRuns(f.ctx, f.principal, HistoryRequest{Target: f.pod("web-0")}, DetailFull)
+
+	assert.Equal(t, "UNAVAILABLE", codeOf(err))
+}
+
+// clearingReader has a clearing of the history begin and end while a read of action runs is under way.
+type clearingReader struct {
+	Reader
+	gate *scriptedGate
+}
+
+func (r clearingReader) ActionRuns(ctx context.Context, query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+	r.gate.set(func(g *scriptedGate) { g.cleared = "1700000000000000" })
+	return r.Reader.ActionRuns(ctx, query)
+}
+
+func TestPagingAskedForTheNextPageCostsOneReadWhateverThePosition(t *testing.T) {
+	f := newFixture(t, false)
+	cursor, pages := "", 0
+	var reads, reaches int
+	for {
+		changes, err := f.hub.Changes(f.ctx, f.principal, ChangesRequest{Target: f.pod("web-0"), Limit: 1, Cursor: cursor})
+		require.NoError(t, err)
+		pages++
+		assert.Equal(t, pages, f.reader.readCount(), "one read of the history for each page, however far along it is")
+		assert.Equal(t, pages, f.reaches, "one computation of the reach for each page")
+		reads, reaches = f.reader.readCount(), f.reaches
+		if changes.Next == "" {
+			break
+		}
+		cursor = changes.Next
+		require.Less(t, pages, 50)
+	}
+	assert.Greater(t, pages, 2)
+	assert.Equal(t, reads, reaches)
+}
+
+func TestWordsOfAFailureCarryNoTextOfTheHistory(t *testing.T) {
+	f := newFixture(t, false)
+	secret := &os.PathError{Op: "open", Path: "/home/person/secret.db", Err: os.ErrPermission}
+
+	err := f.hub.Words(f.ctx, OperationHistory, secret)
+
+	assert.Equal(t, "INTERNAL", codeOf(err))
+	assert.NotContains(t, err.Error(), "secret.db")
+	assert.Equal(t, []error{secret}, f.reporter.failed, "the host is told, and decides what of it to log")
+	assert.Equal(t, "UNAVAILABLE", codeOf(f.hub.Words(f.ctx, OperationHistory, graphhistory.Unavailable(graphhistory.ReasonFile))))
+	assert.Equal(t, "NOT_FOUND", codeOf(f.hub.Words(f.ctx, OperationHistory, graphhistory.ErrNotFound)))
+}
+
+func TestHoldsSaysWhetherTheHistoryHoldsATypeOfAnEnvironment(t *testing.T) {
+	f := newFixture(t, false)
+
+	held, err := f.hub.Holds(f.ctx, f.env, "pods", "")
+	require.NoError(t, err)
+	assert.True(t, held)
+
+	held, err = f.hub.Holds(f.ctx, f.env, "nothing", "")
+	require.NoError(t, err)
+	assert.False(t, held)
+}
+
+// requireGolden holds got to the file testdata/name, which ends with one line break that got does not have.
+func requireGolden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if os.Getenv(updateGoldenEnv) != "" {
+		require.NoError(t, os.MkdirAll("testdata", 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(got+"\n"), 0o644))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err, "run the tests with %s=1 to write the file", updateGoldenEnv)
+	require.Equal(t, string(want), got+"\n", "%s", path)
+}
+
+// The nine reads, as a window is sent them, pinned byte for byte. The runtime reads the same files as its hand-written types, so that the two cannot drift.
+func TestEveryReadKeepsItsShape(t *testing.T) {
+	for name, answer := range newFixture(t, false).answers() {
+		var indented bytes.Buffer
+		require.NoError(t, json.Indent(&indented, []byte(answer), "", "  "))
+		requireGolden(t, name+".json", indented.String())
+	}
+}

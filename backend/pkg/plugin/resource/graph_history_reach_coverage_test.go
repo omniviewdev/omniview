@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -21,7 +22,7 @@ func TestGraphHistoryAConnectionStopsReadingATypeWhenItsSessionSaysItNowListsOnl
 	_, pods := rig.recordFull(t)
 	rig.observes(t, reachFull, "pods")
 	ctx := context.Background()
-	_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	require.NoError(t, err, "the pods are read while the listing is whole")
 
 	observation := ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), map[string]string{"app": "web"})
@@ -31,7 +32,7 @@ func TestGraphHistoryAConnectionStopsReadingATypeWhenItsSessionSaysItNowListsOnl
 	}})
 
 	require.Eventually(t, func() bool { return !rig.reaches(reachFull, "pods") }, 10*time.Second, time.Millisecond, "the connection reads none of a type its session lists only in part")
-	_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err = rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err))
 	assert.True(t, rig.reaches(reachFull, "nodes"), "and the types its session said nothing of are still read")
 	require.Eventually(t, func() bool {

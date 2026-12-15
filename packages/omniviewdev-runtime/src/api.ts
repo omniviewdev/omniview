@@ -6,7 +6,7 @@ export * as ResourceClient from './resource/v2/client';
 export { QueryLeaseObserver } from './resource/v2/query-observer';
 export type { ObserverAction, ObserverSnapshot } from './resource/v2/query-observer';
 export * as GraphClient from './resource/v2/graph-client';
-export * as GraphHistoryClient from './resource/v2/graph-history-client';
+export * as GraphQueryClient from './resource/v2/graph-query-client';
 export * as GraphHistoryAdminClient from './resource/v2/graph-history-admin-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';
 export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';

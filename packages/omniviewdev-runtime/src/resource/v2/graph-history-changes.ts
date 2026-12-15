@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../../eventsReconnect';
-import { Subscribe, Unsubscribe } from './graph-history-client';
+import { Subscribe, Unsubscribe } from './graph-query-client';
 import type { GraphHistorySubscribeRequest } from './graph-history';
 
 // Live graph history: a window that shows the history of a connection reads it again when the history changed, and on no other cause. The host tells it (`resource/graph-history/changed`): the plugin, the connection and three flags, and

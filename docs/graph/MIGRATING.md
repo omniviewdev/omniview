@@ -236,3 +236,35 @@ The action run journal (`action-runs.db`) is kept, since it is not part of the g
 `ActionRun.Recorded`, so when the history is opened a run without one takes `Recorded := Finished`, kept below the first stamp that the sink gives afterwards: its `Finished`,
 or the clock of the history at the moment of opening when that is earlier. The order of the stamps is then still the order of the commits, and a read of the runs of populations
 holds the runs that were kept in the order they finished, before every run recorded since.
+
+## The hub (PR 4 of the phase)
+
+The read half of `GraphHistoryService` is `GraphQueryService` (`backend/pkg/plugin/resource/graph_query_service.go`) over the hub `backend/pkg/graphquery`. The hub is the
+only package that reads the seam (`graphhistory.Reader`) for a window, an agent or a plugin, and every caller kind is admitted by one path before the reach is applied.
+There is no alias and no second reader: every caller moved.
+
+- Go: `GraphHistoryService` → `GraphQueryService`; `NewGraphHistoryService` → `NewGraphQueryService` + `NewGraphHub`; `GraphHistoryTarget` → `graphquery.Target`; the
+  `GraphHistory*Request` and result types → `graphquery.*Request` and the typed results; `invocation.TrustedUI` / `invocation.ExternalAgent` → `KindWindow` / `KindAgent`;
+  `NewGraphHistoryAdmission(validate, realm, boundary, settings, ingest, log)` takes no backend; `NewGraphHistoryAdminService(admission, hub, store, activity)`;
+  `WithAuthenticatedActionHistory` is an option of `GraphQueryService`. The operation names are `graphquery.<Method>`; the maintenance ones stay `graphhistory.<Method>`.
+- Runtime: `GraphHistoryClient` → `GraphQueryClient` (`@omniviewdev/runtime/api`) with the same functions (`Info`, `History`, `actionRuns`, `Neighbourhood`, `Find`,
+  `Changes`, `Coverage`, `Statement`, `Catalog`, `Subscribe`, `Unsubscribe`). `GraphHistoryPopulation.environment` is removed: a population is `{type, scope}` of the
+  connection that was asked about, and no environment handle reaches a window.
+- The statement envelope is version 2: `env` is replaced by `connection` in a node's `ref`, an edge's `src_ref` and `dst_ref` and in `meta.unobserved`. There is no reader of
+  version 1; a window rejects a version it does not know.
+- A read of versions is bounded by `MaxHistoryVersions` of `backend/pkg/graphquery/limits.go`, which is 1000: the host's own bound was 500, so a read that asked for more than
+  500 versions now gets up to 1000.
+- A statement over a remote window stays denied; `GraphQueryService.ActionRuns` is allowed to a remote window as the list without the session labels and the parameter
+  hashes, and only an authenticated host window is shown the full runs.
+- What only the person's own window may do is decided by a marker and never by being a window: `invocation.Principal.HostWindow()`, which `invocation.ForHostWindow` sets,
+  and only `WindowRealm` calls it, for a native window it saw the host create (`WithNativeWindowCreation`). A browser page, a session of the audit gateway and every window of
+  a realm without that hook (the server build) never carry it. Every method of `GraphHistoryAdminService` requires it, and `ActionRuns` shows a session label and a
+  parameter hash only to such a window that the transport authenticated for the call (`AuthenticatedWindows.CallerCurrent`). `AdmitCaller` no longer decides either.
+  History maintenance is therefore not offered to a window of the server build.
+- The limits that the live graph, the settings, the request validation of the observation and the agent's tool held for themselves are the table of `graphquery/limits.go`:
+  `graph.MaxResultItems` → `graphquery.MaxRelated`; `maxSubgraphDepth`, `maxDependencyTreeDepth`, `maxGraphHistoryDepth` and the literal 5 → `graphquery.MaxNeighbourhoodDepth`;
+  `maxSubgraphNodes` → `graphquery.MaxNeighbourhoodNodes`; the tool's `Limit: 1000` → `graphquery.DefaultRelated`. The numbers are the same.
+- The Graph page has one switch of the removed resources, "Show removed resources", for what the canvas draws and what the finder finds (the finder asks the hub with
+  `includeRemoved` as the switch says, on by default). The finder's own "Include removed resources" switch, `GraphSnapshot.finder.includeRemoved`, `setFinderRemoved` and
+  the tab memory `finderRemoved` are gone. The card of a kind has no search of its own: the finder of the Explorer lists the resources of the kind that is chosen.
+- `graphhistorytest/bench_test.go` is `backend/pkg/graphquery/bench_test.go`. Each leaf of `BenchmarkGraphRead` has the leaves `seam` and `hub`, and there is a leaf `Info/seam`.

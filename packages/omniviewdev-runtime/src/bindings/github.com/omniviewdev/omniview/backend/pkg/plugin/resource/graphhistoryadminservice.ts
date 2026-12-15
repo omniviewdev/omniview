@@ -11,7 +11,7 @@
  * Only a window of the host may call it: a call from any other caller is refused before it touches the history or the
  * host's record. What it lists it reads from the host's own record, and no call of it reads a resource of the history.
  * 
- * It shares one admission with [GraphHistoryService], which reads the history: the same slots, the same deadlines and
+ * It shares one admission with [GraphQueryService], which reads the history: the same slots, the same deadlines and
  * the same words for what failed.
  * @module
  */
@@ -19,6 +19,10 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as graphquery$0 from "../../graphquery/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -133,7 +137,7 @@ export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDeci
  * connection came to after the person chose to clear, or that nobody chose to clear, is as it was. A connection none of whose histories is
  * being cleared has nothing to retry. It answers what stands of the connection.
  */
-export function RetryClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
+export function RetryClearing(target: graphquery$0.Target): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(1225273610, target).then(($result: any) => {
         return $$createType0($result);
     });
@@ -148,7 +152,7 @@ export function RetryClearing(target: $models.GraphHistoryTarget): $CancellableP
  * record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
  * It answers what stands of the connection after the choice.
  */
-export function StopClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
+export function StopClearing(target: graphquery$0.Target): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(259461654, target).then(($result: any) => {
         return $$createType0($result);
     });

@@ -7,11 +7,12 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/omniviewdev/omniview/internal/telemetry"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/omniviewdev/omniview/internal/telemetry"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestFiniteOperationTelemetryRecordsReturnedWorkAndErrors(t *testing.T) {

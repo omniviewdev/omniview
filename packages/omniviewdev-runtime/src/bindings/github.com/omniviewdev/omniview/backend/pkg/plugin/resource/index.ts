@@ -4,7 +4,7 @@
 import * as EstateInventoryBinding from "./estateinventorybinding.js";
 import * as ExtensionReadService from "./extensionreadservice.js";
 import * as GraphHistoryAdminService from "./graphhistoryadminservice.js";
-import * as GraphHistoryService from "./graphhistoryservice.js";
+import * as GraphQueryService from "./graphqueryservice.js";
 import * as GraphService from "./graphservice.js";
 import * as ObservedResourceSearch from "./observedresourcesearch.js";
 import * as ServiceWrapper from "./servicewrapper.js";
@@ -12,7 +12,7 @@ export {
     EstateInventoryBinding,
     ExtensionReadService,
     GraphHistoryAdminService,
-    GraphHistoryService,
+    GraphQueryService,
     GraphService,
     ObservedResourceSearch,
     ServiceWrapper
@@ -32,31 +32,14 @@ export {
     FiniteQueryResult,
     FiniteQueryRow,
     FiniteQuerySource,
-    GraphActionRun,
-    GraphActionRunsResult,
-    GraphHistoryCatalogRequest,
     GraphHistoryChangedPayload,
-    GraphHistoryChanges,
-    GraphHistoryChangesRequest,
     GraphHistoryClearRequest,
     GraphHistoryClearState,
     GraphHistoryCompactionCost,
     GraphHistoryConnectionClear,
     GraphHistoryConnectionOlderDetails,
-    GraphHistoryCoverageRequest,
     GraphHistoryCoveredConnection,
     GraphHistoryDetails,
-    GraphHistoryEdge,
-    GraphHistoryEdgeChange,
-    GraphHistoryFindRequest,
-    GraphHistoryInfo,
-    GraphHistoryInfoRequest,
-    GraphHistoryMatch,
-    GraphHistoryMatches,
-    GraphHistoryNeighbourhood,
-    GraphHistoryNeighbourhoodRequest,
-    GraphHistoryNode,
-    GraphHistoryNodeChange,
     GraphHistoryOlderDetails,
     GraphHistoryOlderDetailsDecision,
     GraphHistoryOlderDetailsQuestion,
@@ -65,14 +48,9 @@ export {
     GraphHistoryRecordedType,
     GraphHistoryRecording,
     GraphHistoryRemovalFailure,
-    GraphHistoryRequest,
-    GraphHistoryResource,
-    GraphHistoryStatementRequest,
-    GraphHistoryStatementResult,
     GraphHistorySubscribeRequest,
-    GraphHistoryTarget,
     GraphHistoryTypeState,
-    GraphHistoryUnit,
+    GraphQueryInfo,
     HostConnectionMetadata,
     HostEnumerateRequest,
     HostGetRequest,

@@ -203,8 +203,6 @@ export type GraphModel = {
   /** Chooses the kind the finder looks through, or none (`undefined`). With nothing centred it is the kind chosen on the map. */
   readonly setFinderType: (type: string | undefined) => void;
   readonly setFinderText: (text: string) => void;
-  /** Turns on or off whether the finder includes the resources that were removed. */
-  readonly setFinderRemoved: (on: boolean) => void;
   /** Asks for the next page of what the finder found: its matches are added to the list. */
   readonly findMore: () => void;
   /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
@@ -226,7 +224,7 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
 function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string } {
@@ -243,7 +241,6 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       zone: memory.zone === 'utc' ? 'utc' : 'local',
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
-      finderRemoved: typeof memory.finderRemoved === 'boolean' ? memory.finderRemoved : undefined,
       statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
       statementRows: STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
     },
@@ -695,15 +692,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return value;
   };
 
-  /** Whether the finder asks for the resources that were removed: the person's choice, else while a name is typed, because a whole kind is the widest search the history is asked and a name narrows it. */
-  const includesRemoved = (): boolean => ui.finderRemoved ?? finderQuery !== '';
-
   const finderOf = (access: Access): FinderView => {
     const types: FinderType[] = access.kind === 'ready'
       ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped').map((type) => ({ id: type.type, label: namesOf(kindNames)(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
       : [];
     const chosen = ui.finderType !== undefined && types.some((type) => type.id === ui.finderType) ? ui.finderType : undefined;
-    return { types, type: chosen, text: finderText, results: finderResults, includeRemoved: includesRemoved() };
+    return { types, type: chosen, text: finderText, results: finderResults };
   };
 
   let listCache: { readonly versions: readonly GraphHistoryVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: HistoryRows } | undefined;
@@ -1566,7 +1560,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     // The list is of one search: the connection, the kind, the start of the name, whether the removed resources are in it and the time. Another search starts the list again; the next page of the same one is added to it.
-    const removed = includesRemoved();
+    // The one switch of the removed resources says what is drawn and what is found.
+    const removed = ui.showRemoved;
     const base = JSON.stringify([request.plugin, request.connection, type, finderQuery, request.at ?? null, removed]);
     if (base !== finderBase) {
       finderBase = base;
@@ -2309,9 +2304,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         emit();
       });
       emit();
-    },
-    setFinderRemoved: (on) => {
-      press((held) => ({ ...held, finderRemoved: on }));
     },
     findMore: () => {
       if (finderResults.kind !== 'ready' || finderResults.more.kind !== 'available') {

@@ -1,6 +1,9 @@
 package graph
 
-import resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
 
 // GetRelated is the whole-result form used by bounded traversal planning.
 func (g *RelationshipGraph) GetRelated(ref GraphNode, direction Direction, relType *RelationshipType) ([]GraphEdge, error) {
@@ -12,7 +15,7 @@ func (g *RelationshipGraph) GetRelated(ref GraphNode, direction Direction, relTy
 // omitted matching citations, so truncation cannot hide a denied object. The
 // callback receives immutable graph metadata and must not modify this graph.
 func (g *RelationshipGraph) QueryRelated(ref GraphNode, direction Direction, relType *RelationshipType, limit int, admit func(GraphEdge) error) (RelatedResult, error) {
-	if limit < 0 || limit > MaxResultItems {
+	if limit < 0 || limit > graphquery.MaxRelated {
 		return RelatedResult{}, resource.NewError("INVALID_REQUEST", "Graph related limit must be between zero and 10000.")
 	}
 	g.mu.RLock()
@@ -65,7 +68,7 @@ func (g *RelationshipGraph) GetRelationshipChain(ref GraphNode, relType Relation
 	if maxDepth <= 0 {
 		return nil, nil
 	}
-	maxDepth = min(maxDepth, maxDependencyTreeDepth)
+	maxDepth = min(maxDepth, graphquery.MaxNeighbourhoodDepth)
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if g.limitErr != nil {
@@ -106,10 +109,8 @@ func (g *RelationshipGraph) GetRelationshipChain(ref GraphNode, relType Relation
 	return result, nil
 }
 
-const maxDependencyTreeDepth = 5
-
 func (g *RelationshipGraph) GetDependencyTree(ref GraphNode, maxDepth int) (*DependencyTree, error) {
-	maxDepth = min(maxDepth, maxDependencyTreeDepth)
+	maxDepth = min(maxDepth, graphquery.MaxNeighbourhoodDepth)
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if g.limitErr != nil {

@@ -173,10 +173,10 @@ func (s *GraphHistoryAdminService) maintain(ctx context.Context, done chan struc
 // the host's until the caps of the history replace it, and until then it may still expire every environment, one that has no cap or is within its own included: that is the
 // known exception to the rule that no other environment is touched.
 func (s *GraphHistoryAdminService) trim(ctx context.Context) {
-	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
+	if !s.open(ctx) {
 		return
 	}
-	usage, err := s.backend.Usage(ctx)
+	usage, err := s.store.Usage(ctx)
 	if err != nil {
 		return
 	}
@@ -232,7 +232,7 @@ func (s *GraphHistoryAdminService) expire(ctx context.Context, request graphhist
 	}()
 	for {
 		began := s.clock.Now()
-		result, err := s.backend.Expire(ctx, request)
+		result, err := s.store.Expire(ctx, request)
 		if err != nil {
 			s.log.Warnw(ctx, "graph history could not delete old history", "errorClass", telemetryutil.ErrorClass(err))
 			end(false)
@@ -274,7 +274,7 @@ func movedHistory(result graphhistory.ExpireResult, start graphhistory.Instant) 
 // resumeAfterRoom lets the history record again when it stopped for want of disk and some was freed.
 func (s *GraphHistoryAdminService) resumeAfterRoom(ctx context.Context) {
 	if s.ingest.stoppedForRoom() {
-		if err := s.backend.Resume(ctx); err != nil && !errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
+		if err := s.store.Resume(ctx); err != nil && !errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
 			s.log.Warnw(ctx, "graph history could not record again", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
@@ -284,10 +284,10 @@ func (s *GraphHistoryAdminService) resumeAfterRoom(ctx context.Context) {
 // were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
 // size of the file, so it is done when a person asks, and the activity list shows it while it runs.
 func (s *GraphHistoryAdminService) Compact(ctx context.Context) error {
-	return s.serve(ctx, "graphhistory.Compact", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, graphHistoryCompactTimeout, false,
+	return s.serve(ctx, "graphhistory.Compact", graphHistoryWhole(), graphHistoryCompactTimeout,
 		func(ctx context.Context, call *graphHistoryCall) error {
-			if err := s.available(ctx, call.target); err != nil {
-				return s.backendError(ctx, call.operation, err)
+			if err := s.available(ctx, call.operation, call.target); err != nil {
+				return err
 			}
 			finish := func(bool) {}
 			if s.activity != nil {
@@ -295,7 +295,7 @@ func (s *GraphHistoryAdminService) Compact(ctx context.Context) error {
 			}
 			// The instant a compaction began is what the record keeps: a removal step that writes after it began may be behind the rewrite.
 			began := s.clock.Now()
-			err := s.backend.Compact(ctx)
+			err := s.store.Compact(ctx)
 			finish(err == nil)
 			if err != nil {
 				return s.backendError(ctx, call.operation, err)
@@ -334,12 +334,12 @@ func WithDiskSpace(free func() (uint64, error)) GraphHistoryAdminOption {
 // size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
 func (s *GraphHistoryAdminService) CompactionCost(ctx context.Context) (GraphHistoryCompactionCost, error) {
 	var cost GraphHistoryCompactionCost
-	err := s.serve(ctx, "graphhistory.CompactionCost", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, s.readTimeout, false,
+	err := s.serve(ctx, "graphhistory.CompactionCost", graphHistoryWhole(), s.readTimeout,
 		func(ctx context.Context, call *graphHistoryCall) error {
-			if err := s.available(ctx, call.target); err != nil {
-				return s.backendError(ctx, call.operation, err)
+			if err := s.available(ctx, call.operation, call.target); err != nil {
+				return err
 			}
-			usage, err := s.backend.Usage(ctx)
+			usage, err := s.store.Usage(ctx)
 			if err != nil {
 				return s.backendError(ctx, call.operation, err)
 			}

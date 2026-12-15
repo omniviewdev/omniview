@@ -312,7 +312,6 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "Run",
 		action + "Attach",
 		action + "Cancel",
-		plugin + "/resource.GraphHistoryService.ActionRuns",
 		// Metric provider credentials and persisted plugin data.
 		plugin + "/metric.ServiceWrapper.SaveProviderConnection",
 		plugin + "/data.ServiceWrapper.Set",
@@ -379,7 +378,7 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const (
 		admin = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService."
-		reads = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService."
+		reads = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService."
 	)
 	reflected := make(map[string]struct{})
 	for _, fqn := range reflectedFQNs(t) {
@@ -420,6 +419,43 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	}
 }
 
+// TestTheGraphReadsKeepTheirDecisionsForARemoteWindow pins the calls of the service that reads the graph. A remote inspection window reads what the
+// connections it may reach hold, as it read it before the reads moved to this service, and may read the runs of actions as the list without the session
+// labels and the parameter hashes: only an authenticated host window is shown those, which the service decides from the transport. A statement is still
+// denied: free text over the history is a person's, at a window of the host.
+func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const queries = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService."
+	reflected := make(map[string]struct{})
+	for _, fqn := range reflectedFQNs(t) {
+		reflected[fqn] = struct{}{}
+	}
+	reads := map[string]auditgate.Decision{
+		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Neighbourhood": auditgate.Allow, "Find": auditgate.Allow,
+		"Changes": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "Subscribe": auditgate.Allow, "Unsubscribe": auditgate.Allow,
+		"Statement": auditgate.Deny,
+	}
+	for name, decision := range reads {
+		fqn := queries + name
+		_, bound := reflected[fqn]
+		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+		rule, ok := policy.Method(fqn)
+		require.True(t, ok, fqn)
+		require.Equal(t, decision, rule.Decision, fqn)
+		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
+		require.Equal(t, decision == auditgate.Allow, verdict.Allowed, fqn)
+	}
+	for fqn := range reflected {
+		if name, ours := strings.CutPrefix(fqn, queries); ours {
+			_, pinned := reads[name]
+			require.True(t, pinned, "%s is bound and not pinned here: decide whether a remote window may call it", fqn)
+		}
+	}
+	runs, _ := policy.Method(queries + "ActionRuns")
+	require.Contains(t, runs.Reason, "without session labels and parameter hashes")
+}
+
+// TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the
 // TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the
 // host: a view-only browser that reaches the host from outside reads the settings (it is told which connections are left out) and
 // never changes them, whichever of them the call names. The mode, the list of left-out connections, the list of chosen ones and the

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -963,7 +964,7 @@ func dispatchRouteLane(
 		}
 		result, err := binding.Graph.GetRelated(ctx, graph.RelatedRequest{
 			PluginID: binding.PluginID, Reference: *args.Reference, Route: binding.Route,
-			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: 1000,
+			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated,
 		})
 		if err != nil {
 			return nil, err

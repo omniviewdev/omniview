@@ -99,7 +99,7 @@ func TestAStopIsWrittenFirstTheHistoryStaysClosedUntilItHasAbandonedItsPassAndTh
 		view := clearOfConnection(record, "acme", name)
 		assert.Equal(t, GraphHistoryClearStopped, view.State, name)
 		assert.Equal(t, 40, view.Removed, name+": the count of what was deleted")
-		assert.Equal(t, graphhistory.InstantOf(detailsAt(5)), view.Finished, name)
+		assert.Equal(t, boundInstantOf(detailsAt(5)), view.Finished, name)
 		assert.Empty(t, view.Failure, name)
 		assert.False(t, view.Stoppable, name)
 		assert.False(t, view.Stopping, name+": the history was told")
@@ -352,7 +352,7 @@ func TestAClearingThatAPersonStoppedAfterAStepWasAnsweredIsToldOfWhateverItsCoun
 
 	assert.Equal(t, GraphHistoryClearStopped, view.State, "a step was answered, so rows may have been deleted, whatever the count says")
 	assert.Zero(t, view.Removed)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(5)), view.Finished)
+	assert.Equal(t, boundInstantOf(detailsAt(5)), view.Finished)
 	assert.True(t, view.Clearable, "and a person may choose to clear it again")
 }
 

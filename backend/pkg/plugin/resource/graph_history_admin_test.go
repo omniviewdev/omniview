@@ -18,7 +18,7 @@ import (
 func TestGraphHistoryAdminServiceShutdownClosesTheBackend(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 
-	require.NoError(t, NewGraphHistoryAdminService(fixture.admission, nil).ServiceShutdown())
+	require.NoError(t, adminOver(fixture.admission, fixture.backend, nil).ServiceShutdown())
 
 	assert.Equal(t, 1, fixture.backend.closed)
 }
@@ -28,7 +28,7 @@ func TestGraphHistoryAdminServiceShutdownClosesTheBackend(t *testing.T) {
 // the host does not choose.
 func TestOnlyTheAdminServiceStartsTheMaintenanceLoopAndClosesTheHistory(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
-	admin := NewGraphHistoryAdminService(fixture.admission, nil)
+	admin := adminOver(fixture.admission, fixture.backend, nil)
 
 	type shutter interface{ ServiceShutdown() error }
 	type starter interface {
@@ -67,7 +67,7 @@ func TestGraphHistoryACompactionIsToldToTheWindowsAsAChangeOfWhatInfoSays(t *tes
 // other.
 func TestGraphHistoryTheReadsAndTheAdminServiceDrawOnOneSetOfSlots(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
-	admin := NewGraphHistoryAdminService(fixture.admission, nil)
+	admin := adminOver(fixture.admission, fixture.backend, nil)
 	release, finished, clock := holdOneSlot(t, fixture)
 
 	refused := make(chan error, 1)

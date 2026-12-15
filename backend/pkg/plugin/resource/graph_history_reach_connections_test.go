@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -33,7 +34,7 @@ const (
 type reachRig struct {
 	*ingestRig
 	history  *sharedHistory
-	service  *GraphHistoryService
+	service  *GraphQueryService
 	admin    *GraphHistoryAdminService
 	sessions map[string]scriptedSourceOpen
 }
@@ -48,9 +49,9 @@ func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string
 		assert.Empty(t, history.sink.violations(), "every frame the ingest sent is within the bounds of the history")
 	})
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, logging.NewNop())
+		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	return &reachRig{
-		ingestRig: rig, history: history, service: NewGraphHistoryService(admission), admin: NewGraphHistoryAdminService(admission, nil),
+		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission)), admin: adminOver(admission, history, nil),
 		sessions: make(map[string]scriptedSourceOpen),
 	}
 }
@@ -132,16 +133,16 @@ func (r *reachRig) stopped(t *testing.T, connection string) {
 	}, 10*time.Second, time.Millisecond, "every type of %s is stopped", connection)
 }
 
-func reachTarget(connection string) GraphHistoryTarget {
-	return GraphHistoryTarget{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}
+func reachTarget(connection string) graphquery.Target {
+	return graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}
 }
 
-func reachPod(connection, name string, scope ...resourcev2.ScopeEntry) GraphHistoryTarget {
+func reachPod(connection, name string, scope ...resourcev2.ScopeEntry) graphquery.Target {
 	reference := resourcev2.ResourceReference{
 		Address:     resourcev2.ResourceAddress{Provider: "p1", Authority: "authority:" + connection, Type: "pods", Scope: scope, ID: name},
 		Incarnation: nil,
 	}
-	return GraphHistoryTarget{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: &reference}
+	return graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: &reference}
 }
 
 // reads is every read of the service about the pod "pod-1" and the connection, by name.
@@ -150,39 +151,39 @@ func (r *reachRig) reads(connection string) map[string]func() error {
 	target, pod := reachTarget(connection), reachPod(connection, "pod-1")
 	return map[string]func() error{
 		"find": func() error {
-			_, err := r.service.Find(ctx, GraphHistoryFindRequest{Target: target, Type: "pods"})
+			_, err := r.service.Find(ctx, graphquery.FindRequest{Target: target, Type: "pods"})
 			return err
 		},
 		"find of the nodes": func() error {
-			_, err := r.service.Find(ctx, GraphHistoryFindRequest{Target: target, Type: "nodes"})
+			_, err := r.service.Find(ctx, graphquery.FindRequest{Target: target, Type: "nodes"})
 			return err
 		},
 		"history": func() error {
-			_, err := r.service.History(ctx, GraphHistoryRequest{Target: pod})
+			_, err := r.service.History(ctx, graphquery.HistoryRequest{Target: pod})
 			return err
 		},
 		"neighbourhood": func() error {
-			_, err := r.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: pod, Up: 1, Down: 1})
+			_, err := r.service.Neighbourhood(ctx, graphquery.NeighbourhoodRequest{Target: pod, Up: 1, Down: 1})
 			return err
 		},
 		"changes": func() error {
-			_, err := r.service.Changes(ctx, GraphHistoryChangesRequest{Target: pod, Up: 1, Down: 1})
+			_, err := r.service.Changes(ctx, graphquery.ChangesRequest{Target: pod, Up: 1, Down: 1})
 			return err
 		},
 		"coverage that discovers": func() error {
-			_, err := r.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: target})
+			_, err := r.service.Coverage(ctx, graphquery.CoverageRequest{Target: target})
 			return err
 		},
 		"coverage of a unit": func() error {
-			_, err := r.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: target, Units: []GraphHistoryUnit{{Type: "pods"}}})
+			_, err := r.service.Coverage(ctx, graphquery.CoverageRequest{Target: target, Units: []graphquery.Unit{{Type: "pods"}}})
 			return err
 		},
 		"statement": func() error {
-			_, err := r.service.Statement(ctx, GraphHistoryStatementRequest{Target: target, Text: "MATCH (n) RETURN n"})
+			_, err := r.service.Statement(ctx, graphquery.StatementRequest{Target: target, Text: "MATCH (n) RETURN n"})
 			return err
 		},
 		"catalog": func() error {
-			_, err := r.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: target})
+			_, err := r.service.Catalog(ctx, graphquery.CatalogRequest{Target: target})
 			return err
 		},
 	}
@@ -245,9 +246,9 @@ func TestGraphHistoryInfoTellsAConnectionThatReachesNothingNothingOfTheEnvironme
 	}
 	ctx := context.Background()
 
-	full, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachFull}})
+	full, err := rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachFull}})
 	require.NoError(t, err)
-	restricted, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
+	restricted, err := rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, full.HistoryStart, "a connection that reaches something is told since when it can read")
@@ -281,19 +282,19 @@ func TestGraphHistoryAConnectionReadsTheTypesItObservesAndNoOthers(t *testing.T)
 	assert.Equal(t, "NOT_FOUND", codeOf(t, reads["find of the nodes"]()), "the nodes its credential cannot read are not, whatever the other connection recorded of them")
 	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}, rig.history.allowOf("find"))
 
-	hood, err := rig.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: reachPod(reachRestricted, "pod-1"), Up: 1, Down: 1})
+	hood, err := rig.service.Neighbourhood(ctx, graphquery.NeighbourhoodRequest{Target: reachPod(reachRestricted, "pod-1"), Up: 1, Down: 1})
 	require.NoError(t, err)
 	require.Len(t, hood.Nodes, 1, "the node a pod runs on is of a type it does not observe: neither it nor the link to it is returned")
 	assert.Empty(t, hood.Edges)
 	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}, rig.history.allowOf("neighbourhood"))
 
-	statement, err := rig.service.Statement(ctx, GraphHistoryStatementRequest{Target: reachTarget(reachRestricted), Text: "MATCH (n) RETURN n"})
+	statement, err := rig.service.Statement(ctx, graphquery.StatementRequest{Target: reachTarget(reachRestricted), Text: "MATCH (n) RETURN n"})
 	require.NoError(t, err)
 	assert.NotContains(t, string(statement.Envelope), "nodes/", "a statement reads nothing of the types outside the reach")
-	catalog, err := rig.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: reachTarget(reachRestricted)})
+	catalog, err := rig.service.Catalog(ctx, graphquery.CatalogRequest{Target: reachTarget(reachRestricted)})
 	require.NoError(t, err)
-	assert.Equal(t, []graphhistory.CatalogEntry{{Name: "pods", Count: 1}}, catalog.Types, "the counts of the kinds outside the reach are not told")
-	assert.Equal(t, []graphhistory.CatalogEntry{{Name: "app", Count: 1}}, catalog.LabelKeys, "nor the label keys of them")
+	assert.Equal(t, []graphquery.CatalogEntry{{Name: "pods", Count: 1}}, catalog.Types, "the counts of the kinds outside the reach are not told")
+	assert.Equal(t, []graphquery.CatalogEntry{{Name: "app", Count: 1}}, catalog.LabelKeys, "nor the label keys of them")
 }
 
 func TestGraphHistoryAMemberScopedTypeIsReadOnlyInTheScopesItsOwnSourceListed(t *testing.T) {
@@ -318,23 +319,23 @@ func TestGraphHistoryAMemberScopedTypeIsReadOnlyInTheScopesItsOwnSourceListed(t 
 	ctx := context.Background()
 	inA := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "zone", Value: "z"}}
 	inB := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "b"}, {Dimension: "zone", Value: "z"}}
-	every, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachRestricted), Type: "pods"})
+	every, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachRestricted), Type: "pods"})
 	require.NoError(t, err)
 	require.Len(t, every.Matches, 1, "a type written by the scopes its members name is read in the scopes the connection listed")
 	assert.Equal(t, "pod-a", every.Matches[0].Resource.Reference.Address.ID)
 	// From here the history answers whatever it holds, whatever the list says: what the connection did not list is refused by the host.
 	rig.history.lax = true
 	asked := rig.history.readCount()
-	_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachRestricted), Type: "pods", Scope: inB})
+	_, err = rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachRestricted), Type: "pods", Scope: inB})
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "a scope it did not list is not read, though another connection recorded it")
-	_, err = rig.service.History(ctx, GraphHistoryRequest{Target: reachPod(reachRestricted, "pod-b", inB...)})
+	_, err = rig.service.History(ctx, graphquery.HistoryRequest{Target: reachPod(reachRestricted, "pod-b", inB...)})
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err))
 	assert.Equal(t, asked, rig.history.readCount(), "the host refused both, and did not ask the history")
-	_, err = rig.service.History(ctx, GraphHistoryRequest{Target: reachPod(reachRestricted, "pod-a", inA...)})
+	_, err = rig.service.History(ctx, graphquery.HistoryRequest{Target: reachPod(reachRestricted, "pod-a", inA...)})
 	require.NoError(t, err)
 	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "zone", Value: "z"}})}},
 		rig.history.allowOf("history"), "the allow list names the scope and no other")
-	both, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	both, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	require.NoError(t, err)
 	assert.Len(t, both.Matches, 2, "the connection that listed both reads both")
 }
@@ -362,7 +363,7 @@ func TestGraphHistoryAnEnumerationThatWasNotCompleteIsNotAReach(t *testing.T) {
 				})
 			}, 10*time.Second, time.Millisecond, "the host says what it does with a type that the connection reads, and with one it follows and cannot read: it does not say it records both")
 
-			_, err := rig.service.Find(context.Background(), GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+			_, err := rig.service.Find(context.Background(), graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 
 			if test.reached {
 				require.NoError(t, err)
@@ -378,7 +379,7 @@ func TestGraphHistoryAReachEndsAtOnceWhenTheHistoryAsksForAListingAndReturnsWith
 	rig.recordFull(t)
 	rig.observes(t, reachFull, "pods")
 	ctx := context.Background()
-	_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	require.NoError(t, err)
 
 	// The history asks for the pods to be listed again, and the listing is held before the history takes it: until it is taken,
@@ -386,7 +387,7 @@ func TestGraphHistoryAReachEndsAtOnceWhenTheHistoryAsksForAListingAndReturnsWith
 	release := rig.history.hold("pods")
 	t.Cleanup(release)
 	rig.history.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}, Relist: graphhistory.RelistStale})
-	_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err = rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "the very next read finds the pods out of reach, however soon it is made")
 	assert.False(t, rig.reaches(reachFull, "pods"))
 	assert.True(t, rig.reaches(reachFull, "nodes"), "and the types that the history did not ask about are still read")
@@ -395,7 +396,7 @@ func TestGraphHistoryAReachEndsAtOnceWhenTheHistoryAsksForAListingAndReturnsWith
 	release()
 	rig.listed(t, "pods", 2)
 	require.Eventually(t, func() bool {
-		_, readErr := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+		_, readErr := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 		return readErr == nil
 	}, 10*time.Second, time.Millisecond, "a reach is computed for every read, and nothing keeps it after the listing that gave it was outdated")
 }
@@ -444,7 +445,7 @@ func TestOlderDetailsOfATypeAConnectionDoesNotObserveAreForTheHostWindowAndNotFo
 	ctx := context.Background()
 
 	// What a plugin's page is told of its connection holds nothing of the older details of a type the connection does not observe.
-	info, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
+	info, err := rig.service.Info(ctx, graphquery.InfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
 	require.NoError(t, err)
 	require.NotNil(t, info.Recording)
 	for _, recorded := range info.Recording.Types {
@@ -474,8 +475,8 @@ func TestGraphHistoryAKindThatIsNotBeingReadJustNowIsAnsweredToAskAgainAndAKindO
 	rig.ingest.connectionReady("p1", reachFull)
 	_, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
 	ctx := context.Background()
-	read := func(target GraphHistoryTarget) error {
-		_, err := rig.service.History(ctx, GraphHistoryRequest{Target: target})
+	read := func(target graphquery.Target) error {
+		_, err := rig.service.History(ctx, graphquery.HistoryRequest{Target: target})
 		return err
 	}
 	require.Eventually(t, func() bool {

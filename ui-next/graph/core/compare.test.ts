@@ -32,7 +32,7 @@ describe('the marks of a comparison', () => {
   });
 
   it('does not call a resource added or removed when what it is was not observed at the other time: that it was not there is unknown', () => {
-    const unobserved = { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 };
+    const unobserved = { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 };
     const data = compareOf(read(neighbourhood([node('widgets', 'w1', 0)], [], unobserved), B), ENDS);
 
     expect(data.marks.nodes.get(key('sprockets', 's2'))).toBeUndefined();

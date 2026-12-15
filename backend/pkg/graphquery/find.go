@@ -1,0 +1,132 @@
+package graphquery
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and name, a page at a time. The caller must
+// be able to read the type, and the scope when one is named: what it cannot read is not found, as a resource that was never recorded is not. A resource found as
+// of an instant says whether it still exists now. A find that asks for the removed resources also returns those that did not exist at the instant and had existed
+// before it, each as its last state, with the instant that state ended. Every resource of the answer is admitted again for the caller before it is returned, and
+// the answer is held to what was asked: a resource of another type or scope, or whose name does not begin with the prefix, or a removal that does not fit the
+// request, fails the whole call.
+func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest) (Matches, error) {
+	unit, err := validateFind(request)
+	if err != nil {
+		return Matches{}, err
+	}
+	c, err := h.open(ctx, OperationFind, principal, request.Target)
+	if err != nil {
+		return Matches{}, err
+	}
+	if !reaches(c.reach, unit) {
+		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+	}
+	asked := graphhistory.FindQuery{
+		Environment: c.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At),
+		Limit: request.Limit, Cursor: request.Cursor, Allow: c.reach.Allow, IncludeRemoved: request.IncludeRemoved,
+	}
+	out, err := h.reader.Find(ctx, asked)
+	if err != nil {
+		return Matches{}, c.words(ctx, err)
+	}
+	if err = checkBounds(len(out.Matches), MaxFindResults, out.Coverage, c.reach.Allow); err != nil {
+		return Matches{}, err
+	}
+	if err = checkFound(out.Matches, &asked); err != nil {
+		return Matches{}, err
+	}
+	return c.matchesOf(ctx, out)
+}
+
+// validateFind checks what a find asks before the host is asked about it, and returns the population it looks in: the type, and the key of the scope that was
+// named, which is empty for every scope.
+func validateFind(request FindRequest) (graphhistory.Unit, error) {
+	if err := ValidateTarget(request.Target, TargetConnection); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	units, err := unitsOf([]Unit{{Type: request.Type, Scope: request.Scope}})
+	if err != nil {
+		return graphhistory.Unit{}, err
+	}
+	if !ValidText(request.Prefix) {
+		return graphhistory.Unit{}, Invalid("A prefix is valid text of at most 512 bytes.")
+	}
+	if err = validateInstant(request.At); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	if err = validatePage(request.Limit, MaxFindResults, request.Cursor); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	return units[0], nil
+}
+
+// reaches reports whether a find may look in a unit. A unit that names a scope is read when the caller may read that scope. A unit of every scope is read when the
+// caller may read some scope of its type, and the history leaves out the scopes it may not: the allow list is permission, and never selection.
+func reaches(reach Reach, unit graphhistory.Unit) bool {
+	if unit.Scope != "" {
+		return unit.Within(reach.Environment, reach.Allow)
+	}
+	return slices.ContainsFunc(reach.Allow, func(population graphhistory.Population) bool {
+		return population.Environment == reach.Environment && population.Type == unit.Type
+	})
+}
+
+// checkFound refuses an answer to a find that holds what was not asked about: a resource of another environment or type, outside the scope that was named, or
+// with a name that does not begin with the prefix, and a removal that does not fit what was asked. The history is not trusted to have kept to what it was asked.
+func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) error {
+	for i := range matches {
+		match := &matches[i]
+		ref := match.Ref
+		if ref.Environment != asked.Environment || ref.Type != asked.Type || (asked.Scope != "" && ref.Scope != asked.Scope) || !strings.HasPrefix(ref.Name, asked.Prefix) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that was not asked about.")
+		}
+		if !removalFits(match, asked) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
+		}
+	}
+	return nil
+}
+
+// removalFits reports whether what a match says of its removal fits what the find asked. A resource that is not removed says nothing of one. A resource that is
+// removed was asked for, and says when its last state ended: at or before the instant that was read, when one was given, and, when it names the start of a gap
+// the end was found after, no later than that end.
+func removalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool {
+	if !match.Removed {
+		return match.RemovedAt == "" && match.RemovedGap == ""
+	}
+	removedAt, err := match.RemovedAt.Micros()
+	if err != nil || removedAt == 0 || !asked.IncludeRemoved {
+		return false
+	}
+	at, err := asked.At.Micros()
+	if err != nil || (at != 0 && removedAt > at) {
+		return false
+	}
+	gap, err := match.RemovedGap.Micros()
+	return err == nil && gap <= removedAt
+}
+
+// matchesOf names every match of the answer in the caller's terms and admits each of them again.
+func (c *call) matchesOf(ctx context.Context, out graphhistory.FindResult) (Matches, error) {
+	matches := make([]Match, 0, len(out.Matches))
+	for _, match := range out.Matches {
+		resource, err := c.resourceOf(ctx, match.Ref, "")
+		if err != nil {
+			return Matches{}, err
+		}
+		matches = append(matches, Match{Resource: resource, State: NodeState(match.State), Removed: match.Removed, RemovedAt: Instant(match.RemovedAt), RemovedGap: Instant(match.RemovedGap)})
+	}
+	page, err := c.pageOf(out.Next, out.Coverage, out.Truncation, out.Settled)
+	if err != nil {
+		return Matches{}, err
+	}
+	return Matches{Page: page, Matches: matches}, nil
+}

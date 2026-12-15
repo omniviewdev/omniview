@@ -1,4 +1,4 @@
-import { GraphHistoryClient } from '@omniviewdev/runtime/api';
+import { GraphQueryClient } from '@omniviewdev/runtime/api';
 import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
 
 // Whether recording a connection comes to anything, as the host says it. A connection that is recorded is read only as far as its own access reaches, so one whose access reaches no kind of its resources records nothing: the list of
@@ -28,7 +28,7 @@ export async function cancelledWith<Answer>(asked: Promise<Answer> & { readonly 
 }
 
 /** The host's own reading, cancelled with the signal. A request that names no plugin and no connection asks about the history as a whole. */
-export const hostAccess: AccessSource = async (plugin, connection, signal) => cancelledWith(GraphHistoryClient.Info({ pluginID: plugin, route: { connection } }), signal);
+export const hostAccess: AccessSource = async (plugin, connection, signal) => cancelledWith(GraphQueryClient.Info({ pluginID: plugin, route: { connection } }), signal);
 
 /** Why a recorded connection records nothing: its own access lets the host read no kind of it (`noAccess`), or the host will not record the kinds it can read (`cannotRecord`). */
 export type Nothing = 'noAccess' | 'cannotRecord';

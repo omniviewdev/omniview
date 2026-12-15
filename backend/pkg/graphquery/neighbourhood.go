@@ -1,0 +1,107 @@
+package graphquery
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The first node is the resource itself. Every
+// resource of the answer is admitted again for the caller before it is returned. A resource of a type, or of a scope, that the connection does not observe is not
+// returned, and nor is a relationship that reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
+// observe is answered as a resource of a type that was never recorded.
+func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal, request NeighbourhoodRequest) (Neighbourhood, error) {
+	if err := ValidateTarget(request.Target, TargetResource); err != nil {
+		return Neighbourhood{}, err
+	}
+	if err := validateNeighbourhood(request); err != nil {
+		return Neighbourhood{}, err
+	}
+	c, err := h.open(ctx, OperationNeighbourhood, principal, request.Target)
+	if err != nil {
+		return Neighbourhood{}, err
+	}
+	root := subject(c.reach.Environment, *request.Target.Reference)
+	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
+		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
+		Relationships: request.Relationships, Links: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow,
+	})
+	if err != nil {
+		return Neighbourhood{}, c.words(ctx, err)
+	}
+	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.reach.Allow); err != nil {
+		return Neighbourhood{}, err
+	}
+	if err = checkNodes(out.Nodes); err != nil {
+		return Neighbourhood{}, err
+	}
+	if len(out.Nodes) > 0 && out.Nodes[0].Ref != root {
+		return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history did not answer with the resource first.")
+	}
+	return c.neighbourhoodOf(ctx, out)
+}
+
+func validateNeighbourhood(request NeighbourhoodRequest) error {
+	if err := validateInstant(request.At); err != nil {
+		return err
+	}
+	if err := validateWalk(request.Up, request.Down, request.Relationships); err != nil {
+		return err
+	}
+	if request.MaxNodes < 0 || request.MaxNodes > MaxNeighbourhoodNodes {
+		return Invalid(fmt.Sprintf("A neighbourhood holds at most %d nodes.", MaxNeighbourhoodNodes))
+	}
+	return nil
+}
+
+// checkNodes refuses an answer with a node that is unresolved and holds a state: a resource of which the history holds no state at the instant has no
+// incarnation, and is not compared with an earlier state, so it is not historical.
+func checkNodes(nodes []graphhistory.Node) error {
+	for _, node := range nodes {
+		if node.Unresolved && (node.Incarnation != "" || node.State == graphhistory.NodeHistorical) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that is not recorded as if it were.")
+		}
+	}
+	return nil
+}
+
+// neighbourhoodOf names every node of the answer in the caller's terms and admits it again, then points each edge at its nodes. An edge whose end is not among
+// the nodes breaks the contract of the history and fails the call.
+func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.NeighbourhoodResult) (Neighbourhood, error) {
+	nodes := make([]Node, 0, len(out.Nodes))
+	position := make(map[graphhistory.Ref]int, len(out.Nodes))
+	for _, node := range out.Nodes {
+		resource, err := c.resourceOf(ctx, node.Ref, node.Incarnation)
+		if err != nil {
+			return Neighbourhood{}, err
+		}
+		position[node.Ref] = len(nodes)
+		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved})
+	}
+	edges := make([]Edge, 0, len(out.Links))
+	for i := range out.Links {
+		link := &out.Links[i]
+		held, hasHeld := position[link.Source]
+		target, hasTarget := position[link.Target]
+		if !hasHeld || !hasTarget {
+			return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
+		}
+		sense, err := storedLink(link)
+		if err != nil {
+			return Neighbourhood{}, err
+		}
+		source, end := edgeEnds(sense, held, target)
+		edges = append(edges, Edge{
+			Source: source, Target: end, Type: link.Relationship, Label: link.Label, Sense: sense, Origin: OriginStored, Via: nil,
+			From: Instant(link.From), To: Instant(link.To),
+		})
+	}
+	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
+	if err != nil {
+		return Neighbourhood{}, err
+	}
+	return Neighbourhood{Page: page, Nodes: nodes, Edges: edges}, nil
+}

@@ -65,7 +65,7 @@ func (s *GraphHistoryAdminService) maintainDetails(ctx context.Context) bool {
 	if details == nil {
 		return false
 	}
-	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
+	if !s.open(ctx) {
 		if ctx.Err() == nil {
 			details.failedAll(GraphHistoryRemovalUnavailable)
 		}
@@ -99,18 +99,7 @@ func (s *GraphHistoryAdminService) askAboutTypes(ctx context.Context, details *G
 func (s *GraphHistoryAdminService) holds(ctx context.Context, probe detailsProbe) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.readTimeout)
 	defer cancel()
-	population := graphhistory.Population{Environment: probe.environment, Type: probe.typ, Scope: ""}
-	result, err := s.backend.Find(ctx, graphhistory.FindQuery{
-		Environment: probe.environment, Type: probe.typ, Scope: "", Prefix: "", Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""},
-		At: probe.at, Limit: 1, Cursor: "", Allow: []graphhistory.Population{population}, IncludeRemoved: true,
-	})
-	if errors.Is(err, graphhistory.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return len(result.Matches) > 0 || result.Next != "", nil
+	return s.hub.Holds(ctx, probe.environment, probe.typ, probe.at)
 }
 
 // removeDetails does the removals the person chose, one step after another, each followed by a pause, until none is left that can go
@@ -172,7 +161,7 @@ func (s *GraphHistoryAdminService) removalStep(ctx context.Context, details *Gra
 			return removalWaiting, 0
 		}
 		flushCtx, cancelFlush := context.WithTimeout(ctx, s.redactTimeout)
-		err := s.backend.Flush(flushCtx)
+		err := s.store.Flush(flushCtx)
 		cancelFlush()
 		if err != nil {
 			return s.removalFailure(ctx, details, pass, err), 0
@@ -184,7 +173,7 @@ func (s *GraphHistoryAdminService) removalStep(ctx context.Context, details *Gra
 	}
 	began := s.clock.Now()
 	stepCtx, cancel := context.WithTimeout(ctx, s.redactTimeout)
-	result, err := s.backend.Redact(stepCtx, graphhistory.RedactRequest{
+	result, err := s.store.Redact(stepCtx, graphhistory.RedactRequest{
 		Population:  graphhistory.Population{Environment: pass.key.environment, Type: pass.key.typ, Scope: ""},
 		Before:      pass.before,
 		MaxVersions: graphhistory.DefaultRedactVersions,

@@ -256,10 +256,10 @@ describe('the notes about an answer', () => {
   });
 
   it('say which kinds were not observed, by the names the page gives them, and that there are others when the history named more', async () => {
-    const some = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: 'a=1' }, { env: 'e1', kind: 'widgets', scope: 'a=2' }], unobserved_total: 2 } }));
+    const some = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'a=1' }, { connection: 'e1', kind: 'widgets', scope: 'a=2' }], unobserved_total: 2 } }));
     expect(statementNotesOf(some.model.getSnapshot())[0]).toMatchObject({ id: 'partial', tone: 'warning', message: 'Widget was not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.' });
 
-    const more = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: 'a=1' }], unobserved_total: 40 } }));
+    const more = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'a=1' }], unobserved_total: 40 } }));
     expect(statementNotesOf(more.model.getSnapshot())[0]?.message).toContain('Widget and others were not observed');
 
     const unnamed = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true } }));

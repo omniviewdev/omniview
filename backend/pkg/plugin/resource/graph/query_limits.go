@@ -1,8 +1,10 @@
 package graph
 
-import resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
 
-const MaxResultItems = 10000
 const MaxResultBytes = 8 << 20
 
 // resultBudget bounds DTOs, traversal bookkeeping and conservative JSON/key
@@ -35,7 +37,7 @@ func (b *resultBudget) reserve(size int) error {
 func (b *resultBudget) node(node GraphNode) error { return b.reserve(nodeResultBytes(node)) }
 
 func (b *resultBudget) edge(edge GraphEdge) error {
-	if b.items >= MaxResultItems {
+	if b.items >= graphquery.MaxRelated {
 		return resource.NewError("RESOURCE_LIMIT", "Graph result edge limit reached.")
 	}
 	if err := b.reserve(128 + 6*(len(edge.Type)+len(edge.Label)) + nodeResultBytes(edge.Source) + nodeResultBytes(edge.Target)); err != nil {

@@ -197,6 +197,32 @@ describe('the Graph page, told nothing', () => {
     expect(counts(made).history).toBe(before.history + 1);
   });
 
+  it('has no timer pending and makes no call across several minutes once its first reads have settled', async () => {
+    const made = await explored();
+    await pass(1_000);
+    const before = counts(made);
+
+    for (let minute = 0; minute < 5; minute += 1) {
+      await pass(60_000);
+      expect(vi.getTimerCount(), 'nothing waits to read').toBe(0);
+    }
+
+    expect(counts(made)).toEqual(before);
+  });
+
+  it('makes the reads a signal of the host calls for, once, and nothing else', async () => {
+    const made = await explored();
+    await pass(1_000);
+    const before = counts(made);
+    const delta = (): Record<string, number> => Object.fromEntries(Object.entries(counts(made)).map(([name, count]) => [name, count - (before[name] ?? 0)]).filter(([, count]) => count !== 0));
+
+    await tells(made);
+    await pass(60_000);
+
+    expect(delta(), 'the signal is for the data: what is drawn is read again, once').toEqual({ neighbourhood: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('invalidates a pinned action cursor on a recording change and drops reads from before a clear', async () => {
     const made = await pinnedActions();
     await act(async () => {

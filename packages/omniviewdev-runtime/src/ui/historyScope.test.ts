@@ -45,7 +45,7 @@ describe('a resource’s keys', () => {
 });
 
 describe('the populations a read did not observe', () => {
-  const population = (type: string, scope: string): GraphHistoryPopulation => ({ environment: 'env', type, scope });
+  const population = (type: string, scope: string): GraphHistoryPopulation => ({ type, scope });
 
   it('hold a resource of their type in their scope, and an empty scope holds every scope of the type', () => {
     const missing = unobservedSet([population('widgets', 'region=checkout'), population('sprockets', '')]);

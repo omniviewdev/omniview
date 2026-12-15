@@ -113,7 +113,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
       Compact: async () => undefined,
       CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
     },
-    GraphHistoryClient: {
+    GraphQueryClient: {
       // The history holds 1.9 GiB of the 2 GiB it may, since March, so it is near its limit; c5 is not connected.
       Info: async (request: { readonly route: { readonly connection: string } }) => {
         const usage = { fileBytes: 0, logBytes: 0, usedBytes: 1900 * 1_048_576, freeBytes: 0, historyStart: MARCH };

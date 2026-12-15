@@ -50,7 +50,7 @@ export type GraphHistoryInfo = {
 /** How soon the history writes what the host reports: `live` as it changes, the default, or `economy`, holding changes and writing the last state of what changed, which is smaller and later. One setting for every connection. */
 export type GraphHistoryPromptness = 'live' | 'economy' | '';
 
-/** What a window asks the host to tell it of (`GraphHistoryClient.Subscribe`): the changes of one connection's history, or, naming none, the recording and the record of every connection. */
+/** What a window asks the host to tell it of (`GraphQueryClient.Subscribe`): the changes of one connection's history, or, naming none, the recording and the record of every connection. */
 export type GraphHistorySubscribeRequest = {
   /**
    * The connection. Left out by a window that follows the recording and the record of every connection: a route is decoded as a route of the host, which has a connection, so `route: { connection: '' }` is refused as an invalid request before the call is made
@@ -275,7 +275,7 @@ export type GraphHistoryRequest = {
   readonly target: GraphHistoryTarget;
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
-  /** At most 500 versions or 200 action runs. The host's default applies when it is zero. */
+  /** At most 1000 versions or 200 action runs. The host's default applies when it is zero. */
   readonly limit?: number;
   readonly cursor?: string;
 };
@@ -434,8 +434,8 @@ export type GraphHistoryResource = {
   readonly addressKey: string;
 };
 
-/** A population: the resources of one type in one scope of one environment. */
-export type GraphHistoryPopulation = { readonly environment: string; readonly type: string; readonly scope: string };
+/** A population: the resources of one type in one scope. */
+export type GraphHistoryPopulation = { readonly type: string; readonly scope: string };
 
 /** Which bound cut an answer. */
 export type GraphHistoryCause = 'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' | 'scan';
@@ -688,7 +688,7 @@ export type GraphHistoryDiagnostic = { readonly message: string; readonly line: 
 /**
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
  * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
- * know: the version is 1, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
+ * know: the version is 2, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
  * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character). A node or an
  * edge of the envelope's graph whose time the history noticed only after a gap carries the start of that gap (`valid_from_gap`,
  * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.

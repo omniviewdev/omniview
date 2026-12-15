@@ -32,7 +32,7 @@ One environment, `estate`, in a reference that keeps its own logical clock.
 
 The reads start from `node-00`. A neighbourhood of depth 1 holds 193 nodes. A neighbourhood of depth 2 reaches more than the seam's cap of 250 nodes and is cut at the cap. The instant 7 days back is 7 days before the end of the last day. Changes read the last 24 hours up to 2 steps up from the node, in pages of the default 200.
 
-The dataset is built by `newEstate` in `backend/pkg/graphhistory/graphhistorytest/bench_test.go`.
+The dataset is built by `newEstate` in `backend/pkg/graphquery/bench_test.go`.
 
 ## Budgets and baselines
 
@@ -40,24 +40,24 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 
 | Read or path | Budget (p95) | Baseline today | Measured by, or why it is not measurable today |
 | --- | --- | --- | --- |
-| Hub overhead per read (reach, locate, translate) | 2 ms, and under 10% of the read | Not measurable today | There is no hub yet. The code it replaces, `GraphHistoryService`, is timed by the benchmarks in `backend/pkg/plugin/resource/graph_history_read_bench_test.go`, over that package's in-memory fake history. They report means only: a neighbourhood of 10 resources costs the host 0.043 ms, 100 resources 0.38 ms, 250 resources 1.04 ms, and 250 resources over 300 namespaces 1.39 ms. For 100 resources a changes read costs 0.46 ms, a find 0.45 ms, a statement 0.76 ms and a history 0.007 ms. The share of a read needs a store-backed read and is not recorded. |
+| Hub overhead per read (reach, locate, translate) | 2 ms, and under 10% of the read | 0.002 to 0.52 (p95 0.005 to 0.85) for the history, the neighbourhoods, the changes, the action runs and the finds; 0.79 (p95 0.69) for `Statement/names`; 6.96 (p95 8.19) for `Statement/relationships`. Local approximation, 2-CPU container on Apple arm64, median of 5. | The leaf `hub` minus the leaf `seam` of each read of `BenchmarkGraphRead` (`backend/pkg/graphquery/bench_test.go`), over the same dataset. The hub reads through `fixedInfo`: the reference's own `Info` scans the whole dataset and takes 1.02 (p95 1.25) ms (`Info/seam`), the hub asks it once for each read, and a store whose `Info` costs that much adds it to every read. Over the 2 ms: `Statement/relationships`, where the rewrite of the envelope makes 85,619 allocations against 11,447 for the read. Under 10% of the read: only the changes (5% and none). Over it: the history (13% to 15%), the neighbourhoods (37% to 40%), the finds (96% of a read that takes 0.003 ms), `Statement/names` (18%), `Statement/relationships` (89%) and the action runs (26%). Those shares are of a reference that answers in microseconds, and are not measured against a store. |
 | Link resolution per read, up to 250 nodes | 15 ms | Not measurable today | The seam carries no keys and no links, and nothing in the host resolves one. |
-| History, one page of 50 versions | 10 ms | 0.033 (0.022) | `History/page=50`, a resource of 1,000 versions. |
-| History, 1,000 versions with a field projection (check runs) | 50 ms | Not measurable today | The seam has no field projection, and a page holds at most 1,000 versions (it held 500 when this was measured). For scale only, a page of 500 versions takes 0.54 (0.23) in `History/page=500`. It is a page, not the 1,000 versions with a projection. |
-| Neighbourhood, depth 2, 250 nodes, now | 50 ms | 3.95 (1.57) | `Neighbourhood/now/depth=2`. Depth 1, 193 nodes, takes 1.76 (0.96) in `Neighbourhood/now/depth=1`. |
-| Neighbourhood with links on | 1.3 times the same read without links | Not measurable today | The seam carries no links. The read without links is the row above: 3.95 ms. |
-| Neighbourhood at an instant 7 days back | 100 ms | 3.17 (1.38) | `Neighbourhood/at-7d/depth=2`, after the week of churn described above. The reference holds its history in memory, so it does not show the extra pages that a store reads for a churny hub. |
+| History, one page of 50 versions | 10 ms | 0.018 (0.013) | `History/page=50/seam`, a resource of 1,000 versions. |
+| History, 1,000 versions with a field projection (check runs) | 50 ms | Not measurable today | The seam has no field projection, and a page holds at most 1,000 versions. A page of 1,000 versions without a projection takes 0.42 (0.26) in `History/page=1000/seam`. |
+| Neighbourhood, depth 2, 250 nodes, now | 50 ms | 1.28 (0.82) | `Neighbourhood/now/depth=2/seam`. Depth 1, 193 nodes, takes 0.79 (0.53) in `Neighbourhood/now/depth=1/seam`. |
+| Neighbourhood with links on | 1.3 times the same read without links | Not measurable today | The seam carries no links. The read without links is the row above: 1.28 ms. |
+| Neighbourhood at an instant 7 days back | 100 ms | 1.22 (0.83) | `Neighbourhood/at-7d/depth=2/seam`, after the week of churn described above. The reference holds its history in memory, so it does not show the extra pages that a store reads for a churny hub. |
 | Neighbourhood across 4 connections | 1.5 times the single-connection number | Not measurable today | A query names one root in one environment, and no read crosses environments. The single-connection number is the neighbourhood row above. |
 | Linked, 50 roots, depth 1 (list columns, extension rows) | 100 ms | Not measurable today | No read of linked resources exists. |
 | Extension linked read for one subject | 50 ms | Not measurable today | No linked read for extensions exists. |
 | Relationships section with links | 100 ms | Not measurable today | The section does not read links yet. |
-| Find, live / with removed resources | 20 ms / 50 ms | 0.006 (0.005) / 0.006 (0.006) | `Find/live` and `Find/with-removed`: the first page of 50 of the pods whose name starts with `pod-0`. The reference answers from a sorted index in memory, so this is the floor of a find. |
+| Find, live / with removed resources | 20 ms / 50 ms | 0.005 (0.003) / 0.005 (0.003) | `Find/live/seam` and `Find/with-removed/seam`: the first page of 50 of the pods whose name starts with `pod-0`. The reference answers from a sorted index in memory, so this is the floor of a find. |
 | Find by exclusive key / shared key, first page | 30 ms / 100 ms | Not measurable today | The seam carries no keys. |
 | Palette identifier search | 50 ms | Not measurable today | No identifier search exists. A find matches the name prefix of one type in one environment. |
 | Path, up to 6 hops / with links | 50 ms / 75 ms | Not measurable today | The seam has no Path read. |
-| Changes, 24 hours, 2 hops, first page / each next page | 200 ms / 50 ms | 13.8 (6.37) / 19.2 (7.40) | `Changes/first-page` and `Changes/next-page`. The next page is the sixth, asked by its cursor. The reference gathers the whole window for each page, so a later page costs about what the first does. |
+| Changes, 24 hours, 2 hops, first page / each next page | 200 ms / 50 ms | 10.4 (5.37) / 8.45 (4.61) | `Changes/first-page/seam` and `Changes/next-page/seam`. The next page is the sixth, asked by its cursor. The reference gathers the whole window for each page, so a later page costs about what the first does. |
 | Diff, 24 hours | 100 ms | Not measurable today | The seam has no Diff read. |
-| Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 18.5 (5.90) and 3.69 (1.56) | `Statement/names`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
+| Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 7.20 (3.64) and 1.45 (0.90) | `Statement/names/seam`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
 | Live fallback, neighbourhood depth 2, a 10,000-resource connection | 100 ms | Not measurable today | No live fallback read exists. |
 | Live key index at the Large estate | 48 MiB | Not measurable today | There are no keys and no index. |
 | Ingest with keys | under 5% more CPU than without | Not measurable today | Nothing derives keys at ingest, so there is no side with keys to compare with. The side without keys is timed: 2,612 ns for each member of the whole projection (`BenchmarkGraphIngest/project`, 3,200 members of the estate-eks-small shapes), in [`docs/links/BASELINE.md`](../links/BASELINE.md). |
@@ -66,28 +66,30 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Agent tool result | 32 KiB by default | Not measurable today | There is no agent tool for the graph and no output budget package. |
 | Graph page, applying a delta of 20 changes | 16 ms to re-render, 0 nodes moved | Not measured here | The benchmarks of this change are Go benchmarks. The page's vitest bench joins the existing nightly `render-bench` run when the delta is applied by the page. |
 
-One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.17 (0.095) ms in `ActionRuns/page=50`.
+One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.089 (0.051) ms in `ActionRuns/page=50/seam`.
 
 ## Measurements
 
-The reference, from `BenchmarkGraphRead` in `backend/pkg/graphhistory/graphhistorytest/bench_test.go`. The brackets are the lowest and the highest of the 5 samples.
+The reference and the hub over it, from `BenchmarkGraphRead` in `backend/pkg/graphquery/bench_test.go`: the median of 5 samples, in a 2-CPU container on Apple arm64 (a local approximation), in milliseconds. The overhead is the hub minus the seam.
 
-| Leaf | Mean, ms | p95, ms | B/op | allocs/op |
-| --- | --- | --- | --- | --- |
-| `History/page=50` | 0.022 (0.019 to 0.026) | 0.033 (0.031 to 0.035) | 32,328 | 406 |
-| `History/page=500` | 0.230 (0.224 to 0.259) | 0.543 (0.489 to 0.631) | 326,664 | 4,006 |
-| `Neighbourhood/now/depth=1` | 0.958 (0.870 to 0.988) | 1.757 (1.692 to 2.300) | 367,632 | 852 |
-| `Neighbourhood/now/depth=2` | 1.573 (1.268 to 1.757) | 3.954 (2.469 to 4.225) | 512,928 | 1,029 |
-| `Neighbourhood/at-7d/depth=2` | 1.375 (1.130 to 1.723) | 3.173 (1.772 to 3.559) | 515,120 | 1,166 |
-| `Find/live` | 0.005 (0.004 to 0.005) | 0.006 (0.005 to 0.006) | 6,304 | 8 |
-| `Find/with-removed` | 0.006 (0.005 to 0.007) | 0.006 (0.006 to 0.007) | 6,400 | 14 |
-| `Changes/first-page` | 6.374 (5.978 to 7.947) | 13.844 (11.933 to 26.024) | 4,638,664 | 8,289 |
-| `Changes/next-page` | 7.401 (6.777 to 10.938) | 19.172 (12.948 to 32.965) | 4,638,729 | 8,290 |
-| `Statement/names` | 5.903 (4.498 to 6.249) | 18.457 (12.544 to 20.028) | 6,469,103 | 7,078 |
-| `Statement/relationships` | 1.557 (1.151 to 1.922) | 3.691 (1.827 to 5.346) | 1,231,290 | 10,225 |
-| `ActionRuns/page=50` | 0.095 (0.077 to 0.099) | 0.172 (0.155 to 0.185) | 21,992 | 68 |
+| Leaf | Seam mean | Seam p95 | Hub mean | Hub p95 | Overhead mean | Overhead p95 | Share of the hub's read | Hub B/op | Hub allocs/op |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `History/page=50` | 0.013 | 0.018 | 0.016 | 0.024 | 0.002 | 0.005 | 15% | 42,920 | 412 |
+| `History/page=1000` | 0.258 | 0.420 | 0.296 | 0.514 | 0.038 | 0.094 | 13% | 850,144 | 8,008 |
+| `Neighbourhood/now/depth=1` | 0.534 | 0.785 | 0.891 | 1.350 | 0.357 | 0.565 | 40% | 745,654 | 6,275 |
+| `Neighbourhood/now/depth=2` | 0.820 | 1.280 | 1.336 | 2.133 | 0.516 | 0.853 | 39% | 1,019,138 | 8,049 |
+| `Neighbourhood/at-7d/depth=2` | 0.831 | 1.220 | 1.314 | 1.992 | 0.483 | 0.771 | 37% | 1,021,334 | 8,186 |
+| `Find/live` | 0.003 | 0.005 | 0.075 | 0.117 | 0.072 | 0.112 | 96% | 87,545 | 1,423 |
+| `Find/with-removed` | 0.003 | 0.005 | 0.084 | 0.131 | 0.081 | 0.126 | 96% | 87,641 | 1,429 |
+| `Changes/first-page` | 5.367 | 10.430 | 5.650 | 11.173 | 0.283 | 0.743 | 5% | 6,413,534 | 11,210 |
+| `Changes/next-page` | 4.610 | 8.445 | 4.434 | 8.152 | none | none | none | 6,413,609 | 11,211 |
+| `Statement/names` | 3.641 | 7.200 | 4.426 | 7.885 | 0.785 | 0.685 | 18% | 9,487,655 | 28,570 |
+| `Statement/relationships` | 0.901 | 1.451 | 7.859 | 9.644 | 6.958 | 8.192 | 89% | 8,740,306 | 85,619 |
+| `ActionRuns/page=50` | 0.051 | 0.089 | 0.070 | 0.110 | 0.018 | 0.020 | 26% | 35,328 | 129 |
 
-The host service that the hub replaces, from `backend/pkg/plugin/resource/graph_history_read_bench_test.go` (`BenchmarkGraphHistoryNeighbourhood` and `BenchmarkGraphHistoryReads`), on the same machine, the same day and the same flags, while the host load average was 4.6. These report means only.
+The reference's own `Info` (`Info/seam`) takes 1.016 ms (p95 1.249) because it scans the dataset to say how large it is. The hub asks `Info` once for each read, and in these leaves it reads through `fixedInfo`, which answers from what `Info` said once.
+
+The host service that the hub replaced, as it was measured before, from `backend/pkg/plugin/resource/graph_history_read_bench_test.go` (now `graph_query_read_bench_test.go`: `BenchmarkGraphQueryNeighbourhood` and `BenchmarkGraphQueryReads`), on the same machine, the same day and the same flags, while the host load average was 4.6. These report means only.
 
 | Benchmark | Mean, ms | B/op | allocs/op |
 | --- | --- | --- | --- |
@@ -107,22 +109,22 @@ The host service that the hub replaces, from `backend/pkg/plugin/resource/graph_
 ## Run them
 
 ```sh
-GOWORK=off go test -run '^$' -bench GraphRead -benchmem ./backend/pkg/graphhistory/graphhistorytest/
+GOWORK=off go test -run '^$' -bench GraphRead -benchmem ./backend/pkg/graphquery/
 ```
 
 That gives a quick local figure. To record a baseline, build the test binary for the container and run it with the flags above:
 
 ```sh
-GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o /tmp/graphhistorytest.test ./backend/pkg/graphhistory/graphhistorytest
-docker run --rm --cpus 2 -e GOMAXPROCS=2 -v /tmp:/out <go image> /out/graphhistorytest.test \
-  -test.short '-test.run=^$' -test.count=5 -test.benchtime=500ms -test.benchmem -test.cpu=2 '-test.bench=^(BenchmarkGraphRead)$'
+GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -tags server -c -o /tmp/graphquery.test ./backend/pkg/graphquery
+docker run --rm --cpus 2 -e GOMAXPROCS=2 -v /tmp:/out <a linux/arm64 image> /out/graphquery.test \
+  -test.short '-test.run=^$' -test.count=5 -test.benchtime=300ms -test.benchmem -test.cpu=2 '-test.bench=^(BenchmarkGraphRead)$'
 ```
 
 Run one measurement at a time on a machine. When a row of this table becomes measurable, add its leaf to `BenchmarkGraphRead` or to the benchmarks of the hub, and replace "Not measurable today" with the figure and the commit.
 
 ## The nightly run
 
-The leaves of `BenchmarkGraphRead` are not yet rows of the nightly `action-performance` run. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain these benchmarks, so a row listed before the pin moves would fail the run. The rows join `scripts/ci/action-benchmarks.sh` and `scripts/ci/action-benchmarks.test.mjs` in the change that moves the pin, and from then on `scripts/ci/action-budgets.mjs` fails the run when the median of a row regresses by more than 10%.
+The leaves of `BenchmarkGraphRead` (in `backend/pkg/graphquery`, each with the leaves `seam` and `hub`) are not yet rows of the nightly `action-performance` run. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain these benchmarks, so a row listed before the pin moves would fail the run. The rows join `scripts/ci/action-benchmarks.sh` and `scripts/ci/action-benchmarks.test.mjs` in the change that moves the pin, and from then on `scripts/ci/action-budgets.mjs` fails the run when the median of a row regresses by more than 10%.
 
 ## For graph-store
 

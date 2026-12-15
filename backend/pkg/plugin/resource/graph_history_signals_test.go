@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
@@ -581,16 +582,16 @@ func TestGraphHistoryChangedPayloadCarriesNoInstantNoCountAndNoPopulation(t *tes
 }
 
 func TestGraphHistoryASubscriptionNamesAConnectionAndALoad(t *testing.T) {
-	named := GraphHistoryTarget{PluginID: signalPlugin, Route: historyConnection().Route, Reference: nil}
+	named := graphquery.Target{PluginID: signalPlugin, Route: historyConnection().Route, Reference: nil}
 	long := strings.Repeat("x", maxGraphHistoryLoad+1)
 	for name, test := range map[string]struct {
 		request GraphHistorySubscribeRequest
 		valid   bool
 	}{
 		"a connection with data":      {GraphHistorySubscribeRequest{Target: named, Data: true, Load: "a", Replaces: ""}, true},
-		"every connection, no data":   {GraphHistorySubscribeRequest{Target: GraphHistoryTarget{}, Data: false, Load: "a", Replaces: "b"}, true},
-		"data of no connection":       {GraphHistorySubscribeRequest{Target: GraphHistoryTarget{}, Data: true, Load: "a", Replaces: ""}, false},
-		"a plugin and no connection":  {GraphHistorySubscribeRequest{Target: GraphHistoryTarget{PluginID: signalPlugin}, Data: false, Load: "a", Replaces: ""}, false},
+		"every connection, no data":   {GraphHistorySubscribeRequest{Target: graphquery.Target{}, Data: false, Load: "a", Replaces: "b"}, true},
+		"data of no connection":       {GraphHistorySubscribeRequest{Target: graphquery.Target{}, Data: true, Load: "a", Replaces: ""}, false},
+		"a plugin and no connection":  {GraphHistorySubscribeRequest{Target: graphquery.Target{PluginID: signalPlugin}, Data: false, Load: "a", Replaces: ""}, false},
 		"no load":                     {GraphHistorySubscribeRequest{Target: named, Data: true, Load: "", Replaces: ""}, false},
 		"a load that is too long":     {GraphHistorySubscribeRequest{Target: named, Data: true, Load: long, Replaces: ""}, false},
 		"a load of control letters":   {GraphHistorySubscribeRequest{Target: named, Data: true, Load: "a\nb", Replaces: ""}, false},
@@ -618,7 +619,7 @@ func holdOneSlot(t *testing.T, fixture historyFixture) (func(), <-chan error, *i
 	}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+		_, err := fixture.service.History(context.Background(), graphquery.HistoryRequest{Target: historyTarget("web-0")})
 		finished <- err
 	}()
 	<-entered
@@ -631,7 +632,7 @@ func TestGraphHistoryACallPastItsConcurrencyBoundWaitsForASlotBeforeItIsRefused(
 
 	refused := make(chan error, 1)
 	go func() {
-		_, err := fixture.service.Catalog(context.Background(), GraphHistoryCatalogRequest{Target: historyConnection()})
+		_, err := fixture.service.Catalog(context.Background(), graphquery.CatalogRequest{Target: historyConnection()})
 		refused <- err
 	}()
 	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond)
@@ -649,7 +650,7 @@ func TestGraphHistoryACallPastItsConcurrencyBoundWaitsForASlotBeforeItIsRefused(
 	assert.Equal(t, "RESOURCE_LIMIT", codeOf(t, <-refused), "no slot was let go in that time")
 	release()
 	require.NoError(t, <-finished)
-	_, err := fixture.service.Catalog(context.Background(), GraphHistoryCatalogRequest{Target: historyConnection()})
+	_, err := fixture.service.Catalog(context.Background(), graphquery.CatalogRequest{Target: historyConnection()})
 	assert.NotEqual(t, "RESOURCE_LIMIT", codeOfOrEmpty(err), "the slot is free again once the call ends")
 }
 
@@ -659,7 +660,7 @@ func TestGraphHistoryACallThatWaitsForASlotTakesOneThatIsLetGoInTime(t *testing.
 
 	taken := make(chan error, 1)
 	go func() {
-		_, err := fixture.service.Catalog(context.Background(), GraphHistoryCatalogRequest{Target: historyConnection()})
+		_, err := fixture.service.Catalog(context.Background(), graphquery.CatalogRequest{Target: historyConnection()})
 		taken <- err
 	}()
 	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond)
@@ -708,7 +709,7 @@ func TestGraphHistoryTakingAndLettingGoOfAnInterestWaitForNoSlot(t *testing.T) {
 		fixture.service.slots <- struct{}{}
 	}
 	ctx := context.Background()
-	named := GraphHistoryTarget{PluginID: signalPlugin, Route: historyConnection().Route, Reference: nil}
+	named := graphquery.Target{PluginID: signalPlugin, Route: historyConnection().Route, Reference: nil}
 	named.Route.Connection = "north"
 
 	id, err := fixture.service.Subscribe(ctx, GraphHistorySubscribeRequest{Target: named, Data: true, Load: "load-a", Replaces: ""})

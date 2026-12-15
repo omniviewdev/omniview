@@ -404,7 +404,7 @@ func TestWhatTheRecordSaysOfAClearingForEachConnectionItIsAbout(t *testing.T) {
 	cleared := clearOfConnection(record, "acme", "east")
 	assert.Equal(t, GraphHistoryCleared, cleared.State)
 	assert.Equal(t, 703, cleared.Removed)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(2)), cleared.Finished)
+	assert.Equal(t, boundInstantOf(detailsAt(2)), cleared.Finished)
 	assert.Empty(t, cleared.Failure)
 	assert.False(t, cleared.Compacted, "the bytes of what was deleted may still be in the files")
 

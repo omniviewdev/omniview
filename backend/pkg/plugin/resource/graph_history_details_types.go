@@ -1,6 +1,6 @@
 package resource
 
-import "github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+import "github.com/omniviewdev/omniview/backend/pkg/graphquery"
 
 // GraphHistoryOlderDetailsState says what stands of the details that the host recorded of a type before its plugin declared the
 // type sensitive. The history keeps them until the host is asked to remove them, and the host asks the person first: nothing
@@ -59,17 +59,17 @@ type GraphHistoryOlderDetails struct {
 	Recorded GraphHistoryDetails `json:"recorded,omitempty"`
 	// Stopped is the instant from which the host records no details of the type, empty when it cannot say. What it recorded
 	// before is what this is about.
-	Stopped graphhistory.Instant `json:"stopped"`
+	Stopped graphquery.Instant `json:"stopped"`
 	// Decided is the instant the person chose: to keep the details, or to remove them. It is empty while the state is awaiting.
-	Decided graphhistory.Instant `json:"decided"`
+	Decided graphquery.Instant `json:"decided"`
 	// Before is the instant a removal removes the details recorded before: the versions that began before it. It is empty until the
 	// removal has begun.
-	Before graphhistory.Instant `json:"before"`
+	Before graphquery.Instant `json:"before"`
 	// Removed is the number of versions that have lost their details to a removal, so far or in all. A removal that finds none
 	// to remove says zero.
 	Removed int `json:"removed"`
 	// Finished is the instant a removal ended. It is empty until the state is removed.
-	Finished graphhistory.Instant `json:"finished"`
+	Finished graphquery.Instant `json:"finished"`
 	// Failure says why a removal that is not finished stopped, and is empty when it did not.
 	Failure GraphHistoryRemovalFailure `json:"failure,omitempty"`
 	// Compacted is true when the history was compacted after the removal ended, so that the removed details are gone from its
@@ -107,14 +107,14 @@ type GraphHistoryOlderDetailsQuestion struct {
 	// Type is the type token.
 	Type string `json:"type"`
 	// Stopped is the Stopped of the older details that were shown, empty when they said none.
-	Stopped graphhistory.Instant `json:"stopped"`
+	Stopped graphquery.Instant `json:"stopped"`
 }
 
 // GraphHistoryOlderDetailsDecision says what a person chooses for the older details of some types of one connection. The questions
 // are the ones the person was shown: a type that is not among them is not decided, whatever its state is by then.
 type GraphHistoryOlderDetailsDecision struct {
 	// Target names the connection. A connection is required, and a resource is not allowed.
-	Target GraphHistoryTarget `json:"target"`
+	Target graphquery.Target `json:"target"`
 	// Types are the questions the choice is for, at least one and at most as many types as the host keeps of one connection.
 	Types []GraphHistoryOlderDetailsQuestion `json:"types"`
 }

@@ -5,7 +5,7 @@ import { isRecord, isStrings } from './wire';
 // graph of the resources and relationships the rows name, and the meta, which says how far to trust the answer and which instant it is as of. A part that is not what the seam says makes the whole answer unreadable (`undefined`): the page says
 // so, and never draws what it could not read as an empty table. A member it does not know is ignored, as the seam says a reader does.
 
-export const ENVELOPE_VERSION = 1;
+export const ENVELOPE_VERSION = 2;
 
 /**
  * A time of a state that the history noticed only after a gap in what it observed: the state began (or ended) some time after `after`, the start of the gap, and no later than `by`, the instant the history noticed it. Both are microseconds

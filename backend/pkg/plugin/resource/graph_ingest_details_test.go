@@ -69,7 +69,7 @@ func TestIngestNotesHowItRecordsTheDetailsOfEachTypeAndAsksWhenARecordedTypeBeco
 	older := podsOlderDetails(rig)
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, older.State, "the person is asked")
 	assert.Equal(t, GraphHistoryDetailsRecorded, older.Recorded)
-	assert.Equal(t, graphhistory.InstantOf(rig.clock.Now()), older.Stopped, "from the moment the host began to record none")
+	assert.Equal(t, boundInstantOf(rig.clock.Now()), older.Stopped, "from the moment the host began to record none")
 	assert.Nil(t, rig.ingest.details.olderOf("p1", "conn-1", "nodes"), "a type that did not change is not asked about")
 	rig.waitFrames(t, "the type is listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
 	assert.Empty(t, rig.sink.of("part", "pods")[1].upserts[0].Labels, "and nothing of its details is recorded from then on")

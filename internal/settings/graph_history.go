@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -39,7 +40,6 @@ const (
 	// step, and the most is the deepest read the history answers.
 	defaultGraphHistoryDepth = 2
 	minGraphHistoryDepth     = 1
-	maxGraphHistoryDepth     = 5
 
 	// How long the history is kept, and how large it may grow. The size is the part of the file that holds data, which the
 	// host keeps under the limit by deleting the oldest history first.
@@ -141,7 +141,7 @@ var GraphHistory = settings.Category{
 			Type:        settings.Integer,
 			Default:     defaultGraphHistoryDepth,
 			Validator: terminalWholeNumber("graph_history_depth", "Enter a whole number of steps from 1 to 5.",
-				minGraphHistoryDepth, maxGraphHistoryDepth),
+				minGraphHistoryDepth, graphquery.MaxNeighbourhoodDepth),
 		},
 		settingGraphHistoryRetention: {
 			ID:          settingGraphHistoryRetention,
@@ -318,7 +318,7 @@ func (r GraphHistoryReader) Enabled(plugin, connection string) bool {
 // or is out of its bounds, is the default: a host without the category has no say.
 func (r GraphHistoryReader) NeighbourhoodDepth() int {
 	depth, err := r.provider.GetInt(graphHistoryDepthID)
-	if err != nil || depth < minGraphHistoryDepth || depth > maxGraphHistoryDepth {
+	if err != nil || depth < minGraphHistoryDepth || depth > graphquery.MaxNeighbourhoodDepth {
 		return defaultGraphHistoryDepth
 	}
 	return depth

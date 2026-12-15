@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -45,8 +46,8 @@ func (c *ingestConnection) decided() (ingestPlan, map[string]graphhistory.Enviro
 // read about a kind of its plan that it does not observe now is told as one to ask again, and any other as one about a type that
 // was never recorded. The provider of the route and the authority of a type are those of its binding (see [routeBinding]), which
 // the plugin is asked for when it has changed and not at every call; what a connection observes is read from its sources at every call.
-func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, target GraphHistoryTarget) (graphHistoryReach, error) {
-	var none graphHistoryReach
+func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, target graphquery.Target) (graphquery.Reach, error) {
+	var none graphquery.Reach
 	if g == nil || g.ctrl == nil {
 		return none, noGraphHistoryError()
 	}
@@ -85,7 +86,7 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 	if len(allow) == 0 {
 		return none, noGraphHistoryError()
 	}
-	return graphHistoryReach{Environment: environment, Allow: allow, Locate: graphHistoryLocator(target, binding.provider, environment, authorities)}, nil
+	return graphquery.Reach{Environment: environment, Allow: allow, Locate: graphHistoryLocator(target, binding.provider, environment, authorities)}, nil
 }
 
 // ValidateReference checks a reference that a read of the graph history is about, or is about to return, against the binding of
@@ -163,7 +164,7 @@ func (g *GraphIngest) clearedIn(handles map[string]graphhistory.Environment) gra
 
 // reachEnvironment chooses the environment a read is about: the one of the type of the resource it names when the connection
 // observes that type, and for a read that names none the one of the first type the connection observes.
-func reachEnvironment(observed []ingestReached, target GraphHistoryTarget) (graphhistory.Environment, bool) {
+func reachEnvironment(observed []ingestReached, target graphquery.Target) (graphhistory.Environment, bool) {
 	for _, reached := range observed {
 		if target.Reference == nil || reached.typ == target.Reference.Address.Type {
 			return reached.environment, true
@@ -172,18 +173,12 @@ func reachEnvironment(observed []ingestReached, target GraphHistoryTarget) (grap
 	return "", false
 }
 
-// graphHistoryAllowed reports whether a population of the list holds a resource: the environment, the type, and a scope that is
-// the population's or one within it.
-func graphHistoryAllowed(allow []graphhistory.Population, ref graphhistory.Ref) bool {
-	return slices.ContainsFunc(allow, func(population graphhistory.Population) bool { return population.Covers(ref) })
-}
-
 // graphHistoryLocator names a recorded resource in the host's terms: the plugin, the route and the address of the
 // connection the call is about. It names nothing of another environment and nothing of a type that was not reached. What the
-// populations the call may read hold is checked before it is asked: see [GraphHistoryService.resourceOf].
-func graphHistoryLocator(target GraphHistoryTarget, provider string, environment graphhistory.Environment, authorities map[string]string) func(graphhistory.Ref) (graphHistoryLocation, bool) {
-	return func(ref graphhistory.Ref) (graphHistoryLocation, bool) {
-		var none graphHistoryLocation
+// populations the call may read hold is checked before it is asked: see [graphquery.Hub].
+func graphHistoryLocator(target graphquery.Target, provider string, environment graphhistory.Environment, authorities map[string]string) func(graphhistory.Ref) (graphquery.Location, bool) {
+	return func(ref graphhistory.Ref) (graphquery.Location, bool) {
+		var none graphquery.Location
 		authority, reached := authorities[ref.Type]
 		if !reached || ref.Environment != environment {
 			return none, false
@@ -197,7 +192,7 @@ func graphHistoryLocator(target GraphHistoryTarget, provider string, environment
 			scope = append(scope, resourcev2.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value})
 		}
 		address := resourcev2.ResourceAddress{Provider: provider, Authority: authority, Type: ref.Type, Scope: scope, ID: ref.Name}
-		return graphHistoryLocation{PluginID: target.PluginID, Route: target.Route, Reference: resourcev2.ResourceReference{Address: address, Incarnation: nil}}, true
+		return graphquery.Location{PluginID: target.PluginID, Route: target.Route, Reference: resourcev2.ResourceReference{Address: address, Incarnation: nil}}, true
 	}
 }
 
@@ -215,7 +210,7 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 	plan, handles, sources := held.decided()
 	outdated := held.planOutdated()
 	recording.Connected = true
-	recording.Environment, recording.Cleared = g.openEnvironment(handles), g.clearedIn(handles)
+	recording.Environment, recording.Cleared = g.openEnvironment(handles), graphquery.Instant(g.clearedIn(handles))
 	// A connection that has a history that is open reads it, whatever is done to another history it has: it is not one whose history is being cleared.
 	recording.Clearing = !recording.Environment && g.clearingAny(handles)
 	for _, t := range plan.types {
@@ -248,7 +243,7 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 // the connection does not observe now (its listing is not taken yet, it is tried again, it was refused or it is listed in part), is
 // told as one that cannot be read just now, which a page may ask again; that says no more than Info says of the kinds of the
 // connection itself. Any other read is answered as one about what was never recorded.
-func notObservedError(plan ingestPlan, target GraphHistoryTarget) error {
+func notObservedError(plan ingestPlan, target graphquery.Target) error {
 	if target.Reference != nil && slices.ContainsFunc(plan.types, func(t ingestType) bool { return t.typ == target.Reference.Address.Type }) {
 		return resourcev2.NewError("UNAVAILABLE", "The history of this kind is not being read just now.")
 	}

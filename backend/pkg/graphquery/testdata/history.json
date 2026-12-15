@@ -1,0 +1,81 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "versions": [
+    {
+      "from": "1700000003000009",
+      "fromGap": "",
+      "to": "",
+      "toGap": "",
+      "incarnation": "uid-web-0",
+      "labels": {
+        "rev": "4"
+      },
+      "withheldLabels": [],
+      "attributes": null,
+      "endReason": "",
+      "sourceRevision": "",
+      "eventTime": "",
+      "endEventTime": ""
+    },
+    {
+      "from": "1700000002000008",
+      "fromGap": "",
+      "to": "1700000003000009",
+      "toGap": "",
+      "incarnation": "uid-web-0",
+      "labels": {
+        "rev": "3"
+      },
+      "withheldLabels": [],
+      "attributes": null,
+      "endReason": "changed",
+      "sourceRevision": "",
+      "eventTime": "",
+      "endEventTime": ""
+    },
+    {
+      "from": "1700000001000007",
+      "fromGap": "",
+      "to": "1700000002000008",
+      "toGap": "",
+      "incarnation": "uid-web-0",
+      "labels": {
+        "rev": "2"
+      },
+      "withheldLabels": [],
+      "attributes": null,
+      "endReason": "changed",
+      "sourceRevision": "",
+      "eventTime": "",
+      "endEventTime": ""
+    },
+    {
+      "from": "1700000000000005",
+      "fromGap": "",
+      "to": "1700000001000007",
+      "toGap": "",
+      "incarnation": "uid-web-0",
+      "labels": {
+        "rev": "1"
+      },
+      "withheldLabels": [],
+      "attributes": null,
+      "endReason": "changed",
+      "sourceRevision": "",
+      "eventTime": "",
+      "endEventTime": ""
+    }
+  ]
+}
