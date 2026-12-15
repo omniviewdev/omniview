@@ -34,7 +34,7 @@ import { DEFAULT_ROWS } from './defaults';
 // One lookup for a key. The bindings are indexed by their physical chord on the window's platform, so a key is one `Map` read however many bindings there are (and a second one for the few rows that read
 // the character a key made); a route then picks the binding of its contexts. Nothing scans the bindings but a conflict check, which a person's edit asks for. The last key's answer is kept by the key, the
 // character and the modifiers, and by nothing else, so a held key and the routes that ask about one press cost one lookup. The router asks first whether the key is bound at all (`binds`): a key that no binding
-// is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other.
+// is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other, with one rule: a text entry (the router's `WIDGET`: a field, a terminal, an editor, the palette's input) takes every key but a host chord, so a chord with no modifier runs its command only where nothing is typed, and is a character where something is.
 //
 // The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `panel/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
 // `panel/terminal/gutter/useCommandGutter.tsx`, `terminal/links/useTerminalLinks.tsx` and `terminal/links/fileProvider.ts` (the terminal); `ui-next/consent/ActionConfirm.tsx` (the consent window,

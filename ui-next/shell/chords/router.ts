@@ -170,9 +170,9 @@ function createRouter(scope: Window): Register {
         }
       }
 
-      // Settings and Search claim the browser default for their old tab/panel
-      // chords. The native New Terminal accelerator and dialog-local keys stay free.
-      if ((modal === 'settings' || modal === 'palette') &&
+      // Settings and Search claim the browser default for their old tab/panel chords. The native New Terminal accelerator and dialog-local keys stay free, and so does every key a text
+      // entry takes: the field of an open palette or of Settings types a chord with no modifier that a person bound, as every other field does (`widgetKeys` is the one rule).
+      if (!widgetKeys && (modal === 'settings' || modal === 'palette') &&
           (keymap.blocks(event) || (modal === 'settings' && keymap.route('palette', event) !== undefined))) {
         event.preventDefault();
       }
