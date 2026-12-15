@@ -118,7 +118,7 @@ func newEstate(tb testing.TB) *estate {
 	info, err := ref.Info(ctx)
 	require.NoError(tb, err)
 	f := &fixture{env: env, allow: e.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
-	e.hub = New(Config{
+	e.hub, _ = New(Config{
 		Reader: fixedInfo{Reader: ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
@@ -356,7 +356,7 @@ func (e *estate) benchConnections(b *testing.B) {
 	info, err := e.ref.Info(context.Background())
 	require.NoError(b, err)
 	gate := &scriptedGate{}
-	hub := New(Config{
+	hub, _ := New(Config{
 		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: access.New(accesstest.NewSources(connections...)), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
 	})
@@ -385,7 +385,7 @@ func (e *estate) widened(tb testing.TB, width int) *estate {
 	info, err := e.ref.Info(context.Background())
 	require.NoError(tb, err)
 	f := &fixture{env: e.env, allow: wide.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
-	wide.hub = New(Config{
+	wide.hub, _ = New(Config{
 		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	return &wide

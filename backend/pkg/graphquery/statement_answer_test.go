@@ -123,7 +123,7 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
 	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
-	rig.hub = New(Config{
+	rig.hub, _ = New(Config{
 		Reader: rig.history, Policy: access.New(answerSources{rig: rig}), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
 	})
@@ -552,7 +552,7 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	const text = "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
 	info, err := reference.Info(ctx)
 	require.NoError(t, err)
-	hub := New(Config{
+	hub, _ := New(Config{
 		Reader: fixedInfo{Reader: reference, info: info},
 		Policy: access.New(&fixture{env: environment, allow: allow}),
 		Admit:  func(context.Context, string, access.Location) error { return nil }, Gate: openGate{}, Depth: func() int { return 2 }, Report: &brokenRules{},

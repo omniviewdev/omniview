@@ -33,12 +33,18 @@ import (
 //
 // WHEN IT SPEAKS. One goroutine, the pump, and at most one armed timer for the registry, never one for each watch. An entry that was marked is produced when its interval allows:
 // the first mark after a quiet interval goes at once, and the marks that come while the interval runs are merged and go when it ends. A watch is told, in its own interval, by one
-// nudge for everything that was marked meanwhile, so that however many entries and parts a watch follows, it is told at most four times a second. Between commits nothing runs.
+// nudge for everything that was marked meanwhile, so that however many entries and parts a watch follows, it is told at most four times a second. Between commits nothing runs. The
+// nudges leave by goroutines of their own, one for each owner that has any to tell, so that a window that does not hear holds up its own nudges and nobody's.
+//
+// WHAT IT TELLS. A watch is told of what it reads and of nothing else: a commit or maintenance of a population that its reach holds, a reach of its own that is another, and the state it
+// follows. What happens to a connection that the watch cannot read (a listing, a stop, a switch of recording) marks nothing for it and moves no nudge and no wake, not even by the
+// time at which it comes: a nudge that the watch could not have had without that connection would tell it of the connection.
 //
 // WHAT IT HOLDS BACK. The locks. The registry's lock is a leaf: it is never held across a call into the policy, the history or the emitter, and a hook that is called under the
 // locks of the ingest never waits for another.
 
-// seamCap is how long one read of the pump may take before the pump goes on: a history that does not answer is not waited for by every watch.
+// pumpReadTimeout is how long one call of the pump into the history or the host (a read of the history, the computation of a reach) may take before the pump goes on: a history or a
+// host that does not answer is not waited for by every watch.
 const pumpReadTimeout = 5 * time.Second
 
 // health is what a watch remembers of the history it follows between two reads, so that a history that goes off, or is being cleared, is told once and never in a storm.
@@ -65,8 +71,10 @@ type watch struct {
 	detail    Detail
 	entry     *entry
 	state     *stateTarget
-	// start is where the watch was taken, which a call of Next with no cursor continues from.
+	// start is where the watch was taken, which a call of Next with no cursor continues from, and base the signature of the reach it was taken under, which such a call compares the
+	// reach of the moment to: a call that gives a cursor compares to the reach the cursor was made under. The call that took the watch sets start, once, before it returns the token.
 	start graphhistory.Instant
+	base  uint64
 
 	// Everything below is guarded by the lock of the registry.
 	live bool
@@ -81,11 +89,11 @@ type watch struct {
 	resets resets
 	// last is when the watch was last told: the zero time when it was not.
 	last time.Time
-	// waiters are the calls of Next that wait for the watch, and wake is what tells them, made when the first of them comes.
+	// waiters are the calls of Next that wait for the watch, and wake is what tells every one of them: it is closed when the watch has something to read or ends, and the next call
+	// that waits makes another.
 	waiters int
 	wake    chan struct{}
-	// reached is what the reach of the watch was at the last read, and cleared what the history said of its last clearing.
-	reached uint64
+	// cleared is what the history said of the last clearing of what the watch reads at its last read, and health what the history was then.
 	cleared graphhistory.Instant
 	health  health
 }
@@ -183,13 +191,22 @@ type registry struct {
 	every    []*entry
 	stateAll []*watch
 
-	// What waits for the pump: the entries that were marked, the entries whose reach must be computed again, the watches that have something to be told, the state that changed by
-	// connection, and the watches that were let go of and are not told yet.
+	// What waits for the pump: the entries that were marked, the entries whose reach must be computed again, the watches that have something to be told, and the state that changed by
+	// connection.
 	marked     []*entry
 	dirty      []*entry
 	pending    []*watch
 	stateMarks map[access.Key]flags
-	ended      []Nudge
+
+	// reachGen counts the times the host said that what a connection observes changed, whether or not a watch was held then. A call that takes a watch reads it before it computes the
+	// reach, and the registry compares it when it holds the watch.
+	reachGen atomic.Uint64
+
+	// What waits to be told to a window: the nudges of each owner, and how many of them are the end of a watch. senders counts the goroutines that tell them. Nothing waits for these
+	// goroutines but a test: a registry that is closed does not.
+	outboxes map[string]*outbox
+	unsent   int
+	senders  sync.WaitGroup
 
 	// The timer is the pump's alone: the pump keeps at most one armed, for the nearest time something is due.
 	timer   Timer
@@ -207,7 +224,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(Nudge)) *registry {
 		mu: sync.Mutex{}, closed: false, pumping: false, cancel: nil, wg: sync.WaitGroup{}, wake: make(chan struct{}, 1),
 		tokens: make(map[string]*watch), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil,
-		marked: nil, dirty: nil, pending: nil, stateMarks: nil, ended: nil,
+		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), unsent: 0, senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
 }
@@ -225,14 +242,11 @@ func (r *registry) signal() {
 // Upkeep is what the host tells the registry of watches of a hub for its own upkeep, and no caller's: that the history committed, that what a connection observes changed, that
 // maintenance changed what a read returns, that what the host says of a connection changed, that a scope was retired, and that it is closing. It names no principal and reads
 // nothing, so it is not part of the [Hub], whose every call names the principal it is made for (a test holds the hub's methods to it): it is a type of its own, as [Presence] is,
-// made over the hub by the host and handed to what hooks the ingest and the sink, and to nothing that serves a window.
+// returned by [New] with the hub, so that it is held by the caller that builds the hub, which hands it to what hooks the ingest and the sink, and by nothing that serves a window.
 //
 // Every input is non-blocking: it takes only the registry's lock, reads nothing and waits for nothing, so that it may be called from a goroutine of the sink and under the locks
 // of the ingest. With no watch each returns after one atomic load.
 type Upkeep struct{ registry *registry }
-
-// NewUpkeep returns the host's inputs of the registry of a hub.
-func NewUpkeep(hub *Hub) *Upkeep { return &Upkeep{registry: hub.watches} }
 
 // Committed tells the registry that populations were committed, or that more populations were committed in some environments than a notice names: the seam's EventCommitted.
 // Every entry whose reach holds one of them, or an environment of the overflow, is marked. It runs on a goroutine of the sink and under no lock of the host. The instant of the
@@ -245,9 +259,12 @@ func (u *Upkeep) Committed(event graphhistory.Event) {
 }
 
 // ReachChanged tells the registry that what a connection observes changed: a source of it took a listing, or stopped, or the plan changed, or the person turned its recording on
-// or off. Every entry that names the connection, and every entry that names none, has its reach computed again, and is marked for data: a listing can commit while the connection
-// observes nothing of it, when the notice of the commit counted for no entry at all, so that the listing is told when it is taken.
+// or off. Every entry that names the connection, and every entry that names none, has its reach computed again: the watches of an entry whose reach is another are told (a listing
+// can commit while the connection observes nothing of it, and is told when the connection comes to observe it), and the watches of one whose reach is the same are told nothing,
+// so that what happens to a connection that a watch cannot read moves nothing for it. The host calls it after the change. The call is counted whether or not a watch is held, so
+// that a watch that is being taken while it is made is computed again (see newWatchFor).
 func (u *Upkeep) ReachChanged(plugin, connection string) {
+	u.registry.reachGen.Add(1)
 	if u.registry.listening.Load() == 0 {
 		return
 	}
@@ -275,7 +292,8 @@ func (u *Upkeep) StateChanged(plugin, connection string, state StateFlags) {
 // RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another.
 func (u *Upkeep) RetireOwner(owner string) { u.registry.retireOwner(owner) }
 
-// Close ends the registry: its watches are let go of, its pump ends and nothing is told afterwards. A hub that is closed takes no watch.
+// Close ends the registry: its watches are let go of, its pump ends and nothing is told afterwards. A hub that is closed takes no watch. It does not wait for a nudge that is being told
+// to a window: the goroutine that tells it ends when the emitter returns.
 func (u *Upkeep) Close() { u.registry.close() }
 
 // committed marks the entries that a notice of the sink concerns.
@@ -373,15 +391,14 @@ func (r *registry) reachChanged(key access.Key) {
 	}
 }
 
-// dirtyLocked puts an entry among those that have their reach computed again, and marks it.
+// dirtyLocked puts an entry among those that have their reach computed again, and says whether it was not among them. It marks nothing: a reach that is the same is told to nobody.
 func (r *registry) dirtyLocked(e *entry) bool {
-	woke := r.markLocked(e, 0)
-	if !e.dirty {
-		e.dirty = true
-		r.dirty = append(r.dirty, e)
-		woke = true
+	if e.dirty {
+		return false
 	}
-	return woke
+	e.dirty = true
+	r.dirty = append(r.dirty, e)
+	return true
 }
 
 func (r *registry) maintained(change *Maintenance) {
@@ -544,51 +561,72 @@ type newWatchFor struct {
 	request   *WatchRequest
 	detail    Detail
 	reach     access.Reach
-	// start is where the watch begins, and cleared what the history said of its clearing then.
+	// base is the signature of the reach that the watch is held against: the one the call computed, or the one of the cursor that it continues. gen is what the registry counted of the
+	// changes of what connections observe (see reachGen) when the call began to compute the reach, which the registry compares when it holds the watch: if the host said that a
+	// connection changed meanwhile, the reach may be from before the change, and no input of the host reaches an entry that was not held then.
+	base uint64
+	gen  uint64
+	// start is where a watch that continues a cursor begins, and cleared what the history said of its clearing at the time of the call.
 	start   graphhistory.Instant
 	cleared graphhistory.Instant
 	// resumed says that the watch continues one that ended: it is told at once.
 	resumed bool
 }
 
-// add takes the watch: it makes room for it, finds or makes its entry, and puts it in the index. It wakes the pump when it leaves something to tell: the pages of the watches it let
-// go of for room, and a watch that continues one that ended.
+// add takes the watch: it makes room for it, finds or makes its entry, and puts it in the index. It wakes the pump when the watch has something to be told at once: it continues one
+// that ended, its reach is not the one its entry holds, or its entry has its reach to compute again because the host said that it changed while the call computed it.
 func (r *registry) add(n *newWatchFor) (*watch, error) {
-	w, err := r.take(n)
-	if err != nil {
-		return nil, err
-	}
 	r.mu.Lock()
-	tell := len(r.ended) > 0 || w.queued
+	w, wake, err := r.takeLocked(n)
 	r.mu.Unlock()
-	if tell {
+	if wake {
 		r.signal()
 	}
-	return w, nil
+	return w, err
 }
 
-func (r *registry) take(n *newWatchFor) (*watch, error) {
+// started records where a watch that gave no cursor begins, which the call that took it asked the history after the watch was held: a call that the registry refuses costs the
+// history no read, and a commit that comes while the history is asked is told to the watch. The entry that the watch made reads after that instant, when it has read nothing yet.
+func (r *registry) started(w *watch, start graphhistory.Instant) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	w.start = start
+	if e := w.entry; e != nil && e.live && e.peeked == "" {
+		e.peeked = start
+		e.peekedAt, _ = start.Micros()
+	}
+}
+
+// abandon lets go of a watch whose call failed after the watch was held: its caller was never given the token.
+func (r *registry) abandon(w *watch) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.endLocked(w, "")
+}
+
+func (r *registry) takeLocked(n *newWatchFor) (*watch, bool, error) {
 	if r.closed {
-		return nil, resourcev2.NewError("UNAVAILABLE", "Graph watches are closed.")
+		return nil, false, resourcev2.NewError("UNAVAILABLE", "Graph watches are closed.")
 	}
 	owner := n.principal.Owner()
 	if slices.Contains(r.retired, owner) {
-		return nil, resourcev2.NewError("NOT_FOUND", "Graph watch owner retired.")
+		return nil, false, resourcev2.NewError("NOT_FOUND", "Graph watch owner retired.")
 	}
 	request := n.request
 	if request.Replaces != "" && request.Replaces != request.Load {
 		r.releaseLoadLocked(owner, request.Replaces, "")
 	}
 	if err := r.makeRoomLocked(owner, request.Load, WatchLimit(n.principal.Kind())); err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if len(r.tokens) >= MaxWatches {
+		return nil, false, watchLimit()
 	}
 	r.seq++
 	w := &watch{
-		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: nil, start: n.start,
+		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: nil, start: n.start, base: n.base,
 		live: true, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, last: time.Time{}, waiters: 0, wake: nil,
-		reached: r.signatureOf(n.reach.Allow()), cleared: n.cleared, health: 0,
+		cleared: n.cleared, health: 0,
 	}
 	r.tokens[w.token] = w
 	held := r.owners[owner]
@@ -598,8 +636,9 @@ func (r *registry) take(n *newWatchFor) (*watch, error) {
 	}
 	held.watches = append(held.watches, w)
 	r.heardFromLocked(owner, request.Load)
+	wake := false
 	if request.Changes != nil {
-		w.entry = r.entryForLocked(n, w)
+		w.entry, wake = r.entryForLocked(n, w)
 	}
 	if state := request.State; state != nil {
 		r.addStateLocked(w, state)
@@ -608,15 +647,18 @@ func (r *registry) take(n *newWatchFor) (*watch, error) {
 	if n.resumed && w.interested() {
 		w.nudge |= flagData
 		r.queueLocked(w)
+		wake = true
 	}
 	r.ensureRunningLocked()
-	return w, nil
+	return w, wake, nil
 }
 
-// entryForLocked finds the entry that the watch shares, or makes it, and puts the watch in it.
-func (r *registry) entryForLocked(n *newWatchFor, w *watch) *entry {
+// entryForLocked finds the entry that the watch shares, or makes it, and puts the watch in it. It says whether the pump has something to do for the watch: a reach to compute, or a
+// nudge to tell.
+func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 	key := n.request.Changes.key(reachKeyOf(n.principal), n.detail)
 	e := r.entries[key]
+	wake := false
 	if e == nil {
 		changes := cloneChanges(n.request.Changes)
 		e = &entry{
@@ -630,9 +672,19 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) *entry {
 		r.entries[key] = e
 		r.indexLocked(e)
 		r.indexConnectionsLocked(e)
+		// The entry is held by the reach the call computed. If the host said that a connection changed since the call began, that reach may be from before it, and nothing else would
+		// compute it again: it is computed now, and the watches are told if it is another.
+		wake = n.gen != r.reachGen.Load() && r.dirtyLocked(e)
 	}
 	e.watches = append(e.watches, w)
-	return e
+	if w.base != e.signature && w.interested() {
+		// The watch is held against a reach that is not the one its entry holds: the reach changed since its caller computed it, or since the cursor it continues was made. Its next
+		// read says so, and it is told to read.
+		w.nudge |= flagData
+		r.queueLocked(w)
+		wake = true
+	}
+	return e, wake
 }
 
 // indexConnectionsLocked holds the entry by the connections that it names, once each, and by none for an entry that names none.
@@ -712,8 +764,8 @@ func (r *registry) ownedLocked(owner string) int {
 func (r *registry) makeRoomLocked(owner, load string, limit int) error {
 	for r.ownedLocked(owner) >= limit {
 		victim, found := r.leastHeardLoadLocked(owner, load)
-		if !found || len(r.ended)+r.loadSizeLocked(owner, victim) > maxEndedPending {
-			return resourcev2.NewError("RESOURCE_LIMIT", "Graph watch limit reached.")
+		if !found || r.unsent+r.loadSizeLocked(owner, victim) > maxEndedPending {
+			return watchLimit()
 		}
 		r.releaseLoadLocked(owner, victim, EndRoom)
 	}
@@ -795,8 +847,8 @@ func (r *registry) endLocked(w *watch, cause EndCause) {
 		return
 	}
 	r.removeLocked(w)
-	if cause != "" && w.notify && len(r.ended) < maxEndedPending {
-		r.ended = append(r.ended, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause})
+	if cause != "" && w.notify && r.unsent < maxEndedPending {
+		r.tellLocked(w.owner, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause})
 	}
 }
 
@@ -823,11 +875,28 @@ func (r *registry) removeLocked(w *watch) {
 		r.removeStateLocked(w)
 	}
 	r.listening.Add(-1)
+	r.wakeLocked(w)
+	r.forgetLocked(w)
+}
+
+// forgetLocked takes the nudge that waits for a watch out of the queue of its owner: a watch that is gone is told nothing but its end, so that what an owner has waiting is bounded by
+// the watches it holds, however fast it takes and lets go of them while its emitter does not hear.
+func (r *registry) forgetLocked(w *watch) {
+	box := r.outboxes[w.owner]
+	if box == nil || r.closed {
+		return
+	}
+	if queued, found := box.nudges[w.token]; found && queued.Ended == "" {
+		delete(box.nudges, w.token)
+		box.tokens = slices.DeleteFunc(box.tokens, func(token string) bool { return token == w.token })
+	}
+}
+
+// wakeLocked wakes every call of Next that waits for the watch, by closing the channel that they wait on: the next call that waits makes another.
+func (r *registry) wakeLocked(w *watch) {
 	if w.wake != nil {
-		select {
-		case w.wake <- struct{}{}:
-		default:
-		}
+		close(w.wake)
+		w.wake = nil
 	}
 }
 
@@ -885,6 +954,8 @@ func (r *registry) find(principal invocation.Principal, token string) (*watch, e
 
 func unknownWatch() error { return resourcev2.NewError("NOT_FOUND", "No such graph watch.") }
 
+func watchLimit() error { return resourcev2.NewError("RESOURCE_LIMIT", "Graph watch limit reached.") }
+
 // Unwatch lets go of a watch. A token that names none, or that another caller holds, is no error and has no effect.
 func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token string) error {
 	if err := owned(ctx, principal); err != nil {
@@ -903,22 +974,17 @@ func (h *Hub) Unwatch(ctx context.Context, principal invocation.Principal, token
 
 func (r *registry) retireOwner(owner string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if !slices.Contains(r.retired, owner) {
 		r.retired = append(r.retired, owner)
 		if over := len(r.retired) - MaxRetiredOwners; over > 0 {
 			r.retired = slices.Delete(r.retired, 0, over)
 		}
 	}
-	woke := false
 	if held := r.owners[owner]; held != nil {
 		for _, w := range slices.Clone(held.watches) {
 			r.endLocked(w, EndRetired)
-			woke = true
 		}
-	}
-	r.mu.Unlock()
-	if woke {
-		r.signal()
 	}
 }
 
@@ -943,7 +1009,8 @@ func (r *registry) close() {
 	for _, w := range slices.Collect(maps.Values(r.tokens)) {
 		r.removeLocked(w)
 	}
-	r.marked, r.dirty, r.pending, r.stateMarks, r.ended = nil, nil, nil, nil, nil
+	r.marked, r.dirty, r.pending, r.stateMarks = nil, nil, nil, nil
+	r.outboxes, r.unsent = nil, 0
 	cancel := r.cancel
 	r.mu.Unlock()
 	if cancel != nil {

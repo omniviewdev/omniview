@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -45,6 +46,10 @@ type interleaving struct {
 	seen    int
 	last    map[string]time.Time
 	closed  bool
+	// waiting are the calls of Next that wait, which the run started, and answered is what each of them answered.
+	waiting    sync.WaitGroup
+	answeredMu sync.Mutex
+	answered   []error
 }
 
 func newInterleaving(t *testing.T) *interleaving {
@@ -113,7 +118,7 @@ func (run *interleaving) request(choice byte, load string) WatchRequest {
 // step does one thing, which the bytes choose.
 func (run *interleaving) step(data []byte) {
 	t, rig := run.t, run.rig
-	op, a, b := data[0]%13, data[1], data[2]
+	op, a, b := data[0]%15, data[1], data[2]
 	caller := run.callers[int(a)%len(run.callers)]
 	switch op {
 	case 0, 1, 2:
@@ -167,7 +172,39 @@ func (run *interleaving) step(data []byte) {
 			rig.hub.Close()
 			run.closed = true
 		}
+	case 13:
+		run.otherConnection(a, b)
+	case 14:
+		run.wait(a)
 	}
+}
+
+// otherConnection changes what the connection of another plugin observes, and tells the registry: no watch of a caller that cannot read it hears of it.
+func (run *interleaving) otherConnection(a, b byte) {
+	if b%4 == 0 {
+		run.rig.sources.remove(access.Key{Plugin: rigOther, Connection: rigOtherConn})
+	} else {
+		run.rig.sources.set(accesstest.Observing(rigOther, rigOtherConn, run.rig.other, [][]string{{"nodes"}, {"nodes", "pods"}, {}}[int(a)%3]...))
+	}
+	run.rig.hub.ReachChanged(rigOther, rigOtherConn)
+}
+
+// wait starts a call of Next that waits for a watch from the cursor the run holds, on a goroutine of its own: it ends with a change, with the end of the watch or of the registry, or
+// when the clock reaches the end of its wait.
+func (run *interleaving) wait(a byte) {
+	if len(run.watches) == 0 {
+		return
+	}
+	held := run.watches[int(a)%len(run.watches)]
+	caller := run.callers[held.caller]
+	run.waiting.Add(1)
+	go func() {
+		defer run.waiting.Done()
+		_, err := run.rig.hub.Next(caller.ctx, caller.principal, held.token, held.cursor, MaxWatchWait)
+		run.answeredMu.Lock()
+		run.answered = append(run.answered, err)
+		run.answeredMu.Unlock()
+	}()
 }
 
 func (run *interleaving) commit(a, b byte) {
@@ -247,6 +284,12 @@ func runInterleaving(t *testing.T, data []byte) {
 		registry.mu.Unlock()
 	}
 	run.rig.hub.Close()
+	run.waiting.Wait()
+	run.answeredMu.Lock()
+	for _, err := range run.answered {
+		require.True(t, refusal(err), "a call that waited ended with a delta or a refusal of the registry: %v", err)
+	}
+	run.answeredMu.Unlock()
 	require.NoError(t, run.rig.hub.watches.invariants())
 	require.Zero(t, run.rig.hub.watches.listening.Load(), "a hub that is closed holds no watch")
 	require.Empty(t, run.rig.hub.watches.entries)
@@ -316,9 +359,50 @@ func watchLoop(rig *watchRig, source *rand.Rand) {
 	rig.hub.RetireOwner(window.Owner())
 }
 
-// changeLoop changes what a connection observes, and what maintenance and the host say of it.
+// waitLoop is a window that takes a watch and reads it with Next, waiting, until the run ends. The calls that wait of the goroutines that share a watch are as many as the watch holds.
+func waitLoop(rig *watchRig, source *rand.Rand, stop <-chan struct{}, shared *Watch, sharedFor opener) {
+	caller := sharedFor
+	if shared == nil {
+		window, base := rig.window()
+		caller = opener{principal: window, ctx: base}
+	}
+	ctx, cancel := context.WithCancel(caller.ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	var watched Watch
+	if shared != nil {
+		watched = *shared
+	} else {
+		var err error
+		request := WatchRequest{
+			Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,
+			Notify: false, Load: "wait", Replaces: "", Cursor: "",
+		}
+		if watched, err = rig.hub.Watch(ctx, caller.principal, request, DetailTrimmed); err != nil {
+			return
+		}
+	}
+	cursor := watched.Cursor
+	for range 100 {
+		delta, err := rig.hub.Next(ctx, caller.principal, watched.Token, cursor, time.Duration(1+source.IntN(5))*100*time.Millisecond)
+		if err != nil {
+			return
+		}
+		cursor = delta.Cursor
+	}
+}
+
+// changeLoop changes what a connection observes, and what maintenance and the host say of it, and what the connection of another plugin observes.
 func changeLoop(rig *watchRig, source *rand.Rand) {
 	for range 200 {
+		rig.sources.set(accesstest.Observing(rigOther, rigOtherConn, rig.other, [][]string{{"nodes"}, {}}[source.IntN(2)]...))
+		rig.hub.ReachChanged(rigOther, rigOtherConn)
 		rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, [][]string{{"pods"}, {"pods", "nodes"}, {}}[source.IntN(3)]...))
 		rig.hub.ReachChanged(rigPlugin, rigConnection)
 		rig.hub.Maintained(Maintenance{Kind: MaintenanceKind(source.IntN(3)), Populations: nil, Environments: nil})
@@ -344,6 +428,28 @@ func TestWatchConcurrentCommitsWatchesReadsAndRetirementsAreSafe(t *testing.T) {
 			work(rig, rand.New(rand.NewPCG(seed, 42)))
 		}()
 	}
+	stop := make(chan struct{})
+	var waiters sync.WaitGroup
+	sharedWindow, sharedCtx := rig.window()
+	shared, err := rig.hub.Watch(sharedCtx, sharedWindow, WatchRequest{
+		Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,
+		Notify: true, Load: "shared", Replaces: "", Cursor: "",
+	}, DetailTrimmed)
+	require.NoError(t, err)
+	for i := range uint64(MaxWatchWaiters + 1) {
+		waiters.Add(1)
+		go func() {
+			defer waiters.Done()
+			waitLoop(rig, rand.New(rand.NewPCG(30+i, 42)), stop, &shared, opener{principal: sharedWindow, ctx: sharedCtx})
+		}()
+	}
+	for i := range uint64(3) {
+		waiters.Add(1)
+		go func() {
+			defer waiters.Done()
+			waitLoop(rig, rand.New(rand.NewPCG(40+i, 42)), stop, nil, opener{principal: sharedWindow, ctx: sharedCtx})
+		}()
+	}
 	for i := range uint64(4) {
 		run(i, commitLoop)
 		run(10+i, watchLoop)
@@ -355,6 +461,8 @@ func TestWatchConcurrentCommitsWatchesReadsAndRetirementsAreSafe(t *testing.T) {
 		}
 	})
 	wg.Wait()
+	close(stop)
+	waiters.Wait()
 	require.NoError(t, rig.hub.watches.invariants())
 
 	rig.hub.Close()
@@ -363,5 +471,83 @@ func TestWatchConcurrentCommitsWatchesReadsAndRetirementsAreSafe(t *testing.T) {
 	require.Empty(t, rig.hub.watches.entries)
 	for runtime.NumGoroutine() > baseline {
 		runtime.Gosched()
+	}
+}
+
+// TestWatchRandomHappeningsToAConnectionACallerCannotReadNeverTellItAnything plays, in a random order, everything that can happen to a connection of another plugin: it is listed,
+// observes more or less, stops and is recorded again, its types commit, its history is expired, cleared or compacted, the notices of the sink overflow, and its state changes. Three
+// watches of a plugin that reads only its own connection, which follow every connection it may read, the neighbourhood of one of its resources, and the state of every connection,
+// are told nothing, wake nothing, and read nothing, whatever the order and whatever the time.
+func TestWatchRandomHappeningsToAConnectionACallerCannotReadNeverTellItAnything(t *testing.T) {
+	for seed := range uint64(40) {
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			source := rand.New(rand.NewPCG(seed, seed*104729+3))
+			rig := newWatchRig(t, true)
+			rig.listPods("web-0")
+			rig.settle()
+			plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+			every := rig.watchEvery(plugin, ctx, "every")
+			neighbourhood := rig.watchRoot(plugin, ctx, rig.rootOf("web-0", false))
+			state, err := rig.hub.Watch(ctx, plugin, WatchRequest{
+				Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: "state", Replaces: "", Cursor: "",
+			}, DetailTrimmed)
+			require.NoError(t, err)
+			reads := rig.reader.calls("Changes") + rig.reader.calls("PopulationChanges")
+			cursor := rig.positionOfCursor(plugin, every, every.Cursor)
+
+			for range 150 {
+				rig.happenToTheOtherConnection(source)
+				if source.IntN(3) == 0 {
+					rig.clock.Advance(time.Duration(source.IntN(8)) * 100 * time.Millisecond)
+				}
+				rig.step()
+			}
+			rig.advance(3 * WatchInterval)
+
+			assert.Empty(t, rig.log.all(), "nothing was told to any watch")
+			assert.Equal(t, reads, rig.reader.calls("Changes")+rig.reader.calls("PopulationChanges"), "and the history was asked nothing for any of them")
+			registry := rig.hub.watches
+			registry.mu.Lock()
+			assert.Empty(t, registry.pending)
+			assert.Empty(t, registry.marked)
+			assert.Empty(t, registry.dirty)
+			for _, w := range registry.tokens {
+				assert.Zero(t, w.nudge)
+				assert.Zero(t, w.unread)
+				assert.Zero(t, w.resets)
+			}
+			registry.mu.Unlock()
+			for _, watched := range []Watch{every, neighbourhood} {
+				assert.True(t, rig.next(plugin, ctx, watched, watched.Cursor).quiet())
+			}
+			assert.Equal(t, cursor, rig.positionOfCursor(plugin, every, rig.next(plugin, ctx, every, every.Cursor).Cursor))
+			assert.False(t, rig.next(plugin, ctx, state, "").State.Recording)
+			require.NoError(t, registry.invariants())
+		})
+	}
+}
+
+// happenToTheOtherConnection does one of the things that can happen to the connection of another plugin.
+func (r *watchRig) happenToTheOtherConnection(source *rand.Rand) {
+	other := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+	switch source.IntN(8) {
+	case 0:
+		r.sources.set(accesstest.Observing(rigOther, rigOtherConn, r.other, [][]string{{"nodes"}, {"nodes", "pods"}, {}}[source.IntN(3)]...))
+		r.hub.ReachChanged(rigOther, rigOtherConn)
+	case 1:
+		r.sources.remove(other)
+		r.hub.ReachChanged(rigOther, rigOtherConn)
+	case 2:
+		r.hub.ReachChanged(rigOther, rigOtherConn)
+	case 3:
+		r.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{r.foreignNodes()}})
+	case 4:
+		r.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: nil, Overflow: []graphhistory.Environment{r.other}})
+	case 5:
+		r.hub.Maintained(Maintenance{Kind: MaintenanceKind(source.IntN(3)), Populations: nil, Environments: []graphhistory.Environment{r.other}})
+	case 6:
+		r.hub.Maintained(Maintenance{Kind: MaintenanceKind(source.IntN(3)), Populations: []graphhistory.Population{r.foreignNodes()}, Environments: nil})
+	default:
+		r.hub.StateChanged(rigOther, rigOtherConn, StateFlags{Recording: source.IntN(2) == 0, Record: source.IntN(2) == 0})
 	}
 }

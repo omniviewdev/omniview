@@ -33,9 +33,13 @@ type feedPosition struct {
 	cursor string
 }
 
-// watchPosition is where a watch goes on reading: the window that begins after an instant, and, for a window that has more than one page, the end that its first page fixed and
-// where each of the two feeds stands, the changes and the runs.
+// watchPosition is where a watch goes on reading: the reach the position was made for, the window that begins after an instant, and, for a window that has more than one page, the
+// end that its first page fixed and where each of the two feeds stands, the changes and the runs.
 type watchPosition struct {
+	// reach is the signature of the reach of the caller that the position was made under. The watcher's own reads, which the cursor stands for, were made under it: a read that finds
+	// the reach to be another tells the watcher to read again (see ResetReach), and the registry keeps nothing of what the watcher was told, so that a read whose answer was lost, or
+	// a watch that continues one that ended, is told what changed meanwhile as well as the one that was there.
+	reach uint64
 	// after is the start of the window, exclusive: the Settled of the answer before it, and empty for the start of the history.
 	after graphhistory.Instant
 	// end is the end of the window, inclusive, once its first page said it, and empty before.
@@ -44,16 +48,19 @@ type watchPosition struct {
 	runs  feedPosition
 }
 
-// positionAfter is the position of a window that begins after an instant and has not been read.
-func positionAfter(after graphhistory.Instant) watchPosition {
-	return watchPosition{after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
+// positionAfter is the position of a window that begins after an instant and has not been read, under the reach that has the signature.
+func positionAfter(after graphhistory.Instant, reach uint64) watchPosition {
+	return watchPosition{reach: reach, after: after, end: "", nodes: feedPosition{state: feedFirst, cursor: ""}, runs: feedPosition{state: feedFirst, cursor: ""}}
 }
 
-// text writes the position: the two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its length, so that it can be
-// told from what follows. An instant is digits only, so nothing in it can be taken for a colon.
+// text writes the position: the signature of the reach and the two instants, each ended by a colon, then each feed as its state and its cursor, the cursor of the first with its
+// length, so that it can be told from what follows. The signature and an instant are digits only, so nothing in them can be taken for a colon.
 func (p *watchPosition) text() string {
 	var text strings.Builder
-	text.Grow(len(p.after) + len(p.end) + len(p.nodes.cursor) + len(p.runs.cursor) + positionFraming)
+	text.Grow(len(p.after) + len(p.end) + len(p.nodes.cursor) + len(p.runs.cursor) + positionFraming + maxReachChars)
+	var digits [maxReachChars]byte
+	text.Write(strconv.AppendUint(digits[:0], p.reach, decimal))
+	text.WriteByte(':')
 	text.WriteString(string(p.after))
 	text.WriteByte(':')
 	text.WriteString(string(p.end))
@@ -70,7 +77,16 @@ func (p *watchPosition) text() string {
 // parsePosition reads a position the hub wrote, and says false for text that is not one: a cursor that opened is the hub's own, so that this is a defence and not a case.
 func parsePosition(text string) (watchPosition, bool) {
 	var position watchPosition
-	after, rest, found := strings.Cut(text, ":")
+	sum, rest, found := strings.Cut(text, ":")
+	if !found {
+		return position, false
+	}
+	reach, err := strconv.ParseUint(sum, decimal, 64)
+	if err != nil || strconv.FormatUint(reach, decimal) != sum {
+		return position, false
+	}
+	position.reach = reach
+	after, rest, found := strings.Cut(rest, ":")
 	if !found {
 		return position, false
 	}

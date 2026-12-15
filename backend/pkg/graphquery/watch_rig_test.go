@@ -110,8 +110,18 @@ type nudgeLog struct {
 	mu    sync.Mutex
 	cond  *sync.Cond
 	clock Clock
-	sent  []Nudge
-	at    []time.Time
+	// settle lets the nudges that the registry has handed to its owners be told before the log is read: a rig whose pump a test steps sets it, and a rig with a pump of its own
+	// leaves it, and a test waits for the nudge it expects.
+	settle func()
+	sent   []Nudge
+	at     []time.Time
+}
+
+// flush tells the nudges that were handed on, if the rig can.
+func (l *nudgeLog) flush() {
+	if l.settle != nil {
+		l.settle()
+	}
 }
 
 func newNudgeLog(clock Clock) *nudgeLog {
@@ -129,12 +139,13 @@ func (l *nudgeLog) add(nudge Nudge) {
 }
 
 func (l *nudgeLog) count() int {
+	l.flush()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.sent)
 }
 
-// wait blocks until n nudges were sent: a nudge is sent on the goroutine of the pump.
+// wait blocks until n nudges were sent: a nudge is sent on a goroutine of its owner's.
 func (l *nudgeLog) wait(n int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -145,6 +156,7 @@ func (l *nudgeLog) wait(n int) {
 
 // of lists the nudges of a token.
 func (l *nudgeLog) of(token string) []Nudge {
+	l.flush()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var mine []Nudge
@@ -158,6 +170,7 @@ func (l *nudgeLog) of(token string) []Nudge {
 
 // timesOf lists when the nudges of a token were sent.
 func (l *nudgeLog) timesOf(token string) []time.Time {
+	l.flush()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var times []time.Time
@@ -170,6 +183,7 @@ func (l *nudgeLog) timesOf(token string) []time.Time {
 }
 
 func (l *nudgeLog) all() []Nudge {
+	l.flush()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.sent)
@@ -179,6 +193,7 @@ func (l *nudgeLog) all() []Nudge {
 type scriptedSources struct {
 	mu          sync.Mutex
 	connections map[access.Key]accesstest.Connection
+	stalled     map[access.Key]bool
 }
 
 func newScriptedSources() *scriptedSources {
@@ -223,10 +238,26 @@ func compareText(a, b string) int {
 	return 0
 }
 
-func (s *scriptedSources) Observe(_ context.Context, plugin, connection string) (access.Observation, error) {
+// stall makes the host not answer what a connection observes until the call that asks ends, or answer again when it is false.
+func (s *scriptedSources) stall(key access.Key, stalled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	held, open := s.connections[access.Key{Plugin: plugin, Connection: connection}]
+	if s.stalled == nil {
+		s.stalled = make(map[access.Key]bool)
+	}
+	s.stalled[key] = stalled
+}
+
+func (s *scriptedSources) Observe(ctx context.Context, plugin, connection string) (access.Observation, error) {
+	key := access.Key{Plugin: plugin, Connection: connection}
+	s.mu.Lock()
+	held, open := s.connections[key]
+	stalled := s.stalled[key]
+	s.mu.Unlock()
+	if stalled {
+		<-ctx.Done()
+		return access.Observation{}, ctx.Err()
+	}
 	if !open {
 		return access.Observation{}, access.ErrNotConnected
 	}
@@ -301,7 +332,7 @@ const (
 	rigNamespace  = "default"
 )
 
-// rigHub is the hub of a test with the host's inputs of its registry: a test says of both what it says of the hub.
+// rigHub is the hub of a test with the host's inputs of its registry, which [New] returns with it: a test says of both what it says of the hub.
 type rigHub struct {
 	*Hub
 	*Upkeep
@@ -343,12 +374,15 @@ func newWatchRig(t testing.TB, manual bool) *watchRig {
 	r.reader = &feedReader{Reader: ref, counts: make(map[string]int)}
 	r.sources.set(accesstest.Observing(rigPlugin, rigConnection, env, "pods", "nodes"))
 	r.sources.set(accesstest.Observing(rigOther, rigOtherConn, other, "nodes"))
-	hub := New(Config{
+	hub, upkeep := New(Config{
 		Reader: r.reader, Policy: access.New(r.sources), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: r.gate,
 		Depth: func() int { return 2 }, Report: r.failed, Clock: clock, Nudge: r.log.add,
 	})
-	r.hub = &rigHub{Hub: hub, Upkeep: NewUpkeep(hub)}
+	r.hub = &rigHub{Hub: hub, Upkeep: upkeep}
 	r.hub.watches.manual = manual
+	if manual {
+		r.log.settle = r.hub.watches.senders.Wait
+	}
 	ref.SetEventHandler(r.hub.Committed)
 	t.Cleanup(func() {
 		r.hub.Close()
@@ -422,10 +456,12 @@ func (r *watchRig) settle() {
 	require.True(r.t, r.ref.Drain(time.Minute), "the history told the hub of every commit")
 }
 
-// step lets the pump do what is due, for a rig that has no pump of its own.
+// step lets the pump do what is due, for a rig that has no pump of its own, and tells the nudges it handed on: a nudge is told by a goroutine of its owner's, and the log stamps it
+// with the time of the clock when it is told, which is the time of the step because the test does not move the clock meanwhile.
 func (r *watchRig) step() {
 	r.t.Helper()
 	r.hub.watches.step(context.Background())
+	r.log.flush()
 }
 
 // advance moves the clock, and lets the pump do what is due.
@@ -433,6 +469,29 @@ func (r *watchRig) advance(d time.Duration) {
 	r.t.Helper()
 	r.clock.Advance(d)
 	r.step()
+}
+
+// positionOfCursor opens a cursor of a watch: two cursors of one position are not the same text, as each is sealed with a nonce of its own.
+func (r *watchRig) positionOfCursor(principal invocation.Principal, watched Watch, cursor string) watchPosition {
+	r.t.Helper()
+	r.hub.watches.mu.Lock()
+	w := r.hub.watches.tokens[watched.Token]
+	changes, targets := &w.entry.changes, w.entry.targets
+	r.hub.watches.mu.Unlock()
+	position, err := r.hub.watchCall(principal, changes, targets).openPosition(cursor)
+	require.NoError(r.t, err)
+	return position
+}
+
+// cursorAfter makes the cursor of a window that begins after an instant, for a watch and the reach it was taken under.
+func (r *watchRig) cursorAfter(principal invocation.Principal, watched Watch, after graphhistory.Instant) string {
+	r.t.Helper()
+	r.hub.watches.mu.Lock()
+	w := r.hub.watches.tokens[watched.Token]
+	changes, targets, base := &w.entry.changes, w.entry.targets, w.base
+	r.hub.watches.mu.Unlock()
+	position := positionAfter(after, base)
+	return r.hub.watchCall(principal, changes, targets).sealPosition(&position)
 }
 
 // watchConnection takes a watch of the connection of the rig. The tests name a caller by its principal and its call context, in that order.
@@ -482,6 +541,28 @@ func (r *registry) invariants() error {
 	if got := int(r.listening.Load()); got != len(r.tokens) {
 		return fmt.Errorf("listening %d but %d tokens", got, len(r.tokens))
 	}
+	if err := r.ownersInvariantLocked(); err != nil {
+		return err
+	}
+	if err := r.entriesInvariantLocked(); err != nil {
+		return err
+	}
+	if r.unsent > maxEndedPending || len(r.retired) > MaxRetiredOwners || len(r.tokens) > MaxWatches {
+		return fmt.Errorf("a list is over its bound: %d ended, %d retired, %d watches", r.unsent, len(r.retired), len(r.tokens))
+	}
+	if err := r.outboxInvariantLocked(); err != nil {
+		return err
+	}
+	for _, w := range r.stateAll {
+		if !w.live || w.state == nil || !w.state.global {
+			return errors.New("a global state watch is not held")
+		}
+	}
+	return nil
+}
+
+// ownersInvariantLocked checks the watches of each owner against its limit and against the tokens.
+func (r *registry) ownersInvariantLocked() error {
 	counted := 0
 	for owner, held := range r.owners {
 		counted += len(held.watches)
@@ -500,16 +581,31 @@ func (r *registry) invariants() error {
 	if counted != len(r.tokens) {
 		return fmt.Errorf("%d watches listed by owners but %d tokens", counted, len(r.tokens))
 	}
-	if err := r.entriesInvariantLocked(); err != nil {
-		return err
-	}
-	if len(r.ended) > maxEndedPending || len(r.retired) > MaxRetiredOwners {
-		return fmt.Errorf("a list is over its bound: %d ended, %d retired", len(r.ended), len(r.retired))
-	}
-	for _, w := range r.stateAll {
-		if !w.live || w.state == nil || !w.state.global {
-			return errors.New("a global state watch is not held")
+	return nil
+}
+
+// outboxInvariantLocked checks what waits to be told: one nudge for each token of each owner, the tokens listed once, and the count of the ends of watches.
+func (r *registry) outboxInvariantLocked() error {
+	ended := 0
+	for owner, box := range r.outboxes {
+		if len(box.tokens) != len(box.nudges) {
+			return fmt.Errorf("owner %s lists %d tokens for %d nudges", owner, len(box.tokens), len(box.nudges))
 		}
+		if !box.sending {
+			return fmt.Errorf("owner %s has nudges waiting and nobody to tell them", owner)
+		}
+		for _, token := range box.tokens {
+			nudge, found := box.nudges[token]
+			if !found || nudge.Token != token {
+				return fmt.Errorf("owner %s lists a token that has no nudge", owner)
+			}
+			if nudge.Ended != "" {
+				ended++
+			}
+		}
+	}
+	if ended > r.unsent {
+		return fmt.Errorf("%d ended watches wait to be told, but %d are counted", ended, r.unsent)
 	}
 	return nil
 }

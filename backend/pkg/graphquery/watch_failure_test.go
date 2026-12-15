@@ -167,10 +167,9 @@ func TestWatchAHubWithNoClockUsesTheSystemsAndOneWithNoNudgeTellsNobody(t *testi
 	rig := newWatchRig(t, false)
 	rig.listPods("web-0")
 	rig.settle()
-	system := New(Config{
+	system, systemUpkeep := New(Config{
 		Reader: rig.reader, Policy: rig.hub.policy, Admit: rig.hub.admit, Gate: rig.gate, Depth: func() int { return 2 }, Report: rig.failed, Clock: nil, Nudge: rig.log.add,
 	})
-	systemUpkeep := NewUpkeep(system)
 	t.Cleanup(systemUpkeep.Close)
 	window, ctx := rig.window()
 	watched, err := system.Watch(ctx, window, WatchRequest{
@@ -184,8 +183,7 @@ func TestWatchAHubWithNoClockUsesTheSystemsAndOneWithNoNudgeTellsNobody(t *testi
 	rig.log.wait(1)
 	assert.Equal(t, []Nudge{{Token: watched.Token, Data: true}}, rig.log.of(watched.Token), "the first nudge after a quiet interval goes at once on the system's clock")
 
-	silent := New(Config{Reader: rig.reader, Policy: rig.hub.policy, Admit: rig.hub.admit, Gate: rig.gate, Depth: func() int { return 2 }, Report: rig.failed, Clock: nil, Nudge: nil})
-	silentUpkeep := NewUpkeep(silent)
+	silent, silentUpkeep := New(Config{Reader: rig.reader, Policy: rig.hub.policy, Admit: rig.hub.admit, Gate: rig.gate, Depth: func() int { return 2 }, Report: rig.failed, Clock: nil, Nudge: nil})
 	t.Cleanup(silentUpkeep.Close)
 	_, err = silent.Watch(ctx, window, WatchRequest{
 		Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,

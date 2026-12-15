@@ -86,8 +86,9 @@ type Config struct {
 	Report Reporter
 	// Clock is the time the registry of watches reads and waits on, and the system's when it is left out.
 	Clock Clock
-	// Nudge tells a window that a watch of its has something to read (see [Nudge]). It is called by one goroutine, and must not wait. A hub with none tells nobody: its watches are
-	// read with Next.
+	// Nudge tells a window that a watch of its has something to read (see [Nudge]). It is called by a goroutine that the hub starts for each owner that has nudges to tell, one call
+	// at a time for an owner and in order, and ends when the owner has none: calls for different owners run at the same time, so it must be safe for concurrent use. A call that
+	// waits holds up the nudges of its owner and nothing else, and the hub does not wait for it when it is closed. A hub with none tells nobody: its watches are read with Next.
 	Nudge func(Nudge)
 }
 
@@ -108,15 +109,15 @@ type Hub struct {
 	watches *registry
 }
 
-// New returns the hub over what the host gives it. The keys of its cursors and of the names it gives to action runs are made here, random for the hub: a cursor or a name
-// of one hub is nothing to another.
-func New(config Config) *Hub {
+// New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
+// cursors and of the names it gives to action runs are made here, random for the hub: a cursor or a name of one hub is nothing to another.
+func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
 		cursors: newCursors(), rows: newRowKeys(), watches: nil,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge)
-	return h
+	return h, &Upkeep{registry: h.watches}
 }
 
 // call is the state of one read.

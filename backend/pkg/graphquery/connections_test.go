@@ -168,7 +168,7 @@ func (c *clusters) open() *clusters {
 	}
 	c.seam = &seamAllows{Reader: c.ref, t: c.t}
 	c.gate = &scriptedGate{}
-	c.hub = New(Config{
+	c.hub, _ = New(Config{
 		Reader: c.seam, Policy: access.New(accesstest.NewSources(c.sources...), options...), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: c.gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
 	})

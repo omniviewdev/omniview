@@ -100,13 +100,25 @@ const (
 	MaxWatchTargets = access.MaxConnections
 	// MaxWatchRunLinks is the most resources of a watch that one action run of a delta lists: a run that linked more says that it was cut with the cause of rows.
 	MaxWatchRunLinks = 32
+	// MaxWatches is how many watches the registry holds for all its owners together: a backstop over the limits of the owners, which add up to a few thousand for the windows, the
+	// host and the plugins of one host, so that callers that are many (an agent session is an owner) cannot make the registry grow without bound.
+	MaxWatches = 4_096
+	// MaxWatchWaiters is how many calls of Next may wait for one watch at once: a watch is read by the one page or tool that holds it, and a few that overlap are a retry that has not
+	// noticed the call before it. Each waiter holds a goroutine of its caller and a timer, and the watch is produced for as long as one waits.
+	MaxWatchWaiters = 4
+	// MaxPeeksPerStep is the most reads of the history that one turn of the pump makes for the watches of neighbourhoods, so that what the other watches are owed, the inputs of the
+	// host and the end of the registry wait for this many reads at the most; the entries that are not read are read by the turns that follow, the one that was served longest ago
+	// first.
+	MaxPeeksPerStep = 16
 	// maxEndedPending is how many watches that were let go of are held until the registry has told their pages, which it does at once: a caller that would let go of more than
 	// this waits for the registry to tell them, and is refused for room until it has.
 	maxEndedPending = 2 * MaxWatchesHost
-	// maxPositionBytes is the longest position a cursor of a watch holds: two instants, the cursors of the two feeds of the seam, and what separates them.
-	maxPositionBytes = 2*maxInstantChars + 2*graphhistory.MaxCursorBytes + positionFraming
-	// maxInstantChars is the most characters of an instant, and positionFraming what a position writes besides its parts.
+	// maxPositionBytes is the longest position a cursor of a watch holds: the signature of its reach, two instants, the cursors of the two feeds of the seam, and what separates them.
+	maxPositionBytes = maxReachChars + 2*maxInstantChars + 2*graphhistory.MaxCursorBytes + positionFraming
+	// maxInstantChars is the most characters of an instant, maxReachChars those of the signature of a reach (a 64-bit number) with the colon that ends it, and positionFraming what a
+	// position writes besides its parts.
 	maxInstantChars = 19
+	maxReachChars   = 21
 	positionFraming = 16
 	// MaxWatchCursorBytes is the longest cursor a watch gives or is given: its position sealed by the hub (the nonce and the tag are added to it) and written in base 64 without
 	// padding.

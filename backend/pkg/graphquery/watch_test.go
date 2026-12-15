@@ -353,7 +353,7 @@ func (r *watchRig) registryShape() string {
 	for _, w := range registry.tokens {
 		told = append(told, int(w.resets))
 	}
-	return fmt.Sprint(len(registry.entries), len(registry.tokens), len(registry.marked), len(registry.pending), len(registry.dirty), len(registry.ended), marks, told, len(registry.stateMarks))
+	return fmt.Sprint(len(registry.entries), len(registry.tokens), len(registry.marked), len(registry.pending), len(registry.dirty), registry.unsent, marks, told, len(registry.stateMarks))
 }
 
 func TestWatchAWatchTakenBeforeTheConnectionObservesAnythingIsToldWhenItStartsTo(t *testing.T) {
@@ -497,10 +497,7 @@ func TestWatchACursorBeforeTheHistoryStartsIsAResetOfExpiredAndAnEmptySettledMov
 	window, ctx := rig.window()
 	watched := rig.watchConnection(window, ctx, "a")
 
-	changes := &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}
-	call := rig.hub.watchCall(window, changes, changes.targets())
-	position := positionAfter("1000")
-	old := call.sealPosition(&position)
+	old := rig.cursorAfter(window, watched, "1000")
 	delta := rig.next(window, ctx, watched, old)
 	require.NotNil(t, delta.Reset, "what the retention deleted cannot be told as a delta")
 	assert.Equal(t, ResetExpired, delta.Reset.Cause)
@@ -1105,6 +1102,7 @@ func TestWatchTheRegistryHoldsOneGoroutineAndBoundedStateUnderLoad(t *testing.T)
 		}
 	}
 	assert.Len(t, rig.hub.watches.entries, 1, "forty windows that follow the same thing are one entry")
+	rig.hub.watches.senders.Wait()
 	assert.LessOrEqual(t, runtime.NumGoroutine(), baseline+1, "there is no goroutine for a watch, only the pump")
 	require.NoError(t, rig.hub.watches.invariants())
 	for i := range windows {
