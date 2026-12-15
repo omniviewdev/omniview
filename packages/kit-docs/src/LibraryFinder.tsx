@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
 import type { NavFile, NavFilePage } from '../scripts/nav';
+import { Glyph } from './Glyph';
 import { componentPath } from './links';
 import { PageLink } from './PageLink';
 
@@ -9,13 +10,35 @@ export const noNav: NavFile = { revision: '', version: '', sections: [] };
 /** A page that is not a component's, as a link: its path is empty for the overview, and ends with a slash for the rest. */
 export const pageHref = (page: Pick<NavFilePage, 'path'>) => (page.path ? `${page.path}/` : '');
 
-export type PartPlacement = { section: string; sectionId: string; category: string; categoryId: string; label: string; summary: string; slug: string };
+export type PartPlacement = {
+  section: string;
+  sectionId: string;
+  category: string;
+  categoryId: string;
+  /** The glyph of the category. */
+  categoryIcon: string;
+  label: string;
+  /** The glyph of the part: its own, else its category's. */
+  icon: string;
+  summary: string;
+  slug: string;
+};
 
-/** Where each part sits in the sidebar: its section, category and display name. */
+/** Where each part sits in the sidebar: its section, category and display name, with the glyphs of both. */
 export function indexNav(nav: NavFile): Map<string, PartPlacement> {
   return new Map(nav.sections.flatMap((section) => section.categories.flatMap((category) => category.parts.map((entry) => [
     entry.part,
-    { section: section.label, sectionId: section.id, category: category.label, categoryId: category.id, label: entry.label, summary: entry.summary, slug: entry.slug },
+    {
+      section: section.label,
+      sectionId: section.id,
+      category: category.label,
+      categoryId: category.id,
+      categoryIcon: category.icon,
+      label: entry.label,
+      icon: entry.icon,
+      summary: entry.summary,
+      slug: entry.slug,
+    },
   ] as const))));
 }
 
@@ -167,6 +190,7 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
                       onClick={() => setCategoryOpen(category.id, !isOpen)}
                     >
                       <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+                      <span className="library-finder-glyph"><Glyph name={category.icon} /></span>
                       <span className="library-finder-category">{category.label}</span>
                       <Count value={shown.length} />
                     </button>

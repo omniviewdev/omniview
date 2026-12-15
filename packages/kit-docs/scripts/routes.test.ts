@@ -34,7 +34,7 @@ const nav = (parts: { slug: string; label: string; summary: string; hidden?: 'na
   sections: [
     { id: 'start', label: 'Get started', pages: [page('overview', '', 'Overview')], categories: [] },
     { id: 'foundations', label: 'Foundations', pages: [page('tokens', 'foundations/tokens', 'Tokens')], categories: [] },
-    { id: 'components', label: 'Components', pages: [], categories: [{ id: 'all', label: 'All', parts: parts.map((part) => ({ part: part.label, examples: 1, source: 'tag', ...part })) }] },
+    { id: 'components', label: 'Components', pages: [], categories: [{ id: 'all', label: 'All', icon: 'box', parts: parts.map((part) => ({ part: part.label, icon: 'box', examples: 1, source: 'tag', ...part })) }] },
   ],
 });
 

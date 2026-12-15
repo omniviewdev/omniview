@@ -7,7 +7,7 @@
 .page-head { min-width: 0; }
 .page-crumbs { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; min-height: 20px; color: var(--ov-fg-muted); font-size: .75rem; line-height: 1.25rem; }
 .crumbs { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-.crumb { padding: 0 4px; border: 0; border-radius: var(--ov-radius-control); background: none; color: inherit; font: inherit; cursor: pointer; }
+.crumb { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; border: 0; border-radius: var(--ov-radius-control); background: none; color: inherit; font: inherit; cursor: pointer; }
 .crumb:hover { background: var(--ov-hover-row); color: var(--ov-fg); }
 .crumb:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 1px; }
 .page-links { display: inline-flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
@@ -15,6 +15,9 @@
 .page-links a:hover { color: var(--ov-fg); text-decoration: underline; text-underline-offset: .2em; }
 .page-link-pair { display: inline-flex; align-items: center; gap: 2px; }
 #page-title { margin: 2px 0 0; font-size: 2rem; font-weight: 650; line-height: 2.25rem; letter-spacing: -.025em; overflow-wrap: anywhere; }
+/* The part's glyph stands before its name, centred on it. */
+.component-page #page-title { display: flex; align-items: center; gap: 12px; }
+.title-glyph { display: inline-flex; flex: 0 0 auto; color: var(--ov-icon); }
 .page-head .summary { max-width: 100%; margin: 0; color: var(--ov-fg-muted); font-size: .875rem; line-height: 1.25rem; }
 .page-head .summary .clamp { font-size: inherit; line-height: inherit; }
 .import-line { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 24px; }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Icon, KeyHint, isIconName, type IconName } from '@omniviewdev/kit';
+import { Glyph } from '../Glyph';
 import type { PartPlacement } from '../LibraryFinder';
 import { ThemeSwatch } from '../ThemeSwatch';
 import { siteURL } from '../site';
@@ -67,7 +68,9 @@ function SearchRow({ entry, id, active, terms, placements, onPointerMove, onClic
     kind = KIND_LABEL[hit.k];
     switch (hit.k) {
       case 'component':
-        sub = part?.category;
+        // The part's own glyph leads the row; its category, with the category's glyph, says where it is listed.
+        if (part) lead = <Glyph name={part.icon} />;
+        sub = part && <span className="search-row-category"><Glyph name={part.categoryIcon} size={12} /><span>{part.category}</span></span>;
         detail = part && <Marked text={part.summary} terms={terms} />;
         break;
       case 'example':

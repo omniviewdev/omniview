@@ -92,6 +92,10 @@ html:has(.search-dialog[open]) { overflow: hidden; }
 .search-row-sub { flex: 0 100 auto; color: var(--ov-fg-muted); }
 .search-row-detail { flex: 1 1 0; color: var(--ov-fg-secondary); text-align: end; }
 .search-row[data-active] .search-row-sub, .search-row[data-active] .search-row-detail { color: var(--ov-fg); }
+/* The category of a component, with its glyph: the text clips, the glyph does not. */
+.search-row-category { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; }
+.search-row-category > svg { color: var(--ov-icon); }
+.search-row-category > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .search-row-enter { flex: 0 0 auto; visibility: hidden; color: var(--ov-fg-muted); font: inherit; }
 .search-row[data-active] .search-row-enter { visibility: visible; }
 .search-row code { font-family: var(--ov-font-code); font-size: .92em; }

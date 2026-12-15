@@ -14,8 +14,8 @@ import { synonyms } from '../content/search.ts';
 import { appExample } from '../content/setup.ts';
 import { spacingNotes, tokenGroupNotes } from '../content/tokens.ts';
 import { exampleSources, kitInputs, type ExampleSource, type SourceFile } from './exampleSources.ts';
-import { buildIcons, buildScales, buildThemes, buildTokens, tokenUsers, tokenValuesOf, type TokensFile } from './foundations.ts';
-import { resolveNav, type NavFile, type NavFilePart, type NavSource, type ResolvedNav, type ResolvedPart } from './nav.ts';
+import { buildIcons, buildScales, buildThemes, buildTokens, readGlyphs, tokenUsers, tokenValuesOf, type TokensFile } from './foundations.ts';
+import { resolveNav, type NavFile, type NavFilePart, type ResolvedNav, type ResolvedPart } from './nav.ts';
 import { navFilePage, type PageCounts } from './pages.ts';
 import { buildPartFile, isShown } from './partFile.ts';
 import { readProps } from './props.ts';
@@ -73,30 +73,40 @@ function barrelValues(path: string) {
 }
 
 function readNav(parts: readonly string[]) {
-  const { propGroups, categoryTags } = readProps(kit, parts);
+  const { propGroups, tags } = readProps(kit, parts);
+  const icons = new Set(readGlyphs(readKit('src/components/Icon/glyphs.ts')).map(({ name }) => name));
   const resolved = resolveNav(
-    parts.map((part) => ({ part, exports: barrelValues(`src/components/${part}/index.ts`), tag: categoryTags[part] })),
+    parts.map((part) => ({ part, exports: barrelValues(`src/components/${part}/index.ts`), category: tags[part]?.category, icon: tags[part]?.icon })),
     nav,
+    icons,
   );
   return { propGroups, resolved };
 }
 
+/** `3 tag, 1 rule`: how many of the values are each, most common first. */
+function tally(values: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => `${count} ${value}`).join(', ');
+}
+
 function explainNav() {
   const { resolved } = readNav(publicParts());
-  const rows = [['Part', 'Category', 'Source', 'Reason'], ...resolved.parts.map(({ part, category, source, reason }) => [part, category, source, reason])];
+  const rows = [
+    ['Part', 'Category', 'Source', 'Reason', 'Icon', 'Icon source'],
+    ...resolved.parts.map(({ part, category, source, reason, icon, iconSource }) => [part, category, source, reason, icon, iconSource]),
+  ];
   const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
   for (const row of rows) console.log(row.map((cell, column) => cell.padEnd(widths[column])).join('  ').trimEnd());
-  const counts = new Map<NavSource, number>();
-  for (const { source } of resolved.parts) counts.set(source, (counts.get(source) ?? 0) + 1);
-  console.log(`\n${resolved.parts.length} parts: ${[...counts].map(([source, count]) => `${count} ${source}`).join(', ')}`);
+  console.log(`\n${resolved.parts.length} parts: ${tally(resolved.parts.map(({ source }) => source))}; icons: ${tally(resolved.parts.map(({ iconSource }) => iconSource))}`);
   for (const error of resolved.errors) console.error(`error: ${error}`);
   for (const warning of resolved.warnings) console.warn(`warning: ${warning}`);
   if (resolved.errors.length) process.exitCode = 1;
 }
 
 function navJson(resolved: ResolvedNav, summaries: ReadonlyMap<string, { summary: string; examples: number }>, counts: PageCounts) {
-  const entry = ({ part, slug, label, source, hidden }: ResolvedPart): NavFilePart => ({
-    part, slug, label, ...summaries.get(part)!, source, ...(hidden ? { hidden } : {}),
+  const entry = ({ part, slug, label, icon, source, hidden }: ResolvedPart): NavFilePart => ({
+    part, slug, label, icon, ...summaries.get(part)!, source, ...(hidden ? { hidden } : {}),
   });
   return JSON.stringify({
     revision,
@@ -105,8 +115,8 @@ function navJson(resolved: ResolvedNav, summaries: ReadonlyMap<string, { summary
       id,
       label,
       pages: pages.map((page) => navFilePage(page, counts)),
-      categories: categories.map(({ id: categoryId, label: categoryLabel, description, parts }) => ({
-        id: categoryId, label: categoryLabel, ...(description ? { description } : {}), parts: parts.map(entry),
+      categories: categories.map(({ id: categoryId, label: categoryLabel, icon, description, parts }) => ({
+        id: categoryId, label: categoryLabel, icon, ...(description ? { description } : {}), parts: parts.map(entry),
       })),
     })),
   } satisfies NavFile, null, 2) + '\n';

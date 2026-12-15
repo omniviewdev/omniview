@@ -9,6 +9,7 @@ import { CopyButton } from './CopyButton';
 import type { Loaded } from './data';
 import { displayName } from './exampleName';
 import { ExampleCard } from './ExampleCard';
+import { Glyph } from './Glyph';
 import type { PartPlacement } from './LibraryFinder';
 import { anchors, componentPath, pagePath, readAnchor } from './links';
 import { PageLink } from './PageLink';
@@ -110,7 +111,10 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
             <nav aria-label="Breadcrumb" className="crumbs">
               <span>{placement.section}</span>
               <Icon name="chevron-right" size={12} />
-              <PageLink className="crumb" to={pagePath('overview', anchors.category(placement.categoryId))} title="All the components of this category">{placement.category}</PageLink>
+              <PageLink className="crumb" to={pagePath('overview', anchors.category(placement.categoryId))} title="All the components of this category">
+                <Glyph name={placement.categoryIcon} size={12} />
+                {placement.category}
+              </PageLink>
             </nav>
             <nav aria-label={`${part} resources`} className="page-links">
               <a href={`${repository}/tree/${revision}/packages/kit/src/components/${part}`} target="_blank" rel="noreferrer noopener">Source</a>
@@ -124,7 +128,10 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
               {hero && <a href={story(hero.name)}>Storybook <span aria-hidden="true">↗</span></a>}
             </nav>
           </div>
-          <h1 id="page-title" tabIndex={-1}>{placement.label}</h1>
+          <h1 id="page-title" tabIndex={-1}>
+            <span className="title-glyph"><Glyph name={placement.icon} size={24} /></span>
+            {placement.label}
+          </h1>
           <div className="summary"><Clamp inline>{placement.summary}</Clamp></div>
           <div className="import-line">
             <code>{importLine || '\u00a0'}</code>

@@ -5,6 +5,9 @@ import type { NavConfig } from '../scripts/nav.ts';
  * export (`<Part>`, else `<Part>Host`, else `use<Part>`); `components` overrides it and `rules` is the safety net
  * for an untagged new part. Run `node scripts/generate.ts --explain-nav` to see where each part landed and why.
  *
+ * Every category has an `icon`: the glyph of Kit that stands for it in the sidebar, the search, the breadcrumb and the overview. The build fails for a
+ * category with none and for one that names a glyph Kit does not have. A part is drawn with the glyph of its own `@icon` tag (next to `@category`), else with its category's.
+ *
  * `layout` says how a category's previews sit in their frames: `centered` (the default), `padded`, or `fill` (no padding, a frame
  * of its own height that the person can drag). A part (`components.<Part>.layout`) or an example (`@layout` in its JSDoc) may differ.
  *
@@ -26,26 +29,26 @@ export const nav = {
     },
     { id: 'reference', label: 'Reference', pages: ['props', 'api'] },
   ],
-  // Relabel or describe a category without touching its members.
+  // The glyph, and optionally a label or a description, of each category.
   categories: {
-    Layout: { description: 'Stacks, grids and cards that arrange other parts.' },
-    'Page structure': { description: 'Headers, frames and panels that give a view its shape.', layout: 'fill' },
-    Text: { description: 'Text, markdown and the small parts that print a value.' },
-    Actions: { description: 'Buttons and the rows that hold them.' },
-    Inputs: { description: 'Fields and the controls inside them.' },
-    Pickers: { description: 'Choose one value, a scope or a range.' },
-    Filters: { description: 'Narrow a collection and say what is applied.' },
-    'Tables & lists': { description: 'Records in rows: tables, lists, cards and their footers.', layout: 'fill' },
-    'Logs & history': { description: 'Streams, changes and diffs over time.', layout: 'fill' },
-    'Charts & metrics': { description: 'Numbers drawn: values, series, distributions and graphs.' },
-    'Status & feedback': { description: 'State, progress and messages that say what is happening.' },
-    'Chips & badges': { description: 'Small labels, counts and tags.' },
-    'Icons & identity': { description: 'Glyphs and marks that stand for an object.' },
-    Navigation: { description: 'Move between views and steps.' },
-    Overlays: { description: 'Dialogs, popovers, menus and tips above the page.' },
-    Editors: { description: 'Code editing and diffing.', layout: 'fill' },
-    Behaviors: { label: 'Behaviors & hooks', description: 'Interaction behavior without a visual of its own.' },
-    Theming: { description: 'Theme, density and text size, seen in one place.' },
+    Layout: { icon: 'layout-grid', description: 'Stacks, grids and cards that arrange other parts.' },
+    'Page structure': { icon: 'layout-template', description: 'Headers, frames and panels that give a view its shape.', layout: 'fill' },
+    Text: { icon: 'case-sensitive', description: 'Text, markdown and the small parts that print a value.' },
+    Actions: { icon: 'mouse-pointer-click', description: 'Buttons and the rows that hold them.' },
+    Inputs: { icon: 'pencil', description: 'Fields and the controls inside them.' },
+    Pickers: { icon: 'circle-dot', description: 'Choose one value, a scope or a range.' },
+    Filters: { icon: 'list-filter', description: 'Narrow a collection and say what is applied.' },
+    'Tables & lists': { icon: 'columns', description: 'Records in rows: tables, lists, cards and their footers.', layout: 'fill' },
+    'Logs & history': { icon: 'scroll-text', description: 'Streams, changes and diffs over time.', layout: 'fill' },
+    'Charts & metrics': { icon: 'chart-column', description: 'Numbers drawn: values, series, distributions and graphs.' },
+    'Status & feedback': { icon: 'bell', description: 'State, progress and messages that say what is happening.' },
+    'Chips & badges': { icon: 'tags', description: 'Small labels, counts and tags.' },
+    'Icons & identity': { icon: 'box', description: 'Glyphs and marks that stand for an object.' },
+    Navigation: { icon: 'compass', description: 'Move between views and steps.' },
+    Overlays: { icon: 'layers', description: 'Dialogs, popovers, menus and tips above the page.' },
+    Editors: { icon: 'code', description: 'Code editing and diffing.', layout: 'fill' },
+    Behaviors: { icon: 'webhook', label: 'Behaviors & hooks', description: 'Interaction behavior without a visual of its own.' },
+    Theming: { icon: 'circle-half', description: 'Theme, density and text size, seen in one place.' },
   },
   // Fallback for parts without @category. First match wins.
   rules: [

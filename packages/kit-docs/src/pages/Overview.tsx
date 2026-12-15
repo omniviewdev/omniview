@@ -3,11 +3,13 @@ import { Count } from '@omniviewdev/kit';
 import { appExample, installCommand, peerNote } from '../../content/setup';
 import { useAnchor, useArrival } from '../arrival';
 import { CopyButton } from '../CopyButton';
+import { Glyph } from '../Glyph';
 import { HighlightedCode } from '../HighlightedCode';
 import { pageHref } from '../LibraryFinder';
 import { anchors, componentPath } from '../links';
 import { PageLink } from '../PageLink';
 import { PageToc } from '../PageToc';
+import { PartThumb } from '../PartThumb';
 import { Section } from '../Section';
 import { siteHref } from '../site';
 import { PageHead } from './PageHead';
@@ -97,7 +99,10 @@ export default function Overview({ nav, page, section }: PageProps) {
             {categories.map((category) => (
               <li key={category.id}>
                 <PageLink to={`#${anchors.category(category.id)}`}>
-                  <span className="card-title"><strong>{category.label}</strong><Count value={category.parts.length} /></span>
+                  <span className="card-title">
+                    <span className="card-name"><Glyph name={category.icon} /><strong>{category.label}</strong></span>
+                    <Count value={category.parts.length} />
+                  </span>
                   {category.description && <span className="card-text">{category.description}</span>}
                 </PageLink>
               </li>
@@ -105,13 +110,14 @@ export default function Overview({ nav, page, section }: PageProps) {
           </ul>
           {categories.map((category) => (
             <section key={category.id} id={anchors.category(category.id)} className="category" aria-labelledby={`${anchors.category(category.id)}-title`}>
-              <h3 id={`${anchors.category(category.id)}-title`}>{category.label}<Count value={category.parts.length} /></h3>
+              <h3 id={`${anchors.category(category.id)}-title`}><Glyph name={category.icon} size={20} />{category.label}<Count value={category.parts.length} /></h3>
               {category.description && <p className="section-intro">{category.description}</p>}
               <ul className="part-cards" role="list">
                 {category.parts.map((entry) => (
                   <li key={entry.part}>
                     <PageLink to={componentPath(entry.slug)}>
-                      <strong>{entry.label}</strong>
+                      <PartThumb slug={entry.slug} label={entry.label} icon={entry.icon} />
+                      <span className="card-name"><Glyph name={entry.icon} /><strong>{entry.label}</strong></span>
                       <span className="card-text">{entry.summary}</span>
                       <small>{entry.examples} {entry.examples === 1 ? 'example' : 'examples'}</small>
                     </PageLink>

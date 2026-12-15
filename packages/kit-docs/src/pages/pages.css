@@ -47,12 +47,21 @@
 .page-cards a:focus-visible, .category-cards a:focus-visible, .part-cards a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 2px; }
 .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-title strong { font-size: .9rem; font-weight: 650; }
+/* The glyph of a category or of a part stands before its name. */
+.card-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.card-name > svg, .category h3 > svg { color: var(--ov-icon); }
 .card-text { display: -webkit-box; overflow: hidden; color: var(--ov-fg-muted); font-size: .8rem; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .category-cards { margin-bottom: 8px; }
 .category { margin-top: 32px; }
 .category h3 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; font-weight: 650; line-height: 1.5rem; }
 .category .section-intro { margin-top: 2px; margin-bottom: 10px; }
-.part-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.part-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.part-cards a { overflow: hidden; }
+/* The screenshot of a part's first example, edge to edge at the head of its card. Its box is the file's aspect ratio (`THUMBNAIL` in scripts/thumbSpec.ts), so nothing moves when it loads;
+   the glyph and the name under it show until it does, and stay where the build made no file. */
+.part-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 8 / 5; margin: -10px -12px 6px; border-bottom: 1px solid var(--ov-border-popup); background: var(--ov-bg-window); overflow: hidden; }
+.part-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.part-thumb-fallback { display: grid; justify-items: center; gap: 6px; max-width: 100%; padding: 8px; color: var(--ov-fg-muted); font-size: .78rem; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .part-cards strong { font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
 .part-cards .card-text { -webkit-line-clamp: 2; line-clamp: 2; }
 .part-cards small { color: var(--ov-fg-secondary); font-size: .72rem; }

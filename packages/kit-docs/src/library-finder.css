@@ -39,6 +39,7 @@
 }
 .library-finder-toggle:hover { background: var(--ov-hover-row); }
 .library-finder-toggle:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
+.library-finder-glyph { display: inline-flex; flex: 0 0 auto; color: var(--ov-icon); }
 .library-finder-category { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .library-finder-links { margin: 0 0 4px; padding: 0 0 0 14px; list-style: none; }
 .library-finder-links[hidden] { display: none; }
