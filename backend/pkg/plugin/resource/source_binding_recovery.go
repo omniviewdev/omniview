@@ -9,10 +9,12 @@ import (
 // Recovery follows surviving authenticated interests. It never reconstructs a
 // connection-wide inventory or adds populations from catalog membership.
 func (sc *sourceCoordinator) recoverBinding(pluginID, connection string, generation *pluginState, epoch uint64) {
+	// Decide whether a session still has readers only under the recovery fence.
+	// Its last reader may leave after the candidate list was collected.
 	sc.mu.Lock()
 	var candidates []*sourceSession
 	for _, s := range sc.sessions {
-		if s.pluginID == pluginID && s.target.Route.Connection == connection && sc.hasInterestsLocked(s) {
+		if s.pluginID == pluginID && s.target.Route.Connection == connection {
 			candidates = append(candidates, s)
 		}
 	}
@@ -27,7 +29,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current := sc.bindingRecoveryCurrentLocked(s, generation, epoch)
-	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasInterestsLocked(s) {
+	if !current || sc.sessions[s.key] != s || s.closed {
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -50,8 +52,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		}
 	}
 	if len(interests) == 0 {
-		// Terminal native reservations are not replacement acquisition owners.
-		delete(sc.sessions, s.key)
+		// Neither a lingering session nor a terminal native reservation owns a replacement.
+		sc.removeSessionLocked(s)
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		s.closeWithoutJoin()
@@ -128,7 +130,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	if !sc.hasRecoveryInterestsLocked(s) {
 		empty := !sc.hasInterestsLocked(s)
 		if empty {
-			delete(sc.sessions, s.key)
+			sc.removeSessionLocked(s)
 		}
 		sc.mu.Unlock()
 		s.mu.Unlock()

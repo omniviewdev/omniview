@@ -229,7 +229,7 @@ func TestObservedSearchCatalogSupersedesBlockedRefresh(t *testing.T) {
 				require.NotEmpty(t, notifications)
 				require.Equal(t, HostSourceStateEvent{PluginID: "p1", Route: route, Type: target.Target.Type, Status: status},
 					notifications[len(notifications)-1].Data[0])
-				viewFailure := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+				viewFailure := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 					return e.Status != nil && e.Status.State == sourceStateFailed
 				})
 				require.Equal(t, status, *viewFailure.Status)

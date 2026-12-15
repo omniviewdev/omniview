@@ -49,10 +49,11 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 	v := boundedSourceViewFixture(t, 1<<20, 8)
 	v.syncLocked("")
 	require.True(t, v.synced)
-	require.Greater(t, len(v.snapshotEnds), 1)
+	require.Greater(t, len(v.snapshotChunks), 1)
 	require.Len(t, v.snapshot, 8)
 	start := 0
-	for i, end := range v.snapshotEnds {
+	for i, chunk := range v.snapshotChunks {
+		end := chunk.end
 		records := make([]HostRecord, 0, end-start)
 		for _, member := range v.snapshot[start:end] {
 			observation, err := materializeSourceMember(member)
@@ -65,14 +66,14 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 		event := HostSourceViewEvent{ViewID: v.id, ViewGeneration: v.generation, Sequence: fmt.Sprint(i + 1), Kind: "snapshot", Records: records}
 		encoded, err := json.Marshal(event)
 		require.NoError(t, err)
-		require.LessOrEqual(t, len(encoded), sourceViewQueueBytes)
+		require.LessOrEqual(t, len(encoded), sourceBatchBytes)
 		for _, record := range event.Records {
 			require.Len(t, record.Record.Body.Map["large"].String, 1<<20)
 		}
 		start = end
 	}
 	require.Equal(t, len(v.snapshot), start)
-	endSequence := len(v.snapshotEnds) + 1
+	endSequence := len(v.snapshotChunks) + 1
 	v.statusLocked()
 	require.Len(t, v.queue, 1)
 	require.Equal(t, fmt.Sprint(endSequence+1), v.queue[0].event.Sequence)
@@ -98,23 +99,27 @@ func TestSourceViewSnapshotTransientChunkBoundary(t *testing.T) {
 			require.True(t, v.synced)
 			require.Equal(t, arrayCost, v.snapshotArrayBytes)
 			if extra == 0 {
-				require.Equal(t, []int{2}, v.snapshotEnds)
+				require.Len(t, v.snapshotChunks, 1)
 			} else {
-				require.Equal(t, []int{1, 2}, v.snapshotEnds)
+				require.Len(t, v.snapshotChunks, 2)
+				require.Equal(t, 1, v.snapshotChunks[0].end)
 			}
 			start := 0
-			for _, end := range v.snapshotEnds {
+			for _, chunk := range v.snapshotChunks {
+				end := chunk.end
 				cost := 0
 				for _, member := range v.snapshot[start:end] {
 					memberCost, ok := v.snapshotMemberTransient(member)
 					require.True(t, ok)
 					cost += memberCost
 				}
+				require.Equal(t, cost, chunk.transient)
 				require.LessOrEqual(t, cost, budget)
 				require.True(t, v.transientLedger.reserve(cost))
 				v.transientLedger.release(cost)
 				start = end
 			}
+			require.Equal(t, 2, start)
 		})
 	}
 }
@@ -126,6 +131,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			t.Cleanup(v.close)
 			emitter := newRecordingEmitter()
 			v.ctrl.emitter = emitter
+			tellViewsTo(v.session.coordinator, emitter)
 			s := v.session
 			s.mode = resourcev2.SourceModeSnapshotAndUpdates
 			s.status = HostSourceStatus{State: sourceStateFollowing, Mode: s.mode}
@@ -157,11 +163,19 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 				v.syncLocked("")
 			}
 
-			const topic = "resource/source-view/view"
+			const topic = "view"
 			go v.emitLoop()
 			end := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
 				return event.Kind == "snapshotEnd" || event.Reset != nil && event.Reset.Reason == "closed"
 			})
+			if action == "close" {
+				require.Equal(t, "reset", end.Kind)
+				require.Equal(t, "closed", end.Reset.Reason)
+				require.Equal(t, "2", end.Sequence)
+				require.Nil(t, end.Status, "a local failure is not a denial and must not survive closure")
+				require.Zero(t, sourceViewEventCount(emitter, topic, "snapshotEnd"))
+				return
+			}
 			require.Equal(t, "snapshotEnd", end.Kind)
 			require.Equal(t, "1", end.Sequence)
 			require.Empty(t, end.Records)
@@ -179,14 +193,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			require.NoError(t, json.Unmarshal(payload, &boundary))
 			require.Equal(t, action != "access loss", boundary.ViewSyncFailed)
 
-			switch action {
-			case "close":
-				closed := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
-					return event.Reset != nil && event.Reset.Reason == "closed"
-				})
-				require.Equal(t, end.ViewGeneration, closed.ViewGeneration)
-				require.Equal(t, "2", closed.Sequence)
-			case "retry":
+			if action == "retry" {
 				recovered := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
 					return event.Kind == "snapshotEnd" && event.ViewGeneration != end.ViewGeneration
 				})
@@ -298,7 +305,7 @@ func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {
 	v.syncLocked("")
 	require.True(t, v.synced)
 	require.Len(t, v.snapshot, 1)
-	require.Len(t, v.snapshotEnds, 1)
+	require.Len(t, v.snapshotChunks, 1)
 	generation := v.generation
 
 	v.changesLocked([]sourceMember{member}, nil)

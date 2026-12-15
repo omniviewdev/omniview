@@ -1,0 +1,34 @@
+package resource
+
+import (
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// testViewWindows is the windows of a test host that is not under test for its delivery: every owner has one, and what it is told is given to the emitter one event at a time, under
+// the id of the view that made it, as the events of a view were emitted when each had a topic of its own. A test that reads a view's events reads them there, and is not made to
+// know where a batch begins and ends. The delivery tells at once, with no interval, so that an event is where a test looks for it when the view's worker has made it.
+//
+// The delivery itself, batches and windows included, is tested in source_delivery_test.go with windows of its own.
+type testViewWindows struct{ emitter EventEmitter }
+
+func (w testViewWindows) WindowOf(string) (application.Window, error) {
+	return &testViewWindow{Window: nil, emitter: w.emitter}, nil
+}
+
+type testViewWindow struct {
+	application.Window
+	emitter EventEmitter
+}
+
+func (w *testViewWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	batch, _ := event.Data.(HostSourceViewBatch)
+	for _, view := range batch.Events {
+		w.emitter.Emit(view.ViewID, view)
+	}
+}
+
+// tellViewsTo makes the coordinator tell the events of its views to the emitter, as testViewWindows says.
+func tellViewsTo(sc *sourceCoordinator, emitter EventEmitter) {
+	sc.delivery.interval = 0
+	sc.delivery.setWindows(testViewWindows{emitter: emitter})
+}

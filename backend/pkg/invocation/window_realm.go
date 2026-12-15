@@ -58,6 +58,8 @@ type windowEntry struct {
 	// It is empty for a native window, which announces its own close.
 	client  string
 	browser application.Window
+	// window is the window the scope was issued for. WindowOf tells it of a native window only: a page is told through the socket that is registered for it when it is asked.
+	window application.Window
 	// absent counts the sweeps in a row that found no events socket registered for client.
 	absent int
 }
@@ -303,7 +305,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 	} else {
 		scope = ForWindow(r.browserWindow, client, window)
 	}
-	entry := &windowEntry{scope: scope, client: client, browser: nil, absent: 0}
+	entry := &windowEntry{scope: scope, client: client, browser: nil, window: window, absent: 0}
 	if client != "" {
 		entry.browser = window
 		if r.sweeper == nil {
@@ -327,6 +329,33 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		})
 	}
 	return entry.scope, nil
+}
+
+// WindowOf is the window that serves the owner of a scope this realm issued, as it is at the moment of asking, for a caller that tells a window something and must not tell another
+// in its place: it never names a window by what a call put in a context, and it is not kept, since a window that is replaced or retired is not the one it was.
+//
+// A native window is the one the scope was issued for. A page of a browser is the window that Wails registered for its events socket now, which is not the one it was admitted with
+// when the socket was replaced: a page whose socket is not registered (it is gone, or it is another's) is ErrBrowserWindowPending, and the window of no other is given in its place.
+// An owner that holds no scope of this realm, one that was retired, and a realm that is nil, are ErrWindowUnavailable.
+func (r *WindowRealm) WindowOf(owner string) (application.Window, error) {
+	if r == nil {
+		return nil, ErrWindowUnavailable
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, entry := range r.scopes {
+		if entry.scope.principal.owner != owner {
+			continue
+		}
+		if entry.client == "" {
+			return entry.window, nil
+		}
+		if current := r.browserWindow(entry.client); current != nil && current == entry.browser {
+			return current, nil
+		}
+		return nil, ErrBrowserWindowPending
+	}
+	return nil, ErrWindowUnavailable
 }
 
 // refuse decides, under the lock, whether this refusal is written to the log: the first of each window, then one a refusalLogEvery.

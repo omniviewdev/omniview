@@ -83,16 +83,17 @@ function configure() {
         "resource/connection/metadata": $$createType27,
         "resource/graph-watch/changed": $$createType28,
         "resource/scope-values/changed": $$createType29,
-        "settings/changed": $$createType30,
-        "settings/state": $$createType31,
-        "source/STATE": $$createType32,
-        "windows/changed": $$createType33,
-        "windows/closed": $$createType34,
-        "windows/drag/begin": $$createType35,
-        "windows/drag/drop": $$createType36,
-        "windows/drag/end": $$createType37,
-        "windows/drag/hover": $$createType36,
-        "windows/drag/leave": $$createType38,
+        "resource/source-views": $$createType30,
+        "settings/changed": $$createType31,
+        "settings/state": $$createType32,
+        "source/STATE": $$createType33,
+        "windows/changed": $$createType34,
+        "windows/closed": $$createType35,
+        "windows/drag/begin": $$createType36,
+        "windows/drag/drop": $$createType37,
+        "windows/drag/end": $$createType38,
+        "windows/drag/hover": $$createType37,
+        "windows/drag/leave": $$createType39,
     }));
 }
 
@@ -127,14 +128,15 @@ const $$createType26 = derived$0.VisualsEvent.createFrom;
 const $$createType27 = resource$0.HostConnectionMetadata.createFrom;
 const $$createType28 = graphquery$0.Nudge.createFrom;
 const $$createType29 = resource$0.ScopeValuesChangedPayload.createFrom;
-const $$createType30 = settings$0.Change.createFrom;
-const $$createType31 = window$0.SettingsState.createFrom;
-const $$createType32 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType33 = window$0.WindowsChangedEvent.createFrom;
-const $$createType34 = window$0.WindowClosedEvent.createFrom;
-const $$createType35 = window$0.DragBeginEvent.createFrom;
-const $$createType36 = window$0.DragPointerEvent.createFrom;
-const $$createType37 = window$0.DragEndEvent.createFrom;
-const $$createType38 = window$0.DragLeaveEvent.createFrom;
+const $$createType30 = resource$0.HostSourceViewBatch.createFrom;
+const $$createType31 = settings$0.Change.createFrom;
+const $$createType32 = window$0.SettingsState.createFrom;
+const $$createType33 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType34 = window$0.WindowsChangedEvent.createFrom;
+const $$createType35 = window$0.WindowClosedEvent.createFrom;
+const $$createType36 = window$0.DragBeginEvent.createFrom;
+const $$createType37 = window$0.DragPointerEvent.createFrom;
+const $$createType38 = window$0.DragEndEvent.createFrom;
+const $$createType39 = window$0.DragLeaveEvent.createFrom;
 
 configure();

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/google/uuid"
@@ -13,6 +14,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+const sourceViewResetKind = "reset"
 
 type queuedSourceViewEvent struct {
 	event      HostSourceViewEvent
@@ -25,8 +28,15 @@ type queuedSourceViewEvent struct {
 	provenance *sourceMemberProvenance
 }
 
+type sourceSnapshotChunk struct {
+	end       int
+	bytes     int
+	transient int
+}
+
 type sourceViewSnapshotStatus struct {
 	HostSourceStatus
+	bytes        int
 	provenance   *sourceMemberProvenance
 	syncFailed   bool
 	syncDeferred bool
@@ -45,20 +55,28 @@ type sourceView struct {
 	generation          string
 	sequence            uint64
 	deliveryRevision    uint64
+	detached            atomic.Bool
 	closed              bool
+	unsubscribed        bool
 	synced              bool
 	rootRead            *extensionRootWatch
 	snapshot            []sourceMember
 	snapshotArrayBytes  int
+	snapshotPinned      int
 	snapshotOffset      int
 	snapshotSequence    uint64
-	snapshotEnds        []int
+	snapshotChunks      []sourceSnapshotChunk
 	snapshotStatus      *sourceViewSnapshotStatus
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
+	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
+	resync bool
+	// Only the owner's window queue reads and advances these, under its lock.
+	pullCursor string
+	pullNext   string
 }
 
 func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
@@ -73,6 +91,39 @@ func (v *sourceView) signal() {
 	default:
 	}
 }
+
+// resyncLater asks the worker of the view to build it again, which tells the window a reset and every row the view holds: the window was not told what the view made while it
+// could not be reached (see windowQueue.tell), so what it holds of the view is not known to be current. It holds no lock of the session.
+func (v *sourceView) resyncLater() {
+	v.mu.Lock()
+	v.resync = true
+	v.mu.Unlock()
+	v.signal()
+}
+
+// takeResync says whether the view is to be built again, and takes the request.
+func (v *sourceView) takeResync() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	resync := v.resync && !v.closed && v.synced
+	v.resync = false
+	return resync
+}
+
+// resyncAdmitted builds the view again from the rows the session holds, for a window that was not told what the view made: the host is asked about the reader first, as it is for a
+// sync that the reader asks for, and a view that is no longer the session's is left as it is.
+func (v *sourceView) resyncAdmitted() {
+	s := v.session
+	if !s.lockAdmitted(true, false) {
+		return
+	}
+	defer s.unlockAdmitted()
+	if s.views[v.id] != v {
+		return
+	}
+	v.syncLocked("resync")
+}
+
 func (v *sourceView) nextLocked(kind string) HostSourceViewEvent {
 	v.sequence++
 	return HostSourceViewEvent{ViewID: v.id, ViewGeneration: v.generation, Sequence: strconv.FormatUint(v.sequence, 10), Kind: kind}
@@ -210,7 +261,7 @@ func (v *sourceView) appendReservedLocked(event HostSourceViewEvent, transient i
 		}
 		return false
 	}
-	if len(b) > sourceViewQueueBytes-v.bytes {
+	if len(b) > sourceViewQueueBytes-v.bytes || len(b) > sourceBatchBytes {
 		return false
 	}
 	v.queue = append(v.queue, queuedSourceViewEvent{event: event, bytes: len(b), transient: transient})
@@ -240,7 +291,7 @@ func (item queuedSourceViewEvent) release(ledger *sourceTransientLedger) {
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (HostSourceViewEvent, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (HostSourceViewEvent, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.copyCoverage()
@@ -276,16 +327,40 @@ func (item queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID 
 	} else {
 		event.Upserts = records
 	}
+	// Only an indivisible record can exceed the batch estimate. Strings are
+	// budgeted at six bytes per byte; check that record's actual encoding
+	// before refusing it, while the worker still holds its scratch charge.
+	if item.bytes > sourceBatchBytes {
+		encoded, err := json.Marshal(event)
+		if err != nil {
+			return event, err
+		}
+		if len(encoded) > sourceBatchBytes-sourceControlBytes {
+			return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
+		}
+		item.bytes = len(encoded) + sourceControlBytes
+	}
 	return event, nil
+}
+
+// pinSnapshotLocked tracks charges that cannot be released by a dispatch or
+// acknowledgment. A worker cannot wait on changes queued behind its snapshot.
+func (v *sourceView) pinSnapshotLocked(bytes int) {
+	v.snapshotPinned += bytes
+	v.session.viewPinned.Add(int64(bytes))
 }
 
 // releaseSnapshotLocked drops references to un-emitted members and coverage.
 func (v *sourceView) releaseSnapshotLocked() {
+	if v.snapshotPinned != 0 {
+		v.session.viewPinned.Add(-int64(v.snapshotPinned))
+		v.snapshotPinned = 0
+	}
 	for i := range v.snapshot {
 		v.snapshot[i].release()
 	}
 	v.snapshot = nil
-	v.snapshotEnds = nil
+	v.snapshotChunks = nil
 	if status := v.snapshotStatus; status != nil {
 		status.provenance.release()
 		status.provenance = nil
@@ -357,8 +432,8 @@ func sourceStatusDenied(status *HostSourceStatus) bool {
 	return denied
 }
 
-// A queued retirement must reach the consumer before close or retry replaces
-// its generation. Keep it in the existing snapshot slot, not a second queue.
+// A retry waits for a pending retirement, but only a denial survives closure.
+// Keep the retirement in the existing snapshot slot, not a second queue.
 func (v *sourceView) retirementPendingLocked() bool {
 	status := v.snapshotStatus
 	return status != nil && (status.syncFailed || sourceStatusDenied(&status.HostSourceStatus))
@@ -388,11 +463,10 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 	if v.generation == "" {
 		v.generation = uuid.NewString()
 	}
-	event := v.nextLocked("reset")
+	event := v.nextLocked(sourceViewResetKind)
 	event.Reset = &HostSourceViewReset{Reason: reason, Message: message}
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
-	v.snapshotEnds = nil
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
 	v.snapshotStatus = nil
@@ -418,7 +492,6 @@ func (v *sourceView) failSnapshotLocked(message string) {
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
-	v.snapshotEnds = nil
 	v.snapshotOffset = 0
 	v.snapshotSequence = 0
 	v.sequence = 1
@@ -431,6 +504,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 		},
+		bytes:        sourceControlBytes,
 		provenance:   nil,
 		syncFailed:   true,
 		syncDeferred: false,
@@ -497,11 +571,7 @@ func (v *sourceView) logError(stage string, err error) {
 	}
 }
 
-func (v *sourceView) snapshotRecordSize(member sourceMember, limit int) (int, string) {
-	cost, ok := v.snapshotMemberTransient(member)
-	if !ok {
-		return 0, "Source view record exceeds host limits."
-	}
+func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (int, string) {
 	if !v.transientLedger.reserve(cost) {
 		return 0, "Source view transient exceeds host limits."
 	}
@@ -581,7 +651,7 @@ func (v *sourceView) syncLocked(reason string) {
 			v.failSnapshotLocked("Source view record transient exceeds host limits.")
 			return
 		}
-		size, failure := v.snapshotRecordSize(member, sourceViewQueueBytes-baseBytes-1)
+		size, failure := v.snapshotRecordSize(member, cost, sourceViewQueueBytes-baseBytes-1)
 		if failure == "Source view transient exceeds host limits." {
 			v.retrySnapshotLocked(v.snapshotArrayBytes + cost)
 			return
@@ -593,8 +663,8 @@ func (v *sourceView) syncLocked(reason string) {
 			v.failSnapshotLocked(failure)
 			return
 		}
-		if len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > sourceViewQueueBytes-chunkBytes || cost > chunkTransientLimit-chunkTransient {
-			v.snapshotEnds = append(v.snapshotEnds, len(v.snapshot))
+		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > sourceBatchBytes-chunkBytes || cost > chunkTransientLimit-chunkTransient) {
+			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
 			chunkStart = len(v.snapshot)
 			chunkBytes = baseBytes
 			chunkTransient = 0
@@ -605,12 +675,12 @@ func (v *sourceView) syncLocked(reason string) {
 		chunkTransient += cost
 	}
 	if len(v.snapshot) > chunkStart {
-		v.snapshotEnds = append(v.snapshotEnds, len(v.snapshot))
+		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
 	}
-	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, provenance: nil, syncFailed: false, syncDeferred: false}
+	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, bytes: 0, provenance: nil, syncFailed: false, syncDeferred: false}
 	base.Kind = "snapshotEnd"
 	base.Status = &status.HostSourceStatus
-	if _, fits := sourceViewSize(base, sourceViewQueueBytes); !fits {
+	if status.bytes, ok = sourceViewSize(base, sourceBatchBytes); !ok {
 		v.failSnapshotLocked("Source view status exceeds host limits.")
 		return
 	}
@@ -618,10 +688,13 @@ func (v *sourceView) syncLocked(reason string) {
 		status.provenance = v.session.provenance.retain()
 	}
 	v.snapshotStatus = status
+	if v.snapshotArrayBytes != 0 {
+		v.pinSnapshotLocked(v.snapshotArrayBytes)
+	}
 	v.synced = !v.retirementPendingLocked()
 	v.snapshotOffset = 0
 	v.snapshotSequence = 0
-	v.sequence = uint64(len(v.snapshotEnds) + 1)
+	v.sequence = uint64(len(v.snapshotChunks) + 1)
 	v.signal()
 }
 func (v *sourceView) statusLocked() {
@@ -665,7 +738,7 @@ func (v *sourceView) failChangesLocked(event HostSourceViewEvent, message string
 			"other",
 		)
 	}
-	event.Kind = "reset"
+	event.Kind = sourceViewResetKind
 	event.Upserts = nil
 	event.Removes = nil
 	event.Reset = &HostSourceViewReset{Reason: "resync", Message: message}
@@ -676,14 +749,14 @@ func (v *sourceView) failChangesLocked(event HostSourceViewEvent, message string
 }
 
 func (v *sourceView) changeOutputSize(event HostSourceViewEvent, members []sourceMember) (int, bool) {
-	size, ok := sourceViewSize(event, sourceViewQueueBytes)
+	size, ok := sourceViewSize(event, sourceBatchBytes)
 	if !ok {
 		return 0, false
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	for _, member := range members {
-		record, ok := sourceViewRecordSize(member, binding, v.session.target, v.targetID, sourceViewQueueBytes-size-1)
-		if !ok {
+		record, fits := sourceViewRecordSize(member, binding, v.session.target, v.targetID, sourceBatchBytes-size-1)
+		if !fits {
 			return 0, false
 		}
 		size += record + 1
@@ -794,6 +867,9 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 			generation: v.session.pluginGeneration.generationID,
 		})
 		v.bytes += size
+		if len(v.snapshotChunks) > 0 {
+			v.pinSnapshotLocked(transient)
+		}
 		transient = 0
 		v.signal()
 		return false
@@ -804,17 +880,23 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 	}
 }
 func (v *sourceView) close() {
+	v.stop(false)
+}
+
+// A page that explicitly closed its view will never pull its final controls.
+// A host-initiated close, in contrast, must tell a still-mounted consumer.
+func (v *sourceView) stop(unsubscribe bool) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.closed {
-		return
+	v.unsubscribed = v.unsubscribed || unsubscribe
+	if !v.closed {
+		v.closed = true
+		// Only access loss must be delivered ahead of the closed reset.
+		if v.snapshotStatus == nil || !sourceStatusDenied(&v.snapshotStatus.HostSourceStatus) {
+			v.finishCloseLocked()
+		}
 	}
-	v.closed = true
-	// Native closure can race delivery to still-mounted consumers. Deliver
-	// pending retirement before replacing its control with "closed".
-	if !v.retirementPendingLocked() {
-		v.finishCloseLocked()
-	}
+	v.mu.Unlock()
+	v.session.coordinator.delivery.cancel(v)
 }
 
 func (v *sourceView) finishCloseLocked() {
@@ -822,17 +904,38 @@ func (v *sourceView) finishCloseLocked() {
 	if v.generation == "" {
 		v.generation = uuid.NewString()
 	}
-	event := v.nextLocked("reset")
+	event := v.nextLocked(sourceViewResetKind)
 	event.Reset = &HostSourceViewReset{Reason: "closed", Message: "Source view closed."}
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
-	v.snapshotEnds = nil
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
 	v.snapshotStatus = nil
 	v.control = &event
 	v.signal()
 }
+
+// waitChunkLocked releases the view lock before waiting. Only a queue overflow
+// that would still block progress after every outstanding delivery drains needs
+// a new snapshot. Normal delivery pressure leaves the chunk and sequence intact.
+func (v *sourceView) waitChunkLocked(transient int) {
+	if v.session.viewPinned.Load() > int64(maxSourceTransientBytes-transient) {
+		required := v.snapshotArrayBytes + transient
+		v.queueResetLocked("overflow", "Source view queue overflowed.")
+		v.retrySnapshotLocked(required)
+		v.mu.Unlock()
+		return
+	}
+	changed := v.transientLedger.whenAvailable(transient)
+	v.mu.Unlock()
+	if changed != nil {
+		select {
+		case <-changed:
+		case <-v.wake: // Changes, resync and close must also wake this worker.
+		}
+	}
+}
+
 func (v *sourceView) emitLoop() {
 	defer func() {
 		v.mu.Lock()
@@ -850,6 +953,9 @@ func (v *sourceView) emitLoop() {
 		<-v.wake
 	drain:
 		for {
+			if v.takeResync() {
+				v.resyncAdmitted()
+			}
 			v.mu.Lock()
 			var item queuedSourceViewEvent
 			var retirement *sourceViewSnapshotStatus
@@ -858,45 +964,25 @@ func (v *sourceView) emitLoop() {
 				item.event = *v.control
 				v.control = nil
 			case v.snapshotStatus != nil:
-				v.snapshotSequence++
-				item.event = HostSourceViewEvent{ViewID: v.id, ViewGeneration: v.generation, Sequence: strconv.FormatUint(v.snapshotSequence, 10)}
 				if v.snapshotOffset < len(v.snapshot) {
-					end := v.snapshotEnds[0]
-					transient, valid := 0, true
-					for i := v.snapshotOffset; i < end; i++ {
-						cost, ok := v.snapshotMemberTransient(v.snapshot[i])
-						if !ok || cost > maxSourceTransientBytes-transient {
-							valid = false
-							break
-						}
-						transient += cost
+					chunk := v.snapshotChunks[0]
+					if !v.transientLedger.reserve(chunk.transient) {
+						v.waitChunkLocked(chunk.transient)
+						continue
 					}
-					reserved := valid && v.transientLedger.reserve(transient)
-					if !reserved {
-						item.event.Kind = "reset"
-						item.event.Reset = &HostSourceViewReset{Reason: "resync", Message: "Source view transient exceeds host limits."}
-						v.releaseQueueLocked()
-						v.generation = uuid.NewString()
-						if valid {
-							v.retrySnapshotLocked(v.snapshotArrayBytes + transient)
-						} else {
-							v.failSnapshotLocked("Source view transient exceeds host limits.")
-						}
-					} else {
-						item.event.Kind = "snapshot"
-						item.transient = transient
-						item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
-						// Transfer references into a bounded chunk. A concurrent reset
-						// cannot release these handles or retain the full snapshot array.
-						item.members = append([]sourceMember(nil), v.snapshot[v.snapshotOffset:end]...)
-						for i := v.snapshotOffset; i < end; i++ {
-							v.snapshot[i] = sourceMember{}
-						}
-						v.snapshotOffset = end
-						v.snapshotEnds = v.snapshotEnds[1:]
-					}
+					item.event.Kind = "snapshot"
+					item.transient, item.bytes = chunk.transient, chunk.bytes
+					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
+					// Transfer references into a bounded chunk. A concurrent reset
+					// cannot release these handles or retain the full snapshot array.
+					members := v.snapshot[v.snapshotOffset:chunk.end]
+					item.members = append([]sourceMember(nil), members...)
+					clear(members)
+					v.snapshotOffset = chunk.end
+					v.snapshotChunks = v.snapshotChunks[1:]
 				} else {
 					item.event.Kind = "snapshotEnd"
+					item.bytes = v.snapshotStatus.bytes
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.ViewSyncFailed = v.snapshotStatus.syncFailed
 					item.provenance = v.snapshotStatus.provenance
@@ -910,6 +996,9 @@ func (v *sourceView) emitLoop() {
 						v.snapshotStatus = nil
 					}
 				}
+				v.snapshotSequence++
+				item.event.ViewID, item.event.ViewGeneration = v.id, v.generation
+				item.event.Sequence = strconv.FormatUint(v.snapshotSequence, 10)
 			case len(v.queue) > 0:
 				item = v.queue[0]
 				v.queue[0] = queuedSourceViewEvent{}
@@ -926,7 +1015,8 @@ func (v *sourceView) emitLoop() {
 			revision := v.deliveryRevision
 			v.mu.Unlock()
 			func() {
-				defer item.release(v.transientLedger)
+				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
+				release := func() { item.release(v.transientLedger) }
 				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
@@ -934,8 +1024,9 @@ func (v *sourceView) emitLoop() {
 				v.mu.Lock()
 				// Resets are controls for the next generation, not payloads
 				// belonging to the generation they replace.
-				if revision != v.deliveryRevision && event.Kind != "reset" {
+				if revision != v.deliveryRevision && event.Kind != sourceViewResetKind {
 					v.mu.Unlock()
+					release()
 					return
 				}
 				if retirement != nil {
@@ -948,19 +1039,24 @@ func (v *sourceView) emitLoop() {
 					}
 				}
 				if err != nil {
-					event.Kind = "reset"
-					event.Records, event.Upserts, event.Removes = nil, nil, nil
-					event.Reset = &HostSourceViewReset{Reason: "resync", Message: "Source view record could not be decoded."}
+					message := "Source view record could not be decoded."
+					if resourcev2.ErrorCode(err) == scopeCodeResourceLimit {
+						message = "Source view record exceeds the delivery limit."
+					}
+					event.Kind = sourceViewResetKind
+					event.Records, event.Upserts, event.Removes, event.MemberRevisions = nil, nil, nil, nil
+					event.Reset = &HostSourceViewReset{Reason: "resync", Message: message}
+					item.bytes = sourceControlBytes
 					v.releaseQueueLocked()
 					v.generation = uuid.NewString()
-					v.failSnapshotLocked("Source view record could not be decoded.")
+					v.failSnapshotLocked(message)
 				}
 				v.mu.Unlock()
-				// This worker orders admitted deliveries ahead of the next
-				// control. Never hold the lock across the emitter callback.
-				if emitter := v.ctrl.emitter; emitter != nil {
-					emitter.Emit("resource/source-view/"+v.id, event)
-				}
+				// This worker orders admitted deliveries ahead of the next control. The event is given to the delivery of the view's window, which tells the window in order,
+				// and no lock is held across the call that tells it.
+				v.session.coordinator.delivery.add(pendingViewEvent{
+					view: v, revision: revision, event: event, bytes: max(item.bytes, sourceControlBytes), offered: 0, done: release,
+				})
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
 					// The catch-up builds the snapshot again from the rows the session holds: the host is asked about the reader first.

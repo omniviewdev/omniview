@@ -86,7 +86,7 @@ func (w *graphWatchWindows) tell(owner string, nudge graphquery.Nudge) {
 	}
 	w.mu.Unlock()
 	if window != nil {
-		window.DispatchWailsEvent(&application.CustomEvent{Name: EventGraphWatchChanged, Data: nudge, Sender: ""})
+		emitTo(window, EventGraphWatchChanged, nudge)
 	}
 }
 
@@ -102,7 +102,7 @@ func (w *graphWatchWindows) broadcast() {
 	w.timer = nil
 	w.mu.Unlock()
 	if page != nil {
-		page.EmitEvent(EventGraphWatchChanged, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""})
+		emitTo(page, EventGraphWatchChanged, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""})
 	}
 }
 
@@ -120,4 +120,16 @@ func (w *graphWatchWindows) close() {
 func isBrowserPage(window application.Window) bool {
 	_, page := window.(interface{ ClientID() string })
 	return page
+}
+
+// emitTo is the one way the host tells a window an event of its own, and the only place that knows how far a window can be addressed. A native window is told through its own: no other
+// window, and no listener of the event bus, hears it. A page of a browser cannot be: Wails sends what a page emits to every page and every socket, the audit gateway's included, so what
+// reaches a page by this is what every one of them hears. A caller whose event carries data a page may not share with another sends such a page nothing of the kind (see
+// [graphWatchWindows]), or accepts that the server mode, which is a development mode, is where it is heard by all.
+func emitTo(window application.Window, name string, data any) {
+	if isBrowserPage(window) {
+		window.EmitEvent(name, data)
+		return
+	}
+	window.DispatchWailsEvent(&application.CustomEvent{Name: name, Data: data, Sender: ""})
 }

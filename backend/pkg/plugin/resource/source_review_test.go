@@ -30,7 +30,7 @@ func TestSourceFailureBeforeSnapshotReachesViewAndReleasesStaging(t *testing.T) 
 		return len(s.session.staging) == 1
 	}, time.Second, time.Millisecond)
 	sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "denied"}})
-	end := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	end := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "failed"
 	})
 	require.Equal(t, "FORBIDDEN", end.Status.Error.Code)
@@ -84,11 +84,11 @@ func TestSourceUnqualifiedRemoveDeletesIncarnatedMember(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "incarnation")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 	ref := record.Reference
 	ref.Incarnation = nil
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &ref}}}})
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Removes) == 1 })
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Removes) == 1 })
 	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
 	require.NoError(t, err)
 	current.session.mu.Lock()
@@ -466,7 +466,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 		t.Helper()
 		var found HostSourceViewEvent
 		if !assert.Eventually(t, func() bool {
-			for _, emitted := range events.EventsWithKey(view.Topic) {
+			for _, emitted := range events.EventsWithKey(view.ViewID) {
 				if len(emitted.Data) != 1 {
 					continue
 				}
@@ -479,7 +479,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 			return false
 		}, 10*time.Second, time.Millisecond, "%s boundary not received", stage) {
 			states, err := ctrl.GetSourceStates(testInvocationContext(), "p1", target.Target.Route)
-			t.Fatalf("%s boundary: events=%+v states=%+v error=%v", stage, events.EventsWithKey(view.Topic), states, err)
+			t.Fatalf("%s boundary: events=%+v states=%+v error=%v", stage, events.EventsWithKey(view.ViewID), states, err)
 		}
 		return found
 	}
@@ -500,6 +500,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	default:
 	}
 	ctrl.sources.releaseInterest(interest)
+	endLingers(ctrl)
 	select {
 	case <-second.stream.closed:
 	case <-time.After(time.Second):
@@ -660,7 +661,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 	assertState(0, "following")
 	start := len(events.Events())
 	sourceSend(stream.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "denied"}})
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "failed"
 	})
 	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
@@ -680,6 +681,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 		}
 	}
 	ctrl.sources.releaseInterest(interest)
+	endLingers(ctrl)
 	assertState(start, "closed")
 }
 

@@ -172,9 +172,9 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 		require.NoError(t, ctrl.SyncSourceView(ctx, "proof", opened.ViewID))
 	}
 	close(publish)
-	initial := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "snapshot" && len(event.Records) != 0 })
+	initial := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "snapshot" && len(event.Records) != 0 })
 	require.Equal(t, "first", initial.Records[0].Record.Body.Map["value"].String)
-	end := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+	end := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.Equal(t, initial.ViewGeneration, end.ViewGeneration)
@@ -183,14 +183,15 @@ func runC02SourceViewLifecycle(t *testing.T, syncAfterSnapshot bool) {
 		live = resyncSourceView(t, ctrl, emitter, opened, end)
 	}
 	writeFile("second")
-	change := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) != 0 })
+	change := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) != 0 })
 	require.Equal(t, "second", change.Upserts[0].Record.Body.Map["value"].String)
 	require.Equal(t, live.ViewGeneration, change.ViewGeneration)
 	if !syncAfterSnapshot {
-		require.Zero(t, sourceViewEventCount(emitter, opened.Topic, "reset"), "the one generation was never reset")
+		require.Zero(t, sourceViewEventCount(emitter, opened.ViewID, "reset"), "the one generation was never reset")
 	}
 	require.NoError(t, ctrl.CloseSourceView(ctx, "proof", opened.ViewID))
 	require.NoError(t, ctrl.CloseSourceView(ctx, "proof", opened.ViewID))
+	endLingers(ctrl)
 	select {
 	case <-stopped:
 	case <-time.After(5 * time.Second):
@@ -222,15 +223,15 @@ func resyncSourceView(
 ) HostSourceViewEvent {
 	t.Helper()
 	require.NoError(t, ctrl.SyncSourceView(testInvocationContext(), "proof", opened.ViewID))
-	reset := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+	reset := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "reset" && event.Reset != nil && event.Reset.Reason == "resync"
 	})
 	require.Equal(t, first.ViewGeneration, reset.ViewGeneration)
-	again := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+	again := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshot" && event.ViewGeneration != first.ViewGeneration && len(event.Records) != 0
 	})
 	require.Equal(t, "first", again.Records[0].Record.Body.Map["value"].String)
-	return waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+	return waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == again.ViewGeneration &&
 			event.Status != nil && event.Status.State == "following"
 	})

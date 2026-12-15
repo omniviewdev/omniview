@@ -129,6 +129,7 @@ func viewsBaselineFixture(t *testing.T) (*controller, *baselineEmitter, *scripte
 	ctrl, _ := newTestControllerWithEmitter(t)
 	emitter := newBaselineEmitter()
 	ctrl.emitter = emitter
+	tellViewsTo(ctrl.sources, emitter)
 	base := &mockProvider{
 		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog := canonicalTestCatalog("p1", "native::Pod")
@@ -252,7 +253,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		ctx := window.Context(context.Background())
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
-		viewsBaselineSettle(t, emitter, provider, opened.Topic)
+		viewsBaselineSettle(t, emitter, provider, opened.ViewID)
 		// QueryOnce takes its source exactly like this (finite_query.go, openFiniteQuerySource): one-shot, update mode none.
 		admitted, err := ctrl.admit(ctx, "resource.OpenSourceView", readTarget("p1", target.Target))
 		require.NoError(t, err)
@@ -269,7 +270,7 @@ func TestViewsBaselineSharing(t *testing.T) {
 		ctx := window.Context(context.Background())
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
-		open := viewsBaselineSettle(t, emitter, provider, opened.Topic)
+		open := viewsBaselineSettle(t, emitter, provider, opened.ViewID)
 		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", opened.ViewID))
 		select {
 		case <-open.stream.closed:
@@ -302,12 +303,12 @@ func TestViewsBaselineDelivery(t *testing.T) {
 		defer ctrl.RetireSourceOwner(window.Principal().Owner())
 		target := viewsBaselineTarget(t, ctrl, "")
 		opened := viewsBaselineOpen(ctx, t, ctrl, target)
-		open := viewsBaselineSettle(t, emitter, provider, opened.Topic)
+		open := viewsBaselineSettle(t, emitter, provider, opened.ViewID)
 		if idleViews > 0 {
 			idle := viewsBaselineTarget(t, ctrl, "idle")
 			var topics []string
 			for range idleViews {
-				topics = append(topics, viewsBaselineOpen(ctx, t, ctrl, idle).Topic)
+				topics = append(topics, viewsBaselineOpen(ctx, t, ctrl, idle).ViewID)
 			}
 			idleOpen := sourceNextOpen(t, provider)
 			sourceSend(idleOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{}})
@@ -320,8 +321,8 @@ func TestViewsBaselineDelivery(t *testing.T) {
 			start := emitter.mark()
 			sentAt := time.Now()
 			sourceSend(open.stream, change(target, id))
-			arrival := emitter.await(t, start, []string{opened.Topic}, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
-			latencies = append(latencies, arrival[opened.Topic].at.Sub(sentAt))
+			arrival := emitter.await(t, start, []string{opened.ViewID}, func(e HostSourceViewEvent) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
+			latencies = append(latencies, arrival[opened.ViewID].at.Sub(sentAt))
 		}
 		return latencies
 	}
@@ -344,7 +345,7 @@ func TestViewsBaselineFanout(t *testing.T) {
 	target := viewsBaselineTarget(t, ctrl, "")
 	var topics []string
 	for range readers {
-		topics = append(topics, viewsBaselineOpen(ctx, t, ctrl, target).Topic)
+		topics = append(topics, viewsBaselineOpen(ctx, t, ctrl, target).ViewID)
 	}
 	open := viewsBaselineSettle(t, emitter, provider, topics...)
 	latencies := make([]time.Duration, 0, deltas)
@@ -388,14 +389,14 @@ func TestViewsBaselineSnapshotBytes(t *testing.T) {
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
 	}
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	emitter.await(t, 0, []string{opened.Topic}, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	emitter.await(t, 0, []string{opened.ViewID}, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 
 	emitter.mu.Lock()
 	events := slices.Clone(emitter.arrived)
 	emitter.mu.Unlock()
 	var full, projected, records int
 	for _, arrival := range events {
-		if arrival.topic != opened.Topic {
+		if arrival.topic != opened.ViewID {
 			continue
 		}
 		full += arrival.bytes

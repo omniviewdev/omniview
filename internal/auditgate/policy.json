@@ -322,6 +322,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.StartConnection", "decision": "allow", "reason": "starts an existing saved connection (provider client, may run credential helpers); user-approved view prerequisite (Q2)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.StopConnection", "decision": "allow", "reason": "stops an existing connection and tears down its provider client; user-approved (Q2)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.SyncSourceView", "decision": "allow", "reason": "in-memory source-view session that feeds resource tables; starts a provider watch, persists nothing (Q3)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents", "decision": "allow", "reason": "a page of a browser reads the events of its own source views, which the host cannot address to it: it is answered with the events of its own owner and of no other, and nothing is read that its own views did not make"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.WatchScopeValues", "decision": "allow", "reason": "in-memory interest in a provider scope-values change watch; starts a provider watch, persists nothing and sends no values"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/utils.Client.DetectLanguage", "decision": "allow", "reason": "pure language detection of caller-supplied text"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit", "decision": "deny", "reason": "changes settings"},
@@ -547,7 +548,7 @@
     {"match": "prefix", "name": "core/logs2/", "decision": "allow", "reason": "log viewer lines and session events, contract v2 (Q1)"},
     {"match": "prefix", "name": "core/metrics/", "decision": "allow", "reason": "metric stream data and errors (Q5)"},
     {"match": "prefix", "name": "activity/change/", "decision": "allow", "reason": "activity center feed"},
-    {"match": "prefix", "name": "resource/source-view/", "decision": "allow", "reason": "source view row stream for resource tables (Q3)"},
+    {"match": "exact", "name": "resource/source-views", "decision": "allow", "reason": "source view events for resource tables (Q3): a native window is told its views' batches through its own and nothing else hears them; Wails can address no page of a browser, so a page is sent this topic with no data, to say that events are held, and reads its own through PullSourceViewEvents: no row, view id or status is ever the data of this event that an audit session hears"},
     {"match": "suffix", "name": "/connection/sync", "decision": "allow", "reason": "<pluginID>/connection/sync connection list refresh"},
     {"match": "suffix", "name": "/source/STATE", "decision": "allow", "reason": "<pluginID>/<connectionID>/source/STATE; connection IDs may contain slashes, so match the suffix"}
   ]

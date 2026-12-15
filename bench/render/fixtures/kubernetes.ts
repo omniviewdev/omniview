@@ -2,7 +2,7 @@
 import { emit, handleAll } from '../harness/backend';
 import { jsonToValue } from '@omniviewdev/runtime';
 import type {
-  EditorSchemaResult, HostEnumerateRequest, HostSourceViewRequest, Representation, ResolveTargetRequest,
+  EditorSchemaResult, HostEnumerateRequest, HostSourceViewEvent, HostSourceViewRequest, Representation, ResolveTargetRequest,
   SchemaBinding, SchemaDocumentRequest, SchemaFieldsRequest, SchemaFieldsResult, SchemaRequest,
 } from '@omniviewdev/runtime';
 import { BENCH_CONNECTION_ID } from './defaults';
@@ -195,6 +195,8 @@ export function servePods(initial: Pod[]): PodsFixture {
   };
   interface ViewState extends Omit<SourceViewStats, 'viewId'> { request: HostSourceViewRequest }
   const views = new Map<string, ViewState>();
+  /** What the host tells the window of a view: one batch of one event, on the one topic of the window's views. */
+  const tell = (event: HostSourceViewEvent) => emit('resource/source-views', { events: [event] });
   const selects = (target: HostSourceViewRequest['target'], pod: Pod) => target.scope.every((entry) =>
     entry.match === 'any' || (entry.dimension === 'namespace' && entry.values.includes(pod.metadata.namespace)));
   const select = (target: HostSourceViewRequest['target']) => corpus.filter((pod) => selects(target, pod));
@@ -209,10 +211,9 @@ export function servePods(initial: Pod[]): PodsFixture {
   const sync = (viewId: string) => {
     const view = views.get(viewId);
     if (!view) throw new Error(`Unknown benchmark source view: ${viewId}`);
-    const topic = `resource/source-view/${viewId}`;
     if (view.generation) {
       view.resets++;
-      emit(topic, { viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'resync', message: '' } });
+      tell({ viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'resync', message: '' } });
     }
     view.complete = false;
     view.following = false;
@@ -223,12 +224,12 @@ export function servePods(initial: Pod[]): PodsFixture {
       const batch = selected.slice(i, i + 256);
       view.snapshotBatches++;
       view.snapshotRecords += batch.length;
-      emit(topic, { viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshot', records: batch });
+      tell({ viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshot', records: batch });
     }
     view.snapshotEnds++;
     view.complete = true;
     view.following = view.mode === 'snapshotAndUpdates';
-    emit(topic, {
+    tell({
       viewId, viewGeneration: generation, sequence: String(++view.sequence), kind: 'snapshotEnd',
       status: { state: view.mode === 'snapshot' ? 'finished' : 'following', mode: view.mode,
         continuity: view.mode === 'snapshot' ? 'notApplicable' : 'bestEffort',
@@ -265,7 +266,7 @@ export function servePods(initial: Pod[]): PodsFixture {
       result.events++;
       result.upserts += upserts.length;
       result.removes += removes.length;
-      emit(`resource/source-view/${viewId}`, {
+      tell({
         viewId, viewGeneration: String(view.generation), sequence: String(++view.sequence), kind: 'changes', upserts, removes,
       });
     }
@@ -359,7 +360,7 @@ export function servePods(initial: Pod[]): PodsFixture {
         request, mode, generation: 0, sequence: 0, complete: false, following: false,
         snapshotBatches: 0, snapshotRecords: 0, snapshotEnds: 0, changeEvents: 0, upserts: 0, removes: 0, resets: 0,
       });
-      return { viewId, topic: `resource/source-view/${viewId}`, mode };
+      return { viewId, mode };
     },
     'resource/servicewrapper.SyncSourceView': (_plugin: string, viewId: string) => sync(viewId),
     'resource/servicewrapper.RefreshSourceView': (_plugin: string, viewId: string) => sync(viewId),
@@ -368,7 +369,7 @@ export function servePods(initial: Pod[]): PodsFixture {
       if (view) {
         view.following = false;
         view.resets++;
-        emit(`resource/source-view/${viewId}`, { viewId, viewGeneration: String(view.generation || 1),
+        tell({ viewId, viewGeneration: String(view.generation || 1),
           sequence: String(++view.sequence), kind: 'reset', reset: { reason: 'closed', message: '' } });
         views.delete(viewId);
       }

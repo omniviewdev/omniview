@@ -465,7 +465,7 @@ func TestSourceSnapshotInvalidLaterObservationLeavesMembershipAndAccountingUntou
 	original := sourceTestRecord(target.Target, "original", "original-incarnation")
 	sourceSend(firstOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(original)}}}})
 	sourceSend(firstOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
+	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "snapshotEnd" })
 	current, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "resource.SyncSourceView")
 	require.NoError(t, err)
 	session := current.session
@@ -484,7 +484,7 @@ func TestSourceSnapshotInvalidLaterObservationLeavesMembershipAndAccountingUntou
 		Record:           resourcev2.CompactSourceRecord(invalid),
 		DocumentCoverage: resourcev2.DocumentCoverage{KnownAbsent: []resourcev2.DocumentFieldPath{{Segments: []resourcev2.FieldPathSegment{{Member: &present}}}}},
 	}}}})
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Status != nil && event.Status.State == "failed"
 	})
 	session.mu.Lock()

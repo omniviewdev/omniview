@@ -25,6 +25,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 			"(*sourceSession).deliverSnapshotLocked",         // the ticket of the caller's critical section
 			"(*sourceSession).publishStatusLocked",           // empty: access was lost and the members were retired first
 			"(*sourceSession).retireMismatchedBindingLocked", // empty: the members were retired first
+			"(*sourceView).resyncAdmitted",                   // lockAdmitted: the view of a window that was not told what it made is built again (windowQueue.tell)
 			"(*sourceView).retrySnapshotLocked",              // lockAdmitted, in the retry
 			"(*sourceView).statusLocked",                     // the ticket of the caller's critical section, or no rows
 			"(*sourceView).changesLocked",                    // after a queue overflow, inside the ticket that admitted the changes
@@ -32,6 +33,8 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		},
 		// A view is given a batch of changes.
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
+		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
+		"deliveryCurrent": {"(*windowQueue).tell", "(*sourceDelivery).pull", "(*sourceDelivery).add", "(*sourceDelivery).cancel"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},

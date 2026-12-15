@@ -28,8 +28,8 @@ func openRootFixture(ctx context.Context, t *testing.T, ctrl *controller, events
 		boundary.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
 	}
 	sourceSend(stream, boundary)
-	snapshot := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+	snapshot := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
+	waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.ViewGeneration == snapshot.ViewGeneration
 	})
 	row := snapshot.Records[0]
@@ -151,6 +151,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	missing, missingView, _ := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "")
 	refuse(missing)
 	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", missingView.ViewID))
+	endLingers(ctrl)
 	require.Zero(t, calls)
 	proof, _, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid-1")
 	answer = func(r resourcev2.GetRequest) (resourcev2.Record, error) { return rootTestGet(r), nil }
@@ -179,7 +180,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	}
 	refuse(proof)
 	sourceSend(stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "failure"}})
-	waitSourceView(t, events, "resource/source-view/"+proof.ViewID, func(e HostSourceViewEvent) bool { return e.Status != nil && e.Status.State == "failed" })
+	waitSourceView(t, events, proof.ViewID, func(e HostSourceViewEvent) bool { return e.Status != nil && e.Status.State == "failed" })
 	before := calls
 	refuse(proof)
 	require.Error(t, guard(ctx))
@@ -231,7 +232,7 @@ func TestExtensionRootRejectsSameWindowSameUIDReplayBeforeGet(t *testing.T) {
 		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 			Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
 		}}}})
-		return waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		return waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return len(e.Upserts) == 1 && e.Upserts[0].Record.Reference.Address.ID == id
 		})
 	}
@@ -264,7 +265,7 @@ func TestExtensionRootFencesMemberChangedDuringGet(t *testing.T) {
 		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 			Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(next)},
 		}}}})
-		change := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+		change := waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "changes" || e.Status != nil && e.Status.State == "failed"
 		})
 		require.Equal(t, "changes", change.Kind)
@@ -301,7 +302,7 @@ func TestExtensionRootWatchCancelsOnlyItsNativeDemand(t *testing.T) {
 				sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 					Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
 				}}}})
-				waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+				waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool {
 					return len(e.Upserts) == 1 && e.Upserts[0].Record.Reference.Address.ID == id
 				})
 			}
@@ -314,10 +315,10 @@ func TestExtensionRootWatchCancelsOnlyItsNativeDemand(t *testing.T) {
 				sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 					Kind: resourcev2.SourceChangeRemove, Reference: &proof.Reference,
 				}}}})
-				waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return len(e.Removes) == 1 })
+				waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return len(e.Removes) == 1 })
 			case "failure":
 				sourceSend(stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "unavailable"}})
-				waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Status != nil && e.Status.State == "failed" })
+				waitSourceView(t, events, view.ViewID, func(e HostSourceViewEvent) bool { return e.Status != nil && e.Status.State == "failed" })
 			case "resync":
 				require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
 			case "close":

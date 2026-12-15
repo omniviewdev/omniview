@@ -43,7 +43,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	for _, opened := range []HostSourceViewOpened{view, otherView} {
-		waitSourceView(t, events, opened.Topic, func(e HostSourceViewEvent) bool {
+		waitSourceView(t, events, opened.ViewID, func(e HostSourceViewEvent) bool {
 			return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 		})
 	}
@@ -88,11 +88,12 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 		Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(otherRecord)},
 	}}}})
-	waitSourceView(t, events, otherView.Topic, func(e HostSourceViewEvent) bool {
+	waitSourceView(t, events, otherView.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "changes" && len(e.Upserts) == 1
 	})
 	// The last owner takes the session with it.
 	ctrl.RetireSourceOwner(other.Principal().Owner())
+	endLingers(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -119,17 +120,24 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 
 func TestSourceOwnerRetirementReclaimsBoundedViewSlots(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
-	owner := invocation.NewScope(invocation.KindWindow)
-	ctx := owner.Context(context.Background())
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
-	for range maxSourceViews {
-		_, err := ctrl.OpenSourceView(ctx, "p1", request)
-		require.NoError(t, err)
+	// A window holds at most maxSourceWindowViews: the views that fill the host are those of as many windows as it takes.
+	var windows []string
+	for range maxSourceViews / maxSourceWindowViews {
+		owner := invocation.NewScope(invocation.KindWindow)
+		windows = append(windows, owner.Principal().Owner())
+		ctx := owner.Context(context.Background())
+		for range maxSourceWindowViews {
+			_, err := ctrl.OpenSourceView(ctx, "p1", request)
+			require.NoError(t, err)
+		}
 	}
 	open := sourceNextOpen(t, provider)
-	_, err := ctrl.OpenSourceView(ctx, "p1", request)
+	_, err := ctrl.OpenSourceView(invocation.NewScope(invocation.KindWindow).Context(context.Background()), "p1", request)
 	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
-	ctrl.RetireSourceOwner(owner.Principal().Owner())
+	for _, window := range windows {
+		ctrl.RetireSourceOwner(window)
+	}
 	ctrl.sources.mu.Lock()
 	require.Empty(t, ctrl.sources.views)
 	require.Empty(t, ctrl.sources.sessions)

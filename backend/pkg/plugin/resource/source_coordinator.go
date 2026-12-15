@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -55,8 +56,9 @@ type HostSourceViewRequest struct {
 }
 type HostSourceViewOpened struct {
 	ViewID string `json:"viewId"`
-	Topic  string `json:"topic"`
 	Mode   string `json:"mode"`
+	// PullCursor is private to the opener. It is never part of an event.
+	PullCursor string `json:"pullCursor"`
 }
 type HostSourceStatus struct {
 	State      string                             `json:"state"`
@@ -157,9 +159,15 @@ type sourceCoordinator struct {
 	readScratch         sourceMemberLedger
 	readRouteMu         sync.Mutex
 	readRoutes          map[catalogAdmission]*sourceReadRoute
-	now                 func() time.Time
+	// delivery tells each window the events of its views (source_delivery.go).
+	delivery *sourceDelivery
+	now      func() time.Time
 	// Retired host-issued owners cannot regain interests through an in-flight open.
-	retiredOwners  map[string]struct{}
+	retiredOwners map[string]struct{}
+	// lingerSeq numbers the linger of each session that lingers, so that the one that began first is told from the rest (source_linger.go). The coordinator's lock guards it.
+	lingerSeq uint64
+	// linger is how long a session that lost its last reader stays: sourceSessionLinger. A test of what is not the linger sets none.
+	linger         time.Duration
 	after          func(time.Duration) <-chan time.Time
 	stateMu        sync.Mutex
 	states         map[sourceStateKey]*sourceAggregate
@@ -168,7 +176,8 @@ type sourceCoordinator struct {
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
 	sc := new(sourceCoordinator)
-	sc.ctrl, sc.now, sc.after = c, time.Now, time.After
+	sc.ctrl, sc.now, sc.after, sc.linger = c, time.Now, time.After, sourceSessionLinger
+	sc.delivery = newSourceDelivery(sc.resyncOwner)
 	sc.sessions = make(map[string]*sourceSession)
 	sc.views = make(map[string]*sourceView)
 	sc.interests = make(map[string]*sourceInterest)
@@ -470,6 +479,14 @@ retry:
 			existing.mu.Unlock()
 			goto retry
 		}
+		if existing.lingering != nil && (existing.closed || existing.status.State == sourceStateFailed) {
+			// A session that failed while it lingered holds nothing that a reader could use, and is not kept available to an open: it closes, and this call opens a session of its own.
+			sc.removeSessionLocked(existing)
+			sc.mu.Unlock()
+			existing.mu.Unlock()
+			existing.closeWithoutJoin()
+			goto retry
+		}
 		if sc.ctrl.currentGeneration(existing.ctx, pluginID, existing.pluginGeneration) != nil {
 			err := sourceRecoveryError(existing.ctx, opctx.Value(sourceBindingKey{}).(sourceBinding).Epoch.Epoch)
 			sc.mu.Unlock()
@@ -522,6 +539,13 @@ retry:
 		}
 		goto retry
 	}
+	// The connection holds at most maxSourceSessions: the session that has lingered longest makes room for this one, and when none lingers the open is refused.
+	evicted, roomErr := sc.makeRoomLocked(pluginID, target.Route.Connection)
+	if roomErr != nil {
+		sc.mu.Unlock()
+		cancel()
+		return nil, roomErr
+	}
 	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
@@ -531,6 +555,9 @@ retry:
 	s.updateCount()
 	sc.sessions[key] = s
 	sc.mu.Unlock()
+	for _, old := range evicted {
+		old.closeWithoutJoin()
+	}
 	go s.run()
 	return interest, nil
 }
@@ -602,10 +629,11 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 			delete(candidates, s)
 		}
 	}
+	// A session that follows its source stays, with no reader, for the linger. One that does not closes with its last reader.
 	var closing []*sourceSession
 	for s := range candidates {
-		if sc.sessions[s.key] == s {
-			delete(sc.sessions, s.key)
+		if sc.sessions[s.key] == s && !sc.lingerLocked(s) {
+			sc.removeSessionLocked(s)
 			closing = append(closing, s)
 		}
 	}
@@ -630,8 +658,11 @@ func (sc *sourceCoordinator) closeConnectionInterests(pluginID, connectionID str
 	}
 	sc.mu.Unlock()
 	sc.releaseInterests(closing)
+	// What the connection's readers read it through is gone: a session that lingers for them is closed too.
+	sc.closeLingering(pluginID, connectionID)
 }
 func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
+	sc.closeLingering(pluginID, connectionID)
 	sc.mu.Lock()
 	var candidates []*sourceSession
 	for _, s := range sc.sessions {
@@ -651,7 +682,7 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 			s.retireMembersLocked()
 			s.discardStagingLocked()
 			s.endReadEpochLocked(readErr)
-			delete(sc.sessions, s.key)
+			sc.removeSessionLocked(s)
 			for _, interest := range sc.interests {
 				if interest.session == s && interest.read == nil {
 					sc.closeInterestLocked(interest)
@@ -662,9 +693,8 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 					delete(sc.connectionInterests, key)
 				}
 			}
-			for id := range s.views {
-				delete(sc.views, id)
-				delete(sc.viewInterests, id)
+			for _, v := range s.views {
+				sc.detachViewLocked(v)
 			}
 			closing = append(closing, s)
 		}
@@ -703,6 +733,14 @@ func (sc *sourceCoordinator) closeSessions(sessions []*sourceSession) {
 	}
 }
 
+// detachViewLocked fences queued rows at the point the view leaves the coordinator.
+// Closing the worker can wait for other locks; delivery must not wait for that close.
+func (sc *sourceCoordinator) detachViewLocked(v *sourceView) {
+	v.detached.Store(true)
+	delete(sc.views, v.id)
+	delete(sc.viewInterests, v.id)
+}
+
 func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	sc.releaseInterest(sc.unlinkView(s, v))
 }
@@ -713,17 +751,16 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *sourceInterest {
 	s.mu.Lock()
 	sc.mu.Lock()
-	delete(sc.views, v.id)
+	interest := sc.viewInterests[v.id]
+	sc.detachViewLocked(v)
 	delete(s.views, v.id)
 	s.visualViewsLocked()
-	interest := sc.viewInterests[v.id]
-	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
 	if !s.hasViewOfLocked(v.owner) {
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
-	v.close()
+	v.stop(true)
 	return interest
 }
 
@@ -742,8 +779,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 		interest.retired.Store(true)
 		for id, v := range s.views {
 			if sc.viewInterests[id] == interest {
-				delete(sc.views, id)
-				delete(sc.viewInterests, id)
+				sc.detachViewLocked(v)
 				delete(s.views, id)
 				views = append(views, v)
 			}
@@ -803,10 +839,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 			delete(sc.connectionInterests, key)
 		}
 	}
-	for id, v := range sc.views {
+	for _, v := range sc.views {
 		if v.owner == owner {
-			delete(sc.views, id)
-			delete(sc.viewInterests, id)
+			sc.detachViewLocked(v)
 		}
 	}
 	var closing []*sourceSession
@@ -814,14 +849,17 @@ func (c *controller) RetireSourceOwner(owner string) {
 	for s, interests := range left {
 		switch {
 		case sc.sessions[s.key] != s:
-		case sc.hasInterestsLocked(s):
+		case sc.hasInterestsLocked(s) || sc.lingerLocked(s):
+			// The session stays for the owners that read it, or lingers if it has none.
 			staying[s] = interests
 		default:
-			delete(sc.sessions, s.key)
+			sc.removeSessionLocked(s)
 			closing = append(closing, s)
 		}
 	}
 	sc.mu.Unlock()
+	// The window is gone, and with it what it was not yet told: nothing is kept to tell it.
+	sc.delivery.retire(owner)
 	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
 	for s, interests := range staying {
 		s.mu.Lock()
@@ -882,8 +920,16 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		}
 		return HostSourceViewOpened{}, resourcev2.NewError("RESOURCE_LIMIT", "Source view limit reached or source retired.")
 	}
+	if sc.viewsOfLocked(owner) >= maxSourceWindowViews {
+		sc.mu.Unlock()
+		s.unlockAdmitted()
+		sc.releaseInterest(interest)
+		return HostSourceViewOpened{}, resourcev2.NewError("RESOURCE_LIMIT", "Window view limit reached.")
+	}
 	id := uuid.NewString()
 	v := newSourceView(s, id, owner, request.TargetID)
+	cursor := rand.Text()
+	v.pullCursor = cursor
 	sc.views[id] = v
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
@@ -912,7 +958,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	}
 	s.unlockAdmitted()
 	go v.emitLoop()
-	return HostSourceViewOpened{ViewID: id, Topic: "resource/source-view/" + id, Mode: mode}, nil
+	return HostSourceViewOpened{ViewID: id, Mode: mode, PullCursor: cursor}, nil
 }
 func (c *controller) sourceView(ctx context.Context, pluginID, id, operation string) (*sourceView, error) {
 	v, _, err := c.admitSourceView(ctx, pluginID, id, operation)

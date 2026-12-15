@@ -91,6 +91,7 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 	}
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
+	tellViewsTo(ctrl.sources, emitter)
 	// CPU profiles also collect untimed setup. Label host worker goroutines so
 	// pprof can isolate the real pipeline from fixture encoding and teardown.
 	pipelineLabels := pprof.Labels("host_source_profile", "pipeline")
@@ -148,7 +149,7 @@ func hostSourceProfileIteration(b *testing.B, svc *appstate.Service, captureHeap
 		b.Fatal(err)
 	}
 	emitter.mu.Lock()
-	emitter.topic = opened.Topic
+	emitter.topic = opened.ViewID
 	emitter.mu.Unlock()
 	if err := ctrl.SyncSourceView(ctx, "p1", opened.ViewID); err != nil {
 		b.Fatal(err)

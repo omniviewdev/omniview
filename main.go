@@ -691,6 +691,8 @@ func main() {
 		// Server-mode registry windows never emit a native close event.
 		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
 	}
+	// Each window is told the events of its own source views through the window that the realm names for it when they are sent, and through no other.
+	resourceController.SetViewWindows(resourceUIRealm)
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
 	attachInventory, closeInventory := configureResourceInventory(stateDir, resourceController, log)
 	if closeInventory != nil {

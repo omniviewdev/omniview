@@ -195,9 +195,15 @@ export function OpenSourceView(pluginID: string, request: $models.HostSourceView
     });
 }
 
+export function PullSourceViewEvents(viewIDs: string[], since: { [_ in string]?: string }): $CancellablePromise<$models.HostSourceViewBatch> {
+    return $Call.ByID(1143200435, viewIDs, since).then(($result: any) => {
+        return $$createType30($result);
+    });
+}
+
 export function QueryOnce(pluginID: string, encoded: string): $CancellablePromise<$models.FiniteQueryResult> {
     return $Call.ByID(1222385526, pluginID, encoded).then(($result: any) => {
-        return $$createType30($result);
+        return $$createType31($result);
     });
 }
 
@@ -227,13 +233,13 @@ export function ResetConnectionProfile(pluginID: string, connectionID: string): 
 
 export function ResolveEditorSchema(pluginID: string, request: resourcev2$0.SchemaRequest): $CancellablePromise<$models.EditorSchemaResult> {
     return $Call.ByID(1610235441, pluginID, request).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType32($result);
     });
 }
 
 export function ResolveReference(pluginID: string, request: $models.ResolveReferenceRequest): $CancellablePromise<$models.ResolvedReference> {
     return $Call.ByID(189149880, pluginID, request).then(($result: any) => {
-        return $$createType32($result);
+        return $$createType33($result);
     });
 }
 
@@ -243,13 +249,13 @@ export function ResolveSchema(pluginID: string, request: resourcev2$0.SchemaRequ
 
 export function ResolveTarget(pluginID: string, request: $models.ResolveTargetRequest): $CancellablePromise<$models.ResolvedTarget> {
     return $Call.ByID(2601101110, pluginID, request).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType34($result);
     });
 }
 
 export function ResolveTargetEditorSchema(pluginID: string, request: $models.TargetEditorSchemaRequest): $CancellablePromise<$models.TargetEditorSchemaResult> {
     return $Call.ByID(2867750008, pluginID, request).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType35($result);
     });
 }
 
@@ -320,8 +326,9 @@ const $$createType26 = $Create.Array($$createType25);
 const $$createType27 = $Create.Array($Create.Any);
 const $$createType28 = resourcev2$0.Record.createFrom;
 const $$createType29 = $models.HostSourceViewOpened.createFrom;
-const $$createType30 = $models.FiniteQueryResult.createFrom;
-const $$createType31 = $models.EditorSchemaResult.createFrom;
-const $$createType32 = $models.ResolvedReference.createFrom;
-const $$createType33 = $models.ResolvedTarget.createFrom;
-const $$createType34 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType30 = $models.HostSourceViewBatch.createFrom;
+const $$createType31 = $models.FiniteQueryResult.createFrom;
+const $$createType32 = $models.EditorSchemaResult.createFrom;
+const $$createType33 = $models.ResolvedReference.createFrom;
+const $$createType34 = $models.ResolvedTarget.createFrom;
+const $$createType35 = $models.TargetEditorSchemaResult.createFrom;

@@ -118,6 +118,7 @@ func TestIntegrationDemandFieldPathDoesNotAcquireTargetInventory(t *testing.T) {
 	require.NotEqual(t, target.Target.Authority, peer.Target.Authority)
 	require.Nil(t, edges[0].Target.Reference.Incarnation, "field reference must not invent observed existence")
 	require.Empty(t, provider.opens, "field citation must not acquire target inventory")
+	endLingers(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -240,7 +241,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := demandRecord(t, current.Target, "pod", "peer")
 	demandSnapshot(open, record)
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	edges, err := liveRelated(testInvocationContext(), live, relatedNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")

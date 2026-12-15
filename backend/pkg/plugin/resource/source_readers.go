@@ -187,8 +187,9 @@ func (s *sourceSession) retireRefusedLocked(owners []string) bool {
 	}
 	views := sc.retireReadersLocked(s, interests)
 	empty := !sc.hasInterestsLocked(s)
-	if empty && sc.sessions[s.key] == s {
-		delete(sc.sessions, s.key)
+	if empty {
+		// The host refused every reader that there was: what they read it through changed, and the session does not linger.
+		sc.removeSessionLocked(s)
 	}
 	sc.mu.Unlock()
 	closeViews(views)

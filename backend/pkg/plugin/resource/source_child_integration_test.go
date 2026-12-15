@@ -118,14 +118,14 @@ func TestSourceChildRealSDKView(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.mode, opened.Mode)
 			require.NoError(t, ctrl.SyncSourceView(ctx, nativeChildPluginID, opened.ViewID))
-			end := waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+			end := waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 				return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == tc.state
 			})
 			require.Equal(t, "exact", end.Status.Count.Kind)
 			require.NotNil(t, end.Status.Count.Value)
 			require.Equal(t, tc.count, *end.Status.Count.Value)
 			if tc.name == "container" {
-				waitSourceView(t, emitter, opened.Topic, func(event HostSourceViewEvent) bool {
+				waitSourceView(t, emitter, opened.ViewID, func(event HostSourceViewEvent) bool {
 					for _, record := range append(event.Records, event.Upserts...) {
 						if record.Record.Body.Map["state"].String == "paused" {
 							return true
@@ -135,6 +135,7 @@ func TestSourceChildRealSDKView(t *testing.T) {
 				})
 			}
 			require.NoError(t, ctrl.CloseSourceView(ctx, nativeChildPluginID, opened.ViewID))
+			endLingers(ctrl)
 			if tc.name == "container" {
 				require.Eventually(t, func() bool {
 					_, err := os.Stat(filepath.Join(receipts, tc.connection+".source-cancelled"))

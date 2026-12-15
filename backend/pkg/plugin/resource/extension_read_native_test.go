@@ -199,8 +199,8 @@ func (f *brokerFixture) follow(typ string, ids ...string) (HostSourceViewOpened,
 		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: batch}})
 	}
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(f.t, f.emitted, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) > 0 })
-	waitSourceView(f.t, f.emitted, view.Topic, func(e HostSourceViewEvent) bool {
+	snapshot := waitSourceView(f.t, f.emitted, view.ViewID, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) > 0 })
+	waitSourceView(f.t, f.emitted, view.ViewID, func(e HostSourceViewEvent) bool {
 		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
 	})
 	return view, snapshot

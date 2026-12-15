@@ -10,8 +10,10 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -174,6 +176,8 @@ type deliveryOutcome struct {
 	rows string
 	// touchesHolder says that the caller could sync the holder's view by its id.
 	touchesHolder bool
+	// heard says which windows were told the events of the caller's view, for the cells that ask.
+	heard string
 	// sameAudience and samePrincipal say how the caller and the holder are related: whether the rules put them in one audience, and whether they are one principal.
 	sameAudience, samePrincipal bool
 }
@@ -181,6 +185,9 @@ type deliveryOutcome struct {
 func (o deliveryOutcome) String() string {
 	if o.result == "refused" {
 		return "refused"
+	}
+	if o.heard != "" {
+		return o.heard
 	}
 	cell := o.result + "(" + o.requester + ")"
 	if o.touchesHolder {
@@ -198,6 +205,10 @@ type deliveryScenario struct {
 	connection string
 	// revoked makes the authorizer refuse the caller the connection.
 	revoked bool
+	// lingers makes the holder leave before the caller comes: the session of the holder has no reader, and the caller meets it while it lingers.
+	lingers bool
+	// targeted makes the cell say which windows were told the events of the caller's view.
+	targeted bool
 }
 
 func deliveryScenarios() []deliveryScenario {
@@ -215,6 +226,54 @@ func deliveryScenarios() []deliveryScenario {
 			return deliveryCaller{"agent s2", invocation.ForAgent("s2")}
 		}, plugin: "p1", connection: "conn-1"},
 		{column: "hidden connection", holder: func(kind deliveryKind, _ deliveryCaller) deliveryCaller { return kind.sibling() }, plugin: "p1", connection: "conn-1", revoked: true},
+		{column: "after the holder left", holder: func(kind deliveryKind, _ deliveryCaller) deliveryCaller { return kind.sibling() }, plugin: "p1", connection: "conn-1", lingers: true},
+		{column: "events of its views told to", holder: func(kind deliveryKind, _ deliveryCaller) deliveryCaller { return kind.sibling() }, plugin: "p1", connection: "conn-1", targeted: true},
+	}
+}
+
+// deliveryViewWindows gives each owner a window of its own, as the realm of windows does. Each window records what it is told, so that who heard what is read from it, and tells the
+// emitter, so that the rows of a view are read where a test reads them.
+type deliveryViewWindows struct {
+	emitter EventEmitter
+	mu      sync.Mutex
+	windows map[string]*deliveredWindow
+}
+
+func (w *deliveryViewWindows) WindowOf(owner string) (application.Window, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.windows[owner] == nil {
+		w.windows[owner] = newDeliveredWindow()
+	}
+	return &forwardingWindow{deliveredWindow: w.windows[owner], emitter: w.emitter}, nil
+}
+
+// heardBy lists the owners whose window was told an event of the view.
+func (w *deliveryViewWindows) heardBy(view string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var owners []string
+	for owner, window := range w.windows {
+		for _, batch := range window.told() {
+			if slices.ContainsFunc(batch, func(told string) bool { return strings.HasPrefix(told, view+"/") }) {
+				owners = append(owners, owner)
+				break
+			}
+		}
+	}
+	return owners
+}
+
+type forwardingWindow struct {
+	*deliveredWindow
+	emitter EventEmitter
+}
+
+func (w *forwardingWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.deliveredWindow.DispatchWailsEvent(event)
+	batch, _ := event.Data.(HostSourceViewBatch)
+	for _, view := range batch.Events {
+		w.emitter.Emit(view.ViewID, view)
 	}
 }
 
@@ -225,6 +284,11 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 	var outcome deliveryOutcome
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, events := newTestControllerWithEmitter(t)
+		views := &deliveryViewWindows{emitter: events, mu: sync.Mutex{}, windows: make(map[string]*deliveredWindow)}
+		if scenario.targeted {
+			ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+		}
+		ctrl.sources.delivery.setWindows(views)
 		providers := map[string]*requesterSourceProvider{"p1": newRequesterProvider("p1"), "p2": newRequesterProvider("p2")}
 		for plugin, provider := range providers {
 			registerMockPlugin(ctrl, plugin, provider)
@@ -242,6 +306,45 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		holderCtx, callerCtx := holder.context(t.Context()), caller.context(t.Context())
 		outcome.sameAudience = access.AudienceOf(holder.scope.Principal()) == access.AudienceOf(caller.scope.Principal())
 		outcome.samePrincipal = holder.scope.Principal() == caller.scope.Principal()
+
+		if scenario.lingers {
+			feed := func(open scriptedSourceOpen, id string) {
+				record := sourceTestRecord(open.request.Target, id, "")
+				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
+				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+			}
+			holderView, holderErr := ctrl.OpenSourceView(holderCtx, scenario.plugin, request)
+			synctest.Wait()
+			if holderErr != nil {
+				outcome.result = "refused"
+				return
+			}
+			held, heldBy := providers[scenario.plugin].drain()
+			require.Len(t, held, 1)
+			feed(held[0], "row-0")
+			synctest.Wait()
+			require.NoError(t, ctrl.CloseSourceView(holderCtx, scenario.plugin, holderView.ViewID))
+			synctest.Wait()
+			callerView, callerErr := ctrl.OpenSourceView(callerCtx, scenario.plugin, request)
+			synctest.Wait()
+			if callerErr != nil {
+				outcome.result = "refused"
+				return
+			}
+			outcome.result, outcome.requester = "shared", heldBy[0]
+			serving := 0
+			if fresh, freshBy := providers[scenario.plugin].drain(); len(fresh) > 0 {
+				outcome.result, outcome.requester, serving = "own", freshBy[0], 1
+				feed(fresh[0], "row-1")
+			}
+			synctest.Wait()
+			require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+			synctest.Wait()
+			outcome.rows = strings.Join(rowIDs(t, events, callerView.ViewID), ",")
+			require.Equal(t, fmt.Sprintf("row-%d", serving), outcome.rows, "the caller reads the rows of the session that serves it, and of none other")
+			require.NoError(t, ctrl.CloseSourceView(callerCtx, scenario.plugin, callerView.ViewID))
+			return
+		}
 
 		holderView, holderErr := ctrl.OpenSourceView(holderCtx, scenario.plugin, request)
 		synctest.Wait()
@@ -271,8 +374,19 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		synctest.Wait()
 		require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
 		synctest.Wait()
-		outcome.rows = strings.Join(rowIDs(t, events, callerView.Topic), ",")
+		if scenario.targeted {
+			time.Sleep(sourceBatchInterval)
+			synctest.Wait()
+			require.Positive(t, sourceViewEventCount(events, callerView.ViewID, "snapshotEnd"))
+		}
+		outcome.rows = strings.Join(rowIDs(t, events, callerView.ViewID), ",")
 		require.Equal(t, fmt.Sprintf("row-%d", serving), outcome.rows, "the caller reads the rows of the upstream that serves it, and of none other")
+		if scenario.targeted {
+			outcome.heard = "other windows too"
+			if heard := views.heardBy(callerView.ViewID); len(heard) == 1 && heard[0] == caller.scope.Principal().Owner() {
+				outcome.heard = "its own window only"
+			}
+		}
 		if holderErr == nil {
 			outcome.touchesHolder = ctrl.SyncSourceView(callerCtx, scenario.plugin, holderView.ViewID) == nil
 			require.NoError(t, ctrl.CloseSourceView(holderCtx, scenario.plugin, holderView.ViewID))
@@ -309,6 +423,14 @@ func rowIDs(t *testing.T, events *recordingEmitter, topic string) []string {
 //
 // A caller of another audience never reads a session, a view of another principal is never open to a caller, and a connection hidden from a caller stays hidden when
 // another principal of its audience reads it.
+//
+// The last two columns are for the linger of a session and for the delivery of events to the window that owns a view. "after the holder left": the holder reads, leaves, and the
+// caller then opens the view of the same target, so that it meets a session that has no reader; the linger lets it join the session of its audience and read what the session holds,
+// where it opened a session of its own before, and no caller reads the rows of a session that its principal is not admitted to. "events of its views told to": which windows are told
+// the events of the caller's view, with a window of its own for the caller and for the holder; before, every event of a view went to a topic that every listener of the event bus
+// hears. The "before" of these two columns was observed: the cells were run against the code of main at the commit this change is built on (c87910bfd), with this harness but for the
+// windows (main has none: the events of a view were emitted on the host's emitter, under the topic of the view). Every cell but the automation's, which main refused too, gave the
+// "before" written here: the session closed with its last reader, and the events of a view went to the host's emitter, which every listener of the event bus hears.
 //
 // The table is the policy model of the access package: the rows of the UI and the backend of a plugin, and of an automation, are cells that production never reaches,
 // because it admits none of those kinds to a view. TestDeliveryTableUnderTheShapeOfTheRelay runs the table under the shape production gives the authorizer: those rows are
@@ -350,6 +472,18 @@ automation | another window's           | own(automation)                  | ref
 automation | another plugin's           | refused                          | refused
 automation | another session's          | own(automation)                  | refused
 automation | hidden connection          | refused                          | refused
+host       | after the holder left      | own(window)                      | shared(window)
+window     | after the holder left      | own(window)                      | shared(window)
+plugin-ui  | after the holder left      | own(plugin)                      | shared(plugin)
+plugin     | after the holder left      | own(plugin)                      | shared(plugin)
+agent      | after the holder left      | own(agent)                       | shared(agent)
+automation | after the holder left      | refused                          | refused
+host       | events of its views told to | other windows too               | its own window only
+window     | events of its views told to | other windows too               | its own window only
+plugin-ui  | events of its views told to | other windows too               | its own window only
+plugin     | events of its views told to | other windows too               | its own window only
+agent      | events of its views told to | other windows too               | its own window only
+automation | events of its views told to | refused                         | refused
 `
 
 // resultOf is the first word of a cell of the table: refused, own or shared.
@@ -390,6 +524,35 @@ func TestDeliveryTableUnderTheShapeOfTheRelay(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDeliveryTablePageCell(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		rig.ctrl.boundary = invocation.NewBoundary(deliveryRules(nil))
+		first, ctx := rig.window(t)
+		second, other := rig.window(t)
+		d := newDeliveryUnderTest()
+		rig.ctrl.sources.delivery = d.sourceDelivery
+		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+		d.windows.reach(first.Principal().Owner(), page)
+		d.windows.reach(second.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		view := rig.open(ctx, t)
+		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "private")
+		synctest.Wait()
+		require.Equal(t, [][]any{{HostSourceViewBatch{}}}, page.global)
+		d.clock.advance(d.interval)
+		require.Equal(t, []string{EventSourceViews, EventSourceViews}, page.named)
+		require.Equal(t, [][]any{{HostSourceViewBatch{}}, {HostSourceViewBatch{}}}, page.global)
+		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
+		foreign, err := rig.ctrl.PullSourceViewEvents(other, ids, since)
+		require.NoError(t, err)
+		require.Empty(t, foreign)
+		own, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+		require.NoError(t, err)
+		require.Equal(t, []string{view.ViewID + "/snapshot/1", view.ViewID + "/snapshotEnd/2"}, eventsOf(own.Events))
+		require.Equal(t, "private", own.Events[0].Records[0].Record.Reference.Address.ID)
+	})
 }
 
 func TestDeliveryTable(t *testing.T) {

@@ -30,7 +30,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "")
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
 	require.True(t, ctrl.graphRetained.reserve(maxGraphAggregateRetainedBytes))
@@ -42,7 +42,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	require.Empty(t, edges)
 	ctrl.graphRetained.release(maxGraphAggregateRetainedBytes)
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(target.Target, "next", ""))}}}}})
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
+	waitSourceView(t, events, view.ViewID, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
 }
 
 func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswer(t *testing.T) {
@@ -90,6 +90,7 @@ func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswe
 		t.Fatal("complete native 20k graph query did not settle")
 	}
 	require.Empty(t, provider.opens, "field relationships must not acquire target inventory")
+	endLingers(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -163,6 +164,7 @@ func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 		require.Empty(t, provider.opens, "the two walks read one upstream")
 		demandSnapshot(remaining, record)
 		require.Len(t, demandRelatedDone(t, kept), 1)
+		endLingers(ctrl)
 		synctest.Wait()
 		require.True(t, streamClosed(remaining), "the walk that ended kept its source")
 	})
