@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -189,7 +190,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	history := newMutationHistoryProbe()
 	hub.SetRecorder(NewRecorder(activity, nil, history))
 	boundBeforeConsent := make(chan int, 1)
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		boundBeforeConsent <- len(history.starts)
 		return true, nil
 	})))

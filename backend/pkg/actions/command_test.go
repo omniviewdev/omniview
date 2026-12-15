@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -69,9 +70,9 @@ func TestExtensionCommandAsksForOneExactChoice(t *testing.T) {
 	resolver := commandResolverFunc(func(req CommandRequest) (CommandContract, bool) {
 		return contract, req.Point == request.Point && req.Offer == request.Offer
 	})
-	shown := make(chan Confirmation, 2)
+	shown := make(chan access.Confirmation, 2)
 	answer := true
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, prompt Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, prompt access.Confirmation) (bool, error) {
 		shown <- prompt
 		return answer, nil
 	})))
@@ -147,7 +148,7 @@ func TestExtensionCommandChecksLifetimesAndManifestAfterApproval(t *testing.T) {
 			contract := testCommandContract(owner, contributor)
 			available := true
 			resolver := commandResolverFunc(func(CommandRequest) (CommandContract, bool) { return contract, available })
-			hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 				switch change {
 				case "owner retired":
 					cancelOwner()
@@ -196,7 +197,7 @@ func TestExtensionCommandCannotAnswerAReconnectedBrowser(t *testing.T) {
 		hub := newDiagnosticHub(t, nil)
 		contract := testCommandContract(t.Context(), t.Context())
 		resolver := commandResolverFunc(func(CommandRequest) (CommandContract, bool) { return contract, true })
-		hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 			socket.Store(replacement)
 			return true, nil
 		})))

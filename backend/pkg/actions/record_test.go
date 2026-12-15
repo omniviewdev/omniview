@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -236,8 +237,8 @@ func TestRetryReconfirmsFreshInputAndRejectsChangedTypeReplay(t *testing.T) {
 	require.Equal(t, root.ID, root.RetryRootID)
 	require.EqualValues(t, 1, root.Attempt)
 
-	prompts := make(chan Confirmation, 8)
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, confirmation Confirmation) (bool, error) {
+	prompts := make(chan access.Confirmation, 8)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
 		prompts <- confirmation
 		return false, nil
 	})))

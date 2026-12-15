@@ -6,6 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -79,7 +80,7 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 
 func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation, confirm bool, approve func(context.Context) error) (context.Context, error) {
 	begin := !tool.ReadOnly && !attempt.unresolved && attempt.run == nil
-	var req actions.Confirmation
+	var req access.Confirmation
 	if begin || confirm {
 		req = r.authority.confirmation(ctx, confirm)
 	}
@@ -106,7 +107,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	return ctx, r.askConsent(ctx, req, approve)
 }
 
-func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req actions.Confirmation) (context.Context, error) {
+func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {
 	recordCtx, run, err := r.recorder.Begin(ctx, req)
 	if err != nil {
 		r.authority.Record(ctx, "activity-begin-failed")

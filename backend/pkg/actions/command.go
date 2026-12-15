@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -216,12 +217,12 @@ type commandConsentArguments struct {
 	Input  map[string]json.RawMessage `json:"input"`
 }
 
-func commandConfirmation(input CommandRequest, target invocation.Target, contract CommandContract) (Confirmation, error) {
+func commandConfirmation(input CommandRequest, target invocation.Target, contract CommandContract) (access.Confirmation, error) {
 	arguments, err := json.Marshal(commandConsentArguments{
 		Point: input.Point, Offer: input.Offer, Label: contract.Label, Target: input.Target, Input: input.Input,
 	})
 	if err != nil {
-		return Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The extension command facts cannot be confirmed.")
+		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The extension command facts cannot be confirmed.")
 	}
 	// The lengths disambiguate the two opaque generations from each other
 	// and from the exact display data. Manifest digests have fixed lengths.

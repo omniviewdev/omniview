@@ -8,7 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -21,8 +21,8 @@ var (
 	errSettingsWindow    = errors.New("mcp relay settings approval requires an authenticated native window")
 )
 
-func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) actions.Confirmation {
-	var request actions.Confirmation
+func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) access.Confirmation {
+	var request access.Confirmation
 	request.Stage = "settings"
 	request.MCPName = settingsConfirmationPrefix + operation
 	request.Title, request.Message, request.Label = title, message, label
@@ -60,7 +60,7 @@ func (s *ServiceWrapper) admitSettings(ctx context.Context, operation string, ta
 // approveSettingsLocked drops mu while the broker waits and reacquires it
 // before checking the revision. The caller retains mu through commit or copy
 // snapshot so a new revision cannot slip between approval and admission.
-func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request actions.Confirmation) error {
+func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request access.Confirmation) error {
 	admitted, err := s.admitSettings(ctx, request.MCPName, request.Target)
 	if err != nil {
 		return err
@@ -110,10 +110,10 @@ func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request acti
 	return nil
 }
 
-type settingsChange func(before, next *Config) (actions.Confirmation, error)
+type settingsChange func(before, next *Config) (access.Confirmation, error)
 
-func settingsWithoutConfirmation(err error) (actions.Confirmation, error) {
-	var request actions.Confirmation
+func settingsWithoutConfirmation(err error) (access.Confirmation, error) {
+	var request access.Confirmation
 	return request, err
 }
 

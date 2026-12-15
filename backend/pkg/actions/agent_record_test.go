@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -39,7 +40,7 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 			provider.replyErr = tc.reply
 			input := pipelineGuardRequest(fixture)
 			ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
-			ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
+			ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, access.Confirmation{
 				PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
 				SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
 			})
@@ -77,7 +78,7 @@ func TestAgentActivityRetainsPredispatchDenial(t *testing.T) {
 	input := pipelineGuardRequest(fixture)
 	ctx = invocation.NewScope(invocation.KindAgent).Context(ctx)
 	history := newTestRunHistory()
-	ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, Confirmation{
+	ctx, run, err := NewAgentRecorder(service, history).Begin(ctx, access.Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: input.Route.Connection,
 		SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite), Target: invocation.Target{Action: input.Action},
 	})
@@ -105,7 +106,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	service, err := hostactivity.NewService(root, nil)
 	require.NoError(t, err)
-	ctx, run, err := NewAgentRecorder(service, nil).Begin(t.Context(), Confirmation{
+	ctx, run, err := NewAgentRecorder(service, nil).Begin(t.Context(), access.Confirmation{
 		MCPName: "alpha_resource_action", PluginID: "alpha", ConnectionID: "cluster",
 		SessionID: agentTestSession, CredentialID: "credential-proof", InvocationID: "private-invocation",
 		ArgumentsJSON: `{"token":"arg-secret"}`, Title: "consent-title", Message: "consent-message", Label: "consent-label",
@@ -113,7 +114,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 		Target: invocation.Target{Action: "restart", Object: "private-object", Scope: map[string]string{"scope": "private-scope"}},
 	})
 	require.NoError(t, err)
-	_, exactRun, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
+	_, exactRun, err := NewAgentRecorder(service, nil).Begin(ctx, access.Confirmation{
 		PluginID: "alpha", ConnectionID: "cluster", SessionID: agentTestSession, Effect: string(sdkaction.EffectDestructive),
 	})
 	require.NoError(t, err)
@@ -151,13 +152,13 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 func TestAgentActivityRecordsUnresolvedGroupOutcomesButNotRead(t *testing.T) {
 	service := newRecorderTestService(t)
 	recorder := NewAgentRecorder(service, nil)
-	_, run, err := recorder.Begin(t.Context(), Confirmation{Effect: string(sdkaction.EffectRead)})
+	_, run, err := recorder.Begin(t.Context(), access.Confirmation{Effect: string(sdkaction.EffectRead)})
 	require.NoError(t, err)
 	require.Nil(t, run)
 	require.Zero(t, service.Snapshot().Revision)
 
 	// Effect stays unknown if group consent ends before exact resolution.
-	group := Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"}
+	group := access.Confirmation{PluginID: "alpha", SessionID: agentTestSession, MCPName: "alpha_resource_action"}
 	_, denied, err := recorder.Begin(t.Context(), group)
 	require.NoError(t, err)
 	require.NoError(t, denied.Finish(sdkaction.OutcomeDenied))
@@ -181,7 +182,7 @@ func TestAgentFinishSurfacesCommitErrorFromHubObservation(t *testing.T) {
 	service, err := hostactivity.NewService(root, nil)
 	require.NoError(t, err)
 	history := newTestRunHistory()
-	ctx, run, err := NewAgentRecorder(service, history).Begin(t.Context(), Confirmation{
+	ctx, run, err := NewAgentRecorder(service, history).Begin(t.Context(), access.Confirmation{
 		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
 	})
 	require.NoError(t, err)

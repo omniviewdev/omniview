@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 // Confirm returns the consent requirement captured atomically with the bound
@@ -40,14 +40,14 @@ func (a *Authority) Approve(ctx context.Context) error {
 
 // confirmation snapshots the same immutable admission used by native dispatch.
 // A revoked admission may still be recorded; it cannot be approved or dispatched.
-func (a *Authority) confirmation(ctx context.Context, present bool) actions.Confirmation {
+func (a *Authority) confirmation(ctx context.Context, present bool) access.Confirmation {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Only a bound relay call can reach either consent gate.
 	a.mu.Lock()
 	tool := c.tool
 	if c.resolved != nil {
 		tool = *c.resolved
 	}
-	var req actions.Confirmation
+	var req access.Confirmation
 	req.MCPName, req.PluginID, req.PluginName = c.tool.MCPName, tool.PluginID, tool.PluginName
 	req.ConnectionID = c.connection
 	req.Kind = string(c.principal.Kind())

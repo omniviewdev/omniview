@@ -40,10 +40,18 @@
 // windows it created itself are the person's own and keep the other half whatever the pages of a browser, the plugins and
 // the agents do. [Calls] holds both, and asks the realm that saw the host create its windows which windows are its own.
 //
+// # The approver
+//
+// A request that needs a person's yes is put as a [Confirmation], and an [Approver] answers it. The question is the host's own: a
+// caller never fills it in, and its JSON is what the consent window shows, so the window and the type change together. On the desktop the
+// approver is the consent window, which shows the question to the person at the host and returns what the person chose; a build with no
+// native surface has none, and a question with no approver is a no. The broker of the actions package puts every question to the
+// approver, one at a time, for two minutes, and treats a full queue, an approver that fails and an answer that came late as a no.
+//
 // # Ports
 //
 // The package imports the standard library, [invocation], [graphhistory] and the plugin SDK's resource package, and
 // nothing of the host's services. The host implements the ports: [Sources] over what the history records of its
-// connections, [AgentPolicy] over the relay's policy and [Windows] over the transport that authenticates a window. The
-// accesstest package holds a fake of each.
+// connections, [AgentPolicy] over the relay's policy, [Windows] over the transport that authenticates a window and
+// [Approver] over the consent window. The accesstest package holds a fake of each of the first three.
 package access

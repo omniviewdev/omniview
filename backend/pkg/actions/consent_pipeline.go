@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -202,7 +203,7 @@ func (p *pendingConsent) commit() error {
 	return nil
 }
 
-func (h *Hub) askHumanConsent(ctx context.Context, confirmation Confirmation) error {
+func (h *Hub) askHumanConsent(ctx context.Context, confirmation access.Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
 	confirmation.Kind = string(principal.Kind())
@@ -228,12 +229,12 @@ func (h *Hub) askHumanConsent(ctx context.Context, confirmation Confirmation) er
 	}
 }
 
-func humanConfirmation(target invocation.Target, generation, digest, arguments string, revision uint64, effect sdkaction.Effect, text sdkaction.Confirmation, incarnation *string) Confirmation {
+func humanConfirmation(target invocation.Target, generation, digest, arguments string, revision uint64, effect sdkaction.Effect, text sdkaction.Confirmation, incarnation *string) access.Confirmation {
 	var instance string
 	if incarnation != nil {
 		instance = *incarnation
 	}
-	return Confirmation{
+	return access.Confirmation{
 		ID: "", MCPName: "", PluginID: target.Provider, PluginName: "", ConnectionID: target.Connection, ConnectionName: "",
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
@@ -248,12 +249,12 @@ type actionConsentArguments struct {
 	Input      resourcev2.Value              `json:"input"`
 }
 
-func actionConfirmation(action *preparedAction, target invocation.Target, revision uint64) (Confirmation, error) {
+func actionConfirmation(action *preparedAction, target invocation.Target, revision uint64) (access.Confirmation, error) {
 	request := &action.Request
 	descriptor := request.ExpectedDescriptor
 	digest, err := sdkaction.DescriptorDigest(*descriptor)
 	if err != nil {
-		return Confirmation{}, actionProtocolError("The admitted action cannot be confirmed.")
+		return access.Confirmation{}, actionProtocolError("The admitted action cannot be confirmed.")
 	}
 	display := actionConsentArguments{Reference: nil, TypeTarget: request.TypeTarget, Input: request.Input}
 	if descriptor.Scope == sdkaction.ScopeInstance {
@@ -261,7 +262,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	}
 	arguments, err := json.Marshal(display)
 	if err != nil {
-		return Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
 	if confirmation := descriptor.Confirmation; confirmation != nil {
@@ -346,7 +347,7 @@ type batchRecorder interface {
 	beginBatch(context.Context, string, string, []resourcev2.ActionRequest, func() error) (Recording, []Recording, error)
 }
 
-// batchApproval is issued only after the native presenter approves. Its pending
+// batchApproval is issued only after the native approver approves. Its pending
 // context owns the original caller; its run context retains the window and native
 // generation, and can be cancelled only by their retirement or the owner task.
 type batchApproval struct {
@@ -365,7 +366,7 @@ type batchApproval struct {
 
 // confirmBatch atomically records the parent and its immutable membership
 // before presenting one private native confirmation shared by action and delete.
-func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmation, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, *batchApproval, error) {
+func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Confirmation, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, *batchApproval, error) {
 	if len(requests) == 0 {
 		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must name at least one resource.")
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 const (
@@ -25,9 +25,9 @@ const (
 )
 
 type prompt struct {
-	Request   actions.Confirmation `json:"request"`
-	Challenge string               `json:"challenge"`
-	Deadline  time.Time            `json:"deadline"`
+	Request   access.Confirmation `json:"request"`
+	Challenge string              `json:"challenge"`
+	Deadline  time.Time           `json:"deadline"`
 }
 
 // promptFrame is the one frame a child receives. Anchor is the host window the

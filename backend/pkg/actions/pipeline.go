@@ -56,7 +56,7 @@ func (h *Hub) Registry() *Registry { return h.registry }
 // SetRecorder configures durable writes before the hub begins serving requests.
 func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
 
-// SetBroker installs the private presenter before the hub begins serving requests.
+// SetBroker installs the consent broker before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
 
 // SetTraceStageFilter configures stage tracing before the hub serves requests.

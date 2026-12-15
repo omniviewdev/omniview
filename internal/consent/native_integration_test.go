@@ -21,7 +21,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/window"
 )
 
@@ -77,7 +77,7 @@ func TestNativeWarmConsentWindowTakesALatePrompt(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
 	defer cancel()
-	allowed, err := p.Present(ctx, actions.Confirmation{
+	allowed, err := p.Approve(ctx, access.Confirmation{
 		ID: nativeProofWarm, ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
 	defer cancel()
-	allowed, err := p.Present(ctx, actions.Confirmation{
+	allowed, err := p.Approve(ctx, access.Confirmation{
 		ID: nativeProofFit, ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
@@ -151,7 +151,7 @@ func checkNativeConsent(t *testing.T, argument, requestID string) bool {
 	defer cancel()
 	p := newPresenter(argument, nil)
 	defer p.close()
-	allowed, err := p.Present(ctx, actions.Confirmation{
+	allowed, err := p.Approve(ctx, access.Confirmation{
 		ID: requestID, ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)

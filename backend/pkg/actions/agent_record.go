@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -43,7 +44,7 @@ func agentRecording(ctx context.Context) Recording {
 
 // Begin takes host-bound confirmation metadata, not tool inputs. Reads are
 // quiet. A known non-read group can reuse its row at the exact dispatch gate.
-func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (_ context.Context, _ *AgentRun, retErr error) {
+func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ context.Context, _ *AgentRun, retErr error) {
 	if req.Effect == string(sdkaction.EffectRead) {
 		return ctx, nil, nil
 	}

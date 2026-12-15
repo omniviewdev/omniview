@@ -18,7 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/window"
 )
 
@@ -60,7 +60,7 @@ type presenter struct {
 // NewPresenter confirms in a private native process and keeps the next one
 // warm. The first starts as the application does; each prompt starts its
 // replacement; the host's shutdown ends them all.
-func NewPresenter(app *application.App) actions.Presenter {
+func NewPresenter(app *application.App) access.Approver {
 	p := newPresenter(childArgument, hostFrame(app))
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		p.replenish()
@@ -97,7 +97,7 @@ func hostFrame(app *application.App) func() (application.Rect, bool) {
 	}
 }
 
-func (p *presenter) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
+func (p *presenter) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}

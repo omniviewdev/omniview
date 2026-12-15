@@ -85,8 +85,8 @@ export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromis
     return $Call.ByID(2119350976, block);
 }
 
-export function SetConnectionAccess(pluginID: string, connectionID: string, access: string): $CancellablePromise<void> {
-    return $Call.ByID(1507504662, pluginID, connectionID, access);
+export function SetConnectionAccess(pluginID: string, connectionID: string, level: string): $CancellablePromise<void> {
+    return $Call.ByID(1507504662, pluginID, connectionID, level);
 }
 
 export function SetEnabled(enabled: boolean): $CancellablePromise<void> {

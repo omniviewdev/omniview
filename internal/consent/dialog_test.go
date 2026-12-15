@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 const (
@@ -45,7 +45,7 @@ func newWarmTestDialog(ctx context.Context) *dialog {
 
 func testFrame() promptFrame {
 	return promptFrame{prompt: prompt{
-		Request:   actions.Confirmation{ID: "request", ArgumentsJSON: testArguments},
+		Request:   access.Confirmation{ID: "request", ArgumentsJSON: testArguments},
 		Challenge: "private-nonce",
 		Deadline:  time.Now().Add(time.Minute),
 	}, Anchor: nil}

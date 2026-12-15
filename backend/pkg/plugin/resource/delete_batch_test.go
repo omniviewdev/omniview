@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -88,8 +89,8 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
-	presented := make(chan actions.Confirmation, 3)
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(_ context.Context, confirmation actions.Confirmation) (bool, error) {
+	presented := make(chan access.Confirmation, 3)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
 		presented <- confirmation
 		return true, nil
 	})))
@@ -172,7 +173,7 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 		}
 		return nil
 	}))
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		return true, nil
 	})))
 
@@ -199,7 +200,7 @@ func TestNativeDeleteBatchRejectsStaleRevisionBeforePrompt(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "first", "stale")
 	input.Targets[1].ExpectedRevision = new("superseded-revision")
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		prompted.Add(1)
 		return true, nil
 	})))
@@ -232,7 +233,7 @@ func TestNativeDeleteBatchRefusesChangedRevisionAfterApproval(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "first", "stale")
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		changed.Store(true)
 		return true, nil
 	})))
@@ -266,7 +267,7 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		return true, nil
 	})))
 	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
@@ -431,7 +432,7 @@ func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		return true, nil
 	})))
 	type reply struct {
@@ -491,7 +492,7 @@ func TestNativeDeleteBatchShutdownReleasesBlockedApprovalRecheck(t *testing.T) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	input := nativeDeleteBatchRequest(t, ctrl, "one", "two")
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		approved.Store(true)
 		return true, nil
 	})))
@@ -574,7 +575,7 @@ func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {
 		}
 		return nil
 	}))
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		approved.Store(true)
 		return true, nil
 	})))
@@ -612,8 +613,8 @@ func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
 		}
 		return nil
 	}))
-	presented := make(chan actions.Confirmation, 1)
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(_ context.Context, confirmation actions.Confirmation) (bool, error) {
+	presented := make(chan access.Confirmation, 1)
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
 		presented <- confirmation
 		return false, nil
 	})))
@@ -666,8 +667,8 @@ func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {
 			}
 			registerMockPlugin(ctrl, "p1", provider)
 			input := nativeDeleteBatchRequest(t, ctrl, "one")
-			presented := make(chan actions.Confirmation, 1)
-			ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(_ context.Context, confirmation actions.Confirmation) (bool, error) {
+			presented := make(chan access.Confirmation, 1)
+			ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {
 				presented <- confirmation
 				return false, nil
 			})))

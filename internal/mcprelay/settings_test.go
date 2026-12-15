@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -114,8 +115,8 @@ func TestRelaySettingsDeniedGrantNamesOperationWithoutCredential(t *testing.T) {
 	h := newHarness(t)
 	s, ctx := h.service, h.settingsCtx
 	require.NoError(t, s.SetConnectionAccess(ctx, "kubernetes", "prod", AccessBlocked))
-	shown := make(chan actions.Confirmation, 1)
-	h.relay.broker = actions.NewBroker(settingsPresenterFunc(func(_ context.Context, req actions.Confirmation) (bool, error) {
+	shown := make(chan access.Confirmation, 1)
+	h.relay.broker = actions.NewBroker(settingsApproverFunc(func(_ context.Context, req access.Confirmation) (bool, error) {
 		shown <- req
 		return false, nil
 	}))
@@ -146,7 +147,7 @@ func TestRelaySettingsRejectsUnauthenticatedOrBrowserCallersBeforeConsent(t *tes
 	_, scope, err := s.Windows.AdmitCaller(h.settingsCtx)
 	require.NoError(t, err)
 	var prompts atomic.Int32
-	h.relay.broker = actions.NewBroker(settingsPresenterFunc(func(context.Context, actions.Confirmation) (bool, error) {
+	h.relay.broker = actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
 		prompts.Add(1)
 		return true, nil
 	}))
@@ -228,9 +229,9 @@ func relaySettingsConfig(r *Relay) Config {
 	return r.cfg.clone()
 }
 
-func blockSettingsApproval(r *Relay) (<-chan actions.Confirmation, <-chan struct{}) {
-	started, revoked := make(chan actions.Confirmation, 1), make(chan struct{})
-	r.broker = actions.NewBroker(settingsPresenterFunc(func(ctx context.Context, req actions.Confirmation) (bool, error) {
+func blockSettingsApproval(r *Relay) (<-chan access.Confirmation, <-chan struct{}) {
+	started, revoked := make(chan access.Confirmation, 1), make(chan struct{})
+	r.broker = actions.NewBroker(settingsApproverFunc(func(ctx context.Context, req access.Confirmation) (bool, error) {
 		started <- req
 		<-ctx.Done()
 		close(revoked)

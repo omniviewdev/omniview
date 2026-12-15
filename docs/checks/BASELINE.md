@@ -135,7 +135,7 @@ Read from `main` at `cc4ef4617`.
 | P8 | Merged | #1105 (`598c3e391`); `mcpObservedIncarnationSchema` is in `backend/pkg/actions/mcp_schema.go`. Native approval hardening is #1111 (`4cfcaaa7f`) |
 | P9, host catalog | **Not shipped** | `@host/` ids are still in code: `backend/pkg/actions/delete.go:20-25` (`hostActionPrefix`, `DeleteActionID`, `reservedHostActionID`), `mcp.go:21`, `registry.go:284` and `:820`, `ui-next/plugins/host/actions/types.ts:3`, `project/rowMenu.ts:9`, `project/bulk.ts:20`, and `history.go:133` still hashes `@host/delete` |
 | P10, no-shims clean-up | Not shipped | Not checked in detail; P10 does not gate any checks phase |
-| P11, fix runs | **Not shipped** | `backend/pkg/invocation/invocation.go:14-19` has only the `host`, `trusted-ui` and `external-agent` origins; the broker still takes `Presenter` (`backend/pkg/actions/confirm.go:57`); there is no `RunRequest.Origin`, no `access.Approver` and no `backend/pkg/access`; plugin-sdk `v0.43.0` `pkg/action.Descriptor` has no `Preview` field; the actions package has no Preview lane or pre-image |
+| P11, fix runs | **Not shipped** | `backend/pkg/invocation/invocation.go:14-19` has only the `host`, `trusted-ui` and `external-agent` origins; the broker takes `access.Approver` (`backend/pkg/access/approver.go`, P11 PR 1); there is no `RunRequest.Origin`; plugin-sdk `v0.43.0` `pkg/action.Descriptor` has no `Preview` field; the actions package has no Preview lane or pre-image |
 
 ### The six checks-driven changes belong to action P11
 
@@ -147,7 +147,7 @@ Checks plan, "Changes this plan needs in the action model", against the action p
 | Automation runs: `invocation.ForAutomation(grant)`, never destructive | "Automation caller" (kind declared in graph G1, constructor in P11) | No |
 | Preview: `Descriptor.Preview` and a `Preview` lane returning `action.Preview{Changes, Warnings}` | "Preview (dry run)" | No (not in SDK v0.43.0) |
 | Pre-image kept for write and destructive runs with a preview | "Pre-image" | No |
-| Approver: `access.Approver`, from the merged `Presenter` | "Approver" | No |
+| Approver: `access.Approver`, the broker's one interface | "Approver" | Yes: `backend/pkg/access/approver.go` (P11 PR 1) |
 | Confirm context block above the consent window | "Confirm context" | No |
 
 Confirmed: the six changes are P11's scope, and P11 is the only action phase checks C5, C6 (Helm dry run) and C9 wait on. The checks plan's open question 13 (one SDK minor carries all six) is answered in the plan. P9 is a dependency of C4 (host actions and the `omniview/` ids) and is not shipped either, so both P9 and P11 are still ahead of the checks phases that need them. The dependencies of P11 in other plans (graph G1 for the six principal kinds, graph G2 for `backend/pkg/access`) also do not exist yet.
