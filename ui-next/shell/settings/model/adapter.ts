@@ -28,6 +28,9 @@ const appearanceOrder = (id: string): number => {
   return index < 0 ? APPEARANCE_ORDER.length : index;
 };
 
+/** The categories whose one document the page edits itself, and the setting that holds it: the page is listed when the host declares the setting, with no field of the form. */
+const OWN_EDITOR: Readonly<Record<string, string>> = Object.freeze({ resourceVisuals: 'configuration', layout: 'document', keymap: 'bindings' });
+
 /** What is left out by name: the native terminal application and settings with a dedicated editor. */
 export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Object.freeze({
   'terminal.nativeApplication': 'picker',
@@ -253,9 +256,8 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       fields.push(specOf(id, key, setting, drawn, appearance));
     }
 
-    const visualEditor = host && entry.id === 'resourceVisuals' && entry.settings.configuration !== undefined;
-    const layoutReset = host && entry.id === 'layout' && entry.settings.document !== undefined;
-    if (fields.length === 0 && !visualEditor && !layoutReset) {
+    const editor = host && Object.hasOwn(OWN_EDITOR, entry.id) ? OWN_EDITOR[entry.id] : undefined;
+    if (fields.length === 0 && (editor === undefined || entry.settings[editor] === undefined)) {
       continue;
     }
 

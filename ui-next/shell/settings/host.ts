@@ -126,7 +126,7 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
       openSheet();
     };
 
-    // The Keyboard page uses the originating workspace's live action context. Once a sheet is on
+    // The Keyboard page is in the window too, but only the workspace's sheet has the live action catalogue (a plugin's suggested shortcuts). Once a sheet is on
     // its way, another Settings request belongs to it, never to a second window.
     if (wanted || openWindow === undefined || page === KEYMAP_PAGE_ID) {
       sheet();

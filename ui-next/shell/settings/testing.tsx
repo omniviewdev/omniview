@@ -6,7 +6,7 @@ import { manualClock, type ManualClock } from '../core/fields/testing';
 import { installDialog } from '../palette/testing';
 import type { PageMemory } from './host';
 import { createSettingsSession, type SettingsSession } from './model/session';
-import { fakeHost, type FakeHost } from './model/testing';
+import { fakeHost, withKeymap, type FakeHost } from './model/testing';
 import type { HostSnapshot } from './model/types';
 import { Surface } from './view/Surface';
 
@@ -29,6 +29,8 @@ export type MountOptions = {
   /** The page the sheet was last on in this window. */
   readonly page?: string;
   readonly wrapper?: ComponentType<PropsWithChildren>;
+  /** The host declares the category `keymap`, as the real one does: the Keyboard page is listed. */
+  readonly keymap?: boolean;
   /** Registers installed plugins before the settings session reads its inventory. */
   readonly prepare?: (host: FakeHost) => void;
   /** What the host answers to the first question, when it is not its snapshot: a promise the test settles by hand, or a failure. */
@@ -49,7 +51,7 @@ export async function mount(options: MountOptions = {}): Promise<Mounted> {
   options.prepare?.(host);
   host.next.snapshot = options.first;
   const clock = manualClock();
-  const session = createSettingsSession({ client: host.client, scheduler: clock.scheduler });
+  const session = createSettingsSession({ client: options.keymap === true ? withKeymap(host.client) : host.client, scheduler: clock.scheduler });
   let remembered: string | undefined = options.page;
   const page = {
     get: () => remembered,

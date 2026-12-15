@@ -81,14 +81,14 @@ import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../package
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
-import { KeyboardSettingsProvider } from './actions/keyboardSettingsProvider';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
 import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
-import { keymapBindingsOf, useActionChords } from './actions/project/chords';
-import { installKeymap, type KeymapBindings } from '../../shell/chords/bindings';
+import { useActionChords } from './actions/project/chords';
+import type { KeymapBindings } from '../../shell/chords/bindings';
+import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -2237,7 +2237,7 @@ function WindowProviders({ actions, commands, navigation, children }: {
     <ActionHostContext value={actions}>
       <HostCommandsContext value={commands}>
         <ExtensionMenuNavigationContext.Provider value={navigation}>
-          <KeyboardSettingsProvider>{children}</KeyboardSettingsProvider>
+          {children}
         </ExtensionMenuNavigationContext.Provider>
       </HostCommandsContext>
     </ActionHostContext>
@@ -2249,9 +2249,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
-  const keymapBindings = keymapBindingsOf(window);
-  // The window's keymap is its person's bindings from the moment the window starts until it is gone: this is the one place that installs them, and the Keyboard page and the hooks only read them.
-  useLayoutEffect(() => installKeymap(window, keymapBindings), [keymapBindings]);
+  // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
+  const keymapBindings = useInstalledKeymap();
   const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, keymapBindings));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.

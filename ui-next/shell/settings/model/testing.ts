@@ -144,8 +144,24 @@ export const TELEMETRY = category('telemetry', 'Telemetry', 'Configure observabi
   setting('auth_value', 'password', 'OTLP Traces and Metrics Auth Value', 'HTTP authentication header value for traces and metrics. Also used for OTLP logs when the OTLP log endpoint is empty.', '', { sensitive: true }),
 ]);
 
+/** The Keyboard page's category: one text setting, the document the page edits itself (`internal/settings/keymap.go`). */
+export const KEYMAP = category('keymap', 'Keyboard', '', 'LuKeyboard', [
+  setting('bindings', 'text', 'Keyboard bindings', '', '{"version":1,"revision":0,"bindings":[]}'),
+]);
+
 /** The host's own categories, in the order the Go side lists them (`Definitions`). */
 export const HOST_CATEGORIES: readonly HostCategory[] = [GENERAL, APPEARANCE, TERMINAL, EDITOR, DEVELOPER, TELEMETRY];
+
+/** The same host, declaring the category `keymap` too: the real one does, and the Keyboard page is the page it makes. */
+export function withKeymap(client: SettingsClient): SettingsClient {
+  return {
+    ...client,
+    snapshot: async (scope) => {
+      const answer = await client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, keymap: KEYMAP } } : answer;
+    },
+  };
+}
 
 /** The snapshot of a host with none of the settings changed and no secret stored. */
 export function hostSnapshot(overrides: Readonly<Record<string, unknown>> = {}, stored: Readonly<Record<string, boolean>> = {}): HostSnapshot {

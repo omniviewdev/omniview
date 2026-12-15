@@ -1,7 +1,6 @@
 import { Stack, Text } from '@omniviewdev/kit';
-import { useContext } from 'react';
+import { lazy, Suspense } from 'react';
 import type { FormStore } from '../../core/fields';
-import { KeyboardSettingsContext } from '../context';
 import type { SettingsPage } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { KEYMAP_PAGE_ID } from '../model/target';
@@ -17,6 +16,9 @@ import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
 
+// The Keyboard page's rows need the workspace's catalogues when the window has them (`plugins/host/actions`), so its code is the workspace's, read when the page is first opened.
+const KeyboardSettings = lazy(async () => import('../../../plugins/host/actions/KeyboardSettings'));
+
 export type HeadingLevel = 'h2' | 'h3';
 
 /** One drawable page and the scope that owns every read, edit and announcement on it. */
@@ -29,7 +31,6 @@ export type PageView = SettingsPage & {
 };
 
 export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLevel; readonly page: PageView }) {
-  const keyboard = useContext(KeyboardSettingsContext);
   const { form, session } = page;
   const level = headingLevel === 'h2' ? 'h3' : 'h4';
   // The Resource history page keeps the explanation of each setting in a tip, and the page's own in its guide, so that it carries no sentence.
@@ -64,7 +65,9 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
         )}
       </header>
       {page.branch === 'core' && page.id === KEYMAP_PAGE_ID ? (
-        keyboard
+        <Suspense fallback={<p role="status">Loading</p>}>
+          <KeyboardSettings />
+        </Suspense>
       ) : page.branch === 'core' && page.id === 'appearance' ? (
         <AppearanceGroups fields={page.fields} level={level} form={form} session={session} />
       ) : page.branch === 'core' && page.id === 'resourceVisuals' ? (

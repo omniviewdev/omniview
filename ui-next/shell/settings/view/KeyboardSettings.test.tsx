@@ -3,15 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import type { PropsWithChildren } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import WorkspaceKeyboard, { KeyboardSettings, KEYBOARD_REASONS } from '../../../plugins/host/actions/KeyboardSettings';
+import { ActionHostContext } from '../../../plugins/host/actions/context';
+import type { ActionHost } from '../../../plugins/host/actions/host';
+import { createActionRunner } from '../../../plugins/host/actions/run';
+import { createActionStore } from '../../../plugins/host/actions/store';
+import { KeyboardSettings, KEYBOARD_REASONS } from '../../../plugins/host/actions/KeyboardSettings';
 import { HostCommandsContext } from '../../../plugins/host/actions/hostCommands';
-import { actionChordKey, provideKeymapBindings } from '../../../plugins/host/actions/project/chords';
+import { actionChordKey } from '../../../plugins/host/actions/project/chords';
+import { provideKeymapBindings } from '../../chords/windowBindings';
 import type { ActionItemV1 } from '../../../plugins/host/actions/types';
 import { keymapOf } from '../../chords/bindings';
 import { memoryBindings, memoryHost, useWindowKeymap } from '../../chords/testing';
 import { staticPanel } from '../../panel/testing';
 import { usePanelChords } from '../../panel/usePanelChords';
-import { KeyboardSettingsContext } from '../context';
 import { mount, teardown } from '../testing';
 
 afterEach(() => {
@@ -39,6 +43,17 @@ async function rig(items: readonly ActionItemV1[], host = memoryHost()) {
   return { view, bindings, host, document };
 }
 
+/** The workspace around the sheet: its action catalogue and the commands its palette registers. */
+function workspace(items: readonly ActionItemV1[]) {
+  const store = createActionStore(async () => []);
+  const actions: ActionHost = { store, runner: createActionRunner(store), snapshot: store.snapshot, current: store.current, active: () => items, subscribe: () => () => undefined };
+  return ({ children }: PropsWithChildren) => (
+    <ActionHostContext value={actions}>
+      <HostCommandsContext value={() => COMMANDS}>{children}</HostCommandsContext>
+    </ActionHostContext>
+  );
+}
+
 async function setup(items: readonly ActionItemV1[] = [first, second, reserved]) {
   const made = await rig(items);
   return { ...render(made.view), ...made, user: userEvent.setup() };
@@ -58,13 +73,12 @@ function noProse(): void {
 
 describe('the Keyboard page', () => {
   it('opens from Settings navigation, with the commands and the actions of the workspace', async () => {
-    const { view } = await rig([first]);
-    const { user } = await mount({
-      wrapper: ({ children }: PropsWithChildren) => <KeyboardSettingsContext value={view}>{children}</KeyboardSettingsContext>,
-    });
+    const { bindings } = await rig([first]);
+    provideKeymapBindings(window, bindings);
+    const { user } = await mount({ keymap: true, wrapper: workspace([first]) });
     await user.click(screen.getByRole('treeitem', { name: 'Keyboard' }));
     const page = within(screen.getByRole('region', { name: 'Keyboard' }));
-    expect(page.getByRole('group', { name: 'Toggle panel' })).toBeVisible();
+    expect(await page.findByRole('group', { name: 'Toggle panel' })).toBeVisible();
     await user.click(page.getByRole('button', { name: 'Accept' }));
     expect(page.getByRole('button', { name: 'Change shortcut', description: 'First action' })).toHaveFocus();
   });
@@ -78,15 +92,9 @@ describe('the Keyboard page', () => {
       useWindowKeymap(bindings);
       usePanelChords(panel.store);
     });
-    const { user, unmount } = await mount({
-      wrapper: ({ children }: PropsWithChildren) => (
-        <HostCommandsContext value={() => COMMANDS}>
-          <KeyboardSettingsContext value={<WorkspaceKeyboard />}>{children}</KeyboardSettingsContext>
-        </HostCommandsContext>
-      ),
-    });
+    const { user, unmount } = await mount({ keymap: true, wrapper: workspace([]) });
     await user.click(screen.getByRole('treeitem', { name: 'Keyboard' }));
-    const row = group('Toggle panel');
+    const row = within(await screen.findByRole('group', { name: 'Toggle panel' }));
     await user.click(row.getByRole('button', { name: 'Change shortcut' }));
     chord(row.getByRole('textbox', { name: 'New shortcut' }), 'y', true);
     await user.click(row.getByRole('button', { name: 'Save shortcut' }));
