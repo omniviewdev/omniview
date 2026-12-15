@@ -542,3 +542,23 @@ the delta with a call. No alias is left: every caller moved.
 ### For the host's proof overlay
 
 - `graphHistorySignals`, `GraphHistoryChangedPayload` and `EventGraphHistoryChanged` are gone. The registry is `graphquery.Hub.Watch`, and the host's feed of the state is `graphWatchState`.
+
+## G5 PR 3b: the old live graph is deleted
+
+### Removed
+
+- **`GraphService`** and its seven Wails methods (`GetRelated`, `GetRelationshipChain`, `GetDependencyTree`, `GetSubgraph`, `OpenGraphObservation`, `SyncGraphObservation`, `CloseGraphObservation`), the mounted observations
+  (`graph_observation.go`), the demand graph (`graph_demand.go`, and its resolve-only branch), the package `backend/pkg/plugin/resource/graph` (the in-memory relationship graph with its selector cache, chain, tree and subgraph) and
+  the store it kept its members in (`backend/pkg/plugin/resource/registry`), with their tests. Their seven rows in `internal/auditgate/policy.json` are gone. What a caller read of them it reads from the hub:
+  `GraphQueryClient.Neighbourhood` answers a connection with no recorded history from the live walk (`resource.GraphLive`).
+- **Runtime:** `GraphClient` (`@omniviewdev/runtime/api`), `useRelatedResources`, `useDependencyTree`, `useResourceGraph`, `useGraphObservation`, `relationshipLabel`, `toRelatedResources`, `sameGraphNode` and the
+  types of `resource/v2/graph.ts` (`GraphNode`, `GraphEdge`, `DependencyTree`, `Subgraph` and the `HostGraphObservation*` and `RelatedRequest`/`RelatedResult` models). The vite plugin's shims no longer list them.
+- `graphextract.Selector.Pairs` and `Selector.Bytes`, which only the deleted cache used.
+
+### Kept, and moved
+
+- The limits of the live graph (HGO-29: 64 populations, 128 MiB of metadata and retained members for one walk, 256 MiB retained, 128 MiB of scratch and 32 MiB of results for all walks, 10,000 resources reached, 8 MiB of
+  result) are in `graph_live_population.go` beside the population reader the live walk uses (`graphPopulation`), moved from `graph_demand.go` unchanged. The demand-ownership tests are `TestDemandOwnership*` and `TestGraphLive*`.
+- **The agent's `related` tool** keeps its JSON. `mcprelay.ResourceGraphReader` has mcprelay's own types (`RelatedRequest`, `RelatedResult`, `RelatedEdge`, `RelatedNode`) and `mcprelay.NewLiveRelated` reads it from the live
+  walk: it admits the resource first, as the relay's authority requires, and every resource the answer cites again, under the operation the call is bound to. It does not read the hub: the hub answers an agent nothing
+  until the access policy has a rule for one (G7), and G7 deletes the tool and this reader together. The tool answers a neighbourhood now, which is at most 249 edges of the resource (250 nodes) where it answered 1,000.

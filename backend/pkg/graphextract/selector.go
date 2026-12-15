@@ -16,14 +16,6 @@ const (
 	opDoesNotExist = "DoesNotExist"
 )
 
-// Memory a selector is charged, by the part that holds it: a fixed header, each pair of matchLabels, each expression and
-// each value of an expression, besides the text of each.
-const (
-	selectorPairBytes       = 128
-	selectorExpressionBytes = 128
-	selectorValueBytes      = 32
-)
-
 // Labels is the labels of one candidate, read by key.
 type Labels interface {
 	// Get returns the value of a label, and false when the candidate has none of that key.
@@ -94,33 +86,11 @@ func (r *requirement) matches(labels Labels) bool {
 	}
 }
 
-// Pairs returns the pairs the selector requires, which a candidate must all hold. The map is the selector's own: the
-// caller never changes it.
-func (s Selector) Pairs() map[string]string {
-	return s.matchLabels
-}
-
 // Equal reports whether two selectors say the same.
 func (s Selector) Equal(other Selector) bool {
 	return maps.Equal(s.matchLabels, other.matchLabels) && slices.EqualFunc(s.expressions, other.expressions, func(a, b requirement) bool {
 		return a.key == b.key && a.operator == b.operator && slices.Equal(a.values, b.values)
 	})
-}
-
-// Bytes estimates the memory the selector holds, for a cache that charges what it keeps.
-func (s Selector) Bytes() int {
-	size := 0
-	for name, value := range s.matchLabels {
-		size += selectorPairBytes + len(name) + len(value)
-	}
-	for i := range s.expressions {
-		expression := &s.expressions[i]
-		size += selectorExpressionBytes + len(expression.key) + len(expression.operator)
-		for _, value := range expression.values {
-			size += selectorValueBytes + len(value)
-		}
-	}
-	return size
 }
 
 // parseLabelMap reads a plain label map. Its text is copied: the selector never keeps the body it was read from.

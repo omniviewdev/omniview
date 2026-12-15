@@ -60,8 +60,8 @@ func benchTier(pod int) string {
 
 // BenchmarkSelectorChange times what one change of the labels of a pod costs the index when 500 services of its namespace hold
 // selections: finding the holders that must be recorded again. "indexed" is the index; "scan" is the same answer from a list of
-// the selections that every change walks, as the live graph does, for comparison. "shared" is the worst case, where 500 services
-// select by one label and a change of it touches every one of them.
+// the selections that every change walks, as the cache of the live graph did before the index replaced it, for comparison.
+// "shared" is the worst case, where 500 services select by one label and a change of it touches every one of them.
 func BenchmarkSelectorChange(b *testing.B) {
 	for name, shared := range map[string]bool{"distinct": false, "shared": true} {
 		b.Run("indexed/"+name, func(b *testing.B) { benchIndexedChange(b, shared) })

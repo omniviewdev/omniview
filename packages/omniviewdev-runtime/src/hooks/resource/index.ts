@@ -10,6 +10,3 @@ export * from './useEditorSchema';
 export * from './useSchemaFields';
 export * from './useSourceStates';
 export * from './useActiveSyncs';
-export * from './useRelatedResources';
-export * from './useDependencyTree';
-export * from './useResourceGraph';

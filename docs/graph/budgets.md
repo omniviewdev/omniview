@@ -133,7 +133,7 @@ The ingest records the edges of a selector (a service's `spec.selector`) and rec
 | Leaf | ns/op | B/op | allocs/op | What it times |
 | --- | --- | --- | --- | --- |
 | `graphextract` `BenchmarkSelectorChange/indexed/distinct` | 490 | 171 | 4 | `Index.Put` of the relabelled pod and `Index.Drain`: the 2 holders to record again are found |
-| `graphextract` `BenchmarkSelectorChange/scan/distinct` | 26,150 | 7 | 0 | The same answer from a walk over all 500 selectors, which is what a change costs without an index (the cache of the old live graph, which the next change deletes, is scanned so; the live fallback uses the index) |
+| `graphextract` `BenchmarkSelectorChange/scan/distinct` | 26,150 | 7 | 0 | The same answer from a walk over all 500 selectors, which is what a change costs without an index (what the cache of the old live graph did, until the index replaced it and G5 PR 3b deleted it; the live fallback uses the index) |
 | `graphextract` `BenchmarkSelectorChange/indexed/shared` | 81,316 | 17,120 | 12 | The worst case: 500 holders marked, sorted and drained |
 | `graphextract` `BenchmarkSelectorChange/scan/shared` | 27,754 | 16 | 0 | The walk over 500 selectors, for the same worst case |
 | `graphextract` `BenchmarkSelectorSelect` | 618 | 500 | 5 | One selection that selects 10 of 5,000 pods: the shortest posting of its pair, and the pods in it |

@@ -5,7 +5,6 @@ import * as EstateInventoryBinding from "./estateinventorybinding.js";
 import * as ExtensionReadService from "./extensionreadservice.js";
 import * as GraphHistoryAdminService from "./graphhistoryadminservice.js";
 import * as GraphQueryService from "./graphqueryservice.js";
-import * as GraphService from "./graphservice.js";
 import * as ObservedResourceSearch from "./observedresourcesearch.js";
 import * as ServiceWrapper from "./servicewrapper.js";
 export {
@@ -13,7 +12,6 @@ export {
     ExtensionReadService,
     GraphHistoryAdminService,
     GraphQueryService,
-    GraphService,
     ObservedResourceSearch,
     ServiceWrapper
 };
@@ -53,8 +51,6 @@ export {
     HostConnectionMetadata,
     HostEnumerateRequest,
     HostGetRequest,
-    HostGraphObservationOpened,
-    HostGraphObservationRequest,
     HostRecord,
     HostSourcePage,
     HostSourceStateEvent,

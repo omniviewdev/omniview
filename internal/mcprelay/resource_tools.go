@@ -19,7 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -581,7 +580,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	case opGetResourceEvents:
 		properties["limit"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: eventLimitMax}
 	case opGraphRelated:
-		properties["direction"] = map[string]any{schemaType: schemaStringType, schemaEnum: []string{"outgoing", "incoming", "both"}}
+		properties["direction"] = map[string]any{schemaType: schemaStringType, schemaEnum: []string{relatedOutgoing, relatedIncoming, relatedBoth}}
 		properties["relationshipType"] = map[string]any{schemaType: schemaStringType}
 		required = append(required, "direction")
 	case opMetricQuery:
@@ -962,7 +961,7 @@ func dispatchRouteLane(
 		if binding.Graph == nil {
 			return nil, errors.New("resource graph unavailable")
 		}
-		result, err := binding.Graph.GetRelated(ctx, graph.RelatedRequest{
+		result, err := binding.Graph.GetRelated(ctx, RelatedRequest{
 			PluginID: binding.PluginID, Reference: *args.Reference, Route: binding.Route,
 			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated,
 		})

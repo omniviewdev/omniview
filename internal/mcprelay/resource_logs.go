@@ -7,7 +7,6 @@ import (
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	sdklogsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
@@ -34,12 +33,6 @@ type ResourceLogsV2Reader interface {
 type ResourceMetricsReader interface {
 	ReadResourceMetrics(context.Context, string, sdkmetric.QueryRequest) (*sdkmetric.QueryResponse, error)
 	GetProvidersForResource(string) []hostmetric.MetricProviderSummary
-}
-
-// ResourceGraphReader reads bounded demanded relationships with the original
-// invocation principal. The host graph service implements it.
-type ResourceGraphReader interface {
-	GetRelated(context.Context, graph.RelatedRequest) (graph.RelatedResult, error)
 }
 
 // ResourceReaders are the optional host read lanes advertised beside the catalog.

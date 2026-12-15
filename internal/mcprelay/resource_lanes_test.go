@@ -11,7 +11,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -76,11 +75,11 @@ func (s *laneService) GetResourceEvents(
 
 type fakeGraphReader struct {
 	calls   int
-	edges   []graph.GraphEdge
-	request graph.RelatedRequest
+	edges   []RelatedEdge
+	request RelatedRequest
 }
 
-func (g *fakeGraphReader) GetRelated(_ context.Context, request graph.RelatedRequest) (graph.RelatedResult, error) {
+func (g *fakeGraphReader) GetRelated(_ context.Context, request RelatedRequest) (RelatedResult, error) {
 	g.calls++
 	g.request = request
 	edges := g.edges
@@ -88,7 +87,7 @@ func (g *fakeGraphReader) GetRelated(_ context.Context, request graph.RelatedReq
 	if truncated {
 		edges = edges[:request.Limit]
 	}
-	return graph.RelatedResult{Edges: edges, Truncated: truncated}, nil
+	return RelatedResult{Edges: edges, Truncated: truncated}, nil
 }
 
 type fakeMetricReader struct {
@@ -220,7 +219,7 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 	require.Equal(t, 1000, graphReader.request.Limit)
 	require.Equal(t, "both", graphReader.request.Direction)
 	for _, count := range []int{1000, 1001} {
-		graphReader.edges = make([]graph.GraphEdge, count)
+		graphReader.edges = make([]RelatedEdge, count)
 		result, err = laneCall(t, service, related, args)
 		require.NoError(t, err)
 		relatedResult, ok := result.(ResourceRelatedResult)

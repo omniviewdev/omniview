@@ -4,7 +4,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -81,7 +80,7 @@ type ResourceHealthResult struct {
 type ResourceRelatedResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
-	Edges     []graph.GraphEdge            `json:"edges"`
+	Edges     []RelatedEdge                `json:"edges"`
 	Truncated bool                         `json:"truncated"`
 }
 

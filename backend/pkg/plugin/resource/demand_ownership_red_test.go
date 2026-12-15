@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -148,16 +148,18 @@ func TestDemandOwnershipSaturatedOptionalIndexDoesNotBlockSelectedSnapshot(t *te
 	view := sourceTestOpen(t, ctrl, target)
 	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
 	open := sourceNextOpen(t, provider)
-	service := NewGraphService(ctrl, nil, nil)
 	root := sourceTestRecord(target.Target, "pod-0", "")
-	ctx, err := service.admit(testInvocationContext(), "graph.GetRelated", "p1", root.Reference, target.Target.Route)
+	ctx := testInvocationContext()
+	walk, err := NewGraphLive(ctrl, nil).newWalk(ctx, graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &root.Reference}, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	})
 	require.NoError(t, err)
-	demand, err := service.newDemand(ctx, HostGraphObservationRequest{PluginID: "p1", Reference: root.Reference, Route: target.Target.Route, Kind: "related", Direction: "outgoing"})
-	require.NoError(t, err)
-	require.True(t, demand.scratch.reserveLimit(maxGraphAggregateScratchBytes, maxGraphAggregateScratchBytes))
-	defer func() { demand.scratch.release(maxGraphAggregateScratchBytes); demand.close() }()
+	// The walk is made. Taking all that is left of the scratch the host gives graph extraction leaves it none to read the body of a member with.
+	require.True(t, ctrl.graphScratch.reserveLimit(maxGraphAggregateScratchBytes, maxGraphAggregateScratchBytes))
+	defer func() { ctrl.graphScratch.release(maxGraphAggregateScratchBytes); walk.close() }()
 	graphDone := make(chan error, 1)
-	go func() { _, err := demand.evaluate(ctx); graphDone <- err }()
+	go func() { _, runErr := walk.run(ctx); graphDone <- runErr }()
 
 	// Preserve the real large membership and full-body delivery control.
 	const records = 10_002
@@ -223,16 +225,13 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	})
 	require.NotNil(t, boundary.Status.Coverage)
 	require.Equal(t, resourcev2.EnumerationExhausted, boundary.Status.Coverage.Enumeration)
-	service := NewGraphService(ctrl, nil, nil)
+	live := NewGraphLive(ctrl, nil)
+	root := relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
 	query := func(t *testing.T, unknown bool) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(testInvocationContext(), 5*time.Second)
 		defer cancel()
-		done := make(chan demandRelatedResult, 1)
-		go func() {
-			result, err := service.GetRelated(ctx, graph.RelatedRequest{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Direction: "outgoing"})
-			done <- demandRelatedResult{edges: result.Edges, err: err}
-		}()
+		done := demandRelated(ctx, live, root, "outgoing")
 		if unknown {
 			select {
 			case candidate := <-provider.opens:
@@ -287,9 +286,8 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 		})
 		require.NotNil(t, completed.Status.Coverage)
 		require.Equal(t, resourcev2.EnumerationExhausted, completed.Status.Coverage.Enumeration)
-		result, err := service.GetRelated(testInvocationContext(), graph.RelatedRequest{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Direction: "outgoing"})
-		edges := result.Edges
-		require.NoError(t, err)
+		edges, readErr := liveRelated(testInvocationContext(), live, root, "outgoing")
+		require.NoError(t, readErr)
 		require.Len(t, edges, 1)
 		require.Equal(t, record.Reference, edges[0].Source.Reference)
 		require.Equal(t, target.Target.Route, edges[0].Source.Route)

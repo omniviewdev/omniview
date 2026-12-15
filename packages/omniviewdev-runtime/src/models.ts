@@ -15,7 +15,6 @@ export * from './action/types';
 export * from './resource/v2/domain';
 export * from './resource/v2/ancillary';
 export * from './resource/v2/host';
-export * from './resource/v2/graph';
 export * from './resource/v2/graph-history';
 export * as ResourceQuery from './resource/v2/query';
 export * as QueryLease from './resource/v2/query-lease';
