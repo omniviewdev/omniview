@@ -361,9 +361,15 @@ func assertPendingWindowRetirement(t *testing.T, reason string) {
 	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	synctest.Wait()
 	require.Equal(t, 1, sourceViewEventCount(rig.events, view.ViewID, "snapshotEnd"))
+	statuses := sourceViewEventCount(rig.events, view.ViewID, "status")
 
 	time.Sleep(10 * time.Millisecond)
 	upserted(open, observationsOf(open.request.Target, "queued")[0])
+	synctest.Wait()
+	session := retryTestSession(rig.ctrl, view.ViewID)
+	session.mu.Lock()
+	session.statusLocked(sourceStateFollowing, nil)
+	session.mu.Unlock()
 	synctest.Wait()
 	require.Empty(t, rig.delivered(t, view))
 	time.Sleep(10 * time.Millisecond)
@@ -380,6 +386,7 @@ func assertPendingWindowRetirement(t *testing.T, reason string) {
 	time.Sleep(sourceBatchInterval - 20*time.Millisecond)
 	synctest.Wait()
 	require.Zero(t, sourceViewEventCount(rig.events, view.ViewID, "changes"), "a queued upsert must not precede the retirement")
+	require.Equal(t, statuses, sourceViewEventCount(rig.events, view.ViewID, "status"), "the old count must not precede the retirement")
 	require.Positive(t, sourceViewEventCount(rig.events, view.ViewID, "reset"))
 	if reason == "replaced" {
 		require.Equal(t, []string{"queued"}, rig.delivered(t, view), "the replacement alone can publish the current row")

@@ -37,6 +37,9 @@ const (
 	// sourcePendingBytes bounds what a window holds to tell: a view that would take it past that waits until a batch has gone, and its own queue, which is bounded as it was, holds
 	// what it makes meanwhile.
 	sourcePendingBytes = 2 * sourceBatchBytes
+	// A page that stops pulling cannot keep a session's scratch indefinitely.
+	// Even a partially filled outbox may exhaust the shared transient ledger.
+	sourcePageIdle = 30 * time.Second
 	// sourceControlBytes is what an event that carries no rows is taken to weigh.
 	sourceControlBytes = 512
 )
@@ -159,28 +162,35 @@ func (d *sourceDelivery) queueOf(owner string) *windowQueue {
 func (d *sourceDelivery) add(item pendingViewEvent) {
 	q := d.queueOf(item.view.owner)
 	q.mu.Lock()
-	for !q.dead && item.bytes > sourcePendingBytes-q.bytes {
+	epoch := q.expiryEpoch
+	for !q.dead && q.paused == nil && epoch == q.expiryEpoch && item.deliveryCurrent(false) {
+		if item.bytes <= sourcePendingBytes-q.bytes {
+			q.pending = append(q.pending, item)
+			q.bytes += item.bytes
+			tell := q.armLocked()
+			q.mu.Unlock()
+			if tell {
+				q.flush()
+			}
+			return
+		}
 		item.view.mu.Lock()
 		closed := item.view.closed
 		item.view.mu.Unlock()
 		if closed {
-			q.mu.Unlock()
-			item.done()
-			return
+			break
 		}
 		q.space.Wait()
 	}
-	if q.dead {
-		q.mu.Unlock()
-		item.done()
-		return
-	}
-	q.pending = append(q.pending, item)
-	q.bytes += item.bytes
-	tell := q.armLocked()
+	newView := q.paused != nil && q.pauseViewLocked(item.view)
 	q.mu.Unlock()
-	if tell {
-		q.flush()
+	item.done()
+	// A view opened after expiry may be the first thing a visible page is
+	// listening for. It needs a bare wakeup, not a new backlog.
+	if newView {
+		if window, err := d.resolve(q.owner); err == nil && isBrowserPage(window) {
+			d.notify(window)
+		}
 	}
 }
 
@@ -213,7 +223,7 @@ func (d *sourceDelivery) lookup(owner string) *windowQueue {
 
 // cancel releases rows and wakes a blocked worker even when there is no more
 // traffic. An explicit close also ends the page's interest in control events.
-func (d *sourceDelivery) cancel(v *sourceView, unsubscribe bool) {
+func (d *sourceDelivery) cancel(v *sourceView) {
 	q := d.lookup(v.owner)
 	if q == nil {
 		return
@@ -221,12 +231,31 @@ func (d *sourceDelivery) cancel(v *sourceView, unsubscribe bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.pending = q.discardLocked(q.pending, func(item *pendingViewEvent) bool {
-		return item.view == v && item.hasRows()
+		return item.view == v && !item.deliveryCurrent(false)
 	})
 	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
-		return item.view == v && (unsubscribe || item.hasRows())
+		return item.view == v && !item.deliveryCurrent(true)
 	})
+	if len(q.outbox) == 0 {
+		q.stopExpiryLocked()
+	}
+	if q.paused != nil && v.detached.Load() {
+		delete(q.paused, v.id)
+		if len(q.paused) == 0 {
+			q.paused, q.lost = nil, false
+		}
+	}
 	q.space.Broadcast()
+}
+
+func requestedPageCursors(viewIDs []string, since map[string]string) map[string]string {
+	requested := make(map[string]string, len(viewIDs))
+	for _, id := range viewIDs {
+		if cursor := since[id]; cursor != "" {
+			requested[id] = cursor
+		}
+	}
+	return requested
 }
 
 // pull acknowledges only requested views. A cursor is an opaque, one-reply
@@ -237,15 +266,16 @@ func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]s
 	if q == nil || len(viewIDs) == 0 || len(viewIDs) > maxSourceWindowViews {
 		return HostSourceViewBatch{Events: nil, Cursors: nil}
 	}
-	requested := make(map[string]string, len(viewIDs))
-	for _, id := range viewIDs {
-		if cursor := since[id]; cursor != "" {
-			requested[id] = cursor
-		}
-	}
+	requested := requestedPageCursors(viewIDs, since)
 	q.mu.Lock()
+	if q.paused != nil && q.canResumeLocked(requested) {
+		q.paused = nil
+		q.missedLocked(nil)
+		return HostSourceViewBatch{Events: nil, Cursors: nil}
+	}
 	defer q.mu.Unlock()
 	var replay uint64
+	acknowledged := false
 	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
 		if !item.deliveryCurrent(true) {
 			return true
@@ -255,8 +285,8 @@ func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]s
 		if cursor == "" {
 			return false
 		}
-		if sameCursor(cursor, v.pullNext) {
-			v.pullCursor, v.pullNext = v.pullNext, ""
+		if v.acknowledgePullLocked(cursor) {
+			acknowledged = true
 		}
 		if item.offered == 0 || !sameCursor(cursor, v.pullCursor) {
 			return false
@@ -269,11 +299,27 @@ func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]s
 		}
 		return false
 	})
-	return q.replyLocked(requested, replay)
+	reply := q.replyLocked(requested, replay)
+	if len(q.outbox) == 0 {
+		q.stopExpiryLocked()
+	} else if acknowledged || len(reply.Events) != 0 {
+		q.watchOutboxLocked()
+	}
+	return reply
 }
 
 func sameCursor(got, want string) bool {
 	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// The window queue lock guards both cursors. Even after an outbox expires,
+// a pull with the next cursor invalidates the previous one.
+func (v *sourceView) acknowledgePullLocked(cursor string) bool {
+	if !sameCursor(cursor, v.pullNext) {
+		return false
+	}
+	v.pullCursor, v.pullNext = v.pullNext, ""
+	return true
 }
 
 // replyLocked preserves a lost reply's boundary even if more events arrived.
@@ -341,7 +387,7 @@ func (d *sourceDelivery) noticeDue() {
 	}
 }
 
-// timers is how many timers are set that will tell a window or a page something when they run out: none for a host that has nothing to tell.
+// timers counts delivery, notice and outbox timers. An idle owner holds none.
 func (d *sourceDelivery) timers() int {
 	d.mu.Lock()
 	queues := make([]*windowQueue, 0, len(d.queues))
@@ -356,6 +402,9 @@ func (d *sourceDelivery) timers() int {
 	for _, q := range queues {
 		q.mu.Lock()
 		if q.timer != nil {
+			timers++
+		}
+		if q.expiry != nil {
 			timers++
 		}
 		q.mu.Unlock()
@@ -378,8 +427,8 @@ func (item *pendingViewEvent) hasRows() bool {
 	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0
 }
 
-// deliveryCurrent runs under the queue lock at both handoffs. Controls survive
-// a change of generation, including the denial or reset that explains it.
+// deliveryCurrent runs under the queue lock at both handoffs. Ordinary status
+// can carry counts, coverage or errors. Only a reset or denial survives retirement.
 func (item *pendingViewEvent) deliveryCurrent(page bool) bool {
 	v := item.view
 	v.mu.Lock()
@@ -387,7 +436,11 @@ func (item *pendingViewEvent) deliveryCurrent(page bool) bool {
 	if page && v.unsubscribed {
 		return false
 	}
-	return !item.hasRows() || (!v.closed && !v.detached.Load() && v.deliveryRevision == item.revision)
+	if !v.closed && !v.detached.Load() && v.deliveryRevision == item.revision {
+		return true
+	}
+	e := &item.event
+	return !item.hasRows() && (e.Kind == sourceViewResetKind || (e.Status != nil && sourceStatusDenied(e.Status)))
 }
 
 // windowQueue is the delivery of one window: the events of its views that it has not been told.
@@ -405,6 +458,13 @@ type windowQueue struct {
 	outbox []pendingViewEvent
 	offer  uint64
 	bytes  int
+	// One deadline for the page, renewed by pulls, never by producer traffic.
+	expiry      func() bool
+	deadline    time.Time
+	expiryEpoch uint64 // Fences waiters and window lookups that outlive expiry and resume.
+	// A timed-out page stays lost until a pull proves it holds a live view.
+	// No events or charges are held. Detaching a view removes it from paused.
+	paused map[string]*sourceView
 	// last is when the last batch began.
 	last time.Time
 	// armed says that a batch is due: its timer is set, or the view that found the window quiet is telling it.
@@ -415,6 +475,69 @@ type windowQueue struct {
 	dead bool
 	// lost says that a batch was let go because the window could not be reached, and its views were not built again since.
 	lost bool
+}
+
+func (q *windowQueue) watchOutboxLocked() {
+	q.deadline = q.d.now().Add(sourcePageIdle)
+	if q.expiry == nil {
+		q.expiry = q.d.afterFunc(sourcePageIdle, q.expireOutbox)
+	}
+}
+
+func (q *windowQueue) stopExpiryLocked() {
+	// If the callback is already waiting for mu it will observe an empty
+	// outbox or rearm for the new deadline, without a second timer racing it.
+	if q.expiry != nil && q.expiry() {
+		q.expiry = nil
+	}
+}
+
+func (q *windowQueue) expireOutbox() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expiry = nil
+	if len(q.outbox) == 0 {
+		return
+	}
+	if wait := q.deadline.Sub(q.d.now()); wait > 0 {
+		q.expiry = q.d.afterFunc(wait, q.expireOutbox)
+		return
+	}
+	q.expiryEpoch++
+	q.paused = make(map[string]*sourceView)
+	for _, list := range [][]pendingViewEvent{q.outbox, q.pending} {
+		for i := range list {
+			q.pauseViewLocked(list[i].view)
+		}
+		q.releaseLocked(list)
+	}
+	q.outbox, q.pending = nil, nil
+	q.lost = len(q.paused) != 0
+	if !q.lost {
+		q.paused = nil
+	}
+	if q.timer != nil && q.timer() {
+		q.timer, q.armed = nil, false
+	}
+}
+
+func (q *windowQueue) pauseViewLocked(v *sourceView) bool {
+	if v.detached.Load() || q.paused[v.id] != nil {
+		return false
+	}
+	q.paused[v.id] = v
+	return true
+}
+
+func (q *windowQueue) canResumeLocked(requested map[string]string) bool {
+	resume := false
+	for id, cursor := range requested {
+		v := q.paused[id]
+		if v != nil && !v.detached.Load() && (v.acknowledgePullLocked(cursor) || sameCursor(cursor, v.pullCursor)) {
+			resume = true
+		}
+	}
+	return resume
 }
 
 // armLocked sees to it that a batch is told for what is pending: now, when the window has been quiet for an interval, and else when the interval is over. It reports whether the caller
@@ -447,6 +570,8 @@ func (q *windowQueue) due() {
 func (q *windowQueue) kill() {
 	q.mu.Lock()
 	q.dead, q.armed = true, false
+	q.stopExpiryLocked()
+	q.paused = nil
 	stop := q.timer
 	q.timer = nil
 	q.releaseLocked(q.pending)
@@ -521,6 +646,7 @@ func (q *windowQueue) flush() {
 		}
 		q.last = q.d.now()
 		batch := q.takeLocked()
+		epoch := q.expiryEpoch
 		again := false
 		switch {
 		case len(q.pending) == 0:
@@ -531,7 +657,7 @@ func (q *windowQueue) flush() {
 			again = true
 		}
 		q.mu.Unlock()
-		q.tell(batch)
+		q.tell(batch, epoch)
 		if !again {
 			return
 		}
@@ -542,9 +668,14 @@ func (q *windowQueue) flush() {
 //
 // A window that is gone is let go of with what it holds. A page whose events socket is not registered is told nothing, and nothing is told in its place: the batch is let go, and the
 // page is marked. When the page can be reached again, what it is then sent is let go too, and its views are built again, which tells it a reset and every row that its views hold.
-func (q *windowQueue) tell(batch []pendingViewEvent) {
+func (q *windowQueue) tell(batch []pendingViewEvent, epoch uint64) {
 	window, err := q.d.resolve(q.owner)
 	q.mu.Lock()
+	if epoch != q.expiryEpoch {
+		q.releaseLocked(batch)
+		q.mu.Unlock()
+		return
+	}
 	if q.dead || err != nil || q.lost {
 		q.releaseLocked(batch)
 		q.missedLocked(err)
@@ -561,6 +692,7 @@ func (q *windowQueue) tell(batch []pendingViewEvent) {
 	if page {
 		if len(q.outbox) == 0 {
 			q.outbox = batch
+			q.watchOutboxLocked()
 		} else {
 			q.outbox = append(q.outbox, batch...)
 			clear(batch)
@@ -593,6 +725,7 @@ func (q *windowQueue) missedLocked(err error) {
 		q.d.resync(q.owner)
 	case errors.Is(err, invocation.ErrBrowserWindowPending):
 		q.lost = true
+		q.stopExpiryLocked()
 		q.releaseLocked(q.outbox)
 		q.outbox = nil
 		q.mu.Unlock()

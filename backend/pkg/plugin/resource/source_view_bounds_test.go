@@ -168,6 +168,14 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			end := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
 				return event.Kind == "snapshotEnd" || event.Reset != nil && event.Reset.Reason == "closed"
 			})
+			if action == "close" {
+				require.Equal(t, "reset", end.Kind)
+				require.Equal(t, "closed", end.Reset.Reason)
+				require.Equal(t, "2", end.Sequence)
+				require.Nil(t, end.Status, "a local failure is not a denial and must not survive closure")
+				require.Zero(t, sourceViewEventCount(emitter, topic, "snapshotEnd"))
+				return
+			}
 			require.Equal(t, "snapshotEnd", end.Kind)
 			require.Equal(t, "1", end.Sequence)
 			require.Empty(t, end.Records)
@@ -185,14 +193,7 @@ func TestSourceViewSnapshotSingleRecordExceedsTransientBudget(t *testing.T) {
 			require.NoError(t, json.Unmarshal(payload, &boundary))
 			require.Equal(t, action != "access loss", boundary.ViewSyncFailed)
 
-			switch action {
-			case "close":
-				closed := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
-					return event.Reset != nil && event.Reset.Reason == "closed"
-				})
-				require.Equal(t, end.ViewGeneration, closed.ViewGeneration)
-				require.Equal(t, "2", closed.Sequence)
-			case "retry":
+			if action == "retry" {
 				recovered := waitSourceView(t, emitter, topic, func(event HostSourceViewEvent) bool {
 					return event.Kind == "snapshotEnd" && event.ViewGeneration != end.ViewGeneration
 				})

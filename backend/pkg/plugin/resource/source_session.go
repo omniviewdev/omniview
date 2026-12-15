@@ -194,6 +194,9 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
 		for _, v := range s.views {
 			v.syncLocked("")
+			// The page might never pull again. Release the revoked generation's
+			// charges now, after the view lock has been dropped.
+			s.coordinator.delivery.cancel(v)
 		}
 	} else if lostContinuity {
 		s.dropSearchSourceLocked()

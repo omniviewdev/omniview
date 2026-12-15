@@ -643,12 +643,12 @@ func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *te
 	d.add("owner-2", viewEventOf("view-2", "changes", "1"), 10, noCharge)
 	d.add("owner-2", viewEventOf("view-2", "changes", "2"), 10, noCharge)
 	require.Equal(t, 1, notices(), "what is held for another page, within the interval, is told with the next notice: a page hears what any page is sent")
-	require.Equal(t, 2, d.timers(), "one for the notice, and one for the batch of the window that waits for its own interval")
+	require.Equal(t, 4, d.timers(), "one notice, one batch waiting for its interval, one expiry per page")
 	d.clock.advance(d.interval)
 	require.Equal(t, 2, notices(), "one bare event, for every page that has something held")
 	d.clock.advance(d.interval)
 	require.Equal(t, 3, notices(), "and the batch that waited is held now, and its page is told")
-	require.Zero(t, d.timers(), "nothing waits when nothing is held")
+	require.Equal(t, 2, d.timers(), "only the two unacknowledged pages still need timers")
 	d.clock.advance(10 * d.interval)
 	require.Equal(t, 3, notices())
 }
@@ -699,6 +699,157 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 	})
 }
 
+func TestDeliveryPageCannotReplayStaleStatus(t *testing.T) {
+	d := newDeliveryUnderTest()
+	d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	count := "123"
+	status := viewEventOf("view", "status", "1")
+	status.Status = &HostSourceStatus{State: sourceStateFollowing, Count: resourcev2.Count{Kind: "exact", Value: &count}}
+	d.add("page", status, sourceControlBytes, noCharge)
+	offered := d.pageBatch("page", "view", "initial")
+	require.Equal(t, []string{"view/status/1"}, eventsOf(offered.Events))
+
+	// The consumer missed the reply. Advance the generation after handoff to
+	// the outbox, before replay, without relying on the producer to purge it.
+	v := d.views["view"]
+	v.mu.Lock()
+	v.deliveryRevision++
+	v.mu.Unlock()
+	require.Empty(t, d.pageBatch("page", "view", "initial").Events, "a replay must not reveal the old count")
+}
+
+func TestDeliveryFullPageExpiresUntilItPulls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryUnderTest()
+		defer d.retire("page")
+		d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		var released atomic.Int32
+		done := func() { released.Add(1) }
+
+		d.add("page", viewEventOf("view", "snapshot", "1"), sourceBatchBytes, done)
+		d.add("page", viewEventOf("view", "snapshot", "2"), sourceBatchBytes, done)
+		d.clock.advance(d.interval)
+		first := d.pageBatch("page", "view", "initial")
+		require.Equal(t, []string{"view/snapshot/1"}, eventsOf(first.Events))
+		go d.add("page", viewEventOf("view", "snapshot", "3"), sourceBatchBytes, done)
+		synctest.Wait()
+
+		d.clock.advance(30*time.Second - time.Millisecond)
+		require.Zero(t, released.Load(), "the answer and the next chunk still count, the third is blocked")
+		require.Empty(t, d.pageBatch("page", "view", "wrong"), "an unrelated caller cannot keep the outbox alive")
+		d.clock.advance(time.Millisecond)
+		synctest.Wait()
+		require.Equal(t, int32(3), released.Load(), "expiry must also let the blocked worker give back its charge")
+		require.Zero(t, d.timers())
+		d.add("page", viewEventOf("view", "changes", "4"), sourceControlBytes, done)
+		require.Equal(t, int32(4), released.Load(), "a hidden page must not refill the outbox")
+		require.Empty(t, d.pageBatch("page", "view", "wrong"))
+		require.Empty(t, d.resyncs(), "neither a producer nor an unrelated caller can resume the page")
+		require.Empty(t, d.pageBatch("page", "view", first.Cursors["view"]))
+		require.Equal(t, []string{"page"}, d.resyncs(), "the first valid pull requests the authoritative snapshot")
+		require.Empty(t, d.pageBatch("page", "view", first.Cursors["view"]))
+		require.Equal(t, []string{"page"}, d.resyncs(), "only once")
+		d.add("page", viewEventOf("view", "reset", "5"), sourceControlBytes, done)
+		require.Empty(t, d.pageBatch("page", "view", "initial").Events, "resuming with the next cursor also acknowledges the old one")
+		reset := d.pageBatch("page", "view", first.Cursors["view"])
+		require.Equal(t, []string{"view/reset/5"}, eventsOf(reset.Events))
+	})
+}
+
+type delayedPageLookup struct {
+	page    application.Window
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (lookup *delayedPageLookup) WindowOf(string) (application.Window, error) {
+	close(lookup.entered)
+	<-lookup.resume
+	return lookup.page, nil
+}
+
+func TestDeliveryPageCannotRefillFromExpiredFlush(t *testing.T) {
+	d := newDeliveryUnderTest()
+	page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("page", page)
+	d.add("page", viewEventOf("view", "snapshot", "1"), sourceBatchBytes, noCharge)
+	d.clock.advance(29 * time.Second)
+	lookup := &delayedPageLookup{page: page, entered: make(chan struct{}), resume: make(chan struct{})}
+	d.setWindows(lookup)
+	finished := make(chan struct{})
+	go func() {
+		d.add("page", viewEventOf("view", "changes", "2"), sourceBatchBytes, noCharge)
+		close(finished)
+	}()
+	<-lookup.entered
+	d.clock.advance(time.Second)
+	first := d.pageBatch("page", "view", "initial")
+	close(lookup.resume)
+	<-finished
+	require.Empty(t, first.Events)
+	require.Equal(t, []string{"page"}, d.resyncs())
+	require.Empty(t, d.pageBatch("page", "view", "initial").Events, "a flush started before expiry cannot restore part of a discarded sequence")
+	require.Zero(t, d.timers())
+}
+
+func TestDeliveryPageExpiryFollowsPullProgress(t *testing.T) {
+	d := newDeliveryUnderTest()
+	d.windows.reach("page", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	released := 0
+	done := func() { released++ }
+	d.add("page", viewEventOf("view", "snapshot", "1"), sourceBatchBytes, done)
+	d.add("page", viewEventOf("view", "snapshot", "2"), sourceBatchBytes, done)
+	d.clock.advance(29 * time.Second)
+	first := d.pageBatch("page", "view", "initial")
+	d.clock.advance(29 * time.Second)
+	require.Zero(t, released, "a reader making progress still owns the reply")
+	second := d.pageBatch("page", "view", first.Cursors["view"])
+	require.Equal(t, []string{"view/snapshot/2"}, eventsOf(second.Events))
+	require.Equal(t, 1, released)
+	require.Equal(t, 1, d.timers(), "one expiry while the page holds a reply")
+	require.Empty(t, d.pageBatch("page", "view", second.Cursors["view"]))
+	require.Equal(t, 2, released)
+	require.Zero(t, d.timers(), "no timer after the last acknowledgment")
+	d.clock.advance(30 * time.Second)
+	require.Empty(t, d.pageBatch("page", "view", second.Cursors["view"]))
+	require.Empty(t, d.resyncs())
+}
+
+func TestDeliveryHiddenPageResumesAfterLostReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		owner, ctx := rig.window(t)
+		d := newDeliveryUnderTest()
+		d.resync = rig.ctrl.sources.resyncOwner
+		rig.ctrl.sources.delivery = d.sourceDelivery
+		id := owner.Principal().Owner()
+		d.windows.reach(id, &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		view := rig.open(ctx, t)
+		session := retryTestSession(rig.ctrl, view.ViewID)
+		open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+		snapshot(open, "first")
+		synctest.Wait()
+		d.clock.advance(d.interval)
+		require.NotEmpty(t, d.pageBatch(id, view.ViewID, view.PullCursor).Events)
+
+		d.clock.advance(30 * time.Second)
+		upserted(open, observationsOf(open.request.Target, "next")[0])
+		synctest.Wait()
+		require.True(t, session.viewTransientLedger.reserve(maxSourceTransientBytes), "no page scratch remains while hidden")
+		session.viewTransientLedger.release(maxSourceTransientBytes)
+		require.Empty(t, d.pageBatch(id, view.ViewID, view.PullCursor).Events, "the old unacknowledged reply is gone")
+		synctest.Wait()
+		d.clock.advance(d.interval)
+		replacement := d.pageBatch(id, view.ViewID, view.PullCursor)
+		require.Len(t, replacement.Events, 3)
+		require.Equal(t, "reset", replacement.Events[0].Kind)
+		require.Equal(t, "snapshot", replacement.Events[1].Kind)
+		require.Len(t, replacement.Events[1].Records, 2)
+		require.Equal(t, "snapshotEnd", replacement.Events[2].Kind)
+		require.Empty(t, d.pageBatch(id, view.ViewID, replacement.Cursors[view.ViewID]))
+	})
+}
+
 func TestDeliveryPagePendingRevocation(t *testing.T) {
 	for _, reason := range []string{"denied", "refused"} {
 		t.Run(reason, func(t *testing.T) {
@@ -711,6 +862,7 @@ func TestDeliveryPagePendingRevocation(t *testing.T) {
 				page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
 				d.windows.reach(owner.Principal().Owner(), page)
 				view := rig.open(ctx, t)
+				session := retryTestSession(rig.ctrl, view.ViewID)
 				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
 				snapshot(open, "private")
 				synctest.Wait()
@@ -731,6 +883,8 @@ func TestDeliveryPagePendingRevocation(t *testing.T) {
 					upserted(open, observationsOf(open.request.Target, "refused")[0])
 				}
 				synctest.Wait()
+				require.True(t, session.viewTransientLedger.reserve(maxSourceTransientBytes), "revocation releases held and queued rows before flush or pull")
+				session.viewTransientLedger.release(maxSourceTransientBytes)
 				d.clock.advance(d.interval - 20*time.Millisecond)
 				batch, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
 				require.NoError(t, err)
@@ -741,6 +895,7 @@ func TestDeliveryPagePendingRevocation(t *testing.T) {
 					require.Empty(t, event.Upserts)
 					require.Empty(t, event.Removes)
 					require.Empty(t, event.MemberRevisions)
+					require.True(t, event.Status == nil || sourceStatusDenied(event.Status), "ordinary status metadata must not survive revocation")
 					reset = reset || event.Kind == "reset"
 				}
 				require.True(t, reset, "control events must still reach the page")

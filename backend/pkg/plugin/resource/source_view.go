@@ -15,6 +15,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+const sourceViewResetKind = "reset"
+
 type queuedSourceViewEvent struct {
 	event      HostSourceViewEvent
 	bytes      int
@@ -430,8 +432,8 @@ func sourceStatusDenied(status *HostSourceStatus) bool {
 	return denied
 }
 
-// A queued retirement must reach the consumer before close or retry replaces
-// its generation. Keep it in the existing snapshot slot, not a second queue.
+// A retry waits for a pending retirement, but only a denial survives closure.
+// Keep the retirement in the existing snapshot slot, not a second queue.
 func (v *sourceView) retirementPendingLocked() bool {
 	status := v.snapshotStatus
 	return status != nil && (status.syncFailed || sourceStatusDenied(&status.HostSourceStatus))
@@ -461,7 +463,7 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 	if v.generation == "" {
 		v.generation = uuid.NewString()
 	}
-	event := v.nextLocked("reset")
+	event := v.nextLocked(sourceViewResetKind)
 	event.Reset = &HostSourceViewReset{Reason: reason, Message: message}
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
@@ -736,7 +738,7 @@ func (v *sourceView) failChangesLocked(event HostSourceViewEvent, message string
 			"other",
 		)
 	}
-	event.Kind = "reset"
+	event.Kind = sourceViewResetKind
 	event.Upserts = nil
 	event.Removes = nil
 	event.Reset = &HostSourceViewReset{Reason: "resync", Message: message}
@@ -888,13 +890,13 @@ func (v *sourceView) stop(unsubscribe bool) {
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
 		v.closed = true
-		// Deliver pending retirement before replacing its control with "closed".
-		if !v.retirementPendingLocked() {
+		// Only access loss must be delivered ahead of the closed reset.
+		if v.snapshotStatus == nil || !sourceStatusDenied(&v.snapshotStatus.HostSourceStatus) {
 			v.finishCloseLocked()
 		}
 	}
 	v.mu.Unlock()
-	v.session.coordinator.delivery.cancel(v, unsubscribe)
+	v.session.coordinator.delivery.cancel(v)
 }
 
 func (v *sourceView) finishCloseLocked() {
@@ -902,7 +904,7 @@ func (v *sourceView) finishCloseLocked() {
 	if v.generation == "" {
 		v.generation = uuid.NewString()
 	}
-	event := v.nextLocked("reset")
+	event := v.nextLocked(sourceViewResetKind)
 	event.Reset = &HostSourceViewReset{Reason: "closed", Message: "Source view closed."}
 	v.releaseQueueLocked()
 	v.releaseSnapshotLocked()
@@ -1022,7 +1024,7 @@ func (v *sourceView) emitLoop() {
 				v.mu.Lock()
 				// Resets are controls for the next generation, not payloads
 				// belonging to the generation they replace.
-				if revision != v.deliveryRevision && event.Kind != "reset" {
+				if revision != v.deliveryRevision && event.Kind != sourceViewResetKind {
 					v.mu.Unlock()
 					release()
 					return
@@ -1041,7 +1043,7 @@ func (v *sourceView) emitLoop() {
 					if resourcev2.ErrorCode(err) == scopeCodeResourceLimit {
 						message = "Source view record exceeds the delivery limit."
 					}
-					event.Kind = "reset"
+					event.Kind = sourceViewResetKind
 					event.Records, event.Upserts, event.Removes, event.MemberRevisions = nil, nil, nil, nil
 					event.Reset = &HostSourceViewReset{Reason: "resync", Message: message}
 					item.bytes = sourceControlBytes
