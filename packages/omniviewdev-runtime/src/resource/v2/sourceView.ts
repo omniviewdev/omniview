@@ -1,9 +1,9 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
-import { Events } from '@wailsio/runtime';
+import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
 import { parseAppError } from '../../errors/parseAppError';
 import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
-import { CloseSourceView, OpenSourceView, PullSourceViewEvents, RefreshSourceView, SyncSourceView } from './client';
+import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
 import { CollectionRootSource } from './extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
@@ -59,60 +59,229 @@ type NativeSourceViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
 /**
  * The one topic the window hears its views on. The host tells a native window the events of every view it holds, as a batch and in the order the views made them, at most once in
  * 100 ms, and tells no other window: the views are told apart here, by the id they were opened with, and nothing here waits between one delivery and the next. A page of a browser
- * cannot be told alone, so the host sends it the topic with no events, to say that some are held, and the page reads its own (`pullViews`).
+ * cannot be told alone, so the host sends it the topic with no events, to say that some are held, and the page pulls its own (`pullViews`).
  */
 const SOURCE_VIEWS_TOPIC = 'resource/source-views';
 
+// A replacement can wait for the old socket's realm slot to retire. A pull that the host could not take waits as long.
+const reopenDelays = [100, 200, 400, 800, 1600];
+/** The most batches one run of the pull reads in a row. A host that never runs dry, or that repeats itself, does not keep the page's thread: the run ends and the next one waits a backoff. */
+const PULL_RUN_BATCHES = 32;
+/** How many of a view's latest generations remember the last sequence told: a reset belongs to the generation before the one that follows it. */
+const TOLD_GENERATIONS = 4;
+
+/**
+ * One view's place at the window's listener. The closure that opened the view takes its events, and the page's pull reads them from its cursor on: the cursor is the right to read the view,
+ * the open's reply gave it to the opener alone, and it never leaves this module.
+ */
+interface ViewSeat {
+  readonly viewId: string;
+  readonly listener: (event: NativeSourceViewEvent) => void;
+  /** Tells the view that the host refused the page its events for good. */
+  readonly refused: (error: unknown) => void;
+  /** What the host acknowledges with the next pull: the open's cursor, then the cursor of each batch whose events the view has been told. */
+  cursor: string;
+  /** The host refused the pull of this view for good: the page asks for it no more. */
+  ended: boolean;
+  /** The highest sequence told by a pull, for each of the view's latest generations: what the host repeats is not told twice. */
+  told: Map<string, string>;
+}
+
 /** The views of this window that listen, by id. */
-const viewListeners = new Map<string, (event: NativeSourceViewEvent) => void>();
+const seats = new Map<string, ViewSeat>();
 let stopListening: (() => void) | undefined;
 let pulling = false;
 let pullAgain = false;
+let pullFailures = 0;
+let pullTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Tells each view its own events of a batch. A view that fails to take an event of its own does not keep the others of its batch from theirs. */
+const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+const pullable = () => [...seats.values()].filter(seat => !seat.ended);
+
+/**
+ * What the host holds for this page of the events of the views it names, answered once. A page of a browser pulls because the host cannot address it, and a pull acknowledges what it reads:
+ * the host holds a batch until the next pull presents the cursor that came with it, and answers a pull that repeats the earlier cursor with the same events again (at least once).
+ * That makes the pull a right of the view's opener. It is not in `client.ts`, which `@omniviewdev/runtime/api` exports whole to the plugins' UI that share the page, and nothing exports it.
+ */
+const pullSourceViewEvents = (viewIDs: readonly string[], since: Readonly<Record<string, string>>): CancellablePromise<HostSourceViewBatch> =>
+  Call.ByName('github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents', viewIDs, since);
+
+/** Tells a view one event. A view that fails to take it keeps neither the other views nor the pull from theirs, and the failure is not hidden. */
+function tell(seat: ViewSeat, event: HostSourceViewEvent) {
+  try {
+    seat.listener(event as NativeSourceViewEvent);
+  } catch (error) {
+    queueMicrotask(() => { throw error; });
+  }
+}
+
+/** Tells each view its own events of a batch the host sent the window. The events of a view the window does not hold are let go. */
 function tellViews(events: readonly HostSourceViewEvent[]) {
   for (const event of events) {
-    try {
-      viewListeners.get(event.viewId)?.(event as NativeSourceViewEvent);
-    } catch (error) {
-      queueMicrotask(() => { throw error; });
-    }
+    const seat = seats.get(event.viewId);
+    if (seat) tell(seat, event);
+  }
+}
+
+/** Whether a pull has told the view this event already: a batch that the host sends again after a lost reply is not told twice. Sequences count up within a generation. */
+function toldBefore(seat: ViewSeat, event: HostSourceViewEvent): boolean {
+  const { viewGeneration, sequence } = event;
+  // A sequence that is not a count is the view's to judge.
+  if (!/^[1-9][0-9]*$/.test(sequence)) return false;
+  const last = seat.told.get(viewGeneration);
+  // A count has no leading zero, so the longer of two is the greater, and of equal length the later in order.
+  if (last !== undefined && (sequence.length < last.length || (sequence.length === last.length && sequence <= last))) return true;
+  seat.told.delete(viewGeneration);
+  seat.told.set(viewGeneration, sequence);
+  if (seat.told.size > TOLD_GENERATIONS) seat.told.delete(seat.told.keys().next().value!);
+  return false;
+}
+
+/** Tells each view its own events of a pulled batch, in the order of the batch, and only then takes the cursors that came with it: what is told is what the next pull acknowledges. */
+function tellPulled({ events, cursors }: HostSourceViewBatch) {
+  for (const event of events ?? []) {
+    const seat = seats.get(event.viewId);
+    if (seat && !seat.ended && !toldBefore(seat, event)) tell(seat, event);
+  }
+  for (const [viewId, cursor] of Object.entries(cursors ?? {})) {
+    const seat = seats.get(viewId);
+    if (seat && !seat.ended) seat.cursor = cursor;
   }
 }
 
 /**
- * Asks the host for the events it holds for this page, until it holds none. One pull runs at a time: a notice that comes while it runs makes it ask once more when it is done, so that
- * the events that came after the last answer are not left.
+ * A refusal is the host's verdict on the page, as a refusal to read is (not permitted, not found), and asking again does not change it. A host that is busy or cannot be reached
+ * (`RESOURCE_LIMIT`, `UNAVAILABLE`), and a request that never got an answer, are asked again: a network error carries no code of the host.
+ */
+function pullRefused(error: unknown): boolean {
+  const code = parseAppError(error).code;
+  return code !== undefined && code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE';
+}
+
+/** Ends the pull of the view and tells the view, which shows its error state. */
+function refuse(seat: ViewSeat, error: unknown) {
+  seat.ended = true;
+  try {
+    seat.refused(error);
+  } catch (thrown) {
+    queueMicrotask(() => { throw thrown; });
+  }
+}
+
+/**
+ * Pulls until the host answers with no events, which is the pull that acknowledges the last batch: `dry`. `failed` is a host that could not be asked, and the cursors stand, so the next pull
+ * repeats the one that failed. `more` is a host that has not run dry within a run.
+ */
+async function readHeld(): Promise<'dry' | 'failed' | 'more'> {
+  for (let batches = 0; batches < PULL_RUN_BATCHES; batches++) {
+    if (pageHidden()) return 'dry';
+    const asked = pullable();
+    if (asked.length === 0) return 'dry';
+    const since: Record<string, string> = {};
+    for (const seat of asked) since[seat.viewId] = seat.cursor;
+    let batch: HostSourceViewBatch;
+    try {
+      batch = await pullSourceViewEvents(asked.map(seat => seat.viewId), since);
+    } catch (error) {
+      if (!pullRefused(error)) return 'failed';
+      for (const seat of asked) refuse(seat, error);
+      continue;
+    }
+    if (!batch.events?.length) return 'dry';
+    tellPulled(batch);
+    // The page has its turn (input, frames, the delivery of the views that were just told) before the next batch is read.
+    await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+  }
+  return 'more';
+}
+
+/** Pulls again after `delay`, while a view is open and the page is visible: a page that is hidden pulls when it is shown. */
+function pullLater(delay: number) {
+  if (pageHidden() || pullTimer !== undefined || pullable().length === 0) return;
+  pullTimer = setTimeout(() => {
+    pullTimer = undefined;
+    wantPull();
+  }, delay);
+}
+
+/**
+ * Reads the events the host holds for this page, until it holds none. One pull runs at a time, and what asks for one while it runs makes it read once more when it is done, so that the
+ * events that came after the last answer are not left. It does not throw: a pull that fails is asked again after the backoff, longer for each that fails in a row, and the cursors stand; a
+ * host that does not run dry is read again after the first delay; and what the host refuses for good ends the pull of the views it was asked for (`refuse`).
  */
 async function pullViews() {
-  if (pulling) {
-    pullAgain = true;
-    return;
-  }
   pulling = true;
   try {
-    do {
+    while (pullAgain && !pageHidden()) {
       pullAgain = false;
-      for (let batch = await PullSourceViewEvents(); batch.events?.length; batch = await PullSourceViewEvents()) tellViews(batch.events);
-    } while (pullAgain);
-  } catch (error) {
-    queueMicrotask(() => { throw error; });
+      const run = await readHeld();
+      if (run === 'dry') {
+        pullFailures = 0;
+        continue;
+      }
+      pullAgain = true;
+      pullLater(run === 'more' ? reopenDelays[0] : reopenDelays[Math.min(pullFailures++, reopenDelays.length - 1)]);
+      return;
+    }
   } finally {
     pulling = false;
   }
 }
 
-/** Makes the view hear its own events. The window listens for the topic once: from the first view that listens until the last that stops. */
-function listenToView(viewId: string, listener: (event: NativeSourceViewEvent) => void): () => void {
-  viewListeners.set(viewId, listener);
-  stopListening ??= Events.On(SOURCE_VIEWS_TOPIC, ({ data }) => {
+/** A pull is due: events are held for the page, or a view that was refused may be read again. It starts a run unless one is going or waiting out its backoff, and a hidden page pulls when it is shown. */
+function wantPull() {
+  pullAgain = true;
+  if (!pulling && pullTimer === undefined) void pullViews();
+}
+
+/** Lets the page ask for a view that the host refused, once a refresh of it has been accepted. */
+function resumePulling(viewId: string) {
+  const seat = seats.get(viewId);
+  if (!seat?.ended) return;
+  seat.ended = false;
+  wantPull();
+}
+
+/**
+ * What a window does while any of its views listens: it hears the topic, and a page that is hidden pulls no more (a pull waiting for its backoff is dropped) and pulls again when it is shown.
+ * Answers the function that stops all of it, a backoff that is waiting included: nothing is waited for once no view is open.
+ */
+function startListening(): () => void {
+  const stopEvents = Events.On(SOURCE_VIEWS_TOPIC, ({ data }) => {
     const events = (data as HostSourceViewBatch | null)?.events;
     if (events) tellViews(events);
-    else void pullViews();
+    else wantPull();
   });
+  const visibilityChanged = () => {
+    if (pageHidden()) {
+      clearTimeout(pullTimer);
+      pullTimer = undefined;
+    } else {
+      pullFailures = 0;
+      wantPull();
+    }
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
   return () => {
-    if (viewListeners.get(viewId) === listener) viewListeners.delete(viewId);
-    if (viewListeners.size === 0) {
+    stopEvents();
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
+    clearTimeout(pullTimer);
+    pullTimer = undefined;
+    pullAgain = false;
+    pullFailures = 0;
+  };
+}
+
+/** Makes the view hear its own events, from the cursor of its open. The window listens for the topic once: from the first view that listens until the last that stops. */
+function listenToView(
+  viewId: string, cursor: string, listener: (event: NativeSourceViewEvent) => void, refused: (error: unknown) => void,
+): () => void {
+  const seat: ViewSeat = { viewId, listener, refused, cursor, ended: false, told: new Map() };
+  seats.set(viewId, seat);
+  stopListening ??= startListening();
+  return () => {
+    if (seats.get(viewId) === seat) seats.delete(viewId);
+    if (seats.size === 0) {
       stopListening?.();
       stopListening = undefined;
     }
@@ -120,8 +289,6 @@ function listenToView(viewId: string, listener: (event: NativeSourceViewEvent) =
 }
 
 const emptyMembers: ReadonlyMap<string, HostRecord> = new Map();
-// A replacement can wait for the old socket's realm slot to retire.
-const reopenDelays = [100, 200, 400, 800, 1600];
 const openViews = new Set<SourceViewClient>();
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -435,7 +602,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     roots = view.mode === 'snapshotAndUpdates' && connection
       ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, provider, authority, resourceType)
       : undefined;
-    unsubscribe = listenToView(view.viewId, accept);
+    unsubscribe = listenToView(view.viewId, view.pullCursor, accept, error => fail('Could not read the events of this source view.', error));
   }
 
   function closeNative(view: HostSourceViewOpened) {
@@ -541,6 +708,8 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       attempts = [];
       try {
         await RefreshSourceView(pluginID, view.viewId);
+        // A view whose pull the host refused is read again once the host has accepted its refresh.
+        resumePulling(view.viewId);
       } catch (error) {
         if (closed || view !== opened || recovery) return recovery;
         if (parseAppError(error).code === 'NOT_FOUND') return reopen();

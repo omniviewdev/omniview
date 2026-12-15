@@ -102,7 +102,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates' });
+  native.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' });
   native.on.mockImplementation((_topic: string, listener: typeof hear) => {
     hear = listener;
     return () => {};
@@ -238,10 +238,10 @@ it('shares one collection across page hints and retires it without revoking othe
   expect(native.open).toHaveBeenCalledTimes(1);
 
   // The window tells its views apart by id, as the host issues them: one each.
-  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates' });
+  native.open.mockResolvedValueOnce({ viewId: 'scoped-view', mode: 'snapshotAndUpdates', pullCursor: 'scoped-cursor' });
   const scoped = renderHook(() => useCollection(scopedRequest), { wrapper });
   await waitFor(() => expect(scoped.result.current.acquired?.page.records).toEqual([row]));
-  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot' });
+  native.open.mockResolvedValueOnce({ viewId: 'finite-view', mode: 'snapshot', pullCursor: 'finite-cursor' });
   native.sync.mockImplementationOnce(async () => {
     emit({ data: { viewId: 'finite-view', viewGeneration: 'finite', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
@@ -441,7 +441,7 @@ it('reattaches to a lingering collection without certifying its retained replay 
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates' };
+  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
   const pending = Promise.withResolvers<HostSourceViewOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },
@@ -497,7 +497,7 @@ it('reattaches every mounted observer to one pending Retry, then refreshes the r
 });
 
 it('keeps a shared pending Retry alive when its initiating observer unmounts', async () => {
-  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates' };
+  const opened: HostSourceViewOpened = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' };
   const pending = Promise.withResolvers<HostSourceViewOpened>();
   native.open.mockRejectedValueOnce(new Error('Source open failed')).mockReturnValueOnce(pending.promise);
   const mounted = render(React.createElement(QueryClientProvider, { client },

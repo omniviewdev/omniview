@@ -48,7 +48,6 @@ import type {
   HostRecord,
   HostSourcePage,
   HostSourceStates,
-  HostSourceViewBatch,
   HostSourceViewOpened,
   HostSourceViewRequest,
   ResolvedResourceReference,
@@ -293,8 +292,8 @@ export const OpenSourceView = (pluginID: string, request: HostSourceViewRequest)
   invoke<HostSourceViewOpened>('OpenSourceView', pluginID, request);
 export const SyncSourceView = (pluginID: string, viewID: string) =>
   invoke<void>('SyncSourceView', pluginID, viewID);
-export const PullSourceViewEvents = () =>
-  invoke<HostSourceViewBatch>('PullSourceViewEvents');
+// A page of a browser reads the events of its views with a pull that acknowledges what it reads. It is not here: `@omniviewdev/runtime/api` exports this module whole (`ResourceClient`) to the plugins'
+// UI that share the page, and a pull that anyone could make would let a caller take a view's events from the one that opened it. The pull and the cursor each open returns stay with `openSourceView`.
 export const RefreshSourceView = (pluginID: string, viewID: string) =>
   invoke<void>('RefreshSourceView', pluginID, viewID);
 export const CloseSourceView = (pluginID: string, viewID: string) =>

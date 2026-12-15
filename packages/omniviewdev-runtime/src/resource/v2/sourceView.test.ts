@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
 
 const mocks = vi.hoisted(() => ({
-  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
+  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
   onReconnect: vi.fn(), offReconnect: vi.fn(),
 }));
-vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on } }));
+vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on }, Call: { ByName: mocks.call } }));
+// The pull is not in the client: `ResourceClient` shares that module with the plugins' UI.
 vi.mock('./client', () => ({
-  OpenSourceView: mocks.open, SyncSourceView: mocks.sync, PullSourceViewEvents: mocks.pull,
-  RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
+  OpenSourceView: mocks.open, SyncSourceView: mocks.sync, RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
 }));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
-import { openSourceView } from './sourceView';
+import { openSourceView, type SourceViewClient } from './sourceView';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as HostSourceViewRequest;
@@ -30,8 +30,15 @@ const event = (generation: string, sequence: string, kind: HostSourceViewEvent['
 beforeEach(() => {
   vi.clearAllMocks();
   frame = undefined;
-  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates' });
+  mocks.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor' });
   mocks.sync.mockResolvedValue(undefined);
+  // What the host answers a pull is `mocks.pull`, which takes the call's arguments: the views asked for and the cursors presented.
+  mocks.call.mockImplementation((method: string, ...args: unknown[]) => {
+    if (!method.endsWith('.PullSourceViewEvents')) throw new Error(`The view made a call it does not make: ${method}`);
+    return mocks.pull(...args);
+  });
+  mocks.pull.mockReset();
+  mocks.pull.mockResolvedValue({});
   mocks.refresh.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
   mocks.on.mockImplementation((_topic, callback) => { emit = callback; return mocks.off; });
@@ -347,7 +354,7 @@ describe('source views', () => {
   });
 
   it('certifies a healthy finite empty snapshot, not a status-only empty set', async () => {
-    mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot', pullCursor: 'cursor' });
     const view = await openSourceView('plugin', request);
     const finished = { state: 'finished', mode: 'snapshot', count: { kind: 'exact', value: '0' } } as const;
     event('finite', '1', 'status', { status: finished });
@@ -485,7 +492,7 @@ describe('source views', () => {
     event('old', '2', 'snapshotEnd', { status });
     mocks.open
       .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'No free window slot' })
-      .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates' });
+      .mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor' });
 
     reconnect();
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
@@ -509,7 +516,7 @@ describe('source views', () => {
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
     const view = await openSourceView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
-    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor' });
 
     await view.refresh();
     event('reopened', '1', 'snapshotEnd', { viewId: 'new-view', status });
@@ -536,18 +543,18 @@ describe('source views', () => {
   it('disposes replacement opens that finish after another reconnect or after close', async () => {
     useTimers();
     const view = await openSourceView('plugin', request);
-    type Opened = { viewId: string; mode: 'snapshotAndUpdates' };
+    type Opened = { viewId: string; mode: 'snapshotAndUpdates'; pullCursor: string };
     const first = Promise.withResolvers<Opened>();
     const latest = Promise.withResolvers<Opened>();
     mocks.open.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
 
     reconnect();
     reconnect();
-    first.resolve({ viewId: 'superseded', mode: 'snapshotAndUpdates' });
+    first.resolve({ viewId: 'superseded', mode: 'snapshotAndUpdates', pullCursor: 'superseded-cursor' });
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.open).toHaveBeenCalledTimes(3);
     view.close();
-    latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates' });
+    latest.resolve({ viewId: 'disposed', mode: 'snapshotAndUpdates', pullCursor: 'disposed-cursor' });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(mocks.sync.mock.calls).toEqual([['plugin', 'view']]);
@@ -692,7 +699,7 @@ describe('source views', () => {
   });
 
   describe('the window\'s listener', () => {
-    const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const });
+    const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor` });
     const open = async (viewId: string) => {
       mocks.open.mockResolvedValueOnce(opened(viewId));
       return openSourceView('plugin', request);
@@ -734,61 +741,6 @@ describe('source views', () => {
       second.close();
     });
 
-    it('asks the host for the events held for a page when the topic comes with none, until it holds none, and tells each to its own view', async () => {
-      useTimers();
-      const first = await open('first');
-      const second = await open('second');
-      mocks.pull
-        .mockResolvedValueOnce({ events: [
-          { viewId: 'first', viewGeneration: 'a', sequence: '1', kind: 'snapshot', records: [record('f1')] },
-          { viewId: 'second', viewGeneration: 'b', sequence: '1', kind: 'snapshot', records: [record('s1')] },
-        ] })
-        .mockResolvedValueOnce({ events: [
-          { viewId: 'first', viewGeneration: 'a', sequence: '2', kind: 'snapshotEnd', status },
-          { viewId: 'second', viewGeneration: 'b', sequence: '2', kind: 'snapshotEnd', status },
-        ] })
-        .mockResolvedValueOnce({});
-      emit({ data: {} });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mocks.pull).toHaveBeenCalledTimes(3);
-      expect([...first.getSnapshot().records.keys()]).toEqual(['f1']);
-      expect([...second.getSnapshot().records.keys()]).toEqual(['s1']);
-      first.close();
-      second.close();
-    });
-
-    it('asks once more when a notice comes while it is asking, so that no event is left, and never asks twice at once', async () => {
-      useTimers();
-      const view = await open('first');
-      const answer = Promise.withResolvers<HostSourceViewBatch>();
-      mocks.pull.mockReturnValueOnce(answer.promise).mockResolvedValue({});
-      emit({ data: {} });
-      emit({ data: {} });
-      emit({ data: {} });
-      expect(mocks.pull).toHaveBeenCalledTimes(1);
-      answer.resolve({});
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mocks.pull).toHaveBeenCalledTimes(2);
-      view.close();
-    });
-
-    it('does not hide a failure to ask, and asks again at the next notice', async () => {
-      useTimers();
-      const view = await open('first');
-      const failure = new Error('the host could not be asked');
-      const rethrown = vi.fn();
-      vi.stubGlobal('queueMicrotask', rethrown);
-      mocks.pull.mockRejectedValueOnce(failure).mockResolvedValueOnce({});
-      emit({ data: {} });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(rethrown).toHaveBeenCalledOnce();
-      expect(rethrown.mock.calls[0][0]).toThrow(failure);
-      emit({ data: {} });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mocks.pull).toHaveBeenCalledTimes(2);
-      view.close();
-    });
-
     it('does not let a view that fails on an event keep the others of its batch from theirs, and does not hide the failure', async () => {
       const first = await open('first');
       const second = await open('second');
@@ -808,6 +760,390 @@ describe('source views', () => {
       first.close();
       second.close();
     });
+  });
+});
+
+describe('a page of a browser, which pulls the events of its own views', () => {
+  const pulled = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.PullSourceViewEvents';
+  const views: SourceViewClient[] = [];
+
+  /** The host's side of the pull for one page, as `source_delivery.go` keeps it: what a view makes is held until a pull presents the cursor that came with it, and a pull that presents the earlier cursor again is answered with the same events. */
+  class Host {
+    #issued = 0;
+    readonly #views = new Map<string, { cursor: string; next: string; offered: HostSourceViewEvent[]; held: HostSourceViewEvent[] }>();
+    #issue() { return `cursor-${++this.#issued}`; }
+    open(viewId: string) {
+      const cursor = this.#issue();
+      this.#views.set(viewId, { cursor, next: '', offered: [], held: [] });
+      return cursor;
+    }
+    make(viewId: string, ...events: HostSourceViewEvent[]) { this.#views.get(viewId)!.held.push(...events); }
+    pull(viewIDs: string[], since: Record<string, string>): HostSourceViewBatch {
+      const answer: HostSourceViewBatch = { events: [], cursors: {} };
+      for (const id of viewIDs) {
+        const view = this.#views.get(id);
+        const cursor = since[id];
+        if (!view || !cursor) continue;
+        if (cursor === view.next) Object.assign(view, { cursor: view.next, next: '', offered: [] });
+        if (cursor !== view.cursor) continue;
+        if (view.next === '' && view.held.length > 0) Object.assign(view, { offered: view.held.splice(0), next: this.#issue() });
+        if (view.next === '') continue;
+        answer.events!.push(...view.offered);
+        answer.cursors![id] = view.next;
+      }
+      return answer.events!.length > 0 ? answer : {};
+    }
+  }
+
+  const open = async (viewId: string, pullCursor = `${viewId}-0`) => {
+    mocks.open.mockResolvedValueOnce({ viewId, mode: 'snapshotAndUpdates', pullCursor });
+    const view = await openSourceView('plugin', request);
+    views.push(view);
+    return view;
+  };
+  const made = (viewId: string, generation: string, sequence: number, kind: HostSourceViewEvent['kind'], extra: Partial<HostSourceViewEvent> = {}): HostSourceViewEvent =>
+    ({ viewId, viewGeneration: generation, sequence: String(sequence), kind, ...extra });
+  /** What a view makes first: its snapshot of the rows `keys`, and its end. */
+  const snapshotOf = (viewId: string, ...keys: string[]) => [
+    made(viewId, `${viewId}-generation`, 1, 'snapshot', { records: keys.map(record) }),
+    made(viewId, `${viewId}-generation`, 2, 'snapshotEnd', { status }),
+  ];
+  const keysOf = (view: SourceViewClient) => [...view.getSnapshot().records.keys()];
+  /** The cursors that each pull presented. */
+  const presented = () => mocks.pull.mock.calls.map(([, since]) => since);
+  const networkError = () => new TypeError('Failed to fetch');
+  /** The host tells the page that it holds events for it, and the pull that follows runs to its end: the page has its turn between two batches, a millisecond of the fake clock each, and a backoff is longer. */
+  const notice = async () => {
+    emit({ data: {} });
+    await vi.advanceTimersByTimeAsync(20);
+  };
+  const show = (state: 'visible' | 'hidden') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  beforeEach(() => {
+    useTimers();
+    show('visible');
+  });
+  afterEach(async () => {
+    for (const view of views.splice(0)) view.close();
+    // A run that was going when its views closed ends at its next turn: nothing is left to ask.
+    await vi.runAllTimersAsync();
+    vi.restoreAllMocks();
+  });
+
+  it('pulls the views it holds with the cursor each open gave, presents the cursors of the batches it has told, and stops at the answer with no events', async () => {
+    const first = await open('first', 'first-0');
+    const second = await open('second', 'second-0');
+    mocks.pull
+      .mockResolvedValueOnce({ events: snapshotOf('first', 'f1'), cursors: { first: 'first-1' } })
+      .mockResolvedValueOnce({ events: snapshotOf('second', 's1'), cursors: { second: 'second-1' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(mocks.call.mock.calls.map(([method]) => method)).toEqual([pulled, pulled, pulled]);
+    expect(mocks.pull.mock.calls).toEqual([
+      [['first', 'second'], { first: 'first-0', second: 'second-0' }],
+      [['first', 'second'], { first: 'first-1', second: 'second-0' }],
+      [['first', 'second'], { first: 'first-1', second: 'second-1' }],
+    ]);
+    expect(keysOf(first)).toEqual(['f1']);
+    expect(keysOf(second)).toEqual(['s1']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('presents the earlier cursor again when a reply is lost, is told the same events again, and tells each of them once', async () => {
+    const host = new Host();
+    const view = await open('first', host.open('first'));
+    host.make('first', ...snapshotOf('first', 'a'));
+    let lost = true;
+    mocks.pull.mockImplementation(async (viewIDs: string[], since: Record<string, string>) => {
+      const answer = host.pull(viewIDs, since);
+      if (!lost) return answer;
+      lost = false;
+      // The host answered, and what it made while the page did not hear is held for the next pull: the lost batch is told again as it was.
+      host.make('first', made('first', 'first-generation', 3, 'changes', { upserts: [record('b')] }));
+      throw networkError();
+    });
+    await notice();
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().complete).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(presented()).toEqual([{ first: 'cursor-1' }, { first: 'cursor-1' }, { first: 'cursor-2' }, { first: 'cursor-3' }]);
+    expect(keysOf(view)).toEqual(['a', 'b']);
+    expect(view.getSnapshot().complete).toBe(true);
+    // A sequence told twice is a gap, which a view answers with a synchronization: it asked once, when it opened.
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().event).toEqual({ kind: 'changes', revision: 2 });
+  });
+
+  it('tells no event twice when the host repeats a batch that was told, a reset of an earlier generation included', async () => {
+    const view = await open('first', 'first-0');
+    const batch: HostSourceViewBatch = { events: [
+      ...snapshotOf('first', 'a'),
+      made('first', 'first-generation', 3, 'changes', { upserts: [record('b')] }),
+      made('first', 'first-generation', 4, 'reset', { reset: { reason: 'resync', message: 'Source view resynchronized.' } }),
+      made('first', 'second-generation', 1, 'snapshot', { records: [record('c')] }),
+      made('first', 'second-generation', 2, 'snapshotEnd', { status }),
+    ], cursors: { first: 'first-1' } };
+    mocks.pull.mockResolvedValueOnce(batch).mockResolvedValueOnce(batch).mockResolvedValueOnce({});
+    await notice();
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-1' }, { first: 'first-1' }]);
+    expect(keysOf(view)).toEqual(['c']);
+    expect(view.getSnapshot().event).toEqual({ kind: 'snapshotEnd', revision: 4 });
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells every event of a long run once, though its sequences grow a digit, and none twice when the host repeats the run', async () => {
+    const view = await open('first', 'first-0');
+    const changes = Array.from({ length: 9 }, (_, i) => made('first', 'first-generation', i + 3, 'changes', { upserts: [record(`k${i + 3}`)] }));
+    const batch: HostSourceViewBatch = { events: [...snapshotOf('first', 'a'), ...changes], cursors: { first: 'first-1' } };
+    mocks.pull.mockResolvedValueOnce(batch).mockResolvedValueOnce(batch).mockResolvedValueOnce({});
+    await notice();
+    expect(keysOf(view)).toEqual(['a', ...changes.map((_, i) => `k${i + 3}`)]);
+    expect(view.getSnapshot().event).toEqual({ kind: 'changes', revision: 10 });
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells each of two views its own events in the order that view made them when the batches interleave the views', async () => {
+    const first = await open('first', 'first-0');
+    const second = await open('second', 'second-0');
+    mocks.pull
+      .mockResolvedValueOnce({ events: [
+        made('first', 'fg', 1, 'snapshot', { records: [record('f1')] }),
+        made('second', 'sg', 1, 'snapshot', { records: [record('s1')] }),
+        made('first', 'fg', 2, 'snapshotEnd', { status }),
+        made('second', 'sg', 2, 'snapshotEnd', { status }),
+        made('first', 'fg', 3, 'changes', { upserts: [record('f2')] }),
+      ], cursors: { first: 'first-1', second: 'second-1' } })
+      .mockResolvedValueOnce({ events: [
+        made('second', 'sg', 3, 'changes', { removes: [{ key: 's1', addressKey: 's1' }], upserts: [record('s2')] }),
+        made('first', 'fg', 4, 'changes', { removes: [{ key: 'f1', addressKey: 'f1' }] }),
+        made('second', 'sg', 4, 'changes', { upserts: [record('s3')] }),
+      ], cursors: { first: 'first-2', second: 'second-2' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(keysOf(first)).toEqual(['f2']);
+    expect(keysOf(second)).toEqual(['s2', 's3']);
+    // An event told out of its order is a gap, which a view answers with a synchronization: each asked once, when it opened.
+    expect(mocks.sync.mock.calls).toEqual([['plugin', 'first'], ['plugin', 'second']]);
+    expect(mocks.pull.mock.calls[2]).toEqual([['first', 'second'], { first: 'first-2', second: 'second-2' }]);
+  });
+
+  it('lets go of the events of a view the page does not hold, and takes no cursor for it', async () => {
+    const view = await open('first', 'first-0');
+    mocks.pull
+      .mockResolvedValueOnce({ events: [made('gone', 'gone-generation', 1, 'snapshot', { records: [record('lost')] }), ...snapshotOf('first', 'a')], cursors: { gone: 'gone-1', first: 'first-1' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(keysOf(view)).toEqual(['a']);
+    expect(mocks.pull.mock.calls[1]).toEqual([['first'], { first: 'first-1' }]);
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go of what a pull brings for a view that was closed while it was asked, and asks no more', async () => {
+    const view = await open('first', 'first-0');
+    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    mocks.pull.mockReturnValueOnce(answer.promise);
+    emit({ data: {} });
+    view.close();
+    expect(mocks.off).toHaveBeenCalledOnce();
+    answer.resolve({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('asks once more when a notice comes while it asks, so that no event is left, and never asks twice at once', async () => {
+    await open('first', 'first-0');
+    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    mocks.pull.mockReturnValueOnce(answer.promise);
+    emit({ data: {} });
+    emit({ data: {} });
+    emit({ data: {} });
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    answer.resolve({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.pull).toHaveBeenCalledTimes(2);
+  });
+
+  it('presents its cursors again, after a backoff, when the host is busy, cannot be reached or does not answer, and the view leaves snapshotting once it is told', async () => {
+    const view = await open('first', 'first-0');
+    // A failure to pull is not a failure of the page: nothing is thrown out of the pull.
+    const rethrown = vi.fn();
+    vi.stubGlobal('queueMicrotask', rethrown);
+    mocks.pull
+      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'The host is busy.' })
+      .mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The plugin is not running.' })
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().complete).toBe(false);
+    expect(view.getSnapshot().status).toBeUndefined();
+    // The backoff is 100, 200 and 400 ms; once the host answers, the page has its turn before it presents the cursor of what it was told.
+    for (const [wait, calls] of [[79, 1], [1, 2], [199, 2], [1, 3], [399, 3], [1, 4], [1, 5]] as const) {
+      await vi.advanceTimersByTimeAsync(wait);
+      expect(mocks.pull).toHaveBeenCalledTimes(calls);
+    }
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-0' }, { first: 'first-0' }, { first: 'first-0' }, { first: 'first-1' }]);
+    expect(view.getSnapshot().complete).toBe(true);
+    expect(view.getSnapshot().status?.state).toBe('following');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(rethrown).not.toHaveBeenCalled();
+  });
+
+  it('keeps asking at the last delay of its backoff for as long as a view is open and the page is visible', async () => {
+    await open('first', 'first-0');
+    const at: number[] = [];
+    mocks.pull.mockImplementation(async () => {
+      at.push(Date.now());
+      throw networkError();
+    });
+    emit({ data: {} });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(at.slice(1).map((time, i) => time - at[i]).slice(0, 8)).toEqual([100, 200, 400, 800, 1600, 1600, 1600, 1600]);
+  });
+
+  it('pulls no more while the page is hidden, however it is told, and pulls again with the same cursors when the page is shown', async () => {
+    const view = await open('first', 'first-0');
+    mocks.pull
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(vi.getTimerCount()).toBe(1);
+    show('hidden');
+    expect(vi.getTimerCount()).toBe(0);
+    await notice();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().complete).toBe(false);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-0' }, { first: 'first-1' }]);
+    expect(view.getSnapshot().complete).toBe(true);
+  });
+
+  it('tells what a pull brings when the page was hidden meanwhile, and acknowledges it when the page is shown', async () => {
+    const view = await open('first', 'first-0');
+    const answer = Promise.withResolvers<HostSourceViewBatch>();
+    mocks.pull.mockReturnValueOnce(answer.promise);
+    emit({ data: {} });
+    show('hidden');
+    answer.resolve({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(view.getSnapshot().complete).toBe(true);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-1' }]);
+  });
+
+  it.each(['FORBIDDEN', 'UNAUTHORIZED', 'NOT_FOUND'])('ends the pull of the views that a refusal (%s) was for, puts each in its error state, and never asks for them again', async (code) => {
+    const view = await open('first', 'first-0');
+    const rethrown = vi.fn();
+    vi.stubGlobal('queueMicrotask', rethrown);
+    mocks.pull.mockRejectedValueOnce({ code, title: 'Refused', message: 'The host refused the pull.' });
+    await notice();
+    expect(view.getSnapshot().status?.state).toBe('failed');
+    expect(view.getSnapshot().complete).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await notice();
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(rethrown).not.toHaveBeenCalled();
+
+    // A view that opens after the refusal is pulled, and the refused one is not asked for.
+    const later = await open('later', 'later-0');
+    mocks.pull.mockResolvedValueOnce({ events: snapshotOf('later', 'b'), cursors: { later: 'later-1' } }).mockResolvedValueOnce({});
+    await notice();
+    expect(mocks.pull.mock.calls.slice(1)).toEqual([[['later'], { later: 'later-0' }], [['later'], { later: 'later-1' }]]);
+    expect(later.getSnapshot().complete).toBe(true);
+  });
+
+  it('reads a view whose pull was refused once the host has accepted its refresh', async () => {
+    const view = await open('first', 'first-0');
+    mocks.pull.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Forbidden', message: 'Not permitted.' });
+    await notice();
+    expect(view.getSnapshot().status?.state).toBe('failed');
+    mocks.pull.mockResolvedValueOnce({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } }).mockResolvedValueOnce({});
+    await view.refresh();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-0' }, { first: 'first-1' }]);
+    expect(view.getSnapshot().status?.state).toBe('following');
+  });
+
+  it('reads a bounded run of batches when the host never runs dry, and waits before it reads the next run', async () => {
+    await open('first', 'first-0');
+    const at: number[] = [];
+    let sequence = 0;
+    mocks.pull.mockImplementation(async () => {
+      at.push(Date.now());
+      return {
+        events: [made('first', 'generation', ++sequence, 'changes', { upserts: [record(`k${sequence}`)] })],
+        cursors: { first: `first-${sequence}` },
+      };
+    });
+    emit({ data: {} });
+    await vi.advanceTimersByTimeAsync(1000);
+    const gaps = at.slice(1).map((time, i) => time - at[i]);
+    // A run is the batches that follow one another at the page's turns, a millisecond apart, and the page waits at least a backoff between two runs.
+    const run = gaps.findIndex(gap => gap >= 100) + 1;
+    expect(run).toBeGreaterThan(1);
+    expect(gaps.filter(gap => gap < 100).every(gap => gap <= 1)).toBe(true);
+    expect(gaps.slice(run).findIndex(gap => gap >= 100) + 1).toBe(run);
+  });
+
+  it('goes on to present the cursor of a batch whose view failed on one of its events, and does not hide the failure', async () => {
+    const view = await open('first', 'first-0');
+    const failure = new Error('a reader that broke');
+    view.subscribe(() => { throw failure; });
+    const rethrown = vi.fn();
+    vi.stubGlobal('queueMicrotask', rethrown);
+    // The loss of access reaches the readers of a view at once, so the reader that throws does so inside the event.
+    const denied = { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'Source session failed.' } } as const;
+    mocks.pull.mockResolvedValueOnce({ events: [made('first', 'generation', 1, 'snapshotEnd', { status: denied })], cursors: { first: 'first-1' } }).mockResolvedValueOnce({});
+    await notice();
+    expect(rethrown).toHaveBeenCalledOnce();
+    expect(rethrown.mock.calls[0][0]).toThrow(failure);
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-1' }]);
+  });
+
+  it('waits for nothing once its last view is closed', async () => {
+    const view = await open('first', 'first-0');
+    mocks.pull.mockRejectedValueOnce(networkError());
+    await notice();
+    expect(vi.getTimerCount()).toBe(1);
+    view.close();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.pull).toHaveBeenCalledTimes(1);
+  });
+
+  it('pulls the view that replaced the one it held when the events connection came back, with its own cursor, and leaves snapshotting though the first pull failed', async () => {
+    const view = await open('old', 'old-0');
+    mocks.pull.mockResolvedValueOnce({ events: snapshotOf('old', 'a'), cursors: { old: 'old-1' } }).mockResolvedValueOnce({});
+    await notice();
+    expect(view.getSnapshot().status?.state).toBe('following');
+
+    mocks.open.mockResolvedValueOnce({ viewId: 'new', mode: 'snapshotAndUpdates', pullCursor: 'new-0' });
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.getSnapshot().status?.state).toBe('snapshotting');
+    mocks.pull.mockClear();
+    mocks.pull
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce({ events: snapshotOf('new', 'b'), cursors: { new: 'new-1' } })
+      .mockResolvedValueOnce({});
+    await notice();
+    expect(view.getSnapshot().status?.state).toBe('snapshotting');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(view.getSnapshot().status?.state).toBe('following');
+    expect(keysOf(view)).toEqual(['b']);
+    expect(mocks.pull.mock.calls).toEqual([[['new'], { new: 'new-0' }], [['new'], { new: 'new-0' }], [['new'], { new: 'new-1' }]]);
   });
 });
 

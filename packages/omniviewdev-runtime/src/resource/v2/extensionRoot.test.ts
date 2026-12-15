@@ -27,7 +27,7 @@ const send = (kind: HostSourceViewEvent['kind'], sequence: string, other: Partia
   deliver({ data: { events: [{ viewId: 'view', viewGeneration: 'first', sequence, kind,
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
-  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates' });
+  io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor' });
   client = await openSourceView('owner', request);
   return client;
 }

@@ -16,6 +16,7 @@ vi.mock('@wailsio/runtime', () => ({
 }));
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: transport.reconnect }));
+import * as client from './client';
 import {
   AttachStreamAction, CancelStreamAction, Catalog, Get, GetAction, GetActions, GetSchemaDocument,
   GetSchemaFields, ListenStreamAction, QueryOnce, ResolveEditorSchema, ResolveSchema, StreamAction,
@@ -37,6 +38,12 @@ beforeEach(() => {
   setFrontendSpanRecorder((...args) => records.push(args));
 });
 afterEach(() => { setFrontendSpanRecorder(null); vi.clearAllMocks(); });
+
+describe('the client the plugins\' UI shares', () => {
+  it('offers no pull of source view events, which would take them from the view that opened them', () => {
+    expect(Object.keys(client).filter(name => /pull/i.test(name))).toEqual([]);
+  });
+});
 
 describe('target-qualified schema Wails calls', () => {
   it('passes exact target requests without extra bulk or document follow-up calls', () => {
