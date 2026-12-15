@@ -313,7 +313,7 @@ func TestIngestEdgesAreReadFromTheBodyOfTheDeclaringResource(t *testing.T) {
 	assert.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "configmaps", Scope: "namespace=shop", Name: "cfg-a"}, edges[0].Target)
 	assert.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "configmaps", Scope: "namespace=shop", Name: "cfg-b"}, edges[1].Target)
 	assert.Equal(t, "uses", edges[0].Relationship)
-	assert.False(t, edges[0].Inverse)
+	assert.Equal(t, graphhistory.SenseForward, edges[0].Sense)
 	assert.Equal(t, pods.declarations[0].origin, edges[0].Origin)
 	assert.Equal(t, "label of uses", edges[0].Label)
 

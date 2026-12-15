@@ -99,10 +99,21 @@ type statementNode struct {
 }
 
 type statementEdge struct {
-	Label  string       `json:"label"`
-	SrcRef statementRef `json:"src_ref"`
-	DstRef statementRef `json:"dst_ref"`
+	Label   string        `json:"label"`
+	Inverse bool          `json:"inverse"`
+	Sense   *string       `json:"sense"`
+	Via     *statementVia `json:"via"`
+	SrcRef  statementRef  `json:"src_ref"`
+	DstRef  statementRef  `json:"dst_ref"`
 	statementTimes
+}
+
+// statementVia is what joined the two ends of a relationship that keys made: the kind and the value of the key, the rule and how sure it is.
+type statementVia struct {
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Rule     string `json:"rule"`
+	Strength string `json:"strength"`
 }
 
 // Validate refuses an answer to a statement that breaks the rules of this package, so that the host and a test of an
@@ -219,9 +230,27 @@ func (e *statementEnvelope) validateGraph() error {
 		if !ValidLabelValue(edge.Label) {
 			return answerBroken("the label of a relationship holds a control character or is not text the history holds")
 		}
+		if err := edge.validateSense(); err != nil {
+			return err
+		}
 		if err := edge.validateTimes(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateSense refuses a relationship whose sense is none of the three, one whose "inverse" does not say what its sense does, and one that says what joined its
+// ends and names no kind, value or rule that the history can hold, or a strength that is none.
+func (e statementEdge) validateSense() error {
+	if e.Sense != nil && (!Sense(*e.Sense).Valid() || e.Inverse != (Sense(*e.Sense) == SenseInverse)) {
+		return answerBroken("the sense of a relationship is forward, inverse or symmetric, and its inverse is true exactly when its sense is inverse")
+	}
+	if e.Via == nil {
+		return nil
+	}
+	if e.Via.Kind == "" || e.Via.Value == "" || e.Via.Rule == "" || !ValidText(e.Via.Kind) || !ValidText(e.Via.Rule) || !KeyStrength(e.Via.Strength).Valid() {
+		return answerBroken("what joined the ends of a relationship that keys made is a kind, a value, a rule and a strength")
 	}
 	return nil
 }

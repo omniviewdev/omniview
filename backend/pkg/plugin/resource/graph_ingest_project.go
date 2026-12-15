@@ -271,7 +271,7 @@ func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestM
 	changing, latest := graphAttributes(member.facts, t.facts)
 	latestText := string(latest)
 	upsert := graphhistory.Upsert{
-		Scope: scope, Name: address.ID, Incarnation: incarnation, Labels: labels, WithheldLabels: withheld, Attributes: joinAttributes(changing, latestText),
+		Scope: scope, Name: address.ID, Incarnation: incarnation, Keys: nil, Labels: labels, WithheldLabels: withheld, Attributes: joinAttributes(changing, latestText),
 		SourceRevision: revision, EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
 	return upsert, ingestMember{scope: scope, name: address.ID, incarnation: incarnation, digest: ingestDigest{}, latest: latestText}, changing, true
@@ -307,11 +307,7 @@ func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 		edge := &upsert.Edges[i]
 		buf = appendDigestText(appendDigestText(appendDigestText(buf, edge.Relationship), edge.Label), edge.Origin)
 		buf = appendDigestText(appendDigestText(appendDigestText(appendDigestText(buf, string(edge.Target.Environment)), edge.Target.Type), edge.Target.Scope), edge.Target.Name)
-		inverse := byte(0)
-		if edge.Inverse {
-			inverse = 1
-		}
-		buf = append(buf, inverse)
+		buf = appendDigestText(buf, string(edge.Sense))
 	}
 	sum := sha256.Sum256(buf)
 	return ingestDigest(sum[:graphIngestDigestBytes])
@@ -336,6 +332,15 @@ func (d ingestDeclaration) targetScope(raw []byte) ([]graphhistory.ScopeEntry, b
 	}
 	slices.Sort(dimensions)
 	return scope, slices.Equal(dimensions, d.targetIdentity)
+}
+
+// graphEdgeSense is the sense of the edges that a declaration makes. The plugin SDK declares a relationship outgoing, which reads from the declaring
+// resource, or incoming, which reads from its target, and has none that reads both ways, so the host sends the two senses that it has and no more.
+func graphEdgeSense(inverse bool) graphhistory.Sense {
+	if inverse {
+		return graphhistory.SenseInverse
+	}
+	return graphhistory.SenseForward
 }
 
 // edges reads the references of a declaration from the body of a resource of the environment: the resources of the
@@ -372,7 +377,7 @@ func (d ingestDeclaration) edges(environment graphhistory.Environment, raw []byt
 		if target.Validate() != nil {
 			continue
 		}
-		edges = append(edges, graphhistory.Edge{Relationship: string(d.descriptor.Type), Inverse: d.inverse, Label: label, Target: target, Origin: d.origin})
+		edges = append(edges, graphhistory.Edge{Relationship: string(d.descriptor.Type), Sense: graphEdgeSense(d.inverse), Label: label, Target: target, Origin: d.origin})
 	}
 	return edges
 }

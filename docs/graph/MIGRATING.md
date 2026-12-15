@@ -66,3 +66,114 @@ Nothing stored holds a kind, so nothing in an install needs to change or is rese
 - The authoring completion token (`AccessGeneration`) is a digest of the call's kind and owner. Its value is different for the same window, and it is held only for the
   life of the process.
 - Activity records are not touched: they hold the actor kinds `you` and `agent`. The relay's audit events carry no kind.
+
+## The graph history seam, version 2 (G3)
+
+This lists what changed in `backend/pkg/graphhistory` (the seam) and `backend/pkg/graphhistory/graphhistorytest` (the kit and its reference), for
+anyone who implements the seam or reads it. It lists what was renamed, removed or made stricter. What was added is in the package documentation.
+
+### What an implementation must add
+
+A type that implements [`Backend`] gains these methods, and the kit tests each of them:
+
+| Interface     | Method                                                    | Contract                                                              |
+| ------------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Reader`      | `Path`                                                    | shortest chain of relationships between two resources                 |
+| `Reader`      | `Diff`                                                    | the net of the changes between two instants                           |
+| `Reader`      | `PopulationChanges`                                       | the changes of populations in a window, a page at a time              |
+| `Reader`      | `KeyChanges`                                              | the keys that began and ended in a window, a page at a time           |
+| `Reader`      | `PopulationActionRuns`                                    | the action runs that link the resources of populations, with a cursor |
+| `Sink`        | `SetKeyLinkRules`                                         | replaces the rules that join keys into links, and keeps them          |
+| `Maintenance` | `SetCap`                                                  | sets or removes the size cap of an environment, and keeps it          |
+
+A type that embeds `Backend` or `Sink`, as the test doubles of the host do, needs a method only when it must answer one of these.
+
+A history that runs the kit gains two optional hooks in `graphhistorytest.Harness`. `Reopen` closes the history it is given and opens the same one again: the two sentences
+that ask whether the rules and the caps are kept with the history across `Close` (`rules: the rules that join keys are kept ...` and `cap: the cap of an environment is kept ...`)
+fail without it, as the sentence that needs `Harness.Hold` does, since a sentence that was not run has not passed. The other sentences never call it. `Drain` blocks until the sink has
+told the handler of every commit that it has made: with it, the sentences that wait for an event not to come wait for nothing that a clock measures. Without it they wait for silence, until
+no event has come for `Quiet`, which is now measured from the last event that came and no longer from the call, so a sink that throttles its notices must set `Quiet` above the throttle.
+
+### Renamed and removed
+
+- **The sense of an edge is no longer kept in its label, and is no longer a bool.** `Edge.Sense`, `Link.Sense` and `KeyLinkRule.Sense` (`SenseForward`,
+  `SenseInverse`, `SenseSymmetric`) replace the `Inverse` bool of an edge, a link and a rule: `Inverse: true` is `Sense: SenseInverse`, and a reader that tested
+  `link.Inverse` tests `link.Sense == SenseInverse`. A sense is required, and an edge or a rule that has none is `ErrInvalid`. A symmetric relationship reads both
+  ways, so a walk crosses it from either end: by `Up`, by `Down` and by `PathDown`. The sense is part of the identity of an edge, and every read returns it: a
+  relationship declared again in another sense ends the first and begins the second. The licence that let a provider write the sense into `Edge.Label` is
+  withdrawn. A provider that did must write `Sense` and leave `Label` for a label. `MaxEdgeLabelBytes` is kept, as a plain bound. The edge of a statement envelope
+  says its `sense`; its `inverse` stays, true exactly when the sense is `inverse`, so that a reader that knows two senses reads a symmetric one as forward.
+- **`graphhistorytest.KeyReads`, `KeyAttach`, `KeySentences`, `LinkedResource` and the fixture reads are gone.** The six sentences of keys that waited for a seam with
+  keys are in `Sentences()` and read the seam, and the links that keys made are read from `Link.Via`, where `LinkedResource` told them. `IngressFixture.Record` and
+  `IngressFixture.ChangeSecurityGroup` take no `KeyAttach` hook any more, `Record` sets `Upsert.Keys`, and gives the history the rules of `IngressFixture.Rules`.
+  The fixture's own `Key` type, with its `Key.Stored()` (the kind that a key is stored under, `@uses/<kind>` for a reference), and `KeyField.Reference` are replaced by
+  `graphhistory.Key`, in which a reference is a key with a `Relationship`, and `KeyField.Relationship`.
+
+### Bounds that changed
+
+| Bound                | Before | Now   | Effect                                                                                  |
+| -------------------- | ------ | ----- | --------------------------------------------------------------------------------------- |
+| `MaxHistoryVersions` | 500    | 1,000 | a page of a history holds up to a thousand versions; a request for more is `ErrInvalid` |
+| `MaxCursorBytes`     | 1,152  | 2,176 | a cursor of a find names an environment, a type, a scope key and a name                 |
+
+The history cap of 1,000 is the seam's. The host keeps its own bound at 500 in this change (`graphHistoryMaxVersions` in
+`backend/pkg/plugin/resource/graph_history_calls.go`): the Wails-bound `GraphHistoryRequest.Limit`, the generated `models.ts` and the runtime's `graph-history.ts` say 500,
+and a page of more is refused before the history is asked, as an answer of more is refused after. PR 3 of the phase raises it together with the regeneration of the binding.
+
+New bounds: `MaxKeys` (32 for a resource), `MaxKeyValueBytes`, `MaxKeyLinkRules` (256), `MaxKeyKinds` (64 in one read), `MaxFindLabels` (16),
+`MaxPathHops` (6), `MaxPathNodes` (1,000).
+
+### Reads that are stricter or wider
+
+- **`FindQuery`:** `Environment` and `Type` may be empty when the query names a key (`Key`), labels (`Labels`) or a name (`Name`); a find that names none of
+  them still names one type of one environment. The cursor of a find carries the environment, the type, the scope key and the name where it left off, so a
+  cursor from before is not valid. A `Scope` needs a `Type`.
+- **`NeighbourhoodQuery.Links` and `ChangesQuery.Links`** are new, and false leaves a read as it was. `Link.Via` is nil for every relationship that a
+  provider declared.
+- **`ChangesResult.Keys`** is new, and empty for a history that carries no key.
+- **`Depth` on a change** is new on `NodeChange`, `LinkChange` and `KeyChange`: the signed hop distance of the resource from the root of the read (negative up, positive
+  down, zero for the root), the nearer of the distances of the walks at the two ends of the window, and zero in a feed, which has no root.
+- **`StatementQuery.Links`** is new, and false leaves a statement as it was. True lets the relationships of its pattern be the links that keys made, held by the resource that
+  refers, and the edge of the envelope says what joined its ends in `via`, with its `sense`.
+- **A neighbourhood, a path, changes or a diff that crosses links depends on the start of the history of every environment in `Allow`**, and not on its root's alone: it says
+  `BeforeHistoryStart` for an instant before the latest of those starts, whether or not a resource of that environment is returned.
+- **`ActionRun.Recorded`** is new: the instant the sink committed the run, in the clock of the history. The sink stamps it and ignores one that comes with the run, and
+  `PopulationActionRuns` windows and orders by it, where it went by `Finished`, which the host reads from its own clock before a worker records the run. A run recorded
+  after a window ended is in the window that follows. `Settled` and the `At` of the event of a run vouch for it. A run kept from before has no stamp: see the journal below.
+- **The cursor of a feed fixes its end.** A read of `PopulationChanges`, `KeyChanges`, `Changes` or `PopulationActionRuns` that leaves `To` empty ends its window at the `Settled`
+  of its first page, and the cursor carries that instant to the pages that follow, so that a frame that commits late, stamped before the place the pages have reached, and a run
+  that is recorded while the pages are read, are in the window that follows. An implementation that read the clock on every page must fix the end.
+- **`KeyChanges` depends on every population of `Allow`**, not on those of the keys it returns, and a page of it may be short, or empty, with a `Next` and the cause
+  `scan`, when the bound on its work ends it before the page is full.
+- **The start that an answer tells is that of the populations of `Allow`.** `Coverage.HistoryStart` and `Coverage.BeforeHistoryStart` of a feed of keys, and of a find that names
+  no environment, depend on the populations that the list holds and on none outside it: a population of an environment the list leaves out that began recording later moves neither.
+- **`StatementResult.Cost`** is new. A statement that is explained returns the same cost as one that is run.
+- **`Event.At`** is new on `EventCommitted`: the instant its commit is complete up to, canonical and never later than the clock. A call of `SetKeyLinkRules`
+  that changed the rules, and an expiry that a cap made, are told as `EventCommitted` with `Overflow` naming the environments they may have changed.
+
+### Keys
+
+- **`Upsert.Keys` is the complete set of keys of a resource**, as `Upsert.Edges` is for its relationships: a key the set leaves out ends, a key it repeats
+  goes on, and a resource that is recreated or removed ends its keys. Keys are not part of a version, so a change of keys alone opens none.
+  `Upsert.Keys` empty gives a resource that carries none, which is what a provider that sends no key means.
+- **A link that keys make is never written.** It is made when a read crosses it (`Links` true), by the rules in force, and lasts while both keys do. A rule that goes
+  takes its links with it at every instant, and a rule that comes joins the keys of the past too.
+- **The rules and the cap are kept with the history.** `SetKeyLinkRules` and `SetCap` survive `Close` and the opening of the history again, so that a read before the host
+  sends its rules joins the keys with the ones in force when the history was closed, and a set that is the one in force changes nothing.
+
+### Who owns size
+
+The size policy moves from the host to the history, one environment at a time. The cap of an environment (`Maintenance.SetCap`, `Info.Environments`) is the history's: it
+expires the oldest history of that environment by itself, never refuses a write and never deletes live state, and it touches no other environment. The host's trim of the
+whole store, by `Usage.UsedBytes` and one horizon for every environment (`graph_history_maintenance.go`), is still the host's, and PR 3 of the phase retires it. Until then
+it may expire every environment, one that has no cap or is within its own included, which is the known exception to "no other environment is touched". The host sets no
+cap yet, and `Info.Environments` is not shown to a window.
+
+### What a history that was recorded before does
+
+Version 2 changes what is stored (the sense of an edge, the keys, the size of an environment), and there is no migration and no dual read. The graph
+database of a history from before is set aside when the new store opens, and the history of each environment starts again from what is listed next.
+The action run journal (`action-runs.db`) is kept, since it is not part of the graph. Its rows from before have no recording stamp, and every run that a read returns carries
+`ActionRun.Recorded`, so when the history is opened a run without one takes `Recorded := Finished`, kept below the first stamp that the sink gives afterwards: its `Finished`,
+or the clock of the history at the moment of opening when that is earlier. The order of the stamps is then still the order of the commits, and a read of the runs of populations
+holds the runs that were kept in the order they finished, before every run recorded since.

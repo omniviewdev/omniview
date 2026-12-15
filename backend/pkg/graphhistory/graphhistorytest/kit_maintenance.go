@@ -232,7 +232,7 @@ func sentenceMaintenanceClear(t T, harness Harness) {
 	}
 
 	// While the pass is under way the environment reads as one that the history does not hold: a read that names it is not found, nothing of
-	// it is counted, and Info tells no history start of it. The other environment is read as before.
+	// it is counted, and Info tells neither a history start nor the usage of it. The other environment is read as before.
 	ctx, cancel := context.WithTimeout(k.ctx, cmpOr(k.h.Timeout, eventuallyTimeout))
 	defer cancel()
 	request := graphhistory.ClearRequest{Environment: k.env, Before: "", MaxRows: 1, Abandon: false}
@@ -279,7 +279,7 @@ func sentenceMaintenanceClear(t T, harness Harness) {
 }
 
 // wantUnderPass says what the history shows while a pass clears the environment of the population a: the environment is not there for a read,
-// nothing of it is counted, and Info tells no history start of it, and the environment of the population b is as it was.
+// nothing of it is counted, and Info tells neither a history start nor the usage of it, and the environment of the population b is as it was.
 func (k *kit) wantUnderPass(allow []graphhistory.Population, a, b graphhistory.Population, names []string, spared graphhistory.Instant) {
 	k.t.Helper()
 	k.wantHidden(allow, a, names)
@@ -289,8 +289,14 @@ func (k *kit) wantUnderPass(allow []graphhistory.Population, a, b graphhistory.P
 	if shown := k.horizonOf(a.Environment); shown != "" {
 		k.t.Errorf("Info says the history of an environment that is being cleared starts at %s", shown)
 	}
+	if usage, listed := k.listedUsage(a.Environment); listed {
+		k.t.Errorf("Info lists the usage of an environment that is being cleared: %+v", usage)
+	}
 	if kept := k.horizonOf(b.Environment); kept != spared {
 		k.t.Errorf("a pass over one environment moved the history start of another, from %s to %s", spared, kept)
+	}
+	if _, listed := k.listedUsage(b.Environment); !listed {
+		k.t.Errorf("a pass over one environment took another out of the usage that Info lists")
 	}
 	untouched, err := k.b.Find(k.ctx, graphhistory.FindQuery{
 		Environment: b.Environment, Type: typeWidgets, Scope: "", Prefix: "", At: "", Limit: 0, Cursor: "", Allow: []graphhistory.Population{b}, IncludeRemoved: false,

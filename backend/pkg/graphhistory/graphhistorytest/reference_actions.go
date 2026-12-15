@@ -98,6 +98,8 @@ func (r *Reference) RecordActionRun(ctx context.Context, run graphhistory.Action
 	if run.Admitted == run.Started {
 		run.Admitted = ""
 	}
+	// The sink stamps the run, so that one that comes with a stamp of another clock is recorded with its own.
+	run.Recorded = ""
 	if previous := r.actions.runs[run.RunID]; previous != nil {
 		if !equalActionRuns(previous.run, run) {
 			return graphhistory.ErrInvalid
@@ -116,7 +118,8 @@ func (r *Reference) RecordActionRun(ctx context.Context, run graphhistory.Action
 		return nil
 	}
 	run.Links = slices.Clone(run.Links)
-	r.actions.runs[run.RunID] = &recordedRun{run: run, admitted: admitted, finished: finished, recorded: r.tickLocked()}
+	stamp := r.tickLocked()
+	r.actions.runs[run.RunID] = &recordedRun{run: run, admitted: admitted, finished: finished, recorded: stamp}
 	var changed []graphhistory.Population
 	for _, link := range run.Links {
 		population := graphhistory.Population{Environment: link.Node.Environment, Type: link.Node.Type, Scope: link.Node.Scope}
@@ -124,7 +127,17 @@ func (r *Reference) RecordActionRun(ctx context.Context, run graphhistory.Action
 			changed = append(changed, population)
 		}
 	}
-	r.announce(changed)
+	for _, population := range changed {
+		if !r.is(mutActionSettledIgnoresRuns) {
+			// An answer for a list that holds the population is complete up to the last run recorded for it, as it is up to the last frame given to it.
+			r.last[population] = stamp
+		}
+	}
+	at := stamp
+	if r.is(mutActionEventAtBeforeRecorded) {
+		at = stamp - 1
+	}
+	r.announce(commit{populations: changed, overflow: nil, at: r.commitAtLocked(at)})
 	return nil
 }
 
@@ -262,6 +275,7 @@ func (r *Reference) pageActionRuns(query graphhistory.ActionRunsQuery, matching 
 
 func (r *Reference) projectActionRun(record *recordedRun, matches func(graphhistory.ActionLink) bool) graphhistory.ActionRun {
 	projected := record.run
+	projected.Recorded = instant(record.recorded)
 	if r.is(mutActionLeakyLinks) {
 		projected.Links = slices.Clone(projected.Links)
 		return projected
@@ -337,7 +351,7 @@ func (r *Reference) Expire(ctx context.Context, request graphhistory.ExpireReque
 	if raised && !r.is(mutExpireKeepsGraph) {
 		// The horizon is taken at once: no read sees what expired, as no read sees a half-expired past. The calls of the pass count the rows
 		// that it deleted a bound at a time.
-		r.graph.owed += r.graph.expire(a.expired)
+		r.graph.owed += r.graph.expire(a.expired, "")
 		if r.is(mutExpireCountsNothing) {
 			r.graph.owed = 0
 		}

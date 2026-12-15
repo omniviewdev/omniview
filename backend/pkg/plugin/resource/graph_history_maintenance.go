@@ -167,6 +167,11 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 
 // trim deletes the history that is older than the retention, and, when the history uses more than the size limit, the
 // oldest part of it too. It does nothing while the history is not open.
+//
+// The size limit is the host's, and it bounds the whole history: one horizon for every environment together. The cap of an environment
+// ([graphhistory.Maintenance.SetCap]) is the history's own, which it applies by itself and the host never calls, and it touches no other environment. The host's trim stays
+// the host's until the caps of the history replace it, and until then it may still expire every environment, one that has no cap or is within its own included: that is the
+// known exception to the rule that no other environment is touched.
 func (s *GraphHistoryService) trim(ctx context.Context) {
 	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
 		return

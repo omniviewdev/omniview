@@ -13,12 +13,15 @@ import (
 // those bounds, so that the host and a test of it hold a frame to the same rules, and so that an implementation can check
 // a frame it is given by the same.
 
-// Validate refuses an edge the history cannot hold: no relationship, a label of more than MaxEdgeLabelBytes bytes or one that
+// Validate refuses an edge the history cannot hold: no relationship, a sense that is none of the three, a label of more than MaxEdgeLabelBytes bytes or one that
 // holds a control character (see [ValidLabelValue]), a target that is not a valid reference, or no origin. Text must be
 // valid: see [ValidText].
 func (e Edge) Validate() error {
 	if e.Relationship == "" || !ValidText(e.Relationship) {
 		return fmt.Errorf("%w: an edge needs a relationship the history can hold", ErrInvalid)
+	}
+	if !e.Sense.Valid() {
+		return fmt.Errorf("%w: an edge reads forward, inverse or both ways", ErrInvalid)
 	}
 	if len(e.Label) > MaxEdgeLabelBytes || !ValidLabelValue(e.Label) {
 		return fmt.Errorf("%w: the label of an edge is at most %d bytes of text the history can hold, with no control character", ErrInvalid, MaxEdgeLabelBytes)
@@ -36,7 +39,7 @@ func (e Edge) Validate() error {
 // it holds the values of and the withheld ones together), a label with no key or with a value that holds a control
 // character (see [ValidLabelValue]), a withheld key that is also a key of the labels or is named twice, attributes that are
 // not one JSON object within MaxAttributesBytes and MaxAttributesDepth, an event time that is not canonical, an invalid
-// edge, or an edge of an origin the resource does not list.
+// edge, an edge of an origin the resource does not list, or more than MaxKeys keys or a key that is not valid.
 func (u Upsert) Validate() error {
 	if u.Name == "" || !ValidText(u.Name) || !ValidText(u.Scope) || !ValidText(u.Incarnation) || !ValidText(u.SourceRevision) {
 		return fmt.Errorf("%w: a resource needs a name, and every text of it must be one the history can hold", ErrInvalid)
@@ -58,6 +61,9 @@ func (u Upsert) Validate() error {
 	if err := validAttributes(u.Attributes); err != nil {
 		return err
 	}
+	if err := validKeys(u.Keys); err != nil {
+		return err
+	}
 	listed := make(map[string]struct{}, len(u.EdgeOrigins))
 	for _, origin := range u.EdgeOrigins {
 		if origin == "" || !ValidText(origin) {
@@ -71,6 +77,19 @@ func (u Upsert) Validate() error {
 		}
 		if _, ok := listed[u.Edges[i].Origin]; !ok {
 			return fmt.Errorf("%w: an edge has an origin that the resource does not list", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+// validKeys accepts no keys, or at most MaxKeys keys that are each valid.
+func validKeys(keys []Key) error {
+	if len(keys) > MaxKeys {
+		return fmt.Errorf("%w: a resource carries at most %d keys", ErrInvalid, MaxKeys)
+	}
+	for _, key := range keys {
+		if err := key.Validate(); err != nil {
+			return err
 		}
 	}
 	return nil

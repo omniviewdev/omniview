@@ -380,11 +380,15 @@ func graphActionScopeKey[S graphActionScopeEntry](scope []S, identity []resource
 	return key, graphhistory.ValidText(key)
 }
 
-// Budget the header once, using the longest terminal outcome and instant. A
-// nil link list uses two more bytes than an empty JSON array.
+// Budget the header once, using the longest terminal outcome and instant, and
+// the longest instant for the stamp that the sink adds when it records the run
+// (ActionRun.Recorded): the stamp is part of the run once it is kept, and a run
+// built to the bound without it would be over the bound by then. A nil link
+// list uses two more bytes than an empty JSON array.
 func graphActionHeaderBytes(run graphhistory.ActionRun) (int, error) {
 	run.Outcome = string(sdkaction.OutcomeSucceeded)
 	run.Finished = "9223372036854775807"
+	run.Recorded = "9223372036854775807"
 	if err := run.Validate(); err != nil {
 		return 0, err
 	}

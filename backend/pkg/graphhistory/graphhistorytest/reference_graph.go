@@ -22,6 +22,9 @@ type graph struct {
 	types        map[typeKey]*typeIndex
 	out          map[graphhistory.Ref]*edgeSet
 	in           map[graphhistory.Ref][]*edge
+	// keys are the keys that each resource carried, and keyIndex the same intervals by the value that joins them.
+	keys     map[graphhistory.Ref]*keySet
+	keyIndex map[keyValue][]*keyInterval
 	// owed is how many rows an expiry has deleted that no call of its pass has counted yet.
 	owed int
 }
@@ -31,7 +34,8 @@ func newGraph(m mutation) graph {
 		mutation:     m,
 		environments: make(map[graphhistory.Environment]*environment), fingerprints: make(map[fingerprint]graphhistory.Environment),
 		populations: make(map[graphhistory.Population]*population), resources: make(map[graphhistory.Ref]*resource),
-		types: make(map[typeKey]*typeIndex), out: make(map[graphhistory.Ref]*edgeSet), in: make(map[graphhistory.Ref][]*edge), owed: 0,
+		types: make(map[typeKey]*typeIndex), out: make(map[graphhistory.Ref]*edgeSet), in: make(map[graphhistory.Ref][]*edge),
+		keys: make(map[graphhistory.Ref]*keySet), keyIndex: make(map[keyValue][]*keyInterval), owed: 0,
 	}
 }
 
@@ -140,8 +144,10 @@ func (res *resource) last(at int64) *version {
 type edge struct {
 	holder, target              graphhistory.Ref
 	relationship, label, origin string
-	inverse                     bool
+	sense                       graphhistory.Sense
 	from, to                    int64
+	// via says what joined the two resources of an edge that keys made, and is nil for one that a resource declared.
+	via *graphhistory.LinkVia
 }
 
 // edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, and the sense the relationship
@@ -150,7 +156,7 @@ type edge struct {
 type edgeKey struct {
 	target                      graphhistory.Ref
 	relationship, label, origin string
-	inverse                     bool
+	sense                       graphhistory.Sense
 }
 
 // current reports whether the edge was current at an instant, or is current now for the instant zero.
@@ -273,12 +279,17 @@ func (g *graph) upsert(writer graphhistory.Population, u *graphhistory.Upsert, s
 		if recreated && !g.is(mutRecreationKeepsEdges) {
 			g.closeEdges(res, stamp)
 		}
+		if recreated && !g.is(mutKeysSurviveRecreation) {
+			g.closeKeys(res, stamp)
+		}
 		changed = true
 	case live.incarnation == "":
 		// The live version names none, and the upsert says the same of the resource and names one: the version takes it, and is no other.
 		live.incarnation = u.Incarnation
 	}
-	return g.edges(res, u, stamp) || changed
+	edges := g.edges(res, u, stamp)
+	keys := g.syncKeys(res, u, stamp)
+	return edges || keys || changed
 }
 
 // opened is the version that an upsert begins at a stamp, of the object that incarnation names.
@@ -314,7 +325,10 @@ func (g *graph) sameContent(v *version, u *graphhistory.Upsert) bool {
 
 // keyOf is the identity of an edge that an upsert declares.
 func (g *graph) keyOf(declared *graphhistory.Edge) edgeKey {
-	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", inverse: declared.Inverse}
+	key := edgeKey{target: declared.Target, relationship: declared.Relationship, label: declared.Label, origin: "", sense: declared.Sense}
+	if g.is(mutSenseNotIdentity) {
+		key.sense = graphhistory.SenseForward
+	}
 	if g.is(mutEdgeKeyHasOrigin) {
 		key.origin = declared.Origin
 	}
@@ -356,7 +370,7 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64) bool {
 		}
 		opening := &edge{
 			holder: res.ref, target: key.target, relationship: key.relationship, label: key.label, origin: wanted[key].Origin,
-			inverse: key.inverse, from: stamp, to: 0,
+			sense: wanted[key].Sense, from: stamp, to: 0,
 		}
 		set.all = append(set.all, opening)
 		set.live[key] = opening
@@ -392,10 +406,13 @@ func (g *graph) remove(writer graphhistory.Population, rm *graphhistory.Remove, 
 	return true
 }
 
-// end closes the live version of a resource, and the edges the resource holds.
+// end closes the live version of a resource, and the edges and the keys the resource holds.
 func (g *graph) end(res *resource, live *version, stamp int64, reason graphhistory.EndReason, eventTime graphhistory.Instant) {
 	live.to, live.reason, live.endEventTime = stamp, reason, eventTime
 	g.closeEdges(res, stamp)
+	if !g.is(mutKeysSurviveRemoval) {
+		g.closeKeys(res, stamp)
+	}
 }
 
 // closeAbsent ends the resources of the population of a complete snapshot that the listing did not name, and says whether it ended any.

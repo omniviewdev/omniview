@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,34 @@ func openReference(t *testing.T) (*Reference, graphhistory.Environment) {
 	})
 	require.NoError(t, err)
 	return ref, env
+}
+
+// afterOneRead is a context that is live the first time its error is read and ended every time after: one that ends while a call is under way.
+type afterOneRead struct {
+	context.Context
+	reads atomic.Int32
+}
+
+func (c *afterOneRead) Err() error {
+	if c.reads.Add(1) == 1 {
+		return nil
+	}
+	return context.Canceled
+}
+
+func TestACloseWhoseContextEndsWhileItRunsChangesNothing(t *testing.T) {
+	ref, env := openReference(t)
+	population := graphhistory.Population{Environment: env, Type: "widgets", Scope: ""}
+	release := ref.Hold(population)
+	defer release()
+
+	require.ErrorIs(t, ref.Close(&afterOneRead{Context: context.Background(), reads: atomic.Int32{}}), context.Canceled)
+
+	ref.mu.Lock()
+	closing, held := ref.closing, ref.holding[population]
+	ref.mu.Unlock()
+	assert.False(t, closing, "a close that said it changed nothing must go on admitting frames")
+	assert.Equal(t, 1, held, "and must keep the hold that it found")
 }
 
 // versionsOf counts the versions that the history holds of a resource of a population.
@@ -185,17 +214,32 @@ func TestAHandlerThatDoesNotReturnHoldsUpNoFrameCallAndLosesNoCommit(t *testing.
 		t.Fatal("a frame call waited for a handler that does not return")
 	}
 
+	// When the handler returns the reference tells it of every event that it owes, the events that overflowed the queue as one, and is then drained.
 	let()
-	require.Eventually(t, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, population := range populations {
-			if !named[population] && !overflowed[env] {
-				return false
-			}
-		}
-		return true
-	}, 5*time.Second, time.Millisecond, "every commit is named, or its environment is said to have overflowed")
+	require.True(t, ref.Drain(5*time.Second), "the handler was told of everything that was announced")
+	mu.Lock()
+	defer mu.Unlock()
+	for _, population := range populations {
+		assert.True(t, named[population] || overflowed[env], "every commit is named, or its environment is said to have overflowed: %v", population)
+	}
+}
+
+func TestDrainWaitsForWhatIsOwedAndNoLonger(t *testing.T) {
+	t.Parallel()
+	owing := newTally()
+	assert.True(t, owing.wait(time.Minute), "a reference that owes nothing is drained at once")
+
+	owing.owe(2)
+	assert.False(t, owing.wait(time.Millisecond), "a handler that has not been told of two events keeps a reference from being drained")
+	drained := make(chan bool, 1)
+	go func() { drained <- owing.wait(time.Minute) }()
+	owing.owe(-1)
+	owing.owe(-1)
+	assert.True(t, <-drained, "it is drained when the handler has been told of both")
+
+	owing.owe(1)
+	owing.end()
+	assert.True(t, owing.wait(time.Minute), "and when the goroutine that tells has ended, whatever is owed: nothing more will be told")
 }
 
 func TestPassMovesOnlyTheClockOfTheReferencesThatAreOpen(t *testing.T) {

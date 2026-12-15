@@ -110,9 +110,15 @@ const (
 	mutStatementIgnoresUnknownProps
 	mutStatementStartNeedsEnv
 	mutStatementCoverageOfNodesOnly
+	mutStatementCoverageOfRowsOnly
+	mutStatementStartOfHiddenEnvironment
+	mutStatementLinksUnasked
+	mutStatementLinksIgnored
+	mutStatementLinkNoVia
 	mutStatementBoundsBeforeCount
 	mutNeighbourhoodDepthPerSweep
 	mutCoverageEndWraps
+	mutCoverageStartWraps
 	mutFramesIgnoreScope
 	mutWaitsForHandler
 	mutExpireAdmitsQueuedFrames
@@ -121,6 +127,123 @@ const (
 	mutExpireKeepsGraph
 	mutClearKeepsGraph
 	mutClearReadsDuringPass
+
+	// The mutations of the keys that resources carry: the complete set that an upsert gives, and what ends a key.
+	mutKeysOnlyGrow
+	mutKeysRepeated
+	mutKeysSurviveRecreation
+	mutKeysSurviveRemoval
+
+	// The mutations of the rules and of the links that keys make.
+	mutRulesAppend
+	mutRulesAcceptInvalid
+	mutRulesNoEvent
+	mutRulesKeepFirst
+	mutRulesNotRequired
+	mutKeysNoLinks
+	mutKeysLinkByKind
+	mutKeysNoReverse
+	mutKeysSelfLink
+	mutKeysLinkIgnoresIntervals
+	mutKeysLinkNeverEnds
+	mutKeysLinkNoSense
+	mutKeysLinkNoVia
+	mutKeysLinkNoStrength
+
+	// The mutations of the reads that cross links and tell keys: changes, diffs and paths.
+	mutChangesLinksIgnored
+	mutChangesKeyLinksUnasked
+	mutChangesNoKeys
+	mutChangesDropSense
+	mutChangesNoDepth
+	mutChangesDepthUnsigned
+	mutChangesDepthFarthest
+	mutDiffReportsTransient
+	mutDiffSwapped
+	mutDiffNoKeys
+	mutDiffNoBeforeStart
+	mutPathIgnoresSense
+	mutPathNotShortest
+	mutPathNoHopBound
+	mutPathIgnoresRelationships
+	mutPathIgnoresInstant
+	mutPathIgnoresLinks
+	mutLinksStartOfRootOnly
+	mutLinksStartOfEveryEnvironment
+
+	// The mutations of the feeds: the changes of populations, the key changes and the action runs of populations.
+	mutFeedIgnoresPopulations
+	mutFeedFromInclusive
+	mutFeedEndFollowsClock
+	mutKeyFeedIgnoresKinds
+	mutKeyFeedMissesRemovals
+	mutKeyFeedDependsOnReturnedKeys
+	mutKeyFeedScanEndsTheList
+	mutKeyFeedScanUnnamed
+	mutActionPopulationsIgnoresPopulations
+	mutActionPopulationsLeakyLinks
+	mutActionPopulationsFromInclusive
+	mutActionPopulationsNewestFirst
+	mutActionPopulationsWindowOnFinished
+	mutActionSettledIgnoresRuns
+	mutActionEventAtBeforeRecorded
+	mutActionPopulationsEndFollowsClock
+
+	// The mutations of a find by key, labels and name.
+	mutFindIgnoresKey
+	mutFindLabelsAny
+	mutFindIgnoresName
+	mutFindKeyIgnoresInstant
+	mutFindRemovedLosesKeys
+	mutFindCursorLosesType
+
+	// The mutations of the instant of a commit, the plan of a statement, the sense of an edge and the history cap.
+	mutEventNoAt
+	mutEventAtBeforeChange
+	mutEventAtAfterClock
+	mutStatementCostMissing
+	mutStatementCostRowsLow
+	mutStatementCostFromData
+	mutStatementCostIgnoresHops
+	mutSenseNotIdentity
+	mutSenseSymmetricIsForward
+	mutHistoryOldCap
+
+	// The mutations of reach for the reads that are new: a read that ignores the allow list.
+	mutLeakKeyLinks
+	mutLeakPath
+	mutLeakDiff
+	mutLeakFeed
+	mutLeakKeyFeed
+	mutLeakFindKeys
+	mutLeakActionPopulations
+
+	// The mutations of the size cap of an environment.
+	mutCapIgnored
+	mutCapRefusesWrites
+	mutCapExpiresNewest
+	mutCapExpiresLive
+	mutCapTouchesOthers
+	mutCapSilent
+	mutCapNeverOver
+	mutCapNotReported
+	mutCapRemovalKeeps
+	mutCapAcceptsInvalid
+
+	// The mutations that the second review of the kit added, each of them a way of being wrong that a sentence had no mutation for: the scope that a find must name, the
+	// level a sink starts at, what a read of the list reaches, and what Info says of an environment that is being cleared.
+	mutFindNeedsNoScope
+	mutFindScopeNeedsNoType
+	mutDefaultsToEconomy
+	mutLeakFindByLabelsAndName
+	mutLeakPathThrough
+	mutClearListsUsage
+	mutRulesAlwaysTold
+	mutStartOfHiddenPopulations
+
+	// The mutations of what a history keeps when it is closed and opened again.
+	mutRulesForgottenOnReopen
+	mutCapForgottenOnReopen
 
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount

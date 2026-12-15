@@ -64,6 +64,16 @@ func (r *Reference) past(at int64) int64 {
 	return at + 1
 }
 
+// following is the first instant after an instant, and the largest instant when none is: a window that begins after the largest instant holds no instant, and
+// one whose start is found by adding one to it would wrap to the first instant there is, and judge the whole of the history. A reference that is broken to add
+// one without bound does so.
+func (r *Reference) following(at int64) int64 {
+	if at == math.MaxInt64 && !r.is(mutCoverageStartWraps) {
+		return at
+	}
+	return at + 1
+}
+
 // judgedFrom is the first instant of a window that a read judges: the history of an environment starts at its start, and a gap in the observation of a
 // population before it went with the history that expired, so it is not judged. A reference that is broken to judge from the instant that the read names
 // counts such a gap, and takes a window that reaches back to the start of the history for one that holds it.
@@ -87,6 +97,27 @@ func (r *Reference) dependsLocked(allow []graphhistory.Population, ref graphhist
 		return written
 	}
 	return populationOfRef(ref)
+}
+
+// listedPopulationsLocked returns the populations that a read depends on in place of one population that was recorded, given the list that it reads with: the population itself when
+// the list holds it; the scopes of it that the list admits, when it was recorded for every scope and the list holds some of its scopes only, which have the observation of the whole
+// (the scope that the read names, or every scope that the list names for the type); and none when the list holds nothing of it. What a population that the list leaves out holds, how it
+// was observed and when its history starts are no concern of a read that may not see it, so it is no dependency: an answer takes its coverage, and the start of its history, from what
+// is listed. A reference that is broken to depend on the populations as they were recorded loses the gap of the scopes; one that is broken to depend on those that the list leaves out
+// tells where their history starts; and one that is broken to name them as not observed depends on them too, or there would be none to name.
+func (r *Reference) listedPopulationsLocked(allow []graphhistory.Population, scope string, id graphhistory.Population) []graphhistory.Population {
+	outside := r.is(mutStartOfHiddenPopulations) || r.is(mutLeakUnobserved)
+	switch {
+	case covered(allow, id) || (outside && id.Scope != ""):
+		return []graphhistory.Population{id}
+	case id.Scope == "" && !r.is(mutScopedAllowLosesWideGap):
+		scopes := admittedScopes(allow, scope, id)
+		if !outside {
+			scopes = slices.DeleteFunc(scopes, func(admitted graphhistory.Population) bool { return !covered(allow, admitted) })
+		}
+		return scopes
+	}
+	return nil
 }
 
 // markLocked returns the start of the gap in which an instant noticed in a population lies: the last instant at which the population was

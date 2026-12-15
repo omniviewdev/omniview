@@ -3,11 +3,13 @@
 // implementation, which may live in another module and be linked into some builds only, answers.
 //
 // A [Backend] has three parts. The [Sink] takes what the host's ingest observes: environments, and for each
-// population (an environment, a resource type and a scope) snapshots, changes and resets. The [Reader] answers the reads
-// of the windows: the history of one resource, the neighbourhood of a resource at an instant, the resources of a type
-// whose names begin with a prefix (and, when asked, those of them that are gone), the changes of a window, the coverage of
-// a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age and the size the
-// person chose, one paced step at a time. The host has no other way in.
+// population (an environment, a resource type and a scope) snapshots, changes and resets, with the keys that resources carry and the rules that join
+// keys into links. The [Reader] answers the reads
+// of the windows: the history of one resource, the neighbourhood of a resource at an instant, the shortest path between two resources, the resources
+// that hold a key, carry labels or have a name (and, when asked, those of them that are gone), the changes of a window around one resource or in
+// populations, what differs between two instants, the keys that began or ended, the action runs of populations, the coverage of
+// a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age the person chose, one paced step at a time, and
+// within the size that each environment is capped to. The host has no other way in.
 //
 // # What the host guarantees, and what it asks
 //
@@ -23,7 +25,8 @@
 // stopped, failed, awaiting a listing that was asked for again, or planned from a catalog that has since changed, and, for a type
 // that is written scope by scope, every scope the connection did not list. A resource outside the list does not exist for the read:
 // a resource is not found, a node or a link whose far end is outside the list is not returned, a population outside it is not
-// counted and is not named as unobserved, and a coverage that discovers names only populations of the list.
+// counted and is not named as unobserved, and a coverage that discovers names only populations of the list. The start of the history that an answer tells, and whether
+// it reaches before it, are those of the populations of the list as well: a population outside it that began recording later moves neither.
 //
 // Reach is by population, and not by time or by author. Inside the populations of its list a connection reads everything the
 // history holds of them, whichever connection recorded it and however long ago: a credential that can list a population today reads
@@ -117,6 +120,58 @@
 // as an unresolved node, when a relationship names it at the instant. For any other root the answer holds no node, and its
 // coverage says why: the instant lies before the history of its population, or the population was not observed then.
 //
+// # Keys, and the links they make
+//
+// A resource carries keys: values that it holds ("this security group is sg-0abc") and values that it refers to ("this Ingress uses sg-0abc"), sent
+// with the resource as [Upsert.Keys], the complete set each time. The history never sees two plugins name each other: a resource of one plugin
+// refers to a value, and the history joins it to the resource of another plugin, in another environment, that holds it. The host tells the history how, with
+// [Sink.SetKeyLinkRules]: a link is made only by a rule of the kind of key and the relationship of the reference, and the rule says the sense and the
+// strength of the link.
+//
+// The history joins the keys when it reads, and writes no link. A link exists for as long as the two keys it is made of are held together, so it begins when
+// the later of them began and ends when the earlier ended, and a resource that is listed again, a key that goes, a resource that is recreated or removed and a
+// rule that is replaced leave nothing to repair. A reference to a value that no resource holds links nothing, a resource is never linked to itself, and
+// a link to a resource that the allow list leaves out does not exist for the read. A read that crosses links says so ([NeighbourhoodQuery.Links], and the
+// same of a path, of changes, of a diff and of a statement): it follows each as it follows an edge, in its sense, and returns it among the links of its answer with
+// [Link.Via], so that a link that keys made says what joined its two ends. A read that does not say so sees declared edges alone. A statement follows the link in the
+// direction it is held in, from the resource that refers to the one that holds the value, as a pattern follows an edge, and its answer says the sense and what joined the ends
+// (see "What a statement answers"). A link may join a resource to one of any environment that Allow holds, and a key that expired with the history of one of them
+// makes no link, so a neighbourhood, a path, changes or a diff that crosses links depends on the start of the history of every environment that Allow holds, and not on
+// its root's alone: it says [Coverage.BeforeHistoryStart] when its instant lies before the latest of those starts, whether or not a resource of that environment is
+// returned, names it as [Coverage.HistoryStart], and tells the start of no environment that Allow leaves out. A key is not a part of a
+// version: a change of keys alone opens no version, and is told as a [KeyChange], in the changes of the resource that carries it, in the feed of its
+// population and in [Reader.KeyChanges]. A resource is found by a key it carries with [FindQuery.Key], across environments. The rules that join keys are kept
+// with the history, as the cap of an environment is: see [Sink.SetKeyLinkRules].
+//
+// # Paths, differences and feeds
+//
+// [Reader.Path] is the shortest chain of relationships between two resources at an instant, each crossed in its sense or either way, in at most
+// [MaxPathHops] steps. [Reader.Diff] is the net of the changes of a resource and its neighbours between two instants: what exists at one and not at the
+// other, and what exists at both in another form, and nothing that came and went between them. [Reader.PopulationChanges] is the changes of whole populations
+// in a window, in pages that hold every change of the window once, whichever resource or relationship or key it was of: the read that a watch makes when
+// [EventCommitted] names a population. [Reader.PopulationActionRuns] is the same for action runs, in a cursor of its own, windowed and ordered by the instant the sink
+// recorded each run ([ActionRun.Recorded]), which is the clock that the changes are stamped with and not the host's time of finishing, so that the changes and the runs
+// of a window can be merged by instant and the two feeds of one window tile. A run that was kept from before the sink stamped runs takes its Finished for the stamp when
+// the history is opened, below every stamp given after (see [ActionRun.Recorded]). A window is after its start and up to its end in every one of them, so that the window that begins where
+// another ended misses nothing and repeats nothing. A window that has no end of its own is fixed by its first page, in the feed of runs as in every other: it ends at the
+// Settled of that page, and the cursor carries the instant, so that a change that commits late, stamped before the place the pages have reached, and a run that is recorded
+// while the pages are read, are in the window that follows, and no page of the one that is being read skips them or tells them again (see [PopulationChangesQuery]).
+//
+// # How large an environment may grow
+//
+// An environment may be given a cap ([Maintenance.SetCap]), a number of bytes that its history may hold, and [Info.Environments] says what each holds against
+// it. At the cap the oldest history of the environment expires first, and nothing else gives way: a write is never refused, delayed or dropped for the
+// cap, the live state is never deleted for it, and the cap touches no other environment. An environment whose live state alone is over its cap says so. The history
+// does it by itself, tells the windows with [EventCommitted] as an expiry does, and says in the answers to reads that the history now starts later. The cap is
+// kept with the history, and survives Close and the opening of the history again. It counts the recorded graph of the environment ([EnvironmentUsage.UsedBytes]), and
+// not its action runs, which have a journal and an age of their own, nor the coverage of its populations, which an expiry keeps.
+//
+// The cap of an environment is the history's, and the size limit of the whole history is the host's. The host keeps its own trim, which reads [Usage] and, over its limit,
+// asks [Maintenance.Expire] for a horizon that expires the oldest share of every environment together, one that has no cap or is within its own included. It stays the host's
+// until the caps of the history replace it, and until then it is the known exception to the rule that no other environment is touched. [Info.Environments], like
+// [Info.Horizons], lists an environment only while the history holds it for a read, which it does not while a pass of [Maintenance.Clear] clears it, and the host tells a connection
+// the usage of an environment, as it tells its horizon, only while the connection reaches a population of it.
+//
 // # What a statement answers
 //
 // A statement is the one read whose answer the host does not build: the implementation runs the text a person wrote and returns the
@@ -128,9 +183,12 @@
 // own, translating it is its duty, and the envelope says:
 //
 //   - A relationship as the host declared it: its name in "type" ([Edge.Relationship]), its label in "label" ([Edge.Label], text with
-//     no control character) and its sense in "inverse" ([Edge.Inverse]), true when the relationship reads from "dst" to "src". Neither
-//     the name nor the label carries the sense. An implementation that presents every edge in the sense it reads in says "inverse" for
-//     none.
+//     no control character) and its sense in "sense" ([Edge.Sense]): "forward" when the relationship reads from "src" to "dst", "inverse" when
+//     it reads from "dst" to "src", and "symmetric" when it reads both ways, so that neither end is the one it reads from. "inverse" says it too as a
+//     bool, true exactly when the sense is "inverse", and a reader that knows no third value takes a symmetric relationship for one that reads from "src" to "dst". An
+//     envelope that leaves "sense" out says it by "inverse" alone, and one that gives both is refused when they disagree ([StatementResult.Validate]). Neither
+//     the name nor the label carries the sense. An implementation that presents every edge in the sense it reads in says "forward" for the ones that read one way,
+//     and "symmetric" for those that read both.
 //   - A label whose value the host does not record ([Upsert.WithheldLabels]) as the cell {"withheld": true}, and as a key of
 //     "withheld_labels" of its node. Never as a value of "labels", and never as a text: it is a label recorded by name only.
 //   - The value of a label that the host records as text with no control character ([ValidLabelValue]).
@@ -156,8 +214,15 @@
 // the state is current), "labels" (the labels whose values are recorded), "withheld_labels" (the keys of the labels recorded by name
 // only) and "attrs". A node with no "valid_from" is a node that the history holds no state of at the instant, which a relationship
 // names: the node of a neighbourhood that is [Node.Unresolved]. An edge has "src" and "dst" (the ids of its nodes) and "src_ref" and
-// "dst_ref" (their refs), "type", "label", "inverse", "valid_from" and "valid_to". An edge reads from "src" to "dst" unless
-// "inverse" is true.
+// "dst_ref" (their refs), "type", "label", "sense", "inverse", "via", "valid_from" and "valid_to". An edge reads from "src" to "dst" when its
+// sense is "forward", from "dst" to "src" when it is "inverse", and both ways when it is "symmetric".
+//
+// A link that keys made is an edge of the graph when the statement asks for it ([StatementQuery.Links]), and a statement that does not ask follows the relationships
+// that resources declared alone. Such an edge is held, as a [Link] is, by the resource that refers to the value: "src" and "src_ref" name it, "dst" and "dst_ref"
+// name the resource that holds the value, whatever the sense of the rule, which "sense" and "inverse" say as they say it of a declared edge, and a pattern crosses
+// it in that held direction, from "src" to "dst", as it crosses a declared edge. "via" says what joined its two ends, {"kind", "value", "rule", "strength"}: the kind and the
+// value of the key, the name of the rule ([KeyLinkRule.Name]) and how sure it is ([LinkVia]). It is absent on an edge that a resource declared, and the host
+// refuses one that names no kind, value or rule, or a strength that is none ([StatementResult.Validate]).
 //
 // An instant of a node or an edge may be only a bound. The history notices a change that happened while nobody observed at the first
 // listing after the gap, and its true time lies in the gap ([Version.FromGap]). So a node and an edge may carry "valid_from_gap" and
@@ -182,6 +247,10 @@
 // known to hold a bound, which is not known to hold none while "scan" is named. An instant that is a fact of the resource (a
 // timestamp attribute) is exact, and sets nothing.
 //
+// A statement answers with the cost of its plan ([StatementResult.Cost]) as well as the envelope: what it may cost is known from its text and
+// the bounds of the request before anything is read, so a request that asks to explain the statement answers with its plan and its cost and reads nothing
+// of the history, and a run never exceeds the cost that an explanation gave.
+//
 // The meta says how far to trust the answer, in terms that do not need the implementation's words: "as_of" (the instant the answer is
 // as of, which is the time of the statement when "live" is true), "live", "complete", "truncated" (the bounds that cut it, as names:
 // "depth", "nodes", "edges", "fan_out", "rows", "scan"), "cuts" (each bound that stopped an operation: "op", "causes", "effect", which
@@ -197,7 +266,8 @@
 //
 // Every answer says, in Settled, the instant up to which it is complete for the populations of the Allow list of its call: every frame
 // the sink was given for any of those populations and stamped at or before that instant had been committed, or dropped as [EventRelist]
-// tells, before the answer was read. So the answer holds, for those populations, everything that was recorded as having happened up to
+// tells, and so had every action run that links a resource of one of them and was recorded ([ActionRun.Recorded]) at or before it, before the
+// answer was read. So the answer holds, for those populations, everything that was recorded as having happened up to
 // Settled, and nothing recorded later can add to what happened at or before it: a read of an instant at or before Settled is final
 // (until the history is redacted, expired or cleared), and a read of a later instant may still change when the frames the sink holds
 // are written. An implementation takes the instant before it begins to read, never after: an instant taken after the read began would
@@ -218,9 +288,12 @@
 //
 // # When the history changed, and how promptly it is written
 //
-// [EventCommitted] tells the host that frames were committed, and which populations they changed, without an instant, at least once
-// and in no order: the rules are those of the constant. The host turns it into one signal for each connection that observes a named
-// population, and the window reads again. It is the only way a window learns of a change that no call of its own made, so an
+// [EventCommitted] tells the host that frames were committed, and which populations they changed, at least once and in no order: the rules
+// are those of the constant. It carries the instant its commit is complete up to ([Event.At]), in the clock of the history, so that a read of the changes of the
+// populations it names whose window ends there holds them all. That instant belongs to the history as a whole and is not per reach: it says nothing of what any caller
+// may read, and it is not the Settled of an answer, which is per call and per list. The host never forwards it to a caller, which would learn from it that
+// something it may not read changed. It turns the event into one signal for each connection that observes a named population, and the window reads again, and
+// ends the windows it reads at the Settled of its own answers. It is the only way a window learns of a change that no call of its own made, so an
 // implementation that never sends it leaves every window showing what it read last.
 //
 // [Promptness] is how soon the sink commits what the host reports: [PromptnessLive], the default, as soon as it can, or

@@ -853,8 +853,8 @@ func TestGraphHistoryHoldsEveryRequestToItsBounds(t *testing.T) {
 			_, err := fixture.service.History(ctx, GraphHistoryRequest{Target: noConnection})
 			return err
 		},
-		"a page over 500 versions": func() error {
-			_, err := fixture.service.History(ctx, GraphHistoryRequest{Target: target, Limit: 501})
+		"a page over the most versions the host serves": func() error {
+			_, err := fixture.service.History(ctx, GraphHistoryRequest{Target: target, Limit: graphHistoryMaxVersions + 1})
 			return err
 		},
 		"a negative page": func() error {
@@ -1013,7 +1013,7 @@ func TestGraphHistoryHoldsEveryRequestToItsBounds(t *testing.T) {
 func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
-		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, graphhistory.MaxHistoryVersions)}, nil
+		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, graphHistoryMaxVersions)}, nil
 	}
 	fixture.backend.neighbourhood = func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error) {
 		return graphhistory.NeighbourhoodResult{Nodes: []graphhistory.Node{{Ref: historyRef("web-0")}}}, nil
@@ -1030,9 +1030,9 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 	fixture.service.reach, _ = historyReach("web-0")
 	ctx := context.Background()
 
-	history, err := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0"), Limit: graphhistory.MaxHistoryVersions})
+	history, err := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0"), Limit: graphHistoryMaxVersions})
 	require.NoError(t, err)
-	assert.Len(t, history.Versions, graphhistory.MaxHistoryVersions)
+	assert.Len(t, history.Versions, graphHistoryMaxVersions)
 	_, err = fixture.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{
 		Target: historyTarget("web-0"), Up: graphhistory.MaxNeighbourhoodDepth, Down: graphhistory.MaxNeighbourhoodDepth,
 		MaxNodes: graphhistory.MaxNeighbourhoodNodes, Relationships: make64Relationships(),
@@ -1056,6 +1056,32 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// The seam holds pages of a thousand versions, and the host serves the five hundred that its binding says, in the generated types and in the runtime of the window, until the binding
+// is generated again: a request for more is refused before the history is asked, whatever the seam would hold, and so is an answer of more.
+func TestGraphHistoryServesNoMoreVersionsThanItsBindingSays(t *testing.T) {
+	const bound = 500
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, bound)}, nil
+	}
+	fixture.service.reach, _ = historyReach("web-0")
+	ctx := context.Background()
+
+	served, err := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0"), Limit: bound})
+	require.NoError(t, err)
+	assert.Len(t, served.Versions, bound)
+	reads := fixture.backend.readCount()
+	_, err = fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0"), Limit: bound + 1})
+	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err), "a page of more versions than the binding says is refused, though the seam would hold it")
+	assert.Equal(t, reads, fixture.backend.readCount(), "and the history is not asked")
+
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, bound+1)}, nil
+	}
+	_, err = fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0"), Limit: bound})
+	assert.Equal(t, "INTERNAL", codeOf(t, err), "an answer of more versions than the binding says is the fault of the history")
+}
+
 func make64Relationships() []string {
 	relationships := make([]string, graphhistory.MaxRelationshipFilters)
 	for i := range relationships {
@@ -1067,7 +1093,7 @@ func make64Relationships() []string {
 func TestGraphHistoryRefusesAnAnswerLargerThanTheRequestAllowed(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
-		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, graphhistory.MaxHistoryVersions+1)}, nil
+		return graphhistory.HistoryResult{Versions: make([]graphhistory.Version, graphHistoryMaxVersions+1)}, nil
 	}
 	fixture.backend.coverage = func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
 		return graphhistory.CoverageResult{Coverage: graphhistory.Coverage{Unobserved: make([]graphhistory.Population, graphhistory.MaxUnobserved+1)}}, nil

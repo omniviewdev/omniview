@@ -18,6 +18,7 @@ func (u unavailable) Info(context.Context) (Info, error) {
 	var info Info
 	info.Reason = u.reason
 	info.Horizons = []Horizon{}
+	info.Environments = []EnvironmentUsage{}
 	info.Settings = []Setting{}
 	return info, nil
 }
@@ -30,8 +31,16 @@ func (u unavailable) ActionRuns(context.Context, ActionRunsQuery) (ActionRunsRes
 	return ActionRunsResult{}, u.err()
 }
 
+func (u unavailable) PopulationActionRuns(context.Context, PopulationActionRunsQuery) (PopulationActionRunsResult, error) {
+	return PopulationActionRunsResult{}, u.err()
+}
+
 func (u unavailable) Neighbourhood(context.Context, NeighbourhoodQuery) (NeighbourhoodResult, error) {
 	return NeighbourhoodResult{}, u.err()
+}
+
+func (u unavailable) Path(context.Context, PathQuery) (PathResult, error) {
+	return PathResult{}, u.err()
 }
 
 func (u unavailable) Find(context.Context, FindQuery) (FindResult, error) {
@@ -40,6 +49,18 @@ func (u unavailable) Find(context.Context, FindQuery) (FindResult, error) {
 
 func (u unavailable) Changes(context.Context, ChangesQuery) (ChangesResult, error) {
 	return ChangesResult{}, u.err()
+}
+
+func (u unavailable) Diff(context.Context, DiffQuery) (DiffResult, error) {
+	return DiffResult{}, u.err()
+}
+
+func (u unavailable) PopulationChanges(context.Context, PopulationChangesQuery) (ChangesResult, error) {
+	return ChangesResult{}, u.err()
+}
+
+func (u unavailable) KeyChanges(context.Context, KeyChangesQuery) (KeyChangesResult, error) {
+	return KeyChangesResult{}, u.err()
 }
 
 func (u unavailable) Coverage(context.Context, CoverageQuery) (CoverageResult, error) {
@@ -57,6 +78,8 @@ func (u unavailable) Catalog(context.Context, CatalogQuery) (CatalogResult, erro
 func (u unavailable) EnsureEnvironment(context.Context, EnvironmentSpec) (Environment, error) {
 	return "", u.err()
 }
+
+func (u unavailable) SetKeyLinkRules(context.Context, []KeyLinkRule) error { return u.err() }
 
 func (u unavailable) RecordActionRun(context.Context, ActionRun) error { return u.err() }
 
@@ -82,4 +105,5 @@ func (u unavailable) Redact(context.Context, RedactRequest) (RedactResult, error
 func (u unavailable) Clear(context.Context, ClearRequest) (ClearResult, error) {
 	return ClearResult{}, u.err()
 }
-func (u unavailable) Compact(context.Context) error { return u.err() }
+func (u unavailable) SetCap(context.Context, CapRequest) error { return u.err() }
+func (u unavailable) Compact(context.Context) error            { return u.err() }

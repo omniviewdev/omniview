@@ -24,7 +24,7 @@ func sentenceEdgeOrigins(t T, harness Harness) {
 	allow := []graphhistory.Population{widgets, gadgets}
 	w0, g0 := ref(widgets, nameW0), ref(gadgets, nameG0)
 	const first, second = "first", "second"
-	declares := func(origin string) graphhistory.Edge { return edgeFrom(origin, w0, relUses, false) }
+	declares := func(origin string) graphhistory.Edge { return edgeFrom(origin, w0, relUses, graphhistory.SenseForward) }
 	k.list(widgets, upsert("", nameW0, "1"))
 	k.list(gadgets, declaredBy(linked("", nameG0, "1", declares(first)), first))
 	k.settle()
@@ -72,13 +72,13 @@ func sentenceEdgeRecreation(t T, harness Harness) {
 	allow := []graphhistory.Population{widgets, gadgets}
 	w0 := ref(widgets, nameW0)
 	k.list(widgets, upsert("", nameW0, "1"))
-	k.list(gadgets, incarnate(linked("", nameG0, "1", edgeTo(w0, relOwns, true)), "object-1"))
+	k.list(gadgets, incarnate(linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse)), "object-1"))
 	k.settle()
 	begin := k.b.Clock()
 	k.pass()
 
 	// The name comes back as another object, which declares the same relationship that the one before it did.
-	k.give(gadgets, []graphhistory.Upsert{incarnate(linked("", nameG0, "1", edgeTo(w0, relOwns, true)), "object-2")})
+	k.give(gadgets, []graphhistory.Upsert{incarnate(linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse)), "object-2")})
 	k.settle()
 	end := k.b.Clock()
 	versions := k.history(allow, gadgets, nameG0).Versions

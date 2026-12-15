@@ -114,6 +114,10 @@ func sentenceCoverageReads(t T, harness Harness) {
 		!window.Coverage.Partial || !found.Coverage.Partial {
 		t.Errorf("reads as of the largest instant of a population that is not observed say that they are not partial: %+v, %+v, %+v", hood.Coverage, window.Coverage, found.Coverage)
 	}
+	// A window that begins after the largest instant holds no instant, so it judges none: the gap in the observation lies before it, and is not its gap.
+	if beyond, feed := k.changes(allow, w0, 0, 0, largest, "", 0, ""), k.feed(allow, allow, largest, ""); beyond.Coverage.Partial || feed.Coverage.Partial {
+		t.Errorf("a window that begins at the largest instant says that it is partial for a gap before it: %+v, %+v", beyond.Coverage, feed.Coverage)
+	}
 	k.snapshot(widgets, nameW0)
 	k.settle()
 
@@ -178,7 +182,7 @@ func sentenceCatalogCounts(t T, harness Harness) {
 	allow := []graphhistory.Population{widgets, gadgets}
 	w0, w1 := ref(widgets, nameW0), ref(widgets, nameW1)
 	k.list(widgets, upsert("", nameW0, "1"), upsert("", nameW1, "1"), upsert("", "w-2", "1"))
-	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, true), edgeTo(w1, "uses", false)))
+	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse), edgeTo(w1, "uses", graphhistory.SenseForward)))
 	k.settle()
 	k.give(widgets, nil, remove("", "w-2"))
 	k.settle()
@@ -196,7 +200,7 @@ func sentenceCatalogCounts(t T, harness Harness) {
 		entries []graphhistory.CatalogEntry
 		counts  map[string]int
 	}{
-		"the types":         {catalog.Types, map[string]int{"gadgets": 1, typeWidgets: widgetsRecorded}},
+		"the types":         {catalog.Types, map[string]int{typeGadgets: 1, typeWidgets: widgetsRecorded}},
 		"the relationships": {catalog.Relationships, map[string]int{relOwns: 1, relUses: 1}},
 		"the label keys":    {catalog.LabelKeys, map[string]int{labelRev: labelledResources}},
 	} {
@@ -236,6 +240,23 @@ func sentenceSettledEveryReadKeepsOn(t T, harness Harness) {
 			result, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name", 0)
 			k.must("Statement", err)
 			return result.Settled
+		},
+		"Path": func() graphhistory.Instant {
+			return k.path(graphhistory.PathQuery{
+				From: w0, To: w0, Direction: graphhistory.PathDown, At: "", MaxHops: 0, Relationships: nil, Links: false, Allow: allow,
+			}).Settled
+		},
+		"Diff": func() graphhistory.Instant {
+			return k.diff(allow, w0, graphhistory.InstantFromMicros(1), "", false).Settled
+		},
+		"PopulationChanges": func() graphhistory.Instant {
+			return k.feed(allow, []graphhistory.Population{widgets}, "", "").Settled
+		},
+		"KeyChanges": func() graphhistory.Instant { return k.keyChanges(allow, nil, "", "", 0, "").Settled },
+		"PopulationActionRuns": func() graphhistory.Instant {
+			runs, err := k.b.PopulationActionRuns(k.ctx, runsOf([]graphhistory.Population{widgets}, allow))
+			k.must("PopulationActionRuns", err)
+			return runs.Settled
 		},
 	}
 	// The instant never goes back from one call to the next for one list, whichever read gives it: one instant is kept for every read.

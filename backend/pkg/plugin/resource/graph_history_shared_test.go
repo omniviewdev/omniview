@@ -110,7 +110,7 @@ func (h *sharedHistory) keep(population graphhistory.Population, upserts []graph
 		h.nodes[holder] = upsert
 		h.links = slices.DeleteFunc(h.links, func(link sharedLink) bool { return link.holder == holder })
 		for _, edge := range upsert.Edges {
-			h.links = append(h.links, sharedLink{holder: holder, target: edge.Target, relationship: edge.Relationship, inverse: edge.Inverse, label: edge.Label})
+			h.links = append(h.links, sharedLink{holder: holder, target: edge.Target, relationship: edge.Relationship, inverse: edge.Sense == graphhistory.SenseInverse, label: edge.Label})
 		}
 	}
 	for _, remove := range removes {
@@ -240,7 +240,7 @@ func (h *sharedHistory) Neighbourhood(_ context.Context, query graphhistory.Neig
 			continue
 		}
 		result.Nodes = append(result.Nodes, graphhistory.Node{Ref: far, Depth: depth, State: graphhistory.NodeLive, Incarnation: upsert.Incarnation})
-		result.Links = append(result.Links, graphhistory.Link{Source: link.holder, Target: link.target, Relationship: link.relationship, Inverse: link.inverse, Label: link.label, From: "1700000000000001"})
+		result.Links = append(result.Links, graphhistory.Link{Source: link.holder, Target: link.target, Relationship: link.relationship, Sense: graphEdgeSense(link.inverse), Label: link.label, From: "1700000000000001"})
 	}
 	return result, nil
 }
@@ -259,7 +259,7 @@ func (h *sharedHistory) Changes(_ context.Context, query graphhistory.ChangesQue
 		result.Nodes = append(result.Nodes, graphhistory.NodeChange{Kind: graphhistory.ChangeAdded, At: "1700000000000001", Ref: far})
 		result.Links = append(result.Links, graphhistory.LinkChange{
 			Kind: graphhistory.ChangeAdded, At: "1700000000000001",
-			Link: graphhistory.Link{Source: link.holder, Target: link.target, Relationship: link.relationship, Inverse: link.inverse, Label: link.label, From: "1700000000000001"},
+			Link: graphhistory.Link{Source: link.holder, Target: link.target, Relationship: link.relationship, Sense: graphEdgeSense(link.inverse), Label: link.label, From: "1700000000000001"},
 		})
 	}
 	return result, nil

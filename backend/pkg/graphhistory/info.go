@@ -45,8 +45,10 @@ func (p Promptness) Valid() bool { return p == PromptnessLive || p == Promptness
 
 // Info is what a host learns of the history before it asks for any of it. It is about the history as a whole and carries no allow
 // list: the host decides what of it a caller is told. The size and the settings are the whole history's and are for the person; the
-// horizon of an environment is told to a connection only while that connection reaches a population of the environment, because
-// the environment is shared by every connection to the same system and a connection that reads none of it is told nothing of it.
+// horizon of an environment and what it holds against its cap are told to a connection only while that connection reaches a population of the
+// environment, because the environment is shared by every connection to the same system and a connection that reads none of it is told nothing of it.
+// The history lists neither for an environment that a pass of [Maintenance.Clear] is clearing, which reads as one that the history does not hold until
+// the pass ends or is abandoned.
 type Info struct {
 	// Available is true when reads and writes can be served. When it is false, Reason says why, and no other field
 	// is set.
@@ -58,8 +60,13 @@ type Info struct {
 	Version string `json:"version,omitempty"`
 	// Usage says how large the history is.
 	Usage Usage `json:"usage"`
-	// Horizons says, for each environment, how far back the history reaches.
+	// Horizons says, for each environment, how far back the history reaches. An environment that a pass of [Maintenance.Clear] is clearing has none.
 	Horizons []Horizon `json:"horizons"`
+	// Environments says, for each environment that holds history or has a cap, how much it holds against its cap, in order of environment. The figure
+	// is what the history says of itself at the call, from what it keeps as it writes and expires, and never from the disk. An environment that a pass of
+	// [Maintenance.Clear] is clearing is not listed, as it has no horizon, and the host tells a connection the entry of an environment only while the connection reaches
+	// a population of it, as it tells the horizon. See [Maintenance.SetCap].
+	Environments []EnvironmentUsage `json:"environments"`
 	// Settings lists what the implementation runs with, as pairs of a name and a value, for a person to read.
 	Settings []Setting `json:"settings"`
 	// Promptness is the level the sink commits with now: [PromptnessLive] until the host sets another. It is set whenever

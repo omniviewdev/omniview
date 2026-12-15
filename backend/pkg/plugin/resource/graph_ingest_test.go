@@ -173,6 +173,8 @@ func (s *ingestSink) EnsureEnvironment(_ context.Context, spec graphhistory.Envi
 	return "env-1", nil
 }
 
+func (s *ingestSink) SetKeyLinkRules(context.Context, []graphhistory.KeyLinkRule) error { return nil }
+
 func (s *ingestSink) RecordActionRun(ctx context.Context, run graphhistory.ActionRun) error {
 	s.mu.Lock()
 	s.actionWrites++
@@ -183,7 +185,11 @@ func (s *ingestSink) RecordActionRun(ctx context.Context, run graphhistory.Actio
 			return err
 		}
 	}
-	if err := run.Validate(); err != nil {
+	// The sink stamps the run with the instant it commits it, and keeps it within the bounds of the history with the stamp: the longest an instant can be, which is the most
+	// bytes it adds. A run that is within the bounds without the stamp and over them with it is refused, as the sink refuses it.
+	stamped := run
+	stamped.Recorded = "9223372036854775807"
+	if err := stamped.Validate(); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -544,7 +550,7 @@ func TestIngestListsATypeThenFollowsItsChanges(t *testing.T) {
 	assert.JSONEq(t, `{"phase":"Running"}`, string(pod.Attributes))
 	require.Len(t, pod.Edges, 1)
 	assert.Equal(t, graphhistory.Edge{
-		Relationship: "runs_on", Inverse: false, Label: "label of runs_on", Origin: pod.EdgeOrigins[0],
+		Relationship: "runs_on", Sense: graphhistory.SenseForward, Label: "label of runs_on", Origin: pod.EdgeOrigins[0],
 		Target: graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"},
 	}, pod.Edges[0])
 

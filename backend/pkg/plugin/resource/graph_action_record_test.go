@@ -444,6 +444,75 @@ func TestGraphActionRunBoundsReceiptCountAndEscapedBytes(t *testing.T) {
 	assert.Less(t, len(runs[1].Links), 769, "JSON expansion reached the byte bound before the link bound")
 }
 
+// The sink stamps a run with the instant at which it records it, and the stamp is part of the run once it is kept, so the budget that the host builds a run to has to
+// count it. The run here is built to the bound to the byte: the links take the budget in steps of the most that a link takes, then of a medium link, and the last link takes what is left.
+func TestGraphActionRunBuiltToTheByteBoundFitsOnceTheSinkHasStampedIt(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	node, _ := actionGraphSources(t, rig)
+	observer := rig.ingest.BindActionRun(t.Context(), actionGraphStart(rig, node.request.Target, "to-the-bound"))
+	require.NotNil(t, observer)
+	built, ok := observer.(*graphActionRun)
+	require.True(t, ok)
+
+	// A link of a name of n bytes of plain text takes base+n bytes, and one of the characters that JSON escapes to six bytes takes six for each.
+	linkBytes := func(name string) int {
+		return graphhistory.ActionLink{
+			Node: graphhistory.Ref{Environment: built.environment, Type: "pods", Scope: "", Name: name}, Incarnation: "uid",
+			Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted,
+		}.EncodedBytes()
+	}
+	base := linkBytes("")
+	longest := base + graphhistory.MaxNameBytes + 1 // the most that a link of plain text takes, with the comma that comes before it
+	rig.ingest.actions.mu.Lock()
+	left := graphhistory.MaxActionRunBytes - built.bytes
+	rig.ingest.actions.mu.Unlock()
+
+	var names []string
+	take := func(name string) {
+		names = append(names, name)
+		left -= linkBytes(name) + 1
+	}
+	escaped := func(i int) string { return fmt.Sprintf("%s%05d", strings.Repeat("&", 500), i) }
+	for i := 0; left > linkBytes(escaped(i))+1+longest; i++ {
+		take(escaped(i))
+	}
+	for i := 0; left > longest; i++ {
+		take(fmt.Sprintf("%0256d", i))
+	}
+	last := left - 1 - base
+	require.True(t, last >= 1 && last <= graphhistory.MaxNameBytes, "the last link takes what is left: %d bytes of name", last)
+	take(strings.Repeat("z", last))
+	require.Zero(t, left)
+
+	var seq sdkaction.AffectedSequence
+	sequence := uint32(1)
+	const batch = 16
+	for first := 0; first < len(names); first += batch {
+		var frame []sdkaction.AffectedResource
+		for _, name := range names[first:min(first+batch, len(names))] {
+			frame = append(frame, sdkaction.AffectedResource{Type: "pods", ID: name, Incarnation: "uid", Disposition: sdkaction.DispositionAccepted})
+		}
+		actionGraphFrame(t, &seq, observer, sdkaction.AffectedFrame{Sequence: sequence, Resources: frame})
+		sequence++
+	}
+	actionGraphFrame(t, &seq, observer, sdkaction.AffectedFrame{Sequence: sequence, Final: true})
+	rig.ingest.actions.mu.Lock()
+	spent, incomplete := built.bytes, built.run.Incomplete
+	rig.ingest.actions.mu.Unlock()
+	require.Equal(t, graphhistory.MaxActionRunBytes, spent, "the budget of the run is spent to the byte")
+	require.False(t, incomplete, "no link was left out for want of room")
+	observer.Finish(sdkaction.OutcomeSucceeded)
+	shutdownActionGraph(t, rig.ingest)
+
+	runs, _ := rig.sink.actions()
+	require.Len(t, runs, 1, "a sink that stamps the run keeps a run that was built to the bound")
+	stamped := runs[0]
+	stamped.Recorded = "9223372036854775807"
+	require.NoError(t, stamped.Validate())
+	assert.LessOrEqual(t, stamped.EncodedBytes(), graphhistory.MaxActionRunBytes)
+	assert.Greater(t, stamped.EncodedBytes(), graphhistory.MaxActionRunBytes-64, "the run was built to the bound")
+}
+
 func TestGraphActionShutdownClosesOpenObserversWithoutGuessingOutcome(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	node, _ := actionGraphSources(t, rig)

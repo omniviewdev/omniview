@@ -467,7 +467,7 @@ func TestGraphHistoryChangesAndVersionsSayWhenAChangeWasFoundAfterAGap(t *testin
 			},
 			Links: []graphhistory.LinkChange{{
 				Kind: graphhistory.ChangeRemoved, At: "1700000000000009", AtGap: "1700000000000005",
-				Link: graphhistory.Link{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Inverse: true, From: "1700000000000001", To: "1700000000000009"},
+				Link: graphhistory.Link{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Sense: graphhistory.SenseInverse, From: "1700000000000001", To: "1700000000000009"},
 			}},
 			Truncation: graphhistory.Cut(graphhistory.CauseScan),
 		}, nil

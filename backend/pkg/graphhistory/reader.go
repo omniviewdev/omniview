@@ -11,7 +11,7 @@ const (
 	// DefaultHistoryVersions is the page size of a history that leaves Limit at zero.
 	DefaultHistoryVersions = 50
 	// MaxHistoryVersions is the most versions one page of a history holds.
-	MaxHistoryVersions = 500
+	MaxHistoryVersions = 1000
 	// MaxNeighbourhoodDepth is the deepest a neighbourhood goes, in each direction.
 	MaxNeighbourhoodDepth = 5
 	// MaxNeighbourhoodNodes is the most nodes a neighbourhood holds, the root included. A neighbourhood that leaves
@@ -21,15 +21,17 @@ const (
 	MaxRelationshipFilters = 64
 	// DefaultChangeEntries is the page size of changes that leaves Limit at zero.
 	DefaultChangeEntries = 200
-	// MaxChangeEntries is the most entries one page of changes holds, nodes and links together.
+	// MaxChangeEntries is the most entries one page of changes holds, nodes, links and keys together. It is also the most entries a diff holds.
 	MaxChangeEntries = 1000
 	// DefaultFindResults is the page size of a find that leaves Limit at zero.
 	DefaultFindResults = 50
 	// MaxFindResults is the most resources one page of a find holds.
 	MaxFindResults = 250
-	// MaxCursorBytes is the longest cursor. It is long enough to hold the longest scope key and the longest name of a
+	// MaxFindLabels is the most labels a find may name.
+	MaxFindLabels = 16
+	// MaxCursorBytes is the longest cursor. It is long enough to hold the longest environment handle, resource type, scope key and name of a
 	// resource, which a find continues from, with room for what an implementation adds.
-	MaxCursorBytes = 2*MaxNameBytes + 128
+	MaxCursorBytes = 4*MaxNameBytes + 128
 	// MaxUnobserved is the most populations a [Coverage] lists as not observed.
 	MaxUnobserved = 100
 	// MaxCoverageGaps is the most gaps one population of a coverage result lists.
@@ -46,6 +48,10 @@ const (
 	MaxStatementParamsBytes = 16 << 10
 	// MaxStatementRows is the most rows a statement returns. A statement that leaves MaxRows at zero gets 1000.
 	MaxStatementRows = 10_000
+	// MaxPathHops is the most relationships a path crosses. A path that leaves MaxHops at zero is held to this many.
+	MaxPathHops = 6
+	// MaxPathNodes is the most resources a search for a path examines. A search that this bound ends before it found a path says so.
+	MaxPathNodes = 1000
 )
 
 // Reader answers the reads of the history. Every call carries a context with a deadline, and returns when it ends.
@@ -72,14 +78,29 @@ type Reader interface {
 	// or require the resource to still exist. An unauthorized root or unknown or clearing environment is [ErrNotFound].
 	// An error returns no rows or continuation, never part of a page.
 	ActionRuns(ctx context.Context, query ActionRunsQuery) (ActionRunsResult, error)
+	// PopulationActionRuns pages the terminal action attempts that link resources of populations, in order of time over a window, with a cursor
+	// of its own. See [PopulationActionRunsQuery].
+	PopulationActionRuns(ctx context.Context, query PopulationActionRunsQuery) (PopulationActionRunsResult, error)
 	// Neighbourhood returns the resources around one resource, in both directions, as of an instant or now.
 	Neighbourhood(ctx context.Context, query NeighbourhoodQuery) (NeighbourhoodResult, error)
-	// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope key
-	// and name, a page at a time. See [FindQuery].
+	// Path returns the shortest chain of relationships between two resources, as of an instant or now. See [PathQuery].
+	Path(ctx context.Context, query PathQuery) (PathResult, error)
+	// Find returns the resources that hold a key or a name, carry labels or have a name that begins with a prefix, as of an instant or now,
+	// in order of environment, type, scope key and name, a page at a time. See [FindQuery].
 	Find(ctx context.Context, query FindQuery) (FindResult, error)
 	// Changes returns what changed in a window among one resource and its neighbours, as slim entries. See
 	// [ChangesQuery] for what the neighbours are, in time.
 	Changes(ctx context.Context, query ChangesQuery) (ChangesResult, error)
+	// Diff returns what differs between two instants among one resource and its neighbours: the net of the changes between them. See
+	// [DiffQuery].
+	Diff(ctx context.Context, query DiffQuery) (DiffResult, error)
+	// PopulationChanges returns what changed in a window in the resources of populations, in order of time and a page at a time: the feed that
+	// a watch reads. See [PopulationChangesQuery].
+	PopulationChanges(ctx context.Context, query PopulationChangesQuery) (ChangesResult, error)
+	// KeyChanges returns the keys that began or ended in a window, of the resources the allow list holds, in order of time and a page at a
+	// time: the feed that wakes a watch on a link when a resource of another plugin gains or loses the key that the link is made of. See
+	// [KeyChangesQuery].
+	KeyChanges(ctx context.Context, query KeyChangesQuery) (KeyChangesResult, error)
 	// Coverage returns, for the populations a query names, or for those it finds when it names none, since when each
 	// has been observed and when it was not, within a window. See [CoverageQuery].
 	Coverage(ctx context.Context, query CoverageQuery) (CoverageResult, error)
@@ -109,7 +130,8 @@ type Coverage struct {
 	// is the start of its history. A read that reaches before the first observation of a population its answer depends on
 	// ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
 	// the first instant from which every population it depends on has a history. It is set whenever it is known, and always
-	// when BeforeHistoryStart is.
+	// when BeforeHistoryStart is. A read depends on the populations that its allow list holds and on no other: where the history of a population that
+	// the list leaves out starts is told by no read, however late that population began recording, and does not move HistoryStart or set BeforeHistoryStart.
 	HistoryStart Instant `json:"historyStart"`
 	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
 	// answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for
@@ -253,13 +275,21 @@ type NeighbourhoodQuery struct {
 	// resource to another: "owns" reads from the owner to what it owns. Down follows an edge from the resource its
 	// relationship reads from to the one it reads to, and Up follows it the other way: from a pod, Up reaches the
 	// resources that own it, and from a deployment, Down reaches the pods it owns. An edge is stored on its holder,
-	// pointing at its target, and reads from the holder to the target unless it is [Edge.Inverse], when it reads from the
-	// target to the holder. So Down crosses a stored edge from its holder to its target, and an inverse one from its
-	// target to its holder, and Up crosses each the other way.
+	// pointing at its target, and reads from the holder to the target when its sense is [SenseForward] and from the
+	// target to the holder when it is [SenseInverse]. So Down crosses a forward edge from its holder to its target, and an
+	// inverse one from its target to its holder, and Up crosses each the other way. An edge whose sense is [SenseSymmetric]
+	// reads both ways and has no end to read from: Down and Up each cross it from either of its ends, so that a resource
+	// reaches the one at the other end of it by Down and by Up alike, and is at the nearer distance (down, when both are one).
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.
 	Relationships []string `json:"relationships"`
+	// Links says whether the walk crosses the links that keys make, as it crosses the edges that resources declare: a link is followed in the
+	// sense its rule gives it, is limited by Relationships like an edge, is returned among the Links of the result with its [LinkVia], and its
+	// far end is a node of the walk. False crosses the declared edges alone. A walk that crosses links, and the path, changes and diff that cross them as it does, depend
+	// on the start of the history of every environment that Allow holds, and not on their root's alone, so that they say [Coverage.BeforeHistoryStart] for an instant before
+	// the latest of them. See [KeyLinkRule].
+	Links bool `json:"links"`
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
 	// value is lowered to it.
 	MaxNodes int `json:"maxNodes"`
@@ -318,20 +348,26 @@ type Node struct {
 }
 
 // Link is an edge as the history returns it, in the orientation it was stored: from the resource that holds it to its
-// target. Inverse says which way its relationship reads.
+// target. Sense says which way its relationship reads. A link that keys made is returned in the same form: the resource that refers
+// holds it, and Via says what joined the two.
 type Link struct {
 	Source Ref `json:"source"`
 	Target Ref `json:"target"`
 	// Relationship is the name the edge was stored under, unchanged from [Edge.Relationship].
 	Relationship string `json:"relationship"`
-	// Inverse is [Edge.Inverse] as it was stored: true when Relationship reads from Target to Source, against the
-	// direction of the link. Up and Down follow the link in the sense it reads in, and a view that presents it in that
-	// sense swaps the two ends of a link that is inverse.
-	Inverse bool   `json:"inverse"`
-	Label   string `json:"label"`
-	// From is the instant the edge began, and To the instant it ended, empty while it is current.
+	// Sense is [Edge.Sense] as it was stored: [SenseInverse] when Relationship reads from Target to Source, against the direction of the link, and
+	// [SenseSymmetric] when it reads both ways. Up and Down follow the link in the sense it reads in (a symmetric one from either end), and a view that
+	// presents it in that sense swaps the two ends of a link that is inverse, and keeps the stored ends of one that is symmetric, which has no end to read
+	// from. It is the sense the edge was stored with: every read that returns the edge returns it.
+	Sense Sense `json:"sense"`
+	// Label is the label of the edge as it was sent, and empty for a link that keys made.
+	Label string `json:"label"`
+	// From is the instant the edge began, and To the instant it ended, empty while it is current. A link that keys made lasts as long as both
+	// of the keys do: it begins when the later of them began and ends when the earlier of them ended.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
+	// Via is set on a link that keys made, and says what joined the two resources. It is nil on an edge that a resource declared.
+	Via *LinkVia `json:"via"`
 }
 
 // NeighbourhoodResult is the resources around a root and the links between them.
@@ -347,32 +383,47 @@ type NeighbourhoodResult struct {
 	Settled Instant `json:"settled,omitempty"`
 }
 
-// FindQuery asks which resources of one type have a name that begins with a prefix.
+// FindQuery asks which resources match every filter it names: they hold a key, carry labels, have a name, or have a name that begins with a
+// prefix.
 //
-// The scope of the read is the resources of one type of one environment. Scope narrows it to one scope key, and when it is
-// empty the read covers every scope of the type that Allow admits, as an empty scope does in a [Population]. No whole
-// environment is a scope: no implementation can answer for one exactly. A name matches when it begins with Prefix, byte for
-// byte: there is no wildcard and no folding of case, every character stands for itself, and an empty Prefix matches every
-// name, which lists the type. A type, or a scope, that Allow leaves out is [ErrNotFound], as a root it leaves out is: the
-// host never asks that.
+// The scope of the read is the resources of one type of one environment, or, when the query names a key, labels or a name, every resource that
+// Allow admits. Environment and Type narrow the second to one environment and one type, and they may be left empty only then: a read of a prefix
+// alone, or of no filter, has no scope that no implementation can answer for exactly (no whole environment is one), and is [ErrInvalid]. Scope narrows
+// the read to one scope key, and when it is empty the read covers every scope of the type that Allow admits, as an empty scope does in a [Population].
+// A name matches Prefix when it begins with it, byte for byte: there is no wildcard and no folding of case, every character stands for itself, and an
+// empty Prefix matches every name, which lists the type. A type, an environment or a scope that the query names and that Allow leaves out is
+// [ErrNotFound], as a root it leaves out is: the host never asks that. A read that leaves them out finds what Allow admits, and never says that
+// something it left out exists.
 //
 // The read is as of At, or now when At is empty, and a match is a resource that exists then: one that was removed before At,
 // or began after it, is not found, unless IncludeRemoved asks for the resources that were removed as well. A match says how it
 // stands now (see [Match.State]), so that a read as of an instant before a resource was removed finds it, and says that it is
-// gone.
+// gone. The key and the labels of a resource are those of the state that was returned of it, as it was at the instant, or as its last state had them.
 //
-// Matches come in ascending order of scope key and then name, byte for byte, a page at a time. A cursor holds no state of the
+// Matches come in ascending order of environment, type, scope key and then name, byte for byte, a page at a time. A cursor holds no state of the
 // history: it names where the order was left, so that following Next until it is empty returns every match once. A read of the
 // state now is not a snapshot: a resource that is added or removed between two pages is found or missed according to where it
-// sorts, and none is returned twice.
+// sorts, and none is returned twice. A read that crosses environments and types may be cut by the bound on its work, as one that asks for the
+// removed may (see [FindQuery.IncludeRemoved]), and says so with [CauseScan].
 type FindQuery struct {
+	// Environment narrows the read to one environment. It may be empty when the query names a key, labels or a name.
 	Environment Environment `json:"environment"`
-	// Type is the resource type token of the plugin's catalog. It is required.
+	// Type is the resource type token of the plugin's catalog. It is required, with Environment, unless the query names a key, labels or a name.
 	Type string `json:"type"`
 	// Scope is a scope key. The empty scope means every scope of the type that Allow admits.
 	Scope string `json:"scope"`
 	// Prefix is what a name begins with, at most MaxNameBytes bytes of valid text: see [ValidText].
 	Prefix string `json:"prefix"`
+	// Name matches the resources that have this name and no other: the identifier of the resource inside its type and scope, which the host
+	// takes from its address. At most MaxNameBytes bytes of valid text. Empty names none.
+	Name string `json:"name"`
+	// Labels matches the resources that carry every one of these labels with the value given, among the labels whose values the history holds: a
+	// label that the host withholds is not found by its value. At most MaxFindLabels labels, each a key and a value the history can hold (see
+	// [Upsert.Labels]). Empty names none.
+	Labels map[string]string `json:"labels"`
+	// Key matches the resources that carry this key: those that hold it, when its Relationship is empty, and those that refer to it under that
+	// relationship when it is not. A key with no kind names none, and is the zero value; otherwise it must be valid (see [Key.Validate]).
+	Key Key `json:"key"`
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
 	// Limit is the page size: DefaultFindResults when zero, at most MaxFindResults.
@@ -435,7 +486,7 @@ type Match struct {
 	RemovedGap Instant `json:"removedGap"`
 }
 
-// FindResult is a page of the resources a find matched, in ascending order of scope key and then name, byte for byte. Its
+// FindResult is a page of the resources a find matched, in ascending order of environment, type, scope key and then name, byte for byte, as [FindQuery] says. Its
 // truncation names CauseRows when the page limit cut the answer, and CauseScan when the bound on the work of the read did.
 type FindResult struct {
 	Matches []Match `json:"matches"`
@@ -456,12 +507,19 @@ type FindResult struct {
 // alone. No whole type and no whole environment is a scope: no implementation can answer for one exactly.
 //
 // In time, the scope is the union of two neighbourhoods of Root: the one as it was at the start of the window (at
-// From, or at the start of the history when From is empty), and the one as it was at its end (at To, or now when To is
-// empty). Each holds at most MaxNeighbourhoodNodes resources. The result holds the changes inside the window of every
+// From, or at the start of the history when From is empty), and the one as it was at its end (at To, or, when To is
+// empty, at the end that the first page fixed: see [PopulationChangesQuery]). Each holds at most MaxNeighbourhoodNodes resources. The result holds the changes inside the window of every
 // resource of the union, and of every link between two of them, whether or not the resource was a neighbour of Root
-// while the change happened. A resource that was linked to Root only inside the window, and is no longer linked at its
+// while the change happened, and the keys that began or ended in the window of every resource of the union. A resource that was linked to Root
+// only inside the window, and is no longer linked at its
 // end, is in neither neighbourhood, so its changes may be missing: a result is not every change that touched a
 // neighbour of Root in the window, and a view that shows it says so.
+//
+// With Links, the neighbourhoods cross the links that keys make, as [NeighbourhoodQuery.Links] says, and the result holds the links of that
+// kind that opened and closed in the window between two resources of the union, each at the instant its two keys first held together and the
+// instant they last did, so that a change of a key of a resource of another plugin appears as the opening or the closing of a link, and
+// a change of a resource that is linked to Root appears among the changes of Root's scope. Without it the result holds no such link; the key changes
+// are there all the same.
 //
 // The truncation of a result names the bounds that cut either neighbourhood, as that of [NeighbourhoodResult] does,
 // except [CauseDepth]: the depth is what the caller chose as the scope, not a bound that cut it.
@@ -473,12 +531,15 @@ type ChangesQuery struct {
 	Down int `json:"down"`
 	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.
 	Relationships []string `json:"relationships"`
-	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
+	// Links says whether the scope crosses the links that keys make, and whether the result holds the changes of those links: see above.
+	Links bool `json:"links"`
+	// From is the start of the window, exclusive, and To its end, inclusive. An empty To is fixed by the first page at its Settled, and the cursor carries
+	// it to the pages that follow: see [PopulationChangesQuery].
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
-	// Limit is the page size, nodes and links together: DefaultChangeEntries when zero, at most MaxChangeEntries.
+	// Limit is the page size, nodes, links and keys together: DefaultChangeEntries when zero, at most MaxChangeEntries.
 	Limit int `json:"limit"`
-	// Cursor continues a result: the Next of the page before it.
+	// Cursor continues a result: the Next of the page before it. It carries the end of the window that the first page fixed.
 	Cursor string `json:"cursor"`
 	// Allow is what the caller may read. A resource outside it is not in the scope, and a link is in it only when
 	// both of its ends are.
@@ -508,6 +569,11 @@ type NodeChange struct {
 	Ref   Ref     `json:"ref"`
 	// Incarnation is the plugin's identifier of the object after the change, and before it for a removal.
 	Incarnation string `json:"incarnation"`
+	// Depth is how far the resource is from the root of the read that returned the change, as [Node.Depth] says it of a node: the number of relationships between
+	// them, followed in the sense of their relationships, negative for a resource that Up reaches and positive for one that Down reaches, and zero for the root.
+	// A read of [ChangesQuery] and of [DiffQuery] scopes the resources of the union of two neighbourhoods, and a resource that both hold is at the nearer of its two
+	// distances, down when they are as near. It is zero in the changes of a feed ([PopulationChangesQuery], [KeyChangesQuery]), which has no root.
+	Depth int `json:"depth"`
 }
 
 // LinkChange is a change of one link.
@@ -517,12 +583,19 @@ type LinkChange struct {
 	// AtGap is as [NodeChange.AtGap] is, for the population of the resource that holds the link: its Source.
 	AtGap Instant `json:"atGap"`
 	Link  Link    `json:"link"`
+	// Depth is the distance of the nearer of the two ends of the link, as [NodeChange.Depth] says it of a resource, with the sign of that end (down when the
+	// two ends are as near): the distance at which the read first meets the link. It is zero in a feed.
+	Depth int `json:"depth"`
 }
 
-// ChangesResult is a page of changes in order of time.
+// ChangesResult is a page of changes in order of time. The three lists are one sequence cut in three: a page holds the entries between two
+// places of the order of the window, whatever their kind, so that following Next to the end holds every change of the window once.
 type ChangesResult struct {
 	Nodes []NodeChange `json:"nodes"`
 	Links []LinkChange `json:"links"`
+	// Keys are the keys that began or ended: of the resources of the scope for a read of [ChangesQuery], of the resources of the populations for
+	// a read of [PopulationChangesQuery].
+	Keys []KeyChange `json:"keys"`
 	// Next is the cursor of the next page, empty when this is the last.
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
@@ -604,7 +677,14 @@ type StatementQuery struct {
 	// has no instant to apply. The envelope's meta says which instant the answer is as of. An instant before the history
 	// starts has no history to read: the statement is [ErrNotFound].
 	At Instant `json:"at"`
-	// Explain asks for the plan of the statement instead of its rows.
+	// Links says whether the relationships that the pattern of the statement follows may be the links that keys make, as [NeighbourhoodQuery.Links] says of a
+	// walk: such a link is a relationship of the graph of the envelope, held by the resource that refers to the one that holds the value, with its sense and with
+	// "via", which says what joined the two (see "What a statement answers" in the package documentation). False follows the relationships that resources
+	// declared alone, and a statement that does not say so never finds a link that keys made.
+	Links bool `json:"links"`
+	// Explain asks for the plan of the statement instead of its rows. The implementation compiles the text, reads nothing of the history, and answers
+	// with the plan and its cost ([StatementResult.Cost]): it is how a caller learns what a statement may cost before it pays, and refuses one that costs
+	// more than it will.
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
 	MaxRows int `json:"maxRows"`
@@ -624,9 +704,26 @@ type StatementResult struct {
 	// Its meta says how far to trust the answer, and which instant it is as of. The host reads only what Validate checks, and
 	// passes the rest on.
 	Envelope json.RawMessage `json:"envelope"`
+	// Cost is what the plan of the statement may cost, known from its text and the bounds of the request before anything is read: the same
+	// for an answer that explains the statement and for one that runs it, and the same however much the history holds. A run never exceeds it.
+	Cost StatementCost `json:"cost"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`
+}
+
+// StatementCost is what the compiled plan of a statement may cost at the most, as the plan itself bounds it: the work a run does is within it,
+// whatever the history holds. It says nothing of how long the work takes, which the history decides, and it is never the cost of what a run did.
+type StatementCost struct {
+	// Rounds is the most rounds of reads the plan makes, one after another: each reads what the round before it found.
+	Rounds int `json:"rounds"`
+	// Operations is the most reads of the history that the plan asks for, over all its rounds.
+	Operations int `json:"operations"`
+	// Anchors is the most resources the search for the start of the pattern may return, from which the rest of the pattern is read. A statement
+	// that names the resource it starts from has one.
+	Anchors int `json:"anchors"`
+	// Rows is the most rows an answer holds: the bound of the request, lowered to the limit of the statement when it says one.
+	Rows int `json:"rows"`
 }
 
 // CatalogQuery asks what the allowed populations hold.

@@ -97,7 +97,7 @@ func (g historyGraph) scope(query graphhistory.NeighbourhoodQuery) ([]graphhisto
 		_, reaches := depths[edge.target]
 		if holds && reaches && g.allowed(edge, query.Relationships) {
 			links = append(links, graphhistory.Link{
-				Source: historyRef(edge.holder), Target: historyRef(edge.target), Relationship: edge.relationship, Inverse: edge.inverse, From: edge.from,
+				Source: historyRef(edge.holder), Target: historyRef(edge.target), Relationship: edge.relationship, Sense: graphEdgeSense(edge.inverse), From: edge.from,
 			})
 		}
 	}

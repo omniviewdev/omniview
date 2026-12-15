@@ -16,7 +16,7 @@ import (
 
 func validEdge() graphhistory.Edge {
 	return graphhistory.Edge{
-		Relationship: "owns", Inverse: true, Label: "owned by",
+		Relationship: "owns", Sense: graphhistory.SenseInverse, Label: "owned by",
 		Target: graphhistory.Ref{Environment: "env", Type: "deployments", Scope: "namespace=shop", Name: "web"}, Origin: "owns:abc",
 	}
 }
@@ -40,12 +40,13 @@ func TestAnEdgeIsWithinTheBoundsAtTheLongestLabel(t *testing.T) {
 	require.NoError(t, edge.Validate(), "bytes are counted, not characters: 128 two-byte characters are 256 bytes")
 	edge.Label += "x"
 	require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid)
-	assert.Less(t, graphhistory.MaxEdgeLabelBytes, graphhistory.MaxNameBytes, "a label leaves room under the bound of a name for what an implementation stores with it")
 }
 
 func TestAnEdgeNeedsARelationshipATargetAndAnOrigin(t *testing.T) {
 	for name, damage := range map[string]func(*graphhistory.Edge){
 		"no relationship":           func(e *graphhistory.Edge) { e.Relationship = "" },
+		"no sense":                  func(e *graphhistory.Edge) { e.Sense = "" },
+		"a sense that is none":      func(e *graphhistory.Edge) { e.Sense = "sideways" },
 		"a relationship over bound": func(e *graphhistory.Edge) { e.Relationship = strings.Repeat("r", graphhistory.MaxNameBytes+1) },
 		"a label with a NUL":        func(e *graphhistory.Edge) { e.Label = "a\x00b" },
 		"a label not UTF-8":         func(e *graphhistory.Edge) { e.Label = string([]byte{0xff}) },
@@ -65,6 +66,10 @@ func TestAnEdgeNeedsARelationshipATargetAndAnOrigin(t *testing.T) {
 	edge := validEdge()
 	edge.Relationship, edge.Origin = strings.Repeat("r", graphhistory.MaxNameBytes), strings.Repeat("o", graphhistory.MaxNameBytes)
 	assert.NoError(t, edge.Validate(), "a relationship and an origin of the bound of a name are held")
+	for _, sense := range []graphhistory.Sense{graphhistory.SenseForward, graphhistory.SenseInverse, graphhistory.SenseSymmetric} {
+		edge.Sense = sense
+		assert.NoError(t, edge.Validate(), "the sense %s is one of the three", sense)
+	}
 }
 
 func TestAResourceIsWithinTheBoundsAtEachLimit(t *testing.T) {

@@ -2,7 +2,6 @@ package graphhistorytest
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,7 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
-func keysOf(t *testing.T, fixture *IngressFixture, id string) []Key {
+func keysOf(t *testing.T, fixture *IngressFixture, id string) []graphhistory.Key {
 	t.Helper()
 	resource, found := fixture.Resource(id)
 	require.True(t, found, id)
@@ -23,33 +22,39 @@ func TestTheFixtureHoldsTheKeysThatTheFieldsOfItsTypesReadFromItsBodies(t *testi
 	t.Parallel()
 	fixture := NewIngressFixture()
 	// Annotations that hold comma lists give one key for each value, with the space around a value cut away.
-	assert.Equal(t, []Key{
-		{Kind: KeyARN, Value: certRSA, Reference: true}, {Kind: KeyARN, Value: certECDSA, Reference: true},
-		{Kind: KeyELBDNS, Value: dnsShared, Reference: true},
-		{Kind: KeyVPCID, Value: sgWeb, Reference: true}, {Kind: KeyVPCID, Value: sgShared, Reference: true},
+	assert.Equal(t, []graphhistory.Key{
+		{Kind: KeyARN, Value: certRSA, Relationship: relUses}, {Kind: KeyARN, Value: certECDSA, Relationship: relUses},
+		{Kind: KeyELBDNS, Value: dnsShared, Relationship: relUses},
+		{Kind: KeyVPCID, Value: sgWeb, Relationship: relUses}, {Kind: KeyVPCID, Value: sgShared, Relationship: relUses},
 	}, keysOf(t, fixture, "kubernetes/ingresses/web"))
 	// An Ingress of the same group names the same load balancer in its status, and one security group of the group. A name that holds a group
 	// where an identifier is allowed is no key.
-	api, unresolved := func() ([]Key, []string) {
+	api, unresolved := func() ([]graphhistory.Key, []string) {
 		resource, _ := fixture.Resource("kubernetes/ingresses/api")
 		return fixture.Keys(resource)
 	}()
-	assert.Equal(t, []Key{{Kind: KeyELBDNS, Value: dnsShared, Reference: true}, {Kind: KeyVPCID, Value: sgShared, Reference: true}}, api)
+	assert.Equal(t, []graphhistory.Key{{Kind: KeyELBDNS, Value: dnsShared, Relationship: relUses}, {Kind: KeyVPCID, Value: sgShared, Relationship: relUses}}, api)
 	assert.Equal(t, []string{"my-named-group"}, unresolved)
 	// An Ingress with no annotations has its status alone.
-	assert.Equal(t, []Key{{Kind: KeyELBDNS, Value: dnsBare, Reference: true}}, keysOf(t, fixture, "kubernetes/ingresses/bare"))
+	assert.Equal(t, []graphhistory.Key{{Kind: KeyELBDNS, Value: dnsBare, Relationship: relUses}}, keysOf(t, fixture, "kubernetes/ingresses/bare"))
 	// A Service of a network load balancer has the other form of the name, and a Classic ELB has a name that is held by nothing.
-	assert.Equal(t, []Key{
-		{Kind: KeyARN, Value: certRSA, Reference: true}, {Kind: KeyELBDNS, Value: dnsEdge, Reference: true}, {Kind: KeyVPCID, Value: sgEdge, Reference: true},
+	assert.Equal(t, []graphhistory.Key{
+		{Kind: KeyARN, Value: certRSA, Relationship: relUses}, {Kind: KeyELBDNS, Value: dnsEdge, Relationship: relUses}, {Kind: KeyVPCID, Value: sgEdge, Relationship: relUses},
 	}, keysOf(t, fixture, "kubernetes/services/edge"))
-	assert.Equal(t, []Key{{Kind: KeyELBDNS, Value: dnsClassic, Reference: true}}, keysOf(t, fixture, "kubernetes/services/legacy"))
+	assert.Equal(t, []graphhistory.Key{{Kind: KeyELBDNS, Value: dnsClassic, Relationship: relUses}}, keysOf(t, fixture, "kubernetes/services/legacy"))
 	// A load balancer holds its ARN and its name and refers to its security groups; the ECDSA certificate holds its ARN like any other.
-	assert.Equal(t, []Key{
-		{Kind: KeyVPCID, Value: sgBare, Reference: true}, {Kind: KeyARN, Value: albBare, Reference: false}, {Kind: KeyELBDNS, Value: dnsBare, Reference: false},
+	assert.Equal(t, []graphhistory.Key{
+		{Kind: KeyVPCID, Value: sgBare, Relationship: relUses}, {Kind: KeyARN, Value: albBare, Relationship: ""}, {Kind: KeyELBDNS, Value: dnsBare, Relationship: ""},
 	}, keysOf(t, fixture, "aws/loadbalancers/"+albBare))
-	assert.Equal(t, []Key{{Kind: KeyARN, Value: certECDSA, Reference: false}}, keysOf(t, fixture, "aws/certificates/"+certECDSA))
-	assert.True(t, strings.HasPrefix((Key{Kind: KeyARN, Value: "", Reference: true}).Stored(), "@uses/"))
-	assert.Equal(t, KeyARN, (Key{Kind: KeyARN, Value: "", Reference: false}).Stored())
+	assert.Equal(t, []graphhistory.Key{{Kind: KeyARN, Value: certECDSA, Relationship: ""}}, keysOf(t, fixture, "aws/certificates/"+certECDSA))
+	// Every key of the fixture is one the seam holds, and the rules cover each kind that a resource refers to, once.
+	for _, resource := range fixture.Resources() {
+		for _, key := range keysOf(t, fixture, resource.ID()) {
+			require.NoError(t, key.Validate(), resource.ID())
+		}
+	}
+	require.NoError(t, graphhistory.ValidateKeyLinkRules(fixture.Rules()))
+	assert.Len(t, fixture.Rules(), 3)
 }
 
 func TestTheFixtureLinksWhatTheKeysJoinAndNothingElse(t *testing.T) {
@@ -84,7 +89,7 @@ func TestTheFixtureIsRecordedAsTheListingsOfTwoPlugins(t *testing.T) {
 	t.Cleanup(func() { _ = ref.Close(context.Background()); ref.wait() })
 	ctx := context.Background()
 	fixture := NewIngressFixture()
-	recorded, err := fixture.Record(ctx, ref, nil)
+	recorded, err := fixture.Record(ctx, ref)
 	require.NoError(t, err)
 	assert.NotEqual(t, recorded.Environments[pluginKubernetes], recorded.Environments[pluginAWS], "each plugin has an environment of its own")
 
@@ -106,7 +111,7 @@ func TestTheFixtureIsRecordedAsTheListingsOfTwoPlugins(t *testing.T) {
 	require.Len(t, history().Versions, 1)
 	assert.JSONEq(t, `{"GroupId":"`+sgShared+`"}`, string(history().Versions[0].Attributes))
 	ref.Pass()
-	require.NoError(t, fixture.ChangeSecurityGroup(ctx, ref, recorded, nil))
+	require.NoError(t, fixture.ChangeSecurityGroup(ctx, ref, recorded))
 	versions := history().Versions
 	require.Len(t, versions, 2)
 	assert.Equal(t, "shared tier, and the api", versions[0].Labels["description"])
@@ -114,132 +119,4 @@ func TestTheFixtureIsRecordedAsTheListingsOfTwoPlugins(t *testing.T) {
 
 	// A ref that the fixture gave is told back as the resource it names.
 	assert.Equal(t, fixture.SharedSecurityGroup(), recorded.ID(shared))
-}
-
-// fixtureReads answers the reads of keys from the links that the fixture says its keys make, for a test of the sentences of keys: it is the
-// history that a correct join would be. tamper changes the links it answers from.
-func fixtureReads(fixture *IngressFixture, tamper func([]KeyLink) []KeyLink) KeyReads {
-	return KeyReads{
-		Attach: nil,
-		Linked: func(_ context.Context, _ graphhistory.Backend, recorded Recorded, root graphhistory.Ref) ([]LinkedResource, error) {
-			id := recorded.ID(root)
-			var found []LinkedResource
-			for _, link := range tamper(fixture.Links()) {
-				if link.From == id {
-					found = append(found, LinkedResource{Ref: recorded.Ref(link.To), Kind: link.Kind, Outgoing: true})
-				}
-				if link.To == id {
-					found = append(found, LinkedResource{Ref: recorded.Ref(link.From), Kind: link.Kind, Outgoing: false})
-				}
-			}
-			return found, nil
-		},
-		Holders: func(_ context.Context, _ graphhistory.Backend, recorded Recorded, key Key) ([]graphhistory.Ref, error) {
-			var held []graphhistory.Ref
-			for _, resource := range fixture.Resources() {
-				keys, _ := fixture.Keys(resource)
-				for _, candidate := range keys {
-					if candidate == (Key{Kind: key.Kind, Value: key.Value, Reference: false}) {
-						held = append(held, recorded.Ref(resource.ID()))
-					}
-				}
-			}
-			return held, nil
-		},
-		Changes: fixtureChanges(fixture, tamper),
-	}
-}
-
-// fixtureChanges answers the changes of a resource and of what the fixture links it to. The reference does not walk the links that keys make,
-// so it asks for one resource at a time what a history that does walk them answers in one read.
-func fixtureChanges(
-	fixture *IngressFixture, tamper func([]KeyLink) []KeyLink,
-) func(context.Context, graphhistory.Backend, Recorded, graphhistory.Ref) (graphhistory.ChangesResult, error) {
-	return func(ctx context.Context, backend graphhistory.Backend, recorded Recorded, root graphhistory.Ref) (graphhistory.ChangesResult, error) {
-		id := recorded.ID(root)
-		refs := []graphhistory.Ref{root}
-		for _, link := range tamper(fixture.Links()) {
-			if link.From == id {
-				refs = append(refs, recorded.Ref(link.To))
-			}
-			if link.To == id {
-				refs = append(refs, recorded.Ref(link.From))
-			}
-		}
-		var merged graphhistory.ChangesResult
-		for _, ref := range refs {
-			changes, err := backend.Changes(ctx, graphhistory.ChangesQuery{
-				Root: ref, Up: 0, Down: 0, Relationships: nil, From: "", To: "", Limit: graphhistory.MaxChangeEntries, Cursor: "", Allow: recorded.Populations,
-			})
-			if err != nil {
-				return merged, err
-			}
-			merged.Nodes = append(merged.Nodes, changes.Nodes...)
-		}
-		return merged, nil
-	}
-}
-
-// withoutLinksTo drops the links to a resource, as a history that does not join it to what refers to it answers.
-func withoutLinksTo(to string) func([]KeyLink) []KeyLink {
-	return func(links []KeyLink) []KeyLink {
-		var kept []KeyLink
-		for _, link := range links {
-			if link.To != to {
-				kept = append(kept, link)
-			}
-		}
-		return kept
-	}
-}
-
-func TestTheSentencesOfKeysPassForAHistoryThatLinksWhatTheFixtureSays(t *testing.T) {
-	t.Parallel()
-	for _, sentence := range KeySentences(fixtureReads(NewIngressFixture(), func(links []KeyLink) []KeyLink { return links })) {
-		t.Run(sentence.Name, func(t *testing.T) {
-			t.Parallel()
-			assert.Empty(t, attempt(sentence, referenceHarness(mutNone)))
-		})
-	}
-}
-
-func TestTheSentencesOfKeysNoticeAHistoryThatLinksWrongly(t *testing.T) {
-	t.Parallel()
-	without := func(from string) func([]KeyLink) []KeyLink {
-		return func(links []KeyLink) []KeyLink {
-			var kept []KeyLink
-			for _, link := range links {
-				if link.From != from {
-					kept = append(kept, link)
-				}
-			}
-			return kept
-		}
-	}
-	for _, test := range []struct {
-		name     string
-		tamper   func([]KeyLink) []KeyLink
-		sentence string
-	}{
-		{"an Ingress of the group that is not linked to the load balancer", without("kubernetes/ingresses/api"), "keys: the Ingresses of one IngressGroup"},
-		{"an Ingress with no annotations that is linked to nothing", without("kubernetes/ingresses/bare"), "keys: an Ingress with no annotations"},
-		{"a Classic ELB that is linked to a load balancer", func(links []KeyLink) []KeyLink {
-			return append(links, KeyLink{From: "kubernetes/services/legacy", To: "aws/loadbalancers/" + albShared, Kind: KeyELBDNS})
-		}, "keys: both forms"},
-		{"a certificate that nothing is linked to", withoutLinksTo("aws/certificates/" + certECDSA), "keys: an ECDSA certificate"},
-		{"a security group that nothing is linked to", withoutLinksTo("aws/securitygroups/" + sgShared), "keys: a change to a security group"},
-		{"a reference that links twice", func(links []KeyLink) []KeyLink { return append(links, links[0]) }, "keys: a reference to a value"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			var named Sentence
-			for _, sentence := range KeySentences(fixtureReads(NewIngressFixture(), test.tamper)) {
-				if strings.HasPrefix(sentence.Name, test.sentence) {
-					named = sentence
-				}
-			}
-			require.NotNil(t, named.Run, test.sentence)
-			assert.NotEmpty(t, attempt(named, referenceHarness(mutNone)), "the sentence did not notice")
-		})
-	}
 }

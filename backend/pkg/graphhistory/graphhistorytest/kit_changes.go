@@ -51,7 +51,7 @@ func sentenceChangesWindow(t T, harness Harness) {
 	allow := []graphhistory.Population{widgets, gadgets}
 	w0 := ref(widgets, nameW0)
 	k.list(widgets, upsert("", nameW0, "1"))
-	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, true)))
+	k.list(gadgets, linked("", nameG0, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse)))
 	k.settle()
 	// The history starts with its first change, and the end of a window is part of it: the window that ends at that instant holds the change.
 	first := k.history(allow, widgets, nameW0).Versions[0].From
@@ -59,7 +59,7 @@ func sentenceChangesWindow(t T, harness Harness) {
 	k.change(widgets, nameW0, "2")
 	k.settle()
 	modified := k.history(allow, widgets, nameW0).Versions[0].From
-	k.give(gadgets, []graphhistory.Upsert{linked("", nameG1, "1", edgeTo(w0, relOwns, true))})
+	k.give(gadgets, []graphhistory.Upsert{linked("", nameG1, "1", edgeTo(w0, relOwns, graphhistory.SenseInverse))})
 	k.settle()
 	k.give(gadgets, nil, remove("", nameG0))
 	k.settle()
@@ -154,7 +154,7 @@ func sentenceChangesPages(t T, harness Harness) {
 func owners(owner graphhistory.Ref, n int, revision string) []graphhistory.Upsert {
 	gadgets := make([]graphhistory.Upsert, n)
 	for i := range gadgets {
-		gadgets[i] = linked("", numbered("g", i), revision, edgeTo(owner, relOwns, true))
+		gadgets[i] = linked("", numbered("g", i), revision, edgeTo(owner, relOwns, graphhistory.SenseInverse))
 	}
 	return gadgets
 }
