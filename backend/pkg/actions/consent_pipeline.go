@@ -277,6 +277,11 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	if approved {
 		return nil
 	}
+	return consentRefusal(reason)
+}
+
+// consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
+func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
 		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
@@ -284,6 +289,8 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 		return context.Canceled
 	case confirmationTimedOut:
 		return resourcev2.NewError("TIMEOUT", "The confirmation expired.")
+	case confirmationInternal:
+		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
 	default:
 		return resourcev2.NewError("UNAVAILABLE", "The confirmation window is unavailable.")
 	}

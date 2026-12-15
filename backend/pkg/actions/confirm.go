@@ -22,6 +22,8 @@ const (
 	confirmationUnavailable = "unavailable"
 	confirmationCancelled   = "cancelled"
 	confirmationTimedOut    = "timeout"
+	// confirmationInternal is the reason of a question that does not match its caller: the host built it wrongly, and nobody is asked.
+	confirmationInternal = "internal"
 )
 
 // Broker serializes consent prompts and limits the number of queued requests. It keeps two lines of them: the person's, and an automation's. A
@@ -72,16 +74,28 @@ func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
 	return broker
 }
 
-// laneOf returns the line a question of this kind waits in, and nil for an automation's when the broker has no approver for it.
-func (b *Broker) laneOf(kind string) *lane {
-	if kind == string(invocation.KindAutomation) {
-		return b.automation
+// laneOf returns the line the question of a call waits in, and false for a question that does not match its caller. The line is the admitted principal's, not the
+// question's own: a question names its kind, and the host fills it in from the principal, so a question whose kind is not its principal's, or that is an
+// automation's and has no admitted principal, was built wrongly and is refused rather than sent anywhere. The line is nil for an automation's question when the
+// broker has no approver for it. A question that no principal was admitted for, which only the relay's own questions are, is the person's.
+func (b *Broker) laneOf(ctx context.Context, kind string) (*lane, bool) {
+	automation := kind == string(invocation.KindAutomation)
+	if request, admitted := invocation.FromContext(ctx); admitted {
+		if string(request.Principal().Kind()) != kind {
+			return nil, false
+		}
+	} else if automation {
+		return nil, false
 	}
-	return b.person
+	if automation {
+		return b.automation, true
+	}
+	return b.person, true
 }
 
 // Ask waits for consent. Its deadline includes time waiting for the approver.
-// A full queue or an unavailable approver fails closed.
+// A full queue or an unavailable approver fails closed, and a question that does
+// not match the caller it was admitted for is refused as an internal error.
 func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string) {
 	if ctx.Err() != nil {
 		return false, confirmationCancelled
@@ -89,7 +103,10 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	if b == nil {
 		return false, confirmationUnavailable
 	}
-	line := b.laneOf(req.Kind)
+	line, matches := b.laneOf(ctx, req.Kind)
+	if !matches {
+		return false, confirmationInternal
+	}
 	if line == nil || line.approver == nil {
 		return false, confirmationUnavailable
 	}

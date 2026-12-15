@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -41,6 +42,25 @@ func allowEverything() invocation.Authorizer {
 
 func automationScope(plugin, connection string) *invocation.Scope {
 	return invocation.ForAutomation(invocation.NewGrantHandle(automationGrantID, plugin, connection))
+}
+
+// admittedAs is a call that the host admitted as the principal of scope: the context of a question that its caller asks.
+func admittedAs(t *testing.T, scope *invocation.Scope) context.Context {
+	t.Helper()
+	target := invocation.Target{Provider: pipelineGuardPlugin, Connection: automationConnection, Action: "restart"}
+	ctx, err := invocation.NewBoundary(allowEverything()).Admit(scope.Context(t.Context()), "resource.Action", target)
+	require.NoError(t, err)
+	return ctx
+}
+
+// askerContext is the context a question of the kind is asked with: an automation's is a call that the host admitted as an automation, and every other question
+// here is the person's, which is asked with no principal admitted, as the relay asks its own.
+func askerContext(t *testing.T, kind string) context.Context {
+	t.Helper()
+	if kind != string(invocation.KindAutomation) {
+		return t.Context()
+	}
+	return admittedAs(t, automationScope(pipelineGuardPlugin, automationConnection))
 }
 
 // countedApprover counts the questions it is put and answers each the same way.
@@ -473,9 +493,10 @@ func requireABurstLeavesTheOtherLineFree(t *testing.T, filling, other string) {
 	b := NewBroker(person, WithAutomation(grant))
 
 	results := make(chan brokerTestDecision, burst)
+	asker, fillingAsker := askerContext(t, other), askerContext(t, filling)
 	for range burst {
 		go func() {
-			approved, reason := b.Ask(t.Context(), access.Confirmation{Kind: filling})
+			approved, reason := b.Ask(fillingAsker, access.Confirmation{Kind: filling})
 			results <- brokerTestDecision{approved: approved, reason: reason}
 		}()
 	}
@@ -486,7 +507,7 @@ func requireABurstLeavesTheOtherLineFree(t *testing.T, filling, other string) {
 	}
 	require.EqualValues(t, 1, filled.Load(), "an approver is asked one question at a time, an automation's as the person's")
 
-	approved, reason := b.Ask(t.Context(), access.Confirmation{Kind: other})
+	approved, reason := b.Ask(asker, access.Confirmation{Kind: other})
 
 	require.True(t, approved, "the other line is not waiting behind the full one")
 	require.Equal(t, "approved", reason)
@@ -525,7 +546,7 @@ func TestBrokerSendsEachKindOfQuestionToItsOwnApprover(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := map[*countedApprover]int32{person: person.asked.Load(), grant: grant.asked.Load()}
 
-			approved, reason := tc.broker.Ask(t.Context(), tc.question)
+			approved, reason := tc.broker.Ask(askerContext(t, tc.question.Kind), tc.question)
 
 			require.Equal(t, tc.reason, reason)
 			require.Equal(t, tc.reason == "approved", approved)
@@ -537,5 +558,212 @@ func TestBrokerSendsEachKindOfQuestionToItsOwnApprover(t *testing.T) {
 				require.Equal(t, want, each.asked.Load(), "the approver that was asked")
 			}
 		})
+	}
+}
+
+// The line a question waits in is its admitted caller's, not its own kind's: a question that names another kind than the principal admitted for it, or names an
+// automation with no admitted automation, was built wrongly. It is refused as an internal error and neither approver is asked.
+func TestBrokerRefusesAQuestionThatIsNotItsAdmittedCallers(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		asker func(*testing.T) context.Context
+		kind  string
+		reach string // The approver the question reaches: "person", "grant", or "" when it is refused.
+	}{
+		{"an automation naming a window", func(t *testing.T) context.Context { return askerContext(t, "automation") }, "window", ""},
+		{"an automation naming an agent", func(t *testing.T) context.Context { return askerContext(t, "automation") }, "agent", ""},
+		{"an automation naming nothing", func(t *testing.T) context.Context { return askerContext(t, "automation") }, "", ""},
+		{"a window naming an automation", func(t *testing.T) context.Context { return admittedAs(t, invocation.NewScope(invocation.KindWindow)) }, "automation", ""},
+		{"a window naming an agent", func(t *testing.T) context.Context { return admittedAs(t, invocation.NewScope(invocation.KindWindow)) }, "agent", ""},
+		{"an agent naming a window", func(t *testing.T) context.Context { return admittedAs(t, invocation.ForAgent("session-1")) }, "window", ""},
+		{"no principal naming an automation", func(t *testing.T) context.Context { return t.Context() }, "automation", ""},
+		{"an automation naming an automation", func(t *testing.T) context.Context { return askerContext(t, "automation") }, "automation", "grant"},
+		{"a window naming a window", func(t *testing.T) context.Context { return admittedAs(t, invocation.NewScope(invocation.KindWindow)) }, "window", "person"},
+		{"an agent naming an agent", func(t *testing.T) context.Context { return admittedAs(t, invocation.ForAgent("session-1")) }, "agent", "person"},
+		{"no principal naming a window, as the relay asks its own", func(t *testing.T) context.Context { return t.Context() }, "window", "person"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			person, grant := &countedApprover{approved: true}, &countedApprover{approved: true}
+			broker := NewBroker(person, WithAutomation(grant))
+
+			approved, reason := broker.Ask(tc.asker(t), access.Confirmation{Kind: tc.kind})
+
+			require.Equal(t, tc.reach != "", approved)
+			if tc.reach == "" {
+				require.Equal(t, confirmationInternal, reason)
+			}
+			asks := func(who string) int32 {
+				if tc.reach == who {
+					return 1
+				}
+				return 0
+			}
+			require.Equal(t, asks("person"), person.asked.Load())
+			require.Equal(t, asks("grant"), grant.asked.Load())
+		})
+	}
+}
+
+// A question that was not approved ends its run with the error of its reason, and one that does not match its caller is an internal error, not the person's no.
+func TestConsentRefusalOfEveryReason(t *testing.T) {
+	codeOf := func(reason string) string {
+		var refusal *resourcev2.ResourceOperationError
+		require.ErrorAs(t, consentRefusal(reason), &refusal)
+		return refusal.Code
+	}
+	require.Equal(t, "DECLINED", codeOf(confirmationDenied))
+	require.Equal(t, "TIMEOUT", codeOf(confirmationTimedOut))
+	require.Equal(t, "INTERNAL", codeOf(confirmationInternal))
+	require.Equal(t, "UNAVAILABLE", codeOf(confirmationUnavailable))
+	require.ErrorIs(t, consentRefusal(confirmationCancelled), context.Canceled)
+}
+
+// holdingProvider holds every run of an automation that reaches it until the test lets it go, so that the runs stay in flight. The person's runs pass through.
+type holdingProvider struct {
+	*pipelineGuardProvider
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *holdingProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if admitted, ok := invocation.FromContext(ctx); ok && admitted.Principal().Kind() == invocation.KindAutomation {
+		p.started <- struct{}{}
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+			return resourcev2.Value{}, ctx.Err()
+		}
+	}
+	return p.pipelineGuardProvider.Action(ctx, request)
+}
+
+// hold makes the runs of an automation wait in the provider until the test closes release.
+func (r *automationRig) hold() *holdingProvider {
+	held := &holdingProvider{pipelineGuardProvider: r.provider, started: make(chan struct{}, 256), release: make(chan struct{})}
+	host, _ := r.hub.host.(diagnosticHost)
+	host.source.Provider = held
+	r.hub.host = host
+	return held
+}
+
+// run is one run of the grant, made as a runner does that makes a scope for each run: each scope of a grant is a principal of its own.
+func (r *automationRig) run(t *testing.T, grant *invocation.GrantHandle) error {
+	t.Helper()
+	_, err := r.hub.Action(invocation.ForAutomation(grant).Context(t.Context()), pipelineGuardPlugin, r.request)
+	return err
+}
+
+// A grant has a bound on its runs in flight, and the count is the grant's: a loop that makes a fresh scope for each run, with an approver that says yes to all of them,
+// is refused with the limit error once the grant holds its bound, before anybody is asked and before a record is made, while the person's action on the plugin and the
+// runs of another grant still begin. A run that ends gives its place back.
+func TestAutomationRunsOfOneGrantAreBoundWhateverScopesMakeThem(t *testing.T) {
+	grant := &countedApprover{approved: true}
+	rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(grant))
+	held := rig.hold()
+	handle := invocation.NewGrantHandle(automationGrantID, pipelineGuardPlugin, automationConnection)
+	results := make(chan error, 2*actionGrantQuota)
+	for range actionGrantQuota {
+		go func() { results <- rig.run(t, handle) }()
+	}
+	for range actionGrantQuota {
+		<-held.started
+	}
+
+	requirePipelineCode(t, rig.run(t, handle), "RESOURCE_LIMIT")
+	require.EqualValues(t, actionGrantQuota, grant.asked.Load(), "the run that was refused asked nobody")
+	require.Len(t, rig.service.Snapshot().Records, actionGrantQuota, "and left no record")
+
+	_, err := rig.hub.Action(invocation.NewScope(invocation.KindWindow).Context(t.Context()), pipelineGuardPlugin, rig.request)
+	require.NoError(t, err, "the person's action begins")
+	go func() {
+		results <- rig.run(t, invocation.NewGrantHandle("grant-0002", pipelineGuardPlugin, automationConnection))
+	}()
+	<-held.started
+
+	close(held.release)
+	for range actionGrantQuota + 1 {
+		require.NoError(t, <-results)
+	}
+	require.NoError(t, rig.run(t, handle), "the runs that ended gave their places back")
+}
+
+// The tracked and the staged lanes hold the same bound, from admission to the outcome of the run, and give the place back when the run ends.
+func TestAutomationRunsOfOneGrantAreBoundOnTheTrackedAndStagedLanesToo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(&countedApprover{approved: true}))
+		held := rig.hold()
+		handle := invocation.NewGrantHandle(automationGrantID, pipelineGuardPlugin, automationConnection)
+		scope := func() context.Context { return invocation.ForAutomation(handle).Context(t.Context()) }
+		tracked := func() error {
+			_, err := rig.hub.StartResourceAction(scope(), sdkactivity.StartResourceActionRequest{
+				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			})
+			return err
+		}
+		refusals := make(chan string, 2)
+		staged := func() {
+			_, start, err := rig.hub.PrepareActivityAction(scope(), pipelineGuardPlugin, rig.request, func(snapshot ActionSnapshot) {
+				if snapshot.Event.Error != nil {
+					refusals <- snapshot.Event.Error.Code
+				}
+			})
+			require.NoError(t, err)
+			start()
+		}
+		for range actionGrantQuota / 2 {
+			require.NoError(t, tracked())
+			staged()
+		}
+		synctest.Wait()
+		require.Len(t, held.started, actionGrantQuota, "every run is in flight")
+
+		requirePipelineCode(t, tracked(), "RESOURCE_LIMIT")
+		staged()
+		synctest.Wait()
+		require.Equal(t, "RESOURCE_LIMIT", <-refusals, "a staged run is refused when it starts")
+
+		close(held.release)
+		synctest.Wait()
+		require.NoError(t, tracked(), "the runs that ended gave their places back")
+		synctest.Wait()
+	})
+}
+
+// A runner with a grant for each of many connections takes at most what the headroom leaves: the last of the plugin's active tasks stay the person's, so the person's
+// next action on the plugin still begins when the runs of grants have taken all they may. Each grant asks for its whole bound, and the first run of a new grant is the
+// one that the headroom refuses.
+func TestAutomationNeverTakesTheLastTasksOfThePluginFromAPerson(t *testing.T) {
+	grant := &countedApprover{approved: true}
+	rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(grant))
+	held := rig.hold()
+	results := make(chan error, 256)
+	var inFlight int
+	refused := false
+	for id := 0; !refused && id < 64; id++ {
+		handle := invocation.NewGrantHandle(fmt.Sprintf("grant-%04d", id), pipelineGuardPlugin, automationConnection)
+		for range actionGrantQuota {
+			go func() { results <- rig.run(t, handle) }()
+			select {
+			case <-held.started:
+				inFlight++
+			case err := <-results:
+				requirePipelineCode(t, err, "RESOURCE_LIMIT")
+				refused = true
+			}
+			if refused {
+				break
+			}
+		}
+	}
+	require.True(t, refused, "the runs of grants reach a bound below the producer's own")
+	require.Positive(t, inFlight)
+	require.EqualValues(t, inFlight, grant.asked.Load(), "the run that was refused asked nobody")
+
+	_, err := rig.hub.Action(invocation.NewScope(invocation.KindWindow).Context(t.Context()), pipelineGuardPlugin, rig.request)
+	require.NoError(t, err, "the person's next action on the plugin begins")
+
+	close(held.release)
+	for range inFlight {
+		require.NoError(t, <-results)
 	}
 }

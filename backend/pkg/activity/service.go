@@ -28,11 +28,15 @@ const (
 	maxNonterminalActivities       = 2000
 	maxActiveTasksPerProducer      = 128
 	maxUnresolvedAlertsPerProducer = 128
-	maxSubscriptions               = 256
-	maxSubscriptionsPerOwner       = 16
-	maxProducerOwners              = 512
-	maxAlertKeyBytes               = 1024
-	recordIDBytes                  = 16
+	// automationTaskHeadroom is how many of a producer's active tasks, and of the host's non-terminal activities, an automation never takes: the next action a person
+	// starts on a plugin begins whatever the runs of grants hold. It is half of maxActiveTasksPerProducer, which leaves room for one batch of the most resources a person
+	// may act on at once (a parent and fifty children) beside the person's other runs.
+	automationTaskHeadroom   = maxActiveTasksPerProducer / 2
+	maxSubscriptions         = 256
+	maxSubscriptionsPerOwner = 16
+	maxProducerOwners        = 512
+	maxAlertKeyBytes         = 1024
+	recordIDBytes            = 16
 
 	kindMessage = "message"
 	kindTask    = "task"
@@ -657,22 +661,30 @@ func (s *Service) BeginAgentTask(owner string, source sdk.Source, title, session
 			Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil,
 		},
 		Source: &source, Severity: "", ParentID: "",
-	}, nil, &storedActor{Kind: actorAgent, SessionID: sessionID})
+	}, nil, &storedActor{Kind: actorAgent, SessionID: sessionID}, 0)
 }
 
 // BeginUserActionTask records a native action admitted for a local user.
 func (s *Service) BeginUserActionTask(owner string, spec sdk.Spec) (sdk.Record, error) {
-	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorYou, SessionID: ""})
+	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorYou, SessionID: ""}, 0)
 }
 
 func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() error) (sdk.Record, error) {
-	return s.beginOwnedTask(owner, spec, cancel, nil)
+	return s.beginOwnedTask(owner, spec, cancel, nil, 0)
 }
 
-func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor) (sdk.Record, error) {
+// BeginAutomationTask records a run that a standing grant starts. It is admitted as any owned task is, except that the last automationTaskHeadroom of the
+// producer's active tasks, and of the host's non-terminal activities, are never an automation's: a loop of automation runs, whatever scopes make them, cannot take
+// the room that the next action of a person needs, and is refused with the limit the person would have met.
+func (s *Service) BeginAutomationTask(owner string, spec sdk.Spec) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, spec, nil, nil, automationTaskHeadroom)
+}
+
+// beginOwnedTask admits one task, and leaves reserve more of the limits free: the task is admitted only when it would still leave that many.
+func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor, reserve int) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.admitRecordsLocked(owner, kindTask, 1); err != nil {
+	if err := s.admitRecordsLocked(owner, kindTask, 1+reserve); err != nil {
 		return sdk.Record{}, err
 	}
 	r, err := s.taskLocked(owner, spec, now(), cancel != nil)
@@ -706,6 +718,9 @@ func (s *Service) taskLocked(owner string, spec sdk.Spec, createdAt string, canc
 }
 
 var errTaskDataUnsupported = errors.New("typed task data is not supported")
+
+// ErrLimit identifies a record that was refused because a limit of the activity history is reached, not because it was invalid or the store failed.
+var ErrLimit = errors.New("activity limit")
 
 // ErrTaskPresentation identifies a task presentation rejected by validation or
 // the replay budget, not an I/O failure.
@@ -963,13 +978,13 @@ func (s *Service) admitRecordsLocked(owner, kind string, count int) error {
 		}
 	}
 	if nonterminal+count > maxNonterminalActivities {
-		return errors.New("active activity limit reached")
+		return fmt.Errorf("%w: active activity limit reached", ErrLimit)
 	}
 	if kind == kindTask && activeTasks+count > maxActiveTasksPerProducer {
-		return errors.New("producer active task limit reached")
+		return fmt.Errorf("%w: producer active task limit reached", ErrLimit)
 	}
 	if kind == kindAlert && unresolvedAlerts+count > maxUnresolvedAlertsPerProducer {
-		return errors.New("producer unresolved alert limit reached")
+		return fmt.Errorf("%w: producer unresolved alert limit reached", ErrLimit)
 	}
 	return nil
 }

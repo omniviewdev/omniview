@@ -227,6 +227,11 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 		return resourcev2.Value{}, err
 	}
 	defer h.host.Finish(ctx, &retErr)
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return resourcev2.Value{}, err
+	}
+	defer release()
 	streaming := false
 	action, cleanup, err := h.resolve(ctx, pluginID, input, &streaming)
 	if err != nil {
@@ -525,20 +530,29 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		})
 		return launch, nil
 	}
+	release, err := h.runs.reserveGrant(ctx)
+	if err != nil {
+		return launch, err
+	}
 	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, presentation, parentID, nil)
 	launch.recording = recording
 	if err != nil {
+		release()
 		return launch, err
 	}
 	if err = action.Context.Err(); err == nil {
 		err = action.consent.detachCaller()
 	}
 	if err != nil {
+		release()
 		recordPredispatchFailure(action.Context, recording, err)
 		action.consent.end()
 		return launch, err
 	}
-	go h.runTrackedAction(pluginID, action, recording, observer)
+	go func() {
+		defer release()
+		h.runTrackedAction(pluginID, action, recording, observer)
+	}()
 	return launch, nil
 }
 
@@ -588,7 +602,12 @@ func (h *Hub) runStagedAction(caller context.Context, pluginID string, action pr
 		defer watchCancellation(caller, cancel)()
 		action.Context = consentCtx
 	}
-	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
+	release, err := h.runs.reserveGrant(ctx)
+	var recording Recording
+	if err == nil {
+		defer release()
+		recording, err = h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
+	}
 	if err == nil && asked && caller.Err() != nil {
 		err = caller.Err()
 		recordPredispatchFailure(ctx, recording, err)
