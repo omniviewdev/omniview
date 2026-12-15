@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -89,13 +90,16 @@ type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
 }
 
-// Policy says what a caller may read. It holds no state of its own: what is open and what is observed is the sources'.
-// It is safe for use by many goroutines when its ports are.
+// Policy says what a caller may read. What is open and observed is the sources' alone: a policy only remembers
+// the retry times of connections that timed out, never their observations. It is safe for use by many goroutines when its ports are.
 type Policy struct {
 	sources   Sources
 	agents    AgentPolicy
 	windows   Windows
 	recording func(plugin, connection string) bool
+
+	mu   sync.Mutex
+	slow map[Key]observationRetry
 }
 
 // Option sets a port of a [Policy] that it can do without.
@@ -120,7 +124,7 @@ func WithWindows(windows Windows) Option {
 
 // New returns the policy over the connections of sources.
 func New(sources Sources, options ...Option) *Policy {
-	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil}
+	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil, mu: sync.Mutex{}, slow: nil}
 	for _, option := range options {
 		option(policy)
 	}
@@ -132,6 +136,16 @@ func New(sources Sources, options ...Option) *Policy {
 func (p *Policy) Admits(caller invocation.Principal) error {
 	_, err := ruleOf(caller, p.agents)
 	return err
+}
+
+// Permits says, from the rules alone, whether a caller may read a connection. It asks the host nothing: it does not ask what the connection observes, whether it is open or whether
+// the person records it, so it costs no catalog of a plugin and answers the same for a connection that exists and one that does not. It is [Policy.Reach] turned around for one
+// connection: a caller that Permits says no to is listed as [NotPermitted] by a Reach that names the connection, and one it says yes to never is, whatever else the host says of the
+// connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents, may read no connection, and an automation reads the one connection of its
+// grant. It says nothing of how much of a connection is read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
+func (p *Policy) Permits(caller invocation.Principal, key Key) bool {
+	rule, err := ruleOf(caller, p.agents)
+	return err == nil && rule.permits(key)
 }
 
 // AuthenticatedWindow returns the principal of the window a call comes from when the transport authenticated it: a

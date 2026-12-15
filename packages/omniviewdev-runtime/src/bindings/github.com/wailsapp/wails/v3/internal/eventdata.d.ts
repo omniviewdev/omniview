@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as graphquery$0 from "../../../../omniviewdev/omniview/backend/pkg/graphquery/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -91,6 +94,7 @@ declare module "@wailsio/runtime" {
             "resource-visuals": derived$0.VisualsEvent;
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/graph-history/changed": resource$0.GraphHistoryChangedPayload;
+            "resource/graph-watch/changed": graphquery$0.Nudge;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
             "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;

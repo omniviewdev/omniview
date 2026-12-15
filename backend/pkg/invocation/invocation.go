@@ -252,6 +252,16 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 	return context.WithValue(ctx, requestKey{}, request), nil
 }
 
+// PermitsConnection repeats the original boundary admission for one connection of an expanded watch. It decides
+// nothing new: the same principal, operation and boundary are used, without keeping the window's call context.
+func (r Request) PermitsConnection(ctx context.Context, provider, connection string) bool {
+	scope := Scope{principal: r.principal}
+	_, err := r.boundary.Admit(scope.Context(ctx), r.operation, Target{
+		Provider: provider, Connection: connection, ResourceType: "", Object: "", Action: "", Scope: nil,
+	})
+	return err == nil
+}
+
 // Reauthorize refines an existing reference request with its catalogue-derived
 // query scope. It never issues a new identity, changes the bound resource, or
 // treats an earlier allow decision as permission for the refined scope.

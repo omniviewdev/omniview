@@ -115,6 +115,8 @@ type nudgeLog struct {
 	settle func()
 	sent   []Nudge
 	at     []time.Time
+	// owner is the owner each nudge was told to.
+	owner []string
 }
 
 // flush tells the nudges that were handed on, if the rig can.
@@ -130,12 +132,27 @@ func newNudgeLog(clock Clock) *nudgeLog {
 	return log
 }
 
-func (l *nudgeLog) add(nudge Nudge) {
+func (l *nudgeLog) add(owner string, nudge Nudge) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sent = append(l.sent, nudge)
 	l.at = append(l.at, l.clock.Now())
+	l.owner = append(l.owner, owner)
 	l.cond.Broadcast()
+}
+
+// ownersOf lists the owners the nudges of a token were told to.
+func (l *nudgeLog) ownersOf(token string) []string {
+	l.flush()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var owners []string
+	for i, nudge := range l.sent {
+		if nudge.Token == token {
+			owners = append(owners, l.owner[i])
+		}
+	}
+	return owners
 }
 
 func (l *nudgeLog) count() int {
@@ -194,6 +211,8 @@ type scriptedSources struct {
 	mu          sync.Mutex
 	connections map[access.Key]accesstest.Connection
 	stalled     map[access.Key]bool
+	// observed runs after the host has taken its snapshot, before it answers the call.
+	observed func(access.Key)
 }
 
 func newScriptedSources() *scriptedSources {
@@ -252,8 +271,11 @@ func (s *scriptedSources) Observe(ctx context.Context, plugin, connection string
 	key := access.Key{Plugin: plugin, Connection: connection}
 	s.mu.Lock()
 	held, open := s.connections[key]
-	stalled := s.stalled[key]
+	stalled, observed := s.stalled[key], s.observed
 	s.mu.Unlock()
+	if observed != nil {
+		observed(key)
+	}
 	if stalled {
 		<-ctx.Done()
 		return access.Observation{}, ctx.Err()
@@ -410,7 +432,9 @@ func scopeOf(kind invocation.Kind, plugin string) *invocation.Scope {
 		return invocation.ForPlugin(plugin)
 	case invocation.KindAgent:
 		return invocation.ForAgent(plugin)
-	case invocation.KindHost, invocation.KindWindow, invocation.KindPluginUI, invocation.KindAutomation:
+	case invocation.KindHost, invocation.KindWindow, invocation.KindPluginUI:
+	case invocation.KindAutomation:
+		panic("an automation is made by its grant: see watchRig.automation")
 	}
 	return invocation.NewScope(kind)
 }
@@ -418,7 +442,18 @@ func scopeOf(kind invocation.Kind, plugin string) *invocation.Scope {
 // principal makes a caller of a kind with its own call context, as the boundary admits it.
 func (r *watchRig) principal(kind invocation.Kind, plugin string) (invocation.Principal, context.Context) {
 	r.t.Helper()
-	scope := scopeOf(kind, plugin)
+	return r.admitted(scopeOf(kind, plugin))
+}
+
+// automation makes the caller that the standing grant of one connection starts, with its own call context.
+func (r *watchRig) automation(id, plugin, connection string) (invocation.Principal, context.Context) {
+	r.t.Helper()
+	return r.admitted(invocation.ForAutomation(invocation.NewGrantHandle(id, plugin, connection)))
+}
+
+// admitted gives the principal of a scope the call context that the boundary admits it with.
+func (r *watchRig) admitted(scope *invocation.Scope) (invocation.Principal, context.Context) {
+	r.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationWatch, invocation.Target{
 		Provider: rigPlugin, Connection: rigConnection, ResourceType: "", Object: "", Action: "", Scope: nil,
@@ -457,10 +492,22 @@ func (r *watchRig) settle() {
 }
 
 // step lets the pump do what is due, for a rig that has no pump of its own, and tells the nudges it handed on: a nudge is told by a goroutine of its owner's, and the log stamps it
-// with the time of the clock when it is told, which is the time of the step because the test does not move the clock meanwhile.
+// with the time of the clock when it is told, which is the time of the step because the test does not move the clock meanwhile. The reaches that the turn started to compute are
+// computed by workers off the pump: the step waits for them and takes another turn, which applies them, until nothing is computed or waits.
 func (r *watchRig) step() {
 	r.t.Helper()
-	r.hub.watches.step(context.Background())
+	registry := r.hub.watches
+	for {
+		registry.step(context.Background())
+		registry.workers.Wait()
+		registry.mu.Lock()
+		// Every worker returns an answer, including on failure. A dirty entry alone may be waiting for its retry time.
+		again := len(registry.reached) > 0
+		registry.mu.Unlock()
+		if !again {
+			break
+		}
+	}
 	r.log.flush()
 }
 
@@ -512,7 +559,7 @@ func (r *watchRig) watchConnection(principal invocation.Principal, ctx context.C
 //nolint:revive // The principal and the context of a caller go together, as every test names them.
 func (r *watchRig) next(principal invocation.Principal, ctx context.Context, watched Watch, cursor string) Delta {
 	r.t.Helper()
-	delta, err := r.hub.Next(ctx, principal, watched.Token, cursor, 0)
+	delta, err := r.hub.Next(ctx, principal, watched.Token, cursor, 0, DetailFull)
 	require.NoError(r.t, err)
 	return delta
 }
@@ -547,8 +594,11 @@ func (r *registry) invariants() error {
 	if err := r.entriesInvariantLocked(); err != nil {
 		return err
 	}
-	if len(r.retired) > MaxRetiredOwners || len(r.tokens) > MaxWatches {
-		return fmt.Errorf("a list is over its bound: %d retired, %d watches", len(r.retired), len(r.tokens))
+	if len(r.retired) > MaxRetiredOwners {
+		return fmt.Errorf("a list is over its bound: %d retired", len(r.retired))
+	}
+	if err := r.budgetsInvariantLocked(); err != nil {
+		return err
 	}
 	if err := r.outboxInvariantLocked(); err != nil {
 		return err
@@ -556,6 +606,23 @@ func (r *registry) invariants() error {
 	for _, w := range r.stateAll {
 		if !w.live || w.state == nil || !w.state.global {
 			return errors.New("a global state watch is not held")
+		}
+	}
+	return nil
+}
+
+// budgetsInvariantLocked checks the count of the watches of each kind against the watches that are held and against the budget of the kind.
+func (r *registry) budgetsInvariantLocked() error {
+	counted := make(map[invocation.Kind]int)
+	for _, w := range r.tokens {
+		counted[w.principal.Kind()]++
+	}
+	for kind, held := range r.held {
+		if held != counted[kind] {
+			return fmt.Errorf("%d watches of the kind %s are counted, but %d are held", held, kind, counted[kind])
+		}
+		if held > WatchBudget(kind) {
+			return fmt.Errorf("%d watches of the kind %s, over the budget of %d", held, kind, WatchBudget(kind))
 		}
 	}
 	return nil

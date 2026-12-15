@@ -26,6 +26,13 @@ import type {
   GraphHistoryResource,
   GraphHistoryVersion,
   GraphHistoryVersions,
+  GraphWatch,
+  GraphWatchDelta,
+  GraphWatchEdgeChange,
+  GraphWatchKeyChange,
+  GraphWatchNudge,
+  GraphWatchRunChange,
+  GraphWatchRunLink,
 } from './graph-history';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService';
@@ -33,6 +40,9 @@ const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.Gra
 // What the hub answers a window, as the files of the hub's own tests pin it. The runtime reads them as the hand-written types that a plugin takes as its contract
 // until `ctx.graph` replaces them, so that a field the hub renames or drops fails here, and not in a plugin.
 const golden = (name: string): Record<string, unknown> => JSON.parse(readFileSync(resolve(__dirname, '../../../../../backend/pkg/graphquery/testdata', name), 'utf8')) as Record<string, unknown>;
+
+/** The list a key of an answer holds, empty for what is not one. */
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** The keys a hand-written type declares: each list is checked against the type, so that it names no key the type lacks. */
 const keysOf = <T,>(...keys: ReadonlyArray<keyof T & string>): readonly string[] => keys;
@@ -109,6 +119,35 @@ describe('what a window is sent', () => {
     }
   });
 
+  it('reads a watch, its delta and its nudge as the hand-written types', () => {
+    readsAs(golden('watch.json'), keysOf<GraphWatch>('token', 'cursor'));
+    const delta = golden('watchDelta.json');
+    readsAs(delta, keysOf<GraphWatchDelta>('cursor', 'more', 'coverage', 'truncation', 'nodes', 'edges', 'keys', 'runs', 'state'), ['settled', 'reset']);
+    readsAsCoverage(delta.coverage);
+    for (const change of listOf(delta.nodes)) {
+      readsAs(change, keysOf<GraphHistoryNodeChange>('kind', 'at', 'atGap', 'resource'));
+    }
+    for (const change of listOf(delta.edges)) {
+      readsAs(change, keysOf<GraphWatchEdgeChange>('kind', 'at', 'atGap', 'source', 'target', 'type', 'label', 'sense', 'origin'), ['via']);
+      expect(change).toMatchObject({ origin: 'keys' });
+    }
+    for (const change of listOf(delta.keys)) {
+      readsAs(change, keysOf<GraphWatchKeyChange>('kind', 'at', 'atGap', 'resource', 'keyKind', 'relationship'));
+    }
+    for (const run of listOf(delta.runs)) {
+      readsAs(run, keysOf<GraphWatchRunChange>('runID', 'actionID', 'actorKind', 'sessionLabel', 'paramsHash', 'started', 'finished', 'outcome', 'incomplete', 'links'));
+    }
+    const links = listOf(delta.runs).flatMap((run) => (typeof run === 'object' && run !== null && 'links' in run ? listOf(run.links) : []));
+    expect(links).not.toEqual([]);
+    for (const link of links) {
+      readsAs(link, keysOf<GraphWatchRunLink>('resource', 'role', 'disposition'));
+    }
+    readsAs(delta.reset, ['cause', 'connections']);
+    readsAs(delta.state, ['recording', 'record']);
+    readsAs(golden('watchNudge.json'), [], keysOf<GraphWatchNudge>('token', 'data', 'recording', 'record', 'ended'));
+    expect(Object.keys(golden('watchNudgeBare.json')), 'the nudge that reaches every page has no token and no flag').toEqual([]);
+  });
+
   it('names no environment: the envelope says its connections, and its version is 2', () => {
     const statement = golden('statement.json');
     expect(statement.envelopeVersion).toBe(2);
@@ -146,5 +185,17 @@ describe('the calls of the graph query service', () => {
       ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Changes', 'Coverage', 'Statement', 'Catalog', 'Subscribe', 'Unsubscribe'].map((method) => `${service}.${method}`),
     );
     expect(transport.call.mock.calls[10]?.[1]).toBe('id');
+  });
+
+  it('takes a watch with its request, reads it with its token and a cursor, and lets go of it with its token', async () => {
+    const request = { changes: { connections: [{ pluginID: 'p', connection: 'c' }] }, load: 'a' };
+    await client.Watch(request);
+    await client.WatchNext('token', 'cursor');
+    await client.Unwatch('token');
+    expect(transport.call.mock.calls).toEqual([
+      [`${service}.Watch`, request],
+      [`${service}.WatchNext`, 'token', 'cursor'],
+      [`${service}.Unwatch`, 'token'],
+    ]);
   });
 });

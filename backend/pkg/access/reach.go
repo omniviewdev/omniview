@@ -2,6 +2,7 @@ package access
 
 import (
 	"slices"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -53,7 +54,12 @@ type Reach struct {
 	allow       []graphhistory.Population
 	connections []Connection
 	readers     []reader
+	retryAt     time.Time
 }
+
+// RetryAt is the first time to try a connection omitted for a timed-out observation again.
+// It is zero when there is no such failure. Ordinary unobserved connections wait for a source change.
+func (r Reach) RetryAt() time.Time { return r.retryAt }
 
 // reader is a connection that reads, with what it observed.
 type reader struct {

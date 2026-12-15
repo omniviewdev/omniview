@@ -254,6 +254,11 @@ export const ResourceConnectionMetadata = "resource/connection/metadata";
 export const ResourceGraphHistoryChanged = "resource/graph-history/changed";
 
 /**
+ * Name of the custom event "resource/graph-watch/changed".
+ */
+export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
+
+/**
  * Name of the custom event "resource/scope-values/changed".
  */
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";

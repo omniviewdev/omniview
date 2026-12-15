@@ -78,7 +78,7 @@ func BenchmarkWatchCommitted(b *testing.B) {
 // the work of the registry and not the log of a test.
 func (r *watchRig) followPods(n int) {
 	r.t.Helper()
-	r.hub.watches.nudge = func(Nudge) {}
+	r.hub.watches.nudge = func(string, Nudge) {}
 	host, ctx := r.principal(invocation.KindHost, "")
 	for i := range n {
 		connection := fmt.Sprintf("b%04d", i)
@@ -152,7 +152,7 @@ func BenchmarkWatchCommitToNext(b *testing.B) {
 		rig.clock.Advance(WatchInterval)
 		done := make(chan Delta, 1)
 		go func(from string) {
-			delta, err := rig.hub.Next(ctx, caller, watched.Token, from, MaxWatchWait)
+			delta, err := rig.hub.Next(ctx, caller, watched.Token, from, MaxWatchWait, DetailTrimmed)
 			if err != nil {
 				b.Error(err)
 			}

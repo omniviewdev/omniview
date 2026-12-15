@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -1026,6 +1027,7 @@ func (g *GraphIngest) stateChanged() {
 func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 	if g != nil {
 		g.signals.pokeConn(key)
+		g.watchReachChanged(key)
 	}
 }
 
@@ -1035,6 +1037,7 @@ func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 func (g *GraphIngest) listed(key ingestConnectionKey) {
 	if g != nil {
 		g.signals.listed(key)
+		g.watchReachChanged(key)
 	}
 }
 
@@ -1042,6 +1045,7 @@ func (g *GraphIngest) listed(key ingestConnectionKey) {
 func (g *GraphIngest) maintained(populations ...graphhistory.Population) {
 	if g != nil {
 		g.signals.maintained(populations)
+		g.watchMaintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: populations, Environments: nil})
 	}
 }
 
@@ -1049,6 +1053,7 @@ func (g *GraphIngest) maintained(populations ...graphhistory.Population) {
 func (g *GraphIngest) environmentCleared(environment graphhistory.Environment) {
 	if g != nil {
 		g.signals.environmentCleared(environment)
+		g.watchMaintained(graphquery.Maintenance{Kind: graphquery.MaintenanceCleared, Populations: nil, Environments: []graphhistory.Environment{environment}})
 	}
 }
 
@@ -1056,6 +1061,7 @@ func (g *GraphIngest) environmentCleared(environment graphhistory.Environment) {
 func (g *GraphIngest) historyMoved() {
 	if g != nil {
 		g.signals.historyMoved()
+		g.watchMaintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: nil, Environments: nil})
 	}
 }
 

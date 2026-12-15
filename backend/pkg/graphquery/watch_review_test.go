@@ -44,7 +44,7 @@ type outcome struct {
 //nolint:revive // The principal and the context of a caller go together, as every test names them.
 func (r *watchRig) awaiting(principal invocation.Principal, ctx context.Context, watched Watch, results chan<- outcome) {
 	go func() {
-		delta, err := r.hub.Next(ctx, principal, watched.Token, watched.Cursor, MaxWatchWait)
+		delta, err := r.hub.Next(ctx, principal, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed)
 		results <- outcome{delta: delta, err: err}
 	}()
 }
@@ -317,7 +317,7 @@ func TestWatchEveryCallThatWaitsForAWatchIsWokenByAChangeAndByTheEndOfTheWatch(t
 		}
 		rig.clock.waitArmed(MaxWatchWaiters)
 
-		_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait)
+		_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed)
 		require.Error(t, err)
 		assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err), "one call more is refused at once, and holds no goroutine and no timer")
 		require.NoError(t, rig.hub.Unwatch(ctx, window, watched.Token))
@@ -387,12 +387,12 @@ func TestWatchAWindowThatDoesNotHearHoldsUpItsOwnNudgesAndNobodyElses(t *testing
 	release := make(chan struct{})
 	entered := make(chan struct{}, 4)
 	registry := rig.hub.watches
-	registry.nudge = func(n Nudge) {
+	registry.nudge = func(owner string, n Nudge) {
 		if n.Token == deafWatch.Token {
 			entered <- struct{}{}
 			<-release
 		}
-		rig.log.add(n)
+		rig.log.add(owner, n)
 	}
 	told := func(token string) int {
 		rig.log.mu.Lock()
@@ -448,7 +448,7 @@ func TestWatchAWindowThatDoesNotHearAndTakesAndLetsGoOfWatchesLeavesNothingBehin
 	release := make(chan struct{})
 	entered := make(chan struct{}, 1)
 	registry := rig.hub.watches
-	registry.nudge = func(Nudge) {
+	registry.nudge = func(string, Nudge) {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -489,14 +489,14 @@ func TestWatchAWindowThatDoesNotHearAndLetsGoOfWatchesCannotRefuseAnotherWindowR
 	release := make(chan struct{})
 	var mu sync.Mutex
 	deafTokens := make(map[string]struct{})
-	registry.nudge = func(n Nudge) {
+	registry.nudge = func(owner string, n Nudge) {
 		mu.Lock()
 		_, isDeaf := deafTokens[n.Token]
 		mu.Unlock()
 		if isDeaf {
 			<-release
 		}
-		rig.log.add(n)
+		rig.log.add(owner, n)
 	}
 	take := func(principal invocation.Principal, ctx context.Context, load int, deafOwner bool) error {
 		watched, err := rig.hub.Watch(ctx, principal, WatchRequest{
@@ -549,24 +549,20 @@ func TestWatchAHostThatDoesNotAnswerWhatAConnectionObservesIsGivenUpOnAtTheDeadl
 
 	rig.sources.stall(access.Key{Plugin: rigPlugin, Connection: rigConnection}, true)
 	rig.hub.ReachChanged(rigPlugin, rigConnection)
-	done := make(chan struct{})
-	go func() {
-		registry.step(context.Background())
-		close(done)
-	}()
+	registry.step(context.Background())
 	rig.clock.waitArmed(1)
 	rig.clock.Advance(pumpReadTimeout)
-	<-done
+	registry.workers.Wait()
 	rig.sources.stall(access.Key{Plugin: rigPlugin, Connection: rigConnection}, false)
 
 	registry.mu.Lock()
-	assert.Equal(t, signature, registry.tokens[watched.Token].entry.signature, "the entry keeps the reach it has: a reach that was not computed is no reach that is none")
-	assert.Empty(t, registry.dirty)
+	assert.Equal(t, signature, registry.tokens[watched.Token].entry.signature, "a failed refresh is not a new empty reach")
+	assert.True(t, registry.tokens[watched.Token].entry.suspended())
 	registry.mu.Unlock()
 	assert.Empty(t, rig.log.of(watched.Token))
 }
 
-func TestWatchTheRegistryHoldsNoMoreWatchesThanItMayForAllItsOwnersTogether(t *testing.T) {
+func TestWatchAKindOfCallerHoldsNoMoreWatchesThanItsBudgetForAllItsOwnersTogetherAndStarvesNoOtherKind(t *testing.T) {
 	rig := newWatchRig(t, true)
 	state := func(load int) WatchRequest {
 		return WatchRequest{Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: fmt.Sprintf("load-%d", load%8), Replaces: "", Cursor: ""}
@@ -574,26 +570,114 @@ func TestWatchTheRegistryHoldsNoMoreWatchesThanItMayForAllItsOwnersTogether(t *t
 	var first Watch
 	var firstOwner invocation.Principal
 	var firstCtx context.Context
-	for host := range MaxWatches / MaxWatchesHost {
-		principal, ctx := rig.principal(invocation.KindHost, "")
-		for i := range MaxWatchesHost {
+	for window := range MaxWatchesAllWindows / MaxWatchesWindow {
+		principal, ctx := rig.window()
+		for i := range MaxWatchesWindow {
 			watched, err := rig.hub.Watch(ctx, principal, state(i), DetailTrimmed)
 			require.NoError(t, err)
-			if host == 0 && i == 0 {
+			if window == 0 && i == 0 {
 				first, firstOwner, firstCtx = watched, principal, ctx
 			}
 		}
 	}
-	require.Equal(t, MaxWatches, int(rig.hub.watches.listening.Load()))
-	extra, extraCtx := rig.principal(invocation.KindHost, "")
+	require.Equal(t, MaxWatchesAllWindows, int(rig.hub.watches.listening.Load()))
+	extra, extraCtx := rig.window()
 	_, err := rig.hub.Watch(extraCtx, extra, state(0), DetailTrimmed)
-	require.Error(t, err, "an owner that holds none is refused when the registry holds as many as it may")
+	require.Error(t, err, "a window that holds none is refused when the windows hold as many as they may")
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
+	require.NoError(t, rig.hub.watches.invariants())
+
+	host, hostCtx := rig.principal(invocation.KindHost, "")
+	for i := range MaxWatchesAllHost {
+		_, err = rig.hub.Watch(hostCtx, host, state(i), DetailTrimmed)
+		require.NoError(t, err, "the host's own watches are not starved by the windows: it holds %d while they hold as many as they may", i)
+	}
+	plugin, pluginCtx := rig.principal(invocation.KindPlugin, rigPlugin)
+	_, err = rig.hub.Watch(pluginCtx, plugin, state(0), DetailTrimmed)
+	require.NoError(t, err, "nor is a plugin's")
+	_, err = rig.hub.Watch(hostCtx, host, state(0), DetailTrimmed)
+	require.Error(t, err, "and the host is held to its own budget")
 	assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
 	require.NoError(t, rig.hub.watches.invariants())
 
 	require.NoError(t, rig.hub.Unwatch(firstCtx, firstOwner, first.Token))
 	_, err = rig.hub.Watch(extraCtx, extra, state(0), DetailTrimmed)
-	require.NoError(t, err, "and is granted one when another is let go of")
+	require.NoError(t, err, "and a window is granted one when another is let go of")
+}
+
+func TestWatchRetirementPinsAdmission(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	taken, resume := rig.holdObservation()
+	result := make(chan error, 1)
+	go func() {
+		_, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: &WatchChanges{}, Load: "load"}, DetailTrimmed)
+		result <- err
+	}()
+	<-taken
+	rig.hub.RetireOwner(window.Owner())
+	for i := range MaxRetiredOwners {
+		rig.hub.RetireOwner(fmt.Sprintf("other-%d", i))
+	}
+	resume()
+	err := <-result
+	require.Error(t, err)
+	assert.Equal(t, "NOT_FOUND", resourcev2Code(err))
+	assert.Empty(t, rig.hub.watches.tokens)
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
+func TestWatchFailedAdmissionKeepsOldLoad(t *testing.T) {
+	for _, replaces := range []string{"", "old"} {
+		t.Run("replaces="+replaces, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			window, ctx := rig.window()
+			old := rig.watchConnection(window, ctx, "old")
+			for range MaxWatchesWindow - 1 {
+				rig.watchConnection(window, ctx, "current")
+			}
+			request := WatchRequest{Changes: &WatchChanges{}, Load: "new", Replaces: replaces, Cursor: "bad-cursor"}
+			_, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+			require.Error(t, err)
+			rig.step()
+			assert.Empty(t, rig.log.of(old.Token), "a rejected watch cannot end another load")
+			_, err = rig.hub.Next(ctx, window, old.Token, old.Cursor, 0, DetailTrimmed)
+			require.NoError(t, err, "even an explicit replacement is conditional on admission")
+			require.NoError(t, rig.hub.watches.invariants())
+		})
+	}
+}
+
+func TestWatchReservesBeforeReach(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	for range MaxWatchesWindow - 1 {
+		_, err := rig.hub.Watch(ctx, window, WatchRequest{State: &WatchState{}, Load: "load"}, DetailTrimmed)
+		require.NoError(t, err)
+	}
+	request := WatchRequest{Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection}}}, Load: "load"}
+	taken, resume := rig.holdObservation()
+	last := make(chan error, 1)
+	go func() {
+		_, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+		last <- err
+	}()
+	<-taken
+	observations := 0
+	rig.sources.observed = func(access.Key) { observations++ }
+	ask := func() {
+		t.Helper()
+		_, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+		if assert.Error(t, err) {
+			assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
+		}
+		assert.Zero(t, observations, "a full owner cannot force a catalog fetch")
+	}
+	ask()
+	resume()
+	require.NoError(t, <-last)
+	ask()
+	require.NoError(t, rig.hub.watches.invariants())
 }
 
 func TestWatchACallThatTheRegistryRefusesCostsTheHistoryNoRead(t *testing.T) {

@@ -37,8 +37,8 @@ type feedPosition struct {
 // end that its first page fixed and where each of the two feeds stands, the changes and the runs.
 type watchPosition struct {
 	// reach is the signature of the reach of the caller that the position was made under. The watcher's own reads, which the cursor stands for, were made under it: a read that finds
-	// the reach to be another tells the watcher to read again (see ResetReach), and the registry keeps nothing of what the watcher was told, so that a read whose answer was lost, or
-	// a watch that continues one that ended, is told what changed meanwhile as well as the one that was there.
+	// the reach to be another tells the watcher to read again (see ResetReach). The last read's signature only controls nudges:
+	// a read whose answer was lost, or a watch that continues one that ended, still compares against the caller's cursor.
 	reach uint64
 	// after is the start of the window, exclusive: the Settled of the answer before it, and empty for the start of the history.
 	after graphhistory.Instant
@@ -136,7 +136,7 @@ func (p *watchPosition) valid() bool {
 func (c *call) bindWatch(changes *WatchChanges) {
 	rk := reachKeyOf(c.principal)
 	f := &fields{sum: sha256.New()}
-	f.text(string(rk.kind), rk.plugin, rk.session, c.operation)
+	f.text(append(rk.facts(), c.operation)...)
 	f.count(len(c.extra))
 	for i := range c.extra {
 		f.text(c.extra[i].Provider, c.extra[i].Connection, c.extra[i].ResourceType)

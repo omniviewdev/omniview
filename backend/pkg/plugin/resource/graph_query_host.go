@@ -12,19 +12,27 @@ import (
 
 // NewGraphHub returns the hub that reads the history for the host, over the admission its services share: what the caller may read is what the policy says of the
 // connections the ingest observes, every resource of an answer is admitted again as a resource of a call is, and the history is open to a call when the person has it
-// on and records the connection and no clearing of it is under way. The host's inputs of the hub's registry of watches, which the hub returns with it, are not wired yet: nothing of
-// the host holds a watch until they are.
+// on and records the connection and no clearing of it is under way. The hub's registry of watches is fed by the ingest: the hub returns its inputs to this call, which hands them to
+// the ingest (see [GraphIngest.attachWatches]) and to nothing else, and the registry tells a window that a watch of its has something to read through the window's own, and no other's
+// (see [EventGraphWatchChanged]).
 func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy) *graphquery.Hub {
-	hub, _ := graphquery.New(graphquery.Config{
+	return newGraphHub(reader, admission, policy, nil)
+}
+
+// newGraphHub is NewGraphHub over the clock the registry of watches reads and waits on: a test steps one, and the system's is used when it is nil.
+func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy, clock graphquery.Clock) *graphquery.Hub {
+	windows := newGraphWatchWindows(clock)
+	hub, upkeep := graphquery.New(graphquery.Config{
 		Reader: reader,
 		Policy: policy,
 		Admit:  admission.admitLocation,
 		Gate:   graphQueryGate{settings: admission.settings, ingest: admission.ingest},
 		Depth:  admission.settings.NeighbourhoodDepth,
 		Report: graphQueryReporter{log: admission.log},
-		Clock:  nil,
-		Nudge:  nil,
+		Clock:  clock,
+		Nudge:  windows.tell,
 	})
+	admission.ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows})
 	return hub
 }
 

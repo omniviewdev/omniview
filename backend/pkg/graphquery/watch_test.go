@@ -152,6 +152,8 @@ func TestWatchTwoWindowsOnOneConnectionShareOneEntryAndAreEachNudged(t *testing.
 	rig.step()
 	assert.Len(t, rig.log.of(one.Token), 1)
 	assert.Len(t, rig.log.of(two.Token), 1, "each window is nudged")
+	assert.Equal(t, []string{first.Owner()}, rig.log.ownersOf(one.Token), "and each is told to the owner of its watch")
+	assert.Equal(t, []string{second.Owner()}, rig.log.ownersOf(two.Token), "and to no other")
 
 	require.NoError(t, rig.hub.Unwatch(firstCtx, first, one.Token))
 	require.Len(t, rig.hub.watches.entries, 1, "letting go of one keeps the other")
@@ -576,7 +578,7 @@ func TestWatchNextWaitsForACommitAndReturnsIt(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		delta, readErr := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait)
+		delta, readErr := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed)
 		done <- result{delta, readErr}
 	}()
 	rig.clock.waitArmed(1)
@@ -597,7 +599,7 @@ func TestWatchNextReturnsEmptyWhenTheWaitEndsAndRefusesAWaitOverTheCap(t *testin
 
 	done := make(chan Delta, 1)
 	go func() {
-		delta, waitErr := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait)
+		delta, waitErr := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait, DetailTrimmed)
 		assert.NoError(t, waitErr)
 		done <- delta
 	}()
@@ -607,9 +609,9 @@ func TestWatchNextReturnsEmptyWhenTheWaitEndsAndRefusesAWaitOverTheCap(t *testin
 	assert.True(t, delta.quiet(), "a call that waits returns empty when its wait ends")
 	assert.NotEmpty(t, delta.Cursor)
 
-	_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait+time.Second)
+	_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, MaxWatchWait+time.Second, DetailTrimmed)
 	require.Error(t, err, "a wait is at most MaxWatchWait")
-	_, err = rig.hub.Next(ctx, window, watched.Token, watched.Cursor, -time.Second)
+	_, err = rig.hub.Next(ctx, window, watched.Token, watched.Cursor, -time.Second, DetailTrimmed)
 	require.Error(t, err)
 }
 
@@ -634,8 +636,8 @@ func TestWatchAnUnknownTokenAndATokenOfAnotherOwnerAreRefusedInTheSameWords(t *t
 	watched := rig.watchConnection(window, ctx, "a")
 	other, otherCtx := rig.window()
 
-	_, unknown := rig.hub.Next(otherCtx, other, "no-such-token", "", 0)
-	_, stolen := rig.hub.Next(otherCtx, other, watched.Token, "", 0)
+	_, unknown := rig.hub.Next(otherCtx, other, "no-such-token", "", 0, DetailTrimmed)
+	_, stolen := rig.hub.Next(otherCtx, other, watched.Token, "", 0, DetailTrimmed)
 	require.Error(t, unknown)
 	require.Error(t, stolen)
 	assert.Equal(t, unknown.Error(), stolen.Error(), "a token that another owner holds is refused as one that names nothing")
@@ -645,7 +647,7 @@ func TestWatchAnUnknownTokenAndATokenOfAnotherOwnerAreRefusedInTheSameWords(t *t
 	rig.step()
 	assert.Len(t, rig.log.of(watched.Token), 1, "and no effect")
 
-	_, err := rig.hub.Next(ctx, other, watched.Token, "", 0)
+	_, err := rig.hub.Next(ctx, other, watched.Token, "", 0, DetailTrimmed)
 	require.Error(t, err, "a read is made for the caller that admitted the call and for no other")
 	agent, agentCtx := rig.principal(invocation.KindAgent, "session")
 	_, err = rig.hub.Watch(agentCtx, agent, WatchRequest{
@@ -793,7 +795,7 @@ func TestWatchNothingOutsideTheReachIsTold(t *testing.T) {
 	delta := rig.next(plugin, ctx, watched, watched.Cursor)
 
 	told := []string{jsonOf(t, delta), jsonOf(t, rig.log.all())}
-	_, refused := rig.hub.Next(ctx, plugin, "no-such-token", "", 0)
+	_, refused := rig.hub.Next(ctx, plugin, "no-such-token", "", 0, DetailTrimmed)
 	told = append(told, refused.Error())
 	for _, text := range told {
 		for _, handle := range []string{string(rig.env), string(rig.other)} {
@@ -827,7 +829,7 @@ func TestWatchAnOwnerRetiredCannotTakeAWatchAndLosesItsWatches(t *testing.T) {
 		Notify: true, Load: "b", Replaces: "", Cursor: "",
 	}, DetailTrimmed)
 	require.Error(t, err, "a call of a retired owner that was still running cannot take a watch")
-	_, err = rig.hub.Next(ctx, window, mine.Token, "", 0)
+	_, err = rig.hub.Next(ctx, window, mine.Token, "", 0, DetailTrimmed)
 	require.Error(t, err)
 
 	for i := range 2 * MaxRetiredOwners {

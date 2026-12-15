@@ -100,9 +100,25 @@ const (
 	MaxWatchTargets = access.MaxConnections
 	// MaxWatchRunLinks is the most resources of a watch that one action run of a delta lists: a run that linked more says that it was cut with the cause of rows.
 	MaxWatchRunLinks = 32
-	// MaxWatches is how many watches the registry holds for all its owners together: a backstop over the limits of the owners, which add up to a few thousand for the windows, the
-	// host and the plugins of one host, so that callers that are many (an agent session is an owner) cannot make the registry grow without bound.
-	MaxWatches = 4_096
+	// The budgets of the kinds of caller: how many watches all the owners of one kind hold together, over the limit of each owner. Each kind has a budget of its own and none is shared,
+	// so that a flood of one kind (the pages of a browser, the sessions of an agent) refuses its own callers and takes the room of no other kind: the host's own watches are never
+	// starved by windows, nor a plugin's by an agent. The registry holds at most the sum of them, 9,216, so that callers that are many (an agent session is an owner) cannot make it
+	// grow without bound.
+	//
+	// MaxWatchOwners is how many owners of a kind the budgets are sized for: the realm serves 64 windows at the most (a page of a browser is a window), and the host runs no more
+	// plugins or agent sessions than that at once.
+	MaxWatchOwners = 64
+	// MaxWatchesAllWindows is 4,096: 64 windows that each hold the 64 they may. It is the whole of what the windows could hold, which they alone could once fill; no person's windows
+	// come near it, and a flood of pages that does meets the end of its own kind's room and no other.
+	MaxWatchesAllWindows = MaxWatchOwners * MaxWatchesWindow
+	// MaxWatchesAllHost is 1,024, which is MaxWatchesHost: the host's own calls are one owner, so its budget is its limit, and nothing but the host takes any of it.
+	MaxWatchesAllHost = MaxWatchesHost
+	// MaxWatchesAllGuests is 1,024 for each of the other kinds, plugin UIs, plugins, agent sessions and automations: 64 owners that each hold the 16 they may.
+	MaxWatchesAllGuests = MaxWatchOwners * MaxWatchesGuest
+	// MaxReachWorkers is how many computations of the reach of an entry run at once, off the pump: each asks the host what a connection observes, which after a change asks the
+	// plugin of the connection for its catalog, for as long as pumpReadTimeout. The pump never does, so that a plugin that is slow, or one that keeps restarting, holds up nothing
+	// that is told to a watcher; a few at a time are enough, since the host shares one catalog read among the computations that wait for it.
+	MaxReachWorkers = 8
 	// MaxWatchWaiters is how many calls of Next may wait for one watch at once: a watch is read by the one page or tool that holds it, and a few that overlap are a retry that has not
 	// noticed the call before it. Each waiter holds a goroutine of its caller and a timer, and the watch is produced for as long as one waits.
 	MaxWatchWaiters = 4
@@ -124,6 +140,20 @@ const (
 	// padding.
 	MaxWatchCursorBytes = ((sealedNonceBytes+maxPositionBytes+sealedTagBytes)*bitsPerByte + bitsPerCharacter - 1) / bitsPerCharacter
 )
+
+// WatchBudget is how many watches all the owners of a kind may hold together: the budget of the kind (see MaxWatchesAllWindows). A kind that reads no graph has none to hold, which
+// the policy refuses before it is asked.
+func WatchBudget(kind invocation.Kind) int {
+	switch kind {
+	case invocation.KindWindow:
+		return MaxWatchesAllWindows
+	case invocation.KindHost:
+		return MaxWatchesAllHost
+	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent, invocation.KindAutomation:
+		return MaxWatchesAllGuests
+	}
+	return 0
+}
 
 // WatchLimit is how many watches one owner of a kind may hold.
 func WatchLimit(kind invocation.Kind) int {

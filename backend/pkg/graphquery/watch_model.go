@@ -209,8 +209,12 @@ const (
 
 // Nudge is what the host tells a window of a watch: the token and which parts have something. It carries no data and never will: no instant, no count, no resource and no
 // population, because every window, and every plugin's code in it, hears every nudge. A window that hears one reads the delta with Next, under its own principal.
+//
+// The host tells a window that it can address the nudge as it is. A page of a browser it cannot address: what it sends there reaches every page, so it sends a nudge with nothing in it,
+// which says only that something a page watches may have changed, and each page reads what it holds. Such a nudge is the zero value, and is no nudge of the registry's.
 type Nudge struct {
-	Token string `json:"token"`
+	// Token names the watch. It is empty in a nudge that reaches every page.
+	Token string `json:"token,omitempty"`
 	// Data says that the changes part has something to read.
 	Data bool `json:"data,omitempty"`
 	// Recording and Record say that the state part has something to read.
@@ -355,8 +359,30 @@ func (r *WatchRequest) validate() error {
 	return nil
 }
 
+// CheckTargetLimit bounds the work of admitting a watch before visiting its targets or any of their types.
+func (c *WatchChanges) CheckTargetLimit() error {
+	left := MaxWatchTargets
+	if c.Root != nil {
+		left--
+	}
+	if len(c.Connections) <= left {
+		for i := range c.Connections {
+			left -= max(1, len(c.Connections[i].Types))
+			if left < 0 {
+				break
+			}
+		}
+		if left >= 0 {
+			return nil
+		}
+	}
+	return Invalid("A watch names at most " + strconv.Itoa(MaxWatchTargets) + " connections, and types of a connection.")
+}
+
 func (c *WatchChanges) validate() error {
-	targets := len(c.Connections)
+	if err := c.CheckTargetLimit(); err != nil {
+		return err
+	}
 	for i := range c.Connections {
 		connection := &c.Connections[i]
 		if connection.PluginID == "" || connection.Connection == "" {
@@ -370,7 +396,6 @@ func (c *WatchChanges) validate() error {
 				return Invalid("A resource type is valid text.")
 			}
 		}
-		targets += max(0, len(connection.Types)-1)
 	}
 	if root := c.Root; root != nil {
 		if err := ValidateTarget(root.Target, TargetResource); err != nil {
@@ -379,10 +404,6 @@ func (c *WatchChanges) validate() error {
 		if err := validateWalk(root.Up, root.Down, root.Relationships); err != nil {
 			return err
 		}
-		targets++
-	}
-	if targets > MaxWatchTargets {
-		return Invalid("A watch names at most " + strconv.Itoa(MaxWatchTargets) + " connections, and types of a connection.")
 	}
 	return nil
 }
@@ -421,7 +442,7 @@ func (c *WatchChanges) key(rk reachKey, detail Detail) string {
 		text.WriteString(strconv.Itoa(n))
 		text.WriteByte(':')
 	}
-	write(string(rk.kind), rk.plugin, rk.session)
+	write(rk.facts()...)
 	count(int(detail))
 	count(len(c.Connections))
 	for i := range c.Connections {
@@ -465,13 +486,21 @@ func (r *WatchRoot) write(write func(...string), count func(int)) {
 	}
 }
 
-// reachKey is what a reach depends on in the caller: the kind and the plugin and the session that the kind has, and never the owner or the window, so that two windows share
-// what they read. If the rules of the reach read another fact of a caller, it goes here in the same change.
+// reachKey is what a reach depends on in the caller: its kind, the plugin and the session that the kind has, and the plugin and the connection of the grant of an automation, which is
+// the one connection it reads; and never the owner or the window, so that two windows share what they read. If the rules of the reach read another fact of a caller, it goes here in
+// the same change.
 type reachKey struct {
-	kind            invocation.Kind
-	plugin, session string
+	kind                         invocation.Kind
+	plugin, session              string
+	grantPlugin, grantConnection string
 }
 
 func reachKeyOf(principal invocation.Principal) reachKey {
-	return reachKey{kind: principal.Kind(), plugin: principal.Plugin(), session: principal.Session()}
+	_, grantPlugin, grantConnection := principal.Grant()
+	return reachKey{kind: principal.Kind(), plugin: principal.Plugin(), session: principal.Session(), grantPlugin: grantPlugin, grantConnection: grantConnection}
+}
+
+// facts lists what the key is made of as text, in the one order that everything that writes the key uses.
+func (k reachKey) facts() []string {
+	return []string{string(k.kind), k.plugin, k.session, k.grantPlugin, k.grantConnection}
 }

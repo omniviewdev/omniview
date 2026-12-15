@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,12 +172,14 @@ type paritySituation struct {
 	build    func(t *testing.T, realm invocation.ContextScope) (*reachRig, string, []resourcev2.ScopeEntry)
 	expected map[string]string
 	allowed  []graphhistory.Population
+	stalled  bool
 }
 
 // paritySituations are the situations a connection can be in, and what a window was told of every read of it. A read of a connection that observes a type is answered; one about
 // a type of its plan that it does not observe now is told to ask again; any other is about a type that was never recorded; a connection that is not open is not connected. The
 // reads that name no connection are the one thing the cutover changes: they were answered as the call of a connection that is not connected (the reach of the ingest looked
 // the connection up by its name, and none is named), and every connection the caller may read is read now (Step 2 - G2).
+// A catalog that outlasts its observation now leaves that connection out, explicitly, rather than timing out the whole read.
 func paritySituations() map[string]paritySituation {
 	both := []graphhistory.Population{{Environment: "env-1", Type: "nodes", Scope: ""}, {Environment: "env-1", Type: "pods", Scope: ""}}
 	podsOnly := []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}
@@ -234,6 +237,20 @@ func paritySituations() map[string]paritySituation {
 			},
 			expected: everyRead(parityAnswered, map[string]string{parityFindNodes: parityNothingFound, parityHistoryOfANode: parityNotReadNow}),
 			allowed:  podsOnly,
+		},
+		"a connection whose catalog does not answer while another reads": {
+			build: func(t *testing.T, realm invocation.ContextScope) (*reachRig, string, []resourcev2.ScopeEntry) {
+				rig := newReachRigAs(t, realm, noBindingFailure, resourcev2.QueryScope{})
+				rig.recordFull(t)
+				rig.observes(t, reachFull, "pods")
+				rig.ingest.connectionReady("p1", reachRestricted)
+				pods := rig.session(t, reachRestricted, "pods")
+				ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+				rig.observes(t, reachRestricted, "pods")
+				return rig, reachRestricted, nil
+			},
+			expected: everyRead(parityNotReadNow, map[string]string{parityHistoryOfASecret: parityNotReadNow}),
+			stalled:  true,
 		},
 		"a connection that is not connected": {
 			build: func(t *testing.T, realm invocation.ContextScope) (*reachRig, string, []resourcev2.ScopeEntry) {
@@ -337,6 +354,26 @@ func TestGraphHistoryEveryKindOfCallerIsAnsweredEveryReadAsItWasBeforeTheCutover
 					asked := rig.history.readCount()
 					if kind != invocation.KindWindow {
 						requireEveryReadRefused(t, rig, reads, asked)
+						return
+					}
+					if situation.stalled {
+						synctest.Test(t, func(t *testing.T) {
+							// Leave the source observing, but make bindingOf wait on an outstanding catalog fetch.
+							rig.ctrl.pluginsMu.Lock()
+							delete(rig.ctrl.plugins["p1"].routeBindings, connection)
+							rig.ctrl.pluginsMu.Unlock()
+							release := make(chan struct{})
+							defer close(release)
+							rig.ctrl.bindingFlights.DoChan("p1\x00"+connection, func() (any, error) {
+								<-release
+								return nil, context.Canceled
+							})
+							requireWindowAnswers(t, rig, &situation, reads, asked)
+							answer, err := rig.service.Statement(t.Context(), graphquery.StatementRequest{Text: parityStatementText})
+							require.NoError(t, err)
+							assert.Equal(t, []graphquery.Skipped{{Plugin: "p1", Connection: connection, Reason: graphquery.SkipNotObserved}}, answer.Skipped)
+							assert.ElementsMatch(t, []graphhistory.Population{{Environment: "env-1", Type: "nodes"}, {Environment: "env-1", Type: "pods"}}, rig.history.allowOf(parityStatement))
+						})
 						return
 					}
 					requireWindowAnswers(t, rig, &situation, reads, asked)

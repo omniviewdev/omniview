@@ -639,6 +639,157 @@ export type GraphHistoryChanges = {
   readonly settled?: GraphHistoryInstant;
 };
 
+/** Which way a relationship reads between the two ends of an edge, as the history stored it. An edge of the `inverse` sense is returned with its ends swapped, so that it reads from `source` to `target`. */
+export type GraphHistorySense = 'forward' | 'inverse' | 'symmetric';
+
+/** Where an edge came from: `stored`, a resource declared it and the history recorded it, or `keys`, keys made it, and `via` says which rule joined which kind of key. */
+export type GraphHistoryOrigin = 'stored' | 'keys';
+
+/** What joined the two ends of an edge that keys made. The value of the key is never told to a window: `value` is empty. */
+export type GraphHistoryVia = { readonly kind: string; readonly value: string; readonly rule: string; readonly strength: string };
+
+/** One connection a watch follows, narrowed to some of its resource types when it names any (`GraphQueryClient.Watch`). */
+export type GraphWatchConnection = { readonly pluginID: string; readonly connection: string; readonly types?: readonly string[] };
+
+/** The neighbourhood of one resource, as the typed read of changes follows it. */
+export type GraphWatchRoot = {
+  /** The connection and the resource, which is required. */
+  readonly target: GraphHistoryTarget;
+  /** How far to follow the edges around the resource, in each direction. */
+  readonly up?: number;
+  readonly down?: number;
+  /** Limits the edges followed. Empty follows every relationship. */
+  readonly relationships?: readonly string[];
+  /** The neighbourhood crosses the links that keys make, so that a change of a key of a resource of another plugin is the opening or the closing of a link. */
+  readonly links?: boolean;
+};
+
+/**
+ * What a watch follows of the graph: the populations that the window may read of some connections, as its reach changes, or, with a `root`, the neighbourhood of one resource within what the window may read of the connections the root and these
+ * name. A watch that names no connection and no root follows every connection the window may read.
+ */
+export type GraphWatchChanges = { readonly connections?: readonly GraphWatchConnection[]; readonly root?: GraphWatchRoot };
+
+/** What a window asks the host to tell it of (`GraphQueryClient.Watch`). */
+export type GraphWatchRequest = {
+  readonly changes: GraphWatchChanges;
+  /** The page load that asks: an identifier the page made when it loaded, which every watch of the page carries. The host lets go of the watches of a load together. Required. */
+  readonly load: string;
+  /** The load this one took the place of, when the page knows it. */
+  readonly replaces?: string;
+  /** Continues a watch that ended, or one that another page held: the `cursor` that a delta of a watch of the same changes gave. The watch then begins where that watch left off, and is told at once. Empty for a watch that begins now. */
+  readonly cursor?: string;
+};
+
+/** A watch that was taken: its token, which names it in every later call and proves nothing but who took it, and where it begins. */
+export type GraphWatch = {
+  readonly token: string;
+  /** Where the watch begins: the first read that gives it back reads what changed after it. Empty when the window may read nothing of what the watch follows yet, and then the first delta says that the reach changed. */
+  readonly cursor: string;
+};
+
+/** A key that a resource began to carry or stopped carrying. The value of the key is not told: a window learns that a resource gained or lost a key of a kind, which is enough to read again. */
+export type GraphWatchKeyChange = {
+  readonly kind: GraphHistoryChangeKind;
+  readonly at: GraphHistoryInstant;
+  readonly atGap: GraphHistoryInstant;
+  readonly resource: GraphHistoryResource;
+  readonly keyKind: string;
+  /** The relationship under which the resource refers to the value of the key, empty when it holds it. */
+  readonly relationship: string;
+};
+
+/** A change of a relationship, as a watch tells it. */
+export type GraphWatchEdgeChange = {
+  readonly kind: GraphHistoryChangeKind;
+  readonly at: GraphHistoryInstant;
+  readonly atGap: GraphHistoryInstant;
+  readonly source: GraphHistoryResource;
+  readonly target: GraphHistoryResource;
+  readonly type: string;
+  readonly label: string;
+  readonly sense: GraphHistorySense;
+  readonly origin: GraphHistoryOrigin;
+  /** Set only on an edge that keys made. */
+  readonly via?: GraphHistoryVia;
+};
+
+/** A resource of a watch that an action run touched: `target`, the resource the run was meant for, or `affected`, evidence that the run changed it. */
+export type GraphWatchRunLink = { readonly resource: GraphHistoryResource; readonly role: 'target' | 'affected'; readonly disposition: string };
+
+/**
+ * An action run that touched resources a watch follows: the second kind of change. What it says of the session that made it and of its parameters is for a person at a window of the host: `sessionLabel` and `paramsHash` are empty for any other
+ * caller.
+ */
+export type GraphWatchRunChange = {
+  readonly runID: string;
+  readonly actionID: string;
+  readonly actorKind: string;
+  readonly sessionLabel: string;
+  readonly paramsHash: string;
+  readonly started: GraphHistoryInstant;
+  readonly finished: GraphHistoryInstant;
+  readonly outcome: string;
+  readonly incomplete: boolean;
+  readonly links: readonly GraphWatchRunLink[];
+};
+
+/**
+ * Why a watcher must read again what it follows and not apply a delta: `reach`, what the window may read of the connections changed; `expired`, history it may hold was deleted, redacted or compacted, or the cursor is from before the history
+ * starts; `cleared`, a person cleared the history of an environment the watch reads; `rules`, the rules that join keys changed; `overflow`, more was committed at once than the host can name; `unavailable`, the history became unavailable or came back.
+ */
+export type GraphWatchResetCause = 'reach' | 'expired' | 'cleared' | 'rules' | 'overflow' | 'unavailable';
+
+/** A reset says that the watcher's picture of what it follows may be stale. The delta holds no changes, and its cursor is where the watch goes on. */
+export type GraphWatchReset = {
+  readonly cause: GraphWatchResetCause;
+  /** The connections the watch reads now: the ones to read again. It never names an environment. */
+  readonly connections: readonly { readonly plugin: string; readonly connection: string }[];
+};
+
+/** What a watch said of the state of a connection since it was last read: `recording`, what `Info` says of it changed, and `record`, what the host's record says of it changed. */
+export type GraphWatchStateFlags = { readonly recording: boolean; readonly record: boolean };
+
+/**
+ * What changed in what a watch follows since the cursor a read was given (`GraphQueryClient.WatchNext`): at most one page, in the reach of the window at the moment of the read. `cursor` is where to read from next, and `more` says that the window
+ * has another page, which the next read returns. A delta that has a `reset` holds no changes.
+ */
+export type GraphWatchDelta = {
+  readonly cursor: string;
+  readonly more: boolean;
+  readonly settled?: GraphHistoryInstant;
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+  readonly nodes: readonly GraphHistoryNodeChange[];
+  readonly edges: readonly GraphWatchEdgeChange[];
+  readonly keys: readonly GraphWatchKeyChange[];
+  readonly runs: readonly GraphWatchRunChange[];
+  readonly reset?: GraphWatchReset;
+  readonly state: GraphWatchStateFlags;
+};
+
+/** Why a watch no longer exists: `room`, it was let go of to make room for a newer load of the same window, and its page asks again, or `retired`, its window was retired. */
+export type GraphWatchEndCause = 'room' | 'retired';
+
+/**
+ * What the host tells a window of a watch, with the `resource/graph-watch/changed` event. It carries no data and never will: no instant, no count, no resource and no population. The window reads the delta with
+ * `GraphQueryClient.WatchNext`. A flag that is false is left out.
+ *
+ * A native window is told by its own: the token of the watch and which of its parts have something to read. The page of a browser cannot be addressed, and an event reaches every page: it is told a nudge with nothing in it, no token
+ * and no flag, which says only that something a page watches may have changed. Read every watch the page holds with `WatchNext`; a watch that ended answers as an unknown token does.
+ */
+export type GraphWatchNudge = {
+  /** The watch the nudge is for. It is left out in the nudge that reaches every page. */
+  readonly token?: string;
+  /** The changes part has something to read. */
+  readonly data?: boolean;
+  /** The state part has something to read: what `Info` says of the connection, or what the host's record says of it. */
+  readonly recording?: boolean;
+  readonly record?: boolean;
+  /** The watch no longer exists, and why. */
+  readonly ended?: GraphWatchEndCause;
+};
+
 /** Why a version of a resource ended. A version that is still current has none. */
 export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 
