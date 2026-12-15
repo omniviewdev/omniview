@@ -3,17 +3,18 @@ package signals
 import (
 	"errors"
 	"slices"
-	"strconv"
 	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// The places of the fields that admission reads in a frame, which the SDK's kinds fix: the value of a series or a numeric frame, the observed time of a numeric one, and the time
-// and the last time of an events frame.
+// The SDK fixes the order of the columns for each frame kind.
 const (
+	seriesTimeField = 0
+	subjectField    = 0
 	valueField      = 1
+	statusField     = 2
 	observedAtField = 3
 	eventTimeField  = 0
 	eventLastField  = 1
@@ -24,11 +25,15 @@ const (
 	refusedFrame        = "the provider's frame was refused: it breaks the contract of a frame"
 	refusedKind         = "the provider's frame was refused: its kind is not the kind of what was asked"
 	refusedSignal       = "the provider's frame was refused: it answers for a signal that was not asked"
+	refusedUnit         = "the provider's frame was refused: its unit does not match the signal"
+	refusedWindow       = "the provider's frame was refused: a point is outside the requested range or grid"
+	refusedPair         = "the provider's frame was refused: a subject already has a value or status for this signal"
 	refusedSubject      = "the provider's frame was refused: it names a subject that was not asked"
 	refusedSource       = "the provider's frame was refused: its source is not the one that was asked"
 	refusedSeries       = "the provider's frame was refused: the subject has more series for the signal than the cap allows"
 	refusedResponseSize = "the provider's response was refused: it holds more bytes than the cap allows"
-	refusedResponseRows = "the provider's response was refused: it holds more points than the cap allows"
+	refusedPoints       = "the provider's response was refused: it holds more points than the cap allows"
+	refusedResponseRows = "the provider's response was refused: it holds more rows than were requested"
 	refusedResponseLen  = "the provider's response was refused: it holds more frames than a query can ask for"
 	refusedClock        = "the provider's frame was refused: it is not valid once its clock is made right"
 )
@@ -44,88 +49,105 @@ type Ask struct {
 	Source signals.Source
 	// Descriptors are the descriptors of the signals of the request, by signal id. A signal that is not in it was not asked.
 	Descriptors map[string]signals.Descriptor
-	// Now is the host's clock when the response arrived. It is the only clock admission reads: a time in a frame is never used to order or to age anything.
+	// Now is the host's clock when the response arrived. It bounds clock skew; sample freshness is relative to the request's At.
 	Now time.Time
 }
 
 // Refusal says that admission replaced a frame, and why. Message is a sentence of the host's.
 type Refusal struct {
-	// Index is the position of the frame in the response.
+	// Index is the position of the frame in the response, or -1 for one refusal in place of an oversized response.
 	Index   int
 	Message string
 }
 
-// Admitted is what a provider's response is after admission: the frames of the response in their order, each one the provider's frame (with the times that are ahead of the
-// host's clock made right, and the truncation that says so) or [signals.NoData] of the status failed, with the sentence of its refusal in place of it. A caller finds in
-// Refused which frames were replaced and treats a pair that no frame answers as a status of its own.
+// Admitted holds the frames in response order, replacing a refused frame with [signals.NoData] and a host sentence.
+// If the frame count or the replacements themselves exceed the response budget, one refusal stands for the whole response.
 type Admitted struct {
 	Frames  []signals.Frame
 	Refused []Refusal
 }
 
-// Admit checks every frame of a response that a provider answered, which is untrusted. A frame is kept only when it passes the SDK's validation; it is of the kind of the
-// descriptor of its signal and its value field names a signal that was asked; every subject of its table was asked, through the connection of the request; its source is the
-// source that was asked; and a subject has at most [signals.MaxSeriesPerSubject] series of a signal. The response is under [signals.MaxResponseBytes] and
-// [signals.MaxPoints] together, and is refused as a whole when it is not.
+// Admit checks each untrusted frame against the SDK and the request's subjects, source, signals, units and window.
+// A subject and signal get one numeric answer or at most [signals.MaxSeriesPerSubject] series. Stale samples become missing.
+// The byte, point and requested row budgets apply across frames. Exceeding any of them refuses the response as a whole.
 //
 // A source time that is ahead of the host's clock by at most [signals.MaxClockSkew] is kept as it is. One that is further ahead is made the host's clock, and the frame's
 // truncation gets [signals.CauseClockSkew]. The times of a series are the request's own grid and are not changed, and a logs frame is not checked line by line: the line of a
 // log is when the source wrote it, and a source may be wrong about it without the frame being so.
 func Admit(ask *Ask, response signals.QueryResponse) Admitted {
 	frames := response.Frames
-	out := Admitted{Frames: make([]signals.Frame, len(frames)), Refused: nil}
-	if message := refuseWhole(frames); message != "" {
-		for i := range frames {
-			out.refuse(ask, i, &frames[i], message)
-		}
-		return out
+	kinds := askedKinds(ask)
+	fallback := firstKind(kinds)
+	if len(frames) > maxFrames {
+		return responseRefusal(fallback, refusedResponseLen)
 	}
-	run := newAdmission(ask)
+
+	// Empty and malformed frames can cost zero bytes on input. Grow only as admitted frames fit the output budget.
+	capacity := min(len(frames), signals.MaxResponseBytes/signals.MaxMessageBytes)
+	out := Admitted{Frames: make([]signals.Frame, 0, capacity), Refused: nil}
+	run := newAdmission(ask, kinds)
+	input, output := 0, 0
 	for i := range frames {
-		frame, message := run.admit(&frames[i])
-		if message != "" {
-			out.refuse(ask, i, &frames[i], message)
-			continue
+		frame := &frames[i]
+		size := frame.Size()
+		input += size
+		if input > signals.MaxResponseBytes {
+			return out.refuseAll(frames, fallback, refusedResponseSize)
 		}
-		out.Frames[i] = frame
+		if err := frame.Validate(nil); err != nil {
+			out.refuse(frame.Meta.Kind, fallback, refusedFrame+" (rule "+ruleOf(err)+")")
+		} else if limit := run.chargeRows(frame); limit != "" {
+			return out.refuseAll(frames, fallback, limit)
+		} else if admitted, message := run.admit(frame); message != "" {
+			out.refuse(frame.Meta.Kind, fallback, message)
+		} else {
+			out.Frames = append(out.Frames, admitted)
+		}
+		// Only a replacement, a host message or a newly nullable value column changes the byte count.
+		answer := &out.Frames[i]
+		if answer.Meta.Status != signals.StatusOK {
+			size = answer.Size()
+		} else if answer.Meta.Kind == signals.KindNumeric {
+			size += len(answer.Fields[valueField].Valid) - len(frame.Fields[valueField].Valid)
+		}
+		output += size
+		if output > signals.MaxResponseBytes {
+			return responseRefusal(fallback, refusedResponseSize)
+		}
 	}
 	return out
 }
 
-// refuseWhole returns the sentence that refuses a whole response, and the empty text for a response that is within its caps.
-func refuseWhole(frames []signals.Frame) string {
-	if len(frames) > maxFrames {
-		return refusedResponseLen
+func responseRefusal(kind signals.Kind, message string) Admitted {
+	return Admitted{
+		Frames:  []signals.Frame{signals.NoData(kind, signals.StatusFailed, message)},
+		Refused: []Refusal{{Index: -1, Message: message}},
 	}
-	size, points := 0, 0
+}
+
+// refuseAll preserves frame positions when the replacements fit. Never amplify an oversized response into oversized diagnostics.
+func (a Admitted) refuseAll(frames []signals.Frame, fallback signals.Kind, message string) Admitted {
+	if len(frames) > signals.MaxResponseBytes/len(message) {
+		return responseRefusal(fallback, message)
+	}
+	a.Frames = a.Frames[:0]
+	a.Refused = a.Refused[:0]
 	for i := range frames {
-		size += frames[i].Size()
-		if frames[i].Meta.Kind == signals.KindSeries {
-			points += frames[i].Rows
-		}
-		if size > signals.MaxResponseBytes {
-			return refusedResponseSize
-		}
-		if points > signals.MaxPoints {
-			return refusedResponseRows
-		}
+		a.refuse(frames[i].Meta.Kind, fallback, message)
 	}
-	return ""
+	return a
 }
 
-// refuse puts the frame of no data in place of frame i, of the kind that the provider's frame named when that is a kind, and of the first kind that was asked when it is not.
-func (a *Admitted) refuse(ask *Ask, i int, frame *signals.Frame, message string) {
-	kind := frame.Meta.Kind
-	if !slices.Contains(signals.Kinds(), kind) {
-		kind = firstKind(ask)
+func (a *Admitted) refuse(kind, fallback signals.Kind, message string) {
+	if kind.Code() == 0 {
+		kind = fallback
 	}
-	a.Frames[i] = signals.NoData(kind, signals.StatusFailed, message)
-	a.Refused = append(a.Refused, Refusal{Index: i, Message: message})
+	a.Refused = append(a.Refused, Refusal{Index: len(a.Frames), Message: message})
+	a.Frames = append(a.Frames, signals.NoData(kind, signals.StatusFailed, message))
 }
 
-// firstKind is the kind of frame that the first signal asked would be answered with, in the order of the kinds, and the numeric kind when no signal was asked.
-func firstKind(ask *Ask) signals.Kind {
-	asked := askedKinds(ask)
+// firstKind chooses a requested kind for a refusal when the provider didn't supply a valid one.
+func firstKind(asked map[signals.Kind]bool) signals.Kind {
 	for _, kind := range signals.Kinds() {
 		if asked[kind] {
 			return kind
@@ -145,58 +167,82 @@ func askedKinds(ask *Ask) map[signals.Kind]bool {
 	return kinds
 }
 
-// admission is the state of one response: what was asked, and the series seen so far.
+// Each requested signal gets a counter per request subject on its first answer. Frame-local table numbers do not identify subjects across frames.
 type admission struct {
 	ask      *Ask
 	kinds    map[signals.Kind]bool
-	subjects map[string]struct{}
-	asked    map[string]struct{}
-	series   map[seriesKey]int
+	subjects map[subjectKey]int
+	counts   map[string][]uint8
+	points   int
+	rows     int
 	nowMicro int64
 }
 
-// seriesKey is a subject and a signal: the series of one are counted against the cap.
-type seriesKey struct {
-	subject string
-	signal  string
-}
-
-func newAdmission(ask *Ask) *admission {
+func newAdmission(ask *Ask, kinds map[signals.Kind]bool) *admission {
 	run := &admission{
 		ask:      ask,
-		kinds:    askedKinds(ask),
-		subjects: make(map[string]struct{}, len(ask.Request.Subjects)),
-		asked:    make(map[string]struct{}, len(ask.Request.Signals)),
-		series:   make(map[seriesKey]int),
+		kinds:    kinds,
+		subjects: make(map[subjectKey]int, len(ask.Request.Subjects)),
+		counts:   make(map[string][]uint8, len(ask.Request.Signals)),
+		points:   0,
+		rows:     0,
 		nowMicro: ask.Now.UnixMicro(),
 	}
 	for i := range ask.Request.Subjects {
 		subject := &ask.Request.Subjects[i]
-		run.subjects[subjectID(subject.PluginID, &subject.Subject)] = struct{}{}
+		var address string
+		if ref := subject.Subject.Reference; ref != nil {
+			key, err := resourcev2.AddressKey(ref.Address)
+			if err != nil {
+				continue // An invalid address cannot match a validated subject.
+			}
+			address = key
+		}
+		run.subjects[subjectID(subject.PluginID, address, &subject.Subject)] = i
 	}
 	for _, id := range ask.Request.Signals {
-		run.asked[id] = struct{}{}
+		run.counts[id] = nil
 	}
 	return run
 }
 
-// admit returns the frame as it is admitted, or the sentence that refuses it.
+// chargeRows runs only after Validate has bounded Rows and checked it against every column.
+func (r *admission) chargeRows(frame *signals.Frame) string {
+	switch frame.Meta.Kind {
+	case signals.KindSeries:
+		r.points += frame.Rows
+		if r.points > signals.MaxPoints {
+			return refusedPoints
+		}
+	case signals.KindLogs, signals.KindEvents:
+		r.rows += frame.Rows
+		if rows := r.ask.Request.Window.Rows; rows != nil && r.rows > rows.Limit {
+			return refusedResponseRows
+		}
+	case signals.KindNumeric:
+	}
+	return ""
+}
+
+// admit checks a validated frame against the request, then normalizes it without changing the provider's frame.
 func (r *admission) admit(frame *signals.Frame) (signals.Frame, string) {
 	var none signals.Frame
-	if err := frame.Validate(nil); err != nil {
-		return none, refusedFrame + " (rule " + ruleOf(err) + ")"
-	}
 	if message := r.checkMeta(frame); message != "" {
 		return none, message
 	}
-	if message := r.checkSeries(frame); message != "" {
-		return none, message
-	}
 	admitted, clamped := clampClock(frame, r.nowMicro)
+	if admitted.Meta.Status != signals.StatusOK {
+		admitted.Meta.Message = frameSentence(admitted.Meta.Status)
+	} else if admitted.Meta.Kind == signals.KindNumeric {
+		markStale(&admitted, r.ask.Request.Window.Current, clamped)
+	}
 	if clamped {
 		if err := admitted.Validate(nil); err != nil {
 			return none, refusedClock
 		}
+	}
+	if message := r.claimPairs(&admitted); message != "" {
+		return none, message
 	}
 	return admitted, ""
 }
@@ -229,7 +275,7 @@ func (r *admission) checkMeta(frame *signals.Frame) string {
 	}
 	for i := range meta.Subjects {
 		entry := &meta.Subjects[i]
-		if _, asked := r.subjects[subjectID(entry.PluginID, &entry.Subject)]; !asked {
+		if _, asked := r.subjects[entryID(entry)]; !asked {
 			return refusedSubject
 		}
 	}
@@ -242,56 +288,147 @@ func (r *admission) checkSignal(frame *signals.Frame) string {
 	if frame.Meta.Kind != signals.KindSeries && frame.Meta.Kind != signals.KindNumeric {
 		return ""
 	}
-	name := frame.Fields[valueField].Name
-	if _, asked := r.asked[name]; !asked {
+	field := &frame.Fields[valueField]
+	if _, asked := r.counts[field.Name]; !asked {
 		return refusedSignal
 	}
-	if kind, ok := r.ask.Descriptors[name].FrameKind(r.ask.Request.Window); !ok || kind != frame.Meta.Kind {
+	desc := r.ask.Descriptors[field.Name]
+	if kind, ok := desc.FrameKind(r.ask.Request.Window); !ok || kind != frame.Meta.Kind {
 		return refusedKind
 	}
+	if field.Unit != desc.Unit {
+		return refusedUnit
+	}
+	if frame.Meta.Kind == signals.KindSeries && !inRange(frame, r.ask.Request.Window.Range) {
+		return refusedWindow
+	}
 	return ""
 }
 
-// checkSeries counts the series of a subject and a signal, and refuses the one that passes the cap.
-func (r *admission) checkSeries(frame *signals.Frame) string {
-	if frame.Meta.Kind != signals.KindSeries || frame.Meta.Status != signals.StatusOK || len(frame.Meta.Subjects) == 0 {
+// Validate established increasing times and checked the frame's own window. The request may have a different origin, step or end.
+func inRange(frame *signals.Frame, window *signals.Window) bool {
+	if frame.Rows == 0 {
+		return true
+	}
+	times := &frame.Fields[seriesTimeField]
+	if times.TimeAt(0) < window.From || times.TimeAt(frame.Rows-1) > window.To {
+		return false
+	}
+	if window.Step == 0 {
+		return true
+	}
+	if times.OnGrid() {
+		return (times.Grid.From-window.From)%window.Step == 0 && (frame.Rows == 1 || times.Grid.Step%window.Step == 0)
+	}
+	for _, at := range times.Times {
+		if (at-window.From)%window.Step != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// claimPairs commits the whole frame or none of it. A refused numeric frame must not block a later answer for a different pair.
+func (r *admission) claimPairs(frame *signals.Frame) string {
+	kind := frame.Meta.Kind
+	if frame.Meta.Status != signals.StatusOK || (kind != signals.KindSeries && kind != signals.KindNumeric) {
 		return ""
 	}
-	entry := &frame.Meta.Subjects[0]
-	key := seriesKey{subject: subjectID(entry.PluginID, &entry.Subject), signal: frame.Fields[valueField].Name}
-	r.series[key]++
-	if r.series[key] > signals.MaxSeriesPerSubject {
-		return refusedSeries
+	signal := frame.Fields[valueField].Name
+	counts := r.counts[signal]
+	if counts == nil {
+		counts = make([]uint8, len(r.ask.Request.Subjects))
+		r.counts[signal] = counts
+	}
+	subject := func(n uint32) int { return r.subjects[entryID(&frame.Meta.Subjects[n])] }
+	if kind == signals.KindSeries {
+		id := subject(0)
+		if counts[id] >= signals.MaxSeriesPerSubject {
+			return refusedSeries
+		}
+		counts[id]++
+		return ""
+	}
+	refs := frame.Fields[subjectField].Refs
+	for i, n := range refs {
+		id := subject(n)
+		if counts[id] != 0 {
+			for _, earlier := range refs[:i] {
+				counts[subject(earlier)] = 0
+			}
+			return refusedPair
+		}
+		counts[id] = 1
 	}
 	return ""
 }
 
-// subjectID is text that two subjects share exactly when they name one subject of one plugin through one connection. Each part of it is led by its length, so that no two
-// subjects write alike.
-func subjectID(plugin string, subject *resourcev2.Subject) string {
-	id := part(nil, plugin)
-	id = part(id, subject.Route.Connection)
-	if ref := subject.Reference; ref != nil {
-		key, err := resourcev2.AddressKey(ref.Address)
-		if err != nil {
-			// An address with no key names nothing that a query asked, whatever its text: it is given a part that no request has.
-			return string(part(id, "\x00invalid"))
-		}
-		id = part(id, "r"+key)
-	} else {
-		id = part(id, "")
-	}
-	if p := subject.Part; p != nil {
-		id = part(id, "p"+p.Kind)
-		id = part(id, p.Name)
-	}
-	return string(id)
+// subjectKey uses the canonical address and the incarnation separately: a recreated resource has the same address.
+type subjectKey struct {
+	plugin, connection, address string
+	incarnation                 string
+	hasIncarnation              bool
+	partKind, partName          string
 }
 
-func part(dst []byte, text string) []byte {
-	dst = strconv.AppendInt(dst, int64(len(text)), 10) //nolint:mnd // The decimal base.
-	dst = append(dst, ':')
-	return append(dst, text...)
+func entryID(entry *signals.SubjectEntry) subjectKey {
+	// Validate has already checked AddressKey against the reference.
+	return subjectID(entry.PluginID, entry.AddressKey, &entry.Subject)
+}
+
+func subjectID(plugin, address string, subject *resourcev2.Subject) subjectKey {
+	var id subjectKey
+	id.plugin, id.connection, id.address = plugin, subject.Route.Connection, address
+	if ref := subject.Reference; ref != nil && ref.Incarnation != nil {
+		id.hasIncarnation = true
+		id.incarnation = *ref.Incarnation
+	}
+	if part := subject.Part; part != nil {
+		id.partKind, id.partName = part.Kind, part.Name
+	}
+	return id
+}
+
+// markStale leaves existing failures alone. With an explicit age limit, a value with no observation time cannot establish freshness.
+func markStale(frame *signals.Frame, read *signals.CurrentRead, ownFields bool) {
+	if read.MaxSampleAge == 0 {
+		return
+	}
+	oldest := read.At - read.MaxSampleAge.Microseconds()
+	observed := &frame.Fields[observedAtField]
+	changed := false
+	for i, at := range observed.Times {
+		if frame.Fields[valueField].IsNull(i) || (!observed.IsNull(i) && at >= oldest) {
+			continue
+		}
+		if !changed {
+			if !ownFields {
+				frame.Fields = slices.Clone(frame.Fields)
+			}
+			copyNumericValues(frame)
+			changed = true
+		}
+		frame.Fields[valueField].Numbers[i] = 0
+		frame.Fields[valueField].Valid[i/bitsPerByte] &^= 1 << (i % bitsPerByte)
+		frame.Fields[statusField].Codes[i] = uint16(signals.StatusMissing.Code()) //nolint:gosec // Status codes are the SDK's uint16 vocabulary.
+	}
+}
+
+const bitsPerByte = 8
+
+// copyNumericValues makes the mutable columns private. Nil validity means all rows were present; unused bits must stay clear.
+func copyNumericValues(frame *signals.Frame) {
+	value := &frame.Fields[valueField]
+	value.Numbers = slices.Clone(value.Numbers)
+	frame.Fields[statusField].Codes = slices.Clone(frame.Fields[statusField].Codes)
+	if value.Valid != nil {
+		value.Valid = slices.Clone(value.Valid)
+		return
+	}
+	value.Valid = make([]byte, (frame.Rows+bitsPerByte-1)/bitsPerByte)
+	for i := range frame.Rows {
+		value.Valid[i/bitsPerByte] |= 1 << (i % bitsPerByte)
+	}
 }
 
 // clampClock makes right the source times of a frame that are ahead of the host's clock by more than [signals.MaxClockSkew]: the observed time of a series, the observed times

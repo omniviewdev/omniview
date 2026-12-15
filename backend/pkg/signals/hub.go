@@ -53,11 +53,7 @@ func New(config Config) (*Hub, error) {
 // Close stops the hub: every call after it is answered as unavailable. It is safe to call more than once.
 func (h *Hub) Close() { h.closed.Store(true) }
 
-// deniedMessage is the one sentence of every refusal of the rules, so that a caller learns nothing from it about a connection it may not read: whether the kind has no rule or
-// the rule refuses the connection, and whether the connection exists, it is the same words.
-const deniedMessage = "the caller may not read the signals of this connection"
-
-// Reach is the first thing every call of the hub does for a connection: it decides whether the caller may read its signals, and finds the provider that would serve them. It
+// reach is the first thing every call of the hub does for a connection: it decides whether the caller may read its signals, and finds the provider that would serve them. It
 // answers in a fixed order, so that what a caller learns is only what its rules let it:
 //
 //  1. the rule of the caller's kind: a kind with no rule is [ClassDenied];
@@ -66,24 +62,24 @@ const deniedMessage = "the caller may not read the signals of this connection"
 //  4. only then may a call look at a cache, take a slot or read.
 //
 // A connection that the caller may not read is the same answer whether or not it exists, and whether or not its plugin has a provider, because the rules come first and ask the
-// host nothing. The provider that it returns is the one to read through.
-func (h *Hub) Reach(ctx context.Context, caller invocation.Principal, key access.Key) (signals.Provider, error) {
+// host nothing. The provider serves the whole plugin, so it stays inside the hub: the grant is only for key.Connection.
+func (h *Hub) reach(ctx context.Context, caller invocation.Principal, key access.Key) (signals.Provider, error) {
 	_, end := startOp(ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), attribute.String("signals.connection", key.Connection))
-	provider, err := h.reach(caller, key)
+	provider, err := h.providerFor(caller, key)
 	end(&err)
 	return provider, err
 }
 
-func (h *Hub) reach(caller invocation.Principal, key access.Key) (signals.Provider, error) {
+func (h *Hub) providerFor(caller invocation.Principal, key access.Key) (signals.Provider, error) {
 	if !h.policy.Permits(caller, key) {
-		return nil, &Error{Class: ClassDenied, Message: deniedMessage, cause: access.ErrNotPermitted}
+		return nil, &Error{Class: ClassDenied, cause: access.ErrNotPermitted}
 	}
 	if h.closed.Load() {
-		return nil, NewError(ClassUnavailable, "the hub is closed")
+		return nil, NewError(ClassUnavailable)
 	}
 	provider, found := h.providers.Provider(key.Plugin)
 	if !found || provider == nil {
-		return nil, NewError(ClassUnavailable, "the plugin has no provider of signals now")
+		return nil, NewError(ClassUnavailable)
 	}
 	return provider, nil
 }

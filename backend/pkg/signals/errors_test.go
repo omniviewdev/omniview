@@ -8,8 +8,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -38,6 +41,12 @@ func TestTheErrorTableHoldsEachClassToItsStatusAndItsReason(t *testing.T) {
 		require.Equal(t, string(expected.reason), string(row.Reason), row.Class)
 		require.Equal(t, row.Status, row.Class.Status())
 		require.Equal(t, row.Reason, row.Class.Reason())
+		require.NotEmpty(t, row.Sentence)
+		require.LessOrEqual(t, len(row.Sentence), signals.MaxMessageBytes)
+		require.NotContains(t, row.Sentence, "\n")
+		err := hub.NewError(row.Class)
+		require.Contains(t, err.Error(), row.Sentence)
+		require.Equal(t, row.Sentence, err.GRPCStatus().Message())
 	}
 }
 
@@ -67,14 +76,63 @@ func TestEveryReasonOfTheTableIsAReasonOfACheck(t *testing.T) {
 }
 
 func TestClassOfTellsAnErrorOfTheHubFromOtherErrors(t *testing.T) {
-	require.Equal(t, hub.ClassTooLarge, hub.ClassOf(hub.NewError(hub.ClassTooLarge, "too many interests")))
-	require.Equal(t, hub.ClassTooLarge, hub.ClassOf(fmt.Errorf("while polling: %w", hub.NewError(hub.ClassTooLarge, "too many interests"))))
+	require.Equal(t, hub.ClassTooLarge, hub.ClassOf(hub.NewError(hub.ClassTooLarge)))
+	require.Equal(t, hub.ClassTooLarge, hub.ClassOf(fmt.Errorf("while polling: %w", hub.NewError(hub.ClassTooLarge))))
 	require.Equal(t, hub.ClassDeadline, hub.ClassOf(fmt.Errorf("provider: %w", context.DeadlineExceeded)))
 	require.Equal(t, hub.ClassFailed, hub.ClassOf(errors.New("anything else")))
 }
 
+func TestTelemetryAttributesTheHubErrorToItsClass(t *testing.T) {
+	for class, code := range map[hub.Class]string{
+		hub.ClassDenied:      "FORBIDDEN",
+		hub.ClassTooLarge:    "RESOURCE_LIMIT",
+		hub.ClassDeadline:    "TIMEOUT",
+		hub.ClassUnavailable: "UNAVAILABLE",
+		hub.ClassNotFound:    "NOT_FOUND",
+		hub.ClassUnsupported: "UNSUPPORTED",
+		hub.ClassInvalid:     "INVALID_REQUEST",
+		hub.ClassFailed:      "INTERNAL",
+	} {
+		t.Run(string(class), func(t *testing.T) {
+			err := fmt.Errorf("read: %w", &hub.Error{Class: class})
+			require.Equal(t, code, telemetryutil.ErrorClass(err))
+		})
+	}
+}
+
+func TestProviderCannotDeclareAHostDenial(t *testing.T) {
+	err := fmt.Errorf("provider: %w", &hub.Error{Class: hub.ClassDenied})
+	require.Equal(t, hub.ClassFailed, hub.ProviderClassOf(err))
+	require.Equal(t, hub.ClassDenied, hub.ClassOf(err))
+	require.Equal(t, hub.ClassDeadline, hub.ProviderClassOf(fmt.Errorf("query: %w", context.DeadlineExceeded)))
+}
+
+func TestClassifiesProviderStatusesWithoutUsingTheirText(t *testing.T) {
+	for _, test := range []struct {
+		code  codes.Code
+		class hub.Class
+	}{
+		{codes.DeadlineExceeded, hub.ClassDeadline},
+		{codes.InvalidArgument, hub.ClassInvalid},
+		{codes.PermissionDenied, hub.ClassDenied},
+		{codes.Unimplemented, hub.ClassUnsupported},
+		{codes.Unavailable, hub.ClassUnavailable},
+		{codes.NotFound, hub.ClassNotFound},
+		{codes.ResourceExhausted, hub.ClassTooLarge},
+		{codes.Internal, hub.ClassFailed},
+		{codes.Unknown, hub.ClassFailed},
+	} {
+		t.Run(test.code.String(), func(t *testing.T) {
+			err := fmt.Errorf("query: %w", grpcstatus.Error(test.code, "provider diagnostic"))
+			class := hub.ProviderClassOf(err)
+			require.Equal(t, test.class, class)
+			require.NotContains(t, hub.NewError(class).Error(), "provider diagnostic")
+		})
+	}
+}
+
 func TestAnErrorOfTheHubMatchesByClass(t *testing.T) {
-	err := hub.NewError(hub.ClassDenied, "a sentence")
-	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
-	require.NotErrorIs(t, err, hub.NewError(hub.ClassInvalid, ""))
+	err := hub.NewError(hub.ClassDenied)
+	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied))
+	require.NotErrorIs(t, err, hub.NewError(hub.ClassInvalid))
 }

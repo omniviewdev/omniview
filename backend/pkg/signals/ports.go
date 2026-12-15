@@ -37,9 +37,10 @@ type NativeFirst struct{}
 // Prefer returns the index of the first candidate in the order above.
 func (NativeFirst) Prefer(_ access.Key, _ string, candidates []signals.Source) int {
 	best := -1
+	var chosen *signals.Source
 	for i := range candidates {
-		if best < 0 || nativeBefore(&candidates[i], &candidates[best]) {
-			best = i
+		if chosen == nil || nativeBefore(&candidates[i], chosen) {
+			best, chosen = i, &candidates[i]
 		}
 	}
 	return best

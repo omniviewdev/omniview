@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -43,26 +46,58 @@ const (
 	ReasonInvalid     Reason = "invalid"
 )
 
-// Row is one line of the error table: a class, the status of a frame row that says it, and the reason of a check.
+// Row is how the host reports a class to a frame, a check, telemetry and a person.
 type Row struct {
-	Class  Class
-	Status signals.Status
-	Reason Reason
+	Class    Class
+	Status   signals.Status
+	Reason   Reason
+	Code     codes.Code
+	Sentence string
 }
 
-// Table is the one table of errors: it lists every class of the hub with its status and its reason. The tests hold each class to its row, so that a status or a reason that
-// is added to the SDK or to a check is met here.
+// Table gives each class a single host-owned sentence. In particular no denial says whether a connection exists.
 func Table() []Row {
 	return []Row{
-		{ClassUnsupported, signals.StatusUnsupported, ReasonMissing},
-		{ClassDenied, signals.StatusDenied, ReasonForbidden},
-		{ClassNotFound, signals.StatusMissing, ReasonMissing},
-		{ClassInvalid, signals.StatusInvalidContext, ReasonInvalid},
-		{ClassUnavailable, signals.StatusFailed, ReasonUnavailable},
-		{ClassDeadline, signals.StatusFailed, ReasonUnavailable},
-		{ClassTooLarge, signals.StatusFailed, ReasonOverBudget},
-		{ClassFailed, signals.StatusFailed, ReasonUnavailable},
+		{ClassUnsupported, signals.StatusUnsupported, ReasonMissing, codes.Unimplemented, "the requested signal is not supported"},
+		{ClassDenied, signals.StatusDenied, ReasonForbidden, codes.PermissionDenied, "the caller may not read the signals of this connection"},
+		{ClassNotFound, signals.StatusMissing, ReasonMissing, codes.NotFound, "the requested signal or subject was not found"},
+		{ClassInvalid, signals.StatusInvalidContext, ReasonInvalid, codes.InvalidArgument, "the signal request is invalid"},
+		{ClassUnavailable, signals.StatusFailed, ReasonUnavailable, codes.Unavailable, "signals are unavailable now"},
+		{ClassDeadline, signals.StatusFailed, ReasonUnavailable, codes.DeadlineExceeded, "the signal read did not finish in time"},
+		{ClassTooLarge, signals.StatusFailed, ReasonOverBudget, codes.ResourceExhausted, "the signal read exceeds a limit"},
+		{ClassFailed, signals.StatusFailed, ReasonUnavailable, codes.Internal, "the signal read failed"},
 	}
+}
+
+func (c Class) row() Row {
+	var fallback Row
+	for _, row := range Table() {
+		if row.Class == c {
+			return row
+		}
+		if row.Class == ClassFailed {
+			fallback = row
+		}
+	}
+	return fallback
+}
+
+// frameSentence replaces a provider's message. A failed status alone cannot distinguish a timeout or a limit from any other failure.
+func frameSentence(status signals.Status) string {
+	if status == signals.StatusInvalidMapping {
+		return "the source could not map the requested subject"
+	}
+	if status == signals.StatusAmbiguous {
+		return "the source found more than one match for the requested subject"
+	}
+	if status != signals.StatusFailed {
+		for _, row := range Table() {
+			if row.Status == status {
+				return row.Sentence
+			}
+		}
+	}
+	return ClassFailed.row().Sentence
 }
 
 // ReasonOf says the reason of a check for a frame row of a status, and false for the status ok, which a check reads as a value. It covers the statuses that a provider answers
@@ -85,60 +120,69 @@ func ReasonOf(status signals.Status) (Reason, bool) {
 }
 
 // Status is the status of a frame row that says an error of the class. A class that the table does not hold is failed.
-func (c Class) Status() signals.Status {
-	for _, row := range Table() {
-		if row.Class == c {
-			return row.Status
-		}
-	}
-	return signals.StatusFailed
-}
+func (c Class) Status() signals.Status { return c.row().Status }
 
 // Reason is the reason of a check for a value that an error of the class kept it from reading. A class that the table does not hold is unavailable.
-func (c Class) Reason() Reason {
-	for _, row := range Table() {
-		if row.Class == c {
-			return row.Reason
-		}
-	}
-	return ReasonUnavailable
-}
+func (c Class) Reason() Reason { return c.row().Reason }
 
-// Error is an error of the hub: a class and a sentence of the host's own words. The sentence never holds text that a provider sent, so an error may go to a window, a log
-// and an agent as it is.
+// Error is an error of the hub. Its class selects the host's words; the caller cannot supply a message.
 type Error struct {
-	Class   Class
-	Message string
-	cause   error
+	Class Class
+	cause error
 }
 
 // Unwrap exposes the host's refusal for errors.Is without adding it to the sentence.
 func (e *Error) Unwrap() error { return e.cause }
 
 // Error returns the class and the sentence.
-func (e *Error) Error() string { return "signals: " + string(e.Class) + ": " + e.Message }
+func (e *Error) Error() string {
+	row := e.Class.row()
+	return "signals: " + string(row.Class) + ": " + row.Sentence
+}
+
+// GRPCStatus gives the host's resource and telemetry boundaries the code of this class.
+func (e *Error) GRPCStatus() *grpcstatus.Status {
+	row := e.Class.row()
+	return grpcstatus.New(row.Code, row.Sentence)
+}
 
 // Is says that two errors of the hub are the same when their classes are, so that errors.Is(err, &Error{Class: ClassDenied}) asks for the class.
 func (e *Error) Is(target error) bool {
 	var other *Error
-	return errors.As(target, &other) && other.Class == e.Class && other.Message == ""
+	return errors.As(target, &other) && other.Class == e.Class
 }
 
-// NewError returns an error of a class with a sentence. The sentence is the host's own.
-func NewError(class Class, message string) *Error {
-	return &Error{Class: class, Message: message, cause: nil}
-}
+// NewError returns a hub error with the host sentence for its class.
+func NewError(class Class) *Error { return &Error{Class: class, cause: nil} }
 
-// ClassOf returns the class of an error: the class of an [Error] that it wraps, a deadline for context.DeadlineExceeded, and failed for any other error. It is called for
-// an error that the hub made or that a provider returned, never for nil.
+// ClassOf classifies a trusted host error. Use [ProviderClassOf] for an error returned by a provider.
 func ClassOf(err error) Class {
 	var hubError *Error
-	switch {
-	case errors.As(err, &hubError):
-		return hubError.Class
-	case errors.Is(err, context.DeadlineExceeded):
-		return ClassDeadline
-	default:
+	if errors.As(err, &hubError) {
+		return hubError.Class.row().Class
+	}
+	return statusClass(err)
+}
+
+// ProviderClassOf trusts a transport code, never the text or a purported host error from an in-process provider.
+func ProviderClassOf(err error) Class {
+	var hubError *Error
+	if errors.As(err, &hubError) {
+		// Error implements GRPCStatus itself, so this check must precede the transport lookup.
 		return ClassFailed
 	}
+	return statusClass(err)
+}
+
+func statusClass(err error) Class {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ClassDeadline
+	}
+	code := grpcstatus.Code(err)
+	for _, row := range Table() {
+		if row.Code == code {
+			return row.Class
+		}
+	}
+	return ClassFailed
 }

@@ -2,48 +2,47 @@ package signals
 
 import "time"
 
-// The limits of the hub. They are fixed and the hub has no way to change them, so that a test runs at the size that the host does. Each is the limit of the finite metric
-// coordinator that the hub replaces, or the number of the telemetry plan, and is said so beside it. A limit that is passed is answered with a [ClassTooLarge] error and never
-// with a cut that nobody is told of.
+// These limits apply to the host and its tests alike. The coordinator below is the finite metric reader in backend/pkg/plugin/metric.
+// Exceeding a size limit yields [ClassTooLarge], never a silent cut.
 const (
-	// MaxInterests is how many interests (reads that a poller repeats, and reads that wait) the hub holds at once.
+	// MaxInterests keeps the coordinator's finiteMaxInterests bound on waiting and polling reads.
 	MaxInterests = 512
-	// MaxJobs is how many calls to providers run at once.
+	// MaxJobs keeps the coordinator's finiteMaxJobs bound on concurrent provider calls.
 	MaxJobs = 4
-	// MaxRequestedPairs is how many pairs of a subject and a signal the interests of the hub ask for together.
+	// MaxRequestedPairs keeps the coordinator's readFiniteLane bound on all outstanding subject and signal pairs.
 	MaxRequestedPairs = 32_768
 
-	// CoalesceDelay is how long a read waits for others that a call to one provider can answer together.
+	// CoalesceDelay keeps finiteCoalesceDelay so one call can serve reads that arrive together.
 	CoalesceDelay = 25 * time.Millisecond
-	// DispatchInterval is the time between the starts of two calls to providers: one call starts at each, and a wait is never made up for with a burst.
+	// DispatchInterval keeps finiteDispatchInterval between provider starts, with no catch-up burst.
 	DispatchInterval = 250 * time.Millisecond
-	// PendingTTL is how long a read that has not started may wait for a place before it is answered as failed.
+	// PendingTTL keeps finitePendingTTL so a queued read cannot wait indefinitely for a slot.
 	PendingTTL = 30 * time.Second
 
-	// CacheTTL is how long a completed pair stays in the cache.
+	// CacheTTL keeps finiteCacheTTL for completed reads.
 	CacheTTL = 30 * time.Second
-	// CacheEntries is the most pairs the cache holds.
+	// CacheEntries keeps the coordinator's eviction threshold, counting pairs rather than completed jobs.
 	CacheEntries = 64
-	// CacheBytes is the most bytes the cache holds, as the frames' sizes count them.
+	// CacheBytes keeps the coordinator's 8 MiB eviction budget, charging each frame's Size.
 	CacheBytes = 8 << 20
 
-	// CatalogTTL is how long a provider's catalog of a connection stays held.
+	// CatalogTTL keeps the lifetime in finite_catalog.go for a provider's catalog of one connection.
 	CatalogTTL = 30 * time.Second
-	// CatalogEntries is the most catalogs the hub holds, one for each provider and connection.
+	// CatalogEntries keeps the catalog key limit in finite_catalog.go.
 	CatalogEntries = 64
-	// CatalogEntryBytes is the most bytes one held catalog has.
+	// CatalogEntryBytes keeps the per-catalog limit in finite_catalog.go, also the SDK's MaxCatalogBytes.
 	CatalogEntryBytes = 64 << 10
 
-	// MetricDeadline is how long a provider has for a read of numbers, from the moment the hub calls it.
+	// MetricDeadline is the plan's shorter metric timeout (formerly 30 seconds) so slow polls free their slots sooner.
 	MetricDeadline = 5 * time.Second
-	// RowsDeadline is how long a provider has for a read of rows (logs and events).
+	// RowsDeadline is new for logs and events: the plan gives larger reads the coordinator's full 30-second timeout.
 	RowsDeadline = 30 * time.Second
 
-	// PollFloor is the shortest interval at which a poller reads again, whatever the caller asked and the descriptors allow.
+	// PollFloor raises the coordinator's one-second minimum to the plan's 15 seconds to bound repeated provider work.
 	PollFloor = 15 * time.Second
 
-	// ReadBytes is what a read of the Reader holds at most, and what it holds when its request names no limit.
+	// ReadBytes uses the coordinator's finiteMaxBytes as the reader's default and ceiling, matching the SDK response cap.
 	ReadBytes = 4 << 20
-	// ReadRows is how many of the newest rows a read of logs or events keeps when its request names no limit.
+	// ReadRows is the plan's new default for logs and events: keep the newest rows without filling the SDK's 10,000-row cap.
 	ReadRows = 5_000
 )

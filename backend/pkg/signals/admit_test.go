@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals/unit"
 )
 
 const connection = "c1"
@@ -33,7 +34,7 @@ func numericAsk(subjects ...signals.QuerySubject) *hub.Ask {
 			Deadline: hub.MetricDeadline,
 		},
 		Source:      hubtest.Source(hubtest.Alpha),
-		Descriptors: map[string]signals.Descriptor{"cpu": {ID: "cpu", Kind: signals.KindNumeric}},
+		Descriptors: map[string]signals.Descriptor{"cpu": {ID: "cpu", Kind: signals.KindNumeric, Unit: unit.None}},
 		Now:         hostNow(),
 	}
 }
@@ -105,6 +106,72 @@ func TestAdmitReplacesAFrameForASubjectOfAnotherConnection(t *testing.T) {
 	requireRefused(t, got, 0, signals.KindNumeric)
 }
 
+func TestAdmitMatchesTheIncarnationOfTheRequestedPod(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		asked, given *string
+	}{
+		{"recreated", new("uid-a"), new("uid-b")},
+		{"omitted", new("uid-a"), nil},
+		{"added", nil, new("uid-b")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			asked, given := pods("a")[0], pods("a")[0]
+			asked.Subject.Reference.Incarnation = test.asked
+			given.Subject.Reference.Incarnation = test.given
+			frame := logsOf(t, given, micro(0), []byte("private line"))
+
+			got := hub.Admit(rowsAsk(asked), respond(frame))
+
+			requireRefused(t, got, 0, signals.KindLogs)
+		})
+	}
+}
+
+func TestAdmitMatchesTheValueUnitToTheDescriptor(t *testing.T) {
+	subjects := pods("a")
+	for _, ask := range []*hub.Ask{numericAsk(subjects...), rangeAsk(subjects...)} {
+		desc := ask.Descriptors["cpu"]
+		desc.Unit = unit.Cores
+		ask.Descriptors[desc.ID] = desc
+		frame := numeric(ask.Source, desc.ID, subjects, micro(0))
+		if desc.Kind == signals.KindSeries {
+			frame = seriesOf(t, subjects[0], 1)
+		}
+		frame.Fields[1].Unit = unit.Bytes
+		require.NoError(t, frame.Validate(nil))
+		requireRefused(t, hub.Admit(ask, respond(frame)), 0, desc.Kind)
+
+		frame.Fields[1].Unit = desc.Unit
+		require.Empty(t, hub.Admit(ask, respond(frame)).Refused)
+	}
+}
+
+func TestAdmitRejectsConflictingNumericPairsBySubjectNotTableNumber(t *testing.T) {
+	subjects := pods("a", "b", "c")
+	ask := numericAsk(subjects...)
+	first := numeric(ask.Source, "cpu", subjects[:2], micro(0))
+	conflict := hubtest.NumericFrame(ask.Source, "cpu", pods("c", "a"), []float64{2, 99}, micro(0))
+	last := numeric(ask.Source, "cpu", subjects[2:], micro(0))
+
+	got := hub.Admit(ask, respond(first, conflict, last))
+
+	requireRefused(t, got, 1, signals.KindNumeric)
+	require.Equal(t, first, got.Frames[0])
+	require.Equal(t, last, got.Frames[2], "a refused frame cannot claim a pair")
+}
+
+func TestAdmitRejectsTwoTableNumbersForOneNumericPair(t *testing.T) {
+	subjects := pods("a", "b")
+	ask := numericAsk(subjects...)
+	frame := numeric(ask.Source, "cpu", subjects, micro(0))
+	frame.Meta.Subjects[1] = frame.Meta.Subjects[0]
+	frame.Meta.Subjects[1].N = 1
+	require.NoError(t, frame.Validate(nil))
+
+	requireRefused(t, hub.Admit(ask, respond(frame)), 0, signals.KindNumeric)
+}
+
 func TestAdmitReplacesAFrameOfAnotherSource(t *testing.T) {
 	subjects := pods("a")
 	got := hub.Admit(numericAsk(subjects...), respond(numeric(hubtest.Source(hubtest.Beta), "cpu", subjects, 0)))
@@ -119,9 +186,33 @@ func TestAdmitKeepsAFrameOfNoDataThatHasNoSourceAndRefusesOneOfAnotherSource(t *
 
 	got := hub.Admit(ask, respond(none, foreign))
 
-	require.Equal(t, none, got.Frames[0])
+	require.Equal(t, signals.StatusUnsupported, got.Frames[0].Meta.Status)
+	require.NotEmpty(t, got.Frames[0].Meta.Message)
+	require.NotEqual(t, none.Meta.Message, got.Frames[0].Meta.Message)
 	require.Len(t, got.Refused, 1)
 	require.Equal(t, 1, got.Refused[0].Index)
+}
+
+func TestAdmitUsesOnlyHostSentencesForProviderStatuses(t *testing.T) {
+	ask := numericAsk(pods("a")...)
+	for _, status := range signals.Statuses() {
+		if status == signals.StatusOK {
+			continue
+		}
+		first := signals.NoData(signals.KindNumeric, status, "provider secret\nforged diagnostic")
+		second := signals.NoData(signals.KindNumeric, status, "another diagnostic")
+		got := hub.Admit(ask, respond(first, second))
+
+		require.Empty(t, got.Refused)
+		require.Equal(t, status, got.Frames[0].Meta.Status)
+		require.NotEmpty(t, got.Frames[0].Meta.Message)
+		require.Equal(t, got.Frames[0].Meta.Message, got.Frames[1].Meta.Message)
+		require.NotContains(t, got.Frames[0].Meta.Message, "diagnostic")
+		require.NoError(t, got.Frames[0].Validate(nil))
+		if status == signals.StatusFailed {
+			require.Equal(t, hub.NewError(hub.ClassFailed).GRPCStatus().Message(), got.Frames[0].Meta.Message)
+		}
+	}
 }
 
 func TestAdmitRefusesAFrameThatBreaksTheContractOfAFrame(t *testing.T) {
@@ -162,6 +253,60 @@ func TestAdmitRefusesAResponseWhoseSeriesHoldMorePointsThanTheCap(t *testing.T) 
 	}
 }
 
+func TestAdmitDoesNotCreditNegativeRowsAgainstThePointCap(t *testing.T) {
+	subjects := pods("a", "b")
+	bad := seriesOf(t, subjects[0], 1)
+	bad.Rows = -1
+	got := hub.Admit(rangeAsk(subjects...), respond(bad, seriesOf(t, subjects[0], signals.MaxPoints), seriesOf(t, subjects[1], 1)))
+
+	require.NotEmpty(t, got.Refused)
+	for i := range got.Frames {
+		requireNoData(t, got.Frames[i], signals.KindSeries)
+	}
+}
+
+func TestAdmitBoundsTheRefusalOfTooManyEmptyFrames(t *testing.T) {
+	frames := make([]signals.Frame, signals.MaxSubjects*signals.MaxSignals*signals.MaxSeriesPerSubject+1)
+	got := hub.Admit(numericAsk(pods("a")...), respond(frames...))
+
+	if len(got.Frames) != 1 || len(got.Refused) != 1 {
+		t.Fatalf("expected one response refusal, got %d frames and %d refusals", len(got.Frames), len(got.Refused))
+	}
+	requireNoData(t, got.Frames[0], signals.KindNumeric)
+	require.Equal(t, got.Refused[0].Message, got.Frames[0].Meta.Message)
+}
+
+func TestAdmitAccountsForTheBytesOfReplacementFrames(t *testing.T) {
+	subject := pods("a")[0]
+	line := make([]byte, signals.MaxLogBodyBytes)
+	full := logsOf(t, subject, micro(0), line)
+	overhead := full.Size() - len(line)
+	last := logsOf(t, subject, micro(0), line[:len(line)-4*overhead])
+	response := respond(full, full, full, last, signals.Frame{})
+	require.Equal(t, signals.MaxResponseBytes, 3*full.Size()+last.Size())
+
+	got := hub.Admit(rowsAsk(subject), response)
+
+	require.NotEmpty(t, got.Refused)
+	require.NoError(t, respond(got.Frames...).Validate())
+}
+
+func TestAdmitSharesTheRequestedRowBudgetAcrossFrames(t *testing.T) {
+	subject := pods("a")[0]
+	ask := rowsAsk(subject)
+	ask.Request.Window.Rows.Limit = 1
+	a := logsOf(t, subject, micro(0), []byte("a"))
+	b := logsOf(t, subject, micro(-time.Second), []byte("b"))
+
+	got := hub.Admit(ask, respond(a, b))
+
+	require.NotEmpty(t, got.Refused)
+	for i := range got.Frames {
+		requireNoData(t, got.Frames[i], signals.KindLogs)
+	}
+	require.Empty(t, hub.Admit(ask, respond(a)).Refused)
+}
+
 func TestAdmitRefusesAResponseThatHoldsMoreBytesThanTheCap(t *testing.T) {
 	subjects := pods("a")
 	ask := rowsAsk(subjects...)
@@ -192,6 +337,98 @@ func TestAdmitKeepsEachSeriesOfASubjectUpToTheCapAndReplacesTheRest(t *testing.T
 	require.Len(t, got.Refused, 2)
 	require.Equal(t, signals.MaxSeriesPerSubject, got.Refused[0].Index)
 	require.Equal(t, frames[:signals.MaxSeriesPerSubject], got.Frames[:signals.MaxSeriesPerSubject])
+}
+
+func TestAdmitChecksSeriesAgainstTheRequestedRangeAndGrid(t *testing.T) {
+	subject := pods("a")[0]
+	ask := rangeAsk(subject)
+	window := ask.Request.Window.Range
+	window.Step = time.Second.Microseconds()
+	for _, test := range []struct {
+		name  string
+		times []int64
+	}{
+		{"before", []int64{window.From - window.Step}},
+		{"after", []int64{window.To + window.Step}},
+		{"off grid after end", []int64{window.To + 1}},
+		{"interior off grid", []int64{window.From, window.From + 1, window.To}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			frame := seriesOf(t, subject, len(test.times))
+			frame.Fields[0].Times = test.times
+			require.NoError(t, frame.Validate(nil))
+			requireRefused(t, hub.Admit(ask, respond(frame)), 0, signals.KindSeries)
+		})
+	}
+
+	spec := signals.SeriesSpec{Source: ask.Source, Signal: "cpu"}
+	grid := signals.NewGridSeries(spec, signals.Grid{From: window.From, Step: window.Step / 2})
+	_, err := grid.AddSubject(subject.PluginID, subject.Subject)
+	require.NoError(t, err)
+	grid.Point(1)
+	grid.Point(2)
+	grid.Point(3)
+	frame, err := grid.Frame()
+	require.NoError(t, err)
+	requireRefused(t, hub.Admit(ask, respond(frame)), 0, signals.KindSeries)
+
+	window.Step /= 2
+	require.Empty(t, hub.Admit(ask, respond(frame)).Refused)
+	window.Step = 0
+	window.To = window.From
+	requireRefused(t, hub.Admit(ask, respond(frame)), 0, signals.KindSeries)
+}
+
+func TestAdmitMarksStaleCurrentSamplesMissingRelativeToAt(t *testing.T) {
+	subjects := pods("a", "b", "c")
+	ask := numericAsk(subjects...)
+	ask.Request.Window.Current.At = micro(-time.Minute)
+	ask.Request.Window.Current.MaxSampleAge = time.Second
+	frame := numeric(ask.Source, "cpu", subjects, micro(-time.Minute-time.Second))
+	frame.Fields[3].Times[1] = micro(-time.Hour)
+	frame.Fields[3].Times[2]--
+	got := hub.Admit(ask, respond(frame))
+
+	require.Empty(t, got.Refused)
+	admitted := got.Frames[0]
+	require.NoError(t, admitted.Validate(nil))
+	require.False(t, admitted.Fields[1].IsNull(0), "a sample exactly at the age limit still answers")
+	for _, i := range []int{1, 2} {
+		require.Equal(t, signals.StatusMissing, signals.StatusFromCode(int(admitted.Fields[2].Codes[i])))
+		require.True(t, admitted.Fields[1].IsNull(i))
+		require.Zero(t, admitted.Fields[1].Numbers[i])
+		require.False(t, frame.Fields[1].IsNull(i))
+		require.Equal(t, signals.StatusOK, signals.StatusFromCode(int(frame.Fields[2].Codes[i])))
+	}
+	require.Equal(t, values(len(subjects)), frame.Fields[1].Numbers)
+}
+
+func TestAdmitPreservesOtherNullsAndClampsWithoutMutatingCurrentValues(t *testing.T) {
+	subjects := pods("a", "b", "c")
+	ask := numericAsk(subjects...)
+	ask.Request.Window.Current.MaxSampleAge = time.Second
+	builder := signals.NewNumeric(signals.NumericSpec{Source: ask.Source, Signal: "cpu"})
+	for i := range subjects {
+		_, err := builder.AddSubject(subjects[i].PluginID, subjects[i].Subject)
+		require.NoError(t, err)
+	}
+	builder.NoValue(0, signals.StatusDenied, micro(-time.Hour))
+	builder.Value(1, 5, micro(-time.Hour))
+	builder.Value(2, 6, micro(time.Hour))
+	frame, err := builder.Frame()
+	require.NoError(t, err)
+
+	got := hub.Admit(ask, respond(frame))
+
+	require.Empty(t, got.Refused)
+	admitted := got.Frames[0]
+	require.NoError(t, admitted.Validate(nil))
+	require.Equal(t, signals.StatusDenied, signals.StatusFromCode(int(admitted.Fields[2].Codes[0])))
+	require.True(t, admitted.Fields[1].IsNull(1))
+	require.False(t, admitted.Fields[1].IsNull(2))
+	require.Equal(t, micro(0), admitted.Fields[3].Times[2])
+	require.False(t, frame.Fields[1].IsNull(1))
+	require.Equal(t, micro(time.Hour), frame.Fields[3].Times[2])
 }
 
 func TestAdmitKeepsATimeThatIsTenSecondsAheadOfTheHostAsItIs(t *testing.T) {
@@ -263,7 +500,7 @@ func TestAdmitDoesNotCheckTheLinesOfALogsFrameForTheClock(t *testing.T) {
 func rangeAsk(subjects ...signals.QuerySubject) *hub.Ask {
 	ask := numericAsk(subjects...)
 	ask.Request.Window = signals.ReadWindow{Current: nil, Range: &signals.Window{From: micro(-time.Hour), To: hostNow().UnixMicro(), Step: 0}, Rows: nil}
-	ask.Descriptors = map[string]signals.Descriptor{"cpu": {ID: "cpu", Kind: signals.KindSeries}}
+	ask.Descriptors = map[string]signals.Descriptor{"cpu": {ID: "cpu", Kind: signals.KindSeries, Unit: unit.None}}
 	return ask
 }
 

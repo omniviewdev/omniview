@@ -1,6 +1,7 @@
-package signals_test
+package signals
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 
@@ -8,7 +9,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -17,19 +17,38 @@ func key(plugin, connection string) access.Key {
 	return access.Key{Plugin: plugin, Connection: connection}
 }
 
-func newHub(t *testing.T, providers hubtest.Providers, policy hub.Policy) *hub.Hub {
+func newHub(t *testing.T, providers hubtest.Providers, policy Policy) *Hub {
 	t.Helper()
-	h, err := hub.New(hub.Config{Providers: providers, Policy: policy, Preferences: nil})
+	h, err := New(Config{Providers: providers, Policy: policy, Preferences: nil})
 	require.NoError(t, err)
 	return h
 }
 
 func TestNewRefusesAMissingPort(t *testing.T) {
 	policy := hubtest.Policy(nil)
-	_, err := hub.New(hub.Config{Providers: nil, Policy: policy, Preferences: nil})
+	_, err := New(Config{Providers: nil, Policy: policy, Preferences: nil})
 	require.Error(t, err)
-	_, err = hub.New(hub.Config{Providers: hubtest.Providers{}, Policy: nil, Preferences: nil})
+	_, err = New(Config{Providers: hubtest.Providers{}, Policy: nil, Preferences: nil})
 	require.Error(t, err)
+}
+
+func TestAutomationCannotUseItsGrantToQueryAnotherConnection(t *testing.T) {
+	fake := hubtest.NewFake()
+	grantKey, other := key(hubtest.Alpha, "a1"), key(hubtest.Alpha, "other")
+	h := newHub(t, hubtest.Providers{hubtest.Alpha: fake}, hubtest.Policy([]access.Key{grantKey, other}))
+	caller := invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", grantKey.Plugin, grantKey.Connection)).Principal()
+
+	// A plugin-wide provider would let an external caller query "other" using only the grant for "a1".
+	type rawLookup interface {
+		Reach(context.Context, invocation.Principal, access.Key) (signals.Provider, error)
+	}
+	require.NotImplements(t, (*rawLookup)(nil), h)
+	_, err := h.reach(t.Context(), caller, grantKey)
+	require.NoError(t, err)
+	provider, err := h.reach(t.Context(), caller, other)
+	require.ErrorIs(t, err, NewError(ClassDenied))
+	require.Nil(t, provider)
+	require.Empty(t, fake.Queries())
 }
 
 func TestReachReturnsTheProviderForACallerThatMayReadTheConnection(t *testing.T) {
@@ -42,7 +61,7 @@ func TestReachReturnsTheProviderForACallerThatMayReadTheConnection(t *testing.T)
 		invocation.ForPlugin(hubtest.Alpha).Principal(),
 		invocation.ForAgent("session-1").Principal(),
 	} {
-		provider, err := h.Reach(t.Context(), caller, open[0])
+		provider, err := h.reach(t.Context(), caller, open[0])
 		require.NoError(t, err)
 		require.Same(t, fake, provider)
 	}
@@ -53,17 +72,17 @@ func TestReachReturnsTheProviderForACallerThatMayReadTheConnection(t *testing.T)
 func TestReachAnswersTheRulesBeforeAnythingTheHostKnows(t *testing.T) {
 	open := []access.Key{key(hubtest.Alpha, "a1"), key(hubtest.Beta, "b1")}
 	asked := &askedProviders{inner: hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}}
-	h := mustNew(t, hub.Config{Providers: asked, Policy: hubtest.Policy(open), Preferences: nil})
+	h := mustNew(t, Config{Providers: asked, Policy: hubtest.Policy(open), Preferences: nil})
 	caller := invocation.ForPlugin(hubtest.Alpha).Principal() // Reads alpha only.
 
 	var answers []error
 	for _, refused := range []access.Key{key(hubtest.Beta, "b1"), key(hubtest.Beta, "not-open"), key("gamma", "g1")} {
-		_, err := h.Reach(t.Context(), caller, refused)
+		_, err := h.reach(t.Context(), caller, refused)
 		answers = append(answers, err)
 	}
 
 	for _, err := range answers {
-		require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+		require.ErrorIs(t, err, NewError(ClassDenied))
 		require.ErrorIs(t, err, access.ErrNotPermitted)
 		require.Equal(t, answers[0].Error(), err.Error())
 	}
@@ -76,12 +95,13 @@ func TestReachDeniesAnAgentThatHasNoPolicyAndAKindWithNoRule(t *testing.T) {
 	h := newHub(t, hubtest.Providers{hubtest.Alpha: fake}, hubtest.Policy(open)) // The agents' policy reads nothing.
 
 	agent := invocation.ForAgent("session-1").Principal()
-	_, err := h.Reach(t.Context(), agent, open[0])
-	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+	_, err := h.reach(t.Context(), agent, open[0])
+	require.ErrorIs(t, err, NewError(ClassDenied))
 
 	var zero invocation.Principal
-	_, err = h.Reach(t.Context(), zero, open[0])
-	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+	_, err = h.reach(t.Context(), zero, open[0])
+	require.ErrorIs(t, err, NewError(ClassDenied))
+	require.ErrorIs(t, err, access.ErrNotPermitted)
 }
 
 func TestReachSaysUnavailableForAConnectionThatMayBeReadAndHasNoProvider(t *testing.T) {
@@ -89,9 +109,9 @@ func TestReachSaysUnavailableForAConnectionThatMayBeReadAndHasNoProvider(t *test
 	h := newHub(t, hubtest.Providers{}, hubtest.Policy(open))
 	host := invocation.NewScope(invocation.KindHost).Principal()
 
-	_, err := h.Reach(t.Context(), host, open[0])
+	_, err := h.reach(t.Context(), host, open[0])
 
-	require.ErrorIs(t, err, hub.NewError(hub.ClassUnavailable, ""))
+	require.ErrorIs(t, err, NewError(ClassUnavailable))
 }
 
 func TestReachAfterCloseIsUnavailableButStillDeniedForACallerThatMayNotRead(t *testing.T) {
@@ -100,11 +120,11 @@ func TestReachAfterCloseIsUnavailableButStillDeniedForACallerThatMayNotRead(t *t
 	h.Close()
 	h.Close()
 
-	_, err := h.Reach(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), open[0])
-	require.ErrorIs(t, err, hub.NewError(hub.ClassUnavailable, ""))
+	_, err := h.reach(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), open[0])
+	require.ErrorIs(t, err, NewError(ClassUnavailable))
 
-	_, err = h.Reach(t.Context(), invocation.ForPlugin(hubtest.Beta).Principal(), open[0])
-	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+	_, err = h.reach(t.Context(), invocation.ForPlugin(hubtest.Beta).Principal(), open[0])
+	require.ErrorIs(t, err, NewError(ClassDenied))
 }
 
 func TestPreferTakesThePreferencesChoiceAndFallsBackToNativeFirst(t *testing.T) {
@@ -116,10 +136,10 @@ func TestPreferTakesThePreferencesChoiceAndFallsBackToNativeFirst(t *testing.T) 
 	byDefault := newHub(t, hubtest.Providers{}, policy)
 	require.Equal(t, 1, byDefault.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates), "a native source comes first, though its plugin id is later")
 
-	chosen := mustNew(t, hub.Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(0)})
+	chosen := mustNew(t, Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(0)})
 	require.Equal(t, 0, chosen.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates))
 
-	outOfRange := mustNew(t, hub.Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(7)})
+	outOfRange := mustNew(t, Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(7)})
 	require.Equal(t, 1, outOfRange.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates))
 }
 
@@ -128,13 +148,13 @@ func TestNativeFirstOrdersByPluginThenDatasource(t *testing.T) {
 		return signals.Source{PluginID: plugin, ConnectionID: "", ProviderID: plugin, DatasourceUID: datasource, DatasourceKind: "k", Native: native}
 	}
 	candidates := []signals.Source{source("beta", "d2", false), source("beta", "d1", false), source("alpha", "d9", false)}
-	require.Equal(t, 2, hub.NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates))
-	require.Equal(t, 1, hub.NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates[:2]))
+	require.Equal(t, 2, NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates))
+	require.Equal(t, 1, NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates[:2]))
 }
 
-func mustNew(t *testing.T, config hub.Config) *hub.Hub {
+func mustNew(t *testing.T, config Config) *Hub {
 	t.Helper()
-	h, err := hub.New(config)
+	h, err := New(config)
 	require.NoError(t, err)
 	return h
 }

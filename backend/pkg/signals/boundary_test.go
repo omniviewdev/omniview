@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,8 +18,7 @@ const (
 	sdkPkg  = "github.com/omniviewdev/plugin-sdk/pkg/"
 )
 
-// hubAllowed is what the hub imports beyond the standard library: the frame and the resource types of the SDK, the rules of access, the caller, the span helper and
-// OpenTelemetry's API. It is a list of what is allowed, so a package that is added to the hub is one that this test is changed for.
+// hubAllowed lists direct imports beyond the standard library. The gRPC code and status packages carry the hub's error classes.
 func hubAllowed() []string {
 	return []string{
 		sdkPkg + "signals",
@@ -29,6 +29,8 @@ func hubAllowed() []string {
 		"go.opentelemetry.io/otel",
 		"go.opentelemetry.io/otel/attribute",
 		"go.opentelemetry.io/otel/trace",
+		"google.golang.org/grpc/codes",
+		"google.golang.org/grpc/status",
 	}
 }
 
@@ -55,47 +57,57 @@ func outsideTheBoundary(t *testing.T, name string, source any, allowed []string)
 		if !strings.Contains(strings.SplitN(path, "/", 2)[0], ".") {
 			continue // The standard library.
 		}
-		if !contains(allowed, path) {
+		if !slices.Contains(allowed, path) {
 			outside = append(outside, path)
 		}
 	}
 	return outside
 }
 
-func contains(list []string, path string) bool {
-	for _, each := range list {
-		if each == path {
-			return true
-		}
-	}
-	return false
-}
-
-func checkDirectory(t *testing.T, dir string, allowed []string) {
+func outsideDirectory(t *testing.T, dir string) []string {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	require.NoError(t, err)
+	hub, doubles := hubAllowed(), hubtestAllowed()
 	checked := 0
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
+	var outside []string
+	err := filepath.WalkDir(dir, func(file string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			return nil
 		}
 		checked++
-		content, readErr := os.ReadFile(file)
-		require.NoError(t, readErr)
-		require.Empty(t, outsideTheBoundary(t, file, content, allowed), "%s imports a package outside the boundary", file)
-	}
+		allowed := hub
+		if filepath.Dir(file) == filepath.Join(dir, "hubtest") {
+			allowed = doubles
+		}
+		if imports := outsideTheBoundary(t, file, nil, allowed); len(imports) != 0 {
+			t.Logf("%s imports %q outside the boundary", file, imports)
+			outside = append(outside, imports...)
+		}
+		return nil
+	})
+	require.NoError(t, err)
 	require.NotZero(t, checked, "no sources in %s", dir)
+	return outside
 }
 
-// The hub reads a connection through the rules of access and nothing else of the host, so a headless caller can use it as a window does: it imports no window (Wails), no
-// plugin, no host service of the internal tree, and not the graph's hub.
-func TestTheHubImportsOnlyWhatItIsAllowedTo(t *testing.T) {
-	checkDirectory(t, ".", hubAllowed())
+// This checks direct imports in every package here, not the transitive graph. The host's invocation package includes Wails
+// for window principals. Both invocation and telemetryutil use apperror, which uses internal/devdiag for diagnostics.
+// Access needs graphhistory for its observation rules. None of those paths permits a direct import by the hub.
+func TestHubAndSubpackagesUseOnlyAllowedDirectImports(t *testing.T) {
+	require.Empty(t, outsideDirectory(t, "."))
 }
 
-func TestTheTestDoubleImportsOnlyWhatItIsAllowedTo(t *testing.T) {
-	checkDirectory(t, "hubtest", hubtestAllowed())
+func TestBoundaryFindsForbiddenImportsInNewSubpackages(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "query", "reader")
+	require.NoError(t, os.MkdirAll(nested, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "hub.go"), []byte("package signals\n"), 0o600))
+	source := "package reader\nimport _ " + strconv.Quote(backend+"plugin") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "reader.go"), []byte(source), 0o600))
+
+	require.Equal(t, []string{backend + "plugin"}, outsideDirectory(t, root))
 }
 
 // The check is a list of what is allowed, so each of the imports below, which the plan names, fails it.
