@@ -4,8 +4,10 @@
 /**
  * GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the resources of a
  * type whose names begin with a prefix, what changed in a window, since when each population was observed, the runs of actions that touched a resource, the types
- * the history holds and the statements a person writes over it. It is the only way a window reaches the history, and it records nothing: the ingest of the host
- * does. What a person does to the history, clearing it, removing older details or compacting it, is [GraphHistoryAdminService]'s.
+ * the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
+ * is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
+ * reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
+ * [GraphHistoryAdminService]'s.
  * 
  * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the route's current catalog, and the hub then
  * computes what the caller may read from what the sources of the connection observe at that moment, refuses a resource a call is about that lies outside it before
@@ -136,6 +138,44 @@ export function Unsubscribe(id: string): $CancellablePromise<void> {
     return $Call.ByID(2335259881, id);
 }
 
+/**
+ * Unwatch lets go of a watch. A token that names none, or that another window holds, is no error and has no effect. It takes no slot, so that a window that cannot let go of what it
+ * asked has no way to be refused for want of one.
+ */
+export function Unwatch(token: string): $CancellablePromise<void> {
+    return $Call.ByID(547664574, token);
+}
+
+/**
+ * Watch asks to be told, through [EventGraphWatchChanged], when something the window reads of what it names changed. It answers the token of the watch, which names it in every later
+ * call, and the cursor it begins at. The event carries nothing of what changed: the window reads that with [GraphQueryService.WatchNext], under its own principal and its reach of
+ * that moment, so that a window that may not read a connection is never told anything of it, and a reach that lapsed shows in the next read. Nothing is recorded differently for it:
+ * the history is written as promptly whether a window follows it or not, and what a watch changes is whether the host tells the window, never what the history holds.
+ * 
+ * It is granted before a connection observes anything, and while the history is off: the watch is told when there is something to read. Every connection and the resource it names are
+ * admitted as for a read of the history, so that a window that may not read one cannot ask to be told of it. A watch is of one window and ends when its window's scope is retired,
+ * when it is let go of, or when the page load that took it is replaced; a window holds a bounded number of them (see [graphquery.MaxWatchesWindow]), and the earliest of its other page
+ * loads' are let go to make room, each told by an event of its own. It takes no slot: it keeps an interest in memory and writes nothing, and a window that cannot ask to be told has no
+ * other way to learn that the history changed. An interest is no read, so no reach says who may take one: only a window of the host does.
+ */
+export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<graphquery$0.Watch> {
+    return $Call.ByID(866198823, request).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
+/**
+ * WatchNext reads what changed in what a watch follows after a cursor: the cursor the watch was given by [GraphQueryService.Watch], or the one the last delta gave, and an empty one
+ * reads from where the watch was taken. It never waits: the window reads when it is told by [EventGraphWatchChanged], and nothing holds a call open for a change. A delta holds at most
+ * one page of what changed, in the reach of the window at this moment, and the cursor to read from next; one that says a reset holds no change and says that the window should read again
+ * what it follows. A token that names no watch, and one that another window holds, are refused alike. It is a read of the history, as the reads of this service are, and takes a slot.
+ */
+export function WatchNext(token: string, cursor: string): $CancellablePromise<graphquery$0.Delta> {
+    return $Call.ByID(4009205126, token, cursor).then(($result: any) => {
+        return $$createType10($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = graphquery$0.ActionRunsResult.createFrom;
 const $$createType1 = graphquery$0.CatalogResult.createFrom;
@@ -146,3 +186,5 @@ const $$createType5 = graphquery$0.HistoryResult.createFrom;
 const $$createType6 = $models.GraphQueryInfo.createFrom;
 const $$createType7 = graphquery$0.Neighbourhood.createFrom;
 const $$createType8 = graphquery$0.StatementResult.createFrom;
+const $$createType9 = graphquery$0.Watch.createFrom;
+const $$createType10 = graphquery$0.Delta.createFrom;

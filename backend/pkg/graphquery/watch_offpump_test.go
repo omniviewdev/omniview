@@ -1,0 +1,226 @@
+package graphquery
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+)
+
+// What a plugin does, or does not do, in answering the host holds up what the registry tells of a connection that has nothing to do with it: the pump never asks it.
+
+// turnWithoutWaiting runs a turn of the pump on a goroutine, and fails the test if the turn waits for something that nobody answers. The guard is a failure detector and never an
+// outcome: a turn that does not wait returns at once.
+func (r *watchRig) turnWithoutWaiting(release func()) {
+	r.t.Helper()
+	done := make(chan struct{})
+	go func() {
+		r.hub.watches.step(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		release()
+		<-done
+		r.t.Fatal("a turn of the pump waited for the host")
+	}
+	r.log.flush()
+}
+
+func TestWatchAReachThatTheHostIsSlowToAnswerHoldsUpNoNudgeOfAnotherWatch(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	window, ctx := rig.window()
+	other, otherCtx := rig.window()
+	fast := rig.watchConnection(window, ctx, "fast")
+	slow, err := rig.hub.Watch(otherCtx, other, WatchRequest{
+		Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigOther, Connection: rigOtherConn, Types: nil}}, Root: nil}, State: nil,
+		Notify: true, Load: "slow", Replaces: "", Cursor: "",
+	}, DetailTrimmed)
+	require.NoError(t, err)
+
+	slowKey := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+	release := func() {
+		rig.sources.stall(slowKey, false)
+		rig.clock.Advance(pumpReadTimeout)
+	}
+	rig.sources.stall(slowKey, true)
+	t.Cleanup(release)
+	rig.hub.ReachChanged(rigOther, rigOtherConn)
+	rig.updatePod("web-0", "2")
+	rig.settle()
+
+	rig.turnWithoutWaiting(release)
+	assert.Len(t, rig.log.of(fast.Token), 1, "the watch of the connection that did not change is told while the host is still being asked what the other observes")
+	assert.Empty(t, rig.log.of(slow.Token))
+	rig.hub.watches.mu.Lock()
+	assert.Equal(t, 1, rig.hub.watches.reaching, "and the reach of the other is being computed, off the pump")
+	rig.hub.watches.mu.Unlock()
+
+	// The host gives up on the answer at the deadline, and the reach stays what it was.
+	rig.clock.waitArmed(1)
+	rig.clock.Advance(pumpReadTimeout)
+	rig.hub.watches.workers.Wait()
+	rig.sources.stall(slowKey, false)
+	rig.step()
+	assert.Empty(t, rig.log.of(slow.Token), "a reach that was not computed is no reach that is none")
+
+	// When the host says that the connection changed again, the reach is computed, and the watch is told.
+	rig.sources.set(accesstest.Observing(rigOther, rigOtherConn, rig.other, "nodes", "pods"))
+	rig.hub.ReachChanged(rigOther, rigOtherConn)
+	rig.advance(WatchInterval)
+	assert.Len(t, rig.log.of(slow.Token), 1)
+	require.NoError(t, rig.hub.watches.invariants())
+}
+
+func TestWatchAConnectionThatChangesWhileItsReachIsComputedIsComputedOnceMoreAndNotOnceForEachChange(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "a")
+	registry := rig.hub.watches
+	key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+
+	rig.sources.stall(key, true)
+	t.Cleanup(func() { rig.sources.stall(key, false) })
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(context.Background())
+	rig.clock.waitArmed(1)
+	for range 50 {
+		rig.hub.ReachChanged(rigPlugin, rigConnection)
+		registry.step(context.Background())
+	}
+	registry.mu.Lock()
+	assert.Equal(t, 1, registry.reaching, "the entry is computed by one worker, however often the host says that its connection changed")
+	assert.Len(t, registry.dirty, 1, "and it waits to be computed once more, once")
+	registry.mu.Unlock()
+
+	rig.sources.stall(key, false)
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods", "nodes", "services"))
+	rig.clock.Advance(pumpReadTimeout)
+	registry.workers.Wait()
+	rig.step()
+	assert.Len(t, rig.log.of(watched.Token), 1, "the watch is told once, of the reach that it ends with")
+	registry.mu.Lock()
+	assert.Zero(t, registry.reaching)
+	assert.Empty(t, registry.dirty)
+	registry.mu.Unlock()
+	require.NoError(t, registry.invariants())
+}
+
+func TestWatchTheStateOfAConnectionIsToldToAWatchOfEveryConnectionFromTheRulesAloneAndNeverWaitsForTheHost(t *testing.T) {
+	rig := newWatchRig(t, true)
+	every := func(principal invocation.Principal, ctx context.Context) Watch {
+		watched, err := rig.hub.Watch(ctx, principal, WatchRequest{Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: "settings", Replaces: "", Cursor: ""}, DetailTrimmed)
+		require.NoError(t, err)
+		return watched
+	}
+	window, windowCtx := rig.window()
+	ownPlugin, ownPluginCtx := rig.principal(invocation.KindPlugin, rigPlugin)
+	windowWatch, pluginWatch := every(window, windowCtx), every(ownPlugin, ownPluginCtx)
+
+	slowKey := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+	release := func() {
+		rig.sources.stall(slowKey, false)
+		rig.clock.Advance(pumpReadTimeout)
+	}
+	rig.sources.stall(slowKey, true)
+	t.Cleanup(release)
+	rig.hub.StateChanged(rigOther, rigOtherConn, StateFlags{Recording: true})
+	rig.turnWithoutWaiting(release)
+	require.Len(t, rig.log.of(windowWatch.Token), 1, "a window is told of the state of a connection whose host does not answer")
+	assert.Equal(t, Nudge{Token: windowWatch.Token, Recording: true}, rig.log.of(windowWatch.Token)[0])
+	assert.Empty(t, rig.log.of(pluginWatch.Token), "a plugin is not told of the state of another plugin's connection: its rules refuse the connection")
+
+	rig.advance(WatchInterval)
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	rig.advance(WatchInterval)
+	assert.Len(t, rig.log.of(windowWatch.Token), 2)
+	require.Len(t, rig.log.of(pluginWatch.Token), 1, "and is told of the state of its own")
+	assert.Equal(t, Nudge{Token: pluginWatch.Token, Record: true}, rig.log.of(pluginWatch.Token)[0])
+}
+
+func TestWatchAWatchThatIsBeingTakenIsCountedBeforeTheRegistryHoldsIt(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	registry := rig.hub.watches
+
+	// The registry is busy: a call that takes a watch waits for its lock. The input of the host that says that a connection changed returns at once when no watch is counted, so
+	// the call must be counted by then, or a change that lands after it compared the reach it computed and before it was counted would be lost for the first watch.
+	var release sync.Once
+	unlock := func() { release.Do(registry.mu.Unlock) }
+	registry.mu.Lock()
+	t.Cleanup(unlock)
+	taken := make(chan error, 1)
+	go func() {
+		_, err := rig.hub.Watch(ctx, window, WatchRequest{
+			Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,
+			Notify: true, Load: "a", Replaces: "", Cursor: "",
+		}, DetailTrimmed)
+		taken <- err
+	}()
+	require.Eventually(t, func() bool { return registry.listening.Load() == 1 }, 30*time.Second, time.Millisecond, "a call that takes a watch counts it before it takes the lock of the registry")
+	unlock()
+	require.NoError(t, <-taken)
+	assert.Equal(t, int64(1), registry.listening.Load())
+
+	// A call that the registry refuses gives the count back.
+	rig.hub.Close()
+	_, err := rig.hub.Watch(ctx, window, WatchRequest{
+		Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: rigPlugin, Connection: rigConnection, Types: nil}}, Root: nil}, State: nil,
+		Notify: true, Load: "b", Replaces: "", Cursor: "",
+	}, DetailTrimmed)
+	require.Error(t, err)
+	assert.Zero(t, registry.listening.Load(), "a watch that was not taken is not counted")
+}
+
+func TestWatchAWindowThatNeverReadsItsResetDoesNotKeepTheWatchesThatShareItsEntryNudged(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0", "web-1")
+	rig.settle()
+	changes := rig.rootOf("web-0", false)
+	never, neverCtx := rig.window()
+	reads, readsCtx := rig.window()
+	neverWatch := rig.watchRoot(never, neverCtx, changes)
+	readsWatch := rig.watchRoot(reads, readsCtx, changes)
+	require.Len(t, rig.hub.watches.entries, 1, "the two windows share an entry")
+
+	rig.hub.Maintained(Maintenance{Kind: MaintenanceExpired, Populations: []graphhistory.Population{rig.pods()}})
+	rig.step()
+	assert.Len(t, rig.log.of(neverWatch.Token), 1, "both are told that what they read may have changed")
+	assert.Len(t, rig.log.of(readsWatch.Token), 1)
+	delta := rig.next(reads, readsCtx, readsWatch, readsWatch.Cursor)
+	require.NotNil(t, delta.Reset, "one reads it, and the other never does")
+	assert.Equal(t, ResetExpired, delta.Reset.Cause)
+
+	// Something is committed in the connection, outside the neighbourhood of the root.
+	reads0 := rig.reader.calls("Changes")
+	rig.advance(WatchInterval)
+	rig.updatePod("web-1", "2")
+	rig.settle()
+	rig.step()
+	assert.Len(t, rig.log.of(neverWatch.Token), 2, "the watch that holds a reset it has not read is told of it again")
+	assert.Len(t, rig.log.of(readsWatch.Token), 1, "and the watch that reads is not told: the neighbourhood did not change")
+	assert.Equal(t, 1, rig.reader.calls("Changes")-reads0, "the history is read once for the others, and said so")
+
+	// The root itself changes: the watch that reads is told.
+	rig.advance(WatchInterval)
+	rig.updatePod("web-0", "2")
+	rig.settle()
+	rig.step()
+	assert.Len(t, rig.log.of(readsWatch.Token), 2)
+	delta = rig.next(reads, readsCtx, readsWatch, delta.Cursor)
+	assert.Equal(t, []string{"modified web-0"}, changedNames(delta))
+	require.NoError(t, rig.hub.watches.invariants())
+}

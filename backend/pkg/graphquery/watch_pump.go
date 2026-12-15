@@ -12,11 +12,13 @@ import (
 )
 
 // The pump is the one goroutine of the registry. It sleeps until an input marks something or its one timer is due, and then, with no lock held across any call out of the
-// registry, it does what is due, in this order: it computes again the reach of the entries whose reach may have changed, takes in what the host says of the state of the
-// connections, produces the entries that were marked and whose interval allows (a watch of a neighbourhood asks the history, with a page of one, whether anything changed after what
-// it last read), tells the watches that have something to be told and whose own interval allows, and arms the timer for the nearest time that something is due. A turn does a bounded
-// amount of work: it makes at most MaxPeeksPerStep reads of the history and leaves the rest of what it has read to the turn that follows, and every call of it into the host or the
-// history ends when pumpReadTimeout has passed on the clock of the registry. It tells nobody: the nudges are handed to the owners (see tellLocked).
+// registry, it does what is due, in this order: it holds the entries by the reaches that the workers computed since its last turn, starts the computation of the reach of the entries
+// whose reach may have changed, takes in what the host says of the state of the connections, produces the entries that were marked and whose interval allows (a watch of a
+// neighbourhood asks the history, with a page of one, whether anything changed after what it last read), tells the watches that have something to be told and whose own interval
+// allows, and arms the timer for the nearest time that something is due. A turn does a bounded amount of work: it makes at most MaxPeeksPerStep reads of the history and leaves the
+// rest of what it has read to the turn that follows, and every call into the history ends when pumpReadTimeout has passed on the clock of the registry. It asks the host nothing that
+// a plugin answers: what a connection observes is asked by the workers of the reaches, off the pump, and a turn that finds a reach computed applies it and goes on; the question of
+// whether a kind of caller may be told of a connection is the rules' alone (see permitted). It tells nobody: the nudges are handed to the owners (see tellLocked).
 
 // run is the pump.
 func (r *registry) run(ctx context.Context) {
@@ -38,7 +40,7 @@ type reachWork struct {
 	targets   []invocation.Target
 }
 
-// reachDone is a reach that was computed again.
+// reachDone is a reach that was computed again, and waits for a turn of the pump to apply it.
 type reachDone struct {
 	e         *entry
 	reach     access.Reach
@@ -80,18 +82,18 @@ func (r *registry) step(ctx context.Context) {
 	}
 
 	r.mu.Lock()
+	r.applyReachedLocked()
 	reaches := r.takeReachesLocked()
 	marks, groups := r.takeStateLocked()
 	r.mu.Unlock()
 
-	fresh := r.reachesOf(ctx, reaches)
-	permitted := r.permitted(ctx, marks, groups)
+	r.computeReaches(reaches)
+	permitted := r.permitted(marks, groups)
 	if ctx.Err() != nil {
 		return
 	}
 
 	r.mu.Lock()
-	r.applyReachesLocked(fresh)
 	r.applyStateLocked(marks, permitted)
 	peeks, waiting, carried := r.dueEntriesLocked(now)
 	r.mu.Unlock()
@@ -160,17 +162,29 @@ func (r *registry) arm(now, due time.Time) {
 	r.timer, r.armed, r.armedAt = r.clock.AfterFunc(max(due.Sub(now), 0), r.signal), true, due
 }
 
-// takeReachesLocked takes the entries whose reach is computed again.
+// takeReachesLocked takes the entries whose reach is computed again, as many as there are free workers (MaxReachWorkers). An entry that a worker computes now stays on the list: it is
+// computed once more when that computation is done, however many times the host said meanwhile that it changed, and the entries that wait for a worker wait in the order they were made
+// dirty. A registry that is closed computes none.
 func (r *registry) takeReachesLocked() []reachWork {
-	work := make([]reachWork, 0, len(r.dirty))
+	if r.closed {
+		return nil
+	}
+	var work []reachWork
+	kept := r.dirty[:0]
 	for _, e := range r.dirty {
-		e.dirty = false
-		if e.live {
+		switch {
+		case !e.live:
+			e.dirty = false
+		case e.computing || r.reaching >= MaxReachWorkers:
+			kept = append(kept, e)
+		default:
+			e.dirty, e.computing = false, true
+			r.reaching++
 			work = append(work, reachWork{e: e, principal: e.principal, targets: e.targets})
 		}
 	}
-	clear(r.dirty)
-	r.dirty = r.dirty[:0]
+	clear(r.dirty[len(kept):])
+	r.dirty = kept
 	return work
 }
 
@@ -189,51 +203,70 @@ func (r *registry) takeStateLocked() (map[access.Key]flags, map[reachKey]invocat
 	return marks, groups
 }
 
-// reachesOf computes the reach of each entry again, for the principal of one of its watches. A kind of caller that reads nothing, which is what the policy refuses, follows nothing: its
-// reach is none. A computation that does not end in time, or does not end, leaves the entry the reach that it has: it is computed again the next time the host says that something
-// changed, and nothing polls for it.
-func (r *registry) reachesOf(ctx context.Context, work []reachWork) []reachDone {
-	done := make([]reachDone, 0, len(work))
+// computeReaches starts the computation of the reaches that were taken, each on a goroutine of its own, and returns at once: what a connection observes is asked of the host, which
+// after a change asks the plugin of the connection for its catalog, and the pump waits for no plugin.
+func (r *registry) computeReaches(work []reachWork) {
 	for i := range work {
-		reach, err := r.reachOf(ctx, work[i].principal, work[i].targets)
-		switch {
-		case ctx.Err() != nil:
-			return nil
-		case errors.Is(err, access.ErrDenied):
-			reach = access.Reach{}
-		case err != nil:
-			continue
-		}
-		done = append(done, reachDone{e: work[i].e, reach: reach, signature: r.signatureOf(reach.Allow())})
+		r.workers.Add(1)
+		go r.computeReach(work[i])
 	}
-	return done
+}
+
+// computeReach computes the reach of an entry again, for the principal of one of its watches, and hands it to the pump to apply. A kind of caller that reads nothing, which is what the
+// policy refuses, follows nothing: its reach is none. A computation that does not end in time, or does not end, leaves the entry the reach that it has: it is computed again the next
+// time the host says that something changed, and nothing polls for it. The pump is woken whatever came of it: an entry that was made dirty meanwhile, or that waits for a worker, is
+// taken by the turn that follows.
+func (r *registry) computeReach(work reachWork) {
+	defer r.workers.Done()
+	reach, err := r.reachOf(r.ctx, work.principal, work.targets)
+	computed := false
+	switch {
+	case r.ctx.Err() != nil:
+	case errors.Is(err, access.ErrDenied):
+		reach, computed = access.Reach{}, true
+	case err == nil:
+		computed = true
+	}
+	done := reachDone{e: work.e, reach: reach, signature: 0}
+	if computed {
+		done.signature = r.signatureOf(reach.Allow())
+	}
+	r.mu.Lock()
+	work.e.computing = false
+	r.reaching--
+	if computed && !r.closed {
+		r.reached = append(r.reached, done)
+	}
+	r.mu.Unlock()
+	r.signal()
 }
 
 // permitted says, for each connection that the host said something of, and each kind of caller that follows every connection, whether the kind may read the connection. A
-// connection that its rules refuse it is never told to it, not even by when the watch is told: what the state of a connection says is for the callers that may read it.
-func (r *registry) permitted(ctx context.Context, marks map[access.Key]flags, groups map[reachKey]invocation.Principal) map[permit]bool {
+// connection that its rules refuse it is never told to it, not even by when the watch is told: what the state of a connection says is for the callers that may read it. It is the rules'
+// answer alone and asks the host nothing, so that the pump never waits for it: it is what a reach would list as not permitted (see [access.Policy.Permits]).
+func (r *registry) permitted(marks map[access.Key]flags, groups map[reachKey]invocation.Principal) map[permit]bool {
 	if len(marks) == 0 || len(groups) == 0 {
 		return nil
 	}
 	permitted := make(map[permit]bool, len(marks)*len(groups))
 	for key := range marks {
 		for rk, principal := range groups {
-			reach, err := r.reachOf(ctx, principal, []invocation.Target{{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}})
-			connections := reach.Connections()
-			permitted[permit{reach: rk, key: key}] = err == nil && len(connections) == 1 && connections[0].Reason != access.NotPermitted
+			permitted[permit{reach: rk, key: key}] = r.hub.policy.Permits(principal, key)
 		}
 	}
 	return permitted
 }
 
-// applyReachesLocked holds the entries by the reach that was computed again. An entry whose reach is another is told to its watches: their next read says that the reach changed.
-func (r *registry) applyReachesLocked(done []reachDone) {
-	for i := range done {
-		e := done[i].e
-		if e.live && r.reindexLocked(e, done[i].reach, done[i].signature) {
+// applyReachedLocked holds the entries by the reaches that the workers computed since the last turn. An entry whose reach is another is told to its watches: their next read says that
+// the reach changed. A reach that is the same costs no re-index and no nudge.
+func (r *registry) applyReachedLocked() {
+	for i := range r.reached {
+		if e := r.reached[i].e; e.live && r.reindexLocked(e, r.reached[i].reach, r.reached[i].signature) {
 			r.touchLocked(e)
 		}
 	}
+	clear(r.reached)
+	r.reached = r.reached[:0]
 }
 
 // applyStateLocked puts what the host said of the state of the connections on the watches that follow them.
@@ -271,11 +304,12 @@ func (r *registry) touchLocked(e *entry) {
 	}
 }
 
-// dueEntriesLocked produces the entries that were marked and whose interval allows. An entry of connections is produced by the mark alone: what a commit names is exact. So is an
-// entry whose watches hold a reset that no read has taken, which maintenance or an overflow said and which no change of the history tells. An entry of a neighbourhood is
-// otherwise produced by a read, which is returned: at most MaxPeeksPerStep of them, the entries that were served longest ago first, so that one owner's many entries cannot keep
-// another's from being read; the rest stay marked, and the answer says that the next turn must read them. It answers the time the nearest entry that must wait for its interval is
-// due, zero when none waits.
+// dueEntriesLocked produces the entries that were marked and whose interval allows. An entry of connections is produced by the mark alone: what a commit names is exact. An entry of a
+// neighbourhood is produced by a read, which is returned: at most MaxPeeksPerStep of them, the entries that were served longest ago first, so that one owner's many entries cannot
+// keep another's from being read; the rest stay marked, and the answer says that the next turn must read them. The watches of such an entry that hold a reset that no read has taken
+// are told by the mark alone, since a reset is what maintenance or an overflow said, and no change of the history tells it; the others are told only if the read finds the
+// neighbourhood changed, so that a watch that never reads does not make a mark of its own tell the watches that do. It answers the time the nearest entry that must wait for its
+// interval is due, zero when none waits.
 func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool) {
 	var waiting time.Time
 	var reading []*entry
@@ -294,9 +328,12 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 		case !e.interested():
 			// The mark goes before the entry is read, so that a commit that comes after the read marks it again and is not lost.
 			e.marked = false
-		case e.changes.Root == nil || e.holdsReset():
+		case e.changes.Root == nil:
 			e.marked, e.last = false, now
 			r.touchLocked(e)
+		case r.touchResetsLocked(e):
+			// Every watch that is told of things was told: there is nobody left to read the neighbourhood for.
+			e.marked, e.last = false, now
 		default:
 			reading = append(reading, e)
 		}
@@ -319,9 +356,21 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 	return peeks, waiting, carried
 }
 
-// holdsReset says that a watch of the entry that is told of things has a reset that no read has taken.
-func (e *entry) holdsReset() bool {
-	return slices.ContainsFunc(e.watches, func(w *watch) bool { return w.interested() && w.resets != 0 })
+// touchResetsLocked tells the watches of the entry that are told of things and hold a reset that no read has taken, and says whether every watch that is told of things was one of
+// them. The others are not told: the neighbourhood is read for them.
+func (r *registry) touchResetsLocked(e *entry) bool {
+	all := true
+	for _, w := range e.watches {
+		switch {
+		case !w.interested():
+		case w.resets != 0:
+			w.nudge |= flagData
+			r.queueLocked(w)
+		default:
+			all = false
+		}
+	}
+	return all
 }
 
 // interested says that some watch of the entry is told of things.

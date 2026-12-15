@@ -90,6 +90,6 @@ func (r *registry) send(owner string, box *outbox) {
 			box.ended--
 		}
 		r.mu.Unlock()
-		r.nudge(n)
+		r.nudge(owner, n)
 	}
 }

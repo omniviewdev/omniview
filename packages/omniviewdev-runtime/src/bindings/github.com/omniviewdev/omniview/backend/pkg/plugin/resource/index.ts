@@ -51,6 +51,7 @@ export {
     GraphHistorySubscribeRequest,
     GraphHistoryTypeState,
     GraphQueryInfo,
+    GraphWatchRequest,
     HostConnectionMetadata,
     HostEnumerateRequest,
     HostGetRequest,

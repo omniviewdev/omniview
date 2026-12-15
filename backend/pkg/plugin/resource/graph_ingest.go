@@ -64,6 +64,8 @@ type GraphIngest struct {
 	// signals raises the signal that tells the windows that the history changed (graph_history_signals.go), and keeps the interests of the
 	// windows that asked for it.
 	signals *graphHistorySignals
+	// watches joins the ingest to the hub's registry of watches (graph_watch_feed.go): nil until the hub is built over the ingest.
+	watches atomic.Pointer[graphWatchFeed]
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
 	// capMu orders the caps that the ingest gives the history: the size limit is read and given under it, so that the cap an environment ends with is the limit of the
@@ -350,6 +352,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.signals.stop()
+	g.closeWatches()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()
@@ -406,6 +409,7 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		g.stateChanged()
 	case graphhistory.EventCommitted:
 		g.signals.committed(event.Populations, event.Overflow)
+		g.watchCommitted(event)
 	}
 }
 

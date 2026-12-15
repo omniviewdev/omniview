@@ -387,12 +387,12 @@ func TestWatchAWindowThatDoesNotHearHoldsUpItsOwnNudgesAndNobodyElses(t *testing
 	release := make(chan struct{})
 	entered := make(chan struct{}, 4)
 	registry := rig.hub.watches
-	registry.nudge = func(n Nudge) {
+	registry.nudge = func(owner string, n Nudge) {
 		if n.Token == deafWatch.Token {
 			entered <- struct{}{}
 			<-release
 		}
-		rig.log.add(n)
+		rig.log.add(owner, n)
 	}
 	told := func(token string) int {
 		rig.log.mu.Lock()
@@ -448,7 +448,7 @@ func TestWatchAWindowThatDoesNotHearAndTakesAndLetsGoOfWatchesLeavesNothingBehin
 	release := make(chan struct{})
 	entered := make(chan struct{}, 1)
 	registry := rig.hub.watches
-	registry.nudge = func(Nudge) {
+	registry.nudge = func(string, Nudge) {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -489,14 +489,14 @@ func TestWatchAWindowThatDoesNotHearAndLetsGoOfWatchesCannotRefuseAnotherWindowR
 	release := make(chan struct{})
 	var mu sync.Mutex
 	deafTokens := make(map[string]struct{})
-	registry.nudge = func(n Nudge) {
+	registry.nudge = func(owner string, n Nudge) {
 		mu.Lock()
 		_, isDeaf := deafTokens[n.Token]
 		mu.Unlock()
 		if isDeaf {
 			<-release
 		}
-		rig.log.add(n)
+		rig.log.add(owner, n)
 	}
 	take := func(principal invocation.Principal, ctx context.Context, load int, deafOwner bool) error {
 		watched, err := rig.hub.Watch(ctx, principal, WatchRequest{
@@ -549,14 +549,10 @@ func TestWatchAHostThatDoesNotAnswerWhatAConnectionObservesIsGivenUpOnAtTheDeadl
 
 	rig.sources.stall(access.Key{Plugin: rigPlugin, Connection: rigConnection}, true)
 	rig.hub.ReachChanged(rigPlugin, rigConnection)
-	done := make(chan struct{})
-	go func() {
-		registry.step(context.Background())
-		close(done)
-	}()
+	registry.step(context.Background())
 	rig.clock.waitArmed(1)
 	rig.clock.Advance(pumpReadTimeout)
-	<-done
+	registry.workers.Wait()
 	rig.sources.stall(access.Key{Plugin: rigPlugin, Connection: rigConnection}, false)
 
 	registry.mu.Lock()
@@ -566,7 +562,7 @@ func TestWatchAHostThatDoesNotAnswerWhatAConnectionObservesIsGivenUpOnAtTheDeadl
 	assert.Empty(t, rig.log.of(watched.Token))
 }
 
-func TestWatchTheRegistryHoldsNoMoreWatchesThanItMayForAllItsOwnersTogether(t *testing.T) {
+func TestWatchAKindOfCallerHoldsNoMoreWatchesThanItsBudgetForAllItsOwnersTogetherAndStarvesNoOtherKind(t *testing.T) {
 	rig := newWatchRig(t, true)
 	state := func(load int) WatchRequest {
 		return WatchRequest{Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: fmt.Sprintf("load-%d", load%8), Replaces: "", Cursor: ""}
@@ -574,26 +570,39 @@ func TestWatchTheRegistryHoldsNoMoreWatchesThanItMayForAllItsOwnersTogether(t *t
 	var first Watch
 	var firstOwner invocation.Principal
 	var firstCtx context.Context
-	for host := range MaxWatches / MaxWatchesHost {
-		principal, ctx := rig.principal(invocation.KindHost, "")
-		for i := range MaxWatchesHost {
+	for window := range MaxWatchesAllWindows / MaxWatchesWindow {
+		principal, ctx := rig.window()
+		for i := range MaxWatchesWindow {
 			watched, err := rig.hub.Watch(ctx, principal, state(i), DetailTrimmed)
 			require.NoError(t, err)
-			if host == 0 && i == 0 {
+			if window == 0 && i == 0 {
 				first, firstOwner, firstCtx = watched, principal, ctx
 			}
 		}
 	}
-	require.Equal(t, MaxWatches, int(rig.hub.watches.listening.Load()))
-	extra, extraCtx := rig.principal(invocation.KindHost, "")
+	require.Equal(t, MaxWatchesAllWindows, int(rig.hub.watches.listening.Load()))
+	extra, extraCtx := rig.window()
 	_, err := rig.hub.Watch(extraCtx, extra, state(0), DetailTrimmed)
-	require.Error(t, err, "an owner that holds none is refused when the registry holds as many as it may")
+	require.Error(t, err, "a window that holds none is refused when the windows hold as many as they may")
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
+	require.NoError(t, rig.hub.watches.invariants())
+
+	host, hostCtx := rig.principal(invocation.KindHost, "")
+	for i := range MaxWatchesAllHost {
+		_, err = rig.hub.Watch(hostCtx, host, state(i), DetailTrimmed)
+		require.NoError(t, err, "the host's own watches are not starved by the windows: it holds %d while they hold as many as they may", i)
+	}
+	plugin, pluginCtx := rig.principal(invocation.KindPlugin, rigPlugin)
+	_, err = rig.hub.Watch(pluginCtx, plugin, state(0), DetailTrimmed)
+	require.NoError(t, err, "nor is a plugin's")
+	_, err = rig.hub.Watch(hostCtx, host, state(0), DetailTrimmed)
+	require.Error(t, err, "and the host is held to its own budget")
 	assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
 	require.NoError(t, rig.hub.watches.invariants())
 
 	require.NoError(t, rig.hub.Unwatch(firstCtx, firstOwner, first.Token))
 	_, err = rig.hub.Watch(extraCtx, extra, state(0), DetailTrimmed)
-	require.NoError(t, err, "and is granted one when another is let go of")
+	require.NoError(t, err, "and a window is granted one when another is let go of")
 }
 
 func TestWatchACallThatTheRegistryRefusesCostsTheHistoryNoRead(t *testing.T) {

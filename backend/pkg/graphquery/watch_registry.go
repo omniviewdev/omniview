@@ -31,7 +31,9 @@ import (
 // entries whose reach holds it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the
 // state watches that name it.
 //
-// WHEN IT SPEAKS. One goroutine, the pump, and at most one armed timer for the registry, never one for each watch. An entry that was marked is produced when its interval allows:
+// WHEN IT SPEAKS. One goroutine, the pump, and at most one armed timer for the registry, never one for each watch. The pump asks nobody anything that a plugin answers: the reach of
+// an entry that must be computed again is computed by a few workers off the pump (MaxReachWorkers), which hand what they computed back to be applied by a later turn, so that a slow
+// plugin holds up no nudge and no wake of a watch it has nothing to do with. An entry that was marked is produced when its interval allows:
 // the first mark after a quiet interval goes at once, and the marks that come while the interval runs are merged and go when it ends. A watch is told, in its own interval, by one
 // nudge for everything that was marked meanwhile, so that however many entries and parts a watch follows, it is told at most four times a second. Between commits nothing runs. The
 // nudges leave by goroutines of their own, one for each owner that has any to tell, so that a window that does not hear holds up its own nudges and nobody's.
@@ -120,8 +122,9 @@ type entry struct {
 	// followed once it does.
 	root   graphhistory.Ref
 	rooted bool
-	// marked says that the entry is on the registry's list of what was marked, and dirty that it is on the list of what must have its reach computed again.
-	marked, dirty bool
+	// marked says that the entry is on the registry's list of what was marked, dirty that it is on the list of what must have its reach computed again, and computing that a
+	// worker computes it now: an entry that is made dirty meanwhile waits for that computation and is computed once more, whatever number of times the host said that it changed.
+	marked, dirty, computing bool
 	// last is when the entry was last produced: the zero time when it was not.
 	last time.Time
 	// peeked is the Settled of the last read that was made for the entry, which a watch of a neighbourhood asks the history what changed after, and peekedAt its microseconds, zero
@@ -157,13 +160,15 @@ type ownerWatches struct{ watches []*watch }
 type registry struct {
 	hub   *Hub
 	clock Clock
-	// nudge tells a window of a watch. It is called by the pump alone, so that the nudges of a watch leave in order and the goroutines of the sink never wait for a window.
-	nudge func(Nudge)
+	// nudge tells the window of an owner of a watch. It is called by the goroutine of the owner's outbox alone, so that the nudges of a watch leave in order and the goroutines of the
+	// sink never wait for a window.
+	nudge func(owner string, nudge Nudge)
 	seed  maphash.Seed
 	// manual says that the pump is not started: a test steps it.
 	manual bool
 
-	// listening is the number of watches held. At zero every input returns at once: nothing runs for a history nobody follows.
+	// listening is the number of watches held, and of those that a call is taking: a call counts its watch before the registry holds it (see add). At zero every input returns at
+	// once: nothing runs for a history nobody follows.
 	listening atomic.Int64
 	// turns counts the times the pump ran: the cost of the watches when something wakes them often.
 	turns atomic.Uint64
@@ -171,12 +176,18 @@ type registry struct {
 	mu      sync.Mutex
 	closed  bool
 	pumping bool
-	cancel  context.CancelFunc
+	// ctx ends with the registry: the pump and the workers that compute reaches run under it.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// wg is the pump, and workers the computations of reaches that run off it.
 	wg      sync.WaitGroup
-	// wake wakes the pump: something was marked, or a timer is due.
+	workers sync.WaitGroup
+	// wake wakes the pump: something was marked, a timer is due, or a worker has a reach to hand back.
 	wake chan struct{}
 
-	tokens  map[string]*watch
+	tokens map[string]*watch
+	// held counts the watches of each kind, which its budget bounds (see WatchBudget).
+	held    map[invocation.Kind]int
 	owners  map[string]*ownerWatches
 	retired []string
 	entries map[string]*entry
@@ -197,6 +208,9 @@ type registry struct {
 	dirty      []*entry
 	pending    []*watch
 	stateMarks map[access.Key]flags
+	// reaching counts the computations of reaches that run, and reached holds what they computed until a turn of the pump applies it.
+	reaching int
+	reached  []reachDone
 
 	// reachGen counts the times the host said that what a connection observes changed, whether or not a watch was held then. A call that takes a watch reads it before it computes the
 	// reach, and the registry compares it when it holds the watch.
@@ -213,17 +227,18 @@ type registry struct {
 	armedAt time.Time
 }
 
-func newRegistry(hub *Hub, clock Clock, nudge func(Nudge)) *registry {
+func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge)) *registry {
 	if clock == nil {
 		clock = systemClock{}
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &registry{
 		hub: hub, clock: clock, nudge: nudge, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, turns: atomic.Uint64{},
-		mu: sync.Mutex{}, closed: false, pumping: false, cancel: nil, wg: sync.WaitGroup{}, wake: make(chan struct{}, 1),
-		tokens: make(map[string]*watch), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
+		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
+		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil,
-		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
+		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
 }
@@ -575,9 +590,16 @@ type newWatchFor struct {
 // add takes the watch: it makes room for it, finds or makes its entry, and puts it in the index. It wakes the pump when the watch has something to be told at once: it continues one
 // that ended, its reach is not the one its entry holds, or its entry has its reach to compute again because the host said that it changed while the call computed it.
 func (r *registry) add(n *newWatchFor) (*watch, error) {
+	// The watch is counted before the registry holds it, and given back when it is refused. An input of the host that says that a connection changed finds the count at zero and
+	// returns at once when it is the first watch that is being taken; if the count were raised under the lock, after the reach the call computed was compared with what the host has
+	// said, a change that came between the two would be dropped: the entry would be held by a reach from before it, and nothing would compute it again.
+	r.listening.Add(1)
 	r.mu.Lock()
 	w, wake, err := r.takeLocked(n)
 	r.mu.Unlock()
+	if err != nil {
+		r.listening.Add(-1)
+	}
 	if wake {
 		r.signal()
 	}
@@ -618,9 +640,11 @@ func (r *registry) takeLocked(n *newWatchFor) (*watch, bool, error) {
 	if err := r.makeRoomLocked(owner, request.Load, WatchLimit(n.principal.Kind())); err != nil {
 		return nil, false, err
 	}
-	if len(r.tokens) >= MaxWatches {
+	kind := n.principal.Kind()
+	if r.held[kind] >= WatchBudget(kind) {
 		return nil, false, watchLimit()
 	}
+	r.held[kind]++
 	r.seq++
 	w := &watch{
 		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: nil, start: n.start, base: n.base,
@@ -642,7 +666,6 @@ func (r *registry) takeLocked(n *newWatchFor) (*watch, bool, error) {
 	if state := request.State; state != nil {
 		r.addStateLocked(w, state)
 	}
-	r.listening.Add(1)
 	if n.resumed && w.interested() {
 		w.nudge |= flagData
 		r.queueLocked(w)
@@ -663,7 +686,7 @@ func (r *registry) entryForLocked(n *newWatchFor, w *watch) (*entry, bool) {
 		e = &entry{
 			key: key, changes: changes, targets: changes.targets(), detail: n.detail,
 			live: true, principal: n.principal, watches: nil, reach: n.reach, signature: r.signatureOf(n.reach.Allow()),
-			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, last: time.Time{},
+			root: graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""}, rooted: false, marked: false, dirty: false, computing: false, last: time.Time{},
 			peeked: n.start, peekedAt: 0, failing: false,
 		}
 		e.root, e.rooted = e.resolveRoot(&n.reach)
@@ -873,6 +896,7 @@ func (r *registry) removeLocked(w *watch) {
 	if w.state != nil {
 		r.removeStateLocked(w)
 	}
+	r.held[w.principal.Kind()]--
 	r.listening.Add(-1)
 	r.wakeLocked(w)
 	r.forgetLocked(w)
@@ -992,10 +1016,9 @@ func (r *registry) ensureRunningLocked() {
 	if r.pumping || r.manual {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	r.pumping, r.cancel = true, cancel
+	r.pumping = true
 	r.wg.Add(1)
-	go r.run(ctx)
+	go r.run(r.ctx)
 }
 
 func (r *registry) close() {
@@ -1008,14 +1031,12 @@ func (r *registry) close() {
 	for _, w := range slices.Collect(maps.Values(r.tokens)) {
 		r.removeLocked(w)
 	}
-	r.marked, r.dirty, r.pending, r.stateMarks = nil, nil, nil, nil
+	r.marked, r.dirty, r.pending, r.stateMarks, r.reached = nil, nil, nil, nil, nil
 	r.outboxes = nil
-	cancel := r.cancel
 	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	r.cancel()
 	r.wg.Wait()
+	r.workers.Wait()
 	if r.timer != nil {
 		r.timer.Stop()
 	}

@@ -152,6 +152,8 @@ func TestWatchTwoWindowsOnOneConnectionShareOneEntryAndAreEachNudged(t *testing.
 	rig.step()
 	assert.Len(t, rig.log.of(one.Token), 1)
 	assert.Len(t, rig.log.of(two.Token), 1, "each window is nudged")
+	assert.Equal(t, []string{first.Owner()}, rig.log.ownersOf(one.Token), "and each is told to the owner of its watch")
+	assert.Equal(t, []string{second.Owner()}, rig.log.ownersOf(two.Token), "and to no other")
 
 	require.NoError(t, rig.hub.Unwatch(firstCtx, first, one.Token))
 	require.Len(t, rig.hub.watches.entries, 1, "letting go of one keeps the other")
