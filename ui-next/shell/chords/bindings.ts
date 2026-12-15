@@ -1,28 +1,21 @@
 import { createKeymap, defaultKeymap, type Context, type Keymap } from '../core/keymap/keymap';
 import {
-  actionBindingsOf, actionCommand, actionContexts, commandChoicesOf, DOCUMENT_LIMIT, decodeDocument, EMPTY_DOCUMENT, encodeDocument, isActionCommand, sameAction,
+  actionBindingsOf, actionCommand, actionContexts, commandChoicesOf, decodeDocument, EMPTY_DOCUMENT, isActionCommand, sameAction,
   withAction, withCommand, withoutAction, withoutCommand, withoutCollisions,
   type ActionEntry, type ActionIdentity, type KeymapDocument, type KeymapEntry,
 } from '../core/keymap/document';
-import type { Platform } from '../core/chords';
+import { platformOf, type Platform } from '../core/chords';
 import { isNativeWindow } from '../core/native';
-import { platformOf } from '../core/chords';
-import type { HostDocument, HostDocumentCodec } from '../settings/hostDocument';
+import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../settings/hostDocument';
 
 // What the window's chord router asks for the keymap, and the store that holds a person's bindings. The router reads `keymapOf(window)`: the keymap of the store the host installed for the window, or the
-// defaults alone where none is (a window that has no host to ask, the Settings window, a test). The store reads and writes the settings category `keymap` through the host document client, and keeps what
-// P4 promised of an accepted action's chord: a stale editor never overwrites a newer choice (`'changed'`), a chord is validated (`'invalid'`, `'reserved'`, `'collision'`), and a run can check that the
-// binding it was started by is still the current one (`snapshot().actions` and `subscribe`).
+// defaults alone where none is (a window that has no host to ask, the Settings window, a test). The store keeps the settings category `keymap` through the host's document client
+// (`../settings/hostDocument.ts`: the same one the layout uses, which follows the commits that wrote to this category and no others), and keeps what P4 promised of an accepted action's chord: a stale editor
+// never overwrites a newer choice (`'changed'`), a chord is validated (`'invalid'`, `'reserved'`, `'collision'`), and a run can check that the binding it was started by is still the current one
+// (`snapshot().actions` and `subscribe`).
 
-export const KEYMAP_COMMIT_ID = 'keymap.bindings';
-
-export const KEYMAP_CODEC: HostDocumentCodec<KeymapDocument> = {
-  id: KEYMAP_COMMIT_ID,
-  empty: EMPTY_DOCUMENT,
-  decode: decodeDocument,
-  encode: encodeDocument,
-  limit: DOCUMENT_LIMIT,
-};
+/** Where the person's bindings are kept: the host's category `keymap`, its text setting `bindings` (`internal/settings/keymap.go`). */
+export const KEYMAP_DOCUMENT: HostDocumentId = { category: 'keymap', setting: 'bindings' };
 
 /** What a person's edit comes to when it is not saved: what refuses the chord, a binding that changed under the editor, another window's write that kept winning, or no way to write. */
 export type KeymapProblem = 'invalid' | 'reserved' | 'collision' | 'changed' | 'conflict' | 'storage';
@@ -35,8 +28,12 @@ export type KeymapSnapshot = {
   readonly actions: readonly AcceptedAction[];
   /** The host commands the person chose a chord for, or none for. */
   readonly commands: ReadonlyMap<string, string | null>;
-  /** The revision of the document the snapshot was made from. */
-  readonly revision: number;
+};
+
+/** What accepting several suggestions came to: the ones that were saved, and each one left out with the reason. */
+export type AcceptOutcome = {
+  readonly saved: readonly ActionIdentity[];
+  readonly skipped: ReadonlyArray<{ readonly identity: ActionIdentity; readonly problem: KeymapProblem }>;
 };
 
 /** What the router needs: the keymap now, and to be told when it changes. */
@@ -46,10 +43,10 @@ export type KeymapSource = {
 };
 
 export type KeymapBindings = {
+  /** What the window holds of the person's bindings: the defaults alone until the host has answered, and while it cannot be asked. The same object until the document changes. */
   readonly getSnapshot: () => KeymapSnapshot;
+  /** Tells when the snapshot changes. The first listener starts the reading and the host's events; the last one to go stops listening. */
   readonly subscribe: (listener: () => void) => () => void;
-  /** Resolves once the host has answered the first question, or could not. */
-  readonly settled: () => Promise<void>;
   /** What would refuse this chord for a host command now, or `undefined`. */
   readonly validateCommand: (command: string, chord: string) => 'invalid' | 'reserved' | 'collision' | undefined;
   /** What would refuse this chord for an action now, or `undefined`. */
@@ -65,7 +62,7 @@ export type KeymapBindings = {
   readonly setAction: (identity: ActionIdentity, chord: string, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
   readonly removeAction: (identity: ActionIdentity, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
   /** Accepts each chord that does not conflict, one after the other against what the earlier ones took, and answers the ones it left out. */
-  readonly acceptActions: (suggestions: ReadonlyArray<{ readonly identity: ActionIdentity; readonly chord: string }>) => Promise<{ readonly saved: readonly ActionIdentity[]; readonly skipped: ReadonlyArray<{ readonly identity: ActionIdentity; readonly problem: KeymapProblem }> }>;
+  readonly acceptActions: (suggestions: ReadonlyArray<{ readonly identity: ActionIdentity; readonly chord: string }>) => Promise<AcceptOutcome>;
 };
 
 type Env = { readonly platform: Platform; readonly nativeWindow: boolean };
@@ -78,61 +75,86 @@ function derive(document: KeymapDocument, env: Env): KeymapSnapshot {
   const entries = withoutCollisions(document.bindings, (entry) => contextsOfEntry(entry, env));
   const commands = commandChoicesOf(entries);
   const actions: AcceptedAction[] = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
-  return { keymap: createKeymap({ ...env, commands, actions: actionBindingsOf(entries) }), actions, commands, revision: document.revision };
+  return { keymap: createKeymap({ ...env, commands, actions: actionBindingsOf(entries) }), actions, commands };
 }
 
-export function createKeymapBindings(document: HostDocument<KeymapDocument> | undefined, env: Env): KeymapBindings {
-  let source = document?.getSnapshot();
-  let current = derive(source ?? EMPTY_DOCUMENT, env);
-  const listeners = new Set<() => void>();
-  let stop: (() => void) | undefined;
-  const refresh = (): void => {
-    const next = document?.getSnapshot();
-    if (next !== source) {
-      source = next;
-      current = derive(next ?? EMPTY_DOCUMENT, env);
-      for (const listener of [...listeners]) {
-        listener();
-      }
+/** The tries one edit makes when another window wrote first each time. */
+const ATTEMPTS = 4;
+
+/** What a person's edit asks of the document the host holds: the document to write (the same one when nothing changes) or what refuses it. `keymap` is the keymap of that document. */
+type Edit = (latest: KeymapDocument, keymap: Keymap) => KeymapDocument | KeymapProblem;
+
+export function createKeymapBindings(document: HostDocument | undefined, env: Env): KeymapBindings {
+  // The snapshot is made again when the document's own changes: once for each revision of it that the window sees, and for no other change.
+  let cached: { readonly source: HostDocumentSnapshot | undefined; readonly snapshot: KeymapSnapshot } = { source: undefined, snapshot: derive(EMPTY_DOCUMENT, env) };
+  const getSnapshot = (): KeymapSnapshot => {
+    const source = document?.getSnapshot();
+    if (source !== cached.source) {
+      cached = { source, snapshot: derive(decodeDocument(source?.value) ?? EMPTY_DOCUMENT, env) };
     }
+
+    return cached.snapshot;
   };
 
-  const edit = async (change: (latest: KeymapDocument, keymap: Keymap) => KeymapDocument | KeymapProblem): Promise<KeymapProblem | undefined> => {
+  /** The edits so far: each waits for the one before it, so that two made at once are both kept. */
+  let writing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * One edit, made on the document the window holds and written as the next revision of it. The guard refuses a write on a revision that is not the host's, and the document then says `conflict` after reading the host's own: the edit
+   * is made again on that, a few times. A host that cannot be asked, or that holds a document this build does not read, is not written over.
+   */
+  const write = async (change: Edit): Promise<KeymapProblem | undefined> => {
     if (document === undefined) {
       return 'storage';
     }
 
-    const result = await document.update<KeymapProblem>((latest) => change(latest, derive(latest, env).keymap));
-    refresh();
-    return result === 'saved' || result === 'unchanged' ? undefined : result;
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const known = document.getSnapshot();
+      const read = known.phase === 'ready' ? known : await document.read();
+      const latest = read.phase === 'ready' ? decodeDocument(read.value) : undefined;
+      if (latest === undefined) {
+        return 'storage';
+      }
+
+      const edited = change(latest, derive(latest, env).keymap);
+      if (typeof edited === 'string') {
+        return edited;
+      }
+
+      if (edited === latest) {
+        return undefined;
+      }
+
+      const answer = await document.swap(read.revision, edited);
+      if (answer.kind === 'swapped') {
+        return undefined;
+      }
+
+      if (answer.kind === 'failed') {
+        return 'storage';
+      }
+    }
+
+    return 'conflict';
+  };
+
+  const edit = async (change: Edit): Promise<KeymapProblem | undefined> => {
+    const result = writing.then(async () => write(change));
+    writing = result.catch(() => undefined);
+    return result;
   };
 
   const actionOf = (latest: KeymapDocument, identity: ActionIdentity): ActionEntry | undefined =>
     latest.bindings.find((entry): entry is ActionEntry => entry.kind === 'action' && sameAction(entry, identity));
 
   return {
-    getSnapshot: () => current,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      if (listeners.size === 1) {
-        stop = document?.subscribe(refresh);
-        refresh();
-      }
-
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          stop?.();
-          stop = undefined;
-        }
-      };
+    getSnapshot,
+    subscribe: (listener) => (document === undefined ? () => undefined : document.subscribe(listener)),
+    validateCommand: (command, chord) => {
+      const { keymap } = getSnapshot();
+      return keymap.validate(command, keymap.contextsOf(command), chord, 'command');
     },
-    settled: async () => {
-      await document?.settled();
-      refresh();
-    },
-    validateCommand: (command, chord) => current.keymap.validate(command, current.keymap.contextsOf(command), chord, 'command'),
-    validateAction: (identity, chord) => current.keymap.validate(actionCommand(identity), actionContexts(identity.scope), chord, 'action'),
+    validateAction: (identity, chord) => getSnapshot().keymap.validate(actionCommand(identity), actionContexts(identity.scope), chord, 'action'),
     setCommand: async (command, chord) => edit((latest, keymap) => {
       if (isActionCommand(command)) {
         return 'invalid';
@@ -165,9 +187,11 @@ export function createKeymapBindings(document: HostDocument<KeymapDocument> | un
       return previous === undefined ? latest : withoutAction(latest, identity);
     }),
     acceptActions: async (suggestions) => {
-      const saved: ActionIdentity[] = [];
-      const skipped: Array<{ readonly identity: ActionIdentity; readonly problem: KeymapProblem }> = [];
+      // The edit is made again on a conflict: what it answers is what the last try came to.
+      let outcome: AcceptOutcome = { saved: [], skipped: [] };
       const problem = await edit((latest, keymap) => {
+        const saved: ActionIdentity[] = [];
+        const skipped: Array<AcceptOutcome['skipped'][number]> = [];
         let next = latest;
         let held = keymap;
         for (const { identity, chord } of suggestions) {
@@ -184,13 +208,14 @@ export function createKeymapBindings(document: HostDocument<KeymapDocument> | un
           saved.push(identity);
         }
 
+        outcome = { saved, skipped };
         return saved.length === 0 ? latest : next;
       });
       if (problem !== undefined) {
         return { saved: [], skipped: suggestions.map(({ identity }) => ({ identity, problem })) };
       }
 
-      return { saved, skipped };
+      return outcome;
     },
   };
 }

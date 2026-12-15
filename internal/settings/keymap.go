@@ -26,9 +26,10 @@ const (
 //
 //nolint:gochecknoglobals // host setting declaration
 var Keymap = settings.Category{
-	ID:    "keymap",
-	Label: "Keyboard",
-	Icon:  "LuKeyboard",
+	ID:          "keymap",
+	Label:       "Keyboard",
+	Description: "",
+	Icon:        "LuKeyboard",
 	Settings: map[string]settings.Setting{
 		"bindings": {
 			ID:        "bindings",

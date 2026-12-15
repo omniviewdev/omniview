@@ -52,7 +52,7 @@ export function drive(event: GoldenKey, window: GoldenWindow): GoldenAnswer {
     return {};
   }
 
-  const answer: { -readonly [Route in GoldenRoute]?: string } = {};
+  const answer: Partial<Record<GoldenRoute, string>> = {};
   const keymap = keymapOf(window);
   const modified = event.ctrlKey || event.metaKey;
   const late = event.key === 'F6' || event.key === 'Escape';

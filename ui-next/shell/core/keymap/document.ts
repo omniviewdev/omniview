@@ -3,7 +3,7 @@ import { overlaps, type ActionBinding, type Context } from './keymap';
 
 // The person's choices as the settings category `keymap` holds them (`internal/settings/keymap.go`): one JSON document, `{ version, revision, bindings }`. A binding is either a host command and its chord
 // (`null` for a command left without one) or an action the person accepted a chord for, which keeps the identity P4 gave it: plugin id, action id, scope and resource type. Plain data and pure functions:
-// the window's store (`../../chords/bindings.ts`) reads and writes it through the host document client.
+// the window's store (`../../chords/bindings.ts`) reads and writes it through the host document client (`../../settings/hostDocument.ts`), which owns the `revision` and so is no member of what is held here.
 
 export type CommandEntry = { readonly kind: 'command'; readonly command: string; readonly chord: string | null };
 
@@ -24,14 +24,10 @@ export type KeymapEntry = CommandEntry | ActionEntry;
 
 export type KeymapDocument = {
   readonly version: 1;
-  readonly revision: number;
   readonly bindings: readonly KeymapEntry[];
 };
 
-export const EMPTY_DOCUMENT: KeymapDocument = Object.freeze({ version: 1, revision: 0, bindings: Object.freeze([]) });
-
-/** The most the host takes of the document. */
-export const DOCUMENT_LIMIT = 256 << 10;
+export const EMPTY_DOCUMENT: KeymapDocument = Object.freeze({ version: 1, bindings: Object.freeze([]) });
 
 /** The command a binding of an action carries in the keymap: the row id of the action. */
 export const actionCommand = ({ pluginID, action, scope, resourceType }: ActionIdentity): string => `action:${JSON.stringify([pluginID, action, scope, resourceType])}`;
@@ -52,16 +48,21 @@ export function sameAction(left: ActionIdentity, right: ActionIdentity): boolean
   return left.pluginID === right.pluginID && left.action === right.action && left.scope === right.scope && left.resourceType === right.resourceType;
 }
 
+const SCOPES: readonly string[] = ['instance', 'type', 'connection', 'plugin'];
+
+const isScope = (value: unknown): value is ActionScope => typeof value === 'string' && SCOPES.includes(value);
+
+/** Whether an identity names an action: its plugin and id, and the resource type that an instance or a type action is of and that a connection or a plugin action has none of. */
 function validIdentity(key: ActionIdentity): boolean {
-  if (typeof key.pluginID !== 'string' || key.pluginID === '' || typeof key.action !== 'string' || key.action === '') {
+  if (key.pluginID === '' || key.action === '') {
     return false;
   }
 
   if (key.scope === 'instance' || key.scope === 'type') {
-    return typeof key.resourceType === 'string' && key.resourceType !== '';
+    return key.resourceType !== undefined && key.resourceType !== '';
   }
 
-  return (key.scope === 'plugin' || key.scope === 'connection') && key.resourceType === undefined;
+  return key.resourceType === undefined;
 }
 
 const MAX_COMMAND = 128;
@@ -87,8 +88,12 @@ function entryOf(raw: unknown): KeymapEntry | undefined {
   }
 
   if (entry.kind === 'action') {
-    const { pluginID, action, scope, resourceType, chord, revision } = entry as { [key: string]: never };
-    const identity = { pluginID, action, scope, resourceType } as ActionIdentity;
+    const { pluginID, action, scope, resourceType, chord, revision } = entry;
+    if (typeof pluginID !== 'string' || typeof action !== 'string' || !isScope(scope) || (resourceType !== undefined && typeof resourceType !== 'string')) {
+      return undefined;
+    }
+
+    const identity: ActionIdentity = { pluginID, action, scope, resourceType };
     if (!validIdentity(identity) || typeof chord !== 'string' || typeof revision !== 'string' || revision === '' || isReservedChord(chord) || parseChord(chord) === undefined) {
       return undefined;
     }
@@ -101,29 +106,14 @@ function entryOf(raw: unknown): KeymapEntry | undefined {
 
 const idOf = (entry: KeymapEntry): string => (entry.kind === 'command' ? `command:${entry.command}` : actionCommand(entry));
 
-/** Reads the setting's text. `undefined` is a text that is no document of this version. An entry that is damaged is left out, and so is every entry of an identity that is held twice. */
-export function decodeDocument(text: unknown): KeymapDocument | undefined {
-  if (typeof text !== 'string') {
-    return undefined;
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return undefined;
-    }
-
-    throw error;
-  }
-
+/** Reads the document the client holds (what the host's setting says, parsed). `undefined` is a value that is no document of this version. An entry that is damaged is left out, and so is every entry of an identity that is held twice. */
+export function decodeDocument(value: unknown): KeymapDocument | undefined {
   if (value === null || typeof value !== 'object') {
     return undefined;
   }
 
-  const { version, revision, bindings } = value as { version?: unknown; revision?: unknown; bindings?: unknown };
-  if (version !== 1 || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || !Array.isArray(bindings)) {
+  const { version, bindings } = value as { version?: unknown; bindings?: unknown };
+  if (version !== 1 || !Array.isArray(bindings)) {
     return undefined;
   }
 
@@ -137,11 +127,7 @@ export function decodeDocument(text: unknown): KeymapDocument | undefined {
     }
   }
 
-  return Object.freeze({ version: 1, revision, bindings: Object.freeze(kept.filter((entry) => held.get(idOf(entry)) === 1)) });
-}
-
-export function encodeDocument(document: KeymapDocument): string {
-  return JSON.stringify({ version: 1, revision: document.revision, bindings: document.bindings });
+  return Object.freeze({ version: 1, bindings: Object.freeze(kept.filter((entry) => held.get(idOf(entry)) === 1)) });
 }
 
 /**
@@ -170,7 +156,7 @@ export function withoutCollisions(entries: readonly KeymapEntry[], contexts: (en
   for (const group of groups.values()) {
     for (let i = 0; i < group.length; i += 1) {
       for (let j = i + 1; j < group.length; j += 1) {
-        const [left, right] = [group[i]!, group[j]!];
+        const [left, right] = [group[i], group[j]];
         if (contexts(left).some((a) => contexts(right).some((b) => overlaps(a, b, left.chord ?? '')))) {
           colliding.add(left);
           colliding.add(right);

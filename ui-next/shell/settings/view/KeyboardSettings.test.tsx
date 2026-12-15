@@ -26,10 +26,10 @@ const group = (name: string) => within(screen.getByRole('group', { name }));
 const COMMANDS = [{ id: 'host.panel.toggle', title: 'Toggle panel' }, { id: 'host.panel.maximize', title: 'Toggle maximized panel' }, { id: 'host.appearance.changeTheme', title: 'Change theme' }];
 
 async function rig(items: readonly ActionItemV1[], host = memoryHost()) {
-  const { bindings } = await memoryBindings({ host, platform: 'other', nativeWindow: true });
+  const { bindings, document } = await memoryBindings({ host, platform: 'other', nativeWindow: true });
   const source = { active: () => items, subscribe: () => () => undefined };
   const view = <KeyboardSettings source={source} commands={() => COMMANDS} bindings={bindings} platform="other" />;
-  return { view, bindings, host };
+  return { view, bindings, host, document };
 }
 
 async function setup(items: readonly ActionItemV1[] = [first, second, reserved]) {
@@ -146,11 +146,11 @@ describe('the Keyboard page', () => {
   });
 
   it('resets every command and every action at once', async () => {
-    const { user, bindings } = await setup([first]);
+    const { user, bindings, document: held } = await setup([first]);
     await bindings.setCommand('host.panel.toggle', 'Mod+Shift+Y');
     await user.click(group('First action').getByRole('button', { name: 'Accept' }));
     await act(async () => {
-      await bindings.settled();
+      await held.read();
     });
     await user.click(screen.getByRole('button', { name: 'Reset all' }));
     expect(bindings.getSnapshot().commands.size).toBe(0);

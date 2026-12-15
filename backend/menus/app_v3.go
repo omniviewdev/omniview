@@ -94,11 +94,29 @@ func commandClick(row commandRow, events emitter) func(*application.Context) {
 	}
 }
 
-// acceleratorModifiers are the modifiers of the SDK's chord notation as Wails writes them in an accelerator.
-var acceleratorModifiers = map[string]string{"Mod": "CmdOrCtrl", "Control": "Ctrl", "Alt": "Alt", "Shift": "Shift", "Meta": "Super"}
+// acceleratorModifier writes a modifier of the SDK's chord notation as Wails writes it in an accelerator.
+func acceleratorModifier(modifier string) string {
+	switch modifier {
+	case "Mod":
+		return "CmdOrCtrl"
+	case "Control":
+		return "Ctrl"
+	case "Meta":
+		return "Super"
+	default:
+		return modifier
+	}
+}
 
-// textModifiers are the same for a label that draws the chord after a tab, on Windows.
-var textModifiers = map[string]string{"Mod": "Ctrl", "Control": "Ctrl", "Alt": "Alt", "Shift": "Shift", "Meta": "Meta"}
+// textModifier writes the same for a label that draws the chord after a tab, on Windows.
+func textModifier(modifier string) string {
+	switch modifier {
+	case "Mod", "Control":
+		return "Ctrl"
+	default:
+		return modifier
+	}
+}
 
 // keyName writes a key of the SDK's notation as Wails writes it: an arrow is Left, Right, Up or Down. Wails reads the
 // case of a named key itself.
@@ -109,25 +127,25 @@ func keyName(key string) string {
 	return key
 }
 
-// join writes a chord of the SDK's notation with the modifiers of a table.
-func join(chord string, modifiers map[string]string) string {
+// join writes a chord of the SDK's notation with its modifiers written as modifier writes them.
+func join(chord string, modifier func(string) string) string {
 	parts := strings.Split(chord, "+")
 	last := len(parts) - 1
 	written := make([]string, 0, len(parts))
 	for _, part := range parts[:last] {
-		written = append(written, modifiers[part])
+		written = append(written, modifier(part))
 	}
 	return strings.Join(append(written, keyName(parts[last])), "+")
 }
 
 // acceleratorOf writes a chord as the accelerator Wails takes.
 func acceleratorOf(chord string) string {
-	return join(chord, acceleratorModifiers)
+	return join(chord, acceleratorModifier)
 }
 
 // textOf writes a chord as the text that follows a label.
 func textOf(chord string) string {
-	return join(chord, textModifiers)
+	return join(chord, textModifier)
 }
 
 // bind gives an item the accelerator the keymap binds for the command on this system, if it binds one.

@@ -53,5 +53,7 @@ func TestTheKeymapCategoryIsTheKeyboardPage(t *testing.T) {
 	require.Equal(t, "Keyboard", Keymap.Label)
 	require.Empty(t, Keymap.Description)
 	require.Equal(t, KeymapBindings, Keymap.ID+"."+Keymap.Settings["bindings"].ID)
-	require.Equal(t, keymapDefaultDocument, Keymap.Settings["bindings"].Default)
+	defaultDocument, ok := Keymap.Settings["bindings"].Default.(string)
+	require.True(t, ok)
+	require.JSONEq(t, keymapDefaultDocument, defaultDocument)
 }

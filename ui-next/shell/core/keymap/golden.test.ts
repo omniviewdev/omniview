@@ -76,7 +76,7 @@ const SPEC: readonly Spec[] = [
 ];
 
 function expected(chord: string, window: GoldenWindow): GoldenAnswer {
-  const answer: { -readonly [Route in GoldenRoute]?: string } = {};
+  const answer: Partial<Record<GoldenRoute, string>> = {};
   for (const row of SPEC) {
     if (!row.chords.includes(chord) || (row.platform ?? window.platform) !== window.platform ||
         (row.window !== undefined && (row.window === 'app') !== window.nativeWindow) || (row.focus === 'panel' && !window.inPanel)) {
@@ -104,7 +104,7 @@ const KEYS: readonly KeySpec[] = [
 ];
 
 const MODIFIERS = ['Control', 'Alt', 'Shift', 'Meta'] as const;
-const SETS: ReadonlyArray<readonly (typeof MODIFIERS[number])[]> = Array.from({ length: 16 }, (_, bits) => MODIFIERS.filter((_, index) => (bits & (1 << index)) !== 0));
+const SETS: ReadonlyArray<ReadonlyArray<typeof MODIFIERS[number]>> = Array.from({ length: 16 }, (_, bits) => MODIFIERS.filter((_, index) => (bits & (1 << index)) !== 0));
 
 function keyOf(mods: readonly string[], key: KeySpec, more: Partial<GoldenKey> = {}): GoldenKey {
   const shift = mods.includes('Shift');

@@ -307,7 +307,7 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
 });
 
 it('filters warm palette actions without rendering the list or dispatching the binding from its search box', async () => {
-  const accepted = await memoryBindings({ host: memoryHost({ version: 1, revision: 1, bindings: [{
+  const accepted = await memoryBindings({ host: memoryHost({ version: 1, bindings: [{
     kind: 'action', pluginID, action: rebuild.id, scope: 'type', resourceType: type.type, chord: 'Alt+Shift+F8', revision: 'accepted',
   }] }) });
   provideKeymapBindings(window, accepted.bindings);

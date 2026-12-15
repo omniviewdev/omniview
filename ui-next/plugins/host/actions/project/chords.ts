@@ -1,12 +1,11 @@
 import { useLayoutEffect, useState } from 'react';
-import { createKeymapBindings, installKeymap, KEYMAP_CODEC, type AcceptedAction, type KeymapBindings, type KeymapProblem } from '../../../../shell/chords/bindings';
+import { createKeymapBindings, installKeymap, KEYMAP_DOCUMENT, type AcceptedAction, type KeymapBindings, type KeymapProblem } from '../../../../shell/chords/bindings';
 import { useChordRoute } from '../../../../shell/chords/router';
 import { isReservedChord, platformOf, resolveChord, type Platform } from '../../../../shell/core/chords';
 import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
 import { isRouted } from '../../../../shell/core/keymap/keymap';
 import { isNativeWindow } from '../../../../shell/core/native';
-import { createHostDocument } from '../../../../shell/settings/hostDocument';
-import { runtimeClient } from '../../../../shell/settings/runtime';
+import { createHostDocument, runtimeHostDocumentClient } from '../../../../shell/settings/hostDocument';
 import type { ActionHost } from '../host';
 import { triggerAction } from '../run';
 import type { ActionItemV1 } from '../types';
@@ -77,7 +76,7 @@ export function useKeymapBindings(): KeymapBindings {
       return made.bindings;
     }
 
-    const created = createKeymapBindings(createHostDocument(runtimeClient(), KEYMAP_CODEC), { platform, nativeWindow });
+    const created = createKeymapBindings(createHostDocument(runtimeHostDocumentClient(), KEYMAP_DOCUMENT), { platform, nativeWindow });
     madeBindings.set(scope, { bindings: created, platform, nativeWindow });
     return created;
   });

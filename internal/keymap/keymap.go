@@ -13,13 +13,27 @@
 package keymap
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+
+	_ "embed"
+)
+
+// The two classes of system that the rows tell apart: a Mac, and every other.
+const (
+	classMac   = "mac"
+	classOther = "other"
+)
+
+// The systems a menu is built for: what a row's menu says is said for each of them.
+const (
+	systemMac     = "mac"
+	systemWindows = "windows"
+	systemLinux   = "linux"
 )
 
 //go:embed defaults.json
@@ -51,15 +65,19 @@ type Row struct {
 }
 
 // Contexts is the closed set of places a binding applies in.
+//
+//nolint:gochecknoglobals // a closed set that nothing writes
 var Contexts = []string{"global", "list", "detail", "panel", "terminal", "editor", "palette", "tabs", "settings"}
 
-var systems = []string{"mac", "windows", "linux"}
+//nolint:gochecknoglobals // the systems a menu is built for, which nothing writes
+var systems = []string{systemMac, systemWindows, systemLinux}
 
 type file struct {
 	Version  int   `json:"version"`
 	Bindings []Row `json:"bindings"`
 }
 
+//nolint:gochecknoglobals // the embedded file is parsed once
 var defaults = sync.OnceValues(func() ([]Row, error) { return Parse(defaultsJSON) })
 
 // Defaults returns the host's default bindings, in the order of the file. The embedded file is checked by this package's tests, so a file that does not parse is a
@@ -103,7 +121,7 @@ func (r Row) validate() error {
 		return fmt.Errorf("context %q is not one of %s", r.Context, strings.Join(Contexts, ", "))
 	case r.Chord == "" || strings.ContainsAny(r.Chord, " \t"):
 		return errors.New("the chord is empty or holds a space")
-	case r.Platform != "" && r.Platform != "mac" && r.Platform != "other":
+	case r.Platform != "" && r.Platform != classMac && r.Platform != classOther:
 		return fmt.Errorf("platform %q is not mac or other", r.Platform)
 	case r.Window != "" && r.Window != "app" && r.Window != "browser":
 		return fmt.Errorf("window %q is not app or browser", r.Window)
@@ -168,12 +186,12 @@ func New(bound Bound) Keymap {
 // otherwise. A person's chord is bound or drawn the way the default row is on that system. A command with no row for the system has nothing there whatever they
 // chose, because its chord belongs to the page (Close Tab on a Mac).
 func (k Keymap) Menu(command, goos string) (Mode, string) {
-	class, system := "other", "linux"
+	class, system := classOther, systemLinux
 	switch goos {
 	case "darwin":
-		class, system = "mac", "mac"
+		class, system = classMac, systemMac
 	case "windows":
-		system = "windows"
+		system = systemWindows
 	}
 	for _, row := range k.rows {
 		if row.Command != command || !row.appliesToMenu(class) || Mode(row.Menu[system]) == None {

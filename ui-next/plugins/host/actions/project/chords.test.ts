@@ -75,17 +75,16 @@ describe('accepted action shortcuts', () => {
     const independent = second.setAction(secondKey, suggested, undefined);
     expect(await Promise.all([winning, colliding, staleEdit, staleRemove, reserved, independent]))
       .toEqual([undefined, 'collision', 'changed', 'changed', 'reserved', undefined]);
-    await second.settled();
     expect(projectChords([one, two], second.getSnapshot().actions, 'mac')).toMatchObject([{ item: one, chord: custom }, { item: two, chord: suggested }]);
   });
 
   it.each(['rebind', 'clear'] as const)('rejects stale saves and clears after another window restores an assignment after %s', async (change) => {
     const host = memoryHost();
     const remote = (await memoryBindings({ host })).bindings;
-    const editor = (await memoryBindings({ host })).bindings;
+    const { bindings: editor, document: editing } = await memoryBindings({ host });
     const key = actionChordKey(action());
     expect(await remote.setAction(key, suggested, undefined)).toBeUndefined();
-    await editor.settled();
+    await editing.read();
     const revision = remote.getSnapshot().actions[0]?.revision;
     if (change === 'rebind') {
       expect(await remote.setAction(key, custom, revision)).toBeUndefined();
@@ -175,7 +174,7 @@ describe('running a shortcut in the host', () => {
 
   it('retires a draft if another window restores the same shortcut before its notification arrives', async () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    const { bindings, host: memory } = await memoryBindings();
+    const { bindings, host: memory, document: held } = await memoryBindings();
     provideKeymapBindings(window, bindings);
     const { ref: { target }, descriptor } = action();
     const store = createActionStore(async () => [{ ...descriptor, paramsSchema: { type: 'object' } }]);
@@ -192,7 +191,7 @@ describe('running a shortcut in the host', () => {
       renderHook(() => {
         useActionChords({ active: () => items, current: store.current, runner });
       });
-      const remote = (await memoryBindings({ host: memory })).bindings;
+      const { bindings: remote, document: remoteHeld } = await memoryBindings({ host: memory });
       expect(await bindings.setAction(key, suggested, undefined)).toBeUndefined();
 
       control.focus();
@@ -202,14 +201,14 @@ describe('running a shortcut in the host', () => {
       expect(draft?.kind).toBe('parameters');
 
       expect(await remote.setAction(otherKey, 'Control+Shift+Y', undefined)).toBeUndefined();
-      await bindings.settled();
+      await held.read();
       expect(runner.getSnapshot()).toBe(draft);
 
       const assignedRevision = () => remote.getSnapshot().actions.find(binding => binding.resourceType === key.resourceType)?.revision;
-      await remote.settled();
+      await remoteHeld.read();
       expect(await remote.setAction(key, custom, assignedRevision())).toBeUndefined();
       expect(await remote.setAction(key, suggested, assignedRevision())).toBeUndefined();
-      await bindings.settled();
+      await held.read();
       await waitFor(() => {
         expect(runner.getSnapshot()).toMatchObject({
           kind: 'failure', message: 'This action is no longer available for the current target.',

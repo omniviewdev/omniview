@@ -1,11 +1,11 @@
 package keymap
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 func TestDefaultsParse(t *testing.T) {
@@ -49,7 +49,7 @@ func TestEveryDefaultIsCanonicalAndReservedBySDK(t *testing.T) {
 	for _, row := range Defaults() {
 		err := action.Validate(minimal(row.Chord))
 		require.Error(t, err, "%s %s is not reserved by the SDK", row.Command, row.Chord)
-		require.False(t, strings.Contains(err.Error(), "canonical"), "%s %s is not a canonical chord", row.Command, row.Chord)
+		require.NotContains(t, err.Error(), "canonical", "%s %s is not a canonical chord", row.Command, row.Chord)
 		require.ErrorContains(t, err, "reserved by the host", "%s %s", row.Command, row.Chord)
 	}
 }

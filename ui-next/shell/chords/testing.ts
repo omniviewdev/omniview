@@ -1,93 +1,110 @@
-import { HOST_SCOPE, type HostSnapshot } from '../settings/model/types';
-import { createHostDocument, type HostDocument, type HostDocumentClient } from '../settings/hostDocument';
-import { decodeDocument, EMPTY_DOCUMENT, encodeDocument, type KeymapDocument } from '../core/keymap/document';
 import type { Platform } from '../core/chords';
-import { createKeymapBindings, KEYMAP_CODEC, type KeymapBindings } from './bindings';
+import { decodeDocument, EMPTY_DOCUMENT, type KeymapDocument } from '../core/keymap/document';
+import { createHostDocument, type HostDocument, type HostDocumentClient } from '../settings/hostDocument';
+import type { HostCommit, HostSnapshot } from '../settings/model/types';
+import { createKeymapBindings, KEYMAP_DOCUMENT, type KeymapBindings } from './bindings';
 
-// Test support only: nothing in the product imports this file. A host that keeps the `keymap` category in memory and takes a write the way `internal/settings/keymap.go` does: only the next revision.
+// Test support only: nothing in the product imports this file. A host that keeps the `keymap` category in memory and decides a commit as `internal/settings/keymap.go` does: a JSON object of version 1 with a list of bindings, whose
+// revision is the stored one plus one. A refusal reaches the window as a rejected commit with no code, as it does there, and a commit is told to every window's `onChanged` with the category it wrote to, as the host's `settings/changed` is.
 
 export type MemoryHost = {
+  /** One window's client of the host. */
   readonly client: HostDocumentClient;
-  /** What the host holds now. */
+  /** What the host holds now, as the text of the setting. */
   readonly text: () => string;
+  /** The same, as the window reads it. */
   readonly document: () => KeymapDocument;
-  /** How many writes the host took. */
+  /** How many commits the host took. */
   readonly commits: () => number;
-  /** Another window's write: the next revision of the document `edit` makes of what the host holds, told to every listener. */
+  /** How many times a window asked the host for its snapshot. */
+  readonly reads: () => number;
+  /** Another window's write: the document `edit` makes of what the host holds, as the next revision, told to every listener. */
   readonly write: (edit: (latest: KeymapDocument) => KeymapDocument) => void;
+  /** A commit that wrote to other categories than the keymap's: every window is told, as the host tells them. */
+  readonly elsewhere: (categories: readonly string[]) => void;
   /** Holds every write until `release`, as a slow host does. */
   readonly hold: () => () => void;
 };
 
+/** What the host answers to a refused commit: the words of the real one, which carry no code. */
+const REFUSED = 'Settings could not be saved. Check the values and try again.';
+
+const textOf = (revision: number, document: KeymapDocument): string => JSON.stringify({ version: 1, revision, bindings: document.bindings });
+
 export function memoryHost(initial: KeymapDocument = EMPTY_DOCUMENT): MemoryHost {
-  let text = encodeDocument(initial);
+  let revision = 0;
+  let text = textOf(revision, initial);
   let commits = 0;
+  let reads = 0;
   let gate: Promise<void> | undefined;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(categories: readonly string[]) => void>();
   const snapshot = (): HostSnapshot => ({
     categories: { keymap: { id: 'keymap', label: 'Keyboard', description: '', icon: '', settings: { bindings: { id: 'bindings', label: '', description: '', type: 'text', value: text } } } },
   });
-  const held = (): KeymapDocument => decodeDocument(text) ?? EMPTY_DOCUMENT;
-  const tell = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+  const held = (): KeymapDocument => decodeDocument(JSON.parse(text)) ?? EMPTY_DOCUMENT;
+  const tell = (categories: readonly string[]): void => {
+    queueMicrotask(() => {
+      for (const listener of [...listeners]) {
+        listener(categories);
+      }
+    });
   };
 
   return {
     client: {
-      snapshot: async () => snapshot(),
-      commit: async (_scope, values) => {
+      snapshot: async () => {
+        reads += 1;
+        return snapshot();
+      },
+      commit: async (values): Promise<HostCommit> => {
         await gate;
-        const next = decodeDocument(values['keymap.bindings']);
-        if (next?.revision !== held().revision + 1) {
-          throw new Error('refused');
+        const proposed = values['keymap.bindings'];
+        const parsed: unknown = typeof proposed === 'string' ? JSON.parse(proposed) : undefined;
+        if (typeof parsed !== 'object' || parsed === null || !('revision' in parsed) || parsed.revision !== revision + 1 || !('version' in parsed) || parsed.version !== 1 || !('bindings' in parsed) || !Array.isArray(parsed.bindings)) {
+          throw new Error(REFUSED);
         }
 
-        text = encodeDocument(next);
+        revision += 1;
+        text = proposed as string;
         commits += 1;
-        tell();
+        tell(['keymap']);
         return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
       },
       onChanged: (listener) => {
-        const changed = (): void => {
-          listener(HOST_SCOPE);
-        };
-
-        listeners.add(changed);
+        listeners.add(listener);
         return () => {
-          listeners.delete(changed);
+          listeners.delete(listener);
         };
       },
-      onReconnect: undefined,
+      onReconnect: () => () => undefined,
     },
     text: () => text,
     document: held,
     commits: () => commits,
+    reads: () => reads,
     write: (edit) => {
-      const next = edit(held());
-      text = encodeDocument({ ...next, revision: held().revision + 1 });
+      revision += 1;
+      text = textOf(revision, edit(held()));
       commits += 1;
-      tell();
+      tell(['keymap']);
     },
+    elsewhere: tell,
     hold: () => {
-      let release: () => void = () => undefined;
-      gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const closed = Promise.withResolvers<void>();
+      gate = closed.promise;
       return () => {
         gate = undefined;
-        release();
+        closed.resolve();
       };
     },
   };
 }
 
-/** A window's store over a host in memory, read once: the first answer has arrived. */
-export async function memoryBindings(options: { readonly host?: MemoryHost; readonly platform?: Platform; readonly nativeWindow?: boolean } = {}): Promise<{ readonly bindings: KeymapBindings; readonly host: MemoryHost; readonly document: HostDocument<KeymapDocument> }> {
+/** A window's store over a host in memory, read once: the host's first answer has arrived. */
+export async function memoryBindings(options: { readonly host?: MemoryHost; readonly platform?: Platform; readonly nativeWindow?: boolean } = {}): Promise<{ readonly bindings: KeymapBindings; readonly host: MemoryHost; readonly document: HostDocument }> {
   const host = options.host ?? memoryHost();
-  const document = createHostDocument(host.client, KEYMAP_CODEC);
+  const document = createHostDocument(host.client, KEYMAP_DOCUMENT);
   const bindings = createKeymapBindings(document, { platform: options.platform ?? 'mac', nativeWindow: options.nativeWindow ?? true });
-  await bindings.settled();
+  await document.read();
   return { bindings, host, document };
 }
