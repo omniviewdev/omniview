@@ -96,6 +96,33 @@ func deliveryRules(hidden map[string]string) invocation.Authorizer {
 	})
 }
 
+// deliveryAuthority makes the authorizer that a run of the table is under, for the callers that take part in it.
+type deliveryAuthority func(hidden map[string]string, callers ...deliveryCaller) invocation.Authorizer
+
+// policyModel is the reach of each kind of caller as the rules of the access package say it.
+func policyModel(hidden map[string]string, _ ...deliveryCaller) invocation.Authorizer {
+	return deliveryRules(hidden)
+}
+
+// relayShape is the reach that production gives the operations that open and read a source view. The host and the windows read what they ask; a call of an agent is
+// admitted for the operations that the relay bound it to, and for the connection of its policy; the UI and the backend of a plugin, and an automation, are admitted none
+// (the relay's authority admits no other kind, and an automation is refused the operation of opening a source). The callers are bound the way the relay binds the
+// calls of agents, except the ones that the table revokes. The relay cannot be imported here (it imports this package), so this is its shape and not its code.
+func relayShape(hidden map[string]string, callers ...deliveryCaller) invocation.Authorizer {
+	relay := newBoundCalls()
+	for _, caller := range callers {
+		if hidden[caller.scope.Principal().Owner()] == "" {
+			relay.bind(caller.scope, "resource.OpenSourceView", "resource.SyncSourceView", "resource.CloseSourceView")
+		}
+	}
+	return invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
+		if hidden[p.Owner()] == target.Connection && target.Connection != "" {
+			return errDeliveryHidden
+		}
+		return relay.Authorize(p, operation, target)
+	})
+}
+
 // deliveryCaller is one principal of the table and how the table names it.
 type deliveryCaller struct {
 	name  string
@@ -192,8 +219,8 @@ func deliveryScenarios() []deliveryScenario {
 }
 
 // runDeliveryCell opens the view of one target for the holder and then for the caller, feeds every upstream that was opened one row named for it, and reports
-// what the caller met.
-func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario) deliveryOutcome {
+// what the caller met, under the authorizer that authority makes.
+func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario, authority deliveryAuthority) deliveryOutcome {
 	t.Helper()
 	var outcome deliveryOutcome
 	synctest.Test(t, func(t *testing.T) {
@@ -211,7 +238,7 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario)
 		if scenario.revoked {
 			hidden[caller.scope.Principal().Owner()] = scenario.connection
 		}
-		ctrl.boundary = invocation.NewBoundary(deliveryRules(hidden))
+		ctrl.boundary = invocation.NewBoundary(authority(hidden, caller, holder))
 		holderCtx, callerCtx := holder.context(t.Context()), caller.context(t.Context())
 		outcome.sameAudience = access.AudienceOf(holder.scope.Principal()) == access.AudienceOf(caller.scope.Principal())
 		outcome.samePrincipal = holder.scope.Principal() == caller.scope.Principal()
@@ -282,6 +309,10 @@ func rowIDs(t *testing.T, events *recordingEmitter, topic string) []string {
 //
 // A caller of another audience never reads a session, a view of another principal is never open to a caller, and a connection hidden from a caller stays hidden when
 // another principal of its audience reads it.
+//
+// The table is the policy model of the access package: the rows of the UI and the backend of a plugin, and of an automation, are cells that production never reaches,
+// because it admits none of those kinds to a view. TestDeliveryTableUnderTheShapeOfTheRelay runs the table under the shape production gives the authorizer: those rows are
+// refused there, and the rows of the others (the host, the windows and the calls the relay bound for an agent) are the table's.
 const deliveryTable = `
 host       | own records                | shared(host) +holder's view      | shared(window) +holder's view
 host       | same audience, other owner | own(host)                        | shared(window)
@@ -327,22 +358,49 @@ func resultOf(cell string) string {
 	return strings.TrimSpace(word)
 }
 
-func TestDeliveryTable(t *testing.T) {
-	type row struct{ before, after string }
-	golden := map[string]row{}
+type deliveryRow struct{ before, after string }
+
+// parseDeliveryTable reads the table by the name of its cells: the kind of the caller and the kind of the records, as "kind/records".
+func parseDeliveryTable(t *testing.T) map[string]deliveryRow {
+	t.Helper()
+	golden := map[string]deliveryRow{}
 	for _, line := range strings.Split(strings.TrimSpace(deliveryTable), "\n") {
 		cells := strings.Split(line, " | ")
 		require.Len(t, cells, 4, line)
-		golden[strings.TrimSpace(cells[0])+"/"+strings.TrimSpace(cells[1])] = row{before: strings.TrimSpace(cells[2]), after: strings.TrimSpace(cells[3])}
+		golden[strings.TrimSpace(cells[0])+"/"+strings.TrimSpace(cells[1])] = deliveryRow{before: strings.TrimSpace(cells[2]), after: strings.TrimSpace(cells[3])}
 	}
 	require.Len(t, golden, len(deliveryKinds())*len(deliveryScenarios()), "every kind of caller has a cell for every kind of records")
+	return golden
+}
+
+// Under the shape that production gives the authorizer, the kinds that it never admits to a view are refused every cell, and every cell of the others is the table's.
+func TestDeliveryTableUnderTheShapeOfTheRelay(t *testing.T) {
+	golden := parseDeliveryTable(t)
+	for _, kind := range deliveryKinds() {
+		for _, scenario := range deliveryScenarios() {
+			name := string(kind.kind) + "/" + scenario.column
+			t.Run(name, func(t *testing.T) {
+				got := runDeliveryCell(t, kind, scenario, relayShape)
+				switch kind.kind {
+				case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAutomation:
+					require.Equal(t, "refused", got.String(), "production admits no caller of this kind to a view")
+				case invocation.KindHost, invocation.KindWindow, invocation.KindAgent:
+					require.Equal(t, golden[name].after, got.String())
+				}
+			})
+		}
+	}
+}
+
+func TestDeliveryTable(t *testing.T) {
+	golden := parseDeliveryTable(t)
 	for _, kind := range deliveryKinds() {
 		for _, scenario := range deliveryScenarios() {
 			name := string(kind.kind) + "/" + scenario.column
 			t.Run(name, func(t *testing.T) {
 				expected, known := golden[name]
 				require.True(t, known)
-				got := runDeliveryCell(t, kind, scenario)
+				got := runDeliveryCell(t, kind, scenario, policyModel)
 				require.Equal(t, expected.after, got.String())
 				before, after := resultOf(expected.before), resultOf(expected.after)
 				switch {

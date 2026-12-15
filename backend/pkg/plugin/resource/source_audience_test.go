@@ -84,7 +84,11 @@ func observationsOf(target resourcev2.ReadTarget, ids ...string) []resourcev2.So
 // snapshot answers an upstream with a complete snapshot of the rows.
 func snapshot(open scriptedSourceOpen, ids ...string) {
 	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observationsOf(open.request.Target, ids...)}})
-	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	boundary := sourceBoundary(resourcev2.EnumerationExhausted)
+	if open.request.Mode == resourcev2.SourceModeSnapshot {
+		boundary.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
+	}
+	sourceSend(open.stream, boundary)
 }
 
 // upserted tells a following upstream's rows that a row changed.
@@ -154,7 +158,14 @@ func TestWindowsOfOneAudienceShareOneUpstreamAndKeepTheirViewsApart(t *testing.T
 
 		session := rig.sessionOf(viewA)
 		require.Same(t, session, rig.sessionOf(viewB))
-		require.Equal(t, sourceOwners{a.Principal().Owner(): {interests: 1, window: true}, b.Principal().Owner(): {interests: 1, window: true}}, session.ownerSet())
+		owners := session.ownerSet()
+		require.Len(t, owners, 2)
+		for _, window := range []*invocation.Scope{a, b} {
+			held := owners[window.Principal().Owner()]
+			require.Equal(t, 1, held.interests, "a window holds one interest in the session")
+			require.Equal(t, 1, held.views, "and it is a view")
+			require.True(t, held.window)
+		}
 		require.Equal(t, access.AudienceOf(a.Principal()), session.audience)
 		require.NotEqual(t, a.Principal(), session.principal)
 		require.NotEqual(t, b.Principal(), session.principal)
@@ -576,7 +587,6 @@ func TestASessionRunsUnderAPrincipalOfItsAudience(t *testing.T) {
 		"window":    window,
 		"plugin-ui": invocation.ForPluginUI("p1", window.Principal()),
 		"plugin":    invocation.ForPlugin("p1"),
-		"agent":     invocation.ForAgent("s1"),
 	}
 	for name, opener := range openers {
 		t.Run(name, func(t *testing.T) {
@@ -589,6 +599,17 @@ func TestASessionRunsUnderAPrincipalOfItsAudience(t *testing.T) {
 			require.Nil(t, scope.Principal().WindowLifetime().Done(), "no window ends it")
 		})
 	}
+	t.Run("agent", func(t *testing.T) {
+		// The relay admits the call of an agent, and no principal made for it: the session that the call opens acts with the call.
+		opener := invocation.ForAgent("s1")
+		call := opener.Context(t.Context())
+		audience, err := sessionAudience(opener.Principal())
+		require.NoError(t, err)
+		ctx, principal, err := (&sourceCoordinator{}).sessionContext(call, opener.Principal(), audience, "p1", resourcev2.ReadTarget{})
+		require.NoError(t, err)
+		require.Equal(t, opener.Principal(), principal)
+		require.Equal(t, call, ctx)
+	})
 	for name, refused := range map[string]invocation.Principal{
 		"automation":  invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "conn-1")).Principal(),
 		"no audience": invocation.ForPlugin("").Principal(),

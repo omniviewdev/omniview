@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"maps"
 	"slices"
 
@@ -21,16 +22,24 @@ import (
 //
 //	session.mu         one session: its members, its views, its status, its search actors
 //	coordinator.mu     the sessions, the interests, the views and the retired owners; the owner set of every session changes only under it
-//	pluginsMu, view.mu, the search store's mu, the derived engine's mu   after both, in any order none of them holds across another's callback
+//	pluginsMu, view.mu, the search store's mu, the derived engine's mu, the demand's mu   after both, in any order none of them holds across another's callback
 //
-// A reader of the owner set needs none of them: a set is never changed once a session has published it, so it is read with a load.
+// A reader of the owner set needs none of them: a set is never changed once a session has published it, so it is read with a load. The host's authorizer is never
+// asked while the session's lock or the coordinator's is held (see frameAdmission): what it says of an owner is asked of the owner's own principal, under no lock, and
+// used under the session's lock only if the owner set is still the one it was asked about.
 
 // sourceOwner is what a session keeps of one owner that reads it.
 type sourceOwner struct {
 	// interests is how many interests the owner holds in the session: the views it reads, and the interests that read for it (a graph demand, a query, an ingest).
 	interests int
+	// views is how many of them are views. A view is given what the session reads, so the owner of one is asked again, whenever the session reads a new snapshot, whether
+	// its own principal may still be given it.
+	views int
 	// window says that the owner is a window: the owners that the search store keeps a store of its own for.
 	window bool
+	// ctx is the context of the owner's first interest. It carries the principal of the owner, which is what the host is asked about, whenever the session needs to know
+	// whether the owner may read what it reads: never the principal of the session, and never the principal of the owner that caused the read.
+	ctx context.Context
 }
 
 // sourceOwners is the set of owners that read a session, with what the session holds of each. A value is not changed once it is published: a change makes the next
@@ -51,30 +60,59 @@ func (s *sourceSession) hasOwner(owner string) bool {
 	return reads
 }
 
-// addOwnerLocked counts one more interest of the owner in the session. The caller holds the coordinator's lock.
-func (s *sourceSession) addOwnerLocked(owner string, window bool) {
+// addOwnerLocked counts the interest among those of its owner in the session, and the owner among the session's with its first. The caller holds the coordinator's lock.
+func (s *sourceSession) addOwnerLocked(interest *sourceInterest) {
 	current := s.ownerSet()
 	next := make(sourceOwners, len(current)+1)
 	maps.Copy(next, current)
-	next[owner] = sourceOwner{interests: current[owner].interests + 1, window: window}
+	held, joined := current[interest.owner]
+	if !joined {
+		held = sourceOwner{interests: 0, views: 0, window: interest.window, ctx: interest.ctx}
+	}
+	held.interests++
+	next[interest.owner] = held
+	s.owners.Store(&next)
+	if !joined {
+		s.coordinator.ctrl.visualDemand.readersChanged(s)
+	}
+}
+
+// addViewLocked counts the interest as a view of its owner. The coordinator's lock is held by the publication of the view, which is the one caller.
+func (s *sourceSession) addViewLocked(interest *sourceInterest) {
+	current := s.ownerSet()
+	held, reads := current[interest.owner]
+	if !reads || interest.holdsView {
+		return
+	}
+	interest.holdsView = true
+	next := maps.Clone(current)
+	held.views++
+	next[interest.owner] = held
 	s.owners.Store(&next)
 }
 
-// dropOwnerLocked counts one interest of the owner less in the session, and takes the owner out of the set with its last. The caller holds the coordinator's lock.
-func (s *sourceSession) dropOwnerLocked(owner string) {
+// dropOwnerLocked counts the interest out of those of its owner in the session, and the owner out of the set with its last. The caller holds the coordinator's lock.
+func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 	current := s.ownerSet()
-	held, reads := current[owner]
+	held, reads := current[interest.owner]
 	if !reads {
 		return
 	}
 	next := maps.Clone(current)
-	if held.interests <= 1 {
-		delete(next, owner)
+	left := held.interests <= 1
+	if left {
+		delete(next, interest.owner)
 	} else {
 		held.interests--
-		next[owner] = held
+		if interest.holdsView {
+			held.views--
+		}
+		next[interest.owner] = held
 	}
 	s.owners.Store(&next)
+	if left {
+		s.coordinator.ctrl.visualDemand.readersChanged(s)
+	}
 }
 
 // forgetOwnerLocked ends what the session keeps for an owner that left it: its views, its search actor and its route in the derived store. The caller holds the
@@ -114,7 +152,7 @@ func (s *sourceSession) viewOwnersLocked() []string {
 // attachInterestLocked makes the interest read the session, and its owner one of the session's owners. The caller holds the coordinator's lock.
 func (sc *sourceCoordinator) attachInterestLocked(interest *sourceInterest, s *sourceSession) {
 	interest.session = s
-	s.addOwnerLocked(interest.owner, interest.window)
+	s.addOwnerLocked(interest)
 }
 
 // closeInterestLocked ends an interest, and counts it out of the owners of its session. An interest that is closed is not closed again. The caller holds the
@@ -126,7 +164,7 @@ func (sc *sourceCoordinator) closeInterestLocked(interest *sourceInterest) {
 	interest.closed = true
 	delete(sc.interests, interest.id)
 	if s := interest.session; s != nil {
-		s.dropOwnerLocked(interest.owner)
+		s.dropOwnerLocked(interest)
 	}
 }
 
@@ -141,16 +179,15 @@ func sessionAudience(caller invocation.Principal) (access.Audience, error) {
 }
 
 // sessionScope issues the principal a new session runs under: one of its own, of the audience of the caller that opens the session, with the facts the audience is
-// made of and no window. The audience of the principal is the audience of the caller. It panics for an audience that sessionAudience refuses.
+// made of and no window. The audience of the principal is the audience of the caller. An agent's session runs under the call that opened it (sessionContext), so
+// no principal is issued for one. It panics for an audience that sessionAudience refuses, and for an agent's.
 func sessionScope(opener invocation.Principal, audience access.Audience) *invocation.Scope {
 	switch audience.Class() {
 	case access.ClassPerson:
 		return invocation.NewScope(invocation.KindWindow)
 	case access.ClassPlugin:
 		return invocation.ForPlugin(opener.Plugin())
-	case access.ClassAgent:
-		return invocation.ForAgent(opener.Session())
-	case access.NoAudience, access.ClassAutomation:
+	case access.ClassAgent, access.NoAudience, access.ClassAutomation:
 	}
 	panic("invalid source session audience")
 }

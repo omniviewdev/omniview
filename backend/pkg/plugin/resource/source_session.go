@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -414,11 +415,22 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
-		searchAllowed := searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil) &&
-			c.allowSearchWatch(ctx, s.pluginID, request.Target)
+		admission := s.admitFrame(request.Target, frame, searchCatalog.revision != "")
 		s.mu.Lock()
+		for s.owners.Load() != admission.owners {
+			// An owner came or left while the host answered: it has no answer, or its answer is for a reader that is not there. Ask again, under no lock.
+			s.mu.Unlock()
+			admission = s.admitFrame(request.Target, frame, searchCatalog.revision != "")
+			s.mu.Lock()
+		}
 		if s.closed || s.generation != request.Generation {
 			s.mu.Unlock()
+			return
+		}
+		if len(admission.refused) != 0 && s.retireRefusedLocked(admission.refused) {
+			// Every reader of the session is refused: nobody is left to read it.
+			s.mu.Unlock()
+			s.closeWithoutJoin()
 			return
 		}
 		// Reserve frame and tracker scratch before constructing the wire tree.
@@ -460,7 +472,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				return true, true
 			}
 			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
-				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, searchAllowed: searchAllowed,
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, search: admission.search,
 			})
 			if applyErr != nil {
 				if errors.Is(applyErr, errSourceReadTransition) {
@@ -835,8 +847,13 @@ type sourceFrameContext struct {
 	target        resourcev2.ReadTarget
 	descriptor    *resourcev2.ResourceType
 	frameReserved int
-	searchAllowed bool
+	// search are the window owners whose search stores the frame may be published to: the owners that the host admits to observe the source, asked of each one's own
+	// principal (frameAdmission).
+	search []string
 }
+
+// searches says that the frame may be published to the search store of the owner.
+func (f sourceFrameContext) searches(owner string) bool { return slices.Contains(f.search, owner) }
 
 // prevalidateFrameReference checks generation and authority before a complete
 // snapshot or change batch may replace committed membership.
@@ -1273,7 +1290,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			// Deletions also invalidate finite and retained watch hits when
 			// the source has no list view to publish new observations.
-			if change.Reference != nil && frameContext.searchAllowed {
+			if change.Reference != nil && len(frameContext.search) != 0 {
 				searchRemoves = append(searchRemoves, observedSearchRemoval{addressKey: key, incarnation: change.Reference.Incarnation})
 			}
 			touched[key] = next

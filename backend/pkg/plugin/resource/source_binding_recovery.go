@@ -96,9 +96,6 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 			retired = append(retired, interest)
 		}
 	}
-	for _, retiredSession := range sc.retireReaders(retired) {
-		retiredSession.closeWithoutJoin()
-	}
 	updates := "none"
 	if mode == resourcev2.SourceModeSnapshotAndUpdates {
 		updates = "required"
@@ -116,11 +113,31 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.ctrl.pluginsMu.RLock()
 	current = sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	sc.ctrl.pluginsMu.RUnlock()
-	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasRecoveryInterestsLocked(s) {
+	if !current || sc.sessions[s.key] != s || s.closed {
+		// Another recovery replaced this one, or the session is gone: what this one found is about a binding that is not the session's, and retires nobody.
 		sc.mu.Unlock()
 		s.mu.Unlock()
 		if cancel != nil {
 			cancel()
+		}
+		return
+	}
+	// The readers that their own principals refuse leave with their views, in the step that finds the recovery current, so that no reader of a binding that is not the
+	// current one is retired, and no view of a retired reader is published after (retireReadersLocked).
+	retiredViews := sc.retireReadersLocked(s, retired)
+	if !sc.hasRecoveryInterestsLocked(s) {
+		empty := !sc.hasInterestsLocked(s)
+		if empty {
+			delete(sc.sessions, s.key)
+		}
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		closeViews(retiredViews)
+		if cancel != nil {
+			cancel()
+		}
+		if empty {
+			s.closeWithoutJoin()
 		}
 		return
 	}
@@ -143,6 +160,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	sc.mu.Unlock()
 	s.mu.Unlock()
+	closeViews(retiredViews)
 	if cancel != nil {
 		cancel()
 	}

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"sort"
@@ -37,9 +38,15 @@ const (
 	sourceCloseJoinTimeout     = 5 * time.Second
 	// sourceOpenOperation is what a session is admitted for under its own principal: the operation of opening the source, which every reader of it was admitted for.
 	sourceOpenOperation = "resource.OpenSourceView"
+	// sourceRefreshAdmissions is how many times a refresh is admitted again, for the target the session reads by then, when the session is bound to another target while the
+	// host answers.
+	sourceRefreshAdmissions = 3
 )
 
 var sourceReopenBackoff = []time.Duration{time.Second, 5 * time.Second, 15 * time.Second}
+
+// errSourceViewRebound says that the session was bound to another target after the host admitted a refresh for the first.
+var errSourceViewRebound = errors.New("source session bound to another target")
 
 type HostSourceViewRequest struct {
 	TargetID string                `json:"targetId"`
@@ -372,7 +379,14 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 // sessionContext makes the context a new session runs under, from the context of the call that opens it: the principal of the session's own in place of the
 // opener's, admitted for the operation of opening the source as every reader is. The session ends with its last reader, and not with the window of the first: the
 // calls of the session (its open, its refresh, its reopen after a backoff) carry no principal that a window's close ends. It makes the context under no lock.
+//
+// An agent's session is the one exception. The relay admits a call of an agent for the one operation and the one target that the call was bound to, and knows no other
+// principal of the agent, so a principal made for the session would be refused: a session that an agent's call opens acts with the authority of that call, which the
+// caller has just had admitted, as sessions did when each was the call's own, and never with one the relay did not admit.
 func (sc *sourceCoordinator) sessionContext(opctx context.Context, opener invocation.Principal, audience access.Audience, pluginID string, target resourcev2.ReadTarget) (context.Context, invocation.Principal, error) {
+	if audience.Class() == access.ClassAgent {
+		return opctx, opener, nil
+	}
 	scope := sessionScope(opener, audience)
 	ctx, err := sc.ctrl.admit(scope.Context(opctx), sourceOpenOperation, readTarget(pluginID, target))
 	if err != nil {
@@ -524,7 +538,9 @@ retry:
 type sourceInterest struct {
 	id, owner, operation string
 	// window says that the owner of the interest is a window.
-	window        bool
+	window bool
+	// holdsView says that the interest holds a view of its owner (set where the view is published, under the coordinator's lock).
+	holdsView     bool
 	ctx           context.Context
 	target        resourcev2.ReadTarget
 	session       *sourceSession
@@ -707,22 +723,49 @@ func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *source
 	return interest
 }
 
-// retireReaders ends the interests of readers that may not read a session any more, closes the views they held, and returns the sessions that no interest is left in.
-// The others keep reading: a reader that lost its access leaves a session that other owners of the audience read on, and a session closes only with its last owner.
-// The caller closes the sessions it is given without joining them: the call may be the session's own.
-func (sc *sourceCoordinator) retireReaders(interests []*sourceInterest) []*sourceSession {
-	sc.mu.Lock()
+// retireReadersLocked ends the interests of readers that their own principals refuse, and the views they hold, as one step: when it returns no view of a retired
+// interest is left in the session or the coordinator, and none can be published afterwards, because an interest that is closed publishes no view (OpenSourceView
+// asks under the same two locks). The others keep reading: a reader that lost its access leaves a session that other owners of the audience read on, and a session
+// closes only with its last owner (the caller sees to that, with hasInterestsLocked). It returns the views it took out, which the caller closes once it holds no lock.
+// The caller holds the session's lock and the coordinator's, in that order, and the interests are the session's.
+func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*sourceInterest) []*sourceView {
 	var views []*sourceView
-	for id, held := range sc.viewInterests {
-		if v := sc.views[id]; v != nil && slices.Contains(interests, held) {
-			views = append(views, v)
+	owners := make([]string, 0, len(interests))
+	for _, interest := range interests {
+		if interest.closed {
+			continue
+		}
+		for id, v := range s.views {
+			if sc.viewInterests[id] == interest {
+				delete(sc.views, id)
+				delete(sc.viewInterests, id)
+				delete(s.views, id)
+				views = append(views, v)
+			}
+		}
+		s.endReadInterestLocked(interest, errSourceReadClosed)
+		sc.closeInterestLocked(interest)
+		owners = append(owners, interest.owner)
+	}
+	for key, interest := range sc.connectionInterests {
+		if interest.closed {
+			delete(sc.connectionInterests, key)
 		}
 	}
-	sc.mu.Unlock()
-	for _, v := range views {
-		sc.unlinkView(v.session, v)
+	s.visualViewsLocked()
+	for _, owner := range owners {
+		if !s.hasViewOfLocked(owner) {
+			s.closeSearchSourceLocked(owner)
+		}
 	}
-	return sc.detachInterests(interests)
+	return views
+}
+
+// closeViews closes the views that retireReadersLocked took out. The caller holds the session's lock, or no lock at all.
+func closeViews(views []*sourceView) {
+	for _, v := range views {
+		v.close()
+	}
 }
 
 // RetireSourceOwner is native-only. The caller supplies the host-issued window
@@ -838,6 +881,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	sc.viewInterests[id] = interest
 	mode := s.mode
 	s.views[id] = v
+	s.addViewLocked(interest)
 	s.visualViewsLocked()
 	// Each window that reads the session keeps a search store of its own: a window that joins a session another reads is given the rows the session holds.
 	var attached *observedSearchActor
@@ -853,7 +897,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	sc.mu.Unlock()
 	if attached != nil && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
-		s.publishSearchSnapshotLocked(s.ctx, true, false, attached)
+		s.publishSearchSnapshotLocked(s.ctx, []string{owner}, false, attached)
 		c.pluginsMu.RUnlock()
 	}
 	s.mu.Unlock()
@@ -861,24 +905,32 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	return HostSourceViewOpened{ViewID: id, Topic: "resource/source-view/" + id, Mode: mode}, nil
 }
 func (c *controller) sourceView(ctx context.Context, pluginID, id, operation string) (*sourceView, error) {
+	v, _, err := c.admitSourceView(ctx, pluginID, id, operation)
+	return v, err
+}
+
+// admitSourceView finds the view of the caller and admits the operation on the target the session reads, which it also returns: what the caller admitted is that
+// target, and a session can be bound to another before the caller acts (see refreshView).
+func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operation string) (*sourceView, resourcev2.ReadTarget, error) {
+	var none resourcev2.ReadTarget
 	c.sources.mu.Lock()
 	v := c.sources.views[id]
 	c.sources.mu.Unlock()
 	if v == nil || v.session.pluginID != pluginID {
-		return nil, nil
+		return nil, none, nil
 	}
 	v.session.mu.Lock()
 	target := v.session.target
 	v.session.mu.Unlock()
 	ctx, err := c.admit(ctx, operation, readTarget(pluginID, target))
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	req, _ := invocation.FromContext(ctx)
 	if req.Principal().Owner() != v.owner {
-		return nil, nil
+		return nil, none, nil
 	}
-	return v, nil
+	return v, target, nil
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
@@ -894,6 +946,10 @@ func (c *controller) SyncSourceView(ctx context.Context, pluginID, id string) (r
 	}
 	v.session.mu.Lock()
 	defer v.session.mu.Unlock()
+	if v.session.views[v.id] != v {
+		// The reader left while the host answered: its view is no longer the session's.
+		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+	}
 	v.syncLocked("resync")
 	return ctx.Err()
 }
@@ -902,14 +958,19 @@ func (c *controller) SyncSourceView(ctx context.Context, pluginID, id string) (r
 func (c *controller) RefreshSourceView(ctx context.Context, pluginID, id string) (retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.RefreshSourceView", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
-	v, err := c.sourceView(ctx, pluginID, id, "resource.RefreshSourceView")
-	if err != nil {
-		return err
+	for range sourceRefreshAdmissions {
+		v, target, err := c.admitSourceView(ctx, pluginID, id, "resource.RefreshSourceView")
+		if err != nil {
+			return err
+		}
+		if v == nil {
+			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		}
+		if err = v.session.refreshView(ctx, v, target); !errors.Is(err, errSourceViewRebound) {
+			return err
+		}
 	}
-	if v == nil {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
-	}
-	return v.session.refresh(ctx)
+	return resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.

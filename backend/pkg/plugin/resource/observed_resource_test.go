@@ -46,7 +46,7 @@ func observedProjectionFixture(t *testing.T) (*controller, *scriptedSourceProvid
 	require.NotEmpty(t, owner, "source setup must retain the admitted observation owner")
 	t.Cleanup(cancel)
 	session := &sourceSession{coordinator: ctrl.sources, key: "observed", pluginID: "p1", target: target.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode, generation: "observed-generation", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{}}
-	session.addOwnerLocked(owner, false)
+	session.addOwnerLocked(&sourceInterest{owner: owner, ctx: admitted})
 	ctrl.sources.sessions[session.key] = session
 	record := sourceTestRecord(target.Target, "pod", "uid-pod")
 	record.Representation = ctx.Value(sourceBindingKey{}).(sourceBinding).Representation

@@ -523,8 +523,9 @@ func TestSourceOwnerRetirementUsesOneSharedDeadline(t *testing.T) {
 		blocked = append(blocked, done)
 		s := &sourceSession{coordinator: sc, key: key, pluginID: "p1", target: resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "conn"}}, ctx: ctx, cancel: cancel, done: done, views: make(map[string]*sourceView)}
 		sc.sessions[key] = s
-		sc.interests[key] = &sourceInterest{id: key, owner: "owner", window: true, ctx: ctx, session: s}
-		s.addOwnerLocked("owner", true)
+		interest := &sourceInterest{id: key, owner: "owner", window: true, ctx: ctx, session: s}
+		sc.interests[key] = interest
+		s.addOwnerLocked(interest)
 	}
 	defer func() {
 		for _, done := range blocked {

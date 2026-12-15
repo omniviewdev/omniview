@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -17,8 +16,12 @@ import (
 // source session names the controller types its members link to, and a session
 // that reads a connection names the connection's release types (types that
 // declare "member" links). The demand keeps one source of each named type open
-// for the same principal, through the ordinary source acquisition and boundary,
-// and releases it when no session names it any more. A demanded source is
+// for each owner that reads the session, as that owner, through the ordinary
+// source acquisition and boundary, and releases it when no session the owner
+// reads names it any more. A session is shared by the owners of an audience, but
+// what each of them may read is its own: the host is asked about the owner's own
+// principal, and an owner that is refused a type is not held a source of it open
+// because another owner of the session may read it. A demanded source is
 // scoped like the session that names it: controllers and releases live where
 // the resources they control do, so a view of one namespace demands that
 // namespace's owners and asks a person restricted to it for nothing more. A
@@ -35,10 +38,10 @@ const visualDemandRetry = 5 * time.Second
 
 const demandOperation = "resource.OpenSourceView"
 
-// demandKey names one demanded source: a type read for one audience on one
+// demandKey names one demanded source: a type read for one owner on one
 // route, in one scope (the canonical JSON of the scope).
 type demandKey struct {
-	audience   access.Audience
+	owner      string
 	plugin     string
 	connection string
 	typ        string
@@ -52,22 +55,49 @@ type demandEntry struct {
 	timer    *time.Timer
 }
 
+// demandWant is what a demanded source is opened with: the scope of the type,
+// and the context of the owner it is read for, which carries the owner's
+// principal.
+type demandWant struct {
+	scope resourcev2.QueryScope
+	base  context.Context
+}
+
+// demandName is one type a session names, with the scope it is demanded in: the session's own.
+type demandName struct {
+	typ     string
+	scope   resourcev2.QueryScope
+	encoded string // the canonical JSON of the scope
+}
+
+// demandWork says what a queued session is to be reconciled for.
+type demandWork uint8
+
+const (
+	// demandNames: what the session names may have changed (its members' links, its first membership, its end, a retry). It takes the catalog of its route.
+	demandNames demandWork = 1 << iota
+	// demandReaders: an owner joined or left the session. What it names is what it named, so moving what is held takes no read of the plugin: a window that closes
+	// costs the plugin nothing.
+	demandReaders
+)
+
 type visualDemand struct {
 	c        *controller
 	retry    time.Duration
 	mu       sync.Mutex
 	entries  map[demandKey]*demandEntry
 	sessions map[*sourceSession]map[demandKey]bool
+	names    map[*sourceSession][]demandName // what each session named when it was last reconciled
 	retries  map[*sourceSession]*time.Timer
 	dirty    []*sourceSession
-	queued   map[*sourceSession]bool
+	queued   map[*sourceSession]demandWork
 	running  bool
 	stopped  bool
 }
 
 func newVisualDemand(c *controller) *visualDemand {
 	return &visualDemand{c: c, retry: visualDemandRetry, mu: sync.Mutex{}, entries: map[demandKey]*demandEntry{}, sessions: map[*sourceSession]map[demandKey]bool{},
-		retries: map[*sourceSession]*time.Timer{}, dirty: nil, queued: map[*sourceSession]bool{}, running: false, stopped: false}
+		names: map[*sourceSession][]demandName{}, retries: map[*sourceSession]*time.Timer{}, dirty: nil, queued: map[*sourceSession]demandWork{}, running: false, stopped: false}
 }
 
 // visualLinkDeltaLocked counts the controller types a member's links name as
@@ -118,7 +148,17 @@ func (vd *visualDemand) observe(s *sourceSession) {
 		return
 	}
 	s.visualLinksChanged, s.visualDemandSeen = false, true
-	vd.enqueue(s)
+	vd.enqueue(s, demandNames)
+}
+
+// readersChanged queues a session an owner joined or left, so that the owner's
+// demands are opened, or released with it (session or coordinator lock held;
+// never blocks).
+func (vd *visualDemand) readersChanged(s *sourceSession) {
+	if vd == nil {
+		return
+	}
+	vd.enqueue(s, demandReaders)
 }
 
 // forget queues a session whose membership ended (session lock held).
@@ -128,16 +168,20 @@ func (vd *visualDemand) forget(s *sourceSession) {
 	}
 	clear(s.visualLinks)
 	s.visualLinksChanged = false
-	vd.enqueue(s)
+	vd.enqueue(s, demandNames)
 }
 
-func (vd *visualDemand) enqueue(s *sourceSession) {
+func (vd *visualDemand) enqueue(s *sourceSession, work demandWork) {
 	vd.mu.Lock()
 	defer vd.mu.Unlock()
-	if vd.stopped || vd.queued[s] {
+	if vd.stopped {
 		return
 	}
-	vd.queued[s] = true
+	if pending, queued := vd.queued[s]; queued {
+		vd.queued[s] = pending | work
+		return
+	}
+	vd.queued[s] = work
 	vd.dirty = append(vd.dirty, s)
 	if !vd.running {
 		vd.running = true
@@ -156,7 +200,7 @@ func (vd *visualDemand) retryLater(s *sourceSession) {
 		vd.mu.Lock()
 		delete(vd.retries, s)
 		vd.mu.Unlock()
-		vd.enqueue(s)
+		vd.enqueue(s, demandNames)
 	})
 }
 
@@ -194,25 +238,30 @@ func (vd *visualDemand) run() {
 		}
 		s := vd.dirty[0]
 		vd.dirty = vd.dirty[1:]
+		work := vd.queued[s]
 		delete(vd.queued, s)
 		vd.mu.Unlock()
-		vd.reconcile(s)
+		vd.reconcile(s, work)
 	}
 }
 
 // reconcile moves one session's demands to what it names now. When the route
 // catalog cannot be read, the session keeps what it holds and is reconciled
 // again later.
-func (vd *visualDemand) reconcile(s *sourceSession) {
+func (vd *visualDemand) reconcile(s *sourceSession, work demandWork) {
 	subject := demandSubjectOf(s)
-	var desired map[demandKey]resourcev2.QueryScope // none once closed
+	if subject.unseen && !subject.closed {
+		return // observe queues the session when it commits its first membership
+	}
+	var names []demandName // none once closed
 	if !subject.closed {
 		var err error
-		if desired, err = vd.desired(subject); err != nil {
+		if names, err = vd.namesOf(s, subject, work); err != nil {
 			vd.retryLater(s)
 			return
 		}
 	}
+	desired := demandWants(subject, names)
 	vd.mu.Lock()
 	if vd.stopped {
 		vd.mu.Unlock()
@@ -223,20 +272,25 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 			timer.Stop()
 			delete(vd.retries, s)
 		}
+		delete(vd.names, s)
+	} else {
+		vd.names[s] = names
 	}
 	acquire, released := vd.moveLocked(s, desired)
 	vd.mu.Unlock()
 	vd.c.sources.releaseInterests(released)
 	for _, key := range acquire {
-		vd.acquire(subject.base, key, desired[key])
+		vd.acquire(key, desired[key])
 	}
 }
 
 // demandSubject is what reconcile reads of a session under its lock.
 type demandSubject struct {
-	closed   bool
-	base     context.Context // nil once closed
-	audience access.Audience
+	closed bool
+	unseen bool            // no membership has been committed yet
+	base   context.Context // the session's own, to read its route's catalog; nil once closed
+	// readers are the owners that read the session; none once closed.
+	readers  []demandReader
 	plugin   string
 	route    resourcev2.AccessRoute
 	provider string
@@ -246,10 +300,17 @@ type demandSubject struct {
 	release  bool // the session reads a release type
 }
 
+// demandReader is an owner that reads a session, with the context its demands are opened under: the context of the owner's first interest, whose principal is the
+// owner's, without the observation the call that made the interest was pinned to, and without its cancellation.
+type demandReader struct {
+	owner string
+	base  context.Context
+}
+
 func demandSubjectOf(s *sourceSession) demandSubject {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	subject := demandSubject{closed: s.closed, base: nil, audience: s.audience, plugin: s.pluginID, route: s.target.Route,
+	subject := demandSubject{closed: s.closed, unseen: !s.visualDemandSeen, base: nil, readers: nil, plugin: s.pluginID, route: s.target.Route,
 		provider: s.target.Provider, own: s.target.Type, scope: s.target.Scope, linked: make([]string, 0, len(s.visualLinks)), release: false}
 	for typ := range s.visualLinks {
 		subject.linked = append(subject.linked, typ)
@@ -258,19 +319,49 @@ func demandSubjectOf(s *sourceSession) demandSubject {
 		subject.base = context.WithoutCancel(s.ctx)
 		binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 		subject.release = slices.Contains(binding.Descriptor.Links, resourcev2.LinkRelationMemberOf)
+		owners := s.ownerSet()
+		subject.readers = make([]demandReader, 0, len(owners))
+		for owner, held := range owners {
+			subject.readers = append(subject.readers, demandReader{owner: owner, base: context.WithValue(context.WithoutCancel(held.ctx), observationKey{}, nil)})
+		}
 	}
 	return subject
 }
 
-// desired is every demand an open session names now: each type of its route's
-// catalog its members link to and, unless it reads a release type itself, each
-// release type, scoped like the session.
-func (vd *visualDemand) desired(subject demandSubject) (map[demandKey]resourcev2.QueryScope, error) {
+// namesOf is what an open session names: from the catalog of its route when what it names may have changed, and otherwise what it named when it was last reconciled,
+// which an owner that joins or leaves does not change.
+func (vd *visualDemand) namesOf(s *sourceSession, subject demandSubject, work demandWork) ([]demandName, error) {
+	if work&demandNames == 0 {
+		vd.mu.Lock()
+		names, named := vd.names[s]
+		vd.mu.Unlock()
+		if named {
+			return names, nil
+		}
+	}
+	return vd.named(subject)
+}
+
+// demandWants is every demand an open session names, for each owner that reads it.
+func demandWants(subject demandSubject, names []demandName) map[demandKey]demandWant {
+	wants := make(map[demandKey]demandWant, len(names)*len(subject.readers))
+	for _, name := range names {
+		for _, reader := range subject.readers {
+			wants[demandKey{owner: reader.owner, plugin: subject.plugin, connection: subject.route.Connection, typ: name.typ, scope: name.encoded}] = demandWant{scope: name.scope, base: reader.base}
+		}
+	}
+	return wants
+}
+
+// named is every type an open session names: each type of its route's catalog
+// its members link to and, unless it reads a release type itself, each release
+// type, scoped like the session.
+func (vd *visualDemand) named(subject demandSubject) ([]demandName, error) {
 	_, catalog, err := vd.c.routeCatalog(subject.base, subject.plugin, subject.route)
 	if err != nil {
 		return nil, err
 	}
-	desired := map[demandKey]resourcev2.QueryScope{}
+	var names []demandName
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		if catalog.Provider != subject.provider || descriptor.Type == subject.own ||
@@ -282,14 +373,14 @@ func (vd *visualDemand) desired(subject demandSubject) (map[demandKey]resourcev2
 			continue
 		}
 		encoded, _ := json.Marshal(demanded) // strings and string slices only
-		desired[demandKey{audience: subject.audience, plugin: subject.plugin, connection: subject.route.Connection, typ: descriptor.Type, scope: string(encoded)}] = demanded
+		names = append(names, demandName{typ: descriptor.Type, scope: demanded, encoded: string(encoded)})
 	}
-	return desired, nil
+	return names, nil
 }
 
 // moveLocked moves a session's held demands to desired. It returns the keys
 // whose source must open and the interests no session demands any more.
-func (vd *visualDemand) moveLocked(s *sourceSession, desired map[demandKey]resourcev2.QueryScope) ([]demandKey, []*sourceInterest) {
+func (vd *visualDemand) moveLocked(s *sourceSession, desired map[demandKey]demandWant) ([]demandKey, []*sourceInterest) {
 	held := vd.sessions[s]
 	var acquire []demandKey
 	var released []*sourceInterest
@@ -368,10 +459,10 @@ func (vd *visualDemand) unref(key demandKey) *sourceInterest {
 	return entry.interest
 }
 
-// acquire opens the demanded source for the key's principal, through the same
+// acquire opens the demanded source for the key's owner, through the same
 // boundary and acquisition a view uses.
-func (vd *visualDemand) acquire(base context.Context, key demandKey, scope resourcev2.QueryScope) {
-	interest, err := vd.open(base, key, scope)
+func (vd *visualDemand) acquire(key demandKey, want demandWant) {
+	interest, err := vd.open(want.base, key, want.scope)
 	snapshot := false
 	if interest != nil {
 		s := interest.session

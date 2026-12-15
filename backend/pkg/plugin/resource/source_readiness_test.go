@@ -247,7 +247,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 			target: resolved.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
 			generation: "retirement-proof", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{},
 		}
-		session.addOwnerLocked(reader.Principal().Owner(), false)
+		session.addOwnerLocked(&sourceInterest{owner: reader.Principal().Owner(), ctx: admitted})
 		ctrl.sources.mu.Lock()
 		ctrl.sources.sessions[session.key] = session
 		ctrl.sources.mu.Unlock()

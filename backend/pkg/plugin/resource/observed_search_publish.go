@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -243,7 +244,7 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	}
 	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
 	s.searchKindName = frame.descriptor.DisplayName
-	s.publishSearchSnapshotLocked(frame.ctx, frame.searchAllowed, true, nil)
+	s.publishSearchSnapshotLocked(frame.ctx, frame.search, true, nil)
 }
 
 // Caller holds the session and provider generation locks.
@@ -257,9 +258,10 @@ func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScope
 	return key, c.observedSearchScopeCurrentLocked(key)
 }
 
-// publishSearchSnapshotLocked publishes the members of the session to the search store of every window that reads it, or to the one store that only names: the store
-// of a window that has just joined the session, which the others already hold the members in.
-func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed, committed bool, only *observedSearchActor) {
+// publishSearchSnapshotLocked publishes the members of the session to the search store of every window that reads it and that the host admits (allowed names the owners
+// it admits), or to the one store that only names: the store of a window that has just joined the session, which the others already hold the members in. The store of
+// a window that is not admitted is not fed, and drops what it holds of the session.
+func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed []string, committed bool, only *observedSearchActor) {
 	key, ok := s.searchScopeKey(ctx)
 	if !ok {
 		return
@@ -268,9 +270,9 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	// Replaying a cached snapshot for a newly attached view is not new IO.
-	if allowed && committed {
+	if committed {
 		for owner, held := range s.ownerSet() {
-			if !held.window {
+			if !held.window || !slices.Contains(allowed, owner) {
 				continue
 			}
 			st.noteSearchSuccessLocked(key, owner)
@@ -284,9 +286,9 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 			}
 		}
 	}
-	for _, actor := range s.searchActors {
+	for owner, actor := range s.searchActors {
 		if only == nil || actor == only {
-			s.publishSearchActorLocked(st, key, actor, allowed)
+			s.publishSearchActorLocked(st, key, actor, slices.Contains(allowed, owner))
 		}
 	}
 }
@@ -330,14 +332,13 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	st := &s.coordinator.ctrl.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !frame.searchAllowed {
-		for _, actor := range s.searchActors {
+	for owner, actor := range s.searchActors {
+		if !frame.searches(owner) {
 			st.dropScopeLocked(actor, actor.scopes[key])
 		}
-		return
 	}
 	for owner, held := range s.ownerSet() {
-		if held.window {
+		if held.window && frame.searches(owner) {
 			s.observeSearchOwnerChangesLocked(st, key, owner, upserts, touched, removes)
 		}
 	}
