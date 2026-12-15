@@ -1157,6 +1157,9 @@ export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
 export function Field(input: FieldProps): JSX.Element;
 
 // @public
+export const FIELD_TYPES: readonly ['time', 'number', 'int', 'string', 'bool', 'enum', 'subject', 'source'];
+
+// @public
 export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TRow>): DataTableColumn<TRow>;
 
 // Warning: (ae-forgotten-export) The symbol "FieldColumnBase" needs to be exported by the entry point index.d.ts
@@ -1233,6 +1236,9 @@ export type FieldProps = {
     readonly lane?: undefined;
     readonly onRetry?: undefined;
 });
+
+// @public (undocumented)
+export type FieldType = (typeof FIELD_TYPES)[number];
 
 // @public
 export function FileButton(input: FileButtonProps): JSX.Element;
@@ -1315,6 +1321,12 @@ export type FormCancel = {
     readonly label: string;
     readonly onSelect: () => void;
 };
+
+// @public
+export const FRAME_KINDS: readonly ['series', 'numeric', 'logs', 'events'];
+
+// @public (undocumented)
+export type FrameKind = (typeof FRAME_KINDS)[number];
 
 // @public
 export function Gauge(input: GaugeProps): JSX.Element;
@@ -2146,6 +2158,9 @@ export type IconProps = {
 export type IconSize = 12 | 16 | 20 | 24;
 
 // @public
+export const IDENTITY_SCOPES: readonly ['incarnation', 'name'];
+
+// @public
 export function IdentityCell(input: IdentityCellProps): JSX.Element;
 
 // @public (undocumented)
@@ -2162,6 +2177,9 @@ export type IdentityMark = {
     readonly icon: IconName;
     readonly label: string;
 };
+
+// @public (undocumented)
+export type IdentityScope = (typeof IDENTITY_SCOPES)[number];
 
 // @public
 export function InspectorPanel(input: InspectorPanelProps): JSX.Element;
@@ -2517,6 +2535,9 @@ export type LoadingRegionProps = {
 } & DataAttributes;
 
 // @public
+export const LOG_ORIGINS: readonly ['current', 'previous', 'system'];
+
+// @public
 export type LogFeed = {
     readonly subscribe: (listener: () => void) => () => void;
     readonly getSnapshot: () => LogFeedSnapshot;
@@ -2603,6 +2624,9 @@ export type LogFeedStats = {
 
 // @public
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+
+// @public (undocumented)
+export type LogOrigin = (typeof LOG_ORIGINS)[number];
 
 // @public
 export type LogSourceCounts = {
@@ -3897,6 +3921,12 @@ export type SensitiveValueProps = {
 } & DataAttributes;
 
 // @public
+export const SEVERITIES: readonly ['trace', 'debug', 'info', 'warning', 'error', 'fatal'];
+
+// @public (undocumented)
+export type Severity = (typeof SEVERITIES)[number];
+
+// @public
 export function Sheet(input: SheetProps): JSX.Element;
 
 // @public (undocumented)
@@ -3914,6 +3944,12 @@ export type SheetProps = {
 
 // @public
 export type SheetSize = 'narrow' | 'standard' | 'wide' | 'settings';
+
+// @public
+export const SIGNAL_STATUSES: readonly ['ok', 'missing', 'unsupported', 'denied', 'invalid_context', 'invalid_mapping', 'ambiguous', 'failed'];
+
+// @public (undocumented)
+export type SignalStatus = (typeof SIGNAL_STATUSES)[number];
 
 // @public
 export function Slider(input: SliderProps): JSX.Element;
@@ -4859,7 +4895,61 @@ export type ToolHeaderProps = {
 export function TooltipHost(): JSX.Element;
 
 // @public
+export const TRUNCATION_CAUSES: readonly ['rows', 'bytes', 'budget', 'utf8', 'clockSkew'];
+
+// @public (undocumented)
+export type TruncationCause = (typeof TRUNCATION_CAUSES)[number];
+
+// @public
 export function undatedChangeTimes(pages: readonly AxisChangePage[]): readonly bigint[];
+
+// @public
+export const UNIT_DIMENSIONS: readonly ['none', 'count', 'bytes', 'seconds', 'cores', 'ratio'];
+
+// @public (undocumented)
+export type UnitDimension = (typeof UNIT_DIMENSIONS)[number];
+
+// @public (undocumented)
+export type UnitId = (typeof UNITS)[number]['id'];
+
+// @public
+export const UNITS: readonly [{
+    readonly id: 'none';
+    readonly dimension: 'none';
+    readonly per: null;
+}, {
+    readonly id: 'cores';
+    readonly dimension: 'cores';
+    readonly per: null;
+}, {
+    readonly id: 'bytes';
+    readonly dimension: 'bytes';
+    readonly per: null;
+}, {
+    readonly id: 'seconds';
+    readonly dimension: 'seconds';
+    readonly per: null;
+}, {
+    readonly id: 'count';
+    readonly dimension: 'count';
+    readonly per: null;
+}, {
+    readonly id: 'ratio';
+    readonly dimension: 'ratio';
+    readonly per: null;
+}, {
+    readonly id: 'percent';
+    readonly dimension: 'ratio';
+    readonly per: null;
+}, {
+    readonly id: 'bytes_per_second';
+    readonly dimension: 'bytes';
+    readonly per: 'seconds';
+}, {
+    readonly id: 'count_per_second';
+    readonly dimension: 'count';
+    readonly per: 'seconds';
+}];
 
 // @public
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { FOUNDATION_DIRECTORIES } from '../../kit/scripts/registry.ts';
 import { COLOR_ROLE_GROUPS, TOKEN_PREFIX } from '../../kit/tokens/manifest.ts';
 import {
   DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DEFAULT_THEME_ID, DENSITIES, TEXT_SIZES, THEMES, TOKEN_NAMES,
@@ -146,7 +147,7 @@ function apiKind(name: string, declarations: readonly string[]): ExportKind {
 function searchExports(api: ReadonlyMap<string, string[]>, owners: ReadonlyMap<string, { part?: string; owner: string }>): SearchExport[] {
   return [...api].map(([name, declarations]) => {
     const owner = owners.get(name);
-    if (!owner) throw new Error(`Public export ${name} is in no part's barrel, nor in src/theme or src/shared`);
+    if (!owner) throw new Error(`Public export ${name} is in no part's barrel, nor in a foundation directory of the kit`);
     return { name, kind: apiKind(name, declarations), ...owner };
   });
 }
@@ -404,8 +405,10 @@ function generate(check: boolean) {
   const listed = parts.filter((part) => placement.get(part)!.hidden !== 'all');
   const apiExports = searchExports(api, new Map<string, { part?: string; owner: string }>([
     ...parts.flatMap((part) => barrelExports(`src/components/${part}/index.ts`).map((name) => [name, { part, owner: placement.get(part)!.label }] as const)),
-    ...barrelExports('src/theme/index.ts').map((name) => [name, { owner: 'Theming' }] as const),
-    ...barrelExports('src/shared/index.ts').map((name) => [name, { owner: 'Shared' }] as const),
+    ...Object.keys(FOUNDATION_DIRECTORIES).flatMap((directory) => {
+      const owner = directory === 'theme' ? 'Theming' : `${directory.charAt(0).toUpperCase()}${directory.slice(1)}`;
+      return barrelExports(`src/${directory}/index.ts`).map((name) => [name, { owner }] as const);
+    }),
   ]));
   const propsFile = buildProps(revision, listed.map((part) => ({ part, propGroups: propGroups[part] })));
   const apiFile = buildApi(revision, apiExports, api);
