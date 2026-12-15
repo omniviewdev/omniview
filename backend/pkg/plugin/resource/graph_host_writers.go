@@ -279,9 +279,9 @@ func (g *GraphIngest) identityOf(pluginID, connection string) ([]graphhistory.Ke
 }
 
 // connectionKeysOf reads the keys that identify what a connection reaches from the catalog of its plugin, each written as its kind writes it. The declarations are held to
-// the rules of the SDK (see [link.Validate]); a connection whose declarations break one has no key, and the error says so by its class. hasher stores the values of the keys of sensitive kinds,
-// and may be none.
-func connectionKeysOf(pluginID string, catalog resourcev2.Catalog, hasher graphextract.KeyHasher) ([]graphhistory.Key, int, error) {
+// the rules of the SDK (see [link.Validate]); a connection whose declarations break one has no key, and the error says so by its class. policy says which kinds are stored as a hash, and prepare what stores them
+// (see [connectionKeysIn]).
+func connectionKeysOf(pluginID string, catalog resourcev2.Catalog, policy *GraphKeyPolicy, prepare func() graphextract.KeyHasher) ([]graphhistory.Key, int, error) {
 	if len(catalog.ConnectionKeys) == 0 {
 		return nil, 0, nil
 	}
@@ -293,16 +293,19 @@ func connectionKeysOf(pluginID string, catalog resourcev2.Catalog, hasher graphe
 	if err != nil {
 		return nil, 0, err
 	}
-	keys, withheld := connectionKeysIn(table, catalog.ConnectionKeys, hasher)
+	keys, withheld := connectionKeysIn(table, catalog.ConnectionKeys, policy, prepare)
 	return keys, withheld, nil
 }
 
 // connectionKeysIn returns the keys a connection holds, each written as its kind of the table writes it, and how many it left out because the host could not store them. A value of a
-// sensitive kind is stored as the keyed hash that hasher makes of it, the one that the keys of the resources of the connection are stored with, so that the two compare as any two values of one kind. It
-// is left out, and counted, when there is no hasher or it has no key to hash with (the key custody of the host is not available): the plain value goes nowhere.
-func connectionKeysIn(table *link.Table, declared []link.ConnectionKey, hasher graphextract.KeyHasher) ([]graphhistory.Key, int) {
+// sensitive kind is stored as the keyed hash that the hasher makes of it, the one that the keys of the resources of the connection are stored with, so that the two compare as any two values of one kind. Whether a
+// kind is sensitive is the policy's to say, as it is for the keys of the resources of the connection and of the members a walk reads. prepare makes ready what hashes, and is asked once, for the first value of a
+// sensitive kind and for no other: a connection that holds none never touches the key custody. A value is left out, and counted, when there is no hasher or it has no key to hash with (the key custody of the host is
+// not available): the plain value goes nowhere.
+func connectionKeysIn(table *link.Table, declared []link.ConnectionKey, policy *GraphKeyPolicy, prepare func() graphextract.KeyHasher) ([]graphhistory.Key, int) {
 	keys := make([]graphhistory.Key, 0, len(declared))
 	withheld := 0
+	hasher := preparingHasher{prepare: prepare, hasher: nil, asked: false}
 	for _, key := range declared {
 		kind, known := table.Lookup(key.Kind)
 		if !known {
@@ -312,11 +315,8 @@ func connectionKeysIn(table *link.Table, declared []link.ConnectionKey, hasher g
 		if !accepted {
 			continue
 		}
-		if kind.Sensitive {
-			hashed, hashes := "", false
-			if hasher != nil {
-				hashed, hashes = hasher.Hash(kind.Name, value)
-			}
+		if policy.sensitive(kind) {
+			hashed, hashes := hasher.Hash(kind.Name, value)
 			if !hashes {
 				withheld++
 				continue

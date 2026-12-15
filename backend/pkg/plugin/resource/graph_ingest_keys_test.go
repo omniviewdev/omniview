@@ -112,27 +112,39 @@ func (f *recordingFeed) kinds(typ string) []string {
 	return kinds
 }
 
-// fakeKeyHasher is what hashes the values of sensitive kinds: a hash that a test can tell from the value, while it has a key, and none when it has not.
+// fakeKeyHasher is what hashes the values of sensitive kinds: a hash that a test can tell from the value, while it has a key, and none when it has not. It counts the calls of Prepare, which are the calls that reach
+// the custody.
 type fakeKeyHasher struct {
 	mu       sync.Mutex
 	ready    bool
 	prepares int
+	// custody makes the hasher as the real one is: it has a key to hash with only once a call of Prepare found one, and not before.
+	custody bool
+	held    bool
 }
 
 func (h *fakeKeyHasher) Prepare(context.Context) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.prepares++
+	h.held = h.ready
 	return h.ready
 }
 
 func (h *fakeKeyHasher) Hash(kind, value string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.ready {
+	if !h.ready || (h.custody && !h.held) {
 		return "", false
 	}
 	return fmt.Sprintf("h1:%s:%d", kind, len(value)), true
+}
+
+// asked says how many times the custody was asked for the key.
+func (h *fakeKeyHasher) asked() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.prepares
 }
 
 func (h *fakeKeyHasher) become(ready bool) {
@@ -229,10 +241,9 @@ func TestIngestKeysCountWhatIsLeftOutAndTheCoverageSaysSoWithoutAValue(t *testin
 func TestIngestKeysOfASensitiveKindAreStoredAsTheHashAndNeverAsThePlainValue(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	hasher := &fakeKeyHasher{ready: true}
-	rig.ingest.SetKeyHasher(hasher)
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(hasher, func(kind string) bool { return kind == "p1.token" }))
 	feed := new(recordingFeed)
 	rig.ingest.SetKeyFeed(feed)
-	rig.ingest.keys.sensitive = func(kind string) bool { return kind == "p1.token" }
 	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {
 		{Kind: "p1.token", Path: "spec.token", Split: "", Relationship: ""},
 		{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses"},
@@ -277,8 +288,7 @@ func requireNoLeak(t *testing.T, needle string, parts ...any) {
 func TestIngestKeysOfASensitiveKindAreWithheldWhileTheCustodyHasNoKeyAndSentOnceItDoes(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	hasher := &fakeKeyHasher{ready: false}
-	rig.ingest.SetKeyHasher(hasher)
-	rig.ingest.keys.sensitive = func(kind string) bool { return kind == "p1.token" }
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(hasher, func(kind string) bool { return kind == "p1.token" }))
 	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {
 		{Kind: "p1.token", Path: "spec.token", Split: "", Relationship: ""},
 		{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses"},
@@ -467,7 +477,7 @@ func TestIngestKeysPlanIsTheSameForTheSameCatalogSoNoSourceStartsAgain(t *testin
 	declared := map[string][]resourcev2.RelationshipDescriptor{"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))}}
 	planOf := func() ingestPlan {
 		plan := planIngest(catalog, declared, maxGraphIngestTypes)
-		keys, contribution, err := ingestKeysOf("p1", catalog, func(kind string) bool { return kind == "p1.token" })
+		keys, contribution, err := ingestKeysOf("p1", catalog, NewGraphKeyPolicy(nil, func(kind string) bool { return kind == "p1.token" }))
 		require.NoError(t, err)
 		plan.bearKeys(catalog, keys, contribution, maxGraphIngestTypes)
 		return plan

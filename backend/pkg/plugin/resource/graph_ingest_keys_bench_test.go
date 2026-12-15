@@ -111,7 +111,7 @@ func benchWithKeys(b *testing.B, set *ingestBenchSet, declared map[string][]link
 			if !ok {
 				b.Fatal("a member of the benchmark cannot be named")
 			}
-			typ.reader.Scan(&doc, set.bodies[i])
+			typ.reader.ScanValid(&doc, set.bodies[i])
 			typ.attachDoc(&upsert, set.environment, set.member(i), &doc, nil, set.claimed[set.kinds[i]])
 			if reader := readers[set.kinds[i]]; reader != nil {
 				upsert.Keys = reader.ReadDoc(&doc, nil, &marks)

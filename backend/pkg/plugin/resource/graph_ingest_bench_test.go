@@ -69,7 +69,7 @@ func benchProject(b *testing.B, set *ingestBenchSet) {
 			if !ok {
 				b.Fatal("a member of the benchmark cannot be named")
 			}
-			typ.reader.Scan(&doc, set.bodies[i])
+			typ.reader.ScanValid(&doc, set.bodies[i])
 			typ.attachDoc(&upsert, set.environment, set.member(i), &doc, nil, set.claimed[set.kinds[i]])
 			held.digest = digestOf(&upsert, changing)
 		}

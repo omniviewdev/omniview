@@ -58,9 +58,8 @@ func TestIngestKeysJoinTheResourcesOfTwoPluginsThroughACoreKindAndASensitiveKind
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	hasher := &fakeKeyHasher{ready: true}
 	feed := new(recordingFeed)
-	rig.ingest.SetKeyHasher(hasher)
+	rig.ingest.SetKeyPolicy(NewGraphKeyPolicy(hasher, func(kind string) bool { return kind == "p1.token" }))
 	rig.ingest.SetKeyFeed(feed)
-	rig.ingest.keys.sensitive = func(kind string) bool { return kind == "p1.token" }
 	rig.provider.declareKeys("r1", map[string][]link.KeyField{
 		"pods":  {{Kind: "p1.token", Path: "spec.token", Split: "", Relationship: ""}, {Kind: link.KindAWSEC2Instance, Path: "spec.instance", Split: "", Relationship: ""}},
 		"nodes": {{Kind: "p1.token", Path: "spec.token", Split: "", Relationship: ""}},

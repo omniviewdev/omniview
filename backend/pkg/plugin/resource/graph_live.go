@@ -46,20 +46,26 @@ const liveEnvironment graphhistory.Environment = "live"
 type GraphLive struct {
 	ctrl     *controller
 	boundary *invocation.Boundary
-	// keys is what the walk hashes the values of sensitive kinds with: the same hasher as the ingest's, so that a key is the same whichever reads it (see [GraphLive.SetKeyHasher]).
-	keys ingestKeyState
+	// policy says which kinds the walk stores as a hash and what hashes their values: the policy of the ingest, so that a kind is sensitive for the walk as it is for the ingest, and a key is the same whichever reads it
+	// (see [GraphLive.SetKeyPolicy]).
+	policy atomic.Pointer[GraphKeyPolicy]
+	// clock is the time the walk waits on, so that a test can step it: the wait for the key custody ends by it (see [graphKeyPrepareBound]).
+	clock ingestClock
 }
 
-// SetKeyHasher gives the walk what hashes the values of keys of sensitive kinds, which the host gives the ingest as well. It is set once, when the host is wired, before a walk: with none, a sensitive
-// kind produces no key.
-func (l *GraphLive) SetKeyHasher(hasher GraphKeyHasher) { l.keys.setHasher(hasher) }
+// SetKeyPolicy gives the walk the policy that stores the values of keys of sensitive kinds, which the host gives the ingest as well. It is set once, when the host is wired, before a walk: with none, a kind is sensitive
+// when the SDK's table says so, and its values are left out.
+func (l *GraphLive) SetKeyPolicy(policy *GraphKeyPolicy) { l.policy.Store(policy) }
+
+// keyPolicy returns the policy that stores the values of keys of sensitive kinds, or none.
+func (l *GraphLive) keyPolicy() *GraphKeyPolicy { return l.policy.Load() }
 
 var _ graphquery.Live = (*GraphLive)(nil)
 
 // NewGraphLive returns the walk of the live graph over the controller of the host, and gives the controller the means to ask what a resource owns, for the review of a deletion.
 func NewGraphLive(ctrl Controller, boundary *invocation.Boundary) *GraphLive {
 	implementation, _ := ctrl.(*controller)
-	live := &GraphLive{ctrl: implementation, boundary: boundary, keys: ingestKeyState{hasher: atomic.Pointer[keyHasherBox]{}, feed: atomic.Pointer[keyFeedBox]{}, sensitive: nil}}
+	live := &GraphLive{ctrl: implementation, boundary: boundary, policy: atomic.Pointer[GraphKeyPolicy]{}, clock: ingestSystemClock{}}
 	if implementation != nil {
 		implementation.live.Store(live)
 	}
@@ -288,7 +294,8 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
 func (w *liveWalk) compile(ctx context.Context) error {
 	w.readers, w.candidates = compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
-	kinds, _, err := ingestKeysOf(w.pluginID, w.catalog, w.live.keys.isSensitive)
+	policy := w.live.keyPolicy()
+	kinds, _, err := ingestKeysOf(w.pluginID, w.catalog, policy)
 	if err != nil {
 		return err
 	}
@@ -296,10 +303,10 @@ func (w *liveWalk) compile(ctx context.Context) error {
 	if len(kinds) == 0 {
 		return nil
 	}
+	// The custody is asked for its key only when a type of the catalog declares a key of a sensitive kind: a walk that holds none never touches it.
 	var hasher graphextract.KeyHasher
-	if held := w.live.keys.hasherNow(); held != nil {
-		held.Prepare(ctx)
-		hasher = held
+	if holdsSensitive(kinds) {
+		hasher = policy.prepared(ctx, w.live.clock)
 	}
 	w.keyReaders = make(map[string]*graphextract.KeyReader, len(kinds))
 	for typ, declared := range kinds {
@@ -1126,7 +1133,8 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		read.Body = body
 	}
-	reader.Scan(&w.doc, read.Body)
+	// The body is what the host encoded itself from the checked value of the member ([controller.ingestBody]), or none: never the bytes of a plugin, so the scan does not validate it again.
+	reader.ScanValid(&w.doc, read.Body)
 	defer w.doc.Clear()
 	if reads {
 		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, maxGraphIngestEdges)
@@ -1291,7 +1299,7 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	if !reflect.DeepEqual(readers, w.readers) || !maps.Equal(candidates, w.candidates) {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph link declarations changed.")
 	}
-	if kinds, _, keysErr := ingestKeysOf(w.pluginID, catalog, w.live.keys.isSensitive); keysErr != nil || !reflect.DeepEqual(kinds, w.keyKinds) {
+	if kinds, _, keysErr := ingestKeysOf(w.pluginID, catalog, w.live.keyPolicy()); keysErr != nil || !reflect.DeepEqual(kinds, w.keyKinds) {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph key declarations changed.")
 	}
 	w.revision = catalog.Revision

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -82,49 +83,118 @@ func (c keyContribution) empty() bool { return len(c.references) == 0 && len(c.h
 // never leaves it (see internal/keyhash).
 type GraphKeyHasher interface {
 	graphextract.KeyHasher
-	// Prepare makes ready the key that Hash uses, and says whether it can hash now. It never waits for a person.
+	// Prepare makes ready the key that Hash uses, and says whether it can hash now. It never waits for a person, and for nothing longer than ctx lets it. A caller that cannot wait for the custody gives it a
+	// context that ends (see [prepareKeyHasher]).
 	Prepare(ctx context.Context) bool
 }
 
-// keyHasherBox lets an interface be held by an atomic pointer.
-type keyHasherBox struct{ hasher GraphKeyHasher }
+// GraphKeyPolicy is how the host stores the values of the keys it sends: which kinds are sensitive, and so stored as a keyed hash, and what hashes them. It is the one answer that the ingest, the live walk and the
+// keys of a connection take, from the one value that the host wires (see [GraphIngest.SetKeyPolicy] and [GraphLive.SetKeyPolicy]), so that a kind that is sensitive for one is sensitive for all of them: a value that one
+// stored as a hash and another sent plain would put the plain value in the history, and the two would never join.
+type GraphKeyPolicy struct {
+	hasher GraphKeyHasher
+	// listed says which kinds the host stores as a keyed hash beyond the ones its table of kinds marks sensitive (the kinds the SDK lets the host declare sensitive: see [link.NewSensitiveKind]).
+	listed func(kind string) bool
+}
+
+// NewGraphKeyPolicy makes the policy of a host. hasher makes the hash of a value of a sensitive kind, and is none when the host holds no key custody: the values of a sensitive kind are then left out. listed says which
+// kinds the host stores as a hash besides the ones the SDK's table marks, and may be none. It is read when a plan or a walk is made, and changed by no one while the host runs.
+func NewGraphKeyPolicy(hasher GraphKeyHasher, listed func(kind string) bool) *GraphKeyPolicy {
+	return &GraphKeyPolicy{hasher: hasher, listed: listed}
+}
+
+// sensitive says whether the host stores the values of a kind as a keyed hash: its table of kinds says so, or the host's own list does. It is the one test, for the keys of the resources of a connection, of its
+// members while a walk reads them, and of the connection itself. A policy that is none leaves it to the table.
+func (p *GraphKeyPolicy) sensitive(kind link.Kind) bool {
+	return kind.Sensitive || (p != nil && p.listed != nil && p.listed(kind.Name))
+}
+
+// hasherOrNone returns what hashes the values of keys of sensitive kinds, or none.
+func (p *GraphKeyPolicy) hasherOrNone() GraphKeyHasher {
+	if p == nil {
+		return nil
+	}
+	return p.hasher
+}
+
+// prepared returns what hashes the values of sensitive kinds, once its key is made ready, and none when the policy has none. It is for a plan or a walk that holds a sensitive kind, and for no other: the custody is not
+// asked for a key, and nothing is written for it, while no kind that is held is sensitive. It waits for the custody no longer than [graphKeyPrepareBound] on clock (see [prepareKeyHasher]): a hasher that has no key
+// says so when it hashes, and its values are left out and counted.
+func (p *GraphKeyPolicy) prepared(ctx context.Context, clock ingestClock) graphextract.KeyHasher {
+	hasher := p.hasherOrNone()
+	if hasher == nil {
+		return nil
+	}
+	prepareKeyHasher(ctx, clock, hasher)
+	return hasher
+}
+
+// graphKeyPrepareBound is the longest that a plan, a walk or a pass waits for the key custody to make its key ready. A keystore that is locked answers at once, but one that another call holds, as the call that shows a
+// person the dialog that unlocks the login keychain does, does not answer until the person has: the wait is cut here, the values of sensitive kinds are left out and counted as they are while the custody is locked, and
+// the next plan, walk or pass asks again.
+const graphKeyPrepareBound = time.Second
+
+// prepareKeyHasher asks the hasher to make its key ready, and reports whether it can hash now. It waits for the answer no longer than [graphKeyPrepareBound] on clock, and not at all once ctx is done. The call that was begun
+// is ended with a context of its own that is done when the wait is over, so that a keystore that gives the context's error as soon as it is done holds nothing for a caller that has gone on; a hasher that does not
+// is left to answer on its own, and what it answers is no one's.
+func prepareKeyHasher(ctx context.Context, clock ingestClock, hasher GraphKeyHasher) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	bound := clock.After(graphKeyPrepareBound)
+	ready := make(chan bool, 1)
+	go func() { ready <- hasher.Prepare(ctx) }()
+	select {
+	case ok := <-ready:
+		return ok
+	case <-bound:
+	case <-ctx.Done():
+	}
+	return false
+}
+
+// preparingHasher hashes with what prepare makes ready, and asks for it once: when the first value is hashed, and not before, so that what holds no value to hash never touches the key custody. It is for one call of one
+// goroutine. With no prepare, or with a prepare that makes none, it has no key to hash with.
+type preparingHasher struct {
+	prepare func() graphextract.KeyHasher
+	hasher  graphextract.KeyHasher
+	asked   bool
+}
+
+func (p *preparingHasher) Hash(kind, value string) (string, bool) {
+	if !p.asked {
+		p.asked = true
+		if p.prepare != nil {
+			p.hasher = p.prepare()
+		}
+	}
+	if p.hasher == nil {
+		return "", false
+	}
+	return p.hasher.Hash(kind, value)
+}
+
+// holdsSensitive says whether a type of the plan declares a key of a kind that is stored as a hash: the plan or the walk that it makes has a value to hash, and asks the custody for its key.
+func holdsSensitive(keys map[string]ingestKeys) bool {
+	for _, held := range keys {
+		if len(held.sensitive) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // keyFeedBox lets an interface be held by an atomic pointer.
 type keyFeedBox struct{ feed graphextract.KeyFeed }
 
 // ingestKeyState is what the ingest holds of the keys it sends, beside the plans of its connections.
 type ingestKeyState struct {
-	hasher atomic.Pointer[keyHasherBox]
+	policy atomic.Pointer[GraphKeyPolicy]
 	feed   atomic.Pointer[keyFeedBox]
-	// sensitive says which kinds the host stores as a keyed hash beyond the ones the SDK says are sensitive: the table of kinds that the host declares. It is read when a plan is made and
-	// changed by no one while the ingest runs.
-	sensitive func(kind string) bool
 }
 
-// setHasher gives what hashes the values of keys of sensitive kinds, or takes it back.
-func (s *ingestKeyState) setHasher(hasher GraphKeyHasher) {
-	if hasher == nil {
-		s.hasher.Store(nil)
-		return
-	}
-	s.hasher.Store(&keyHasherBox{hasher: hasher})
-}
-
-// hasherNow returns what hashes the values of keys of sensitive kinds, or none.
-func (s *ingestKeyState) hasherNow() GraphKeyHasher {
-	if box := s.hasher.Load(); box != nil {
-		return box.hasher
-	}
-	return nil
-}
-
-// isSensitive says whether the host stores the values of a kind as a keyed hash because its own table says so, which is a kind that the SDK does not mark sensitive.
-func (s *ingestKeyState) isSensitive(kind string) bool {
-	return s.sensitive != nil && s.sensitive(kind)
-}
-
-// SetKeyHasher gives the ingest what hashes the values of keys of sensitive kinds. It is set once, when the host is wired, before a connection is ready: with none, a sensitive kind produces no key.
-func (g *GraphIngest) SetKeyHasher(hasher GraphKeyHasher) { g.keys.setHasher(hasher) }
+// SetKeyPolicy gives the ingest the policy that stores the values of keys of sensitive kinds: the one that the live walk and the keys of the connections take. It is set once, when the host is wired, before a connection is
+// ready: with none, a kind is sensitive when the SDK's table says so, and its values are left out.
+func (g *GraphIngest) SetKeyPolicy(policy *GraphKeyPolicy) { g.keys.policy.Store(policy) }
 
 // SetKeyFeed gives the ingest the second place the keys of what it follows go, beside the history: the host's live key index. It is set once, when the host is wired, before a connection is ready. With a
 // feed the ingest follows the types that bear keys whether or not their connection is recorded, and a source writes the same frames to both; with none it follows only what it records.
@@ -136,19 +206,8 @@ func (g *GraphIngest) SetKeyFeed(feed graphextract.KeyFeed) {
 	g.keys.feed.Store(&keyFeedBox{feed: feed})
 }
 
-// keyHasher returns what hashes the values of sensitive kinds, or none.
-func (g *GraphIngest) keyHasher() GraphKeyHasher { return g.keys.hasherNow() }
-
-// preparedKeyHasher returns what hashes the values of sensitive kinds, once its key is made ready, and none when the ingest has none. It asks the custody for the key and never waits for a person: a
-// hasher that has no key says so when it hashes, and its values are left out.
-func (g *GraphIngest) preparedKeyHasher(ctx context.Context) graphextract.KeyHasher {
-	hasher := g.keyHasher()
-	if hasher == nil {
-		return nil
-	}
-	hasher.Prepare(ctx)
-	return hasher
-}
+// keyPolicy returns the policy that stores the values of keys of sensitive kinds, or none.
+func (g *GraphIngest) keyPolicy() *GraphKeyPolicy { return g.keys.policy.Load() }
 
 // keyFeed returns the feed of keys, or none.
 func (g *GraphIngest) keyFeed() graphextract.KeyFeed {
@@ -158,13 +217,10 @@ func (g *GraphIngest) keyFeed() graphextract.KeyFeed {
 	return nil
 }
 
-// sensitiveKind says whether the host stores the values of a kind as a keyed hash because its own table says so, which is a kind that the SDK does not mark sensitive.
-func (g *GraphIngest) sensitiveKind(kind string) bool { return g.keys.isSensitive(kind) }
-
-// ingestKeysOf reads what each type of a catalog declares of its keys, and what the catalog adds to the rules that join keys. sensitive says which kinds the host stores as a keyed hash besides the ones
-// the SDK marks. It reads nothing from a catalog that declares no keys. The catalog was admitted ([graphextract.AdmitKeys] and the SDK's own checks), so its declarations are valid; an error is the
-// SDK refusing what it accepted when the catalog was admitted.
-func ingestKeysOf(pluginID string, catalog resourcev2.Catalog, sensitive func(kind string) bool) (map[string]ingestKeys, keyContribution, error) {
+// ingestKeysOf reads what each type of a catalog declares of its keys, and what the catalog adds to the rules that join keys. policy says which kinds the host stores as a keyed hash, and may be none. It reads nothing
+// from a catalog that declares no keys. The catalog was admitted ([graphextract.AdmitKeys] and the SDK's own checks), so its declarations are valid; an error is the SDK refusing what it accepted when the catalog was
+// admitted.
+func ingestKeysOf(pluginID string, catalog resourcev2.Catalog, policy *GraphKeyPolicy) (map[string]ingestKeys, keyContribution, error) {
 	var none keyContribution
 	if len(catalog.ConnectionKeys) == 0 && !slices.ContainsFunc(catalog.Types, func(t resourcev2.ResourceType) bool { return len(t.Keys) > 0 }) {
 		return nil, none, nil
@@ -173,7 +229,7 @@ func ingestKeysOf(pluginID string, catalog resourcev2.Catalog, sensitive func(ki
 	if err != nil {
 		return nil, none, err
 	}
-	read := keyDeclarations{plugin: pluginID, table: table, specs: make(map[string]link.KindSpec, len(catalog.KeyKinds)), sensitive: sensitive, named: make(map[string]struct{})}
+	read := keyDeclarations{plugin: pluginID, table: table, specs: make(map[string]link.KindSpec, len(catalog.KeyKinds)), policy: policy, named: make(map[string]struct{})}
 	for _, spec := range catalog.KeyKinds {
 		read.specs[spec.Name] = spec
 	}
@@ -197,14 +253,14 @@ func ingestKeysOf(pluginID string, catalog resourcev2.Catalog, sensitive func(ki
 	return keys, contribution, nil
 }
 
-// keyDeclarations is what the reading of the declarations of one catalog shares: the table of the kinds the plugin may name, the kinds it adds, which kinds the host stores as a hash besides the ones the SDK
-// marks, and the kinds that were named.
+// keyDeclarations is what the reading of the declarations of one catalog shares: the table of the kinds the plugin may name, the kinds it adds, the policy that says which kinds the host stores as a hash, and the
+// kinds that were named.
 type keyDeclarations struct {
-	plugin    string
-	table     *link.Table
-	specs     map[string]link.KindSpec
-	sensitive func(kind string) bool
-	named     map[string]struct{}
+	plugin string
+	table  *link.Table
+	specs  map[string]link.KindSpec
+	policy *GraphKeyPolicy
+	named  map[string]struct{}
 }
 
 // typeKeys reads the keys of a type: what the host reads of its members, the references it makes, and the kinds it holds, sorted.
@@ -233,7 +289,7 @@ func (d *keyDeclarations) note(keys *ingestKeys, name string) {
 	if spec, adds := d.specs[name]; adds && !slices.ContainsFunc(keys.kinds, func(held link.KindSpec) bool { return held.Name == spec.Name }) {
 		keys.kinds = append(keys.kinds, spec)
 	}
-	if kind, known := d.table.Lookup(name); known && (kind.Sensitive || (d.sensitive != nil && d.sensitive(kind.Name))) && !slices.Contains(keys.sensitive, kind.Name) {
+	if kind, known := d.table.Lookup(name); known && d.policy.sensitive(kind) && !slices.Contains(keys.sensitive, kind.Name) {
 		keys.sensitive = append(keys.sensitive, kind.Name)
 	}
 }
@@ -346,8 +402,8 @@ type GraphKeyLeft struct {
 
 // GraphKeyCoverage says what the ingest left out of the keys of the types of a connection since it last listed each type.
 type GraphKeyCoverage struct {
-	// Withheld is true when a kind of the connection is sensitive and the host cannot hash a value of it now: the key custody is not available. The coverage of the connection says so, and no key of the kind
-	// is sent.
+	// Withheld is true when a kind of the connection is sensitive and the host cannot hash a value of it now: the key custody is not available (it is locked, it has no key, or it did not answer within
+	// [graphKeyPrepareBound]). The coverage of the connection says so, and no key of the kind is sent.
 	Withheld bool
 	// Left lists, sorted by kind and reason, the values that were left out and the reasons.
 	Left []GraphKeyLeft

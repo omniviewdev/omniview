@@ -158,7 +158,7 @@ func (r *KeyReader) Read(body []byte, into []graphhistory.Key, marks *KeyMarks) 
 // It reads as the SDK's extractor does ([link.Extractor.Extract]), and is held to it by a test that compares the two over bodies of every shape the SDK bounds.
 func (r *KeyReader) ReadDoc(doc *Doc, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
 	if doc.paths == nil && len(doc.extras) == 0 {
-		doc.scan(doc.body, &r.paths)
+		doc.scan(doc.body, &r.paths, doc.valid)
 	}
 	run := keyRun{reader: r, keys: into, start: len(into), marks: marks, field: nil}
 	for i := range r.fields {
@@ -221,12 +221,26 @@ func (k *keyRun) raw(slot *docSlot, raw []byte, depth int) {
 			k.plain(slot, raw[1:len(raw)-1])
 			return
 		}
-		k.text(gjson.Parse(string(raw)).Str)
+		k.text(gjson.Parse(string(raw)).Str, false)
 	case '[':
-		k.read(gjson.Parse(string(raw)), depth)
+		k.array(slot, raw, depth)
 	case 'n':
 	default:
 		k.left(KeyNotText)
+	}
+}
+
+// array walks a validated array without converting it to one large string.
+// Only individual accepted values can survive the member, not their siblings.
+func (k *keyRun) array(slot *docSlot, raw []byte, depth int) {
+	if depth >= maxKeyArrayDepth {
+		k.left(KeyNotText)
+		return
+	}
+	for i := space(raw, 1); raw[i] != ']'; {
+		end := skipValue(raw, i)
+		k.raw(slot, raw[i:end], depth+1)
+		i = space(raw, commaEnd(raw, end))
 	}
 }
 
@@ -234,7 +248,7 @@ func (k *keyRun) raw(slot *docSlot, raw []byte, depth int) {
 // a list. The normalizer and hasher still see every sensitive value.
 func (k *keyRun) plain(slot *docSlot, text []byte) {
 	if k.field.hashed || k.field.kind.Sensitive {
-		k.text(string(text))
+		k.text(string(text), false)
 		return
 	}
 	sep := k.field.split
@@ -304,14 +318,27 @@ func (k *keyRun) read(value gjson.Result, depth int) {
 			return true
 		})
 	case value.Type == gjson.String:
-		k.text(value.Str)
+		k.text(value.Str, depth > 0)
 	default:
 		k.left(KeyNotText)
 	}
 }
 
 // text reads the text of a field, which holds one value, or a list of them when the field has a separator.
-func (k *keyRun) text(text string) {
+func (k *keyRun) text(text string, borrowed bool) {
+	before := len(k.keys)
+	k.split(text)
+	// Fallback and already-materialized arrays share one string for all
+	// items. Split fields can likewise hold a large rejected sibling.
+	// Detach only values that survived normalization, dedup and the cap.
+	if !k.field.hashed && (borrowed || len(text) > link.MaxKeyValueBytes) {
+		for i := before; i < len(k.keys); i++ {
+			k.keys[i].Value = strings.Clone(k.keys[i].Value)
+		}
+	}
+}
+
+func (k *keyRun) split(text string) {
 	sep := k.field.split
 	if sep == 0 {
 		k.add(text)

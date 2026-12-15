@@ -267,24 +267,29 @@ func duplicated(scope []graphhistory.ScopeEntry) bool {
 // Admit returns the declarations of the types of a plugin that the host takes, and the relationships it refuses. It refuses
 // a relation of the plugin's own, named <plugin>.<name>, whose prefix is not the ID of the plugin: a plugin has no say in what
 // another's relations mean. It refuses one whose declarations do not agree on a direction, because a plugin relation is held by
-// the end that its declarations share, and no declaration is then the one to read. The declarations are returned as they are
-// when none is refused.
+// the end that its declarations share, and no declaration is then the one to read. It also refuses a relationship whose
+// field or scope uses recursive descent (@dig or deep @flatten). The declarations are unchanged when none is refused.
 func Admit(plugin string, declared map[string][]resourcev2.RelationshipDescriptor) (map[string][]resourcev2.RelationshipDescriptor, []resourcev2.RelationshipType) {
 	var directions map[resourcev2.RelationshipType]resourcev2.EdgeDirection
 	var refused map[resourcev2.RelationshipType]struct{}
 	for _, descriptors := range declared {
 		for i := range descriptors {
-			relationship := descriptors[i].Type
-			if relationship.Core() {
+			d := &descriptors[i]
+			relationship := d.Type
+			recursive := d.Extractor != nil && recursiveModifier(d.Extractor.FieldPath) ||
+				slices.ContainsFunc(d.ScopeExtractors, func(scope resourcev2.ScopeExtractor) bool {
+					return recursiveModifier(scope.FieldPath)
+				})
+			if relationship.Core() && !recursive {
 				continue
 			}
 			if directions == nil {
 				directions, refused = make(map[resourcev2.RelationshipType]resourcev2.EdgeDirection), make(map[resourcev2.RelationshipType]struct{})
 			}
-			if direction, seen := directions[relationship]; !ownedBy(plugin, relationship) || (seen && direction != descriptors[i].Direction) {
+			if direction, seen := directions[relationship]; recursive || !ownedBy(plugin, relationship) || (seen && direction != d.Direction) {
 				refused[relationship] = struct{}{}
 			}
-			directions[relationship] = descriptors[i].Direction
+			directions[relationship] = d.Direction
 		}
 	}
 	if len(refused) == 0 {

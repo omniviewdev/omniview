@@ -2,8 +2,10 @@ package graphextract
 
 import (
 	"bytes"
+	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
 
@@ -17,7 +19,6 @@ type pathSet struct {
 	paths   []string
 	flatten []int
 	depth   int
-	scratch int
 }
 
 type pathNode struct {
@@ -29,13 +30,6 @@ type pathNode struct {
 	// For #, gjson looks up the remaining path on each item's raw JSON.
 	// Keep that path for the unusual case of brackets inside quoted items.
 	projections []pathSuffix
-	// suffixes are gjson expressions, not field names (queries, modifiers,
-	// etc.). Evaluate them on the selected value, never on its ancestors.
-	suffixes []pathSuffix
-	// Equality filters read the tested field and the returned field in the
-	// same pass, including when the returned field appears first.
-	filter *pathNode
-	tests  []pathTest
 }
 
 type pathStep struct {
@@ -47,13 +41,6 @@ type pathStep struct {
 type pathSuffix struct {
 	slot int
 	expr string
-}
-
-type pathTest struct {
-	slot  int
-	key   int
-	value int
-	want  string
 }
 
 const (
@@ -87,27 +74,24 @@ func (p *pathSet) add(path string) {
 			return
 		}
 	}
+	rest, flatten, ok := compiledPath(path)
+	if !ok {
+		// Do not insert even a prefix. Get delegates the whole expression
+		// to gjson, which decides its meaning in the original root context.
+		return
+	}
 	slot := len(p.paths)
 	p.paths = append(p.paths, path)
 	node := &p.root
-	rest, flatten := flattenPath(path)
 	if flatten {
 		p.flatten = append(p.flatten, slot)
 	}
-	projecting := false
 	for depth := 1; ; depth++ {
 		p.depth = max(p.depth, depth)
 		node.below = append(node.below, slot)
-		part, tail, ok := pathPart(rest)
-		if !ok || !projecting && part == "#" && !simplePath(tail) {
-			if !p.filter(node, rest, slot) {
-				node.suffixes = append(node.suffixes, pathSuffix{slot: slot, expr: rest})
-			}
-			return
-		}
+		part, tail, _ := pathPart(rest)
 		node = node.child(part, tail == "")
 		if part == "#" && tail != "" {
-			projecting = true
 			node.projections = append(node.projections, pathSuffix{slot: slot, expr: tail})
 		}
 		if tail == "" {
@@ -119,64 +103,64 @@ func (p *pathSet) add(path string) {
 	}
 }
 
-func flattenPath(path string) (string, bool) {
-	prefix, found := strings.CutSuffix(path, "|@flatten")
-	if !found {
-		return path, false
-	}
-	// A backslash can quote the pipe as part of a field name.
-	for i := len(prefix) - 1; i >= 0 && prefix[i] == '\\'; i-- {
-		found = !found
-	}
-	if !found {
-		return path, false
-	}
-	return prefix, true
-}
-
-func simplePath(path string) bool {
-	for path != "" {
-		_, rest, ok := pathPart(path)
-		if !ok {
-			return false
+// recursiveModifier excludes the two gjson operations that repeatedly
+// traverse descendants. Neither is needed by relationship or scope rules.
+// Scan the whole expression, including pipes, queries and subselectors.
+func recursiveModifier(path string) bool {
+	for i := 0; i < len(path); i++ {
+		switch path[i] {
+		case '\\':
+			i++
+		case '@':
+			if i > 0 && path[i-1] > ' ' && !strings.ContainsRune(":.|,([{", rune(path[i-1])) {
+				continue
+			}
+			if recursiveAt(path[i:]) {
+				return true
+			}
 		}
-		path = rest
 	}
-	return true
+	return false
 }
 
-// filter recognizes the single equality queries used for ownership, such as
-// ownerReferences.#(kind=="ReplicaSet").name. Other query syntax stays with
-// gjson. In an object the query segment itself is a literal field name.
-func (p *pathSet) filter(node *pathNode, path string, slot int) bool {
-	expr, field, ok := strings.Cut(path, `").`)
-	if !ok || !strings.HasPrefix(expr, "#(") {
+func recursiveAt(path string) bool {
+	if tail, dig := strings.CutPrefix(path, "@dig"); dig {
+		return tail == "" || tail[0] <= ' ' || strings.ContainsRune(":.|,)]}=!%<>", rune(tail[0]))
+	}
+	args, flatten := strings.CutPrefix(path, "@flatten:")
+	if !flatten {
 		return false
 	}
-	key, want, ok := strings.Cut(expr[2:], `=="`)
-	if !ok || key == "" || field == "" || strings.HasPrefix(want, "~") ||
-		strings.ContainsAny(key+field, `.\|@![]{}*?#()="<>' `) || strings.ContainsAny(want, `\".`) {
-		return false
-	}
-	if node.filter == nil {
-		node.filter = new(pathNode)
-	}
-	test := pathTest{slot: slot, key: p.operand(node.filter, key), value: p.operand(node.filter, field), want: want}
-	node.tests = append(node.tests, test)
-	literal := node.child(expr+`")`, false).child(field, true)
-	literal.leaves = append(literal.leaves, slot)
-	return true
+	deep := false
+	gjson.Parse(args).ForEach(func(key, value gjson.Result) bool {
+		deep = key.Str == "deep" && value.Bool()
+		return !deep
+	})
+	return deep
 }
 
-// Negative leaf IDs denote per-item scratch slots, shared by filters
-// asking for the same operand. They are not document results.
-func (p *pathSet) operand(node *pathNode, name string) int {
-	child := node.child(name, true)
-	if len(child.leaves) == 0 {
-		p.scratch++
-		child.leaves = append(child.leaves, -p.scratch)
+// compiledPath admits only non-empty literal steps (with backslash
+// escapes), numeric indexes, # projections/counts and a final |@flatten
+// on a projection ending in a field. In particular, a pipe after a count
+// can bind *inside* the projection. Queries, wildcards, multipaths, static
+// values and other modifiers have context-dependent semantics.
+func compiledPath(path string) (string, bool, bool) {
+	base, flatten := strings.CutSuffix(path, "|@flatten")
+	projection := false
+	for rest := base; ; {
+		part, tail, ok := pathPart(rest)
+		if !ok {
+			return "", false, false
+		}
+		if tail == "" {
+			if flatten && (!projection || part == "#") {
+				return "", false, false
+			}
+			return base, flatten, true
+		}
+		projection = projection || part == "#"
+		rest = tail
 	}
-	return -child.leaves[0] - 1
 }
 
 func pathPart(path string) (string, string, bool) {
@@ -189,7 +173,11 @@ func pathPart(path string) (string, string, bool) {
 			}
 		case '.':
 			return path[:i], path[i+1:], i > 0 && i+1 < len(path)
-		case '*', '?', '|', '@', '!', '[', '{', '(':
+		case '#':
+			if i != 0 || len(path) > 1 && path[1] != '.' {
+				return "", "", false
+			}
+		case '*', '?', '|', '@', '!', '[', ']', '{', '}', '(', ')', '"':
 			return "", "", false
 		}
 	}
@@ -235,7 +223,7 @@ type Doc struct {
 	paths    *pathSet
 	slots    []docSlot
 	stack    []*pathNode
-	tests    []docItem
+	valid    bool
 	left     int
 	extras   []docAsk
 	computed []gjson.Result
@@ -256,6 +244,7 @@ type docSlot struct {
 	// a caller asking for JSON needs the synthetic array and its indexes.
 	items   []docItem
 	depth   int
+	item    int // offset of the item whose projected path is being read
 	flatten bool
 	// A walk may reuse canonical public keys for this field. A second
 	// entry lets adjacent values in a list share across members too.
@@ -292,6 +281,7 @@ func (d *Doc) Body() []byte { return d.body }
 func (d *Doc) Clear() {
 	d.body = nil
 	d.paths = nil
+	d.valid = false
 	var empty gjson.Result
 	for i := range d.slots {
 		slot := &d.slots[i]
@@ -299,6 +289,7 @@ func (d *Doc) Clear() {
 		slot.at, slot.end, slot.depth, slot.flatten = 0, 0, 0, false
 		slot.items = keepScratch(slot.items)
 	}
+	d.slots = d.slots[:0]
 	clear(d.extras)
 	d.extras = d.extras[:0]
 	clear(d.computed)
@@ -315,21 +306,37 @@ func keepScratch[T any](items []T) []T {
 	return items[:0]
 }
 
-// Scan fills doc from body in one traversal of the paths set by [Reader.Compile].
-// The body must stay unchanged while reading the document.
+// Scan fills doc from body for the paths set by [Reader.Compile]. Invalid
+// JSON retains gjson's best-effort behavior for every path. The body must
+// stay unchanged while reading the document.
 func (r Reader) Scan(doc *Doc, body []byte) {
+	r.scan(doc, body, false)
+}
+
+// ScanValid is Scan for JSON freshly encoded by the host, or nil for a
+// member without a body. Never use it for bytes received from a plugin.
+func (r Reader) ScanValid(doc *Doc, body []byte) {
+	r.scan(doc, body, true)
+}
+
+func (r Reader) scan(doc *Doc, body []byte, valid bool) {
 	if r.paths == nil && len(r.Rules) != 0 {
 		r.Compile(nil)
 	}
-	doc.scan(body, r.paths)
+	doc.scan(body, r.paths, valid)
 }
 
-func (d *Doc) scan(body []byte, paths *pathSet) {
+func (d *Doc) scan(body []byte, paths *pathSet, valid bool) {
 	if d.paths != nil || len(d.extras) > 0 {
 		d.Clear()
 	}
-	d.body, d.paths = body, paths
-	if paths == nil || len(paths.paths) == 0 {
+	d.body, d.paths, d.valid = body, paths, valid
+	if paths == nil || len(paths.paths) == 0 || len(body) == 0 {
+		return
+	}
+	start := space(body, 0)
+	if start == len(body) || body[start] != '{' && body[start] != '[' || !valid && (!json.Valid(body) || !utf8.Valid(body)) {
+		// No slots: all Get calls go straight to gjson on the original body.
 		return
 	}
 	d.left = len(paths.paths)
@@ -338,30 +345,15 @@ func (d *Doc) scan(body []byte, paths *pathSet) {
 	} else {
 		d.slots = d.slots[:d.left]
 	}
-	if len(body) == 0 {
-		return
-	}
 	for _, id := range paths.flatten {
 		d.slots[id].flatten = true
-	}
-	if cap(d.tests) < paths.scratch {
-		d.tests = make([]docItem, paths.scratch)
-	} else {
-		d.tests = d.tests[:paths.scratch]
-		clear(d.tests)
 	}
 	if cap(d.stack) <= paths.depth {
 		d.stack = make([]*pathNode, 1, paths.depth+1)
 	}
 	d.stack = d.stack[:1]
 	d.stack[0] = &paths.root
-	start := space(body, 0)
-	if start == len(body) || body[start] != '{' && body[start] != '[' || d.walk(start, 0) < 0 {
-		// Ingest supplies JSON. For malformed or scalar input preserve the
-		// best-effort behavior of ad hoc gjson lookups.
-		d.Clear()
-		d.body = body
-	}
+	d.walk(start, 0)
 }
 
 // Get returns a path with gjson's syntax. Paths outside the compiled set
@@ -393,7 +385,7 @@ func (d *Doc) Get(path string) gjson.Result {
 }
 
 func (d *Doc) lookup(path string) *docSlot {
-	if d.paths != nil {
+	if len(d.slots) != 0 {
 		for i, name := range d.paths.paths {
 			if path == name {
 				return &d.slots[i]
@@ -424,9 +416,6 @@ func (d *Doc) walk(start, base int) int {
 	for _, node := range nodes {
 		for _, id := range node.leaves {
 			d.capture(id, start, end)
-		}
-		for _, suffix := range node.suffixes {
-			d.expression(suffix, start, end)
 		}
 	}
 	return end
@@ -509,12 +498,12 @@ func (d *Doc) array(start int, nodes []*pathNode) int {
 			return i + 1
 		}
 		base := len(d.stack)
-		d.matchIndex(nodes, index, body[i] == '{')
+		d.project(nodes, start, i)
+		d.matchIndex(nodes, index)
 		i = d.arrayItem(nodes, i, base)
 		if i < 0 || d.left == 0 {
 			return i
 		}
-		d.project(nodes, start, 0)
 		i = space(body, commaEnd(body, i))
 	}
 	return -1
@@ -530,8 +519,10 @@ func (d *Doc) finishArray(nodes []*pathNode, start, count int) {
 				for _, id := range step.node.leaves {
 					var result gjson.Result
 					result.Type, result.Num, result.Raw = gjson.Number, float64(count), strconv.Itoa(count)
-					if d.slots[id].depth != 0 {
-						result.Index = start
+					if slot := &d.slots[id]; slot.depth != 0 {
+						// A calculated count has no source token. Result.Get
+						// uses the offset of the item, not that of its child.
+						result.Index = slot.item
 					}
 					d.computedValue(id, start, result)
 				}
@@ -544,9 +535,6 @@ func (d *Doc) arrayItem(nodes []*pathNode, start, base int) int {
 	end := d.next(start, base)
 	if end < 0 {
 		return end
-	}
-	if len(d.tests) != 0 {
-		d.selectItem(nodes, start)
 	}
 	if d.body[start] == '"' && bytes.ContainsAny(d.body[start:end], "[{") {
 		d.quotedItem(nodes, start, end)
@@ -585,55 +573,14 @@ func (d *Doc) computedValue(id, start int, value gjson.Result) {
 	d.computed = append(d.computed, value)
 }
 
-func (d *Doc) matchIndex(nodes []*pathNode, index int, object bool) {
+func (d *Doc) matchIndex(nodes []*pathNode, index int) {
 	for _, node := range nodes {
-		if node.filter != nil && object {
-			d.stack = append(d.stack, node.filter)
-		}
 		for _, step := range node.children {
 			if step.index == eachItem || step.index == index {
 				d.stack = append(d.stack, step.node)
 			}
 		}
 	}
-}
-
-func (d *Doc) selectItem(nodes []*pathNode, start int) {
-	for _, node := range nodes {
-		for _, test := range node.tests {
-			key, value := d.tests[test.key], d.tests[test.value]
-			if d.slots[test.slot].at != 0 || key.end == 0 || !test.matches(d.body[key.start:key.end]) {
-				continue
-			}
-			// A first match with a missing field is still the first match.
-			if value.end == 0 {
-				d.slots[test.slot].at = start + 1
-				d.left--
-			} else {
-				d.capture(test.slot, value.start, value.end)
-			}
-		}
-		for _, test := range node.tests {
-			d.tests[test.key].end, d.tests[test.value].end = 0, 0
-		}
-	}
-}
-
-func (t *pathTest) matches(raw []byte) bool {
-	switch raw[0] {
-	case '"':
-		if bytes.IndexByte(raw, '\\') < 0 {
-			return string(raw[1:len(raw)-1]) == t.want
-		}
-		return gjson.Parse(string(raw)).Str == t.want
-	case 't', 'f':
-		return string(raw) == t.want
-	case 'n', '[', '{':
-		return false
-	}
-	value, _ := strconv.ParseFloat(string(raw), 64)
-	number, _ := strconv.ParseFloat(t.want, 64)
-	return value == number
 }
 
 // project opens or closes one level of each # result, or starts the next
@@ -655,7 +602,8 @@ func (d *Doc) group(node *pathNode, start, event int) {
 			continue
 		}
 		slot.at = 0
-		if event == 0 {
+		if event >= 0 {
+			slot.item = event
 			continue
 		}
 		slot.items = append(slot.items, docItem{start: event, end: 0})
@@ -672,13 +620,6 @@ func (d *Doc) group(node *pathNode, start, event int) {
 }
 
 func (d *Doc) capture(id, start, end int) {
-	if id < 0 {
-		item := &d.tests[-id-1]
-		if item.end == 0 {
-			item.start, item.end = start, end
-		}
-		return
-	}
 	slot := &d.slots[id]
 	if slot.at != 0 {
 		return
@@ -702,26 +643,6 @@ func parseValue(raw []byte, index int) gjson.Result {
 	result := gjson.Parse(text)
 	result.Index = index
 	return result
-}
-
-func (d *Doc) expression(suffix pathSuffix, start, end int) {
-	slot := &d.slots[suffix.slot]
-	if slot.at != 0 {
-		return
-	}
-	value := gjson.GetBytes(d.body[start:end], suffix.expr)
-	if !value.Exists() {
-		return
-	}
-	if value.Indexes == nil && value.Index != 0 {
-		value.Index += start
-	} else {
-		for i := range value.Indexes {
-			value.Indexes[i] += start
-		}
-	}
-	slot.result, slot.at = value, start+1
-	d.left--
 }
 
 func (s *docSlot) array(doc *Doc) gjson.Result {

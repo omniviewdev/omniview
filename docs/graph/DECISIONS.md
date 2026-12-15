@@ -198,10 +198,11 @@ the connections. Decided here, in the order a reader meets them:
   bound is built: the first by identifier.
 - **Keys from the catalog; a sensitive kind as a keyed hash.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as
   their kinds write them (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. A key of a sensitive kind is stored as the keyed hash that the installation's
-  hasher makes of the written value (`internal/keyhash`, over the key custody), the one the keys of the connection's resources are stored with, so the two compare. A key the host cannot
-  hash (no hasher, or the custody has no key now) is left out, never sent plain, and counted (`Marks.Withheld`). They come from the plan the connection was last decided from, so they
-  exist while it is connected, and a plan made while the custody had no key keeps its count until the connection plans again. A declaration the SDK refuses names no key and is logged
-  by class; the connection is recorded all the same.
+  hasher makes of the written value (`internal/keyhash`, over the key custody), the one the keys of the connection's resources are stored with, so the two compare. Which kinds are sensitive is not
+  decided here: the one policy (`GraphKeyPolicy`) that the ingest and the live walk take says it for the keys of a connection too, so that the node of a connection and the resources that hold
+  the same value hold the same hash. A key the host cannot hash (no hasher, or the custody has no key now, or it did not answer within the bound) is left out, never sent plain, and counted
+  (`Marks.Withheld`). They come from the plan the connection was last decided from, so they exist while it is connected, and a plan made while the custody had no key keeps its count until the
+  connection plans again. A declaration the SDK refuses names no key and is logged by class; the connection is recorded all the same.
 - **The reach.** The host's own source is named `omniview` and `host` and read by the host's own loops and by the windows the host created itself (`access.WithHostWindows`, the
   realm's `HostWindow`): the rule row is `readsHost` in `backend/pkg/access/rules.go`, narrowed to those windows in `Reach`. A plugin, an agent, an automation, a page of a browser
   and a session of the audit gateway never read it, and a target that names it is `NotPermitted` for them, with a reach identical to one without it. The person's switch of a
@@ -245,13 +246,24 @@ The host reads the keys a plugin declares (`ResourceType.Keys`, `Catalog.KeyKind
 gives the history the complete set of keys of each member with the member. A value that is no key is not sent; it is counted by kind and reason (`unresolved`, `notText`, `tooLong`, `overCap`,
 `withheld`, `unread`) and the count is all that is logged or reported (`GraphIngest.KeyCoverage`). No value is ever logged, returned in an error or used in a name.
 
-- **Sensitive kinds are stored as a keyed hash.** A kind that the SDK's table marks sensitive, and no other, is stored as `h1:` plus the hex of HMAC-SHA-256 over the kind and the value, under a key that
-  belongs to the installation, is kept by the credential custody and never leaves the host. A hash is compared only within one kind. While the custody has no key (it is locked, unavailable or
-  damaged) the host never prompts for it and never sends the plain value: the keys of the kind are withheld and the coverage says so. The key's keychain item is labelled as the custody labels every
-  item (`Omniview credential key`, with the channel): the custody has one label for all its items, and a name per purpose would be a change to it. A plugin cannot make a kind sensitive or not sensitive
-  against the host's table, and a type whose history policy is sensitive still records its keys, because the hash is by kind and not by type.
+- **Sensitive kinds are stored as a keyed hash.** A kind that the SDK's table marks sensitive, or that the host's own list names, and no other, is stored as `h1:` plus the hex of HMAC-SHA-256 over the kind and
+  the value, under a key that belongs to the installation, is kept by the credential custody and never leaves the host. A hash is compared only within one kind. While the custody has no key (it is locked,
+  unavailable, damaged, or does not answer in time) the host never prompts for it and never sends the plain value: the keys of the kind are withheld and the coverage says so. The key's keychain item is labelled as
+  the custody labels every item (`Omniview credential key`, with the channel): the custody has one label for all its items, and a name per purpose would be a change to it. A plugin cannot make a kind sensitive
+  or not sensitive against the host's table, and a type whose history policy is sensitive still records its keys, because the hash is by kind and not by type.
+- **One policy says what is sensitive; the custody is asked only for a sensitive kind, and only for so long.** `GraphKeyPolicy` is the one test (the SDK's table marks the kind, or the host's list names it) and
+  the one hasher, made once in `main.go` and given to the ingest and to the live walk; the keys of the resources of a connection, the keys of its members that a walk reads and the keys of the connection
+  itself all take it from there, so that a kind is sensitive for all of them or for none. The custody is asked for its key, and the record of its scope is written to the state root, by the first plan, walk or
+  pass that holds a sensitive kind: while none does, nothing touches the custody. A wait for it ends after `graphKeyPrepareBound` (one second, on the clock the ingest or the walk has) and a call that waited behind
+  another for its turn ends with its context: a keychain that a dialog holds delays a plan, a walk or a pass by the bound and no more, the values of sensitive kinds are withheld and counted, and the next plan,
+  walk or pass asks again. Nothing is retried on a timer.
+- **The record of the scope is never made over a record.** The id of the key's scope is kept in the file `graph-key-scope` of the state root, written whole to a file of its own, flushed and renamed into place.
+  A scope is made only when that file is not there. A file that cannot be read now (out of descriptors, the disk fails) leaves the hasher unavailable until a later call reads it; a file that is not exactly an
+  id (a torn write, an edit) is never replaced, because every hash of the history was made under the key it named: the hasher stays unavailable and the keys of sensitive kinds withheld until the person
+  restores the file from a copy, which gives the scope back, or deletes it, which gives those hashes up (the host then makes a new scope, and the history of the keys is cleared and the types are listed again).
 - **One scan of a body serves the edges and the keys.** The declarations of a type and its keys look up their paths in one `graphextract.Doc` of the member's body, so a path that both ask (or that two
-  declarations ask) is scanned for once and its result copied once. The host reads keys itself, as the SDK's extractor does (`link.Extractor`, which still validates the fields), and a test holds the
+  declarations ask) is scanned for once and its result copied once. The body is scanned as JSON that is known to be valid (`Reader.ScanValid`) because both the ingest and the live walk hand it what the host
+  encoded itself from the checked value of the member (`ingestBody`), never the bytes of a plugin; a test holds `ingestBody` to that. The host reads keys itself, as the SDK's extractor does (`link.Extractor`, which still validates the fields), and a test holds the
   two together over bodies of every shape the SDK bounds. The key reader allocates one slice for the keys of a member and no closure; the digest of a member includes its keys, so that a change of keys
   alone is sent.
 - **The live walk reads keys from the same body.** A live walk reads the keys of the members it already reads for their edges, with the reader the ingest uses (`ingestKeysOf` and `ingestKeys.reader`,

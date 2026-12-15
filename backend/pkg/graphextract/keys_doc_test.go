@@ -2,10 +2,12 @@ package graphextract_test
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,6 +99,38 @@ func TestKeysReadAsTheExtractorOfTheSDKReadsThem(t *testing.T) {
 	}
 }
 
+func TestKeysDetachArrayItemsAndPreserveMalformedInput(t *testing.T) {
+	fields := []link.KeyField{{Kind: link.KindDNSName, Path: "a"}}
+	keys, err := graphextract.NewKeyReader(link.Core(), fields, nil, nil)
+	require.NoError(t, err)
+	var reader graphextract.Reader
+	reader.Compile(fields)
+	var doc graphextract.Doc
+	want := []graphhistory.Key{{Kind: link.KindDNSName, Value: "ok.test"}}
+	for _, materialized := range []bool{false, true} {
+		body := []byte(largeKeyArray(1 << 18))
+		reader.Scan(&doc, body)
+		var raw string
+		if materialized {
+			raw = doc.Get("a").Raw
+		}
+		var marks graphextract.KeyMarks
+		got := keys.ReadDoc(&doc, nil, &marks)
+		doc.Clear()
+		clear(body)
+		require.Equal(t, want, got)
+		assert.Equal(t, 1, marks[graphextract.KeyMark{Kind: link.KindDNSName, Reason: graphextract.KeyTooLong}])
+		if materialized {
+			assert.NotSame(t, unsafe.StringData(raw[2:]), unsafe.StringData(got[0].Value), "one small accepted key must not pin the entire array")
+		}
+	}
+	assert.Equal(t, want, keys.Read([]byte(`{"a":x"ok.test"}`), nil, nil))
+}
+
+func largeKeyArray(size int) string {
+	return `{"a":["ok.test","` + strings.Repeat("x", size) + `"]}`
+}
+
 func TestKeysReadWithNoMarksLeaveTheSameKeys(t *testing.T) {
 	reader, err := graphextract.NewKeyReader(link.Core(), equivalenceFields(), nil, nil)
 	require.NoError(t, err)
@@ -178,24 +212,28 @@ func docCases() []docCase {
 	}
 	var cases []docCase
 	for _, paths := range groups {
-		var reader graphextract.Reader
-		for _, path := range paths {
-			d := resourcev2.RelationshipDescriptor{
-				Type: resourcev2.RelUses, TargetType: "target", Direction: resourcev2.EdgeOutgoing,
-				Extractor:       &resourcev2.RelationshipExtractor{Method: resourcev2.MethodFieldPath, FieldPath: path},
-				ScopeExtractors: []resourcev2.ScopeExtractor{{Dimension: "zone", FieldPath: "meta.zone"}},
-			}
-			reader.Rules = append(reader.Rules, graphextract.NewRule(d, []string{"zone"}))
-		}
-		keys := equivalenceFields()
-		reader.Compile(keys)
-		paths = append(paths, "meta.zone")
-		for _, field := range keys {
-			paths = append(paths, field.Path)
-		}
-		cases = append(cases, docCase{reader: reader, paths: paths})
+		cases = append(cases, compileCase(paths...))
 	}
 	return cases
+}
+
+func compileCase(paths ...string) docCase {
+	var reader graphextract.Reader
+	for _, path := range paths {
+		d := resourcev2.RelationshipDescriptor{
+			Type: resourcev2.RelUses, TargetType: "target", Direction: resourcev2.EdgeOutgoing,
+			Extractor:       &resourcev2.RelationshipExtractor{Method: resourcev2.MethodFieldPath, FieldPath: path},
+			ScopeExtractors: []resourcev2.ScopeExtractor{{Dimension: "zone", FieldPath: "meta.zone"}},
+		}
+		reader.Rules = append(reader.Rules, graphextract.NewRule(d, []string{"zone"}))
+	}
+	keys := equivalenceFields()
+	reader.Compile(keys)
+	paths = append(paths, "meta.zone")
+	for _, field := range keys {
+		paths = append(paths, field.Path)
+	}
+	return docCase{reader: reader, paths: paths}
 }
 
 func compareDoc(t *testing.T, doc *graphextract.Doc, cases []docCase, body []byte) {
@@ -205,7 +243,14 @@ func compareDoc(t *testing.T, doc *graphextract.Doc, cases []docCase, body []byt
 		for _, path := range tc.paths {
 			want := gjson.GetBytes(body, path)
 			for range 2 {
-				if got := doc.Get(path); !reflect.DeepEqual(want, got) {
+				got := doc.Get(path)
+				// gjson accepts NaN on malformed inputs. NaN != NaN.
+				if math.IsNaN(want.Num) && math.IsNaN(got.Num) {
+					got.Num = 0
+					check := want
+					check.Num = 0
+					require.Equal(t, check, got)
+				} else if !reflect.DeepEqual(want, got) {
 					t.Fatalf("path %q in %s: got %#v; want %#v", path, body, got, want)
 				}
 			}
@@ -229,6 +274,39 @@ func docSamples() []string {
 	}
 }
 
+func pathSeeds(siblingBytes int) []struct{ path, body string } {
+	return []struct{ path, body string }{
+		{`a.#(0=="foo").1`, `{"a":[["foo","bar"]]}`},
+		{`a.#(kind=="ReplicaSet").name.x`, `{"a":[{"kind":"ReplicaSet"}],"a":[{"kind":"ReplicaSet","name":{"x":"bad"}}]}`},
+		{`a.#.*`, `{"a":"[]","a":[{"v":"good"}]}`},
+		{`a...b`, `{"a":{"":{"":{"b":"ok"}}}}`},
+		{`a.!true`, `{"a":{"!true":"ok"}}`},
+		{`a.#.v.#|@flatten`, `{"a":[{"v":{"#":["x"]}}]}`},
+		{`a`, `{"a":x"ok.test"}`},
+		{`a`, `{"a":"ok.test","b":not-json}`},
+		{`a.@dig:x`, `{"a":` + strings.Repeat(`{"b":`, 128) + `{"x":1}` + strings.Repeat("}", 129)},
+		{`a.#.v.#`, `{"a":[{"v":[]}]}`},
+		{`a.#.v.#`, `{"a":[ {"v":[0]}, {"v":[]}, {"v":{"#":2}}]}`},
+		{`a`, largeKeyArray(siblingBytes)},
+	}
+}
+
+// Keep both a literal (so the fuzzer can discover syntax we didn't
+// anticipate) and a composition of steps from inside and outside the
+// compiled grammar, biased towards the duplicated fields in our bodies.
+func generatedCase(literal string) docCase {
+	steps := [...]string{"v", "x", "name", "0", "#", `a\.b`, `\#`, `\0`, `\*`, "kind", "01", "", "!true", "*", "@this", `#(kind=="ReplicaSet")`}
+	var suffix strings.Builder
+	for i := 0; i < min(len(literal), 6); i++ {
+		if i > 0 {
+			suffix.WriteByte('.')
+		}
+		suffix.WriteString(steps[int(literal[i])%len(steps)])
+	}
+	path := suffix.String()
+	return compileCase(literal, path, "a."+path, "a.#."+path, "a.0."+path, "a.#."+path+"|@flatten")
+}
+
 func TestExtractDocMatchesGJSON(t *testing.T) {
 	cases := docCases()
 	var doc graphextract.Doc
@@ -238,10 +316,14 @@ func TestExtractDocMatchesGJSON(t *testing.T) {
 	for _, body := range docSamples() {
 		compareDoc(t, &doc, cases, []byte(body))
 	}
+	for _, seed := range pathSeeds(1 << 18) {
+		compareDoc(t, &doc, []docCase{generatedCase(seed.path)}, []byte(seed.body))
+	}
 	// Write JSON directly to preserve duplicate keys, escapes and whitespace.
 	random := rand.New(rand.NewPCG(1234, 5678))
 	values := []string{`null`, `true`, `false`, `-3.5e2`, `"a"`, `"s\u0067"`, `""`, `{"x":"foo"}`, `[]`, `[{"x":"y"}]`, `[null, 3]`, `[[[["z"]]]]`}
 	value := func() string { return values[random.IntN(len(values))] }
+	cases = append(cases, docCase{})
 	for range 250 {
 		var items []string
 		for range random.IntN(8) {
@@ -249,6 +331,11 @@ func TestExtractDocMatchesGJSON(t *testing.T) {
 		}
 		array := "[ " + strings.Join(items, ", ") + " ]"
 		body := fmt.Sprintf(`{"a":%s,"a":%s,"spec":{"groups":%s,"host":%s},"status":{"hosts":%s},"meta":{"zone":%s}}`, value(), array, array, value(), array, value())
+		var bits [6]byte
+		for i := range bits {
+			bits[i] = byte(random.IntN(256))
+		}
+		cases[len(cases)-1] = generatedCase(string(bits[:1+random.IntN(len(bits))]))
 		compareDoc(t, &doc, cases, []byte(body))
 		compareDoc(t, &doc, cases, []byte(array))
 	}
@@ -270,7 +357,7 @@ func TestExtractCanonicalKeysAcrossMembers(t *testing.T) {
 		"example.test", "example.test", "a.-web.test", "a.test-", "www.ü.test", "a..test", "a.123",
 	} {
 		body := []byte(fmt.Sprintf(`{"spec":{"containers":[{"image":%q}],"host":%q}}`, text, text))
-		reader.Scan(&doc, body)
+		reader.ScanValid(&doc, body)
 		drops := make(map[string]int)
 		want := sdk.Extract(body, nil, func(drop link.Drop) { drops[drop.Kind+"|"+string(drop.Reason)]++ })
 		var marks graphextract.KeyMarks
@@ -287,14 +374,22 @@ func TestExtractCanonicalKeysAcrossMembers(t *testing.T) {
 
 func FuzzExtractDoc(f *testing.F) {
 	for _, sample := range docSamples() {
-		f.Add([]byte(sample))
+		f.Add("a.#.v", []byte(sample))
+	}
+	// The full 256 KiB sibling is exercised in the differential and key
+	// retention tests. Keep the mutation/minimization corpus small.
+	for _, seed := range pathSeeds(64) {
+		f.Add(seed.path, []byte(seed.body))
 	}
 	cases := docCases()
-	f.Fuzz(func(t *testing.T, body []byte) {
-		if !gjson.ValidBytes(body) {
+	f.Fuzz(func(t *testing.T, path string, body []byte) {
+		// Keep the reference evaluator bounded, including on nested
+		// expressions that a plugin could not admit.
+		if len(path) > 256 || len(body) > 1<<20 || strings.Count(path, "@") > 1 || strings.Count(path, "#") > 8 {
 			t.Skip()
 		}
 		var doc graphextract.Doc
 		compareDoc(t, &doc, cases, body)
+		compareDoc(t, &doc, []docCase{generatedCase(path)}, body)
 	})
 }

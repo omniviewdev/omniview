@@ -15,13 +15,10 @@ import (
 
 func TestIngestKeysALiveWalkReadsTheKeysOfAMemberAsTheIngestWritesThem(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	hasher := &fakeKeyHasher{ready: true}
-	sensitive := func(kind string) bool { return kind == "p1.token" }
-	rig.ingest.SetKeyHasher(hasher)
-	rig.ingest.keys.sensitive = sensitive
+	policy := NewGraphKeyPolicy(&fakeKeyHasher{ready: true}, func(kind string) bool { return kind == "p1.token" })
+	rig.ingest.SetKeyPolicy(policy)
 	live := NewGraphLive(rig.ctrl, nil)
-	live.SetKeyHasher(hasher)
-	live.keys.sensitive = sensitive
+	live.SetKeyPolicy(policy)
 	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {
 		{Kind: "p1.token", Path: "spec.token", Split: "", Relationship: ""},
 		{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses"},

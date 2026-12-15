@@ -458,7 +458,7 @@ func TestConnectionKeysOfACatalogAreTheKeysItsPluginDeclaresWrittenAsTheirKindsW
 		},
 	}
 
-	keys, withheld, err := connectionKeysOf("p1", catalog, nil)
+	keys, withheld, err := connectionKeysOf("p1", catalog, nil, nil)
 
 	require.NoError(t, err)
 	assert.Zero(t, withheld)
@@ -467,7 +467,7 @@ func TestConnectionKeysOfACatalogAreTheKeysItsPluginDeclaresWrittenAsTheirKindsW
 		{Kind: "p1.serial", Value: "abc-1", Relationship: ""},
 	}, keys, "each value is written as its kind writes it, so that two spellings of one value are one key")
 
-	none, _, err := connectionKeysOf("p1", resourcev2.Catalog{}, nil)
+	none, _, err := connectionKeysOf("p1", resourcev2.Catalog{}, nil, nil)
 	require.NoError(t, err)
 	assert.Empty(t, none, "a plugin that declares none declares none")
 
@@ -478,7 +478,7 @@ func TestConnectionKeysOfACatalogAreTheKeysItsPluginDeclaresWrittenAsTheirKindsW
 		"the same key twice":           {ConnectionKeys: []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: "7d1e1a54-8bb3-4b1a-9f4a-0b6f5c2d3e10"}, {Kind: link.KindK8sCluster, Value: "7D1E1A54-8BB3-4B1A-9F4A-0B6F5C2D3E10"}}},
 		"a kind added by another name": {KeyKinds: []link.KindSpec{{Name: "p2.serial", Form: link.FormLower, Prefix: "", Cardinality: link.Exclusive, Strength: link.Strong}}, ConnectionKeys: []link.ConnectionKey{{Kind: "p2.serial", Value: "x"}}},
 	} {
-		keys, _, err = connectionKeysOf("p1", bad, nil)
+		keys, _, err = connectionKeysOf("p1", bad, nil, nil)
 		require.ErrorIs(t, err, link.ErrInvalid, name)
 		assert.Empty(t, keys, name)
 	}
@@ -499,13 +499,18 @@ func TestConnectionKeysOfASensitiveKindAreStoredAsTheHashAndLeftOutAndCountedWhe
 		return hashed
 	}
 
-	hashedKeys, hashedWithheld := connectionKeysIn(table, declared, &fakeKeyHasher{ready: true})
+	holding := func(hasher graphextract.KeyHasher) func() graphextract.KeyHasher {
+		return func() graphextract.KeyHasher { return hasher }
+	}
+	hashedKeys, hashedWithheld := connectionKeysIn(table, declared, nil, holding(&fakeKeyHasher{ready: true}))
 	assert.Zero(t, hashedWithheld)
 	assert.Equal(t, []graphhistory.Key{
 		{Kind: "host.serial", Value: hashOf(plain), Relationship: ""}, {Kind: link.KindK8sCluster, Value: cluster, Relationship: ""}, {Kind: "host.serial", Value: hashOf(plain + "-2"), Relationship: ""},
 	}, hashedKeys, "a key of a sensitive kind is the hash of the value as its kind writes it")
-	for name, hasher := range map[string]graphextract.KeyHasher{"no hasher": nil, "no key": &fakeKeyHasher{ready: false}} {
-		keys, withheld := connectionKeysIn(table, declared, hasher)
+	for name, prepare := range map[string]func() graphextract.KeyHasher{
+		"no way to prepare": nil, "no hasher": func() graphextract.KeyHasher { return nil }, "no key": holding(&fakeKeyHasher{ready: false}),
+	} {
+		keys, withheld := connectionKeysIn(table, declared, nil, prepare)
 		assert.Equal(t, 2, withheld, "%s: the keys of a sensitive kind are left out, each counted", name)
 		assert.Equal(t, []graphhistory.Key{{Kind: link.KindK8sCluster, Value: cluster, Relationship: ""}}, keys, name)
 		encoded, marshalErr := json.Marshal(keys)
@@ -537,26 +542,48 @@ func TestConnectionKeysOfASensitiveKindAreStoredAsTheHashAndLeftOutAndCountedWhe
 	assert.Len(t, hashedRig.find(t, graphhistory.FindQuery{Key: graphhistory.Key{Kind: "host.serial", Value: hashOf(plain), Relationship: ""}}), 1, "the node of the connection holds the hash")
 	assert.Empty(t, hashedRig.find(t, graphhistory.FindQuery{Key: graphhistory.Key{Kind: "host.serial", Value: plain, Relationship: ""}}), "no node holds the plain value")
 
-	leftKeys, leftWithheld := connectionKeysIn(table, declared, nil)
+	leftKeys, leftWithheld := connectionKeysIn(table, declared, nil, nil)
 	leftOutRig := record(leftKeys, leftWithheld)
 	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 2, Invalid: 0}, leftOutRig.ingest.HostMarks())
 	assert.Len(t, leftOutRig.find(t, graphhistory.FindQuery{Key: graphhistory.Key{Kind: link.KindK8sCluster, Value: cluster, Relationship: ""}}), 1)
 	assert.Empty(t, leftOutRig.find(t, graphhistory.FindQuery{Key: graphhistory.Key{Kind: "host.serial", Value: hashOf(plain), Relationship: ""}}), "no node holds a key of the sensitive kind")
 }
 
-// A plan of a connection that declares keys asks the hasher of the installation to make its key ready, without waiting for a person, before it stores the keys.
-func TestIngestPlansTheKeysOfAConnectionAfterTheHasherOfTheInstallationIsPrepared(t *testing.T) {
-	rig := newIngestRig(t, resourcev2.QueryScope{})
-	hasher := &fakeKeyHasher{ready: true}
-	rig.ingest.SetKeyHasher(hasher)
-	rig.provider.connectionKeys = []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: "7D1E1A54-8BB3-4B1A-9F4A-0B6F5C2D3E10"}}
-	rig.ingest.connectionReady("p1", "conn-1")
-	rig.open(t, "pods")
+// Whether a key of a connection is sensitive is the policy's to say, as it is for the keys of resources: the table of kinds says so, or the list of the host does. The hasher is asked for once, for the first value that
+// needs it, and not at all for a connection that holds no such value.
+func TestConnectionKeysInStoreAKindThatTheHostListsAsTheHashAndAskForTheHasherOnlyForIt(t *testing.T) {
+	listedKind, err := link.NewKind("host", link.KindSpec{Name: "host.listed", Form: link.FormExact, Prefix: "", Cardinality: link.Exclusive, Strength: link.Strong})
+	require.NoError(t, err)
+	table, err := link.Core().With(listedKind)
+	require.NoError(t, err)
+	policy := NewGraphKeyPolicy(nil, func(kind string) bool { return kind == "host.listed" })
+	cluster := "7d1e1a54-8bb3-4b1a-9f4a-0b6f5c2d3e10"
+	hashOf := func(value string) string {
+		hashed, _ := (&fakeKeyHasher{ready: true}).Hash("host.listed", value)
+		return hashed
+	}
+	asked := 0
+	prepare := func() graphextract.KeyHasher {
+		asked++
+		return &fakeKeyHasher{ready: true}
+	}
 
-	assert.Positive(t, hasher.prepares, "the plan asked the custody for its key before it hashed, and did not wait for a person")
-	keys, withheld := rig.ingest.identityOf("p1", "conn-1")
-	assert.Equal(t, []graphhistory.Key{{Kind: link.KindK8sCluster, Value: "7d1e1a54-8bb3-4b1a-9f4a-0b6f5c2d3e10", Relationship: ""}}, keys, "a kind that is not sensitive is stored as it is written")
+	keys, withheld := connectionKeysIn(table, []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: cluster}}, policy, prepare)
+	assert.Zero(t, asked, "a connection that holds no value of a sensitive kind does not touch the key custody")
 	assert.Zero(t, withheld)
+	assert.Equal(t, []graphhistory.Key{{Kind: link.KindK8sCluster, Value: cluster, Relationship: ""}}, keys)
+
+	declared := []link.ConnectionKey{{Kind: "host.listed", Value: "one"}, {Kind: link.KindK8sCluster, Value: cluster}, {Kind: "host.listed", Value: "two"}}
+	keys, withheld = connectionKeysIn(table, declared, policy, prepare)
+	assert.Equal(t, 1, asked, "and one that holds several asks once")
+	assert.Zero(t, withheld)
+	assert.Equal(t, []graphhistory.Key{
+		{Kind: "host.listed", Value: hashOf("one"), Relationship: ""}, {Kind: link.KindK8sCluster, Value: cluster, Relationship: ""}, {Kind: "host.listed", Value: hashOf("two"), Relationship: ""},
+	}, keys, "a kind that the host lists is stored as the hash, as the keys of resources of the kind are")
+
+	keys, _ = connectionKeysIn(table, declared, nil, prepare)
+	assert.Equal(t, 1, asked, "a host that lists no kind finds none sensitive in a table that marks none")
+	assert.Equal(t, "one", keys[0].Value, "and stores the value as it is written")
 }
 
 func TestIngestPlansTheKeysThatTheCatalogOfAConnectionDeclares(t *testing.T) {

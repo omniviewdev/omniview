@@ -106,6 +106,8 @@ type ingestSource struct {
 	// makes the hash of a value of a sensitive kind, and is none when the host holds no key custody.
 	keys   *graphextract.KeyReader
 	hasher GraphKeyHasher
+	// keyReady says that the hasher had its key the last time the source asked, so that a source that has one asks no more. Only the goroutine of the source reads and writes it.
+	keyReady bool
 	// doc is scratch for the source goroutine, released after each member.
 	doc graphextract.Doc
 	// passMarks counts the values that the pass left out of the keys of the members it projected: the goroutine of the source writes it, and reportLeftOut folds it into keyMarks.
@@ -134,7 +136,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
-		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
+		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, keyReady: false, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 	}
 	source.followKeys()
 	return source
@@ -146,7 +148,7 @@ func (s *ingestSource) followKeys() {
 	if !s.typ.keys.declared() {
 		return
 	}
-	s.hasher = s.conn.ingest.keyHasher()
+	s.hasher = s.conn.ingest.keyPolicy().hasherOrNone()
 	reader, err := s.typ.keys.reader(s.hasher)
 	if err != nil {
 		s.conn.ingest.log.Warnw(s.ctx, "graph history could not read the keys a plugin declares", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
@@ -156,12 +158,13 @@ func (s *ingestSource) followKeys() {
 	s.keys = reader
 }
 
-// prepareKeys makes ready the key that hashes the values of sensitive kinds, when the type has any: it asks the custody, which never waits for a person, and is cheap once it has a key. A custody that
-// has none leaves the values withheld, and the coverage says so (see [graphextract.KeyWithheld]).
+// prepareKeys makes ready the key that hashes the values of sensitive kinds, when the type has any, and for no other type: it asks the custody, which never waits for a person, and waits for it no longer than
+// [graphKeyPrepareBound], and it asks no more once the key is held. A custody that has none leaves the values withheld, and the coverage says so (see [graphextract.KeyWithheld]); the next pass asks again.
 func (s *ingestSource) prepareKeys(ctx context.Context) {
-	if s.keys != nil && s.hasher != nil && len(s.typ.keys.sensitive) > 0 {
-		s.hasher.Prepare(ctx)
+	if s.keys == nil || s.hasher == nil || len(s.typ.keys.sensitive) == 0 || s.keyReady {
+		return
 	}
+	s.keyReady = prepareKeyHasher(ctx, s.conn.ingest.clock, s.hasher)
 }
 
 // keyMarksNow returns what was left out of the keys of the members of the type since it was last listed.
@@ -839,7 +842,9 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 }
 
 // ingestBodyOnce decodes a member only when needed. Both readers use the
-// source's document, filled by one scan of the decoded JSON.
+// source's document, filled by one scan of the decoded JSON. That JSON is what
+// the host encoded itself from the checked value of the member ([controller.ingestBody]),
+// and never the bytes of a plugin, so the scan does not validate it again.
 type ingestBodyOnce struct {
 	err  error
 	read bool
@@ -850,7 +855,7 @@ func (b *ingestBodyOnce) get(s *ingestSource, member sourceMember) ([]byte, erro
 		raw, err := s.conn.ingest.ctrl.ingestBody(member)
 		b.read, b.err = true, err
 		if err == nil {
-			s.typ.reader.Scan(&s.doc, raw)
+			s.typ.reader.ScanValid(&s.doc, raw)
 		}
 	}
 	return s.doc.Body(), b.err
