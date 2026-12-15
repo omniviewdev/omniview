@@ -248,8 +248,8 @@ compile_package() {
 }
 
 measure_package() {
-  local executable=$1 import_path=$2 fixture=$3 selection=$4
-  shift 4
+  local executable=$1 import_path=$2 fixture=$3 selection=$4 skip=$5
+  shift 5
   local runtime="$work/runtime" catalog_path= evidence started elapsed cpu
   local raw="$1/package.txt" stderr="$1/package.stderr.txt"
 
@@ -270,7 +270,7 @@ measure_package() {
       HOME="$runtime/home" TMPDIR="$runtime/tmp" GOMAXPROCS="$GOMAXPROCS" LC_ALL="$LC_ALL" TZ=UTC \
       GOWORK="$GOWORK" GOTOOLCHAIN="$GOTOOLCHAIN" GOFLAGS="$GOFLAGS" GOPROXY="$GOPROXY" \
       GONOPROXY="$GONOPROXY" GOSUMDB="$GOSUMDB" OMNIVIEW_ACTION_BASELINE_CATALOG="$catalog_path" \
-      "$work/benchmark.test" "${benchmark_args[@]}" "-test.bench=$selection") > "$raw" 2> "$stderr"; then
+      "$work/benchmark.test" "${benchmark_args[@]}" "-test.bench=$selection" "-test.skip=$skip") > "$raw" 2> "$stderr"; then
     cat -- "$raw" "$stderr" >&2
     fail "benchmark executable failed for $import_path"
   fi
@@ -289,16 +289,22 @@ measure_package() {
   rm -- "$raw" "$stderr"
 }
 
-# Select parent benchmarks once and check the actual leaves. Compile separately
-# for each snapshot; only the final executables can establish code identity.
+# Select the listed leaves, not their unlisted siblings. Go splits ungrouped
+# slashes into name components and ungrouped pipes into alternative paths.
+# Compile separately for each snapshot to establish executable identity.
 bench_package() {
-  local root=$1 base_root=$2 module=$3 package=$4 fixture=${5-}
+  local root=$1 base_root=$2 module=$3 package=$4 fixture=${5-} skip=${6-}
   local import_path="$module/$package" selection candidate_digest state=measured reuse=
   local base_exe="$work/baseline.test" candidate_exe="$work/candidate.test"
   local base_fixture= candidate_fixture= evidence
   cat > "$expected"
-  selection=$(awk -F / '!seen[$1]++ { names = names (names == "" ? "" : "|") $1 }
-    END { print "^(" names ")$" }' "$expected")
+  selection=$(awk -F / '{
+    for (i = 1; i <= NF; i++) {
+      gsub(/[][\\.^$*+?(){}|]/, "\\\\&", $i)
+      printf "%s^%s$", (i > 1 ? "/" : sep), $i
+    }
+    sep = "|"
+  } END { print "" }' "$expected")
   if [[ -n $fixture ]]; then
     if [[ -n $baseline ]]; then
       base_fixture="$baseline/$fixture"
@@ -310,6 +316,9 @@ bench_package() {
     [[ -n $evidence ]] || continue
     awk -v package="$import_path" '{ print package, $1 }' "$expected" >> "$evidence/required-benchmarks.txt"
     record "$evidence" "benchmark_selection.$import_path" "$selection"
+    if [[ -n $skip ]]; then
+      record "$evidence" "benchmark_skip.$import_path" "$skip"
+    fi
   done
   if [[ -n $baseline ]]; then
     compile_package "$baseline" "$base_root" "$package" "$base_exe"
@@ -328,7 +337,7 @@ bench_package() {
       reuse=1
     fi
     if [[ -n $reuse ]]; then
-      measure_package "$base_exe" "$import_path" "$base_fixture" "$selection" "$baseline" "$candidate"
+      measure_package "$base_exe" "$import_path" "$base_fixture" "$selection" "$skip" "$baseline" "$candidate"
       record "$baseline" "measurement.$import_path" measured
       record "$candidate" "measurement.$import_path" 'identical executable measured once; source=baseline/benchmarks.txt'
       printf '%s: identical executable measured once (sha256=%s; source=baseline/benchmarks.txt)\n' \
@@ -336,11 +345,11 @@ bench_package() {
       rm -- "$candidate_exe"
       return
     fi
-    measure_package "$base_exe" "$import_path" "$base_fixture" "$selection" "$baseline"
+    measure_package "$base_exe" "$import_path" "$base_fixture" "$selection" "$skip" "$baseline"
     record "$baseline" "measurement.$import_path" measured
   fi
 
-  measure_package "$candidate_exe" "$import_path" "$candidate_fixture" "$selection" "$candidate"
+  measure_package "$candidate_exe" "$import_path" "$candidate_fixture" "$selection" "$skip" "$candidate"
   record "$candidate" "measurement.$import_path" "$state"
 }
 
@@ -388,6 +397,65 @@ BenchmarkActionBaselineToolsSchemaAdmission/RejectNumberLengthBudget
 BenchmarkActionBaselineToolsSchemaAdmission/RejectLocalReference
 CASES
 
+bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/signals <<'CASES'
+BenchmarkFrameBuildValidate/series-10000-grid
+BenchmarkFrameProto/series-10000-grid/marshal
+BenchmarkFrameWindowJSON/series-10000-grid/encode
+CASES
+
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/access <<'CASES'
+BenchmarkReach/targets=50/clusters=5
+CASES
+
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/agentout <<'CASES'
+BenchmarkFit/list-whole/rows=170
+BenchmarkFit/list-cut/rows=5000
+BenchmarkFit/object/pods=170
+BenchmarkQuote/tags/32KiB
+BenchmarkQuote/plain/32KiB
+BenchmarkQuote/colors/32KiB
+BenchmarkRedact/clean/32KiB
+BenchmarkRedact/credentials/32KiB
+CASES
+
+# Go also matches a benchmark name with additional slash components, so
+# exclude the unlisted experimental variants of the checks rows.
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/checks '' \
+  '^BenchmarkIncremental$/^checks=.*$/^prefilter=off$|^BenchmarkFullPass$/^objects=.*$/^workers=.*$/^(prefilter=off|turn=.*)$' <<'CASES'
+BenchmarkCompilePack/load
+BenchmarkEvaluateSubject/facts-warm
+BenchmarkEvaluatePack
+BenchmarkIncremental/checks=50
+BenchmarkFullPass/objects=100000/workers=2
+BenchmarkRelist
+BenchmarkStoreApply/clear-of-a-subject-with-no-finding
+BenchmarkStoreFindings/nothing-changed
+CASES
+
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/graphextract <<'CASES'
+BenchmarkSelectorChange/indexed/distinct
+BenchmarkSelectorChange/scan/distinct
+CASES
+
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/graphquery <<'CASES'
+BenchmarkGraphRead/History/page=1000/seam
+BenchmarkGraphRead/Neighbourhood/now/depth=2/seam
+BenchmarkGraphRead/Neighbourhood/at-7d/depth=2/seam
+BenchmarkGraphRead/Find/with-removed/seam
+BenchmarkGraphRead/Changes/first-page/seam
+BenchmarkGraphRead/Changes/next-page/seam
+BenchmarkGraphRead/Statement/names/seam
+BenchmarkGraphRead/Statement/relationships/seam
+BenchmarkGraphRead/ActionRuns/page=50/seam
+BenchmarkWatchCommitted/idle=1000
+BenchmarkWatchFanout/watches=1000
+BenchmarkWatchCommitToNudge
+BenchmarkWatchCommitToNext
+BenchmarkWatchMemory/watches=1000/distinct-entries
+BenchmarkWatchMemory/watches=1000/one-entry
+BenchmarkWatchBurst/connection
+CASES
+
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/actions <<'CASES'
 BenchmarkRegistryLookup
 BenchmarkRegistryList
@@ -407,6 +475,8 @@ BenchmarkActionBaselineMCPProjection
 BenchmarkMCPProjection
 BenchmarkActionBaselineGroupedDiscovery/ToolList
 BenchmarkActionBaselineGroupedDiscovery/Catalog
+BenchmarkActionBaselineListedBytes
+BenchmarkPolicyUpdate
 CASES
 
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/plugin/resource kubernetes-catalog.json <<'CASES'
@@ -425,6 +495,10 @@ BenchmarkActionBaselineCatalogAdmission/ColdFetch
 BenchmarkActionBaselineCatalogAdmission/Fetched
 BenchmarkActionBaselineCatalogDiscovery/ColdObservation
 BenchmarkActionBaselineCatalogDiscovery/RetainedObservation
+BenchmarkGraphIngest/upsertOf
+BenchmarkGraphIngest/edges
+BenchmarkGraphIngest/project
+BenchmarkGraphIngestSelectors/relabel/distinct
 CASES
 
 if [[ -n $baseline ]]; then
