@@ -72,20 +72,13 @@ func (s *GraphQueryService) Watch(ctx context.Context, request GraphWatchRequest
 			window, _ := ctx.Value(application.WindowKey).(application.Window)
 			feed.windows.remember(principalOf(ctx), window)
 		}
-		// What the host says of the connection is taken before the watch is, so that a change between the two is told, and nothing that was already so is.
-		if request.State != nil {
-			feed.state.adopt(request.State)
-		}
 		var err error
 		watched, err = s.hub.Watch(ctx, principalOf(ctx), graphquery.WatchRequest{
 			Changes: request.Changes, State: request.State, Notify: true, Load: request.Load, Replaces: request.Replaces, Cursor: request.Cursor,
 		}, s.actionDetail(ctx))
-		if request.State != nil {
-			if err != nil {
-				feed.state.settle()
-			} else {
-				feed.state.touch(request.State)
-			}
+		if err == nil && request.State != nil {
+			// The registry took the baseline under the reservation. Catch anything that changed while it admitted the watch.
+			feed.state.touch()
 		}
 		return err
 	})

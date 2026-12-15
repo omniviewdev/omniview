@@ -171,11 +171,11 @@ describe('the follower a page makes', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     try {
       document.dispatchEvent(new Event('visibilitychange'));
+      expect(vi.getTimerCount(), 'a hidden page holds no timer, at the moment it is hidden').toBe(0);
       wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: {} });
       wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: { token: 'watch-1', data: true } });
-      await vi.advanceTimersByTimeAsync(60_000);
       await drain();
-      expect(vi.getTimerCount(), 'a hidden page holds no timer').toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
       expect(wails.read, 'and reads nothing').toEqual([]);
 
       window.dispatchEvent(new Event('pagehide'));

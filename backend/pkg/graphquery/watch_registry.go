@@ -3,6 +3,7 @@ package graphquery
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"hash/maphash"
 	"maps"
 	"slices"
@@ -57,10 +58,27 @@ const (
 	healthClearing
 )
 
-// stateTarget is the connection whose state a watch follows, or every connection.
+// StateDigest is the part of a connection's state a watch may read. A zero digest means there is nothing to show.
+type StateDigest struct {
+	Recording, Record [sha256.Size]byte
+}
+
+// StateProjection gives a watch its view of a connection. An every-connection watch sees only real connections, not names
+// other windows asked about. The host must check each additional connection mentioned in the view with permits.
+type StateProjection func(every bool, permits func(access.Key) bool) StateDigest
+
+// StateReader samples the requested connections once, omitting those deferred until their own interval ends.
+// The returned projections are used only for this pass. A watch retains only the digests of its own view.
+type StateReader func(StateInterest, map[access.Key]struct{}) map[access.Key]StateProjection
+
+// The admission belongs to this watch, not to a reach key: two windows can have different boundaries and host access.
+// The reservation owns the baseline until admission. After that the single state feed alone advances it.
 type stateTarget struct {
-	key    access.Key
-	global bool
+	key       access.Key
+	global    bool
+	admission invocation.Request
+	one       StateDigest
+	many      map[access.Key]StateDigest
 }
 
 // watch is one interest of one principal.
@@ -169,9 +187,10 @@ type connIndex struct {
 // ownerWatches counts reservations as well as live watches. A retirement during admission remains pinned
 // here until the last reservation returns, independently of the bounded list of recent retirements.
 type ownerWatches struct {
-	watches   []*watch
-	admitting int
-	retired   bool
+	watches        []*watch
+	admitting      int
+	stateAdmitting int
+	retired        bool
 }
 
 // registry is the registry of watches of a hub.
@@ -180,8 +199,9 @@ type registry struct {
 	clock Clock
 	// nudge tells the window of an owner of a watch. It is called by the goroutine of the owner's outbox alone, so that the nudges of a watch leave in order and the goroutines of the
 	// sink never wait for a window.
-	nudge func(owner string, nudge Nudge)
-	seed  maphash.Seed
+	nudge     func(owner string, nudge Nudge)
+	readState StateReader
+	seed      maphash.Seed
 	// manual says that the pump is not started: a test steps it.
 	manual bool
 
@@ -207,11 +227,12 @@ type registry struct {
 
 	tokens map[string]*watch
 	// held counts watches and outstanding reservations of each kind, which its budget bounds (see WatchBudget).
-	held    map[invocation.Kind]int
-	owners  map[string]*ownerWatches
-	retired []string
-	entries map[string]*entry
-	seq     uint64
+	held           map[invocation.Kind]int
+	stateAdmitting int
+	owners         map[string]*ownerWatches
+	retired        []string
+	entries        map[string]*entry
+	seq            uint64
 
 	// The wake index: populations, environments and connections.
 	types map[typeKey]*typeIndex
@@ -221,13 +242,15 @@ type registry struct {
 	// every connection.
 	every    []*entry
 	stateAll []*watch
+	// joining contains only live state watches that still need their post-admission comparison.
+	joining map[*watch]struct{}
 
 	// What waits for the pump: the entries that were marked, the entries whose reach must be computed again, the watches that have something to be told, and the state that changed by
 	// connection.
 	marked     []*entry
 	dirty      []*entry
 	pending    []*watch
-	stateMarks map[access.Key]flags
+	stateMarks map[access.Key]stateMark
 	// reaching counts the computations of reaches that run, and reached holds what they computed until a turn of the pump applies it.
 	reaching int
 	reached  []reachDone
@@ -247,17 +270,17 @@ type registry struct {
 	armedAt time.Time
 }
 
-func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge)) *registry {
+func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateReader) *registry {
 	if clock == nil {
 		clock = systemClock{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &registry{
-		hub: hub, clock: clock, nudge: nudge, seed: maphash.MakeSeed(), manual: false,
+		hub: hub, clock: clock, nudge: nudge, readState: state, seed: maphash.MakeSeed(), manual: false,
 		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
-		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
-		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil,
+		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), stateAdmitting: 0, owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
+		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, joining: nil,
 		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
@@ -278,8 +301,7 @@ func (r *registry) signal() {
 // nothing, so it is not part of the [Hub], whose every call names the principal it is made for (a test holds the hub's methods to it): it is a type of its own, as [Presence] is,
 // returned by [New] with the hub, so that it is held by the caller that builds the hub, which hands it to what hooks the ingest and the sink, and by nothing that serves a window.
 //
-// Every input is non-blocking: it takes only the registry's lock, reads nothing and waits for nothing, so that it may be called from a goroutine of the sink and under the locks
-// of the ingest. With no watch each returns after one atomic load.
+// The notification hooks are non-blocking: they take only the registry's lock, read nothing and wait for nothing. CompareState runs separately on the host's state feed.
 type Upkeep struct{ registry *registry }
 
 // Committed tells the registry that populations were committed, or that more populations were committed in some environments than a notice names: the seam's EventCommitted.
@@ -317,10 +339,10 @@ func (u *Upkeep) Maintained(change Maintenance) {
 // StateChanged tells the registry that what the host says of the history of a connection changed: recording, the record, or both. The state watches of the connection are told,
 // and so are the state watches of every connection that may read it.
 func (u *Upkeep) StateChanged(plugin, connection string, state StateFlags) {
-	if u.registry.listening.Load() == 0 {
+	if !u.StateWatched() || (!state.Recording && !state.Record) {
 		return
 	}
-	u.registry.stateChanged(access.Key{Plugin: plugin, Connection: connection}, state.bits())
+	u.registry.stateChanged(access.Key{Plugin: plugin, Connection: connection}, state)
 }
 
 // StateInterest says which connections the state watches follow, so that the host compares what it says of a connection only when a watch follows it.
@@ -361,6 +383,121 @@ func (u *Upkeep) StateInterest() StateInterest {
 		}
 	}
 	return interest
+}
+
+// permitsState applies the admitting window's own boundary again, including for a named watch. The host's
+// rule and the boundary need no observation, catalog or history read. Neither is called under the registry lock.
+func (r *registry) permitsState(ctx context.Context, target *stateTarget, key access.Key) bool {
+	principal := target.admission.Principal()
+	return r.hub.policy.Permits(principal, key) &&
+		(principal.Kind() != invocation.KindWindow || target.admission.PermitsConnection(ctx, key.Plugin, key.Connection))
+}
+
+// CompareAdmissions closes the gap between a reservation's baseline and publication of the watch.
+// Only the joining watches participate: opening a window cannot flush or delay a different window's changes.
+func (u *Upkeep) CompareAdmissions() {
+	r := u.registry
+	var interest StateInterest
+	r.mu.Lock()
+	followers := make([]*watch, 0, len(r.joining))
+	for w := range r.joining {
+		target := w.state
+		followers = append(followers, w)
+		if target.global {
+			interest.All = true
+		} else {
+			interest.Connections = append(interest.Connections, WatchedConnection{Plugin: target.key.Plugin, Connection: target.key.Connection})
+		}
+	}
+	clear(r.joining)
+	r.mu.Unlock()
+	r.compareFollowers(followers, interest, nil)
+}
+
+// CompareState runs on the host's single state feed, with no ingest lock held. Take the audience before sampling:
+// a watch that joins during the read has its own, possibly newer baseline and a comparison of its own due.
+func (u *Upkeep) CompareState(interest StateInterest, deferred map[access.Key]struct{}) {
+	r := u.registry
+	r.mu.Lock()
+	followers := slices.Clone(r.stateAll)
+	for _, each := range interest.Connections {
+		if index := r.conns[access.Key{Plugin: each.Plugin, Connection: each.Connection}]; index != nil {
+			followers = append(followers, index.state...)
+		}
+	}
+	r.mu.Unlock()
+	r.compareFollowers(followers, interest, deferred)
+}
+
+func (r *registry) compareFollowers(followers []*watch, interest StateInterest, deferred map[access.Key]struct{}) {
+	if len(followers) == 0 {
+		return
+	}
+	snapshot := r.readState(interest, deferred)
+	wake := false
+	for _, w := range followers {
+		bits := r.compareState(r.ctx, w.state, snapshot, interest.All, deferred)
+		if bits == 0 {
+			continue
+		}
+		r.mu.Lock()
+		if w.live {
+			r.stateLocked(w, bits)
+			wake = true
+		}
+		r.mu.Unlock()
+	}
+	if wake {
+		r.signal()
+	}
+}
+
+// compareState advances only this watch's projection. A complete pass also notices connections that
+// disappeared; an omitted or denied connection must never be mistaken for a visible removal.
+func (r *registry) compareState(ctx context.Context, target *stateTarget, snapshot map[access.Key]StateProjection, complete bool, deferred map[access.Key]struct{}) flags {
+	permits := func(key access.Key) bool { return r.permitsState(ctx, target, key) }
+	if !target.global {
+		view := snapshot[target.key]
+		if view == nil || !permits(target.key) {
+			return 0
+		}
+		next := view(false, permits)
+		bits := target.one.changed(next)
+		target.one = next
+		return bits
+	}
+
+	var bits flags
+	var empty StateDigest
+	for key, view := range snapshot {
+		if !permits(key) {
+			delete(target.many, key)
+			continue
+		}
+		next := view(true, permits)
+		bits |= target.many[key].changed(next)
+		if next == empty {
+			delete(target.many, key)
+		} else {
+			target.many[key] = next
+		}
+	}
+	if complete {
+		for key, previous := range target.many {
+			if _, waiting := deferred[key]; waiting || snapshot[key] != nil {
+				continue
+			}
+			if permits(key) {
+				bits |= previous.changed(empty)
+			}
+			delete(target.many, key)
+		}
+	}
+	return bits
+}
+
+func (d StateDigest) changed(next StateDigest) flags {
+	return StateFlags{Recording: d.Recording != next.Recording, Record: d.Record != next.Record}.bits()
 }
 
 // RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another.
@@ -534,16 +671,29 @@ func (r *registry) maintained(change *Maintenance) {
 	}
 }
 
-func (r *registry) stateChanged(key access.Key, state flags) {
+// A discrete event (such as the first write) is for watches already held when it arrived.
+// Keep a separate cutoff for each flag: a watch can join between two events in the same batch.
+type stateMark struct {
+	recording, record uint64
+}
+
+func (r *registry) stateChanged(key access.Key, state StateFlags) {
 	r.mu.Lock()
 	index := r.conns[key]
 	woke := false
 	if (index != nil && len(index.state) > 0) || len(r.stateAll) > 0 {
 		woke = len(r.stateMarks) == 0
 		if r.stateMarks == nil {
-			r.stateMarks = make(map[access.Key]flags)
+			r.stateMarks = make(map[access.Key]stateMark)
 		}
-		r.stateMarks[key] |= state & flagsState
+		mark := r.stateMarks[key]
+		if state.Recording {
+			mark.recording = r.seq
+		}
+		if state.Record {
+			mark.record = r.seq
+		}
+		r.stateMarks[key] = mark
 	}
 	r.mu.Unlock()
 	if woke {
@@ -671,6 +821,7 @@ func (e *entry) resolveRoot(reach *access.Reach) (graphhistory.Ref, bool) {
 type newWatchFor struct {
 	principal invocation.Principal
 	request   *WatchRequest
+	state     *stateTarget
 	detail    Detail
 	reach     access.Reach
 	admission *invocation.Request
@@ -707,6 +858,9 @@ func (r *registry) reserveLocked(n *newWatchFor) error {
 		return err
 	}
 	held := r.owners[owner]
+	if n.request.Changes == nil && (r.stateAdmitting >= MaxStateAdmissions || (held != nil && held.stateAdmitting >= MaxStateAdmissionsOwner)) {
+		return watchLimit()
+	}
 	n.swap = r.ownedLocked(owner) >= WatchLimit(kind) || r.held[kind] >= WatchBudget(kind)
 	if n.swap {
 		// At most one admission can borrow a place from a load that is still live.
@@ -720,8 +874,12 @@ func (r *registry) reserveLocked(n *newWatchFor) error {
 		r.held[kind]++
 	}
 	if held == nil {
-		held = &ownerWatches{watches: nil, admitting: 0, retired: false}
+		held = &ownerWatches{watches: nil, admitting: 0, stateAdmitting: 0, retired: false}
 		r.owners[owner] = held
+	}
+	if n.request.Changes == nil {
+		r.stateAdmitting++
+		held.stateAdmitting++
 	}
 	held.admitting++
 	return nil
@@ -754,6 +912,10 @@ func (r *registry) finishAdmission(n *newWatchFor, err error) (*watch, error) {
 		}
 	}
 	held.admitting--
+	if n.request.Changes == nil {
+		r.stateAdmitting--
+		held.stateAdmitting--
+	}
 	if err != nil {
 		if !n.swap {
 			r.held[n.principal.Kind()]--
@@ -799,7 +961,7 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	owner, request := n.principal.Owner(), n.request
 	r.seq++
 	w := &watch{
-		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: nil, start: n.start, base: n.base,
+		token: uuid.NewString(), principal: n.principal, owner: owner, load: request.Load, notify: request.Notify, detail: n.detail, entry: nil, state: n.state, start: n.start, base: n.base,
 		live: true, order: r.seq, seen: r.seq, nudge: 0, queued: false, unread: 0, resets: 0, last: time.Time{}, lastReach: n.base, waiters: 0, wake: nil,
 		cleared: n.cleared, health: 0,
 	}
@@ -810,8 +972,8 @@ func (r *registry) takeLocked(n *newWatchFor, held *ownerWatches) (*watch, bool)
 	if request.Changes != nil {
 		w.entry, wake = r.entryForLocked(n, w)
 	}
-	if state := request.State; state != nil {
-		r.addStateLocked(w, state)
+	if w.state != nil {
+		r.addStateLocked(w)
 	}
 	if n.resumed && w.interested() {
 		w.nudge |= flagData
@@ -886,15 +1048,19 @@ func (r *registry) indexConnectionsLocked(e *entry) {
 	}
 }
 
-func (r *registry) addStateLocked(w *watch, state *WatchState) {
+func (r *registry) addStateLocked(w *watch) {
+	if r.readState != nil {
+		if r.joining == nil {
+			r.joining = make(map[*watch]struct{})
+		}
+		r.joining[w] = struct{}{}
+	}
 	r.stateWatches.Add(1)
-	if state.Connection == "" {
-		w.state = &stateTarget{key: access.Key{Plugin: "", Connection: ""}, global: true}
+	if w.state.global {
 		r.stateAll = append(r.stateAll, w)
 		return
 	}
-	key := access.Key{Plugin: state.PluginID, Connection: state.Connection}
-	w.state = &stateTarget{key: key, global: false}
+	key := w.state.key
 	index := r.conns[key]
 	if index == nil {
 		index = &connIndex{entries: nil, state: nil}
@@ -1087,6 +1253,7 @@ func (r *registry) wakeLocked(w *watch) {
 }
 
 func (r *registry) removeStateLocked(w *watch) {
+	delete(r.joining, w)
 	r.stateWatches.Add(-1)
 	if w.state.global {
 		r.stateAll = without(r.stateAll, w)

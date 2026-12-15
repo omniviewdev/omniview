@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -603,6 +604,133 @@ func TestWatchAKindOfCallerHoldsNoMoreWatchesThanItsBudgetForAllItsOwnersTogethe
 	require.NoError(t, rig.hub.Unwatch(firstCtx, firstOwner, first.Token))
 	_, err = rig.hub.Watch(extraCtx, extra, state(0), DetailTrimmed)
 	require.NoError(t, err, "and a window is granted one when another is let go of")
+}
+
+type stateHostWindow struct{ native invocation.Principal }
+
+func (w stateHostWindow) HostWindow(caller invocation.Principal) bool { return w.native == caller }
+
+func TestWatchStateEveryConnectionUsesTheOwnersHostPermission(t *testing.T) {
+	rig := newWatchRig(t, true)
+	page, pageCtx := rig.window()
+	native, nativeCtx := rig.window()
+	rig.hub.policy = access.New(rig.sources, access.WithHostWindows(stateHostWindow{native: native}))
+	request := WatchRequest{State: &WatchState{}, Load: "settings", Notify: true}
+	browser, err := rig.hub.Watch(pageCtx, page, request, DetailTrimmed)
+	require.NoError(t, err)
+	window, err := rig.hub.Watch(nativeCtx, native, request, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.StateChanged(access.HostPlugin, access.HostConnection, StateFlags{Recording: true, Record: true})
+	rig.step()
+	assert.Equal(t, []Nudge{{Token: window.Token, Recording: true, Record: true}}, rig.log.of(window.Token))
+	assert.Empty(t, rig.log.of(browser.Token))
+	assert.Empty(t, rig.next(page, pageCtx, browser, "").State)
+}
+
+func TestWatchStateRechecksWindowBoundaryBeforeMarking(t *testing.T) {
+	rig := newWatchRig(t, true)
+	scope := invocation.NewScope(invocation.KindWindow)
+	denied := false
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if denied && target.Connection == rigConnection {
+			return access.ErrNotPermitted
+		}
+		return nil
+	}))
+	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	for _, target := range []*WatchState{{PluginID: rigPlugin, Connection: rigConnection}, {}} {
+		_, err = rig.hub.Watch(ctx, scope.Principal(), WatchRequest{State: target, Notify: true}, DetailTrimmed)
+		require.NoError(t, err)
+	}
+	denied = true
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	rig.step()
+	assert.Empty(t, rig.log.all())
+}
+
+func TestWatchStateJoiningBetweenEventsSeesOnlyLaterFlags(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	request := WatchRequest{State: &WatchState{}, Notify: true, Load: "settings"}
+	first, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	second, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+	require.NoError(t, err)
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Recording: true})
+	rig.step()
+	assert.Equal(t, []Nudge{{Token: first.Token, Recording: true, Record: true}}, rig.log.of(first.Token))
+	assert.Equal(t, []Nudge{{Token: second.Token, Recording: true}}, rig.log.of(second.Token))
+}
+
+func TestWatchStateAdmissionNeverObservesTheConnection(t *testing.T) {
+	rig := newWatchRig(t, true)
+	principal, ctx := rig.window()
+	var observed []access.Key
+	rig.sources.observed = func(key access.Key) { observed = append(observed, key) }
+	request := WatchRequest{State: &WatchState{PluginID: rigPlugin, Connection: rigConnection}, Load: "state"}
+	watched, err := rig.hub.Watch(ctx, principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	assert.Empty(t, watched.Cursor)
+	assert.Empty(t, observed, "slot-free admission cannot ask for a plugin catalog")
+	assert.Zero(t, rig.reader.calls("PopulationChanges"))
+}
+
+type stateAdmissionGate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *stateAdmissionGate) Reads(string, string) bool {
+	g.entered <- struct{}{}
+	<-g.release
+	return true
+}
+
+func TestWatchStateSlotFreeAdmissionsAreBounded(t *testing.T) {
+	for _, owners := range []int{1, MaxStateAdmissions / MaxStateAdmissionsOwner} {
+		synctest.Test(t, func(t *testing.T) { testStateAdmissions(t, owners) })
+	}
+}
+
+func testStateAdmissions(t *testing.T, owners int) {
+	rig := newWatchRig(t, true)
+	limit := MaxStateAdmissionsOwner * owners
+	gate := &stateAdmissionGate{entered: make(chan struct{}, limit+1), release: make(chan struct{})}
+	rig.hub.policy = access.New(rig.sources, access.WithAgents(gate))
+	result := make(chan error, limit+1)
+	request := WatchRequest{State: &WatchState{PluginID: rigPlugin, Connection: rigConnection}}
+	agent := func(id int) func() {
+		caller, ctx := rig.principal(invocation.KindAgent, fmt.Sprintf("agent-%d", id))
+		return func() {
+			_, err := rig.hub.Watch(ctx, caller, request, DetailTrimmed)
+			result <- err
+		}
+	}
+	var ask func()
+	for i := range owners {
+		ask = agent(i)
+		for range MaxStateAdmissionsOwner {
+			go ask()
+		}
+	}
+	synctest.Wait()
+	if owners > 1 {
+		ask = agent(owners) // The global limit must refuse even a fresh owner.
+	}
+	go ask()
+	synctest.Wait()
+	assert.Len(t, gate.entered, limit)
+	close(gate.release)
+	refused := 0
+	for range limit + 1 {
+		if err := <-result; err != nil {
+			assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(err))
+			refused++
+		}
+	}
+	assert.Equal(t, 1, refused)
 }
 
 func TestWatchRetirementPinsAdmission(t *testing.T) {

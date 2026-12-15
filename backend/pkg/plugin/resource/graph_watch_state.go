@@ -11,14 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // The state feed: what the host says of the history of a connection, told to the registry of watches. A window that follows the state of a connection, or of every connection (the
 // Settings pages), is told when what Info says of the connection changed (recording) or what the host's record says of it changed (record), and reads again. The registry decides who is told
-// and when; this file finds what changed, which no commit of the history says: the digests of what the host says are compared, and a difference is told to the registry by
-// [graphquery.Upkeep.StateChanged].
+// and when. The feed samples the host once per pass; [graphquery.Upkeep.CompareState] compares each watch's permitted projection with that watch's own baseline.
 //
 //   - recording: what Info says of the connection changed: it connected or stopped, recording was turned on or off, a kind began to record, was interrupted or was refused, its
 //     environment was named or closed, the history was cleared, an older-details question appeared or moved, the history failed, its start moved (the first write of its environment,
@@ -58,29 +58,11 @@ func stateDigestOf(values ...any) stateDigest {
 	return sum
 }
 
-// connectionDigests are the three things the feed compares for a connection.
-type connectionDigests struct {
-	// reach is what the connection's sources observe: the types, the environments and the scopes of the listings the history took.
-	reach stateDigest
-	// recording is what Info says of the connection, and what the host says of every connection's Info at once (the epoch).
-	recording stateDigest
-	// record is what the host's record says of the connection.
-	record stateDigest
-}
-
-// unseenDigests are what a connection says before the feed has looked at it: whatever it says then is new to a window that follows every connection.
-func unseenDigests() connectionDigests {
-	return connectionDigests{reach: stateDigest{}, recording: stateDigest{}, record: stateDigest{}}
-}
-
-// stateConn is what the feed holds for a connection that a state watch follows.
+// stateConn holds only a source's comparison clock. A deferred shared comparison waits for that clock,
+// but never starts an interval of its own. The digests live on watches, not on these clocks.
 type stateConn struct {
-	// digests are what the host said of the connection the last time it was looked at.
-	digests connectionDigests
-	// dirty says that what the hooks of this connection watch may have changed since it was compared, and compared is when it was. A connection is compared at most once for each
-	// interval, however often its hooks poke, and no other connection's pokes count against it.
-	dirty    bool
-	compared time.Time
+	dirty, deferred bool
+	compared        time.Time
 }
 
 // graphWatchState is the feed of the state of the connections. Its mutex is a leaf lock: it is never held across a call into the ingest, the details record or the registry's
@@ -96,6 +78,8 @@ type graphWatchState struct {
 	cancel context.CancelFunc
 	// dirtyAll says that the state of every connection may have changed since the pump last compared them: the settings, the host's record, a plugin that stopped.
 	dirtyAll atomic.Bool
+	// joined schedules the comparison owed to newly admitted watches alone, independently of both clocks.
+	joined atomic.Bool
 	// epoch changes when what Info says of every connection changes at once: the history's promptness, its failure, its start.
 	epoch atomic.Uint64
 	// passes counts the comparisons of the state of the host that the pump made: the cost of the feed when something pokes it often.
@@ -113,7 +97,7 @@ type graphWatchState struct {
 func newGraphWatchState(g *GraphIngest, upkeep *graphquery.Upkeep, clock ingestClock) *graphWatchState {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &graphWatchState{
-		g: g, upkeep: upkeep, clock: clock, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, dirtyAll: atomic.Bool{}, epoch: atomic.Uint64{}, passes: atomic.Uint64{},
+		g: g, upkeep: upkeep, clock: clock, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, dirtyAll: atomic.Bool{}, joined: atomic.Bool{}, epoch: atomic.Uint64{}, passes: atomic.Uint64{},
 		mu: sync.Mutex{}, conns: make(map[ingestConnectionKey]*stateConn), started: false, written: make(map[graphhistory.Environment]struct{}),
 	}
 }
@@ -143,17 +127,15 @@ func (s *graphWatchState) pokeAll() {
 	s.wakeUp()
 }
 
-// pokeConn says that the state of one connection may have changed: what its sources observe, or what Info says of it. It never waits, and holds the leaf lock of the feed only to mark a
-// flag, so any hook may call it, under any lock; the pump finds out what changed. A connection that no watch follows costs a lookup. A connection that the feed does not hold yet is held
-// from nothing when a watch follows every connection and create says so: whatever it says is new to that watch.
-func (s *graphWatchState) pokeConn(key ingestConnectionKey, create bool) {
+// pokeConn schedules one connection. A clock is needed only while its source has work or its interval is running.
+func (s *graphWatchState) pokeConn(key ingestConnectionKey) {
 	if s == nil || !s.upkeep.StateWatched() {
 		return
 	}
 	s.mu.Lock()
 	conn := s.conns[key]
-	if conn == nil && create && s.upkeep.StateFollowed(key.pluginID, key.connection) {
-		conn = &stateConn{digests: unseenDigests(), dirty: false, compared: time.Time{}}
+	if conn == nil && s.upkeep.StateFollowed(key.pluginID, key.connection) {
+		conn = new(stateConn)
 		s.conns[key] = conn
 	}
 	if conn != nil {
@@ -189,14 +171,17 @@ func (s *graphWatchState) committed(populations []graphhistory.Population, overf
 	}
 	s.mu.Lock()
 	fresh := s.firstWrittenLocked(populations, overflow)
-	var following []ingestConnectionKey
-	if len(fresh) > 0 {
-		following = slices.Collect(maps.Keys(s.conns))
-	}
 	s.mu.Unlock()
-	for _, key := range following {
-		held := s.g.connection(key.pluginID, key.connection)
-		if held != nil && reaches(s.g.observedOf(held), nil, fresh) {
+	if len(fresh) == 0 {
+		return
+	}
+	enabled := s.g.settings.Recording()
+	for _, held := range s.g.held() {
+		key := held.key
+		if !s.upkeep.StateFollowed(key.pluginID, key.connection) || !enabled(key.pluginID, key.connection) {
+			continue
+		}
+		if slices.ContainsFunc(s.g.observedOf(held), func(o ingestReached) bool { return slices.Contains(fresh, o.environment) }) {
 			s.upkeep.StateChanged(key.pluginID, key.connection, graphquery.StateFlags{Recording: true, Record: false})
 		}
 	}
@@ -243,84 +228,11 @@ func populationEnvironments(populations []graphhistory.Population) []graphhistor
 	return slices.Sorted(maps.Keys(found))
 }
 
-// reaches reports whether a connection that observes these types (see GraphIngest.observedOf) observes a population of the list, or part of an environment of overflow. A population
-// with no scope is every scope of its type, and a listing with no scope is every scope: they meet when the type and the environment are the same, whichever scope the other names.
-func reaches(observed []ingestReached, populations []graphhistory.Population, overflow []graphhistory.Environment) bool {
-	type observedKey struct {
-		environment graphhistory.Environment
-		typ         string
-	}
-	units := make(map[observedKey][]string, len(observed))
-	for _, reached := range observed {
-		if slices.Contains(overflow, reached.environment) {
-			return true
-		}
-		units[observedKey{environment: reached.environment, typ: reached.typ}] = reached.units
-	}
-	for _, population := range populations {
-		held, found := units[observedKey{environment: population.Environment, typ: population.Type}]
-		if found && (population.Scope == "" || slices.Contains(held, "") || slices.Contains(held, population.Scope)) {
-			return true
-		}
-	}
-	return false
-}
-
-// adopt takes the baseline of a state watch that is about to be taken: what the host says of the connection it names, or of every connection, so that nothing that was already so is told.
-// A connection that the feed already holds keeps the digests it has, which are the latest. The pump starts with the first. It is called before the watch is taken, and settle or
-// touch after.
-func (s *graphWatchState) adopt(state *graphquery.WatchState) {
-	var named []ingestConnectionKey
-	all := state.Connection == ""
-	if !all {
-		named = []ingestConnectionKey{{pluginID: state.PluginID, connection: state.Connection}}
-	}
-	baseline := s.g.digestsFor(named, all, s.epoch.Load())
+// touch compares a newly admitted watch with its own baseline, including changes during admission.
+func (s *graphWatchState) touch() {
 	s.ensureRunning()
-	s.mu.Lock()
-	for key, digests := range baseline {
-		if s.conns[key] == nil {
-			s.conns[key] = &stateConn{digests: digests, dirty: false, compared: time.Time{}}
-		}
-	}
-	s.mu.Unlock()
-}
-
-// touch says that a state watch was taken after its baseline: what changed between the baseline and the watch was not told, since nothing followed, so the pump compares once against it.
-func (s *graphWatchState) touch(state *graphquery.WatchState) {
-	if state.Connection == "" {
-		s.dirtyAll.Store(true)
-	} else {
-		s.mu.Lock()
-		if conn := s.conns[ingestConnectionKey{pluginID: state.PluginID, connection: state.Connection}]; conn != nil {
-			conn.dirty = true
-		}
-		s.mu.Unlock()
-	}
+	s.joined.Store(true)
 	s.wakeUp()
-}
-
-// settle lets go of what a state watch that was refused was given a baseline for.
-func (s *graphWatchState) settle() {
-	s.prune(s.upkeep.StateInterest())
-}
-
-// prune lets go of the connections no state watch follows.
-func (s *graphWatchState) prune(interest graphquery.StateInterest) {
-	if interest.All {
-		return
-	}
-	followed := make(map[ingestConnectionKey]struct{}, len(interest.Connections))
-	for _, each := range interest.Connections {
-		followed[ingestConnectionKey{pluginID: each.Plugin, connection: each.Connection}] = struct{}{}
-	}
-	s.mu.Lock()
-	for key := range s.conns {
-		if _, found := followed[key]; !found {
-			delete(s.conns, key)
-		}
-	}
-	s.mu.Unlock()
 }
 
 // ensureRunning starts the pump when the first state watch is taken. Nothing runs before: a history nobody follows has no goroutine.
@@ -346,6 +258,9 @@ func (s *graphWatchState) run() {
 	var comparedAll, deadline time.Time
 	var due <-chan time.Time
 	for {
+		if s.joined.Swap(false) {
+			s.upkeep.CompareAdmissions()
+		}
 		now := s.clock.Now()
 		wait := s.reconcileShared(now, &comparedAll)
 		if next := s.reconcileDue(now); next > 0 && (wait == 0 || next < wait) {
@@ -382,116 +297,59 @@ func (s *graphWatchState) reconcileShared(now time.Time, compared *time.Time) ti
 // reconcileDue finds what changed in the connections whose hooks poked and that were not compared within the interval, and tells it. It answers how long until the next connection that
 // waits for its interval may be compared, zero when none waits.
 func (s *graphWatchState) reconcileDue(now time.Time) time.Duration {
-	var ready []ingestConnectionKey
+	var ready []graphquery.WatchedConnection
 	var next time.Duration
 	s.mu.Lock()
 	for key, conn := range s.conns {
-		if !conn.dirty {
+		since := now.Sub(conn.compared)
+		if !conn.dirty && !conn.deferred {
+			if since >= graphquery.WatchInterval {
+				delete(s.conns, key)
+			}
 			continue
 		}
-		if since := now.Sub(conn.compared); conn.compared.IsZero() || since >= graphquery.WatchInterval {
-			// The flag goes before the state is read, so that a poke that comes after the read is compared next time and not lost.
-			conn.dirty, conn.compared = false, now
-			ready = append(ready, key)
-		} else if left := graphquery.WatchInterval - since; next == 0 || left < next {
-			next = left
+		if !conn.compared.IsZero() && since < graphquery.WatchInterval {
+			if left := graphquery.WatchInterval - since; next == 0 || left < next {
+				next = left
+			}
+			continue
 		}
+		// Clear before reading: a poke arriving during the read must be compared next time.
+		if conn.dirty {
+			conn.compared = now
+		}
+		conn.dirty, conn.deferred = false, false
+		ready = append(ready, graphquery.WatchedConnection{Plugin: key.pluginID, Connection: key.connection})
 	}
 	s.mu.Unlock()
-	if len(ready) == 0 {
-		return next
+	if len(ready) != 0 {
+		s.passes.Add(1)
+		s.upkeep.CompareState(graphquery.StateInterest{All: false, Connections: ready}, nil)
 	}
-	s.passes.Add(1)
-	interest := s.upkeep.StateInterest()
-	known := s.g.digestsFor(ready, false, s.epoch.Load())
-	s.tell(s.compare(known, interest))
 	return next
 }
 
-// reconcileAll finds what changed in the state of every connection a state watch follows, and tells it. A connection that was compared within its own interval is not compared now: it is
-// marked to be, when its interval ends, as if its own hooks had poked, so that a change of what every connection shares does not tell one of them earlier than its own changes would be.
+// reconcileAll does not charge a shared comparison against any source's clock. A recent source
+// still waits for its own interval, so the shared pass can neither delay nor advance its next change.
 func (s *graphWatchState) reconcileAll(now time.Time) {
 	if !s.dirtyAll.Swap(false) {
 		return
 	}
 	s.passes.Add(1)
 	interest := s.upkeep.StateInterest()
-	s.prune(interest)
+	var deferred map[access.Key]struct{}
 	s.mu.Lock()
-	wanted, waiting := s.dueLocked(now)
-	s.mu.Unlock()
-	if len(wanted) == 0 && !interest.All {
-		return
-	}
-	known := s.g.digestsFor(wanted, interest.All, s.epoch.Load())
-	for key := range waiting {
-		delete(known, key)
-	}
-	s.tell(s.compare(known, interest))
-}
-
-// dueLocked says which of the connections the feed holds may be compared now, and which wait for their interval: the second are marked to be compared when it ends. The flag of a
-// connection that is compared goes before the state is read, so that a poke that comes after the read is compared next time and not lost.
-func (s *graphWatchState) dueLocked(now time.Time) ([]ingestConnectionKey, map[ingestConnectionKey]struct{}) {
-	wanted := make([]ingestConnectionKey, 0, len(s.conns))
-	var waiting map[ingestConnectionKey]struct{}
 	for key, conn := range s.conns {
 		if !conn.compared.IsZero() && now.Sub(conn.compared) < graphquery.WatchInterval {
-			conn.dirty = true
-			if waiting == nil {
-				waiting = make(map[ingestConnectionKey]struct{})
+			conn.deferred = true
+			if deferred == nil {
+				deferred = make(map[access.Key]struct{})
 			}
-			waiting[key] = struct{}{}
-			continue
-		}
-		conn.dirty, conn.compared = false, now
-		wanted = append(wanted, key)
-	}
-	return wanted, waiting
-}
-
-// stateTold is what changed in the state of one connection.
-type stateTold struct {
-	key   ingestConnectionKey
-	flags graphquery.StateFlags
-}
-
-// compare says what changed in the state of the connections since the digests the feed had, and remembers the new ones. A connection that no state watch names is met only for a watch
-// that follows every connection, and starts from nothing: whatever it says is new to that watch.
-func (s *graphWatchState) compare(known map[ingestConnectionKey]connectionDigests, interest graphquery.StateInterest) []stateTold {
-	named := make(map[ingestConnectionKey]struct{}, len(interest.Connections))
-	for _, each := range interest.Connections {
-		named[ingestConnectionKey{pluginID: each.Plugin, connection: each.Connection}] = struct{}{}
-	}
-	var told []stateTold
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for key, digests := range known {
-		if _, followed := named[key]; !followed && !interest.All {
-			delete(s.conns, key)
-			continue
-		}
-		conn := s.conns[key]
-		if conn == nil {
-			conn = &stateConn{digests: unseenDigests(), dirty: false, compared: time.Time{}}
-			s.conns[key] = conn
-		}
-		var flags graphquery.StateFlags
-		flags.Recording = digests.reach != conn.digests.reach || digests.recording != conn.digests.recording
-		flags.Record = digests.record != conn.digests.record
-		conn.digests = digests
-		if flags.Recording || flags.Record {
-			told = append(told, stateTold{key: key, flags: flags})
+			deferred[access.Key{Plugin: key.pluginID, Connection: key.connection}] = struct{}{}
 		}
 	}
-	return told
-}
-
-// tell gives the registry what changed. It holds no lock of the feed.
-func (s *graphWatchState) tell(told []stateTold) {
-	for _, each := range told {
-		s.upkeep.StateChanged(each.key.pluginID, each.key.connection, each.flags)
-	}
+	s.mu.Unlock()
+	s.upkeep.CompareState(interest, deferred)
 }
 
 // reachKey writes what a connection observes as text, in the order observedTypes gives it: the types, their environments and the scopes of the listings the history took. A listing
@@ -511,51 +369,131 @@ func reachKey(observed []ingestReached) string {
 	return text.String()
 }
 
-// digestsFor says what the host says now of the connections a state is wanted for: the keys that are named and, for the watch that follows every connection, every connection the ingest
-// holds and the record knows. The record is read once, so a watch that follows all of them does not read it for each.
-func (g *GraphIngest) digestsFor(named []ingestConnectionKey, all bool, epoch uint64) map[ingestConnectionKey]connectionDigests {
-	records := g.recordDigests()
-	keys := make(map[ingestConnectionKey]struct{}, len(named))
-	for _, key := range named {
-		keys[key] = struct{}{}
-	}
-	if all {
-		for _, held := range g.held() {
-			keys[held.key] = struct{}{}
-		}
-		for known := range records {
-			keys[known] = struct{}{}
-		}
-	}
-	digests := make(map[ingestConnectionKey]connectionDigests, len(keys))
-	for each := range keys {
-		var observed []ingestReached
-		if held := g.connection(each.pluginID, each.connection); held != nil {
-			observed = g.observedOf(held)
-		}
-		digests[each] = connectionDigests{
-			reach:     stateDigestOf(reachKey(observed)),
-			recording: stateDigestOf(epoch, g.settings.Enabled(each.pluginID, each.connection), g.settings.NeighbourhoodDepth(), g.recording(each.pluginID, each.connection)),
-			record:    records[each],
-		}
-	}
-	return digests
+// sharedDigest separates the facts of a connection from the other connections named alongside it.
+// Each Also list belongs to a particular type (or to the clearing, at index -1). A hidden sharer
+// contributes nothing, not even a count or the position at which it appeared in the list.
+type sharedDigest struct {
+	base stateDigest
+	also []stateSharers
 }
 
-// recordDigests says, for every connection the host's record has something to say of, what it says: the older-details questions and the clearing.
-func (g *GraphIngest) recordDigests() map[ingestConnectionKey]stateDigest {
-	parts := make(map[ingestConnectionKey][]any)
+type stateSharers struct {
+	index int
+	names []GraphHistoryCoveredConnection
+}
+
+// separate takes the sharers out of a freshly built view before hashing its common part.
+func (d *sharedDigest) separate(index int, also *[]GraphHistoryCoveredConnection) {
+	if len(*also) != 0 {
+		d.also = append(d.also, stateSharers{index: index, names: *also})
+	}
+	*also = nil
+}
+
+func (d *sharedDigest) project(permits func(access.Key) bool) stateDigest {
+	sum := d.base
+	for _, group := range d.also {
+		for _, other := range group.names {
+			if permits(access.Key{Plugin: other.PluginID, Connection: other.Connection}) {
+				sum = stateDigestOf(sum, group.index, other)
+			}
+		}
+	}
+	return sum
+}
+
+// connectionState is a single pass's view. A name supplied by a watch alone is not a new connection
+// for Settings: only the ingest and the host's record can put it there.
+type connectionState struct {
+	known             bool
+	recording, record sharedDigest
+}
+
+func (s *connectionState) project(every bool, permits func(access.Key) bool) graphquery.StateDigest {
+	if every && !s.known {
+		var empty graphquery.StateDigest
+		return empty
+	}
+	return graphquery.StateDigest{Recording: s.recording.project(permits), Record: s.record.project(permits)}
+}
+
+// watchSnapshot reads local state only. The registry calls it after reserving a watch and once per comparison,
+// and projects the same immutable sample for all followers. It never asks a plugin for its catalog.
+func (g *GraphIngest) watchSnapshot(interest graphquery.StateInterest, deferred map[access.Key]struct{}) map[access.Key]graphquery.StateProjection {
+	states := make(map[access.Key]*connectionState, len(interest.Connections))
+	add := func(key access.Key, known bool) *connectionState {
+		if _, waiting := deferred[key]; waiting {
+			return nil
+		}
+		state := states[key]
+		if state == nil {
+			state = new(connectionState)
+			states[key] = state
+		}
+		state.known = state.known || known
+		return state
+	}
+	for _, named := range interest.Connections {
+		add(access.Key{Plugin: named.Plugin, Connection: named.Connection}, false)
+	}
+	if interest.All {
+		for _, held := range g.held() {
+			add(access.Key{Plugin: held.key.pluginID, Connection: held.key.connection}, true)
+		}
+	}
+	if len(states) == 0 && !interest.All {
+		return nil
+	}
+	g.sampleRecord(func(key access.Key) *connectionState {
+		if !interest.All && states[key] == nil {
+			return nil
+		}
+		return add(key, true)
+	})
+
+	epoch, paused := g.watchFeed().state.epoch.Load(), g.stoppedForRoom()
+	enabled, depth := g.settings.Recording(), g.settings.NeighbourhoodDepth()
+	snapshot := make(map[access.Key]graphquery.StateProjection, len(states))
+	for key, state := range states {
+		state.sampleRecording(g, key, enabled(key.Plugin, key.Connection), depth, epoch, paused)
+		snapshot[key] = state.project
+	}
+	return snapshot
+}
+
+func (g *GraphIngest) sampleRecord(record func(access.Key) *connectionState) {
 	for _, older := range g.details.listing() {
-		key := ingestConnectionKey{pluginID: older.PluginID, connection: older.Connection}
-		parts[key] = append(parts[key], older)
+		if state := record(access.Key{Plugin: older.PluginID, Connection: older.Connection}); state != nil {
+			for i := range older.Types {
+				state.record.separate(i, &older.Types[i].Also)
+			}
+			state.record.base = stateDigestOf(older)
+		}
 	}
 	for _, clearing := range g.details.clearListing() {
-		key := ingestConnectionKey{pluginID: clearing.PluginID, connection: clearing.Connection}
-		parts[key] = append(parts[key], clearing)
+		if state := record(access.Key{Plugin: clearing.PluginID, Connection: clearing.Connection}); state != nil {
+			state.record.separate(-1, &clearing.Also)
+			state.record.base = stateDigestOf(state.record.base, clearing)
+		}
 	}
-	digests := make(map[ingestConnectionKey]stateDigest, len(parts))
-	for key, values := range parts {
-		digests[key] = stateDigestOf(values...)
+}
+
+func (s *connectionState) sampleRecording(g *GraphIngest, key access.Key, enabled bool, depth int, epoch uint64, paused bool) {
+	var observed []ingestReached
+	if held := g.connection(key.Plugin, key.Connection); held != nil {
+		s.known = true
+		observed = g.observedOf(held)
 	}
-	return digests
+	// The file is shared. Neither its maintenance nor a disk pause is a fact about a name
+	// that observes no history, even if the caller could read that connection were it open.
+	if !enabled || len(observed) == 0 {
+		epoch, paused = 0, false
+	}
+	recording := g.recording(key.Plugin, key.Connection)
+	for i := range recording.Types {
+		if older := recording.Types[i].OlderDetails; older != nil {
+			s.recording.separate(i, &older.Also)
+		}
+	}
+	s.recording.base = stateDigestOf(reachKey(observed), epoch, paused, enabled, depth, recording)
 }

@@ -352,7 +352,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		// A commit of what the connection's sources wrote may have been heard while the plan was outdated, when the connection observed nothing and the
 		// notice reached nobody. A plan that keeps every source lists nothing again, and changes no type or scope, so nothing else tells the windows that
 		// read the connection's data.
-		c.ingest.listed(c.key)
+		c.ingest.stateChangedOf(c.key)
 	}
 	wanted := make(map[string]ingestType, len(plan.types))
 	for _, t := range plan.types {

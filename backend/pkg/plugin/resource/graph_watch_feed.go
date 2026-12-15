@@ -54,17 +54,7 @@ func (g *GraphIngest) stateChanged() {
 // those can change, under any lock, and does nothing when no watch follows the connection.
 func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 	if feed := g.watchFeed(); feed != nil {
-		feed.state.pokeConn(key, true)
-		feed.upkeep.ReachChanged(key.pluginID, key.connection)
-	}
-}
-
-// listed says that a source of the connection took a listing of its type. What the history holds of the type changed by that listing, and the notice of its commit may have been heard
-// while the source observed nothing, when it counted for no connection: so the watches that read the connection's data are told again, and the state feed compares the connection,
-// which a listing that ends as it began leaves as it was.
-func (g *GraphIngest) listed(key ingestConnectionKey) {
-	if feed := g.watchFeed(); feed != nil {
-		feed.state.pokeConn(key, false)
+		feed.state.pokeConn(key)
 		feed.upkeep.ReachChanged(key.pluginID, key.connection)
 	}
 }

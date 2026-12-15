@@ -57,6 +57,40 @@ func (r *watchRig) holdObservation() (<-chan struct{}, func()) {
 	return taken, resume
 }
 
+func TestWatchSuspendingAnUnsentNudgeDoesNotSpendItsInterval(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	settings, err := rig.hub.Watch(ctx, window, WatchRequest{State: &WatchState{}, Notify: true, Load: "settings"}, DetailTrimmed)
+	require.NoError(t, err)
+	registry := rig.hub.watches
+	entered, release := make(chan struct{}), make(chan struct{})
+	registry.nudge = func(owner string, n Nudge) {
+		if n.Token == settings.Token {
+			close(entered)
+			<-release
+		}
+		rig.log.add(owner, n)
+	}
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	registry.step(ctx)
+	<-entered
+
+	// A commit queues a data nudge behind the state nudge. A relist suspends it before the owner can hear it.
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	registry.step(ctx)
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	close(release)
+	registry.senders.Wait()
+	assert.Empty(t, rig.log.of(watched.Token))
+
+	// The relist confirms the reach. The first real notification is due now, not one more interval later.
+	registry.step(ctx)
+	registry.workers.Wait()
+	rig.step()
+	assert.Equal(t, []Nudge{{Token: watched.Token, Data: true}}, rig.log.of(watched.Token))
+}
+
 func TestWatchSuspendsLostPopulation(t *testing.T) {
 	rig := newWatchRig(t, true)
 	window, ctx := rig.window()

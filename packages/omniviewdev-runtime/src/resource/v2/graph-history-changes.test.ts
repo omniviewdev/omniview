@@ -54,6 +54,9 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
   let refuse = options.refuse ?? false;
   let says: (token: string) => GraphWatchDelta | undefined = () => quiet();
   let readsRefused = false;
+  let readsFail: Error | undefined;
+  let watchFail: Error | undefined;
+  let holding: (() => Promise<void>) | undefined;
   let handler: ((payload: unknown) => void) | undefined;
   let listening = 0;
   const document = { visibilityState: 'visible' as 'visible' | 'hidden', listeners: new Map<string, Set<() => void>>() };
@@ -76,6 +79,10 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
   const deps = {
     watch: async (request: GraphWatchRequest) => {
       asked.push(request);
+      if (watchFail !== undefined) {
+        throw watchFail;
+      }
+
       if (refuse) {
         throw new Error('refused');
       }
@@ -91,6 +98,11 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     },
     next: async (token: string, cursor: string) => {
       reads.push({ token, cursor });
+      await holding?.();
+      if (readsFail !== undefined) {
+        throw readsFail;
+      }
+
       if (readsRefused) {
         throw new Error('the read was refused');
       }
@@ -177,6 +189,18 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     },
     refuseReads: (value: boolean): void => {
       readsRefused = value;
+    },
+    /** Makes a read refused with this error, or none again. */
+    refuseReadsAs: (error: Error | undefined): void => {
+      readsFail = error;
+    },
+    /** Makes the asks refused with this error, or none again. */
+    refuseWatchesAs: (error: Error | undefined): void => {
+      watchFail = error;
+    },
+    /** Runs this before each read answers: it may hold the read. */
+    holdReads: (hold: () => Promise<void>): void => {
+      holding = hold;
     },
     /** The turns of the event loop that were asked for, run. */
     turn: (): void => {
@@ -922,9 +946,9 @@ describe('when the host lets go of watches for room', () => {
 
     host.hide();
     host.told(ended('watch-1'));
-    expect(host.waits()).toEqual([1000]);
+    expect(host.waits(), 'a hidden page arms no wait').toEqual([]);
     await host.later();
-    expect(host.asked, 'the wait ended while the page was hidden: nothing was asked').toHaveLength(asked);
+    expect(host.asked, 'and nothing was asked').toHaveLength(asked);
 
     host.show();
     await settle();
@@ -944,6 +968,145 @@ describe('when the host lets go of watches for room', () => {
     host.pageshow();
     await settle();
     expect(lives).toEqual([true, false, true]);
+  });
+});
+
+const refusedAs = (code: string): Error => Object.assign(new Error(code), { code, title: code, message: code });
+
+describe('how the follower reads, and how it takes a refusal', () => {
+  it('reads at most two watches at once, however many it holds', async () => {
+    const host = rig();
+    const targets = ['a', 'b', 'c', 'd', 'e'].map((connectionID) => ({ pluginID: 'acme', connectionID }));
+    for (const target of targets) await follow(host, target);
+    const release: Array<() => void> = [];
+    let running = 0;
+    let most = 0;
+    host.holdReads(() => {
+      running += 1;
+      most = Math.max(most, running);
+      return new Promise<void>((resolve) => {
+        release.push(() => {
+          running -= 1;
+          resolve();
+        });
+      });
+    });
+
+    host.told(BARE);
+    await settle();
+    expect(release, 'two reads are under way and three wait').toHaveLength(2);
+    while (release.length > 0) {
+      release.shift()?.();
+      await settle();
+    }
+
+    expect(host.reads).toHaveLength(5);
+    expect(most).toBe(2);
+  });
+
+  it('keeps its cursor and tells nobody when the host is busy, and arms no timer', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true });
+    host.refuseReadsAs(refusedAs('RESOURCE_LIMIT'));
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(page.calls, 'a read that was refused as busy is owed to the next nudge').toEqual([]);
+    expect(host.waits()).toEqual([]);
+
+    host.refuseReadsAs(undefined);
+    host.says(() => changed({ nodes: 1 }));
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(host.reads.map(({ cursor }) => cursor), 'and the next read begins at the cursor it kept').toEqual(['cursor-1', 'cursor-1']);
+    expect(page.calls).toEqual([{ data: true, recording: false, record: false }]);
+  });
+
+  it('follows the pages of a long delta without telling, and tells the page once at the end', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true });
+    let served = 0;
+    host.says(() => {
+      served += 1;
+      return { ...changed({ nodes: 1, cursor: `page-${String(served)}` }), more: served < 3 };
+    });
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(host.reads.map(({ cursor }) => cursor)).toEqual(['cursor-1', 'page-1', 'page-2']);
+    expect(page.calls, 'told once').toEqual([{ data: true, recording: false, record: false }]);
+  });
+
+  it('takes the watch again when a delta is longer than the pages it follows', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true });
+    host.says(() => ({ ...changed({ nodes: 1 }), more: true }));
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(host.reads).toHaveLength(4);
+    expect(host.released, 'the watch was let go of, and another taken').toEqual(['watch-1']);
+    expect(host.granted.size).toBe(1);
+    expect(page.calls, 'its page is told everything when the new one is granted').toEqual([EVERYTHING]);
+  });
+
+  it('leaves no read owed after a watch is lost in the middle of one', async () => {
+    const host = rig();
+    await follow(host, NORTH, { data: true });
+    host.says(() => undefined);
+    host.told(BARE);
+    host.told(BARE);
+    await settle();
+    await host.later();
+    const reads = host.reads.length;
+    host.says(() => quiet());
+    host.told(BARE);
+    await settle();
+    expect(host.reads.length, 'one read for the new watch, not two').toBe(reads + 1);
+  });
+
+  it('does not ask again after a refusal that will not pass, until a page asks again or the page is shown', async () => {
+    const host = rig();
+    host.refuseWatchesAs(refusedAs('FORBIDDEN'));
+    const stop = host.follower.onChange(NORTH, () => undefined, { data: true });
+    await settle();
+    expect(host.asked).toHaveLength(1);
+    expect(host.waits(), 'no wait for a refusal that is final').toEqual([]);
+
+    host.follower.onChange(NORTH, () => undefined);
+    await settle();
+    expect(host.asked, 'a page that asks again is a new ask').toHaveLength(2);
+
+    host.hide();
+    host.show();
+    await settle();
+    expect(host.asked, 'and so is the page that is shown again').toHaveLength(3);
+    stop();
+  });
+
+  it('asks again after a refusal that is only busy', async () => {
+    const host = rig();
+    host.refuseWatchesAs(refusedAs('RESOURCE_LIMIT'));
+    host.follower.onChange(NORTH, () => undefined);
+    await settle();
+    expect(host.waits()).toEqual([1000]);
+  });
+
+  it('cancels its waits when the page is hidden, and asks when it is shown', async () => {
+    const host = rig({ refuse: true });
+    host.follower.onChange(NORTH, () => undefined);
+    await settle();
+    expect(host.waits()).toEqual([1000]);
+    host.hide();
+    expect(host.waits(), 'a hidden page holds no timer').toEqual([]);
+    host.refuse(false);
+    host.show();
+    await settle();
+    expect(host.granted.size).toBe(1);
   });
 });
 

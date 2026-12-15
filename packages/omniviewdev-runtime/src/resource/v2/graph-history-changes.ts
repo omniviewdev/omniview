@@ -52,6 +52,18 @@ const RETRY_CEILING_MS = 30_000;
 /** How long a watch must be kept, after the host let go of one for room, before the next time the host does counts as the first again. */
 const CALM_MS = RETRY_CEILING_MS;
 
+/** How many watches are read at once: browser pages share eight call places at the host, and a read that waits for one is refused. */
+const READS_AT_ONCE = 2;
+
+/** How many pages of one delta a read follows before it takes the watch again. */
+const PAGES_PER_READ = 4;
+
+/** The codes of the host that say a refusal will not pass by waiting: the connection may not be read, has no history, or the window was retired. */
+const PERMANENT_CODES: ReadonlySet<string> = new Set(['FORBIDDEN', 'UNAUTHORIZED', 'NOT_FOUND', 'INVALID_REQUEST']);
+
+/** The codes that say the host is busy or cannot answer now: the read is owed to the next nudge. */
+const BUSY_CODES: ReadonlySet<string> = new Set(['RESOURCE_LIMIT', 'UNAVAILABLE']);
+
 /** How many tokens of watches the host let go of a page remembers for an ask that is not answered yet: a notice can come before the answer to the ask it is about. */
 const LOST_REMEMBERED = 256;
 
@@ -152,6 +164,8 @@ type Entry = {
   losses: number;
   retry: (() => void) | undefined;
   calm: (() => void) | undefined;
+  /** The host refused the watch for good (not permitted, no history, the owner retired): it is asked again only when a page asks again, or the page is shown again. */
+  refused: boolean;
   /** A read of the watch is under way, and another was asked for while it was. */
   reading: boolean;
   again: boolean;
@@ -360,12 +374,13 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     entry.losses = 0;
     entry.calm?.();
     entry.calm = undefined;
+    entry.refused = false;
     stopWaiting(entry);
   };
 
   /** Asks again later: after a wait that is a second the first time and twice as long each time, up to half a minute, and not while the page is hidden, when it is asked as soon as the page is shown again. Nothing is asked for a page that is gone or that nobody follows. */
   const askLater = (entry: Entry, count: 'refusals' | 'losses', ask: () => void): void => {
-    if (released || entry.listeners.size === 0 || entry.retry !== undefined) {
+    if (released || entry.listeners.size === 0 || entry.retry !== undefined || hidden()) {
       return;
     }
 
@@ -392,7 +407,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
   /** Makes the host's watch what the page asks: one with data when a page reads, and one at all while a page follows. */
   const reconcile = (entry: Entry): void => {
-    if (released || entry.listeners.size === 0) {
+    if (released || entry.listeners.size === 0 || entry.refused) {
       return;
     }
 
@@ -448,13 +463,18 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
           tellEverything(entry);
         }
       },
-      () => {
+      (error: unknown) => {
         if (entry.taking !== next) {
           return;
         }
 
         entry.taking = undefined;
         refresh(entry);
+        if (PERMANENT_CODES.has(parseAppError(error).code ?? '')) {
+          entry.refused = true;
+          return;
+        }
+
         askLater(entry, 'refusals', () => {
           reconcile(entry);
         });
@@ -499,8 +519,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
    * not know is dropped like one it let go of; a read that is refused tells the pages everything, which is what they would read anyway.
    */
   const read = async (entry: Entry): Promise<void> => {
-    const held = entry.watch;
-    if (held?.token === undefined || released || hidden()) {
+    if (entry.watch?.token === undefined || released || hidden()) {
       return;
     }
 
@@ -511,30 +530,100 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
     entry.reading = true;
     try {
-      const delta = await deps.next(held.token, held.cursor);
-      if (held.dead || entry.watch !== held) {
-        return;
-      }
-
-      if (delta === undefined) {
-        lose(entry, held);
-        return;
-      }
-
-      held.cursor = delta.cursor === '' ? held.cursor : delta.cursor;
-      held.dirty = delta.more;
-      tellAll(entry, flagsOf(delta, held.data));
-    } catch {
-      if (!held.dead && entry.watch === held) {
-        tellEverything(entry);
-      }
+      await readPages(entry);
     } finally {
       entry.reading = false;
     }
 
-    if (entry.again) {
-      entry.again = false;
+    // Cleared on every way out of a read, so that a watch that died or was lost leaves none owed.
+    const again = entry.again;
+    entry.again = false;
+    if (again) {
       await read(entry);
+    }
+  };
+
+  /** How many reads are in flight, and the reads that wait for one to end: at most `READS_AT_ONCE` run, whatever the number of watches. */
+  let inFlight = 0;
+  const queued: Array<() => void> = [];
+  const takeTurn = async (): Promise<void> => {
+    if (inFlight < READS_AT_ONCE) {
+      inFlight += 1;
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      queued.push(resolve);
+    });
+  };
+
+  const endTurn = (): void => {
+    const next = queued.shift();
+    if (next === undefined) {
+      inFlight -= 1;
+    } else {
+      next();
+    }
+  };
+
+  /**
+   * One read of the watch: its pages, up to `PAGES_PER_READ`, are read without telling, and the page is told once at the end. A delta that is longer than that takes the watch again, which tells its pages everything when it is granted. A read that the host
+   * refuses as busy keeps the cursor and is owed to the next nudge: nothing is told and no timer is armed.
+   */
+  const readPages = async (entry: Entry): Promise<void> => {
+    const held = entry.watch;
+    if (held?.token === undefined) {
+      return;
+    }
+
+    await takeTurn();
+    try {
+      let told: Flags = { data: false, recording: false, record: false };
+      for (let page = 1; ; page++) {
+        if (released || hidden() || held.dead || entry.watch !== held || held.token === undefined) {
+          return;
+        }
+
+        const delta = await deps.next(held.token, held.cursor);
+        if (held.dead || entry.watch !== held) {
+          return;
+        }
+
+        if (delta === undefined) {
+          lose(entry, held);
+          return;
+        }
+
+        held.cursor = delta.cursor === '' ? held.cursor : delta.cursor;
+        held.dirty = delta.more;
+        const flags = flagsOf(delta, held.data);
+        told = { data: told.data || flags.data, recording: told.recording || flags.recording, record: told.record || flags.record };
+        if (!delta.more) {
+          break;
+        }
+
+        if (page >= PAGES_PER_READ) {
+          // Too long to follow: the watch is taken again, and its pages are told everything when it is granted.
+          held.dead = true;
+          letGo(held.token);
+          entry.watch = undefined;
+          refresh(entry);
+          reconcile(entry);
+          return;
+        }
+      }
+
+      tellAll(entry, told);
+    } catch (error) {
+      if (held.dead || entry.watch !== held) {
+        return;
+      }
+
+      if (!BUSY_CODES.has(parseAppError(error).code ?? '')) {
+        tellEverything(entry);
+      }
+    } finally {
+      endTurn();
     }
   };
 
@@ -581,12 +670,21 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
   const onVisibility = (): void => {
     if (hidden()) {
+      // A page that is hidden holds no timer: what waits is asked again when it is shown.
+      for (const entry of entries.values()) {
+        entry.retry?.();
+        entry.retry = undefined;
+        entry.calm?.();
+        entry.calm = undefined;
+      }
+
       return;
     }
 
     catchUp();
-    // An ask that was due while the page was hidden was not made: it is made now, by the entries that wait for nothing else.
+    // An ask that was due while the page was hidden was not made, and a refusal that was final is asked again now that the page is shown.
     for (const entry of [...entries.values()]) {
+      entry.refused = false;
       if (entry.retry === undefined) {
         reconcile(entry);
       }
@@ -656,7 +754,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     const key = keyOf(target);
     let entry = entries.get(key);
     if (entry === undefined) {
-      entry = { key, target, listeners: new Set(), watchers: new Set(), watch: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, reading: false, again: false, live: false };
+      entry = { key, target, listeners: new Set(), watchers: new Set(), watch: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, refused: false, reading: false, again: false, live: false };
       entries.set(key, entry);
     }
 
@@ -685,6 +783,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
       const entry = entryOf(target);
       const own: Listener = { fn: listener, data: target !== undefined && options?.data === true, pending: undefined };
       entry.listeners.add(own);
+      entry.refused = false;
       reconcile(entry);
       refresh(entry);
       return () => {

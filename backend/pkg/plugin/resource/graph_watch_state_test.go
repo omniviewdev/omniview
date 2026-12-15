@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -44,13 +44,17 @@ type stateRig struct {
 	boundary *invocation.Boundary
 	policy   *access.Policy
 	a, b     *watchCaller
-	flushes  int
 }
 
 func newStateRig(t testing.TB) *stateRig { return newStateRigWith(t, &ingestFakeClock{}) }
 
 // newStateRigWith is a rig on the clock the test chooses: a benchmark gives it the system's, and then the clock the rig steps is not the one the ingest reads.
 func newStateRigWith(t testing.TB, clock ingestClock) *stateRig {
+	t.Helper()
+	return newStateRigOver(t, clock, nil)
+}
+
+func newStateRigOver(t testing.TB, clock ingestClock, sources access.Sources) *stateRig {
 	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {
@@ -62,6 +66,7 @@ func newStateRigWith(t testing.TB, clock ingestClock) *stateRig {
 		t: t, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{},
 		registry: &watchClock{mu: sync.Mutex{}, now: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), timers: nil},
 	}
+	rig.settings.enabled.Store(true)
 	rig.ingest = newGraphIngest(nil, rig.sink, rig.settings, logging.NewNop(), clock)
 	if stepped, fake := clock.(*ingestFakeClock); fake {
 		rig.clock = stepped
@@ -75,10 +80,12 @@ func newStateRigWith(t testing.TB, clock ingestClock) *stateRig {
 		}
 		return nil
 	}))
-	rig.policy = access.New(rig.ingest)
+	if sources == nil {
+		sources = rig.ingest
+	}
+	rig.policy = access.New(sources)
 	rig.hub = newGraphHub(history, rig.admissionOf(invocation.NewScope(invocation.KindHost)), rig.policy, rig.registry, nil)
 	rig.state = rig.ingest.watchFeed().state
-	rig.state.counted()
 	// The first commit of an environment says more than a commit does (see TestGraphWatchStateTheFirstCommitOfAnEnvironmentSaysThatInfoChanged): the tests that are about commits
 	// begin with env-1 written to, as a host that has run a while is.
 	rig.state.written["env-1"] = struct{}{}
@@ -128,13 +135,13 @@ func (r *stateRig) connectIn(environment graphhistory.Environment, connection st
 
 // idle says that nothing waits to be compared: no connection was poked since the pump last looked at it, and nothing that all of them share was.
 func (s *graphWatchState) idle() bool {
-	if s.dirtyAll.Load() {
+	if s.joined.Load() || s.dirtyAll.Load() {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, conn := range s.conns {
-		if conn.dirty {
+		if conn.dirty || conn.deferred {
 			return false
 		}
 	}
@@ -146,8 +153,7 @@ func (r *stateRig) eventually(condition func() bool) {
 	require.Eventually(r.t, condition, 10*time.Second, time.Millisecond)
 }
 
-// follow takes a watch of a window of the state of a connection, and of its data when the test says so, and returns once the pump has compared the state of the host, or has put the
-// comparison off to the end of the interval: what changes after that is compared an interval later, as the pump does while one runs.
+// follow takes a watch of a connection's state, and of its data when the test says so.
 func (r *stateRig) follow(window *watchCaller, connection string, data bool) graphquery.Watch {
 	r.t.Helper()
 	request := GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: statePlugin, Connection: connection}, Load: "load-" + connection, Replaces: "", Cursor: ""}
@@ -220,19 +226,6 @@ func (r *stateRig) pass() {
 	r.registry.advance(graphquery.WatchInterval)
 }
 
-// flush returns when the pump of the feed and the registry have handled everything that was marked before. The pump of the feed is woken twice, and each time the test waits for a turn that
-// began after the wake, so that what was marked before is compared and told to the registry; a watch of a connection of its own is then told by the registry that its state changed, which
-// the registry applies together with, or after, everything the feed told it before, and the first nudge of a watch goes at once.
-func (r *stateRig) flush() {
-	r.t.Helper()
-	r.state.barrier(r.t)
-	r.flushes++
-	name := fmt.Sprintf("flush-%d", r.flushes)
-	watched := r.follow(r.a, name, false)
-	r.ingest.watchFeed().upkeep.StateChanged(statePlugin, name, graphquery.StateFlags{Recording: true, Record: false})
-	r.eventually(func() bool { return heard(r.a, watched.Token).Recording })
-}
-
 // followEveryConnection takes the watch of a window of the state of every connection over an ingest that has none of the rig's, as the Settings window does, and returns its feed.
 func followEveryConnection(t testing.TB, ingest *GraphIngest, settings GraphHistorySettings) *graphWatchState {
 	t.Helper()
@@ -279,10 +272,7 @@ func TestGraphWatchStateAWatchThatEndsLeavesNothingHeldForItsConnection(t *testi
 	rig := newStateRig(t)
 	rig.connect("north", map[string][]string{"widgets": {""}})
 	watched := rig.follow(rig.a, "north", false)
-	rig.state.mu.Lock()
-	held := len(rig.state.conns)
-	rig.state.mu.Unlock()
-	require.Equal(t, 1, held)
+	require.True(t, rig.ingest.watchFeed().upkeep.StateFollowed(statePlugin, "north"))
 
 	require.NoError(t, rig.a.service.Unwatch(rig.a.ctx, watched.Token))
 	assert.False(t, rig.ingest.watchFeed().upkeep.StateWatched(), "no state watch is held")
@@ -292,18 +282,22 @@ func TestGraphWatchStateAWatchThatEndsLeavesNothingHeldForItsConnection(t *testi
 }
 
 func TestGraphWatchStateTellsRecordingWhenWhatAConnectionObservesChangesAndNotWhenARelistEndsAsItBegan(t *testing.T) {
+	synctest.Test(t, testGraphWatchRelist)
+}
+
+func testGraphWatchRelist(t *testing.T) {
 	rig := newStateRig(t)
 	sources := rig.connect("north", map[string][]string{"widgets": {""}})
 	watched := rig.follow(rig.a, "north", false)
 	// Something pokes: the pump compares at once and holds the next comparison back for the interval.
 	rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: statePlugin, connection: "north"})
-	rig.eventually(func() bool { return rig.clock.waiting() > 0 })
+	synctest.Wait()
 
 	source := sources["widgets"]
 	source.relistSoon()
 	source.listingTaken(source.requested(), []string{""}, true)
 	rig.interval()
-	rig.flush()
+	synctest.Wait()
 	assert.Zero(t, heardCount(rig.a, watched.Token), "a relist that ends as it began changes no type or scope, so what Info says of the connection is as it was")
 
 	source.unobserved()
@@ -364,13 +358,18 @@ func TestGraphWatchStateAPokeOfAConnectionNobodyFollowsWakesNothing(t *testing.T
 // interval ago waits for the end of its own interval all the same: a poke that something else raised is no reason to tell it earlier than its own changes would be told, and the moment
 // it is told would say that something else happened.
 func TestGraphWatchStateAPokeOfWhatConnectionsShareMovesNoConnectionsTimeEarlier(t *testing.T) {
+	synctest.Test(t, testGraphWatchSharedPoke)
+}
+
+func testGraphWatchSharedPoke(t *testing.T) {
 	rig := newStateRig(t)
 	sources := rig.connect("north", map[string][]string{"widgets": {""}})
 	watched := rig.follow(rig.a, "north", false)
-	rig.flush() // the pump has compared the connection: what changes next waits for its interval
+	rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: statePlugin, connection: "north"})
+	synctest.Wait() // the pump has compared the connection: what changes next waits for its interval
 	sources["widgets"].unobserved()
 	rig.ingest.stateChanged()
-	rig.flush()
+	synctest.Wait()
 	assert.Zero(t, heardCount(rig.a, watched.Token), "a poke of what every connection shares does not tell north before its own interval ends")
 
 	rig.interval()
@@ -381,6 +380,10 @@ func TestGraphWatchStateAPokeOfWhatConnectionsShareMovesNoConnectionsTimeEarlier
 // The history start that Info says of a connection is the first write of its environment. A window that follows the recording alone, as the Graph page does until it reads data, is told
 // of nothing else: the commit of a population is a change of data, which such a window does not follow.
 func TestGraphWatchStateTheFirstCommitOfAnEnvironmentSaysThatInfoChanged(t *testing.T) {
+	synctest.Test(t, testGraphWatchFirstCommit)
+}
+
+func testGraphWatchFirstCommit(t *testing.T) {
 	rig := newStateRig(t)
 	rig.connect("north", map[string][]string{"widgets": {""}})
 	rig.connectIn("env-2", "east", map[string][]string{"gadgets": {""}})
@@ -392,11 +395,11 @@ func TestGraphWatchStateTheFirstCommitOfAnEnvironmentSaysThatInfoChanged(t *test
 	rig.toldCount(rig.a, north, 1)
 	assert.Equal(t, graphquery.Nudge{Token: north.Token, Data: false, Recording: true, Record: false, Ended: ""}, heard(rig.a, north.Token),
 		"the first write of an environment sets the history start that Info says of it")
-	rig.flush()
+	synctest.Wait()
 	assert.Zero(t, heardCount(rig.a, east.Token), "a connection that observes none of the environment is told nothing of its beginning")
 
 	rig.commit(statePopulation("widgets", ""))
-	rig.flush()
+	synctest.Wait()
 	assert.Equal(t, 1, heardCount(rig.a, north.Token), "the second commit of the environment changes data, which this window does not follow")
 
 	rig.pass()
@@ -407,12 +410,16 @@ func TestGraphWatchStateTheFirstCommitOfAnEnvironmentSaysThatInfoChanged(t *test
 }
 
 func TestGraphWatchStateComparisonsAreMadeOncePerIntervalWhateverPokesThem(t *testing.T) {
+	synctest.Test(t, testGraphWatchComparisons)
+}
+
+func testGraphWatchComparisons(t *testing.T) {
 	rig := newStateRig(t)
 	sources := rig.connect("north", map[string][]string{"widgets": {""}})
 	watched := rig.follow(rig.a, "north", true)
-	// A poke that comes right after the first comparison waits for the interval: once the pump holds a timer for it, the first is done.
+	// Prime the source's clock with its first comparison. Registration does not use it.
 	rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: statePlugin, connection: "north"})
-	rig.eventually(func() bool { return rig.clock.waiting() > 0 })
+	synctest.Wait()
 	passes := rig.state.passes.Load()
 	require.NotZero(t, passes, "the first change after a quiet interval is compared at once")
 
@@ -427,7 +434,7 @@ func TestGraphWatchStateComparisonsAreMadeOncePerIntervalWhateverPokesThem(t *te
 	rig.eventually(func() bool { return rig.state.passes.Load() == passes+1 })
 	rig.eventually(func() bool { return rig.state.idle() })
 	assert.Equal(t, passes+1, rig.state.passes.Load(), "one comparison for the whole storm")
-	rig.flush()
+	synctest.Wait()
 	assert.False(t, heard(rig.a, watched.Token).Recording, "a storm of relists that ends as it began says nothing of what Info says")
 	rig.clock.mu.Lock()
 	timers := len(rig.clock.delays)
@@ -436,13 +443,17 @@ func TestGraphWatchStateComparisonsAreMadeOncePerIntervalWhateverPokesThem(t *te
 }
 
 func TestGraphWatchStateTheSettingsWindowHearsRecordingAndTheRecordOfEveryConnectionAndNeverData(t *testing.T) {
+	synctest.Test(t, testGraphWatchSettings)
+}
+
+func testGraphWatchSettings(t *testing.T) {
 	rig := newStateRig(t)
 	rig.connect("north", map[string][]string{"widgets": {""}})
 	rig.connect("south", map[string][]string{"gadgets": {""}})
 	settings := rig.followEvery(rig.a)
 
 	rig.commit(statePopulation("widgets", ""))
-	rig.flush()
+	synctest.Wait()
 	assert.False(t, heard(rig.a, settings.Token).Data, "a window that follows no connection's data hears none of it")
 
 	seen := func(mode GraphHistoryDetails) []detailsSeen {
@@ -450,12 +461,16 @@ func TestGraphWatchStateTheSettingsWindowHearsRecordingAndTheRecordOfEveryConnec
 	}
 	rig.details.observe(statePlugin, "north", seen(GraphHistoryDetailsRecorded), rig.clock.Now().Add(-time.Hour))
 	rig.details.observe(statePlugin, "north", seen(GraphHistoryDetailsSensitive), rig.clock.Now().Add(-time.Minute))
-	rig.interval()
-	rig.eventually(func() bool { return heard(rig.a, settings.Token).Record })
+	synctest.Wait()
+	assert.True(t, heard(rig.a, settings.Token).Record)
 	assert.False(t, heard(rig.a, settings.Token).Data, "a question about older details is what the record says of the connection, and it is not data")
 }
 
 func TestGraphWatchStateThePromptnessIsGivenAtStartAndWhenTheSettingChanges(t *testing.T) {
+	synctest.Test(t, testGraphWatchPromptness)
+}
+
+func testGraphWatchPromptness(t *testing.T) {
 	rig := newStateRig(t)
 	assert.Equal(t, []graphhistory.Promptness{graphhistory.PromptnessLive}, rig.sink.promptnesses(), "the level the person chose is given when the ingest starts: live unless they chose economy")
 	rig.connect("north", map[string][]string{"widgets": {""}})
@@ -464,7 +479,7 @@ func TestGraphWatchStateThePromptnessIsGivenAtStartAndWhenTheSettingChanges(t *t
 
 	rig.ingest.SettingsChanged()
 	assert.Equal(t, before, rig.state.epoch.Load(), "the same level is no change that a window is told of")
-	rig.flush()
+	synctest.Wait()
 	assert.Zero(t, heardCount(rig.a, watched.Token), "north waits for its own interval to end, and nothing is told")
 
 	rig.settings.level.Store(graphhistory.PromptnessEconomy)
@@ -564,29 +579,207 @@ func TestGraphWatchStateAWatchNamesAConnectionAndALoad(t *testing.T) {
 	}
 }
 
-// turnClock counts the times the pump of the feed reads the time, which it does once at the start of each turn, so that a test can tell that a turn began after it woke the pump.
-type turnClock struct {
-	ingestClock
-	turns atomic.Uint64
+func TestGraphWatchStateSharedHistoryOnlyNamesPermittedSharers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		rig.connect("north", map[string][]string{"keys": {""}})
+		held := rig.ingest.connection(statePlugin, "north")
+		held.plan.types = []ingestType{{typ: "keys"}}
+		held.handles = map[string]graphhistory.Environment{"keys": "env-1"}
+		seen := []detailsSeen{{typ: "keys", name: "Keys", environment: "env-1", mode: GraphHistoryDetailsRecorded}}
+		rig.details.observe(statePlugin, "north", seen, rig.clock.Now().Add(-time.Hour))
+		seen[0].mode = GraphHistoryDetailsSensitive
+		rig.details.observe(statePlugin, "north", seen, rig.clock.Now().Add(-time.Minute))
+		full := rig.follow(rig.a, "north", false)
+		limited := rig.follow(rig.b, "north", false)
+		settings := rig.followEvery(rig.b)
+		synctest.Wait()
+		rig.pass()
+		synctest.Wait()
+
+		rig.details.observe(statePlugin, "south", seen, rig.clock.Now())
+		synctest.Wait()
+		rig.pass()
+		synctest.Wait()
+		require.Len(t, rig.details.clearOf(statePlugin, "north").Also, 1)
+		require.Len(t, rig.details.olderOf(statePlugin, "north", "keys").Also, 1)
+		assert.Equal(t, graphquery.Nudge{Token: full.Token, Recording: true, Record: true}, heard(rig.a, full.Token))
+		for _, watch := range []graphquery.Watch{limited, settings} {
+			assert.Zero(t, heardCount(rig.b, watch.Token), "south may not change either view of north for this window")
+			delta, err := rig.b.service.WatchNext(rig.b.ctx, watch.Token, "")
+			require.NoError(t, err)
+			assert.Empty(t, delta.State)
+		}
+	})
 }
 
-func (c *turnClock) Now() time.Time {
-	c.turns.Add(1)
-	return c.ingestClock.Now()
-}
-
-// counted puts a clock that counts the turns of the pump in the place of the feed's own. It is called before the pump starts, which is with the first state watch.
-func (s *graphWatchState) counted() { s.clock = &turnClock{ingestClock: s.clock} }
-
-// barrier returns when every poke that was made before it has been compared and told to the registry: the pump is woken twice, and each time the test waits for a turn that began after the wake;
-// the second turn begins only when the first, which began after the pokes, has ended.
-func (s *graphWatchState) barrier(t testing.TB) {
-	t.Helper()
-	counter, counting := s.clock.(*turnClock)
-	require.True(t, counting, "the feed's clock counts turns")
-	for range 2 {
-		turns := counter.turns.Load()
-		s.wakeUp()
-		require.Eventually(t, func() bool { return counter.turns.Load() > turns }, 10*time.Second, time.Millisecond)
+func TestGraphWatchStateFileFactsRequireARecordedConnection(t *testing.T) {
+	for _, event := range []string{"failure", "compaction", "expiry"} {
+		t.Run(event, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newStateRig(t)
+				rig.connect("south", map[string][]string{"widgets": {""}})
+				recorded := rig.follow(rig.a, "south", false)
+				invented := rig.follow(rig.b, "invented", false)
+				settings := rig.followEvery(rig.b)
+				synctest.Wait()
+				rig.pass()
+				synctest.Wait()
+				switch event {
+				case "failure":
+					rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventFailed, Err: errors.New("unavailable")})
+				case "compaction":
+					rig.ingest.infoChanged()
+				case "expiry":
+					rig.ingest.historyMoved()
+				}
+				synctest.Wait()
+				rig.pass()
+				synctest.Wait()
+				assert.Equal(t, graphquery.Nudge{Token: recorded.Token, Recording: true}, heard(rig.a, recorded.Token))
+				assert.Zero(t, heardCount(rig.b, invented.Token))
+				assert.Zero(t, heardCount(rig.b, settings.Token), "no readable connection records in the file")
+			})
+		})
 	}
+}
+
+func TestGraphWatchStateSharedRecordDoesNotDelayAQuietSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		north := rig.connect("north", map[string][]string{"widgets": {""}})
+		watched := rig.follow(rig.b, "north", false)
+		synctest.Wait()
+		rig.pass()
+		rig.details.observe(statePlugin, "south", []detailsSeen{{typ: "keys", environment: "env-2", mode: GraphHistoryDetailsRecorded}}, rig.clock.Now())
+		synctest.Wait()
+		require.Zero(t, heardCount(rig.b, watched.Token))
+		north["widgets"].unobserved()
+		synctest.Wait()
+		assert.Equal(t, graphquery.Nudge{Token: watched.Token, Recording: true}, heard(rig.b, watched.Token), "no interval elapsed after south's update")
+	})
+}
+
+func TestGraphWatchStateAnotherWindowJoiningDoesNotDelayAQuietSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		north := rig.connect("north", map[string][]string{"widgets": {""}})
+		watched := rig.follow(rig.a, "north", false)
+		synctest.Wait()
+		rig.pass()
+		rig.follow(rig.b, "north", false)
+		synctest.Wait()
+		north["widgets"].unobserved()
+		synctest.Wait()
+		assert.Equal(t, graphquery.Nudge{Token: watched.Token, Recording: true}, heard(rig.a, watched.Token), "a second registration is not source activity")
+	})
+}
+
+func TestGraphWatchStateRejectedNamesLeaveNoBaselineBesideSettings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		settings := rig.followEvery(rig.a)
+		synctest.Wait()
+		for i := range 8 {
+			_, err := rig.a.service.Watch(rig.a.ctx, GraphWatchRequest{
+				State: &graphquery.WatchState{PluginID: statePlugin, Connection: fmt.Sprintf("invented-%d", i)}, Load: "load", Cursor: "invalid",
+			})
+			require.Error(t, err)
+			assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+		}
+		rig.pass()
+		synctest.Wait()
+		assert.Empty(t, rig.state.conns)
+		assert.Zero(t, heardCount(rig.a, settings.Token))
+	})
+}
+
+// Hold the changes part of a combined registration between its reservation and admission.
+type pendingStateSources struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (*pendingStateSources) Connected() []access.Key { return nil }
+
+func (s *pendingStateSources) Observe(ctx context.Context, _, connection string) (access.Observation, error) {
+	if connection == "cold" {
+		close(s.entered)
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return access.Observation{}, ctx.Err()
+		}
+	}
+	return access.Observation{}, access.ErrNotConnected
+}
+
+func TestGraphWatchStateARefusalCannotDropAPendingWatchesBaseline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := &pendingStateSources{entered: make(chan struct{}), release: make(chan struct{})}
+		rig := newStateRigOver(t, &ingestFakeClock{}, gate)
+		var watched graphquery.Watch
+		result := make(chan error, 1)
+		go func() {
+			var err error
+			watched, err = rig.a.service.Watch(rig.a.ctx, GraphWatchRequest{
+				State:   &graphquery.WatchState{PluginID: statePlugin, Connection: "north"},
+				Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: statePlugin, Connection: "cold"}}}, Load: "pending",
+			})
+			result <- err
+		}()
+		<-gate.entered
+		_, err := rig.b.service.Watch(rig.b.ctx, GraphWatchRequest{State: &graphquery.WatchState{PluginID: statePlugin, Connection: "east"}, Load: "bad", Cursor: "invalid"})
+		require.Error(t, err)
+		close(gate.release)
+		require.NoError(t, <-result)
+		synctest.Wait()
+		rig.pass()
+		rig.details.observe(statePlugin, "north", []detailsSeen{{typ: "keys", environment: "env-1", mode: GraphHistoryDetailsRecorded}}, rig.clock.Now())
+		synctest.Wait()
+		rig.pass()
+		synctest.Wait()
+		assert.Equal(t, graphquery.Nudge{Token: watched.Token, Record: true}, heard(rig.a, watched.Token))
+	})
+}
+
+func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		rig.connect("north", map[string][]string{"widgets": {""}})
+		first := rig.follow(rig.a, "north", false)
+		rig.ingest.stateChanged()
+		synctest.Wait()
+		rig.settings.enabled.Store(false)
+		rig.ingest.SettingsChanged()
+		second := rig.follow(rig.b, "north", false)
+		require.False(t, rig.settings.Enabled(statePlugin, "north"))
+		synctest.Wait()
+		rig.settings.enabled.Store(true)
+		rig.ingest.SettingsChanged()
+		synctest.Wait()
+		rig.pass()
+		synctest.Wait()
+		assert.Zero(t, heardCount(rig.a, first.Token), "north still matches the first view")
+		assert.Equal(t, graphquery.Nudge{Token: second.Token, Recording: true}, heard(rig.b, second.Token), "the joining window read off")
+	})
+}
+
+func TestGraphWatchStateQuietRecordingHearsDiskPauseAndResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newStateRig(t)
+		rig.connect("north", map[string][]string{"widgets": {""}})
+		watched := rig.follow(rig.a, "north", false)
+		synctest.Wait()
+		for i, kind := range []graphhistory.EventKind{graphhistory.EventStopped, graphhistory.EventResumed} {
+			rig.pass()
+			synctest.Wait()
+			rig.sink.emit(graphhistory.Event{Kind: kind})
+			synctest.Wait()
+			assert.Equal(t, i+1, heardCount(rig.a, watched.Token))
+			delta, err := rig.a.service.WatchNext(rig.a.ctx, watched.Token, "")
+			require.NoError(t, err)
+			assert.Equal(t, graphquery.StateFlags{Recording: true}, delta.State)
+		}
+	})
 }

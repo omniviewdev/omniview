@@ -81,6 +81,7 @@ func BenchmarkGraphWatchStatePassOfAConnection(b *testing.B) {
 			state.stop()
 			rig.ingest.work.Wait()
 			key := ingestConnectionKey{pluginID: statePlugin, connection: "connection-0"}
+			state.pokeConn(key)
 			b.ResetTimer()
 			for range b.N {
 				state.mu.Lock()

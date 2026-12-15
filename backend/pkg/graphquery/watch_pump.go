@@ -18,7 +18,7 @@ import (
 // allows, and arms the timer for the nearest time that something is due. A turn does a bounded amount of work: it makes at most MaxPeeksPerStep reads of the history and leaves the
 // rest of what it has read to the turn that follows, and every call into the history ends when pumpReadTimeout has passed on the clock of the registry. It asks the host nothing that
 // a plugin answers: what a connection observes is asked by the workers of the reaches, off the pump, and a turn that finds a reach computed applies it and goes on; the question of
-// whether a kind of caller may be told of a connection is the rules' alone (see permitted). It tells nobody: the nudges are handed to the owners (see tellLocked).
+// whether a watch may be told of a connection uses its own admission and the rules alone (see permitsState). Nudges are handed to the owners (see tellLocked).
 
 // run is the pump.
 func (r *registry) run(ctx context.Context) {
@@ -68,10 +68,10 @@ type peekDone struct {
 	failed  bool
 }
 
-// permit is the question of whether a kind of caller may be told of a connection.
-type permit struct {
-	reach reachKey
-	key   access.Key
+// stateChange holds only the flags this watch may receive from a batch.
+type stateChange struct {
+	w    *watch
+	bits flags
 }
 
 // step does what is due.
@@ -86,17 +86,23 @@ func (r *registry) step(ctx context.Context) {
 	r.mu.Lock()
 	r.applyReachedLocked(now)
 	reaches, retry := r.takeReachesLocked(now)
-	marks, groups := r.takeStateLocked()
+	marks, recipients := r.takeStateLocked()
 	r.mu.Unlock()
 
 	r.computeReaches(reaches)
-	permitted := r.permitted(marks, groups)
+	for i := range recipients {
+		recipients[i].bits = r.marksFor(ctx, recipients[i].w, marks)
+	}
 	if ctx.Err() != nil {
 		return
 	}
 
 	r.mu.Lock()
-	r.applyStateLocked(marks, permitted)
+	for _, change := range recipients {
+		if change.bits != 0 && change.w.live {
+			r.stateLocked(change.w, change.bits)
+		}
+	}
 	peeks, waiting, carried := r.dueEntriesLocked(now)
 	r.mu.Unlock()
 
@@ -198,19 +204,47 @@ func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
 	return work, retry
 }
 
-// takeStateLocked takes what the host said of the state of the connections since the last turn, and, when a watch follows the state of every connection, one principal of each
-// reach key among those watches, which decides whether the connection may be told to the watches of its kind.
-func (r *registry) takeStateLocked() (map[access.Key]flags, map[reachKey]invocation.Principal) {
+// takeStateLocked snapshots each recipient once, not once per marked connection. Boundary checks run without the lock.
+func (r *registry) takeStateLocked() (map[access.Key]stateMark, []stateChange) {
 	marks := r.stateMarks
+	if len(marks) == 0 {
+		return nil, nil
+	}
 	r.stateMarks = nil
-	if len(marks) == 0 || len(r.stateAll) == 0 {
-		return marks, nil
+	recipients := make([]stateChange, 0, len(r.stateAll))
+	take := func(watches []*watch) {
+		for _, w := range watches {
+			recipients = append(recipients, stateChange{w: w, bits: 0})
+		}
 	}
-	groups := make(map[reachKey]invocation.Principal)
-	for _, w := range r.stateAll {
-		groups[reachKeyOf(w.principal)] = w.principal
+	take(r.stateAll)
+	for key := range marks {
+		if index := r.conns[key]; index != nil {
+			take(index.state)
+		}
 	}
-	return marks, groups
+	return marks, recipients
+}
+
+func (r *registry) marksFor(ctx context.Context, w *watch, marks map[access.Key]stateMark) flags {
+	var bits flags
+	check := func(key access.Key, mark stateMark) {
+		add := StateFlags{Recording: mark.recording >= w.order, Record: mark.record >= w.order}.bits() &^ bits
+		if add != 0 && r.permitsState(ctx, w.state, key) {
+			bits |= add
+		}
+	}
+	if !w.state.global {
+		check(w.state.key, marks[w.state.key])
+		return bits
+	}
+	for key, mark := range marks {
+		check(key, mark)
+		if bits == flagsState {
+			break
+		}
+	}
+	return bits
 }
 
 // computeReaches starts the computation of the reaches that were taken, each on a goroutine of its own, and returns at once: what a connection observes is asked of the host, which
@@ -241,22 +275,6 @@ func (r *registry) computeReach(work reachWork) {
 	}
 	r.mu.Unlock()
 	r.signal()
-}
-
-// permitted says, for each connection that the host said something of, and each kind of caller that follows every connection, whether the kind may read the connection. A
-// connection that its rules refuse it is never told to it, not even by when the watch is told: what the state of a connection says is for the callers that may read it. It is the rules'
-// answer alone and asks the host nothing, so that the pump never waits for it: it is what a reach would list as not permitted (see [access.Policy.Permits]).
-func (r *registry) permitted(marks map[access.Key]flags, groups map[reachKey]invocation.Principal) map[permit]bool {
-	if len(marks) == 0 || len(groups) == 0 {
-		return nil
-	}
-	permitted := make(map[permit]bool, len(marks)*len(groups))
-	for key := range marks {
-		for rk, principal := range groups {
-			permitted[permit{reach: rk, key: key}] = r.hub.policy.Permits(principal, key)
-		}
-	}
-	return permitted
 }
 
 const reachRetryFactor = 2
@@ -345,22 +363,6 @@ func (r *registry) replayLocked(e *entry, changed bool) {
 	}
 	if marked {
 		r.markLocked(e, reset)
-	}
-}
-
-// applyStateLocked puts what the host said of the state of the connections on the watches that follow them.
-func (r *registry) applyStateLocked(marks map[access.Key]flags, permitted map[permit]bool) {
-	for key, bits := range marks {
-		if index := r.conns[key]; index != nil {
-			for _, w := range index.state {
-				r.stateLocked(w, bits)
-			}
-		}
-		for _, w := range r.stateAll {
-			if permitted[permit{reach: reachKeyOf(w.principal), key: key}] {
-				r.stateLocked(w, bits)
-			}
-		}
 	}
 }
 

@@ -3,6 +3,7 @@ package resource
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -13,17 +14,16 @@ import (
 )
 
 // WHAT THE WINDOWS WERE TOLD, BEFORE AND AFTER THE CUTOVER. The history signal's event was replaced by `resource/graph-watch/changed`, and what the host tells a window of a
-// change had to stay what it was or shrink: a window is told no more than it was.
+// change must stay the same for everything the window may read.
 //
-// The table below is what the old signal delivered, read from the code before it was removed (graph_history_signals.go at 58a0c427a: `changedBy`, `marksOf`, `markLocked`,
+// The table below applies each window's boundary to what the old signal delivered (graph_history_signals.go at 58a0c427a: `changedBy`, `marksOf`, `markLocked`,
 // `compareLocked`, `historyMoved`, `infoChanged` and `subscribe`): for each cause, which flags each kind of interest was told. An interest was in one connection with its data (it was told
 // data, recording and record of that connection), in one connection without it (recording and record), or in every connection (recording and record, of every one, whatever the policy of
 // the host said of the connection: an interest with no target was admitted for no connection). Data was told only to an interest in the data of a connection whose own sources observed the
 // population; recording and record were told for the connection the interest named, and for no other. The old event reached every window and every plugin's code in it; the new nudge
 // reaches the window that holds the watch (a page of a browser is told by an event with no flag at all, see TestGraphWatchTheNudgeIsToldToTheWindowThatHoldsTheWatch...).
 //
-// The test replays each cause against windows that follow in each of these ways, through the service, the feed, the registry and the nudge, and asserts that no window is told a flag that
-// the old signal did not tell it, and that it is told the same where the new path is exact.
+// The test replays each cause through the service, feed, registry and nudge. Both Settings windows must hear every permitted flag, and nothing from a connection their boundary denies.
 
 // told says which flags an interest was told: d is data, r is recording and k is the record.
 type told string
@@ -56,7 +56,7 @@ func deliveryRows() []deliveryRow {
 			},
 		},
 		{
-			cause: "the first commit of busy's environment", busy: "dr", recording: "r", every: "r", quiet: "", refused: "r",
+			cause: "the first commit of busy's environment", busy: "dr", recording: "r", every: "r", quiet: "", refused: "",
 			do: func(t *testing.T, rig *watchHostRig) {
 				rig.ingest.environmentCleared(rig.busy)
 				rig.changePod(t, "busy", rig.busy)
@@ -80,7 +80,7 @@ func deliveryRows() []deliveryRow {
 			},
 		},
 		{
-			cause: "a question about older details of busy", busy: "k", recording: "k", every: "k", quiet: "", refused: "k",
+			cause: "a question about older details of busy", busy: "k", recording: "k", every: "k", quiet: "", refused: "",
 			do: func(_ *testing.T, rig *watchHostRig) {
 				seen := []detailsSeen{{typ: "keys", name: "Keys", environment: rig.busy, mode: GraphHistoryDetailsRecorded}}
 				now := rig.ingest.clock.Now()
@@ -90,30 +90,10 @@ func deliveryRows() []deliveryRow {
 			},
 		},
 		{
-			cause: "busy stopped", busy: "dr", recording: "r", every: "r", quiet: "", refused: "r",
+			cause: "busy stopped", busy: "dr", recording: "r", every: "r", quiet: "", refused: "",
 			do: func(_ *testing.T, rig *watchHostRig) { rig.ingest.connectionStopped("p1", "busy") },
 		},
 	}
-}
-
-// settle returns when the feed and the registry have handled everything that was marked before, as [stateRig.flush] does.
-func (r *watchHostRig) settle(t *testing.T) {
-	t.Helper()
-	feed := r.ingest.watchFeed()
-	feed.state.barrier(t)
-	r.flushes++
-	name := "flush-" + string(rune('a'+r.flushes))
-	watched, err := r.a.service.Watch(r.a.ctx, GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "p1", Connection: name}, Load: name, Replaces: "", Cursor: ""})
-	require.NoError(t, err)
-	feed.upkeep.StateChanged("p1", name, graphquery.StateFlags{Recording: true, Record: false})
-	require.Eventually(t, func() bool {
-		for _, nudge := range r.a.window.nudges() {
-			if nudge.Token == watched.Token {
-				return true
-			}
-		}
-		return false
-	}, 10*time.Second, time.Millisecond)
 }
 
 // pass lets the intervals of the feed and of the registry pass: what is told next is told at once.
@@ -123,25 +103,24 @@ func (r *watchHostRig) pass(t *testing.T, by time.Duration) {
 	require.True(t, stepping, "the rig's ingest runs on the clock of the test")
 	stepped.move(by)
 	stepped.fire()
+	// A state comparison can be due after the data nudge. Drain the feed before expiring
+	// the registry's interval so the order of the two independent clocks is deterministic.
+	synctest.Wait()
 	r.clock.advance(by)
 }
 
-// heardSince puts together what a window was told through a watch after it had been told n things.
-func heardSince(window *watchCaller, token string, n int) graphquery.Nudge {
-	var got graphquery.Nudge
-	for _, nudge := range window.window.nudges()[n:] {
-		if nudge.Token == token {
-			got.Data, got.Recording, got.Record = got.Data || nudge.Data, got.Recording || nudge.Recording, got.Record || nudge.Record
-		}
+func TestGraphWatchEachWindowHearsExactlyThePermittedFlags(t *testing.T) {
+	for _, row := range deliveryRows() {
+		t.Run(row.cause, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { testGraphWatchDelivery(t, row) })
+		})
 	}
-	return got
 }
 
-func TestGraphWatchNoWindowIsToldMoreThanTheOldSignalToldIt(t *testing.T) {
+func testGraphWatchDelivery(t *testing.T, row deliveryRow) {
 	rig := newWatchHostRig(t)
 	// The environments were written to before: only the row about the first commit says otherwise.
 	state := rig.ingest.watchFeed().state
-	state.counted()
 	state.mu.Lock()
 	state.written[rig.busy], state.written[rig.quiet] = struct{}{}, struct{}{}
 	state.mu.Unlock()
@@ -170,35 +149,27 @@ func TestGraphWatchNoWindowIsToldMoreThanTheOldSignalToldIt(t *testing.T) {
 	}
 	_, err := rig.b.service.Watch(rig.b.ctx, withData("busy"))
 	require.Error(t, err, "the window that the policy refuses a connection could not follow it before, and cannot now")
-	rig.settle(t)
+	// Wait for both pumps and the senders without manufacturing a state change that every Settings watch hears.
+	synctest.Wait()
+	rig.pass(t, 2*graphquery.WatchInterval)
+	synctest.Wait()
+	for name, each := range followers {
+		require.Zero(t, heardCount(each.window, each.token), "%s: nothing changed at registration", name)
+	}
 
-	for _, row := range deliveryRows() {
-		t.Run(row.cause, func(t *testing.T) {
-			// Every interval of the feed and of the registry has passed: what is told now is what the cause says, and the first nudge of a watch goes at once.
-			rig.pass(t, 2*graphquery.WatchInterval)
-			before := make(map[string]int, len(followers))
-			for name, each := range followers {
-				before[name] = len(each.window.window.nudges())
-			}
+	row.do(t, rig)
+	synctest.Wait()
+	rig.pass(t, graphquery.WatchInterval)
+	synctest.Wait()
 
-			row.do(t, rig)
-			rig.settle(t)
-			rig.pass(t, graphquery.WatchInterval)
-			rig.settle(t)
-
-			for name, expected := range map[string]told{"busy": row.busy, "recording": row.recording, "every": row.every, "quiet": row.quiet, "refused": row.refused} {
-				each := followers[name]
-				got := heardSince(each.window, each.token, before[name])
-				assert.False(t, got.Data && !expected.has('d'), "%s: told data that the old signal did not tell it", name)
-				assert.False(t, got.Record && !expected.has('k'), "%s: told the record that the old signal did not tell it", name)
-				assert.Equal(t, expected.has('d'), got.Data, "%s: data", name)
-				assert.Equal(t, expected.has('k'), got.Record, "%s: record", name)
-				if name != "every" && name != "refused" {
-					// The windows that follow every connection are told what the settle says of its own connection as well: their recording is not what the cause said.
-					assert.False(t, got.Recording && !expected.has('r'), "%s: told recording that the old signal did not tell it", name)
-					assert.Equal(t, expected.has('r'), got.Recording, "%s: recording", name)
-				}
-			}
-		})
+	for name, expected := range map[string]told{"busy": row.busy, "recording": row.recording, "every": row.every, "quiet": row.quiet, "refused": row.refused} {
+		each := followers[name]
+		got := heard(each.window, each.token)
+		assert.Equal(t, expected.has('d'), got.Data, "%s: data", name)
+		assert.Equal(t, expected.has('k'), got.Record, "%s: record", name)
+		assert.Equal(t, expected.has('r'), got.Recording, "%s: recording", name)
+		delta, readErr := each.window.service.WatchNext(each.window.ctx, each.token, "")
+		require.NoError(t, readErr)
+		assert.Equal(t, graphquery.StateFlags{Recording: expected.has('r'), Record: expected.has('k')}, delta.State, "%s: flags read by the page", name)
 	}
 }

@@ -162,8 +162,6 @@ type watchHostRig struct {
 	changes map[string]int
 	// details is the host's record of what the person decided about older details, which the state of a connection says part of.
 	details *GraphHistoryDetailsRecord
-	// flushes counts the settles of a test, which each take a watch of a connection of its own.
-	flushes int
 }
 
 // newWatchHostRig records the connections busy and quiet, one pod each, and builds the hub over the history. The second window may not read the connection busy: the boundary refuses

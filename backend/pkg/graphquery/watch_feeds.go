@@ -41,14 +41,14 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	if err := request.validate(); err != nil {
 		return Watch{}, err
 	}
-	n := newWatchFor{principal: principal, request: &request, detail: detail, reach: access.Reach{}, admission: nil, base: 0, gen: 0, start: "", cleared: "", resumed: false, swap: false}
+	n := newWatchFor{principal: principal, request: &request, state: nil, detail: detail, reach: access.Reach{}, admission: nil, base: 0, gen: 0, start: "", cleared: "", resumed: false, swap: false}
 	if err := h.watches.reserve(&n); err != nil {
 		return Watch{}, err
 	}
 	var c *call
 	var err error
-	if state := request.State; state != nil && state.Connection != "" {
-		err = h.permitted(ctx, principal, access.Key{Plugin: state.PluginID, Connection: state.Connection})
+	if request.State != nil {
+		n.state, err = h.beginState(ctx, request.State)
 	}
 	if changes := request.Changes; changes != nil && err == nil {
 		c, err = h.beginWatch(ctx, principal, changes, &n)
@@ -89,18 +89,26 @@ func (h *Hub) startOf(ctx context.Context, c *call, w *watch, n *newWatchFor) (s
 	return c.cursorAfter(start, n.base), nil
 }
 
-// permitted refuses a caller whose rules refuse the connection, and reads nothing of the history to say it.
-func (h *Hub) permitted(ctx context.Context, principal invocation.Principal, key access.Key) error {
-	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, nil)
-	c.extra = []invocation.Target{{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}}
-	reach, err := c.readsOf(ctx)
-	if err != nil {
-		return err
+// beginState takes a private baseline after validation and reservation. A refused or still pending
+// registration cannot publish, replace or remove another watch's baseline.
+func (h *Hub) beginState(ctx context.Context, state *WatchState) (*stateTarget, error) {
+	target := new(stateTarget)
+	target.admission, _ = invocation.FromContext(ctx)
+	target.key = access.Key{Plugin: state.PluginID, Connection: state.Connection}
+	target.global = state.Connection == ""
+	if !target.global && !h.watches.permitsState(ctx, target, target.key) {
+		return nil, resourcev2.NewError("FORBIDDEN", "The caller may not read the history of this connection.")
 	}
-	if connections := reach.Connections(); len(connections) == 1 && connections[0].Reason == access.NotPermitted {
-		return c.refusal(ctx, access.NotPermitted)
+	if h.watches.readState != nil {
+		interest := StateInterest{All: target.global, Connections: nil}
+		if target.global {
+			target.many = make(map[access.Key]StateDigest)
+		} else {
+			interest.Connections = []WatchedConnection{{Plugin: target.key.Plugin, Connection: target.key.Connection}}
+		}
+		h.watches.compareState(ctx, target, h.watches.readState(interest, nil), target.global, nil)
 	}
-	return nil
+	return target, ctx.Err()
 }
 
 // watchCall starts a call for the delta of a watch of changes, bound to the caller and to the changes it follows.
