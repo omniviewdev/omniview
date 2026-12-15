@@ -119,8 +119,16 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()
-	req.Target.Scope = maps.Clone(req.Target.Scope)
+	originalScope := req.Target.Scope
+	req.Target.Scope = maps.Clone(originalScope)
 	reason := line.wait(ctx, &req)
+	if reason == confirmationApproved && req.Kind == string(invocation.KindAgent) && req.Stage == "exact" {
+		if run := agentRunFromContext(ctx); run != nil && run.origin != nil {
+			// The approver owns its copy, not the authority's admitted target.
+			req.Target.Scope = originalScope
+			run.approveFix(originOf(ctx), &req)
+		}
+	}
 	span.SetAttributes(attribute.String("outcome", reason))
 	return reason == confirmationApproved, reason
 }

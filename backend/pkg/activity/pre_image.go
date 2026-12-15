@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
@@ -19,8 +20,9 @@ const (
 // PreImage is private rollback evidence. Never offer rollback from an
 // incomplete image, including one with withheld or redacted values.
 type PreImage struct {
-	Entries   []PreImageEntry `json:"entries"`
-	Truncated bool            `json:"truncated"`
+	Entries     []PreImageEntry `json:"entries"`
+	Truncated   bool            `json:"truncated"`
+	PreviewedAt time.Time       `json:"previewedAt"`
 }
 
 // PreImageEntry names a JSON Pointer and the JSON text at that path before
@@ -32,8 +34,8 @@ type PreImageEntry struct {
 
 // SetActionPreImage binds the hub's validated, redacted preview once, while
 // the owned run is still awaiting dispatch. No image enters an Activity view.
-func (s *Service) SetActionPreImage(owner, id string, changes []sdkaction.Change) error {
-	image, err := actionPreImage(changes)
+func (s *Service) SetActionPreImage(owner, id string, changes []sdkaction.Change, previewedAt time.Time) error {
+	image, err := actionPreImage(changes, previewedAt)
 	if err != nil {
 		return err
 	}
@@ -57,19 +59,24 @@ func (s *Service) PreImageOf(id string) (PreImage, bool) {
 	defer s.mu.Unlock()
 	image := s.state.Records[id].PreImage
 	if image == nil {
-		return PreImage{Entries: nil, Truncated: false}, false
+		return PreImage{Entries: nil, Truncated: false, PreviewedAt: time.Time{}}, false
 	}
-	return PreImage{Entries: slices.Clone(image.Entries), Truncated: image.Truncated}, true
+	return PreImage{Entries: slices.Clone(image.Entries), Truncated: image.Truncated, PreviewedAt: image.PreviewedAt}, true
 }
 
 // Cut only whole entries or whole values. Never turn a path or JSON value
 // into a different one by keeping a prefix. Count escaped bytes on disk.
-func actionPreImage(changes []sdkaction.Change) (*PreImage, error) {
+func actionPreImage(changes []sdkaction.Change, previewedAt time.Time) (*PreImage, error) {
+	if previewedAt.IsZero() {
+		return nil, errors.New("activity pre-image requires a preview time")
+	}
 	if err := (sdkaction.Preview{Changes: changes, Warnings: nil, Blockers: nil}).Validate(); err != nil {
 		return nil, err
 	}
-	image := &PreImage{Entries: make([]PreImageEntry, 0, min(len(changes), maxPreImageEntries)), Truncated: false}
-	remaining := maxPreImageBytes - len(`{"entries":[],"truncated":false}`)
+	image := &PreImage{
+		Entries: make([]PreImageEntry, 0, min(len(changes), maxPreImageEntries)), Truncated: false, PreviewedAt: previewedAt.UTC(),
+	}
+	remaining := maxPreImageBytes - len(`{"entries":[],"truncated":false,"previewedAt":""}`) - len(image.PreviewedAt.Format(time.RFC3339Nano))
 	for _, change := range changes {
 		if change.Op != sdkaction.ChangeReplace && change.Op != sdkaction.ChangeRemove {
 			continue
@@ -115,6 +122,7 @@ func (entry *savedActivityRecord) decodePreImage(decoder *json.Decoder) error {
 	}
 	var rows []json.RawMessage
 	var truncated *bool
+	var previewedAt time.Time
 	fieldsDecoder := activityJSONDecoder(raw)
 	err := decodeActivityObject(fieldsDecoder, "activity pre-image", func(key string) error {
 		switch key {
@@ -122,6 +130,8 @@ func (entry *savedActivityRecord) decodePreImage(decoder *json.Decoder) error {
 			return fieldsDecoder.Decode(&rows)
 		case "truncated":
 			return fieldsDecoder.Decode(&truncated)
+		case "previewedAt":
+			return fieldsDecoder.Decode(&previewedAt)
 		default:
 			return errors.New("unknown activity pre-image field")
 		}
@@ -145,7 +155,7 @@ func (entry *savedActivityRecord) decodePreImage(decoder *json.Decoder) error {
 			return errors.New("unknown activity pre-image entry field")
 		}
 	}
-	image, err := actionPreImage(changes)
+	image, err := actionPreImage(changes, previewedAt)
 	if err != nil || len(image.Entries) != len(rows) || image.Truncated && !*truncated {
 		return errors.New("invalid activity pre-image evidence")
 	}

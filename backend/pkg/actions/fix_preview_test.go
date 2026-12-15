@@ -71,12 +71,56 @@ func newFixRig(t *testing.T) *fixRig {
 func (r *fixRig) agent(t *testing.T) context.Context {
 	t.Helper()
 	ctx := WithOrigin(invocation.ForAgent(agentTestSession).Context(t.Context()), fixtureOrigin())
-	ctx, run, err := NewAgentRecorder(r.service, r.history).Begin(ctx, access.Confirmation{
-		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
-	})
+	q := agentFixQuestion(r.request)
+	ctx, run, err := NewAgentRecorder(r.service, r.history).Begin(ctx, q)
 	require.NoError(t, err)
+	approved, _ := NewBroker(&countedApprover{approved: true}).Ask(ctx, q)
+	require.True(t, approved)
 	t.Cleanup(func() { require.NoError(t, run.Finish(sdkaction.OutcomeFailed)) })
 	return ctx
+}
+
+func agentFixQuestion(request resourcev2.ActionRequest) access.Confirmation {
+	return access.Confirmation{
+		Kind: "agent", Stage: "exact", SessionID: agentTestSession, InvocationID: "relay-call",
+		PluginID: pipelineGuardPlugin, Effect: string(sdkaction.EffectWrite),
+		Target: actionTarget(pipelineGuardPlugin, request), Incarnation: *request.Reference.Incarnation,
+	}
+}
+
+func TestFixRunRequiresExactAgentConfirmation(t *testing.T) {
+	for _, invalid := range []string{"waived", "group", "another call", "another origin", "denied", "another target", "another incarnation"} {
+		t.Run(invalid, func(t *testing.T) {
+			r := newFixRig(t)
+			ctx := WithOrigin(invocation.ForAgent(agentTestSession).Context(t.Context()), fixtureOrigin())
+			q := agentFixQuestion(r.request)
+			ctx, run, err := NewAgentRecorder(r.service, r.history).Begin(ctx, q)
+			require.NoError(t, err)
+			question := ctx
+			switch invalid {
+			case "another origin":
+				origin := fixtureOrigin()
+				origin.FindingID = "different"
+				question = WithOrigin(ctx, origin)
+			case "group":
+				q.Stage = "group"
+			case "another call":
+				q.InvocationID = "different-call"
+			case "another target":
+				q.Target.Object = "different-object"
+			case "another incarnation":
+				q.Incarnation = "other-uid"
+			}
+			if invalid != "waived" {
+				approved, _ := NewBroker(&countedApprover{approved: invalid != "denied"}).Ask(question, q)
+				require.Equal(t, invalid != "denied", approved)
+			}
+			_, err = r.hub.Action(ctx, pipelineGuardPlugin, r.request)
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			require.Zero(t, r.plugin.writes+r.plugin.calls)
+			require.NoError(t, run.Finish(sdkaction.OutcomeDenied))
+		})
+	}
 }
 
 func fixReason() access.RunContext {
@@ -108,12 +152,17 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 				admitted, ok := invocation.FromContext(call)
 				require.True(t, ok)
 				require.Equal(t, "resource.Action", admitted.Operation())
-				admissionID = admitted.ID()
-				require.Equal(t, r.request, input)
-				require.Empty(t, r.history.starts)
-				require.Zero(t, r.person.asked.Load()+r.grant.asked.Load())
-				if caller != "agent" {
-					require.Empty(t, r.service.Snapshot().Records)
+				require.Equal(t, r.request, input, "neither preview may carry the dispatch operation ID")
+				if admissionID == "" {
+					admissionID = admitted.ID()
+					require.Empty(t, r.history.starts)
+					require.Zero(t, r.person.asked.Load()+r.grant.asked.Load())
+					if caller != "agent" {
+						require.Empty(t, r.service.Snapshot().Records)
+					}
+				} else {
+					require.Equal(t, admissionID, admitted.ID())
+					require.Len(t, r.service.Snapshot().Records, 1)
 				}
 				return sdkaction.Preview{Changes: []sdkaction.Change{
 					{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
@@ -127,15 +176,16 @@ func TestFixRunReasonAndPreviewBelongToOneAdmission(t *testing.T) {
 				require.NotEmpty(t, input.OperationID)
 				image, found := r.service.PreImageOf(input.OperationID)
 				require.True(t, found, "already durable at dispatch")
-				require.Equal(t, hostactivity.PreImage{Entries: []hostactivity.PreImageEntry{
+				require.False(t, image.Truncated)
+				require.Equal(t, []hostactivity.PreImageEntry{
 					{Path: "/limit", Before: "1"}, {Path: "/old", Before: `"old"`},
-				}}, image)
+				}, image.Entries)
 				input.OperationID = ""
 				require.Equal(t, r.request, input)
 			}
 			_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
 			require.NoError(t, err)
-			require.Equal(t, 1, r.plugin.calls)
+			require.Equal(t, 2, r.plugin.calls)
 			require.Equal(t, 1, r.plugin.writes)
 			require.Len(t, r.service.Snapshot().Records, 1)
 			if caller == "agent" {
@@ -205,7 +255,7 @@ func TestFixRunWarmRPCCountAndNoPreviewMark(t *testing.T) {
 		wantRPCs        int
 	}{
 		{"ordinary", false, false, 1}, {"ordinary with preview", false, true, 1},
-		{"fix without preview", true, false, 1}, {"fix with preview", true, true, 2},
+		{"fix without preview", true, false, 1}, {"fix with preview", true, true, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newFixRig(t)
@@ -350,8 +400,8 @@ func TestFixRunApprovalRefreshKeepsPreviewPin(t *testing.T) {
 				return true, nil
 			})))
 			_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
-			require.Equal(t, 1, r.plugin.calls, "approval must not cause a second preview")
 			if drift {
+				require.Equal(t, 1, r.plugin.calls, "recheck the descriptor before previewing again")
 				requirePipelineCode(t, err, "RESET_REQUIRED")
 				require.Zero(t, r.plugin.writes)
 			} else {
@@ -421,6 +471,143 @@ func TestFixRunRefusesChangedPreviewEvidence(t *testing.T) {
 	}
 }
 
+func TestFixRunChangedWhileAsked(t *testing.T) {
+	for _, change := range []string{"before", "after", "omitted row", "new blocker", "unexpected value"} {
+		t.Run(change, func(t *testing.T) {
+			r := newFixRig(t)
+			r.plugin.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+				rows := make([]sdkaction.Change, 17)
+				for i := range rows {
+					rows[i] = sdkaction.Change{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}
+				}
+				if r.plugin.calls == 2 {
+					switch change {
+					case "before":
+						rows[0].Before = "3"
+					case "after":
+						rows[0].After = "4"
+					case "omitted row":
+						rows[16].Path = "/other"
+					case "new blocker":
+						return sdkaction.Preview{Blockers: []string{"No capacity."}}, nil
+					case "unexpected value":
+						return sdkaction.Preview{}, resourcev2.NewError("INVALID_REQUEST", "unexpected response result")
+					}
+				}
+				return sdkaction.Preview{Changes: rows}, nil
+			}
+			_, err := r.hub.Action(WithOrigin(previewWindow(t), fixtureOrigin()), pipelineGuardPlugin, r.request)
+			var problem *apperror.AppError
+			require.ErrorAs(t, err, &problem)
+			require.EqualValues(t, 1, r.person.asked.Load())
+			require.Equal(t, 2, r.plugin.calls)
+			require.Zero(t, r.plugin.writes)
+			outcome := requireFixRefusal(t, change, problem)
+			records := r.service.Snapshot().Records
+			require.Len(t, records, 1)
+			require.Equal(t, string(outcome), records[0].Task.State)
+			r.history.requireEnd(t, records[0].ID, outcome)
+			_, found := r.service.PreImageOf(records[0].ID)
+			require.False(t, found)
+		})
+	}
+}
+
+func requireFixRefusal(t *testing.T, change string, problem *apperror.AppError) sdkaction.Outcome {
+	t.Helper()
+	if change == "unexpected value" {
+		require.Equal(t, "ACTIVITY_OBSERVATION_LOST", problem.Code)
+		require.False(t, problem.NotDispatched)
+		return sdkaction.OutcomeUnknown
+	}
+	require.Equal(t, "CONFLICT", problem.Code)
+	require.True(t, problem.NotDispatched)
+	if change != "new blocker" {
+		require.Equal(t, "It changed while you were asked.", problem.Detail)
+	}
+	return sdkaction.OutcomeDenied
+}
+
+func TestFixRunStoresTimeOfSecondPreview(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFixRig(t)
+		first := time.Now().UTC()
+		r.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			<-time.After(time.Second) // Advance the virtual clock while the question is open.
+			return true, nil
+		})))
+		_, err := r.hub.Action(WithOrigin(previewWindow(t), fixtureOrigin()), pipelineGuardPlugin, r.request)
+		require.NoError(t, err)
+		image, found := r.service.PreImageOf(r.service.Snapshot().Records[0].ID)
+		require.True(t, found)
+		require.Equal(t, first.Add(time.Second), image.PreviewedAt)
+	})
+}
+
+func TestFixRunSecondPreviewCancelledBeforeDispatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFixRig(t)
+		entered := make(chan struct{})
+		r.plugin.preview = func(ctx context.Context, _ resourcev2.ActionRequest) (sdkaction.Preview, error) {
+			if r.plugin.calls == 2 {
+				close(entered)
+				<-ctx.Done()
+				return sdkaction.Preview{}, ctx.Err()
+			}
+			return sdkaction.Preview{}, nil
+		}
+		ctx := WithOrigin(previewWindow(t), fixtureOrigin())
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.hub.Action(ctx, pipelineGuardPlugin, r.request)
+			done <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("missing second preview: %v", err)
+		}
+		r.hub.StopConsent()
+		requirePipelineCode(t, <-done, "CANCELLED")
+		require.Zero(t, r.plugin.writes)
+		require.EqualValues(t, 1, r.person.asked.Load())
+		require.Equal(t, string(sdkaction.OutcomeCancelled), r.service.Snapshot().Records[0].Task.State)
+	})
+}
+
+func TestFixRunCleansConsentTextAtSource(t *testing.T) {
+	for _, caller := range []string{"window", "automation"} {
+		t.Run(caller, func(t *testing.T) {
+			r := newFixRig(t)
+			ctx, person := previewWindow(t), r.person
+			if caller == "automation" {
+				ctx, person = automationCaller(t), r.grant
+			}
+			r.request.Reference.Address.ID = "target\u202e\u200bname"
+			reason := access.RunContext{
+				CheckTitle: "Limit\u202e\u200b\ncheck", Message: "Low\x01\ncapacity", Verification: "Check\tlimits",
+				Evidence: []access.EvidenceRow{{Label: "Alpha\u202e", Value: "Two\nunits\u200b"}},
+			}
+			r.plugin.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+				return sdkaction.Preview{Changes: []sdkaction.Change{{
+					Path: "/li\u202emit", Op: sdkaction.ChangeReplace, Before: "\"s\u200bmall\"", After: "\"la\u202erge\"",
+				}}}, nil
+			}
+			person.approved = false
+			_, err := r.hub.Action(WithRunContext(WithOrigin(ctx, fixtureOrigin()), reason), pipelineGuardPlugin, r.request)
+			requirePipelineCode(t, err, "DECLINED")
+			q := person.last.Load()
+			require.Equal(t, "targetname", q.Subject.Name)
+			require.Equal(t, r.request.Reference.Address.ID, q.Target.Object, "authorization uses the original identity")
+			require.Equal(t, "Limit check", q.Context.CheckTitle)
+			require.Equal(t, "Low capacity", q.Context.Message)
+			require.Equal(t, "Check limits", q.Context.Verification)
+			require.Equal(t, []access.EvidenceRow{{Label: "Alpha", Value: "Two units"}}, q.Context.Evidence)
+			require.Equal(t, access.Change{Path: "/limit", Op: "replace", Before: `"small"`, After: `"large"`}, q.Context.Changes[0])
+		})
+	}
+}
+
 func TestFixRunShutdownRevokesPendingPreview(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFixRig(t)
@@ -443,6 +630,15 @@ func TestFixRunShutdownRevokesPendingPreview(t *testing.T) {
 		require.Zero(t, r.person.asked.Load())
 		require.Empty(t, r.service.Snapshot().Records)
 	})
+}
+
+func TestFixRunNeedsRecorderBeforePotentiallyUnobservedPreview(t *testing.T) {
+	r := newFixRig(t)
+	r.hub.SetRecorder(nil)
+	_, err := r.hub.Action(WithOrigin(previewWindow(t), fixtureOrigin()), pipelineGuardPlugin, r.request)
+	requirePipelineCode(t, err, "UNAVAILABLE")
+	require.Zero(t, r.plugin.calls+r.plugin.writes)
+	require.Zero(t, r.person.asked.Load())
 }
 
 func TestFixRunUnexpectedValueIsObservationLost(t *testing.T) {
@@ -470,7 +666,10 @@ func TestFixRunUnexpectedValueIsObservationLost(t *testing.T) {
 			require.False(t, problem.NotDispatched)
 			require.Zero(t, r.plugin.writes)
 			require.Zero(t, r.person.asked.Load())
-			require.Empty(t, r.service.Snapshot().Records)
+			records := r.service.Snapshot().Records
+			require.Len(t, records, 1)
+			require.Equal(t, string(sdkaction.OutcomeUnknown), records[0].Task.State)
+			r.history.requireEnd(t, records[0].ID, sdkaction.OutcomeUnknown)
 		})
 	}
 }

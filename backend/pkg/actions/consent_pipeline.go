@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -271,19 +272,8 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	confirmation.SessionID = principal.Owner()
 	confirmation.InvocationID = request.ID()
 	confirmation.GrantID, _, _ = principal.Grant()
-	if subject := confirmation.Subject; subject != nil {
-		// Never shorten a name the person may have to type. A local connection
-		// name is display text only; keep the admitted ID alongside it.
-		const maxIdentityBytes = 4096
-		if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
-			return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
-		}
-		if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok && subject.Meta != "" && confirmation.Stage != "command" {
-			name := names.ConsentConnectionName(confirmation.PluginID, confirmation.ConnectionID)
-			if text, safe := apperror.PublicText(name, subjectLabelRunes); safe && text != subject.Meta {
-				subject.Meta = text + " (" + subject.Meta + ")"
-			}
-		}
+	if err := h.cleanSubject(&confirmation); err != nil {
+		return err
 	}
 
 	approved, reason := h.broker.Ask(ctx, confirmation)
@@ -313,6 +303,34 @@ func consentRefusal(reason string) error {
 }
 
 const subjectLabelRunes = 128
+
+func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
+	subject := confirmation.Subject
+	if subject == nil {
+		return nil
+	}
+	// Do not shorten an admitted identifier the person may need to type.
+	// A connection's local name is display only; keep its ID alongside it.
+	const maxIdentityBytes = 4096
+	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
+	}
+	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	if subject.Name == "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
+	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok || subject.Meta == "" || confirmation.Stage == "command" {
+		return nil
+	}
+	connection := names.ConsentConnectionName(confirmation.PluginID, confirmation.ConnectionID)
+	if text, safe := apperror.PublicText(connection, subjectLabelRunes); safe && text != subject.Meta {
+		subject.Meta = text + " (" + subject.Meta + ")"
+	}
+	return nil
+}
 
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
 	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
@@ -389,7 +407,9 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
-	if asksBeforeRun(ctx, action.Request.ExpectedDescriptor) {
+	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	origin := originOf(ctx)
+	if ask || origin != nil {
 		action.consent, err = h.beginConsent(ctx, lifetime)
 		if err != nil {
 			return nil, err
@@ -397,10 +417,15 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		ctx = action.consent.ctx
 	}
 	var fix *fixRun
-	if origin := originOf(ctx); origin != nil {
+	if origin != nil {
 		fix, err = h.prepareFix(ctx, plugin, action, origin)
 		if err != nil {
-			action.consent.end()
+			defer action.consent.end()
+			if lostPreviewReply(err) {
+				// A VALUE may be a write. Record the observation even if the
+				// request has since been revoked; this path cannot dispatch.
+				return h.recordLostPreview(ctx, plugin, action, presentation, parentID, err), err
+			}
 			return nil, err
 		}
 	}
@@ -416,14 +441,19 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 			return nil, err
 		}
 	}
-	if action.consent != nil {
+	if ask {
 		err = h.approveAction(ctx, plugin, action, fix)
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
 	}
 	if err == nil && fix != nil {
-		err = fix.bindPreImage(ctx, recording)
+		err = h.recheckFix(ctx, plugin, action, fix, recording)
+		if resourcev2.ErrorCode(err) == "CONFLICT" {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
 	}
 	if err != nil {
 		recordPredispatchFailure(ctx, recording, err)

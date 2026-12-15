@@ -300,13 +300,16 @@ func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
 	recorder := NewAgentRecorder(service, history)
 	origin := fixtureOrigin()
 	ctx := WithOrigin(invocation.ForAgent(agentTestSession).Context(t.Context()), origin)
-	question := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectRead)}
+	question := agentFixQuestion(request)
+	question.Effect = string(sdkaction.EffectRead)
 	_, _, err := recorder.Begin(ctx, question)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, service.Snapshot().Records)
 	question.Effect = string(sdkaction.EffectWrite)
 	ctx, run, err := recorder.Begin(ctx, question)
 	require.NoError(t, err)
+	approved, _ := NewBroker(&countedApprover{approved: true}).Ask(ctx, question)
+	require.True(t, approved)
 	run.BindEvidence(t.Context(), pipelineGuardPlugin, request)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, allowEverything())
 	changed := origin

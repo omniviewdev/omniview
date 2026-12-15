@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -14,6 +15,8 @@ import (
 )
 
 const fixOwner = "native:fixture-plugin"
+
+func preImageInstant() time.Time { return time.Unix(1700000000, 123456789).UTC() }
 
 func preImageOrigin() *access.Origin {
 	return &access.Origin{
@@ -27,17 +30,17 @@ func TestFixRunPreImageIsPrivateDurableAndWriteOnce(t *testing.T) {
 	changes := []sdkaction.Change{{Op: sdkaction.ChangeRemove, Path: "/old", Before: `"private"`}}
 	ordinary, err := s.BeginUserActionTask(fixOwner, taskSpec("Ordinary"), nil)
 	require.NoError(t, err)
-	require.Error(t, s.SetActionPreImage(fixOwner, ordinary.ID, changes))
+	require.Error(t, s.SetActionPreImage(fixOwner, ordinary.ID, changes, preImageInstant()))
 	run, err := s.BeginUserActionTask(fixOwner, taskSpec("Repair"), preImageOrigin())
 	require.NoError(t, err)
-	require.Error(t, s.SetActionPreImage("native:other", run.ID, changes))
+	require.Error(t, s.SetActionPreImage("native:other", run.ID, changes, preImageInstant()))
 	physical := countActionBaselineCommits(t, s, root, func() error {
-		return s.SetActionPreImage(fixOwner, run.ID, changes)
+		return s.SetActionPreImage(fixOwner, run.ID, changes, preImageInstant())
 	})
 	require.Equal(t, 1, physical.commits)
 	changes[0].Before = `"changed"`
 	revision := s.Snapshot().Revision
-	require.Error(t, s.SetActionPreImage(fixOwner, run.ID, changes))
+	require.Error(t, s.SetActionPreImage(fixOwner, run.ID, changes, preImageInstant()))
 	require.Equal(t, revision, s.Snapshot().Revision)
 	image, ok := s.PreImageOf(run.ID)
 	require.True(t, ok)
@@ -54,6 +57,7 @@ func TestFixRunPreImageIsPrivateDurableAndWriteOnce(t *testing.T) {
 	got, found := reopened.PreImageOf(run.ID)
 	require.True(t, found)
 	require.Equal(t, `"private"`, got.Entries[0].Before)
+	require.Equal(t, preImageInstant(), got.PreviewedAt)
 	wire, err := json.Marshal(reopened.Snapshot())
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), "preImage")
@@ -79,7 +83,7 @@ func TestFixRunPreImageCutsWholeValuesAndEntries(t *testing.T) {
 			for i := range changes {
 				changes[i] = sdkaction.Change{Op: sdkaction.ChangeRemove, Path: tc.path, Before: tc.before}
 			}
-			got, err := actionPreImage(changes)
+			got, err := actionPreImage(changes, preImageInstant())
 			require.NoError(t, err)
 			require.Len(t, got.Entries, tc.kept)
 			require.Equal(t, tc.truncated, got.Truncated)
@@ -103,7 +107,7 @@ func TestFixRunRejectsForgedPreImageOnReload(t *testing.T) {
 	require.NoError(t, err)
 	data, err := json.Marshal(s.state)
 	require.NoError(t, err)
-	forged := bytes.Replace(data, []byte(`"record":`), []byte(`"preImage":{"entries":[],"truncated":false},"record":`), 1)
+	forged := bytes.Replace(data, []byte(`"record":`), []byte(`"preImage":{"entries":[],"truncated":false,"previewedAt":"2026-01-01T00:00:00Z"},"record":`), 1)
 	_, err = decodePersistedState(forged)
 	require.ErrorContains(t, err, "requires a run origin")
 	_, present := s.PreImageOf(run.ID)
@@ -116,6 +120,7 @@ func TestFixRunRejectsForgedPreImageOnReload(t *testing.T) {
 		`{"entries":null,"truncated":false}`,
 	} {
 		var saved savedActivityRecord
-		require.Error(t, saved.decodePreImage(activityJSONDecoder([]byte(data))))
+		stamped := strings.Replace(data, `{"entries":`, `{"previewedAt":"2026-01-01T00:00:00Z","entries":`, 1)
+		require.Error(t, saved.decodePreImage(activityJSONDecoder([]byte(stamped))))
 	}
 }

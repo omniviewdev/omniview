@@ -5,12 +5,14 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -118,6 +120,20 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		recording.observer = r.history.bind(recordCtx, started, evidence)
 	}
 	return recording, nil
+}
+
+func (h *Hub) recordLostPreview(ctx context.Context, plugin string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, cause error) Recording {
+	recording := agentRecording(ctx)
+	if recording == nil {
+		var err error
+		recording, err = h.recorder.Begin(context.WithoutCancel(ctx), plugin, action.Request, presentation, parentID)
+		if err != nil {
+			h.host.Log(ctx, logging.LevelWarn, "Could not record an unknown dry-run outcome", logging.String("pluginID", plugin))
+			return nil
+		}
+	}
+	recordPredispatchFailure(ctx, recording, cause)
+	return recording
 }
 
 func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, input *resourcev2.ActionRequest, retryOf string, origin *access.Origin) (sdkactivity.Record, error) {
@@ -284,8 +300,8 @@ func newOwnedRecording(service *hostactivity.Service, owner string, started sdka
 func (r *ownedRecording) ID() string { return r.id }
 
 // Both native and relay attempts bind to their existing owned row.
-func (r *ownedRecording) bindPreImage(changes []sdkaction.Change) error {
-	if err := r.service.SetActionPreImage(r.owner, r.id, changes); err != nil {
+func (r *ownedRecording) bindPreImage(changes []sdkaction.Change, previewedAt time.Time) error {
+	if err := r.service.SetActionPreImage(r.owner, r.id, changes, previewedAt); err != nil {
 		return resourcev2.NewError("UNAVAILABLE", "The action pre-image could not be saved.")
 	}
 	return nil

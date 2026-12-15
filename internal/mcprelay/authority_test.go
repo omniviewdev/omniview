@@ -122,6 +122,43 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 	}))
 }
 
+func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
+	a, cfg, _, ctx := authorityFixture(t)
+	var group ToolInfo
+	for _, tool := range resourceGroupTools("alpha", "Alpha") {
+		if tool.Group == "action" {
+			group = tool
+			break
+		}
+	}
+	for _, scope := range []Scope{{}, {"alpha", "cluster"}} {
+		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
+	}
+	a.UpdatePolicy(cfg)
+	a.UpdateCatalog([]ToolInfo{group})
+	origin := access.Origin{Kind: "fix", CheckID: "limit", CheckVersion: "1", FindingID: "low", FixID: "raise", EvidenceHash: strings.Repeat("a", 64)}
+	bound, err := a.Bind(actions.WithOrigin(ctx, origin), group, "cluster", []byte(`{}`))
+	require.NoError(t, err)
+	confirm, err := a.Confirm(bound)
+	require.NoError(t, err)
+	require.True(t, confirm)
+	require.NoError(t, a.Approve(bound))
+	require.NoError(t, a.Dispatch(bound, func(call context.Context) error {
+		route := ResourceRoute{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}}
+		binding := ResourceBinding{
+			PluginID: "alpha", Route: route.Route, Type: "items", Operation: opResourceAction, Action: "raise", TypeAction: true,
+			ActionDescriptor: &sdkaction.Descriptor{ID: "raise", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)},
+		}
+		resolved := actionToolInfo(route, binding, "raise")
+		_, required, resolveErr := a.resolveResourceGroup(call, resolved, []byte(`{"input":{"kind":"map","value":{}}}`))
+		require.NoError(t, resolveErr)
+		require.True(t, required, "a group decision cannot approve an exact fix")
+		require.Error(t, a.verifyResolvedResource(call))
+		require.NoError(t, a.approveResolvedResource(call))
+		return a.verifyResolvedResource(call)
+	}))
+}
+
 func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 	confirmation := &sdkaction.Confirmation{Title: "Run check", Message: "Review the target before running.", Label: "Run"}
 	for _, test := range []struct {

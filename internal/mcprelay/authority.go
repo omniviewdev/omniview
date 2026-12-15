@@ -234,7 +234,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
 		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
-	c.confirm = a.cfg.Confirm(tool.PluginID, connection, tool)
+	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain
 	// immutable and share the exact revision used to bind consent.
 	c.config = a.cfg
@@ -292,7 +292,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.target = target
 	c.incarnation = args.incarnation()
 	c.arguments = append([]byte(nil), raw...)
-	c.confirm = a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
+	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	c.watchGeneration(lifetime)
 	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil

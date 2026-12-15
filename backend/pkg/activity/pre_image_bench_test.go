@@ -48,7 +48,7 @@ func BenchmarkFixRunPersist(b *testing.B) {
 	before, err := root.Stat(actionBaselineFile)
 	require.NoError(b, err)
 	for b.Loop() {
-		if err = s.SetActionPreImage(fixOwner, run.ID, changes); err != nil {
+		if err = s.SetActionPreImage(fixOwner, run.ID, changes, preImageInstant()); err != nil {
 			b.Fatal(err)
 		}
 		b.StopTimer()
@@ -69,19 +69,19 @@ func largestPreImage(b *testing.B) []sdkaction.Change {
 	b.Helper()
 	changes := make([]sdkaction.Change, maxPreImageEntries)
 	for i := range changes {
-		changes[i] = sdkaction.Change{Path: fmt.Sprintf("/field/%02d", i), Op: sdkaction.ChangeReplace, Before: `"` + strings.Repeat("x", 210) + `"`, After: "null"}
+		changes[i] = sdkaction.Change{Path: fmt.Sprintf("/field/%02d", i), Op: sdkaction.ChangeReplace, Before: `"` + strings.Repeat("x", 200) + `"`, After: "null"}
 	}
-	image, err := actionPreImage(changes)
+	image, err := actionPreImage(changes, preImageInstant())
 	require.NoError(b, err)
 	encoded, err := json.Marshal(image)
 	require.NoError(b, err)
 	missing := maxPreImageBytes - len(encoded)
 	for i := range changes {
 		grow := min(missing, maxPreImageValue-len(changes[i].Before))
-		changes[i].Before = `"` + strings.Repeat("x", 210+grow) + `"`
+		changes[i].Before = `"` + strings.Repeat("x", 200+grow) + `"`
 		missing -= grow
 	}
-	image, err = actionPreImage(changes)
+	image, err = actionPreImage(changes, preImageInstant())
 	require.NoError(b, err)
 	encoded, err = json.Marshal(image)
 	require.NoError(b, err)
