@@ -14,6 +14,64 @@ Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM
 
 The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
+## Extending the editor from a plugin
+
+Use the host's `CodeEditor` from `@omniviewdev/kit`. Give it a parent with a definite height (for a detail tab, use `fill: true`). The plugin owns the draft, permissions, parsing and actions. The kit owns rendering, keyboard navigation, undo and worker lifetime. Do not bundle Monaco or register providers on a global editor.
+
+| Goal | Public API | What the plugin supplies |
+| --- | --- | --- |
+| Collapse generated sections by default | `presentation.initialFolds` | Stable IDs and complete line ranges. Users can expand them. |
+| Show an ownership or change lens | `presentation.marks` | Gutter ranges, plain-text labels and `exclusive` or `shared` variants. `localChange` adds a change indicator. |
+| Report errors and warnings | `markers`, `diagnostics` | A new array for the checked text. Clear stale results on edits; don't apply late results to a different revision. |
+| Offer YAML or JSON assistance | `schema` | An immutable local JSON Schema. Use fragment-only references (`#…`), not external URLs. Diagnostics do not authorize a write. |
+| Add a query language | `language`, `completion` | `EditorLanguageDefinition` with a line tokenizer, theme roles and optional triggers. Offer completions from memory; `glyph` supplies a `VisualRef`. |
+| Run a command or navigate to text | `onRun`, `onDismiss`, `select` | Command/Ctrl+Enter, Escape outside popups, or a fresh selection object. `select` takes focus; omit it and `autoFocus` for passive views. |
+| Add a lens toggle or review mode | `EditorWorkspace.actions`, `views`, `DiffEditor` | Plugin-owned controls and view state. Keep source mounted but hidden during review. Share `uri`, draft and `onChange` for editable review. |
+
+### Fold a section and annotate a line
+
+This read-only example uses a fixed document so the boundaries are known. `generated` stays visible, its two children collapse, and `replicas` keeps its gutter annotation. The annotation is available from the gutter and the current line's annotation command.
+
+```tsx
+import { CodeEditor, type CodeEditorPresentation } from '@omniviewdev/kit';
+
+const value = 'service: reports\ngenerated:\n  build: 17\n  revision: abc\nreplicas: 2\n';
+const presentation = {
+  documentKey: 'reports/config',
+  value,
+  initialFolds: [
+    { id: 'generated', startLineNumber: 2, endLineNumber: 4, verified: true },
+  ],
+  marks: [
+    { startLineNumber: 5, variant: 'shared', label: 'Release team and autoscaler' },
+  ],
+} satisfies CodeEditorPresentation;
+
+export function ConfigPreview() {
+  return (
+    <CodeEditor uri="reports/config/17.yaml" language="yaml" readOnly
+      accessibleLabel="Reports configuration" value={value} presentation={presentation} />
+  );
+}
+```
+
+For an editable document, pass `value` and `onChange` from the same draft. Derive presentation from an immutable snapshot of that draft. Reuse your existing parse; do not parse on every render. If a slow analysis finishes after an edit, discard it. Never relabel stale coordinates with the new text.
+
+- **Identity:** `uri` identifies a model in a workspace. Change it to replace a draft and its undo history. `documentKey` identifies a logical visit: keep it across clean refreshes, change it for another document. A fold's `id` identifies the same region even when lines move.
+- **Coordinates:** fold and gutter lines are one-based and inclusive. The fold header stays visible. Marker lines and columns are one-based; the end column is exclusive. Selection, completion and token offsets are zero-based UTF-16 code units with exclusive ends. Token offsets are relative to one line; selection and completion offsets are relative to the document.
+- **Trust:** omit `verified` for inferred ranges. The editor then waits for an exact language-region match. For a first-paint fold, supply the range with the initial text and set `verified: true` only after verifying the entire region, including its last line. Skip partial, ambiguous or single-line ranges. Do not hide a neighboring key or a parent's delimiter. Find, selections and user edits take precedence over defaults. Removing a default is not an unfold command.
+- **Privacy:** folds do not remove data. Find, copy and expansion can reveal it. Redact sensitive data before passing text to the editor.
+- **Languages:** use a stable plugin-prefixed ID matching `^[a-z][a-z0-9-]*$`, excluding `text`, `plaintext`, `yaml` and `json`. The first definition wins for the window. Keep tokenizer state immutable; emit ordered, non-overlapping tokens. Custom completions replace a single-line range containing the caret. They do not augment built-in YAML or JSON.
+- **Limits:** gutter annotations are not clickable inline code lenses. There is no public API for arbitrary inline HTML, custom hover widgets, persistent hidden text or raw engine options. Use workspace actions for interactive controls. `DiffEditor` does not take source presentations or custom language definitions.
+
+### Warm an editor without opening it
+
+`CodeEditor.preload()` returns `Promise<void>`. It loads shared code, styles and theme for this window, not a model, language worker, schema or plugin data. It does real main-thread work. Schedule it during idle time only after a readable, editor-capable view becomes likely to need it. Cancel a pending callback on departure. Do not block navigation on it or call it at plugin registration. Loading a plugin's own lazy editor component is separate.
+
+On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts.
+
+In the repository, `src/components/CodeEditor/CodeEditor.examples.tsx` demonstrates tokenization, completions, markers and schemas. `src/components/EditorWorkspace/EditorWorkspace.examples.tsx` demonstrates shared undo with editable review. These are source examples, not plugin imports.
+
 ## Adding a part: add a directory, never edit the root barrel
 
 Parallel pull requests each add a part, so no file may list every part by hand. The public entry and the examples registry are **generated from the part directories**:

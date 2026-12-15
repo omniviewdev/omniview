@@ -384,11 +384,13 @@ export type ChooserPanelProps = {
 
 // @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
+    preload(): Promise<void>;
     supportsPresentation: true;
 };
 
 // @public
 export type CodeEditorInitialFold = {
+    readonly verified?: boolean | undefined;
     readonly id: string;
     readonly startLineNumber: number;
     readonly endLineNumber: number;
@@ -404,7 +406,7 @@ export type CodeEditorMarker = {
     readonly message: string;
 };
 
-// @public (undocumented)
+// @public
 export type CodeEditorPresentation = {
     readonly value: string;
     readonly documentKey: string;

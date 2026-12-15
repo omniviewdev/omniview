@@ -22,7 +22,7 @@ import ts from 'typescript';
 import type * as ThemeCompiler from '../src/themeCompiler.ts';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { outputDirectory } from './outputDirectory.ts';
-import { EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
+import { EDITOR_CORE_FILE, EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
 import { checkPublished, type PublishedManifest } from './published.ts';
 import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from './stylesheet.ts';
 
@@ -174,9 +174,11 @@ if (rootExports.includes('examples') || /^export[^;]*\bexamples\b[^;]*;/m.test(d
 // The editor uses a separate lazy script and stylesheet. An eager asset would charge every kit consumer.
 const editorPath = `dist/${EDITOR_DIRECTORY}`;
 const editorCSS = await readFile(inDist(`${editorPath}/${EDITOR_CSS_NAME}.css`), 'utf8');
-await stat(inDist(`${editorPath}/${EDITOR_RUNTIME_FILE}`));
-if (!rootScript.includes(`import("./${EDITOR_DIRECTORY}/${EDITOR_RUNTIME_FILE}")`)) {
-  problems.push('the root must dynamically import the editor runtime');
+for (const file of [EDITOR_CORE_FILE, EDITOR_RUNTIME_FILE]) {
+  await stat(inDist(`${editorPath}/${file}`));
+  if (!rootScript.includes(`import("./${EDITOR_DIRECTORY}/${file}")`)) {
+    problems.push(`the root must dynamically import ${file}`);
+  }
 }
 
 if (!editorCSS.includes('@layer ov.components') || /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootScript)) {

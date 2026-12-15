@@ -5,6 +5,25 @@ import type * as EditorRuntime from './runtime';
 
 type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: EditorScope, publish: (controls: EditorControls) => void) => EditorSurface<T>;
 
+type LoadedRuntime = { readonly runtime: typeof EditorRuntime; readonly primeFont: () => Promise<void> | undefined };
+let loading: Promise<LoadedRuntime> | undefined;
+
+async function initializeRuntime() {
+  // Separate evaluation tasks give the browser a chance to paint. Static imports
+  // would charge every kit consumer for the editor.
+  await import('monaco-editor/esm/vs/editor/editor.api.js');
+  const runtime = await import('./runtime');
+  const primeFont = await runtime.waitForStyles();
+  return { runtime, primeFont };
+}
+
+export async function loadRuntime() {
+  return loading ??= initializeRuntime().catch((error: unknown) => {
+    loading = undefined;
+    throw error;
+  });
+}
+
 export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create: Create<T>, autoFocus?: boolean) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<EditorSurface<T> | null>(null);
@@ -73,8 +92,7 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
     };
 
     // Wait until this effect survives StrictMode's discarded setup before creating an editor.
-    void import('./runtime').then(async (runtime) => {
-      await runtime.waitForStyles();
+    void loadRuntime().then(({ runtime }) => {
       if (cancelled || !connected.current) {
         return;
       }

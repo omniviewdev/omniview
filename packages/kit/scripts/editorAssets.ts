@@ -2,8 +2,16 @@ import type { Plugin } from 'vite';
 
 export const EDITOR_DIRECTORY = 'editor';
 export const EDITOR_RUNTIME_FILE = 'editorRuntime.js';
+export const EDITOR_CORE_FILE = 'editorCore.js';
+export const EDITOR_CORE_MODULE = 'monaco-editor/esm/vs/editor/editor.api.js';
 export const EDITOR_CSS_NAME = 'editorStyles';
 export const EDITOR_CSS_URL = 'OV_EDITOR_CSS_URL';
+
+// The loader has already imported core before contributions or language chunks run.
+// A second modulepreload link for that dependency downloads the entire core again in WebKit.
+export function editorPreloadDependencies(_file: string, deps: string[]) {
+  return deps.filter((dep) => !/(?:^|\/)editorCore-[^/]+\.js$/.test(dep));
+}
 
 /** Keep the engine and its vendor CSS out of the ordinary kit and examples graph. */
 export function editorRuntimeBoundary(): Plugin {
@@ -12,8 +20,14 @@ export function editorRuntimeBoundary(): Plugin {
     apply: 'build',
     enforce: 'pre',
     resolveId(source, importer) {
-      if (source === './runtime' && importer?.endsWith('/CodeEditor/useEditorSurface.ts')) {
-        return { id: `./${EDITOR_DIRECTORY}/${EDITOR_RUNTIME_FILE}`, external: true };
+      if (importer?.endsWith('/CodeEditor/useEditorSurface.ts')) {
+        if (source === EDITOR_CORE_MODULE) {
+          return { id: `./${EDITOR_DIRECTORY}/${EDITOR_CORE_FILE}`, external: true };
+        }
+
+        if (source === './runtime') {
+          return { id: `./${EDITOR_DIRECTORY}/${EDITOR_RUNTIME_FILE}`, external: true };
+        }
       }
 
       return null;
@@ -25,6 +39,23 @@ export function editorAssets(): Plugin {
   return {
     name: 'ov-kit-editor-assets',
     enforce: 'pre',
+    buildEnd(error) {
+      if (error) {
+        return;
+      }
+
+      const modules = [...this.getModuleIds()];
+      for (const file of [
+        '/monaco-editor/esm/vs/editor/editor.all.js',
+        '/monaco-worker-manager/index.js',
+        '/monaco-yaml/index.js',
+        '/monaco-marker-data-provider/dist/monaco-marker-data-provider.js',
+      ]) {
+        if (!modules.some((id) => id.endsWith(file))) {
+          this.error(`Missing pinned editor module ${file}. Recheck the kit's vendor adaptations.`);
+        }
+      }
+    },
     transform(code, id) {
       // Vendor rules belong to the same layer as other kit parts, below the shell.
       if (id.includes('/node_modules/monaco-editor/') && id.endsWith('.css')) {
@@ -50,6 +81,90 @@ export function editorAssets(): Plugin {
         }
 
         return { code: `@layer ov.components {\n${code}${adjustment}\n}`, map: null };
+      }
+
+      if (id.endsWith('/monaco-editor/esm/vs/editor/editor.all.js')) {
+        // The kit has no providers for these hints, lenses or semantic tokens. It disables
+        // sticky scroll and the minimap, and never requests placeholders or inline suggestions.
+        // Keep the regular suggestion widget, keyboard commands and accessibility controllers.
+        for (const feature of [
+          'codelens/browser/codelensController',
+          'inlayHints/browser/inlayHintsContribution',
+          'parameterHints/browser/parameterHints',
+          'placeholderText/browser/placeholderText.contribution',
+          'sectionHeaders/browser/sectionHeaders',
+          'semanticTokens/browser/documentSemanticTokens',
+          'semanticTokens/browser/viewportSemanticTokens',
+          'stickyScroll/browser/stickyScrollContribution',
+          'suggest/browser/suggestInlineCompletions',
+        ]) {
+          const statement = `import './contrib/${feature}.js';`;
+          if (code.split(statement).length !== 2) {
+            this.error(`Monaco contribution ${feature} changed. Recheck the kit's feature set.`);
+          }
+
+          code = code.replace(statement, '');
+        }
+
+        return { code, map: null };
+      }
+
+      // The kit changes only YAML schema associations. Keep the manager's idle timeout and
+      // restart data, but reconfigure an active worker instead of discarding its mirrors.
+      if (id.endsWith('/monaco-worker-manager/index.js')) {
+        const update = 'createData = newCreateData;\n            stopWorker();';
+        if (code.split(update).length !== 2) {
+          this.error('The YAML worker lifecycle changed. Recheck live schema updates and idle disposal.');
+        }
+
+        return {
+          code: code.replace(update, `createData = newCreateData;
+            if (moduleId !== 'monaco-yaml/yaml.worker') return stopWorker();
+            return worker?.getProxy().then(proxy => proxy.setSchemas(newCreateData.schemas));
+        },
+        get active() {
+            return Boolean(worker);`),
+          map: null,
+        };
+      }
+
+      if (id.endsWith('/monaco-yaml/index.js')) {
+        const update = 'workerManager.updateCreateData(createData);';
+        const reset = 'async doReset(model) {';
+        const validate = 'const diagnostics = await worker.doValidation(String(model.uri));';
+        if ([update, reset, validate].some((part) => code.split(part).length !== 2)) {
+          this.error('The YAML provider changed. Recheck schema updates, validation and model disposal.');
+        }
+
+        return {
+          code: code.replace(update, `const current = createData;
+            const refresh = workerManager.updateCreateData(current);
+            if (refresh) await refresh;
+            if (current !== createData) return;`)
+            .replace(reset, `${reset} if (!workerManager.active) return;`)
+            .replace(validate, `const current = createData;
+              ${validate}
+              if (current !== createData) return;`),
+          map: null,
+        };
+      }
+
+      // Upstream revalidates every Monaco model, including plaintext and JSON. Only validate
+      // this provider's live models, and never publish results from a superseded schema batch.
+      if (id.endsWith('/monaco-marker-data-provider/dist/monaco-marker-data-provider.js')) {
+        const start = 'const doValidate = async (model) => {';
+        const publish = 'if (!model.isDisposed() &&';
+        const revalidate = 'await Promise.all(monaco.editor.getModels().map(doValidate));';
+        if ([start, publish, revalidate].some((part) => code.split(part).length !== 2)) {
+          this.error('The YAML marker provider changed. Recheck revalidation order and model filtering.');
+        }
+
+        return {
+          code: code.replace(start, `let batch = 0;\n${start} const requested = batch;`)
+            .replace(publish, 'if (requested === batch && !model.isDisposed() &&')
+            .replace(revalidate, 'batch++; await Promise.all(Array.from(listeners.keys(), doValidate));'),
+          map: null,
+        };
       }
 
       if (id.endsWith('/monaco-editor/esm/vs/editor/browser/widget/diffEditor/diffEditorViewModel.js')) {
@@ -110,15 +225,22 @@ export function localEditorSchemas(): Plugin {
       const settings = yaml
         ? 'ls.configure({ ...languageSettings, format: Boolean(format2?.enable) });'
         : 'this._languageSettings = createData.languageSettings;';
-      const source = yaml ? 'languageSettings' : 'createData.languageSettings';
-      const detached = `...${source}, schemas: ${source}.schemas?.map(entry => ({ ...entry, schema: structuredClone(entry.schema) }))`;
+      const detached = '...createData.languageSettings, schemas: createData.languageSettings.schemas?.map(entry => ({ ...entry, schema: structuredClone(entry.schema) }))';
       const hintsRemoved = sections.join(yaml ? 'void 0;' : '(void 0)');
       if (hintsRemoved.split(settings).length !== 2) {
         this.error(`The editor language settings code changed in ${file}. Recheck schema root isolation.`);
       }
 
       const local = hintsRemoved.replace(settings, yaml
-        ? `ls.configure({ ${detached}, format: Boolean(format2?.enable) });`
+        ? `const setSchemas = schemas => {
+            ls.configure({
+              ...languageSettings,
+              schemas: schemas.length < 2 ? schemas : schemas.map(entry => ({ ...entry, schema: structuredClone(entry.schema) })),
+              format: Boolean(format2?.enable)
+            });
+          };
+          setSchemas(languageSettings.schemas);
+          delete languageSettings.schemas;`
         : `this._languageSettings = { ${detached} };`);
       if (!yaml) {
         return { code: local, map: null };
@@ -127,12 +249,17 @@ export function localEditorSchemas(): Plugin {
       // The YAML server caches parsed documents by URI even after Monaco drops their mirrors.
       // Bound that cache to the current mirror set; the worker itself has an upstream idle timeout.
       const mirrorList = 'const models = ctx.getMirrorModels();';
-      if (local.split(mirrorList).length !== 2 || !local.includes('var yamlDocumentsCache = new YamlDocuments();')) {
+      const reset = 'resetSchema: ls.resetSchema,';
+      if (local.split(mirrorList).length !== 2 || local.split(reset).length !== 2 || !local.includes('var yamlDocumentsCache = new YamlDocuments();')) {
         this.error(`The editor YAML document cache changed in ${file}. Recheck disposal of parsed documents.`);
       }
 
       return {
-        code: local.replace(mirrorList, `${mirrorList}
+        code: local.replace(reset, `setSchemas,
+          resetSchema(uri) {
+            yamlDocumentsCache.cache.delete(uri);
+            return ls.resetSchema(uri);
+          },`).replace(mirrorList, `${mirrorList}
           if (yamlDocumentsCache.cache.size > models.length) {
             const live = new Set(models.map(model => String(model.uri)));
             for (const resource of yamlDocumentsCache.cache.keys()) {
