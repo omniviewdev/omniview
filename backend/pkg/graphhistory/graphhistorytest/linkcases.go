@@ -28,15 +28,7 @@ type LinkCase struct {
 	Plan string
 }
 
-// The sentences of the seam kit that the cases name and that only the seam v2 branch of graph G3 has so far. They are read from its working tree
-// of Dec 14. Once G3 PR 1 merges the kit has them, a case that names one is covered by it, and the test says so: if the kit then lacks one of them,
-// PR 1 renamed it, and this list is changed with the rename.
-//
-//nolint:gochecknoglobals // read-only table data
-var seamV2Sentences = []string{
-	sentenceLinkLasts, sentenceKeysEnd, sentenceRuleJoins, sentenceRuleEvidence, sentenceRuleSense,
-}
-
+// The sentences of the seam kit that the cases name.
 const (
 	sentenceLinkLasts    = "keys: a link lasts while both of its keys are carried"
 	sentenceKeysEnd      = "keys: a resource that is recreated or removed ends its keys, and the links they made"

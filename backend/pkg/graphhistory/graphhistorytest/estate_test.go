@@ -91,9 +91,9 @@ func TestEstateHoldsWhatTheKubernetesPluginHasAndWhatTheAWSPluginListed(t *testi
 	}
 }
 
-// keyValue reads a value that a path of a body holds as the normalizer of its kind gives it, which is how the data of the estate says what each
+// bodyKeyValue reads a value that a path of a body holds as the normalizer of its kind gives it, which is how the data of the estate says what each
 // end of a link holds. The normalizers of the SDK (graph G5b) replace these, and the data does not change: these are what the values were made with.
-func keyValue(kind, raw string) (string, bool) {
+func bodyKeyValue(kind, raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	switch kind {
 	case KeyARN, KeyVPCID, KeyELBDNS:
@@ -150,8 +150,8 @@ func readKeys(t *testing.T, estate *Estate, id, kind, fieldPath, split string) [
 	var body any
 	require.NoError(t, json.Unmarshal(resource.Body, &body), id)
 	var values []string
-	for _, raw := range fieldValues(body, KeyField{Plugin: resource.Plugin, Type: resource.Type, Path: fieldPath, Kind: kind, Reference: false, Split: split}) {
-		if value, ok := keyValue(kind, raw); ok {
+	for _, raw := range fieldValues(body, KeyField{Plugin: resource.Plugin, Type: resource.Type, Path: fieldPath, Kind: kind, Relationship: "", Split: split}) {
+		if value, ok := bodyKeyValue(kind, raw); ok {
 			values = append(values, value)
 		}
 	}
