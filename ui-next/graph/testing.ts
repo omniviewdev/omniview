@@ -29,7 +29,7 @@ import type {
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
 import type { PageMemory } from '../page';
-import type { ConnectionsState } from '../plugins/host/connections';
+import type { ConnectionsState, ConnectOutcome } from '../plugins/host/connections';
 import type { HostConnection } from '../plugins/host/connections';
 import type { RecordedState } from '../shell/settings/model/recordedConnections';
 import { recordedState } from '../shell/settings/model/testing';
@@ -384,6 +384,8 @@ export const connection = (key: string, state: HostConnection['state'] = 'connec
 export function fakeConnections(initial: readonly HostConnection[] = [connection(CONNECTION)]) {
   let state: ConnectionsState = { loaded: true, failed: false, connections: initial };
   const listeners = new Set<() => void>();
+  /** The starts the page asked for, each ended by the test with what the host answered. */
+  const starts: Array<{ readonly plugin: string; readonly key: string; readonly end: (outcome: ConnectOutcome) => void }> = [];
   return {
     source: {
       getSnapshot: () => state,
@@ -393,7 +395,12 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
           listeners.delete(listener);
         };
       },
+      connect: async (plugin: string, key: string) =>
+        new Promise<ConnectOutcome>((resolve) => {
+          starts.push({ plugin, key, end: resolve });
+        }),
     },
+    starts,
     set: (next: Partial<ConnectionsState>) => {
       state = { ...state, ...next };
       for (const listener of [...listeners]) {

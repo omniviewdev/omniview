@@ -643,7 +643,15 @@ export const ACCESS = {
   file: { icon: 'triangle-alert', title: 'History unavailable', description: 'The file that holds it couldn’t be opened. Nothing was changed. Omniview tries again each time it starts.' },
   // graph-history: remove at publication
   notInBuild: { icon: 'history', title: 'Not in this build', description: 'This version doesn’t include resource history, so there is nothing to show.' },
-  notConnected: { icon: 'unplug', title: 'Not connected', description: 'History is read while the connection is connected. Connect it to see how its resources changed.' },
+  notConnected: {
+    icon: 'unplug',
+    title: 'Not connected',
+    description: 'History is read while the connection is connected. Connect it to see how its resources changed.',
+    connect: 'Connect',
+    connecting: 'Connecting',
+    failedTitle: 'Could not connect',
+    failed: 'The connection did not start. Nothing was changed.',
+  },
   starting: { icon: 'clock', title: 'Starting', description: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page reads again when the host says what it records has changed.' },
   clearing: { icon: 'loader-circle', title: 'Clearing', description: 'A person chose to clear this history. Nothing is read from it until the host has deleted what was recorded, a little at a time. Then recording goes on. This page reads again when the host says what it records has changed.' },
   unrecordable: {

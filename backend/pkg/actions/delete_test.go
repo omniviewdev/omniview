@@ -111,6 +111,37 @@ func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 	})
 }
 
+func TestAWindowHasOneDeletionQuestionPendingAtATime(t *testing.T) {
+	newKey := func(owner invocation.Principal) deleteFlightKey {
+		token, err := parseDeleteToken(strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString())
+		require.NoError(t, err)
+		return deleteFlightKey{owner: owner, plugin: "provider", token: token}
+	}
+	begin := func(flights *deleteFlights, key deleteFlightKey) error {
+		_, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		return flights.begin(t.Context(), key, cancel)
+	}
+	var flights deleteFlights
+	window := invocation.NewScope(invocation.KindWindow).Principal()
+	first := newKey(window)
+	require.NoError(t, begin(&flights, first))
+
+	// The second request is refused as it arrives, whichever token it carries, and leaves no entry that would hold a place of its own.
+	second := newKey(window)
+	require.Equal(t, "CONFLICT", resourcev2.ErrorCode(begin(&flights, second)))
+	require.NotContains(t, flights.entries, second)
+
+	// Another window asks its own question.
+	require.NoError(t, begin(&flights, newKey(invocation.NewScope(invocation.KindWindow).Principal())))
+
+	// A question that was answered (committed) or withdrawn frees the window.
+	require.NoError(t, flights.commit(t.Context(), first))
+	require.NoError(t, begin(&flights, second))
+	require.NoError(t, flights.withdraw(second))
+	require.NoError(t, begin(&flights, newKey(window)))
+}
+
 func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
 	const nonce = "cd7a4fbd-3a6f-4679-8104-0224137abf5c"
 	for _, malformed := range []string{

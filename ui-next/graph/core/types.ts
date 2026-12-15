@@ -75,7 +75,17 @@ export type Timers = {
 // ---- What the model tells the view ----
 
 /** One connection of the window, as the page offers it. */
-export type Choice = { readonly plugin: string; readonly key: string; readonly name: string; readonly connected: boolean; readonly recorded: boolean };
+export type Choice = {
+  readonly plugin: string;
+  readonly key: string;
+  readonly name: string;
+  readonly connected: boolean;
+  /** A start of the connection is running, here or in another window. */
+  readonly connecting: boolean;
+  /** The last start failed: the host's one line for it, empty when it gave none. Absent when the connection did not fail. */
+  readonly failure: string | undefined;
+  readonly recorded: boolean;
+};
 
 /** What the page knows of the window's connections: the ones it can offer, and the one it is about. */
 export type ConnectionsView =
