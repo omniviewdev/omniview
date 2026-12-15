@@ -5,12 +5,14 @@ import {
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
 import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit';
+import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
 import { actionOf, contributedOffers, declaredPoints, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
+export type { Arrangement };
 
 type ExtensionPair = { readonly point: string; readonly offer: string };
 
@@ -40,6 +42,8 @@ export type ExtensionOutlet = {
   readonly subject: string;
   readonly connection?: string;
   readonly scopeKey?: string;
+  /** What a person's arrangement is filed under (`setArrangement`): an opaque key the placer sets and the authority never parses. Without one the placement shows what is offered in the host's order. */
+  readonly place?: string;
   readonly context: unknown;
 };
 
@@ -82,9 +86,13 @@ type PointSnapshot = {
   readonly owner: Published | undefined;
   readonly bindings: readonly ExtensionBinding[];
   readonly rows: ReadonlyMap<string, Row>;
+  /** The rows in the host's order: `bindings` as rows. */
+  readonly list: readonly Row[];
   /** The edges that fit the owner's protocol and lie beyond their contributor's window (the placement's `edgeWindow`): no row of theirs can ever be eligible. */
   readonly limited: ReadonlySet<string>;
 };
+/** What a person arranged at one place, with the rows of each point as that place takes them: made once for each snapshot, and with the arrangement that is replaced when it changes. */
+type Held = Arranged & { readonly views: WeakMap<PointSnapshot, readonly Row[]> };
 type Lease = {
   readonly token: ExtensionPlacement;
   readonly holder: Record<string, unknown>;
@@ -203,10 +211,12 @@ export const sameSwitches = (a: ExtensionSwitches, b: ExtensionSwitches): boolea
   a.enabled === b.enabled && a.disabled.size === b.disabled.size && [...a.disabled].every(offer => b.disabled.has(offer));
 
 const NO_BINDINGS: readonly ExtensionBinding[] = Object.freeze([]);
-const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), limited: new Set() };
+const NO_ROWS: readonly Row[] = Object.freeze([]);
+const EMPTY_POINT: PointSnapshot = { declared: undefined, owner: undefined, bindings: NO_BINDINGS, rows: new Map(), list: NO_ROWS, limited: new Set() };
 // What one contributor can place at one point, and how much a surface shows in all, so that no plugin hides another's offers behind its own or fills a surface (`extension-runtime-v1.md`, "Bounds", "Visible fan-out"), is the placement's `caps` in the
-// placement catalogue (`placements.v1.json`): a contributor's first `edgeWindow` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions hold, and that a menu's destination screen allows, a placement shows at most
-// `contributor` of its kind and `surface` in all. The limit comes after the conditions, so an offer that does not apply to what the person is looking at takes no place.
+// placement catalogue (`placements.v1.json`): a contributor's first `edgeWindow` bindings, in ASCII order of the qualified offer ID, are considered, and of those whose conditions hold, that a menu's destination screen allows and that the person did not hide, in the
+// person's order where the placement is `orderable` and else the host's, a placement shows at most `contributor` of its kind and `surface` in all. The limit comes after the conditions and the hiding, so an offer that does not apply to what the person is looking at, or that
+// they hid, takes no place.
 /** What the catalogue says of an offer that a person turned off, and of every offer while they turned all of them off. */
 const OFFER_OFF = 'Turned off on the Extensions page.';
 const ALL_OFF = 'All extensions are turned off.';
@@ -260,6 +270,8 @@ export class ExtensionAuthority {
   #scheduled = false;
   /** What a person turned off: nothing, until `setSwitches` is told. `undefined`: not known yet (`awaitSwitches`), and no contribution is placed until it is. */
   #switches: ExtensionSwitches | undefined = { enabled: true, disabled: new Set() };
+  /** What a person arranged, by the `place` of the placements it is for (`setArrangement`): kept whether or not a placement of that place stands, and whether or not anything offered there is known. */
+  readonly #arrangements = new Map<string, Held>();
   /** The plugins that run and could publish extensions while the host reads none of any (`setNotRead`). */
   #notRead: readonly NotRunning[] = [];
 
@@ -416,6 +428,79 @@ export class ExtensionAuthority {
     // The catalogue is made from the index of sources and edges, so it changes even when no point of it was ever read.
     this.#changed();
     this.#refresh(new Set(this.#cache.keys()));
+  }
+
+  /**
+   * What a person arranged at one place (`ExtensionOutlet.place`): the offers they ordered, which come first in the order given, and the offers they hid, which are not selected and are never a demand. Where the catalogue says a placement is not `orderable`, or not `hideable`, that part does
+   * nothing there, whatever the caller says; with no `place` there is no arrangement. An ID that nothing offers is ignored, and stays until the arrangement is replaced, so that an offer that arrives later is arranged as soon as it is here. `undefined` is no arrangement, and so is one that
+   * orders and hides nothing. The same arrangement again is nothing.
+   * An arrangement is a view over the rows of a point, never a rebuild of them: bindings and rows keep their identity, which keys the diagnostics and the code loaded for them, and an offer that is hidden and shown again is the same binding with nothing to read again. The leases of the place
+   * (and only theirs) select again: a demand of an offer that is hidden ends as a withdrawn offer's does, and one that the order pushes beyond a cap ends as a demand does that a sibling pushes beyond it. Whoever draws them is told as it is told of any other change to what a point shows
+   * (`subscribePoint`, `subscribeSlots`), and the catalogue is not: `subscribeCatalogue` listeners are not called, `catalogue()` is the same object, and a hidden offer is still `active` in it, for it is turned off on the Extensions page and nowhere else.
+   */
+  setArrangement(place: string, next: Arrangement | undefined): void {
+    if (this.#disposed) {
+      return;
+    }
+
+    const before = this.#arrangements.get(place);
+    const after = arranged(next);
+    const reordered = !sameOrder(before, after);
+    const rehidden = !sameHidden(before, after);
+    if (!reordered && !rehidden) {
+      return;
+    }
+
+    if (after) {
+      this.#arrangements.set(place, { ...after, views: new WeakMap() });
+    } else {
+      this.#arrangements.delete(place);
+    }
+
+    const leases = [...this.#leases.values()].filter(lease => {
+      const { orderable, hideable } = PLACEMENTS[lease.outlet.placement];
+      return lease.outlet.place === place && ((reordered && orderable) || (rehidden && hideable));
+    });
+    const abort: AbortController[] = [];
+    const checkVisibility: Demand[] = [];
+    for (const lease of leases) {
+      lease.version++; // What a selection that is in the middle of its reads was told no longer holds.
+      const snapshot = this.#cache.get(lease.token.point);
+      const view = snapshot && this.#view(lease, snapshot);
+      for (const demand of lease.demands.values()) {
+        if (this.#hidden(lease, demand.row.binding.offer)) {
+          this.#retire(demand, abort);
+        } else if (view && this.#crowdable(lease, view, demand.row)) {
+          checkVisibility.push(demand);
+        }
+      }
+    }
+
+    // A demand that the order pushed beyond a cap is gone, as one that a sibling pushed is, before anything reentrant hears of any of them.
+    for (const demand of checkVisibility) {
+      if (demand.token && !demand.checking) {
+        this.current(demand.token);
+      }
+    }
+
+    for (const controller of abort) {
+      controller.abort();
+    }
+
+    const notify = new Set<() => void>();
+    for (const lease of leases) {
+      for (const listener of this.#listeners.get(lease.token.point) ?? []) {
+        notify.add(listener);
+      }
+    }
+
+    if (leases.length) {
+      this.#slotsChanged();
+    }
+
+    for (const listener of notify) {
+      listener();
+    }
   }
 
   /** Static catalogue data only. Absence, a declaration or an empty point is never an activation request. */
@@ -765,7 +850,8 @@ export class ExtensionAuthority {
     const row = this.#cache.get(token.point)?.rows.get(binding.offer);
     const menuScreen = typeof qualification === 'function' ? qualification : undefined;
     const updatedView = typeof qualification === 'function' ? undefined : qualification;
-    if (!lease || row?.binding !== binding || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
+    // A hidden offer is never a demand: nothing is retired, read or called for it.
+    if (!lease || row?.binding !== binding || this.#hidden(lease, binding.offer) || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
       return undefined;
     }
 
@@ -915,6 +1001,7 @@ export class ExtensionAuthority {
   dispose(): void {
     this.#disposed = true;
     this.clearSources();
+    this.#arrangements.clear();
     this.#listeners.clear();
     this.#cache.clear();
     this.#stopDiagnostics();
@@ -1081,8 +1168,9 @@ export class ExtensionAuthority {
       return before;
     }
 
-    const bindings = rows.size ? Object.freeze([...rows.values()].map(row => row.binding)) : NO_BINDINGS;
-    return { declared, owner, rows, bindings, limited };
+    const list = rows.size ? Object.freeze([...rows.values()]) : NO_ROWS;
+    const bindings = rows.size ? Object.freeze(list.map(row => row.binding)) : NO_BINDINGS;
+    return { declared, owner, rows, bindings, list, limited };
   }
 
   #refresh(dirty: ReadonlySet<string>): void {
@@ -1111,14 +1199,16 @@ export class ExtensionAuthority {
       for (const lease of this.#placements.get(point) ?? []) {
         if (lease.owner !== next.owner) {
           this.#close(lease, abort);
-        } else {
+        } else if (lease.demands.size) {
+          // In the order this placement takes them, which is the person's where they arranged it: an earlier sibling is one that comes before in that order.
+          const now = this.#view(lease, next);
+          const was = this.#view(lease, before);
           for (const [binding, demand] of lease.demands) {
             if (next.rows.get(binding.offer) !== demand.row) {
               this.#retire(demand, abort);
             } else {
-              const rank = next.bindings.indexOf(binding);
-              if (rank >= PLACEMENTS[lease.outlet.placement].caps.surface &&
-                next.bindings.some((candidate, index) => index < rank && candidate !== before.bindings[index])) {
+              const rank = now.indexOf(demand.row);
+              if (rank >= PLACEMENTS[lease.outlet.placement].caps.surface && now.some((candidate, index) => index < rank && candidate !== was[index])) {
                 checkVisibility.push(demand);
               }
             }
@@ -1198,13 +1288,13 @@ export class ExtensionAuthority {
       return undefined;
     }
 
+    if (this.#hidden(lease, row.binding.offer)) {
+      return undefined;
+    }
+
     // Do not inspect a sibling's predicates unless they could put this selection beyond a cap.
-    const { placement } = lease.outlet;
-    const { caps } = PLACEMENTS[placement];
-    if (snapshot.bindings.indexOf(row.binding) >= caps.surface || this.#sourceRank(snapshot, row) >= caps.contributor) {
-      if (!this.#select(lease, snapshot, demand.menuScreen, current, row)?.includes(row)) {
-        return undefined;
-      }
+    if (this.#crowdable(lease, this.#view(lease, snapshot), row) && !this.#select(lease, snapshot, demand.menuScreen, current, row)?.includes(row)) {
+      return undefined;
     }
 
     const { menuScreen } = demand;
@@ -1212,14 +1302,14 @@ export class ExtensionAuthority {
   }
 
   /**
-   * The rows a placement shows, in the order the host takes them: those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. It stops after `stop` when only its fate is wanted,
+   * The rows a placement shows, in the order it takes them (`view`): those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. It stops after `stop` when only its fate is wanted,
    * and answers nothing once the placement is not current.
    */
   #select(lease: Lease, snapshot: PointSnapshot, menuScreen: MenuScreen | undefined, current: () => boolean, stop?: Row): Row[] | undefined {
     const { caps } = PLACEMENTS[lease.outlet.placement];
     const shown: Row[] = [];
     const taken = new Map<Source, number>();
-    for (const row of snapshot.rows.values()) {
+    for (const row of this.#view(lease, snapshot)) {
       if (matchesExtension(row.rule, lease.outlet.context, current) && accepted(row.binding, menuScreen)) {
         const count = taken.get(row.peer.source) ?? 0;
         if (count < caps.contributor) {
@@ -1241,9 +1331,9 @@ export class ExtensionAuthority {
   }
 
   /** How many rows of the same contributor come before this one. */
-  #sourceRank(snapshot: PointSnapshot, row: Row): number {
+  #sourceRank(view: readonly Row[], row: Row): number {
     let rank = 0;
-    for (const other of snapshot.rows.values()) {
+    for (const other of view) {
       if (other === row) {
         break;
       }
@@ -1254,6 +1344,42 @@ export class ExtensionAuthority {
     }
 
     return rank;
+  }
+
+  /** Whether a cap could leave this row out of `view`: as many rows as the surface shows, or as many of its contributor as one contributor may show, come before it. Only then does what the siblings' conditions say matter. */
+  #crowdable(lease: Lease, view: readonly Row[], row: Row): boolean {
+    const { caps } = PLACEMENTS[lease.outlet.placement];
+    return view.indexOf(row) >= caps.surface || this.#sourceRank(view, row) >= caps.contributor;
+  }
+
+  /**
+   * The rows of a point as the placement of a lease takes them, in the order that every cap is counted in (`select`, `crowdable`, and the rechecks of `refresh` and `setArrangement`), so that what a placement lists and what it lets begin cannot disagree: the host's order, `list`, unless a person
+   * arranged this place and the catalogue lets them (`arrangedView`). A hidden row is not in it. Made once for each snapshot and arrangement. The catalogue (`build`) is made for no one place and is never given a person's order.
+   */
+  #view(lease: Lease, snapshot: PointSnapshot): readonly Row[] {
+    const { place, placement } = lease.outlet;
+    const held = place === undefined ? undefined : this.#arrangements.get(place);
+    if (!held) {
+      return snapshot.list;
+    }
+
+    const flags = PLACEMENTS[placement];
+    if (!flags.orderable && !flags.hideable) {
+      return snapshot.list;
+    }
+
+    let view = held.views.get(snapshot);
+    if (!view) {
+      held.views.set(snapshot, view = arrangedView(snapshot.list, row => row.binding.offer, held, flags));
+    }
+
+    return view;
+  }
+
+  /** Whether a person hid an offer where the placement of a lease is drawn, and the catalogue lets them hide it there. */
+  #hidden(lease: Lease, offer: string): boolean {
+    const { place, placement } = lease.outlet;
+    return place !== undefined && PLACEMENTS[placement].hideable && this.#arrangements.get(place)?.hidden.has(offer) === true;
   }
 
   /** The names of a binding that is still admitted, and nothing for one that is not: the late answer of a replaced load is nobody's. */
@@ -1391,7 +1517,7 @@ export class ExtensionAuthority {
     for (const point of [...this.#points.keys()].sort()) {
       const published = this.#points.get(point)!;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
-      for (const name of [...edges.keys()].sort()) {
+      for (const name of [...edges.keys()].sort(hostOrder)) {
         const peer = edges.get(name)!;
         const mismatch = this.#mismatch(peer, published);
         if (mismatch !== undefined && this.#off(name) === undefined) {
@@ -1416,7 +1542,8 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
       const entries: CatalogueEntry[] = [];
-      for (const name of [...edges.keys()].sort()) {
+      // The host's order and no one person's: the catalogue is made for no one place.
+      for (const name of [...edges.keys()].sort(hostOrder)) {
         const peer = edges.get(name)!;
         const contributor = nameOf(peer.source);
         const who = `${contributor} › ${said(peer.edge.offer.label)}`;
@@ -1489,7 +1616,7 @@ export class ExtensionAuthority {
       const ownerId = point.slice(0, point.indexOf('/'));
       const owner = this.#sources.get(ownerId);
       const edges = this.#edges.get(point)!;
-      for (const name of [...edges.keys()].sort()) {
+      for (const name of [...edges.keys()].sort(hostOrder)) {
         const peer = edges.get(name)!;
         const off = this.#off(name);
         waiting.push(off === undefined
