@@ -62,7 +62,7 @@ import type {
 // names of the types (the plugin's catalog), the neighbourhood, the coverage and the changes for the axis, the versions of the selected resource, and the finder.
 //
 // FOLLOWING LIVE. A graph that shows now is read again when the host says that the history of the connection changed (the `data` of its signal, through the window's follower), and on no other cause: no timer reads the history. Each part of the page that is
-// kept current (the neighbourhood, the changes and the coverage of the axis, the versions of the selected resource and of the History view, what is recorded in the Query view) reads again once a signal has come since its last read began and none of its reads
+// kept current (the neighbourhood, the changes and the coverage of the axis while it is shown, the versions of the selected resource and of the History view, what is recorded in the Query view and on the map, the finder's list while it is drawn) reads again once a signal has come since its last read began and none of its reads
 // is in flight, so that any number of signals while a read is in flight is one more read, and never a pile. A page that is not told (the follower says it is not live, or the page is hidden and so holds nothing) reads nothing again, and reads once when it is told,
 // for what came while it was not. What the host records of the connection (the `recording` of its signal) is asked again when the host says so, which is how a history that is starting, or was cleared, is found out. The page's instant while it follows now is the instant
 // the last answer says it is complete up to (`settled`), or the clock when it names none: it moves when the page reads, and never by itself.
@@ -81,6 +81,8 @@ export const FIND_PAGE = 50;
 export const FIND_MOST = 500;
 /** The pages the finder reads on its own for one search while the history keeps stopping before it has looked through everything and the pages hold few matches: past that it stops, says so, and waits for the person to ask it to keep looking. */
 export const FIND_ROUND_PAGES = 8;
+/** The most matches one read of a find holds: the history's own bound on a page. A signal reads the list again, from its start, in one read of as many matches as the list shows, so a list longer than this is cut back to it and the person asks for the rest again. */
+export const FIND_READ = 250;
 /** The versions of a resource the History view reads in a page. */
 export const HISTORY_PAGE = 50;
 /** The terminal action runs for one resource incarnation read in a page. */
@@ -434,6 +436,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** The cursor of the page the finder asks for (empty: the first), and the one the last page gave for the page after it. */
   let finderCursor = '';
   let finderNext = '';
+  /** What the list the finder holds was last read with (its search, the page it asked for and the retries), or nothing: the list that a signal asks for again, where a page that is not held is asked for as it is. */
+  let finderHeld = '';
   /** The pages the finder has read since the person last asked for the search or for more of it, and how many matches they brought: what decides whether it reads the next page on its own. */
   let finderRound = { pages: 0, gained: 0 };
   /** The page being read is one the finder asked for by itself. */
@@ -1347,7 +1351,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const syncAxis = (access: Access): void => {
-    if (access.kind !== 'ready' || request.resource === undefined || request.view !== 'explore') {
+    // The axis collapsed to its readout draws no bars and no bands, so a page that shows now reads nothing for it, for a signal or at all: each part is read once when the axis is shown. A time in the past is not read again for a signal, and its bands are the banner's and the
+    // canvas's too, so they are read while the axis is collapsed and its bars are not (below).
+    if (access.kind !== 'ready' || request.resource === undefined || request.view !== 'explore' || (ui.axisHidden && request.at === undefined)) {
       coverageLane.stop();
       changesLane.stop();
       coverage = IDLE_COVERAGE;
@@ -1388,7 +1394,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       held = undefined;
     }
 
-    if (held === undefined) {
+    if (ui.axisHidden) {
+      // Collapsed on a time in the past: the bands are read below, the bars are not drawn.
+      changesLane.stop();
+      changes = IDLE_CHANGES;
+    } else if (held === undefined) {
       // A whole read of what was held is asked again by the next signal. So is one that failed, or that the host was not reading the kind for just now and that waits: for any signal the page is told of.
       const unanswered = changes.read === readId && (changes.state === 'failed' || (changes.state === 'loading' && !changesLane.busy()));
       if ((changes.state === 'ready' && (again || moved)) || (unanswered && told && signals > turn.seen)) {
@@ -1535,6 +1545,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       findLane.stop();
       finderResults = { kind: 'idle' };
       finderBase = '';
+      finderHeld = '';
       finderCursor = '';
       finderRound = { pages: 0, gained: 0 };
       finderAuto = false;
@@ -1553,9 +1564,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       finderBase = '';
+      finderHeld = '';
       finderCursor = '';
       finderRound = { pages: 0, gained: 0 };
       finderAuto = false;
+      return;
+    }
+
+    // The finder is drawn beside the graph and beside the History view. In the Query view the list of what is recorded is drawn in its place, and while two times are compared the changes between them are: nothing is read for a list that is not drawn, and what it holds is read again when it is.
+    if (request.view === 'query' || request.compare !== undefined) {
+      findLane.stop();
       return;
     }
 
@@ -1570,36 +1588,50 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finderAuto = false;
     }
 
-    // A search that was refused or failed, or whose next page was, is asked again for the next signal.
-    const key = startable(rereads.find, findLane, [base, finderCursor, retries.finder], finderResults.kind === 'failed' || (finderResults.kind === 'ready' && finderResults.more.kind === 'failed') ? 'failed' : 'nothing', told);
+    // What the list holds is the read of this search, of the page last asked for and of the retries. That read is asked for again when the host says the history changed and the page shows now: a list of a time in the past does not change with it. A search that was refused or failed, or whose
+    // next page was, is asked again for the next signal. A page that is not held (another search, the next page) is asked for as it is.
+    const parts = [base, finderCursor, retries.finder];
+    const held = JSON.stringify(parts);
+    const holds = finderResults.kind === 'ready' && finderResults.more.kind !== 'failed' && finderHeld === held;
+    const failed = finderResults.kind === 'failed' || (finderResults.kind === 'ready' && finderResults.more.kind === 'failed');
+    const key = startable(rereads.find, findLane, parts, holds ? 'shown' : failed ? 'failed' : 'nothing', told && request.at === undefined);
     if (key === undefined) {
       return;
     }
 
-    const before = finderCursor !== '' && finderResults.kind === 'ready' ? finderResults : undefined;
-    finderResults = before === undefined ? { kind: 'loading' } : { ...before, more: finderAuto ? { kind: 'looking', pages: finderRound.pages } : { kind: 'reading' } };
-    findLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, type, prefix: finderQuery, at: request.at ?? '', limit: FIND_PAGE, cursor: finderCursor, includeRemoved: removed }, (outcome) => {
+    // A read again is the search from its first match, in one read as long as the list is (at most what one read holds), whatever pages the person had read: what is drawn stays until it answers, and its next page is the one that answer gives.
+    const again = holds;
+    const listed = finderResults.kind === 'ready' ? finderResults.found.length : 0;
+    const before = !again && finderCursor !== '' && finderResults.kind === 'ready' ? finderResults : undefined;
+    if (!again) {
+      finderResults = before === undefined ? { kind: 'loading' } : { ...before, more: finderAuto ? { kind: 'looking', pages: finderRound.pages } : { kind: 'reading' } };
+    }
+
+    const asked = { target: { pluginID: request.plugin, route: { connection: request.connection } }, type, prefix: finderQuery, at: request.at ?? '', limit: again ? Math.min(FIND_READ, Math.max(FIND_PAGE, listed)) : FIND_PAGE, cursor: again ? '' : finderCursor, includeRemoved: removed };
+    findLane.start(key, asked, (outcome) => {
       finderAuto = false;
       if (outcome.ok) {
         const page = outcome.answer;
         const found = [...(before?.found ?? []), ...foundOf(page)];
         const scanCut = page.truncation.causes.includes('scan');
         finderNext = page.next;
-        finderRound = { pages: finderRound.pages + 1, gained: finderRound.gained + page.matches.length };
+        finderHeld = held;
+        finderRound = again ? { pages: 1, gained: found.length } : { pages: finderRound.pages + 1, gained: finderRound.gained + page.matches.length };
         const more = moreOf(page.next, found.length);
-        // A page that the history's bound on its work ended holds few matches or none, and has a next: the finder reads the next page by itself, up to a few, so that nobody presses a button for each one; then it stops and says so.
-        const goOn = more.kind === 'available' && scanCut && finderRound.gained < FIND_PAGE && finderRound.pages < FIND_ROUND_PAGES;
+        // A page that the history's bound on its work ended holds few matches or none, and has a next: the finder reads the next page by itself, up to a few, so that nobody presses a button for each one; then it stops and says so. A read again is one read, and says that it was cut.
+        const goOn = !again && more.kind === 'available' && scanCut && finderRound.gained < FIND_PAGE && finderRound.pages < FIND_ROUND_PAGES;
         finderResults = { kind: 'ready', found, more: goOn ? { kind: 'looking', pages: finderRound.pages } : more, coverage: page.coverage, scanCut, pages: finderRound.pages };
         if (goOn) {
           finderCursor = page.next;
           finderAuto = true;
-          sync();
         }
-      } else {
+      } else if (!again) {
         const problem = problemOf(outcome.error);
         finderResults = before === undefined ? { kind: 'failed', problem } : { ...before, more: { kind: 'failed', problem } };
       }
 
+      // A read again that fails leaves the list: the next signal asks again. A signal that came while this read ran is one more read, which `sync` starts.
+      sync();
       emit();
     });
   };
@@ -1845,6 +1877,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const only = open.length === 1 ? open[0] : undefined;
     if (only !== undefined) {
       request = { ...request, plugin: only.plugin, connection: only.key };
+      // The page follows the connection it now shows, as it does when the person chooses it: nothing else tells the host that this window reads it.
+      follow();
       writeRoute(paramsOf(request), 'replace');
     }
   };
@@ -1910,6 +1944,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     finderBase = '';
+    finderHeld = '';
     finderCursor = '';
     finderNext = '';
     versions = { kind: 'idle' };

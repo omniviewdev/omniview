@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Activity, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '@omniviewdev/kit';
@@ -14,7 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
-import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
+import { actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, PLUGIN, recording, REQUEST, settle, version, versions, type FakeHistory, type FakeKinds } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -70,6 +70,7 @@ const windowTimers: GraphPageDeps['timers'] = {
 
 type Mounted = {
   readonly history: FakeHistory;
+  readonly kinds: FakeKinds;
   readonly follower: FollowerDouble;
   readonly container: HTMLElement;
   /** Shows or hides the tab, as the window does when another tab is chosen. */
@@ -102,6 +103,7 @@ function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
   const view = render(body('visible'));
   return {
     history,
+    kinds,
     follower,
     container: view.container,
     show: (mode) => {
@@ -220,6 +222,31 @@ describe('the Graph page, told nothing', () => {
     await pass(60_000);
 
     expect(delta(), 'the signal is for the data: what is drawn is read again, once').toEqual({ neighbourhood: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reads the list the finder shows with the graph for a signal, once each, and nothing else', async () => {
+    const made = await explored();
+    await act(async () => {
+      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget']]));
+      await settle();
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'widgets' } });
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
+      await settle();
+    });
+    await pass(1_000);
+    const before = counts(made);
+    const delta = (): Record<string, number> => Object.fromEntries(Object.entries(counts(made)).map(([name, count]) => [name, count - (before[name] ?? 0)]).filter(([, count]) => count !== 0));
+
+    await tells(made);
+    await pass(60_000);
+
+    expect(delta(), 'what is drawn, and the list beside it, is read again once each').toEqual({ find: 1, neighbourhood: 1 });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -521,6 +548,33 @@ describe('the Graph page, told that the history changed', () => {
     expect(counts(made).changes).toBe(before.changes + 1);
   });
 
+  it('reads nothing for the time axis while it is collapsed to its readout, whatever the host says, and its changes and its coverage once when it is shown again', async () => {
+    const made = await explored();
+    await act(async () => {
+      made.history.calls.coverage.at(-1)?.resolve(coverageResult([]));
+      await settle();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hide the time axis' }));
+      await settle();
+    });
+    const before = counts(made);
+
+    await tells(made);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(5_000) });
+      await settle();
+    });
+    await pass(TEN_MINUTES);
+    expect(counts(made), 'the graph is read again for the signal, the axis is not').toEqual({ ...before, neighbourhood: before.neighbourhood + 1 });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show the time axis' }));
+      await settle();
+    });
+    expect(counts(made), 'shown: one read of each').toEqual({ ...before, neighbourhood: before.neighbourhood + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
+  });
+
   it('says that the page is not live, reads nothing then, and reads once when it is live again', async () => {
     const made = await explored();
     await act(async () => {
@@ -541,6 +595,123 @@ describe('the Graph page, told that the history changed', () => {
     });
     expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
     expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+  });
+});
+
+describe('the Graph page, with the finder and the map of a connection it was opened on with none', () => {
+  /** A Graph tab opened on no connection, as the command palette opens it: the page adopts the only connection that records, draws the map of its kinds, and the person chooses the kind Widget, so that the finder's first page is in flight. */
+  async function finding(): Promise<Mounted> {
+    const made = mount({});
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]));
+      made.history.calls.catalog[0]?.resolve(catalogOf());
+      made.history.calls.joins[0]?.resolve(joinsAnswer([]));
+      await settle();
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'widgets' } });
+      await settle();
+    });
+    return made;
+  }
+
+  const rows = (): string[] => within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button').map((row) => row.textContent ?? '');
+
+  it('adopts the connection once when it is opened on none: one read of what the host records of it, and one interest in it, which nothing lets go of', async () => {
+    const made = mount({});
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+
+    expect(made.history.calls.info).toHaveLength(1);
+    expect(made.follower.interests()).toEqual({ taken: 1, released: 0 });
+    expect(made.follower.followed()).toEqual([{ target: TARGET, data: true }]);
+  });
+
+  it('lists a resource that was deleted as removed, with the switch on, and drops it with the switch off, as the history changes and with nobody touching it', async () => {
+    const made = await finding();
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-b', CHECKOUT)]));
+      await settle();
+    });
+    expect(rows().map((row) => row.slice(0, 3))).toEqual(['w-a', 'w-b']);
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByText('12')).toBeDefined();
+    const before = counts(made);
+
+    await tells(made);
+    expect(counts(made).find, 'one read of the list for the signal').toBe(before.find + 1);
+    expect(counts(made).catalog, 'and one of what the history holds, which the card counts').toBe(before.catalog + 1);
+    expect(counts(made).neighbourhood, 'and no graph: none is centred').toBe(before.neighbourhood);
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-b', CHECKOUT, 'removed', { at: instant(-5_000) }), match('widgets', 'w-c', CHECKOUT)]));
+      made.history.calls.catalog.at(-1)?.resolve(catalogOf({ types: [{ name: 'widgets', count: 11 }, { name: 'sprockets', count: 3 }] }));
+      await settle();
+    });
+
+    expect(rows().map((row) => row.slice(0, 3)), 'what came is listed').toEqual(['w-a', 'w-b', 'w-c']);
+    expect(within(screen.getByRole('button', { name: /^w-b/u })).getByRole('img', { name: 'Removed' }), 'what went is listed as removed').toBeDefined();
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByText('11'), 'and the card counts what the history holds').toBeDefined();
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).queryByText('12')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Show removed resources' }));
+      await settle();
+    });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ includeRemoved: false, cursor: '' });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-c', CHECKOUT)]));
+      await settle();
+    });
+    expect(rows().map((row) => row.slice(0, 3)), 'with the switch off the removed resource is not listed').toEqual(['w-a', 'w-c']);
+  });
+
+  it('reads the list and what the history holds once for any number of signals that came while they were read: ten in a burst are two reads of each', async () => {
+    const made = await finding();
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w-a', CHECKOUT)]));
+      await settle();
+    });
+    const before = counts(made);
+
+    for (let signal = 0; signal < 10; signal += 1) {
+      await tells(made);
+    }
+
+    expect(counts(made)).toMatchObject({ find: before.find + 1, catalog: before.catalog + 1 });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT)]));
+      made.history.calls.catalog.at(-1)?.resolve(catalogOf());
+      await settle();
+    });
+    expect(counts(made)).toMatchObject({ find: before.find + 2, catalog: before.catalog + 2 });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT)]));
+      made.history.calls.catalog.at(-1)?.resolve(catalogOf());
+      await settle();
+    });
+    expect(counts(made), 'and no more').toMatchObject({ find: before.find + 2, catalog: before.catalog + 2 });
+  });
+
+  it('makes no call and waits for no timer in five idle minutes with the list drawn', async () => {
+    const made = await finding();
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w-a', CHECKOUT)]));
+      await settle();
+    });
+    await pass(1_000);
+    const before = counts(made);
+
+    for (let minute = 0; minute < 5; minute += 1) {
+      await pass(60_000);
+      expect(vi.getTimerCount(), 'nothing waits to read').toBe(0);
+    }
+
+    expect(counts(made)).toEqual(before);
   });
 });
 

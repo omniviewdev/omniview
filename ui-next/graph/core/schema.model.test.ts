@@ -106,6 +106,40 @@ describe('what the first open reads again', () => {
     expect(counts(made)).toEqual({ ...before, catalog: 2, joins: 2 });
   });
 
+  it('follows the connection it adopts when its route names none, so that the map is read again for a signal as it is when the route names one', async () => {
+    const made = await first({ params: {} });
+
+    expect(made.model.getSnapshot().request.connection).toBe(CONNECTION);
+    expect(made.follower.followed(), 'the host is told that this window reads the connection').toEqual([{ target: TARGET, data: true }]);
+    const before = counts(made);
+
+    made.follower.signal({ data: true }, TARGET);
+
+    expect(counts(made)).toEqual({ ...before, catalog: 2, joins: 2 });
+  });
+
+  it('reads the catalog, the joins and the list of the kind chosen, once each for a signal, and nothing of a graph: what the card counts follows what the history holds', async () => {
+    const made = await first();
+    made.model.setFinderType('widgets');
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'w1', [['region', 'checkout']]), match('widgets', 'w2', [['region', 'checkout']])]));
+    await settle();
+    const before = counts(made);
+
+    made.follower.signal({ data: true }, TARGET);
+
+    expect(counts(made)).toEqual({ ...before, catalog: before.catalog + 1, joins: before.joins + 1, carriers: before.carriers + 1, find: before.find + 1 });
+    made.host.calls.catalog[1]?.resolve(catalogOf({ types: [{ name: 'widgets', count: 11 }, { name: 'sprockets', count: 3 }] }));
+    made.host.calls.find[1]?.resolve(matches([match('widgets', 'w1', [['region', 'checkout']]), match('widgets', 'w2', [['region', 'checkout']], 'removed', { at: '1764931338000000' })]));
+    await settle();
+    expect(mapOf(made).byToken.get('widgets')?.count).toBe(11);
+    const { results } = made.model.getSnapshot().finder;
+    expect(results.kind === 'ready' ? results.found.map((found) => found.removed !== undefined) : []).toEqual([false, true]);
+
+    made.advance(5 * 60_000);
+    expect(counts(made), 'and nothing, however long it is quiet').toEqual({ ...before, catalog: before.catalog + 1, joins: before.joins + 1, carriers: before.carriers + 1, find: before.find + 1 });
+    expect(made.timers.pending()).toBe(0);
+  });
+
   it('draws the kinds with no line, and says the joins were not read, when the statement fails', async () => {
     const made = await opened({ params: MAP });
     made.host.calls.catalog[0]?.resolve(catalogOf());

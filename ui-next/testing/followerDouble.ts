@@ -20,6 +20,11 @@ export type FollowerDouble = {
   readonly listening: () => { readonly changes: number; readonly live: number };
   /** What the pages follow now, one entry for each page. */
   readonly followed: () => ReadonlyArray<{ readonly target: GraphHistoryFollowed | undefined; readonly data: boolean }>;
+  /**
+   * The interests the host was asked to take and to let go of over the double's life, as the window's follower asks: one for each connection followed, taken when the first page follows it and let go of when the last stops. A page that follows, stops and follows again costs
+   * the host both.
+   */
+  readonly interests: () => { readonly taken: number; readonly released: number };
 };
 
 const same = (a: GraphHistoryFollowed | undefined, b: GraphHistoryFollowed | undefined): boolean => a?.pluginID === b?.pluginID && a?.connectionID === b?.connectionID;
@@ -28,13 +33,22 @@ export function createFollowerDouble(): FollowerDouble {
   const following = new Set<Followed>();
   const watching = new Set<Watched>();
   let isLive = true;
+  let taken = 0;
+  let released = 0;
+  const followsConnection = (target: GraphHistoryFollowed): boolean => [...following].some((entry) => entry.target !== undefined && same(entry.target, target));
   return {
     follower: {
       onChange: (target, listener, options) => {
         const entry: Followed = { target, listener, data: target !== undefined && options?.data === true };
+        if (target !== undefined && !followsConnection(target)) {
+          taken += 1;
+        }
+
         following.add(entry);
         return () => {
-          following.delete(entry);
+          if (following.delete(entry) && target !== undefined && !followsConnection(target)) {
+            released += 1;
+          }
         };
       },
       onLive: (target, listener) => {
@@ -67,6 +81,7 @@ export function createFollowerDouble(): FollowerDouble {
       }
     },
     listening: () => ({ changes: following.size, live: watching.size }),
+    interests: () => ({ taken, released }),
     followed: () => [...following].map(({ target, data }) => ({ target, data })),
   };
 }

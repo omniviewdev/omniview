@@ -307,9 +307,15 @@ export const catalogOf = (over: Partial<GraphHistoryCatalog> = {}): GraphHistory
   ...over,
 });
 
+/** The plugin's catalog as a test holds it: the port the page reads through, and each call to it, in order. */
+export type FakeKinds = {
+  readonly port: KindsPort;
+  readonly calls: Array<Deferred<ReadonlyMap<string, string>> & { readonly plugin: string; readonly connection: string }>;
+};
+
 /** The plugin's catalog, answering nothing until the test says: each call is kept, in order. */
-export function fakeKinds(provider = PLUGIN) {
-  const calls: Array<Deferred<ReadonlyMap<string, string>> & { readonly plugin: string; readonly connection: string }> = [];
+export function fakeKinds(provider = PLUGIN): FakeKinds {
+  const calls: FakeKinds['calls'] = [];
   const port: KindsPort = (plugin, connection) => {
     const call = Object.assign(deferred<ReadonlyMap<string, string>>(), { plugin, connection });
     calls.push(call);

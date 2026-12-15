@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
-import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
+import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
 import { addressKeyOf } from '../route';
-import { CHANGES_PAGE, CHANGES_PAGES, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
+import { CHANGES_PAGE, CHANGES_PAGES, FIND_PAGE, FIND_READ, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';
 
 // A page that follows the history reads it when the host says that it changed and on no other cause. The host here is a client that counts every call and answers when the test says; the clock is the test's, and ten minutes of it pass with the host saying
 // nothing. What is counted is what the page asks of the history: at most one read of a part at a time, and one more when signals came while it ran, however many.
@@ -347,6 +347,77 @@ describe('the changes of the axis', () => {
     expect(made.host.calls.changes).toHaveLength(2);
     expect(made.model.getSnapshot().axis.density).toBeDefined();
     expect(made.model.getSnapshot().axis.changes).toBe('loading');
+  });
+});
+
+describe('the time axis, collapsed to its readout', () => {
+  it('reads nothing of the axis, for a signal or at all, and reads the changes and the coverage once when it is shown again', async () => {
+    const made = await followed();
+    made.model.setAxisHidden(true);
+    expect(made.model.getSnapshot().axis, 'what is not drawn is not held').toMatchObject({ changes: 'idle', coverage: 'idle', density: undefined, bands: undefined });
+    const before = counts(made);
+
+    tells(made);
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(BIGGER, 4_000));
+    await settle();
+    tells(made);
+    made.advance(TEN_MINUTES);
+    expect(counts(made), 'the graph is read again for each signal, the axis is not').toEqual({ ...before, neighbourhood: before.neighbourhood + 2 });
+    expect(made.timers.pending()).toBe(0);
+
+    made.model.setAxisHidden(false);
+    expect(counts(made), 'shown: one read of each, and of the whole range').toEqual({ ...before, neighbourhood: before.neighbourhood + 2, changes: before.changes + 1, coverage: before.coverage + 1 });
+    expect(made.host.calls.changes.at(-1)?.request).toMatchObject({ limit: CHANGES_PAGE, cursor: '' });
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(BIGGER, 5_000));
+    made.host.calls.changes.at(-1)?.resolve(settledAt(changes([instant(500)]), 5_000));
+    made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 5_000));
+    await settle();
+    expect(made.model.getSnapshot().axis).toMatchObject({ changes: 'ready', coverage: 'ready' });
+  });
+
+  it('is not read at all by a page opened with it collapsed, until it is shown', async () => {
+    const made = await opened({ memory: { axisHidden: true } });
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+    made.advance(TEN_MINUTES);
+    expect(counts(made)).toMatchObject({ neighbourhood: 1, changes: 0, coverage: 0 });
+
+    made.model.setAxisHidden(false);
+    expect(counts(made)).toMatchObject({ changes: 1, coverage: 1 });
+  });
+
+  it('ends the reads of the axis that are in flight when it is collapsed, and draws no answer of them', async () => {
+    const made = await opened();
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 1_000));
+    await settle();
+
+    made.model.setAxisHidden(true);
+    expect(made.host.calls.changes.every((call) => call.cancelled())).toBe(true);
+    expect(made.host.calls.coverage.every((call) => call.cancelled())).toBe(true);
+    made.host.calls.changes[0]?.resolve(settledAt(changes([instant(500)]), 1_000));
+    made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 1_000));
+    await settle();
+
+    expect(made.model.getSnapshot().axis).toMatchObject({ changes: 'idle', coverage: 'idle' });
+  });
+
+  it('reads the bands of a time in the past, which the banner and the canvas say, and its bars only when it is shown', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) }, memory: { axisHidden: true } });
+    made.host.calls.neighbourhood[0]?.resolve(settledAt(READ, 0));
+    await settle();
+    made.host.calls.coverage.at(-1)?.resolve(settledAt(coverageResult(OBSERVED), 0));
+    await settle();
+    expect(made.model.getSnapshot().axis, 'the bands are read, the bars are not').toMatchObject({ coverage: 'ready', changes: 'idle' });
+    expect(made.model.getSnapshot().axis.bands).toBeDefined();
+    const before = counts(made);
+    expect(before.changes).toBe(0);
+
+    tells(made);
+    made.advance(TEN_MINUTES);
+    expect(counts(made), 'a time in the past is not read again for a signal').toEqual(before);
+
+    made.model.setAxisHidden(false);
+    expect(counts(made), 'shown: the bars are read, the bands are held').toEqual({ ...before, changes: 1 });
   });
 });
 
@@ -920,6 +991,202 @@ describe('the changes of the axis, and the resources of the graph', () => {
       made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, round * 1_000 + 1_500));
       await settle();
     }
+  });
+});
+
+describe('the finder, followed', () => {
+  /** `count` widgets of the checkout region, named after their number from `from`. */
+  const page = (from: number, count: number) => Array.from({ length: count }, (_, index) => match('widgets', `w-${String(from + index).padStart(3, '0')}`, CHECKOUT));
+  const named = (made: World): string[] => {
+    const { results } = made.model.getSnapshot().finder;
+    return results.kind === 'ready' ? results.found.map((found) => found.address.id) : [];
+  };
+
+  /** A page that follows now, with the finder looking through the widgets and its first page answered. */
+  async function finding(first = matches(page(0, 2)), options: Parameters<typeof world>[0] = {}): Promise<World & { readonly detach: () => void }> {
+    const made = await followed(options);
+    made.model.setFinderType('widgets');
+    made.host.calls.find[0]?.resolve(first);
+    await settle();
+    return made;
+  }
+
+  it('reads its search again from the first match for a signal, once, and draws the list it holds until the new one comes', async () => {
+    const made = await finding();
+    const before = counts(made);
+
+    tells(made);
+
+    expect(counts(made).find, 'one read of the search').toBe(before.find + 1);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ type: 'widgets', prefix: '', at: '', cursor: '', limit: FIND_PAGE, includeRemoved: true });
+    expect(named(made), 'what was drawn stays').toEqual(['w-000', 'w-001']);
+
+    made.host.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-000', CHECKOUT), match('widgets', 'w-001', CHECKOUT, 'removed', { at: instant(2_000) }), match('widgets', 'w-002', CHECKOUT)]));
+    await settle();
+    expect(named(made), 'a resource that came is listed').toEqual(['w-000', 'w-001', 'w-002']);
+    const { results } = made.model.getSnapshot().finder;
+    expect(results.kind === 'ready' ? results.found.map((found) => found.removed !== undefined) : [], 'one that went is listed as removed').toEqual([false, true, false]);
+    expect(counts(made).find, 'and nothing more is read').toBe(before.find + 1);
+  });
+
+  it('is one more read for any number of signals that came while one ran: ten in a burst are two, with the graph read the same way', async () => {
+    const made = await finding();
+    const before = counts(made);
+
+    for (let signal = 0; signal < 10; signal += 1) {
+      tells(made);
+    }
+
+    expect(counts(made), 'one read of each part in flight').toMatchObject({ find: before.find + 1, neighbourhood: before.neighbourhood + 1 });
+    made.host.calls.find.at(-1)?.resolve(matches(page(0, 2)));
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 2_000));
+    await settle();
+    expect(counts(made), 'and one more for all that came meanwhile').toMatchObject({ find: before.find + 2, neighbourhood: before.neighbourhood + 2 });
+
+    made.host.calls.find.at(-1)?.resolve(matches(page(0, 2)));
+    made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(READ, 3_000));
+    await settle();
+    expect(counts(made), 'never a queue').toMatchObject({ find: before.find + 2, neighbourhood: before.neighbourhood + 2 });
+  });
+
+  it('reads again a signal that came while the first page was being read, once it has answered, and no earlier', async () => {
+    const made = await followed();
+    made.model.setFinderType('widgets');
+    tells(made);
+    expect(made.host.calls.find, 'the first page is still the one in flight').toHaveLength(1);
+
+    made.host.calls.find[0]?.resolve(matches(page(0, 2)));
+    await settle();
+    expect(made.host.calls.find, 'the search may have changed after the page was read').toHaveLength(2);
+  });
+
+  it('reads the pages a person read further in one read of as many matches, and no more than one read of a find holds', async () => {
+    const made = await finding(matches(page(0, FIND_PAGE), 'c1'));
+    made.model.findMore();
+    made.host.calls.find.at(-1)?.resolve(matches(page(FIND_PAGE, 30)));
+    await settle();
+    expect(named(made)).toHaveLength(FIND_PAGE + 30);
+
+    tells(made);
+    expect(made.host.calls.find.at(-1)?.request, 'the list as it is, from its start').toMatchObject({ cursor: '', limit: FIND_PAGE + 30 });
+    made.host.calls.find.at(-1)?.resolve(matches([...page(0, 20), ...page(21, FIND_PAGE + 10)], 'e1'));
+    await settle();
+    expect(named(made), 'what it says replaces the list, with no match twice').toHaveLength(FIND_PAGE + 30);
+    expect(named(made).slice(18, 23)).toEqual(['w-018', 'w-019', 'w-021', 'w-022', 'w-023']);
+
+    for (let more = 1; more < 6; more += 1) {
+      made.model.findMore();
+      made.host.calls.find.at(-1)?.resolve(matches(page(1_000 * more, FIND_PAGE), more < 5 ? `e${String(more + 1)}` : ''));
+      await settle();
+    }
+
+    expect(named(made)).toHaveLength(FIND_PAGE + 30 + 5 * FIND_PAGE);
+    tells(made);
+    expect(made.host.calls.find.at(-1)?.request.limit, 'the most the history gives in one read').toBe(FIND_READ);
+  });
+
+  it('asks for the next page of what it read again, with the cursor that read gave', async () => {
+    const made = await finding(matches(page(0, FIND_PAGE), 'c1'));
+    tells(made);
+    made.host.calls.find.at(-1)?.resolve(matches(page(0, FIND_PAGE), 'd1'));
+    await settle();
+
+    made.model.findMore();
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ cursor: 'd1', limit: FIND_PAGE });
+    made.host.calls.find.at(-1)?.resolve(matches(page(FIND_PAGE, 5)));
+    await settle();
+    expect(named(made)).toHaveLength(FIND_PAGE + 5);
+  });
+
+  it('reads the list again, and does not add the page it held to it again, when the page is shown after it was hidden', async () => {
+    const made = await finding(matches(page(0, FIND_PAGE), 'c1'));
+    made.model.findMore();
+    made.host.calls.find.at(-1)?.resolve(matches(page(FIND_PAGE, 10)));
+    await settle();
+    const before = counts(made).find;
+
+    made.detach();
+    made.attach();
+
+    expect(counts(made).find).toBe(before + 1);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ cursor: '', limit: FIND_PAGE + 10 });
+    made.host.calls.find.at(-1)?.resolve(matches(page(0, FIND_PAGE + 10)));
+    await settle();
+    expect(named(made)).toHaveLength(FIND_PAGE + 10);
+  });
+
+  it('keeps the list when the read again fails, says nothing of it, and asks again for the next signal', async () => {
+    const made = await finding();
+    tells(made);
+    made.host.calls.find.at(-1)?.reject(new Error('boom'));
+    await settle();
+
+    expect(named(made)).toEqual(['w-000', 'w-001']);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'end' } });
+    const before = counts(made).find;
+    tells(made);
+    expect(counts(made).find).toBe(before + 1);
+  });
+
+  it('reads nothing for a time in the past, whatever the host says', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: instant(-3_600_000) } });
+    made.model.setFinderType('widgets');
+    made.host.calls.find[0]?.resolve(matches(page(0, 2), '', {}, []));
+    await settle();
+
+    const before = counts(made);
+    tells(made);
+    tells(made, { recording: true });
+    made.advance(TEN_MINUTES);
+    expect(counts(made).find).toBe(before.find);
+  });
+
+  it('reads nothing while it is not drawn, in the Query view and while two times are compared, and the list it holds once it is drawn again', async () => {
+    const made = await finding();
+    const before = counts(made).find;
+
+    made.model.setView('query');
+    tells(made);
+    tells(made);
+    expect(counts(made).find, 'the Query view draws what is recorded in its place').toBe(before);
+    made.model.setView('explore');
+    expect(counts(made).find, 'one read for the signals that came, when it is drawn').toBe(before + 1);
+    made.host.calls.find.at(-1)?.resolve(matches(page(0, 2)));
+    await settle();
+
+    made.model.setCompare(true);
+    tells(made);
+    expect(counts(made).find, 'a comparison draws the changes between the two times in its place').toBe(before + 1);
+    made.model.setCompare(false);
+    expect(counts(made).find).toBe(before + 2);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ at: '', cursor: '' });
+  });
+
+  it('reads nothing in five minutes with the list drawn, and waits for no timer, however long it is idle', async () => {
+    const made = await finding();
+    const before = counts(made);
+
+    made.advance(5 * 60_000);
+
+    expect(counts(made)).toEqual(before);
+    expect(made.timers.pending()).toBe(0);
+    tells(made);
+    expect(counts(made).find).toBe(before.find + 1);
+  });
+
+  it('lists a resource that went as removed while the removed resources are in the list, and a search without them leaves it out', async () => {
+    const made = await finding(matches([match('widgets', 'w-000', CHECKOUT), match('widgets', 'w-001', CHECKOUT)]));
+    tells(made);
+    made.host.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-000', CHECKOUT), match('widgets', 'w-001', CHECKOUT, 'removed', { at: instant(2_000) })]));
+    await settle();
+    const { results } = made.model.getSnapshot().finder;
+    expect(results.kind === 'ready' ? results.found.map((found) => found.removed?.at) : []).toEqual([undefined, instant(2_000)]);
+
+    made.model.setShowRemoved(false);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ includeRemoved: false, cursor: '' });
+    made.host.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-000', CHECKOUT)]));
+    await settle();
+    expect(named(made)).toEqual(['w-000']);
   });
 });
 
