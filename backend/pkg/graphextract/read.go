@@ -31,12 +31,18 @@ type Reading struct {
 // Read reads one declaration from a body, which is the JSON of the resource that declares it. A declaration that the
 // extractor does not read (see [Reads]) is absent.
 func Read(d resourcev2.RelationshipDescriptor, body []byte) Reading {
+	doc := NewDoc(body)
+	return ReadDoc(d, &doc)
+}
+
+// ReadDoc is [Read] for a body that is looked up through a [Doc], so that what another declaration, or a key of the type, already looked up in it is not scanned for again.
+func ReadDoc(d resourcev2.RelationshipDescriptor, doc *Doc) Reading {
 	var reading Reading
 	if !Reads(d) {
 		reading.Absent = true
 		return reading
 	}
-	field := gjson.GetBytes(body, d.Extractor.FieldPath)
+	field := doc.Get(d.Extractor.FieldPath)
 	if !field.Exists() {
 		reading.Absent = true
 		return reading
@@ -87,6 +93,12 @@ func readNames(field gjson.Result, reading *Reading) {
 // of the declaration, then the ones its scope extractors read from the body. It reports false when an extractor finds no
 // text, or a dimension is named twice, and then names no target. The values are parts of the body.
 func TargetScope(d resourcev2.RelationshipDescriptor, body []byte) ([]graphhistory.ScopeEntry, bool) {
+	doc := NewDoc(body)
+	return TargetScopeDoc(d, &doc)
+}
+
+// TargetScopeDoc is [TargetScope] for a body that is looked up through a [Doc].
+func TargetScopeDoc(d resourcev2.RelationshipDescriptor, doc *Doc) ([]graphhistory.ScopeEntry, bool) {
 	scope := make([]graphhistory.ScopeEntry, 0, len(d.TargetScope)+len(d.ScopeExtractors))
 	for _, entry := range d.TargetScope {
 		if scopeNames(scope, entry.Dimension) {
@@ -95,7 +107,7 @@ func TargetScope(d resourcev2.RelationshipDescriptor, body []byte) ([]graphhisto
 		scope = append(scope, graphhistory.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value})
 	}
 	for _, extractor := range d.ScopeExtractors {
-		value := gjson.GetBytes(body, extractor.FieldPath)
+		value := doc.Get(extractor.FieldPath)
 		if !value.Exists() || value.Type != gjson.String || scopeNames(scope, extractor.Dimension) {
 			return nil, false
 		}

@@ -196,11 +196,13 @@ the connections. Decided here, in the order a reader meets them:
   recorded as complete; the writer counts what it leaves out as it stands (`Marks.OverCap`) and the host adds the members the history could not hold (`Marks.Invalid`), for
   the status to show (`GraphIngest.HostMarks`). Only the plugin whose list changed is rebuilt (the others only for what the bounds move), and no more of a plugin's list than the
   bound is built: the first by identifier.
-- **Keys from the catalog, none of a sensitive kind.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as
-  their kinds write them (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. A key of a sensitive kind is stored as a keyed hash, and the history keeps
-  none until the host extracts keys through `internal/keycustody` (G5b PR 5): until then no such key is recorded on the node, the plain value goes nowhere, and the keys left out
-  are counted (`Marks.Withheld`). They come from the plan the connection was last decided from, so they exist while it is connected. A declaration the SDK refuses names no key
-  and is logged by class; the connection is recorded all the same.
+- **Keys from the catalog; a sensitive kind as a keyed hash.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as
+  their kinds write them (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. A key of a sensitive kind is stored as the keyed hash that the installation's
+  hasher makes of the written value (`internal/keyhash`, over the key custody), the one the keys of the connection's resources are stored with, so the two compare. Which kinds are sensitive is not
+  decided here: the one policy (`GraphKeyPolicy`) that the ingest and the live walk take says it for the keys of a connection too, so that the node of a connection and the resources that hold
+  the same value hold the same hash. A key the host cannot hash (no hasher, or the custody has no key now, or it did not answer within the bound) is left out, never sent plain, and counted
+  (`Marks.Withheld`). They come from the plan the connection was last decided from, so they exist while it is connected, and a plan made while the custody had no key keeps its count until the
+  connection plans again. A declaration the SDK refuses names no key and is logged by class; the connection is recorded all the same.
 - **The reach.** The host's own source is named `omniview` and `host` and read by the host's own loops and by the windows the host created itself (`access.WithHostWindows`, the
   realm's `HostWindow`): the rule row is `readsHost` in `backend/pkg/access/rules.go`, narrowed to those windows in `Reach`. A plugin, an agent, an automation, a page of a browser
   and a session of the audit gateway never read it, and a target that names it is `NotPermitted` for them, with a reach identical to one without it. The person's switch of a
@@ -237,6 +239,54 @@ the connections. Decided here, in the order a reader meets them:
 | Statement refusal          | `Diagnostic{Message, Code, Line, Column, EndLine, EndColumn}`; the code is a token of at most 32 characters of `A` to `Z` and `_`, opaque to the host     |
 | Instant of a commit        | `Event.At`; not a commit of frames (rules, cap expiry) says Overflow and `At`                                                                          |
 | Size cap                   | `CapRequest{Environment, Bytes}` and `EnvironmentUsage{Environment, UsedBytes, CapBytes, OverCap}` in `Info.Environments`                              |
+
+## Keys are read by the host, hashed by kind, and joined by rules the host derives: decided (G5b)
+
+The host reads the keys a plugin declares (`ResourceType.Keys`, `Catalog.KeyKinds`, `Catalog.ConnectionKeys`) with the SDK's extractor, from the same decoded body that the edge rules read, and
+gives the history the complete set of keys of each member with the member. A value that is no key is not sent; it is counted by kind and reason (`unresolved`, `notText`, `tooLong`, `overCap`,
+`withheld`, `unread`) and the count is all that is logged or reported (`GraphIngest.KeyCoverage`). No value is ever logged, returned in an error or used in a name.
+
+- **Sensitive kinds are stored as a keyed hash.** A kind that the SDK's table marks sensitive, or that the host's own list names, and no other, is stored as `h1:` plus the hex of HMAC-SHA-256 over the kind and
+  the value, under a key that belongs to the installation, is kept by the credential custody and never leaves the host. A hash is compared only within one kind. While the custody has no key (it is locked,
+  unavailable, damaged, or does not answer in time) the host never prompts for it and never sends the plain value: the keys of the kind are withheld and the coverage says so. The key's keychain item is labelled as
+  the custody labels every item (`Omniview credential key`, with the channel): the custody has one label for all its items, and a name per purpose would be a change to it. A plugin cannot make a kind sensitive
+  or not sensitive against the host's table, and a type whose history policy is sensitive still records its keys, because the hash is by kind and not by type.
+- **One policy says what is sensitive; the custody is asked only for a sensitive kind, and only for so long.** `GraphKeyPolicy` is the one test (the SDK's table marks the kind, or the host's list names it) and
+  the one hasher, made once in `main.go` and given to the ingest and to the live walk; the keys of the resources of a connection, the keys of its members that a walk reads and the keys of the connection
+  itself all take it from there, so that a kind is sensitive for all of them or for none. The custody is asked for its key, and the record of its scope is written to the state root, by the first plan, walk or
+  pass that holds a sensitive kind: while none does, nothing touches the custody. A wait for it ends after `graphKeyPrepareBound` (one second, on the clock the ingest or the walk has) and a call that waited behind
+  another for its turn ends with its context: a keychain that a dialog holds delays a plan, a walk or a pass by the bound and no more, the values of sensitive kinds are withheld and counted, and the next plan,
+  walk or pass asks again. Nothing is retried on a timer.
+- **The record of the scope is never made over a record.** The id of the key's scope is kept in the file `graph-key-scope` of the state root, written whole to a file of its own, flushed and renamed into place.
+  A scope is made only when that file is not there. A file that cannot be read now (out of descriptors, the disk fails) leaves the hasher unavailable until a later call reads it; a file that is not exactly an
+  id (a torn write, an edit) is never replaced, because every hash of the history was made under the key it named: the hasher stays unavailable and the keys of sensitive kinds withheld until the person
+  restores the file from a copy, which gives the scope back, or deletes it, which gives those hashes up (the host then makes a new scope, and the history of the keys is cleared and the types are listed again).
+- **One scan of a body serves the edges and the keys.** The declarations of a type and its keys look up their paths in one `graphextract.Doc` of the member's body, so a path that both ask (or that two
+  declarations ask) is scanned for once and its result copied once. The body is scanned as JSON that is known to be valid (`Reader.ScanValid`) because both the ingest and the live walk hand it what the host
+  encoded itself from the checked value of the member (`ingestBody`), never the bytes of a plugin; a test holds `ingestBody` to that. The host reads keys itself, as the SDK's extractor does (`link.Extractor`, which still validates the fields), and a test holds the
+  two together over bodies of every shape the SDK bounds. The key reader allocates one slice for the keys of a member and no closure; the digest of a member includes its keys, so that a change of keys
+  alone is sent.
+- **The live walk reads keys from the same body.** A live walk reads the keys of the members it already reads for their edges, with the reader the ingest uses (`ingestKeysOf` and `ingestKeys.reader`,
+  through the same `Doc`), hashes sensitive kinds with the same hasher, and holds them charged to its metadata like edges; a test holds the walk and the ingest to the same keys for one member. It
+  reads no member for its keys alone: the join of live ends with the history is a later change.
+- **A plugin declares kinds only in its own namespace, and core kinds.** The host refuses a catalog whose kinds are not named under the id the host registered the plugin by (the catalog's own
+  `Provider` is the plugin's word and is not trusted for it), or whose reference names a relationship that is neither a core one nor the plugin's own.
+- **The rules are derived, never declared.** The host derives the rules that join keys from the admitted catalogs and sends the history the set only when it is not the one in force; a connection that
+  plans again with the same catalog tells no one. A reference rule exists for each kind and relationship that some type of a plugin refers to (at most 32 for one plugin); a rule of holders for each exclusive
+  kind that more than one type holds, or that a connection holds, because two connections may reach one thing; a pair rule from the SDK's table only when one holder (a type or a connection) holds both
+  kinds. "Admission refuses a rule that would join through a kind the plugin does not hold" is read as: no rule is derived from anything but the validated declarations, a kind that a plugin adds is its
+  own and joins its own resources only, a pair needs one holder of both kinds, and a kind that two catalogs declare with another cardinality is used by no rule.
+- **Nothing warms on a timer, and weak links are off.** Weak links are followed only when a reader asks for them.
+- **Types that bear keys are followed for them even while recording is off**, when something listens (`GraphIngest.SetKeyFeed`): such a type is a source that tells the feed and writes nothing to
+  the history, and is no history for a connection to read. The feed (`graphextract.KeyFeed`) has no implementation yet; the live index is its first.
+
+## A type with no source of updates is polled: decided (G5b)
+
+A type that advertises no update source, lists once and opts in with `HistoryPolicy.RecordListings` (or declares keys), is listed when its connection connects, and again only when something asks
+(`ingestSource.listAgain`). The host never lists it on a timer and never again on its own after a failure. Each list is a snapshot session that is let go when it is read: it is written as a snapshot
+(complete only when the plugin said its enumeration was exhaustive) and ends with the units reset as stopped, so that the time until the next list is a gap in which the history claims nothing and a
+change that the next list first sees is dated to the gap. A list that fails or is cut closes nothing: no resource is recorded as deleted because it is missing from a list that did not finish, and what the
+history holds stays as the last whole list saw it. A polled type is never a holder of the selector or an action source.
 
 ## Not done in this change
 

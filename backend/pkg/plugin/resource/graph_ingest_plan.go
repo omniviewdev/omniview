@@ -72,7 +72,18 @@ type ingestType struct {
 	// that the source of the type keeps their labels in the index of the connection.
 	selector  bool
 	candidate bool
+	// keys is what the type declares of its keys, as data: its source makes the reader of them once, when it starts. A type that declares none holds none.
+	keys ingestKeys
+	// polled says that the type has no source of updates: the host lists it when it connects and when a person asks for it, and never follows it, and a list that is recorded ends
+	// with the units reset, so that the time between two lists is a gap in which the history claims nothing (see [ingestSource.poll]).
+	polled bool
+	// keysOnly says that the source of the type writes nothing to the history: the type is not recorded, and is followed for its keys alone, which go to the feed of keys. A type that is recorded
+	// is not keysOnly, and its source writes to the history, and to the feed of keys too when the type declares keys and something takes them.
+	keysOnly bool
 }
+
+// recorded says that the source of the type writes what it sees to the history.
+func (t *ingestType) recorded() bool { return !t.keysOnly }
 
 // origins returns the origins of the edges the type may hold, sorted: those of its declarations and of its links.
 func (t *ingestType) origins() []string {
@@ -89,6 +100,8 @@ func (t *ingestType) indexed() bool {
 type ingestSkip struct {
 	typ   string
 	state GraphHistoryTypeState
+	// keysOnly says that the type was left out of what is followed for its keys, and was never to be recorded: it declares keys, and the host cannot follow it, or follows too many types.
+	keysOnly bool
 }
 
 // ingestPlan is what the ingest records of one catalog.
@@ -107,6 +120,12 @@ type ingestPlan struct {
 	connectionKeys []graphhistory.Key
 	// keysWithheld counts the keys the catalog declares that are left out of connectionKeys because their kind is sensitive.
 	keysWithheld int
+	// keyOnly are the types that declare keys and are not recorded: the second of the two sets a connection follows, the types that bear keys. A type that is recorded and bears keys is in types, and its
+	// source feeds both the history and the feed of keys.
+	keyOnly []ingestType
+	// contribution is what the catalog the plan was made from adds to the rules that join keys: the references its types make and the kinds its types and its connection hold. It is none for a catalog that
+	// declares no keys.
+	contribution *keyContribution
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
@@ -193,18 +212,17 @@ func ingestScopeProduct(dimensions []string, values map[string][]string) ([]stri
 	return keys, true
 }
 
-// ingestUpdatesCapability returns the one capability of updates of a type. A type that advertises several is not
-// recorded: which of them the history is about is not a question the ingest can answer.
-func ingestUpdatesCapability(descriptor resourcev2.ResourceType) (resourcev2.Capability, bool) {
+// ingestCapabilityOf returns a capability of a type of the operation, and how many it advertises: the capability is the one when it advertises one.
+func ingestCapabilityOf(descriptor resourcev2.ResourceType, operation resourcev2.Operation) (resourcev2.Capability, int) {
 	var found resourcev2.Capability
 	count := 0
 	for _, capability := range descriptor.Capabilities {
-		if capability.Operation == resourcev2.OperationSourceUpdates {
+		if capability.Operation == operation {
 			found = capability
 			count++
 		}
 	}
-	return found, count == 1
+	return found, count
 }
 
 // planIngest decides which types of the catalog are recorded and which relationships of them. A type is recorded when it
@@ -245,6 +263,7 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	slices.Sort(targets)
 	plan.admit(byType, targets, limit, kept)
+	plan.admitPolled(catalog, byType, limit, kept)
 	slices.SortFunc(plan.types, func(a, b ingestType) int { return cmp.Compare(a.typ, b.typ) })
 	plan.read(declared, byType, kept)
 	// A relationship is recorded when a recorded type reads an edge of it: a declaration that points at a type the plan does not
@@ -281,9 +300,36 @@ func (p *ingestPlan) admit(byType map[string]resourcev2.ResourceType, tokens []s
 		typ, state := ingestTypeOf(byType[token])
 		switch {
 		case state != "":
-			p.skipped = append(p.skipped, ingestSkip{typ: token, state: state})
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: state, keysOnly: false})
 		case len(p.types) >= limit:
-			p.skipped = append(p.skipped, ingestSkip{typ: token, state: GraphHistoryTypeOverLimit})
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: GraphHistoryTypeOverLimit, keysOnly: false})
+		default:
+			kept[token] = true
+			p.types = append(p.types, typ)
+		}
+	}
+}
+
+// admitPolled records the types that opt in to being recorded from their lists and have no source of updates (see [resourcev2.HistoryPolicy.RecordListings]), in the order of their names, after the
+// types of a recorded relationship: a type that has a source of updates is recorded from it, or not at all, and ignores the opt-in. Each is a list the host makes when it asks, and holds no session open.
+func (p *ingestPlan) admitPolled(catalog resourcev2.Catalog, byType map[string]resourcev2.ResourceType, limit int, kept map[string]bool) {
+	var tokens []string
+	for _, descriptor := range catalog.Types {
+		if descriptor.History == nil || !descriptor.History.RecordListings || kept[descriptor.Type] {
+			continue
+		}
+		if _, updates := ingestCapabilityOf(descriptor, resourcev2.OperationSourceUpdates); updates == 0 {
+			tokens = append(tokens, descriptor.Type)
+		}
+	}
+	slices.Sort(tokens)
+	for _, token := range tokens {
+		typ, state := ingestPolledOf(byType[token])
+		switch {
+		case state != "":
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: state, keysOnly: false})
+		case len(p.types) >= limit:
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: GraphHistoryTypeOverLimit, keysOnly: false})
 		default:
 			kept[token] = true
 			p.types = append(p.types, typ)
@@ -313,7 +359,7 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 		t := &p.types[i]
 		t.reader.Rules = ingestRulesOf(t.typ, declared, byType, kept)
 		for j := range t.reader.Rules {
-			if t.reader.Rules[j].Selecting() {
+			if t.reader.Rules[j].Selecting() && !t.polled {
 				t.selector = true
 				selected[t.reader.Rules[j].Target] = true
 			}
@@ -321,8 +367,9 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 	}
 	for i := range p.types {
 		t := &p.types[i]
-		t.candidate = selected[t.typ]
+		t.candidate = selected[t.typ] && !t.polled
 		t.reader.Links = ingestLinksOf(byType[t.typ], p.types, byType)
+		t.reader.Compile(byType[t.typ].Keys)
 	}
 }
 
@@ -343,8 +390,29 @@ func ingestRecordable(descriptor resourcev2.ResourceType, declaration resourcev2
 	return found && ingestSameEnvironment(descriptor, target)
 }
 
-// ingestTypeOf describes a type the ingest records, or says why it does not.
+// ingestTypeOf describes a type the ingest records from a source of its updates, or says why it does not. A type that advertises several sources of updates is not recorded: which of them the
+// history is about is not a question the ingest can answer.
 func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryTypeState) {
+	return ingestTypeFor(descriptor, resourcev2.OperationSourceUpdates)
+}
+
+// ingestPolledOf describes a type the ingest records from its lists, or says why it does not: a type with no source of updates that advertises one list of its members that the host can name by scope.
+func ingestPolledOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryTypeState) {
+	typ, state := ingestTypeFor(descriptor, resourcev2.OperationEnumerate)
+	typ.polled = true
+	return typ, state
+}
+
+// ingestFollowedOf describes a type the ingest follows for its keys alone, from a source of its updates when it has one and from its lists when it has none, or says why it does not.
+func ingestFollowedOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryTypeState) {
+	if _, updates := ingestCapabilityOf(descriptor, resourcev2.OperationSourceUpdates); updates == 0 {
+		return ingestPolledOf(descriptor)
+	}
+	return ingestTypeOf(descriptor)
+}
+
+// ingestTypeFor describes a type the ingest records from the one capability of the operation that it advertises, or says why it does not.
+func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Operation) (ingestType, GraphHistoryTypeState) {
 	var none ingestType
 	if descriptor.DefaultRepresentation == "" || descriptor.Type == "" || !graphhistory.ValidText(descriptor.Type) {
 		return none, GraphHistoryTypeUnsupportedScope
@@ -352,8 +420,8 @@ func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryT
 	if !ingestStrong(descriptor.Environment) {
 		return none, GraphHistoryTypeNoEnvironment
 	}
-	capability, single := ingestUpdatesCapability(descriptor)
-	if !single {
+	capability, advertised := ingestCapabilityOf(descriptor, operation)
+	if advertised != 1 {
 		return none, GraphHistoryTypeUnsupportedScope
 	}
 	scopes, ok := ingestScopesOf(descriptor, capability.Scope)
@@ -372,6 +440,9 @@ func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryT
 		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil}},
 		selector:    false,
 		candidate:   false,
+		keys:        ingestKeys{owner: "", kinds: nil, fields: nil, sensitive: nil},
+		polled:      false,
+		keysOnly:    false,
 	}, ""
 }
 

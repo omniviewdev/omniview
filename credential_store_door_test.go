@@ -132,6 +132,7 @@ func credentialImportAllowances() []importAllowance {
 				".":                        "the wiring: chooses the custody of the instance",
 				"backend/pkg/plugin":       "the records: told the kind of the custody",
 				"internal/credentialstore": "the store: asks its custody for its key",
+				"internal/keyhash":         "the keyed hash of the keys of sensitive kinds in the graph: asks the custody for a key of a scope of its own, and never reads a credential",
 			},
 			tests: map[string]string{
 				".":                        "the tests of the wiring",
@@ -139,6 +140,7 @@ func credentialImportAllowances() []importAllowance {
 				"internal/credentialstore": "the store's own tests",
 				"internal/instance":        "the test that a channel switch does not carry a key to another profile plants one",
 				"internal/keycustody":      "its external tests, which open the store over the keychain custody and so cannot be in the package",
+				"internal/keyhash":         "the tests of the keyed hash: a custody that answers as the keystores do",
 			},
 		},
 	}
@@ -200,6 +202,8 @@ func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *te
 		"internal/credentialstore/store.go":                {keyImportPath},
 		"internal/credentialstore/store_test.go":           {keyImportPath},
 		"internal/keycustody/keychain_store_test.go":       {storeImportPath, keyImportPath},
+		"internal/keyhash/keyhash.go":                      {keyImportPath},
+		"internal/keyhash/keyhash_test.go":                 {keyImportPath},
 		"internal/settings/store/store.go":                 {"go.etcd.io/bbolt"},
 	}
 	require.Empty(t, auditImports(today, allowances), "precondition: what is allowed is what there is")

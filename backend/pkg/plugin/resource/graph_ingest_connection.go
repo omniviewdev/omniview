@@ -70,7 +70,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -167,25 +167,38 @@ func (c *ingestConnection) run() {
 	}
 }
 
-// reconcile brings what the ingest follows of the connection in line with what should be recorded of it now. It returns
+// reconcile brings what the ingest follows of the connection in line with what should be recorded of it now, and with what should be kept of its keys. It returns
 // a channel that fires when it should be tried again, or nil.
+//
+// A connection follows two sets of types: the types it records, while its recording is on, and the types that bear keys, while something takes their keys besides the history (the feed of the host's
+// live key index). A type that is in both has one source, which writes to both; a connection whose recording is off follows only the types that bear keys, and none when nothing takes them.
 func (c *ingestConnection) reconcile() <-chan time.Time {
 	g := c.ingest
-	if !g.settings.Enabled(c.key.pluginID, c.key.connection) {
+	recording, indexing := g.settings.Enabled(c.key.pluginID, c.key.connection), g.keyFeed() != nil
+	if !recording && !indexing {
 		c.stopAll(graphhistory.ResetStopped)
 		return nil
+	}
+	if !recording {
+		// What was recorded ends as it does when nothing is followed: the units it wrote are reset as stopped, and the types that bear keys go on for their keys alone.
+		c.stopRecorded(graphhistory.ResetStopped)
 	}
 	route := resourcev2.AccessRoute{Connection: c.key.connection}
 	plan, err := g.loadPlan(c.ctx, c.key.pluginID, route)
 	if err != nil {
 		return c.retryLater("graph history could not plan a connection", err)
 	}
-	environments, err := c.ensureEnvironments(plan)
-	if err != nil {
-		return c.retryLater("graph history could not name an environment", err)
+	run := plan.running(recording, indexing)
+	var environments map[string]graphhistory.Environment
+	if recording {
+		if environments, err = c.ensureEnvironments(run); err != nil {
+			return c.retryLater("graph history could not name an environment", err)
+		}
+		c.noteDetails(run, environments)
 	}
-	c.noteDetails(plan, environments)
-	c.sync(plan, environments)
+	c.sync(run, environments)
+	g.ruleSet.set(c.key, run.contribution)
+	g.ruleSet.send(g.ctx)
 	return nil
 }
 
@@ -250,11 +263,17 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	plan.refuse(refused)
 	plan.refuse(refusedLinks)
 	// A connection whose declarations the SDK refuses has no key: it is recorded with the host's connections all the same, and what it reaches is not told.
-	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog)
+	policy := g.keyPolicy()
+	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog, policy, func() graphextract.KeyHasher { return policy.prepared(ctx, g.clock) })
 	if keysErr != nil {
 		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
 	}
 	plan.connectionKeys, plan.keysWithheld = keys, withheld
+	typeKeys, contribution, typeKeysErr := ingestKeysOf(pluginID, catalog, policy)
+	if typeKeysErr != nil {
+		return none, typeKeysErr
+	}
+	plan.bearKeys(catalog, typeKeys, contribution, maxGraphIngestTypes)
 	return plan, nil
 }
 
@@ -354,8 +373,11 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		// read the connection's data.
 		c.ingest.stateChangedOf(c.key)
 	}
-	wanted := make(map[string]ingestType, len(plan.types))
+	wanted := make(map[string]ingestType, len(plan.types)+len(plan.keyOnly))
 	for _, t := range plan.types {
+		wanted[t.typ] = t
+	}
+	for _, t := range plan.keyOnly {
 		wanted[t.typ] = t
 	}
 	for typ, source := range held {
@@ -399,6 +421,26 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	}
 }
 
+// stopRecorded ends every source of the connection that records into the history, whatever the history, and waits until each has reset what it wrote. The sources of the types that are followed for their
+// keys alone go on.
+func (c *ingestConnection) stopRecorded(reason graphhistory.ResetReason) {
+	c.mu.Lock()
+	var ended []*ingestSource
+	for typ, source := range c.sources {
+		if source.typ.recorded() {
+			ended = append(ended, source)
+			delete(c.sources, typ)
+		}
+	}
+	c.mu.Unlock()
+	for _, source := range ended {
+		source.stop(reason)
+	}
+	if len(ended) > 0 {
+		c.ingest.stateChangedOf(c.key)
+	}
+}
+
 // stopRecordingIn ends every source of the connection that records into the history, and waits until each has reset what it wrote.
 func (c *ingestConnection) stopRecordingIn(environment graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
@@ -437,10 +479,13 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	}
 	c.mu.Lock()
 	clear(c.sources)
-	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0}, nil
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, nil
 	c.mu.Unlock()
 	c.ingest.stateChangedOf(c.key)
 	c.ingest.hostChangedFor(c.key.pluginID)
+	// What the catalog of a connection that is not followed declares is no part of the rules in force.
+	c.ingest.ruleSet.drop(c.key)
+	c.ingest.ruleSet.send(c.ingest.ctx)
 }
 
 // sameAs reports whether the source follows the type as the plan describes it now.

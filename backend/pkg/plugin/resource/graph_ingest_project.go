@@ -253,7 +253,7 @@ func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestM
 	}
 	var labels map[string]string
 	var withheld []string
-	if member.metadata != nil {
+	if member.metadata != nil && t.recorded() {
 		labels, withheld = t.graphLabels(member.metadata.Labels)
 	}
 	changing, latest := graphAttributes(member.facts, t.facts)
@@ -273,7 +273,8 @@ func appendDigestText(buf []byte, text string) []byte {
 // digestOf says what a version of a member is made of, for the upsert that projects it and the facts a change of which
 // makes a version: its identity and incarnation, its labels with their values, the keys of the labels it withholds, those
 // facts, its edges and the origins it claims. The source revision and the event time are evidence and not in it, nor are
-// the values of withheld labels and of the facts kept as last known: a change of those alone is no change.
+// the values of withheld labels and of the facts kept as last known: a change of those alone is no change. The keys the member carries are in it,
+// although a change of keys opens no version: the history is told of a change of keys with the member, so a member whose keys changed is one that is sent.
 func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 	buf := make([]byte, 0, graphIngestDigestHint)
 	buf = appendDigestText(appendDigestText(appendDigestText(buf, upsert.Scope), upsert.Name), upsert.Incarnation)
@@ -296,6 +297,11 @@ func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 		buf = appendDigestText(appendDigestText(appendDigestText(buf, edge.Relationship), edge.Label), edge.Origin)
 		buf = appendDigestText(appendDigestText(appendDigestText(appendDigestText(buf, string(edge.Target.Environment)), edge.Target.Type), edge.Target.Scope), edge.Target.Name)
 		buf = appendDigestText(buf, string(edge.Sense))
+	}
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.Keys)))
+	for i := range upsert.Keys {
+		key := &upsert.Keys[i]
+		buf = appendDigestText(appendDigestText(appendDigestText(buf, key.Kind), key.Value), key.Relationship)
 	}
 	sum := sha256.Sum256(buf)
 	return ingestDigest(sum[:graphIngestDigestBytes])
@@ -320,7 +326,12 @@ func (m *sourceMember) labels() map[string]string {
 // that it selects nothing. The list is the upsert's own, because a sink may repair what it is given in place. It returns how many
 // edges the member holds more than the history keeps for one resource, which are left out.
 func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, index *graphextract.Index, claimed []string) int {
-	result := t.reader.Read(environment, member, index, maxGraphIngestEdges)
+	return t.attachDoc(upsert, environment, member, nil, index, claimed)
+}
+
+// attachDoc is attach for a member whose body is looked up through doc, which its keys are read through as well (see [graphextract.Reader.ReadDoc]).
+func (t *ingestType) attachDoc(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, doc *graphextract.Doc, index *graphextract.Index, claimed []string) int {
+	result := t.reader.ReadDoc(environment, member, doc, index, maxGraphIngestEdges)
 	upsert.Edges = result.Edges
 	upsert.EdgeOrigins = slices.Clone(claimed)
 	if len(result.Unclaimed) > 0 {

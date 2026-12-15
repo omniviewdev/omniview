@@ -65,6 +65,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/diskspace"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/keyhash"
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -731,6 +732,15 @@ func main() {
 	// cannot say whether a version ever held details, so only this can.
 	graphDetails := resource.NewGraphHistoryDetailsRecord(stateDir.RootDir(), log.Named("graph-history"))
 	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"), graphDetails)
+	// The values of the keys of a sensitive kind are stored as a keyed hash, under a key of the instance's custody. The key, and the record of its scope in the state root, are made when a plan, a walk or a pass
+	// that holds a kind that is sensitive first asks for them, and not before: while no kind that is held is sensitive nothing touches the custody and nothing is written. The ingest, the live walk and the keys of the
+	// connections take one policy, which says which kinds are sensitive and what hashes their values; it is made here, and given to each.
+	graphKeyCustody, _ := credentialCustody(profile.Descriptor, stateDir.RootDir())
+	graphKeys := keyhash.New(graphKeyCustody, stateDir.RootDir())
+	defer graphKeys.Close()
+	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
+	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
+	graphIngest.SetKeyPolicy(graphKeyPolicy)
 	var actionHistory actions.RunHistory
 	if graphHistoryErr == nil && graphhistory.InBuild() {
 		actionHistory = actions.WithRunParamsKey(graphIngest)
@@ -745,6 +755,7 @@ func main() {
 		access.WithHostWindows(authenticatedWindows))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
+	graphLive.SetKeyPolicy(graphKeyPolicy)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
 	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,

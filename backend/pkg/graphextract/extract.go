@@ -6,7 +6,8 @@
 //
 // It holds the one selector matcher ([Selector]) and the one label index ([Index]) that selectors are answered from. What
 // a member holds is read by [Reader.Read]; what a declaration reads from a body is read by [Read], for a caller that makes
-// its own edges of it.
+// its own edges of it. The keys a type declares are read by [KeyReader], made once for the type, for the ingest and the
+// live walk alike: both take the same keys from the same body.
 package graphextract
 
 import (
@@ -36,6 +37,7 @@ type Links struct {
 type Reader struct {
 	Rules []Rule
 	Links Links
+	paths *pathSet
 }
 
 // Origins returns the origins of the edges the type may hold, sorted: those of its declarations and of its relations of links.
@@ -83,15 +85,28 @@ type Result struct {
 // index answers the selectors, and may be none when the type has no selector. limit is the most edges a member holds, and the
 // ones that sort first are kept.
 func (r Reader) Read(environment graphhistory.Environment, member Member, index *Index, limit int) Result {
+	return r.ReadDoc(environment, member, nil, index, limit)
+}
+
+// ReadDoc is [Reader.Read] for a document shared with the key reader. A nil
+// document is private to this call. Walks reuse one document with [Reader.Scan].
+func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc *Doc, index *Index, limit int) Result {
 	var result Result
 	var edges []graphhistory.Edge
-	if member.Body != nil {
+	if member.Body != nil && len(r.Rules) != 0 {
+		if doc == nil {
+			owned := NewDoc(member.Body)
+			doc = &owned
+		}
+		if doc.paths == nil && len(doc.extras) == 0 {
+			r.Scan(doc, doc.body)
+		}
 		for i := range r.Rules {
 			rule := &r.Rules[i]
 			if rule.Selecting() {
-				edges = rule.selected(environment, member, index, limit, edges, &result)
+				edges = rule.selected(environment, member, doc, index, limit, edges, &result)
 			} else {
-				edges = rule.referenced(environment, member.Body, member.Keep, edges)
+				edges = rule.referenced(environment, doc, member.Keep, edges)
 			}
 		}
 	}
@@ -121,12 +136,12 @@ func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
-func (r *Rule) referenced(environment graphhistory.Environment, body []byte, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
-	reading := Read(r.Descriptor, body)
+func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
+	reading := ReadDoc(r.Descriptor, doc)
 	if len(reading.Names) == 0 {
 		return into
 	}
-	scope, ok := TargetScope(r.Descriptor, body)
+	scope, ok := TargetScopeDoc(r.Descriptor, doc)
 	if !ok || !scopeIs(scope, r.Identity) {
 		return into
 	}
@@ -147,19 +162,20 @@ func (r *Rule) referenced(environment graphhistory.Environment, body []byte, kee
 // selected reads the edges of a selector: the members of the target type, in the scope the body gives, that it selects. The
 // selection is kept in the index, so that a change of the labels of a member finds it. A selector that the index cannot answer
 // yet makes no edge and is not claimed.
-func (r *Rule) selected(environment graphhistory.Environment, member Member, index *Index, limit int, into []graphhistory.Edge, result *Result) []graphhistory.Edge {
-	reading := Read(r.Descriptor, member.Body)
-	scope, scoped := TargetScope(r.Descriptor, member.Body)
+func (r *Rule) selected(environment graphhistory.Environment, member Member, doc *Doc, index *Index, limit int, into []graphhistory.Edge, result *Result) []graphhistory.Edge {
+	holder := member.Holder
+	reading := ReadDoc(r.Descriptor, doc)
+	scope, scoped := TargetScopeDoc(r.Descriptor, doc)
 	if !reading.Selecting || !scoped || !scopeIs(scope, r.Identity) {
 		if index != nil {
-			index.Unselect(member.Holder, r.Origin)
+			index.Unselect(holder, r.Origin)
 		}
 		return into
 	}
 	key := graphhistory.ScopeKey(scope)
 	if member.Keep != nil && !member.Keep(r.Target, key) {
 		if index != nil {
-			index.Unselect(member.Holder, r.Origin)
+			index.Unselect(holder, r.Origin)
 		}
 		return into
 	}
@@ -167,7 +183,7 @@ func (r *Rule) selected(environment graphhistory.Environment, member Member, ind
 	var total int
 	covered := false
 	if index != nil {
-		names, total, covered = index.Select(member.Holder, r.Origin, Selection{Type: r.Target, Scope: key, Selector: reading.Selector}, limit)
+		names, total, covered = index.Select(holder, r.Origin, Selection{Type: r.Target, Scope: key, Selector: reading.Selector}, limit)
 	}
 	if !covered {
 		result.Unclaimed = append(result.Unclaimed, r.Origin)
@@ -251,24 +267,29 @@ func duplicated(scope []graphhistory.ScopeEntry) bool {
 // Admit returns the declarations of the types of a plugin that the host takes, and the relationships it refuses. It refuses
 // a relation of the plugin's own, named <plugin>.<name>, whose prefix is not the ID of the plugin: a plugin has no say in what
 // another's relations mean. It refuses one whose declarations do not agree on a direction, because a plugin relation is held by
-// the end that its declarations share, and no declaration is then the one to read. The declarations are returned as they are
-// when none is refused.
+// the end that its declarations share, and no declaration is then the one to read. It also refuses a relationship whose
+// field or scope uses recursive descent (@dig or deep @flatten). The declarations are unchanged when none is refused.
 func Admit(plugin string, declared map[string][]resourcev2.RelationshipDescriptor) (map[string][]resourcev2.RelationshipDescriptor, []resourcev2.RelationshipType) {
 	var directions map[resourcev2.RelationshipType]resourcev2.EdgeDirection
 	var refused map[resourcev2.RelationshipType]struct{}
 	for _, descriptors := range declared {
 		for i := range descriptors {
-			relationship := descriptors[i].Type
-			if relationship.Core() {
+			d := &descriptors[i]
+			relationship := d.Type
+			recursive := d.Extractor != nil && recursiveModifier(d.Extractor.FieldPath) ||
+				slices.ContainsFunc(d.ScopeExtractors, func(scope resourcev2.ScopeExtractor) bool {
+					return recursiveModifier(scope.FieldPath)
+				})
+			if relationship.Core() && !recursive {
 				continue
 			}
 			if directions == nil {
 				directions, refused = make(map[resourcev2.RelationshipType]resourcev2.EdgeDirection), make(map[resourcev2.RelationshipType]struct{})
 			}
-			if direction, seen := directions[relationship]; !ownedBy(plugin, relationship) || (seen && direction != descriptors[i].Direction) {
+			if direction, seen := directions[relationship]; recursive || !ownedBy(plugin, relationship) || (seen && direction != d.Direction) {
 				refused[relationship] = struct{}{}
 			}
-			directions[relationship] = descriptors[i].Direction
+			directions[relationship] = d.Direction
 		}
 	}
 	if len(refused) == 0 {

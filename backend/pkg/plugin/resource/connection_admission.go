@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -33,6 +34,9 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
+	}
+	if err == nil {
+		err = graphextract.AdmitKeys(pluginID, catalog)
 	}
 	if err == nil && catalog.Coverage.Kind != "complete" {
 		err = resourcev2.NewError("UNAVAILABLE", "Connection admission requires complete discovered support.")

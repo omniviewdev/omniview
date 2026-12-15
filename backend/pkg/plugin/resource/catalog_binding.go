@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -47,6 +48,10 @@ func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, 
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
+		return catalogAdmission{}, resourcev2.Catalog{}, err
+	}
+	// The SDK holds the kinds a catalog adds to the name the catalog says for itself: the host holds them to the name it knows the plugin by.
+	if err = graphextract.AdmitKeys(pluginID, catalog); err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {

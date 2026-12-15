@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -45,14 +46,26 @@ const liveEnvironment graphhistory.Environment = "live"
 type GraphLive struct {
 	ctrl     *controller
 	boundary *invocation.Boundary
+	// policy says which kinds the walk stores as a hash and what hashes their values: the policy of the ingest, so that a kind is sensitive for the walk as it is for the ingest, and a key is the same whichever reads it
+	// (see [GraphLive.SetKeyPolicy]).
+	policy atomic.Pointer[GraphKeyPolicy]
+	// clock is the time the walk waits on, so that a test can step it: the wait for the key custody ends by it (see [graphKeyPrepareBound]).
+	clock ingestClock
 }
+
+// SetKeyPolicy gives the walk the policy that stores the values of keys of sensitive kinds, which the host gives the ingest as well. It is set once, when the host is wired, before a walk: with none, a kind is sensitive
+// when the SDK's table says so, and its values are left out.
+func (l *GraphLive) SetKeyPolicy(policy *GraphKeyPolicy) { l.policy.Store(policy) }
+
+// keyPolicy returns the policy that stores the values of keys of sensitive kinds, or none.
+func (l *GraphLive) keyPolicy() *GraphKeyPolicy { return l.policy.Load() }
 
 var _ graphquery.Live = (*GraphLive)(nil)
 
 // NewGraphLive returns the walk of the live graph over the controller of the host, and gives the controller the means to ask what a resource owns, for the review of a deletion.
 func NewGraphLive(ctrl Controller, boundary *invocation.Boundary) *GraphLive {
 	implementation, _ := ctrl.(*controller)
-	live := &GraphLive{ctrl: implementation, boundary: boundary}
+	live := &GraphLive{ctrl: implementation, boundary: boundary, policy: atomic.Pointer[GraphKeyPolicy]{}, clock: ingestSystemClock{}}
 	if implementation != nil {
 		implementation.live.Store(live)
 	}
@@ -100,6 +113,8 @@ const (
 // liveWalk is one walk of a live graph: the declarations of the connection, the populations it has acquired, and what has been read from them so far. It is the demand of a
 // call and nothing more: the populations are the ones the frontier of the walk needs, each type in the scope it needs, and no other.
 type liveWalk struct {
+	// doc is shared by the edge, key and candidate reads of each member.
+	doc       graphextract.Doc
 	live      *GraphLive
 	request   graphquery.LiveRequest
 	pluginID  string
@@ -117,6 +132,13 @@ type liveWalk struct {
 	// readers read the edges of the members of each type, and candidates holds the types that selectors select the members of.
 	readers    map[string]graphextract.Reader
 	candidates map[string]bool
+	// keyKinds are what the types of the catalog declare of keys, as data (a walk is carried on over a catalog of another revision only when they are the same), and keyReaders read them: the
+	// reader that the ingest reads the members of a type with. keys are the keys of the members the walk read for their edges, and keyBytes what each member's are charged to the walk. The walk
+	// holds them for the join of what it found with what the history holds; it reads no member for its keys alone.
+	keyKinds   map[string]ingestKeys
+	keyReaders map[string]*graphextract.KeyReader
+	keys       map[graphhistory.Ref][]graphhistory.Key
+	keyBytes   map[graphhistory.Ref]int
 
 	// targets are the populations the walk reads, by the key of their source; interests hold them open; covers say what each covers; holders are the ones read as every member of
 	// a type, which a plugin may refuse.
@@ -203,7 +225,7 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest), covers: make(map[string]liveCover),
 		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
 		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
-		indexed: make(map[string]liveIndexed),
+		indexed: make(map[string]liveIndexed), keys: make(map[graphhistory.Ref][]graphhistory.Key), keyBytes: make(map[graphhistory.Ref]int),
 	}
 	accepted := false
 	defer func() {
@@ -232,7 +254,9 @@ func (l *GraphLive) newWalk(ctx context.Context, request graphquery.LiveRequest)
 	if err = ctrl.currentGeneration(ctx, pluginID, generation); err != nil {
 		return nil, err
 	}
-	walk.compile()
+	if err = walk.compile(ctx); err != nil {
+		return nil, err
+	}
 	accepted = true
 	return walk, nil
 }
@@ -268,8 +292,31 @@ func (w *liveWalk) declare(ctx context.Context, relations resourcev2.Relationshi
 
 // compile makes what reads the edges of each type of the catalog, from the declarations the host takes of the plugin and the relations its types declare for their links, by
 // the rules the history is recorded with: a declaration is read by the end that holds it, to a type of the catalog in the same environment.
-func (w *liveWalk) compile() {
+func (w *liveWalk) compile(ctx context.Context) error {
 	w.readers, w.candidates = compileLiveReaders(w.pluginID, w.declarations, w.catalog.Types)
+	policy := w.live.keyPolicy()
+	kinds, _, err := ingestKeysOf(w.pluginID, w.catalog, policy)
+	if err != nil {
+		return err
+	}
+	w.keyKinds = kinds
+	if len(kinds) == 0 {
+		return nil
+	}
+	// The custody is asked for its key only when a type of the catalog declares a key of a sensitive kind: a walk that holds none never touches it.
+	var hasher graphextract.KeyHasher
+	if holdsSensitive(kinds) {
+		hasher = policy.prepared(ctx, w.live.clock)
+	}
+	w.keyReaders = make(map[string]*graphextract.KeyReader, len(kinds))
+	for typ, declared := range kinds {
+		reader, readerErr := declared.reader(hasher)
+		if readerErr != nil {
+			return readerErr
+		}
+		w.keyReaders[typ] = reader
+	}
+	return nil
 }
 
 // compileLiveReaders makes what reads the edges of each type of a catalog from the declarations of its types, and says which types selectors select the members of: what a walk
@@ -289,6 +336,7 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 		if len(reader.Rules) == 0 && len(reader.Links.Relations) == 0 {
 			continue
 		}
+		reader.Compile(descriptor.Keys)
 		readers[descriptor.Type] = reader
 		for i := range reader.Rules {
 			if reader.Rules[i].Selecting() {
@@ -328,7 +376,7 @@ func (w *liveWalk) close() {
 		delete(w.interests, key)
 	}
 	w.live.ctrl.sources.releaseInterests(interests)
-	w.index, w.observed, w.indexed, w.edgeBytes, w.admitted = nil, nil, nil, nil, nil
+	w.index, w.observed, w.indexed, w.edgeBytes, w.admitted, w.keys, w.keyBytes = nil, nil, nil, nil, nil, nil, nil
 	w.graph = newLiveGraph()
 	w.releaseMetadata(w.metadataUsed)
 	w.releaseResult()
@@ -650,10 +698,11 @@ func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 	if header == nil {
 		return false
 	}
-	if reader, _ := w.following(header.reference.Address.Type); len(reader.Rules) == 0 {
+	typ := header.reference.Address.Type
+	if reader, _ := w.following(typ); len(reader.Rules) == 0 && w.keyReaders[typ] == nil {
 		return false
 	}
-	return w.whole[header.reference.Address.Type] || w.own[header.key] != 0
+	return w.whole[typ] || w.own[header.key] != 0
 }
 
 // following is what reads the edges of the members of a type for this walk: the rules and the relations of links of its reader that say a relationship the walk follows. The edges of one
@@ -925,6 +974,7 @@ func (w *liveWalk) retire(seen map[string]sourceMember) {
 		delete(w.observed, ref)
 		delete(w.indexed, header.key)
 		w.dropEdges(ref)
+		w.dropKeys(ref)
 		w.index.Release(graphextract.Holder{Type: address.Type, Key: header.key})
 		if w.candidates[address.Type] {
 			w.index.Remove(address.Type, ref.Scope, ref.Name)
@@ -955,6 +1005,43 @@ func (w *liveWalk) holdEdges(ref graphhistory.Ref, edges []graphhistory.Edge) er
 	}
 	w.graph.replace(ref, edges)
 	return nil
+}
+
+// liveKeyBytes is what the walk charges for a key it holds besides its text: the key itself and its place in the lists of the walk.
+const liveKeyBytes = 96
+
+// holdKeys keeps the keys a member holds in place of the ones it held, and charges them to the metadata the walk may hold, as the edges are: what a walk holds is bound before anything is cut for the
+// answer.
+func (w *liveWalk) holdKeys(ref graphhistory.Ref, keys []graphhistory.Key) error {
+	cost := 0
+	for i := range keys {
+		cost += liveKeyBytes + len(keys[i].Kind) + len(keys[i].Value) + len(keys[i].Relationship)
+	}
+	switch charged := w.keyBytes[ref]; {
+	case cost > charged:
+		if !w.reserveMetadata(cost - charged) {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Graph key limit reached.")
+		}
+	case cost < charged:
+		w.releaseMetadata(charged - cost)
+	}
+	if cost == 0 {
+		delete(w.keyBytes, ref)
+		delete(w.keys, ref)
+		return nil
+	}
+	w.keyBytes[ref] = cost
+	w.keys[ref] = keys
+	return nil
+}
+
+// dropKeys forgets the keys a member holds, and gives back what they were charged.
+func (w *liveWalk) dropKeys(ref graphhistory.Ref) {
+	if charged, held := w.keyBytes[ref]; held {
+		w.releaseMetadata(charged)
+		delete(w.keyBytes, ref)
+	}
+	delete(w.keys, ref)
 }
 
 // dropEdges forgets the edges a member holds, and gives back what they were charged.
@@ -1011,7 +1098,8 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	header := member.header
 	typ := header.reference.Address.Type
 	reader, reads := w.following(typ)
-	if !reads {
+	keyReader := w.keyReaders[typ]
+	if !reads && keyReader == nil {
 		return nil
 	}
 	bodied := w.needsBody(header)
@@ -1045,16 +1133,27 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		read.Body = body
 	}
-	result := reader.Read(liveEnvironment, read, w.index, maxGraphIngestEdges)
-	w.cut = w.cut || result.Cut > 0
-	// An edge to a type that the connection has no authority for names a resource that nothing can name.
-	edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
-	if err := w.holdEdges(ref, edges); err != nil {
-		return err
+	// The body is what the host encoded itself from the checked value of the member ([controller.ingestBody]), or none: never the bytes of a plugin, so the scan does not validate it again.
+	reader.ScanValid(&w.doc, read.Body)
+	defer w.doc.Clear()
+	if reads {
+		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, maxGraphIngestEdges)
+		w.cut = w.cut || result.Cut > 0
+		// An edge to a type that the connection has no authority for names a resource that nothing can name.
+		edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
+		if err := w.holdEdges(ref, edges); err != nil {
+			return err
+		}
+	}
+	if keyReader != nil && bodied {
+		// The keys are read from the body that the edges were read from, through the same lookups, as the ingest reads them.
+		if err := w.holdKeys(ref, keyReader.ReadDoc(&w.doc, nil, nil)); err != nil {
+			return err
+		}
 	}
 	w.indexed[address] = witness
 	if bodied && w.own[header.key] != 0 {
-		w.wantCandidates(reader, w.own[header.key], read.Body)
+		w.wantCandidates(reader, w.own[header.key])
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1064,17 +1163,17 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 
 // wantCandidates finds the populations that the selectors of a member the walk reads for its own edges select in, from its body: the labels of what it selects are needed to say
 // what it selects.
-func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8, body []byte) {
+func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8) {
 	for i := range reader.Rules {
 		rule := &reader.Rules[i]
 		crossed := (sweeps&liveDown != 0 && crossesFromHolder(rule.Sense, 1)) || (sweeps&liveUp != 0 && crossesFromHolder(rule.Sense, -1))
 		if !rule.Selecting() || !w.wants(rule.Descriptor.Type) || !crossed {
 			continue
 		}
-		if reading := graphextract.Read(rule.Descriptor, body); !reading.Selecting {
+		if reading := graphextract.ReadDoc(rule.Descriptor, &w.doc); !reading.Selecting {
 			continue
 		}
-		scope, named := graphextract.TargetScope(rule.Descriptor, body)
+		scope, named := graphextract.TargetScopeDoc(rule.Descriptor, &w.doc)
 		if !named || len(scope) != len(rule.Identity) {
 			continue
 		}
@@ -1199,6 +1298,9 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 	readers, candidates := compileLiveReaders(w.pluginID, w.declarations, catalog.Types)
 	if !reflect.DeepEqual(readers, w.readers) || !maps.Equal(candidates, w.candidates) {
 		return resourcev2.NewError("RESET_REQUIRED", "Graph link declarations changed.")
+	}
+	if kinds, _, keysErr := ingestKeysOf(w.pluginID, catalog, w.live.keyPolicy()); keysErr != nil || !reflect.DeepEqual(kinds, w.keyKinds) {
+		return resourcev2.NewError("RESET_REQUIRED", "Graph key declarations changed.")
 	}
 	w.revision = catalog.Revision
 	return nil

@@ -24,6 +24,77 @@ func TestAdmitTakesWhatTheVocabularyAllows(t *testing.T) {
 	assert.Empty(t, refused)
 }
 
+func TestAdmitRefusesRecursiveFieldAndScopePaths(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		refuse bool
+	}{
+		{"@dig:x", true},
+		{"a.@dig:x", true},
+		{"a|@dig:x", true},
+		{"a.[b,@dig:x]", true},
+		{`a.#(@dig == "bad").value`, true},
+		{`a.#(name=="@dig:x").value`, false},
+		{`a.addr@dig.test`, false},
+		{`a|@flatten:{"deep":true}`, true},
+		{`a|@flatten:{"de\u0065p":1}`, true},
+		{`a|@flatten:{"deep":false}`, false},
+		{`a.#.v|@flatten`, false},
+		{`a.\@dig:x`, false},
+		{"a.@digital", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			edge, scope := grants(resourcev2.RelUses, resourcev2.EdgeOutgoing), grants("acme.grants", resourcev2.EdgeOutgoing)
+			edge.Extractor.FieldPath = tc.path
+			scope.ScopeExtractors = []resourcev2.ScopeExtractor{{Dimension: "zone", FieldPath: tc.path}}
+			all := map[string][]resourcev2.RelationshipDescriptor{"widgets": {edge, scope}}
+			kept, refused := Admit("acme", all)
+			if tc.refuse {
+				assert.Empty(t, kept["widgets"])
+				assert.ElementsMatch(t, []resourcev2.RelationshipType{edge.Type, scope.Type}, refused)
+			} else {
+				assert.Empty(t, refused)
+				assert.Equal(t, all, kept)
+			}
+		})
+	}
+}
+
+func TestExtractCompiledPathGrammar(t *testing.T) {
+	for _, tc := range []struct {
+		path     string
+		compiled bool
+		flatten  bool
+	}{
+		{"spec.nodeName", true, false},
+		{`meta.annotations.acme\.test/owner`, true, false},
+		{`a.\#.\!true.\*.\?.x\\y`, true, false},
+		{`a.01.v.0`, true, false},
+		{"#", true, false},
+		{"a.#.v.#", true, false},
+		{"spec.groups.#.names|@flatten", true, true},
+		{"spec.rules.#.paths.#.to|@flatten", true, true},
+		{"a.#.v.#|@flatten", false, false},
+		{`a.#(0=="foo").1`, false, false},
+		{`a.#(kind=="ReplicaSet").name.x`, false, false},
+		{"a.#.*", false, false},
+		{"a...b", false, false},
+		{"a.", false, false},
+		{`a.b\`, false, false},
+		{"a.!true", false, false},
+		{"a.@dig:x", false, false},
+		{"a.[name,kind]", false, false},
+		{"a.#.v|@this|@flatten", false, false},
+		{`a.\#|@flatten`, false, false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			_, flatten, ok := compiledPath(tc.path)
+			assert.Equal(t, tc.compiled, ok)
+			assert.Equal(t, tc.flatten, flatten)
+		})
+	}
+}
+
 func TestAdmitRefusesARelationOfAnotherPlugin(t *testing.T) {
 	all := map[string][]resourcev2.RelationshipDescriptor{
 		"widgets": {grants(resourcev2.RelUses, resourcev2.EdgeOutgoing), grants("other.grants", resourcev2.EdgeOutgoing), grants("acme", resourcev2.EdgeOutgoing)},
