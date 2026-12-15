@@ -95,13 +95,13 @@ func (h *Hub) read(ctx context.Context, caller invocation.Principal, request Rea
 	if err = h.discover(r); err != nil {
 		return ReadAnswer{}, err
 	}
-	pairs := h.plan(r, q, ids)
+	plan := h.plan(r, q, ids)
 	if q.Window.Rows != nil {
-		if err = continuation.prepare(r, pairs[0].pending, request); err != nil {
+		if err = continuation.prepare(r, &plan, request); err != nil {
 			return ReadAnswer{}, err
 		}
 	}
-	if err = h.collect(r, pairs); err != nil {
+	if err = h.collect(r, plan); err != nil {
 		return ReadAnswer{}, err
 	}
 	answer, err := h.project(r, q, request.Mode)
@@ -139,19 +139,19 @@ func (request ReadRequest) query() (QueryRequest, error) {
 	return q, validateQuery(q)
 }
 
-func (p *page) prepare(r *reader, pending *demand, request ReadRequest) error {
-	if pending == nil {
+func (p *page) prepare(r *reader, plan *queryPlan, request ReadRequest) error {
+	if plan.pairs[0].desc == nil {
 		if p.next != "" {
 			return NewError(ClassInvalid)
 		}
 		return nil
 	}
-	route := pageRoute(r, pending)
+	route := pageRoute(r, ownerOf(plan.subjects[0]), &plan.pairs[0])
 	if p.next != "" && p.route != route {
 		return NewError(ClassInvalid)
 	}
 	p.route = route
-	w := &pending.key.window
+	w := &plan.window
 	w.rows.Cursor = p.next
 	w.keep = request.MaxRows
 	if w.keep == 0 {

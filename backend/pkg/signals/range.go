@@ -33,7 +33,7 @@ func (r *pairResult) completeSeries() bool {
 // Recheck a derived answer against the reader's own bounds and grid, not the provider's subquery.
 // The split restored the subject's route. This runs outside mu and after the delivery policy check.
 func checkReuse(q QueryRequest, subject, signal int, desc *signals.Descriptor, frames []signals.Frame) []signals.Frame {
-	if desc == nil || frames[0].Meta.Status != signals.StatusOK {
+	if frames[0].Meta.Status != signals.StatusOK {
 		return frames
 	}
 	var ask Ask
@@ -135,15 +135,15 @@ type rangePlan struct {
 
 // All changes to a plan, its demand links, the span index and the reader's share are one operation
 // under Hub.mu. Joining here (not at dispatch) closes the race with the original reader canceling.
-func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool, error) {
+func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time, hits *cacheRead) (bool, error) {
 	slot := &r.pairs[index]
 	w := p.key.window.span
-	covered, hit, err := h.cache.collectRange(p, now, signals.MaxPoints-r.points)
+	covered, hit, err := hits.collectRange(p, now, signals.MaxPoints-r.points)
 	if err != nil {
 		return false, err
 	}
 	if hit != nil {
-		slot.check = p.desc
+		slot.recheck = true
 		if err = r.accept(index, hit); err != nil || len(covered) == 0 || covered[0] == grid(w) {
 			return true, err // Exact status or complete coverage.
 		}
@@ -153,7 +153,7 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 		return false, nil // The ordinary exact path is enough.
 	}
 	plan := &rangePlan{ask: p, covered: covered, waiting: nil}
-	slot.pending, slot.parts, slot.check = nil, plan, p.desc
+	slot.parts, slot.recheck = plan, true
 	reserved := slices.Clone(covered)
 	for _, other := range flights {
 		x, ok := overlap(w, other.key.window.span)
@@ -171,7 +171,7 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 
 // Visit cache entries newest first and take only the still-unsettled parts of each. In particular
 // an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
-func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
+func (c *cacheRead) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
 	w := p.key.window.span
 	var covered coverage
 	var pieces []piece
@@ -259,6 +259,7 @@ func (h *Hub) fetchLocked(r *reader, index int, holes []signals.Window, now time
 	for _, w := range holes {
 		p := new(demand)
 		p.key, p.provider, p.subject, p.desc = seed.key, seed.provider, seed.subject, seed.desc
+		p.revision = seed.revision
 		p.key.window.span = w
 		if err := h.attachLocked(r, index, p, now); err != nil {
 			return err

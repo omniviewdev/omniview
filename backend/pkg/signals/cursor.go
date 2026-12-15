@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
@@ -89,13 +90,13 @@ func bindCursor(caller invocation.Principal, request ReadRequest) cursorBinding 
 
 // Never forward a continuation after a change of source, an epoch change, or retirement.
 // Generation numbers are hub-unique, including across eviction and Retire.
-func pageRoute(r *reader, p *demand) [sha256.Size]byte {
+func pageRoute(r *reader, key access.Key, slot *pairSlot) [sha256.Size]byte {
 	var data cursorData
-	owner, provider := r.catalogs[p.key.owner], r.catalogs[p.key.provider]
+	owner, provider := r.catalogs[key], r.catalogs[slot.provider]
 	data = binary.AppendUvarint(data, owner.generation)
 	data = binary.AppendUvarint(data, provider.generation)
 	data.text(owner.catalog.Epoch, provider.catalog.Epoch)
-	source := p.key.source
+	source := slot.desc.Source
 	data.text(source.PluginID, source.ConnectionID, source.ProviderID, source.DatasourceUID, source.DatasourceKind)
 	data.present(source.Native)
 	return sha256.Sum256(data)

@@ -36,7 +36,7 @@ const (
 	// CacheBytes charges each key's text, frame data and 3 KiB per retained frame for the pair,
 	// indexes, headers and small columns. With up to three heap bytes per variable byte the
 	// worst-case estimate is 24 MiB, not an allocator guarantee. The short and wide ID runs
-	// released 7.31 and 6.01 MiB of heap respectively. See docs/signals/budgets.md.
+	// each released 3.25 MiB of heap with compact numeric rows. See docs/signals/budgets.md.
 	CacheBytes      = 8 << 20
 	cacheFrameBytes = 3 << 10
 

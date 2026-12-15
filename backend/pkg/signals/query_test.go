@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -451,6 +452,44 @@ func TestProviderCannotRewriteAdmissionOrExposeDiagnostic(t *testing.T) {
 		})
 		denied := mustQuery(t, h, q).Frames[0]
 		require.Equal(t, hub.NewError(hub.ClassDenied).GRPCStatus().Message(), denied.Meta.Message)
+	})
+}
+
+func TestPackedHitsOwnTheirMetadataAndPreserveNullsAcrossBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		q := current("0", "cpu")
+		q.Subjects = pods("0", "1", "2", "3", "4", "5", "6", "7", "8")
+		builder := signals.NewNumeric(signals.NumericSpec{Signal: "cpu", Source: hubtest.Source(hubtest.Alpha)})
+		for i, subject := range q.Subjects {
+			ref := subject.Subject.Reference
+			ref.Incarnation = new("uid-" + strconv.Itoa(i))
+			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "ns", Value: "default"}}
+			n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+			require.NoError(t, err)
+			if i == 0 || i == 8 {
+				builder.NoValue(n, signals.StatusMissing, 0)
+			} else {
+				builder.Value(n, float64(i), micro(0))
+			}
+		}
+		frame, err := builder.Frame()
+		require.NoError(t, err)
+		fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			return respond(frame), nil
+		})
+		first := mustQuery(t, h, q).Frames[0]
+		require.Equal(t, frame, first)
+		owned := first.Meta.Subjects[0].Subject.Reference
+		*owned.Incarnation = "other"
+		owned.Address.Scope[0].Value = "private"
+		owned.Address.Scope = append(owned.Address.Scope, resourcev2.ScopeEntry{Dimension: "cluster", Value: "elsewhere"})
+		require.Equal(t, "default", first.Meta.Subjects[1].Subject.Reference.Address.Scope[0].Value)
+		first.Fields[1].Valid[1] = 1
+		first.Fields[3].Valid[0] = 0
+		hit := mustQuery(t, h, q).Frames[0]
+		require.Equal(t, frame, hit)
+		require.Len(t, fake.Queries(), 1)
 	})
 }
 

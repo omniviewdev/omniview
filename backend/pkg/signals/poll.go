@@ -304,11 +304,11 @@ func (h *Hub) planPoll(r *reader, p *poll) (pollStage, error) {
 	if err != nil {
 		return pollDue, err
 	}
-	pairs := h.plan(r, p.query, ids)
+	plan := h.plan(r, p.query, ids)
 	p.interval = max(PollFloor, p.request.Interval)
-	for i := range pairs {
-		if pending := pairs[i].pending; pending != nil {
-			p.interval = max(p.interval, pending.desc.MinInterval)
+	for i := range plan.pairs {
+		if desc := plan.pairs[i].desc; desc != nil {
+			p.interval = max(p.interval, desc.MinInterval)
 		}
 	}
 	// A refresh can raise the minimum before this read. Recheck it before joining any demand.
@@ -316,7 +316,7 @@ func (h *Hub) planPoll(r *reader, p *poll) (pollStage, error) {
 		p.due = p.last.Add(p.interval)
 		return pollDue, nil
 	}
-	return pollSamples, h.enqueue(r, pairs)
+	return pollSamples, h.enqueue(r, &plan)
 }
 
 func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {

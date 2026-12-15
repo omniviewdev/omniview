@@ -9,7 +9,7 @@ import (
 // A terminal evaluation can establish absence without establishing a physical observation. Rank by
 // evaluation on the requested grid, breaking ties by receipt order, never by a provider's ObservedAt.
 // An exact current answer (including an absence) has already won before this lookup.
-func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
+func (c *cacheRead) promote(p *demand, now time.Time) *pairResult {
 	read := p.key.window.current
 	at := min(read.At, now.UnixMicro())
 	base := p.key.withoutWindow()

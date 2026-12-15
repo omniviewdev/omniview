@@ -69,11 +69,11 @@ func newestRows(frames []signals.Frame, limit int) newest {
 	return rows
 }
 
-func splitPage(key pairKey, admitted Admitted, next string, failure Class) map[pairKey]*pairResult {
+func splitPage(key pairKey, admitted Admitted, next string, failure Class) jobResults {
 	frames := admitted.Frames
 	if len(admitted.Refused) != 0 {
 		result := noDataResult(key.window.kind, signals.StatusFailed, admitted.Refused[0].Message)
-		return map[pairKey]*pairResult{key: result}
+		return jobResults{key.resultKey(): result}
 	}
 	var causes []signals.Cause
 	count := 0
@@ -105,7 +105,7 @@ func splitPage(key pairKey, admitted Admitted, next string, failure Class) map[p
 			entry.Subject.Route.Connection = key.owner.Connection
 		}
 	}
-	return map[pairKey]*pairResult{key: result}
+	return jobResults{key.resultKey(): result}
 }
 
 func emptyPage(key pairKey, frames []signals.Frame, failure Class) *pairResult {

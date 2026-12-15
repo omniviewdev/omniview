@@ -12,6 +12,9 @@ import (
 // Cache entries own exactly one pair. Even a single row must not retain a coalesced provider frame's
 // other subjects, including abandoned demand. Response limits count only the SDK Size of the frames.
 type pairResult struct {
+	// Store an admitted numeric row as scalars, not four one-element columns. A status,
+	// promoted sample, series or page keeps its frames.
+	sample   *numericSample
 	frames   []signals.Frame
 	bytes    int
 	points   int
@@ -49,6 +52,7 @@ type cachedPair struct {
 	background bool
 	charge     int
 	used       uint64
+	revision   uint64
 
 	older, newer           *cachedPair
 	olderRange, newerRange *cachedPair
@@ -66,9 +70,25 @@ type pairCache struct {
 	sequence    uint64
 }
 
-type cacheLRU struct {
+type cacheChain struct {
 	oldest, newest *cachedPair
+}
+
+type cacheLRU struct {
+	cacheChain
 	entries, bytes int
+}
+
+// A single enqueue holds mu throughout. Its unique pairs are visited once, so hits can be
+// detached as we go and spliced onto the two LRU tails once, even on an early return.
+type cacheRead struct {
+	*pairCache
+	ordinaryHits, backgroundHits cacheChain
+}
+
+func (c *cacheRead) finish() {
+	c.ordinary.append(c.ordinaryHits)
+	c.background.append(c.backgroundHits)
 }
 
 func (c *pairCache) class(background bool) *cacheLRU {
@@ -93,23 +113,29 @@ func (q *cacheLRU) unlink(e *cachedPair) {
 	}
 }
 
-func (c *pairCache) touch(e *cachedPair) {
-	c.sequence++
-	e.used = c.sequence
-	q := c.class(e.background)
-	if q.newest == e {
+func (q *cacheChain) append(tail cacheChain) {
+	if tail.oldest == nil {
 		return
 	}
-	if e.newer != nil {
-		q.unlink(e)
-	}
-	e.older, e.newer = q.newest, nil
+	tail.oldest.older = q.newest
+	tail.newest.newer = nil
 	if q.newest == nil {
-		q.oldest = e
+		q.oldest = tail.oldest
 	} else {
-		q.newest.newer = e
+		q.newest.newer = tail.oldest
 	}
-	q.newest = e
+	q.newest = tail.newest
+}
+
+func (c *cacheRead) touch(e *cachedPair) {
+	c.sequence++
+	e.used = c.sequence
+	c.class(e.background).unlink(e)
+	hits := &c.ordinaryHits
+	if e.background {
+		hits = &c.backgroundHits
+	}
+	hits.append(cacheChain{e, e})
 }
 
 func (c *pairCache) remove(key pairKey) {
@@ -148,25 +174,36 @@ func (c *pairCache) invalidate(key access.Key) {
 	}
 }
 
-func (c *pairCache) lookup(p *demand, now time.Time) *pairResult {
-	entry, found := c.pairs[p.key]
-	if found {
+// The exact map key includes both routes, source, epoch, full subject identity, signal, bounds,
+// grid and age. A catalog revision uniquely identifies the immutable descriptor for that signal
+// and source. Only an unchanged numeric ask can use the original admission; the SDK limits are
+// constant and Reader limits still apply after projection. Never extend that proof to a new grid,
+// a promotion, a clipped or merged result, or even a fresh catalog with the same epoch.
+func (c *cacheRead) lookup(p *demand, now time.Time) (*pairResult, bool) {
+	entry := c.pairs[p.key]
+	if entry != nil {
 		if entry.valid(p, now) {
 			c.touch(entry)
-			return entry.result
+			return entry.result, p.key.window.kind != signals.KindNumeric || entry.revision != p.revision
 		}
 		c.remove(p.key)
 	}
 	if p.desc.RangeToCurrent && p.key.window.current.MaxSampleAge > 0 {
-		return c.promote(p, now)
+		return c.promote(p, now), true
 	}
-	return nil
+	return nil, false
 }
 
 // Even a provider that failed to bump its epoch cannot substitute a value of another unit.
 func (e *cachedPair) valid(p *demand, now time.Time) bool {
+	if !now.Before(e.expires) {
+		return false
+	}
+	if row := e.result.sample; row != nil {
+		return row.spec.Unit == p.desc.Unit
+	}
 	frame := &e.result.frames[0]
-	return now.Before(e.expires) && (frame.Meta.Status != signals.StatusOK || frame.Fields[valueField].Unit == p.desc.Unit)
+	return frame.Meta.Status != signals.StatusOK || frame.Fields[valueField].Unit == p.desc.Unit
 }
 
 // Charge the key even when its text also occurs in a frame. An explicit absence has no
@@ -181,36 +218,40 @@ func (key *pairKey) textBytes() int {
 
 func (c *pairCache) store(p *demand, result *pairResult, now time.Time, background bool) {
 	key := p.key
-	frame := &result.frames[0]
 	if key.window.rows.Limit != 0 || result.refused {
 		return
 	}
+	status, count := signals.StatusOK, 1
+	if result.sample == nil {
+		status, count = result.frames[0].Meta.Status, len(result.frames)
+	}
 	// An explicit status may settle the exact read, never an overlapping one. In particular an
 	// exact current absence takes precedence over a range. Do not cache a synthetic failure.
-	absence := key.window.kind == signals.KindNumeric && p.desc.RangeToCurrent && frame.Meta.Status == signals.StatusMissing
+	absence := key.window.kind == signals.KindNumeric && p.desc.RangeToCurrent && status == signals.StatusMissing
 	cacheStatus := result.explicit && (p.reusable() || absence)
-	if frame.Meta.Status != signals.StatusOK && !cacheStatus {
+	if status != signals.StatusOK && !cacheStatus {
 		return
 	}
 	until := now.Add(CacheTTL)
-	if age := key.window.current.MaxSampleAge; age != 0 && frame.Meta.Status == signals.StatusOK {
-		until = currentExpiry(p, frame, until)
+	if key.window.current.MaxSampleAge != 0 && result.sample != nil {
+		until = currentExpiry(p, result.sample, until)
 		if !now.Before(until) {
 			return
 		}
 	}
-	charge := result.bytes + key.textBytes() + len(result.frames)*cacheFrameBytes
+	charge := result.bytes + key.textBytes() + count*cacheFrameBytes
 	if !c.makeRoom(p, now, charge, background) {
 		return
 	}
 	e := new(cachedPair)
 	e.key, e.result, e.received, e.expires = key, result, now.UnixMicro(), until
-	e.background, e.charge = background, charge
+	c.sequence++
+	e.background, e.charge, e.used, e.revision = background, charge, c.sequence, p.revision
 	q := c.class(background)
 	q.entries++
 	q.bytes += charge
 	c.pairs[key] = e
-	c.touch(e)
+	q.append(cacheChain{e, e})
 	c.firstExpiry = earlier(c.firstExpiry, until)
 	if key.window.kind == signals.KindSeries {
 		e.reusable, e.promotable = p.reusable(), p.desc.RangeToCurrent
@@ -230,26 +271,25 @@ func (c *pairCache) indexRange(e *cachedPair) {
 	c.ranges[base] = e
 }
 
-func currentExpiry(p *demand, frame *signals.Frame, until time.Time) time.Time {
-	observed := &frame.Fields[observedAtField]
-	if frame.Fields[valueField].IsNull(0) {
+func currentExpiry(p *demand, row *numericSample, until time.Time) time.Time {
+	read := p.key.window.current
+	if row.noValue {
 		// A source can also report explicit absence as a numeric row without an observation.
 		// A stale observation, however, must not seed another read.
-		read := p.key.window.current
-		if !p.desc.RangeToCurrent || int(frame.Fields[statusField].Codes[0]) != signals.StatusMissing.Code() {
+		if !p.desc.RangeToCurrent || int(row.code) != signals.StatusMissing.Code() {
 			return time.Time{}
 		}
-		if observed.IsNull(0) {
+		if row.noTime {
 			return until
 		}
-		if observed.Times[0] < read.At-read.MaxSampleAge.Microseconds() {
+		if row.at < read.At-read.MaxSampleAge.Microseconds() {
 			return time.Time{}
 		}
 	}
-	if observed.IsNull(0) {
+	if row.noTime {
 		return time.Time{}
 	}
-	return earlier(until, time.UnixMicro(observed.Times[0]).Add(p.key.window.current.MaxSampleAge))
+	return earlier(until, time.UnixMicro(row.at).Add(read.MaxSampleAge))
 }
 
 func (c *pairCache) makeRoom(p *demand, now time.Time, size int, background bool) bool {
@@ -302,14 +342,25 @@ func (c *pairCache) full(size int, background bool) bool {
 		(background && (c.background.entries >= backgroundCacheEntries || c.background.bytes+size > backgroundCacheBytes))
 }
 
+// A job has one partition. Only the subject and signal vary; the full cross-job cache key
+// would repeat both routes, the source, epoch and window on every insertion and lookup.
+type resultKey struct {
+	subject subjectKey
+	signal  string
+}
+
+type jobResults map[resultKey]*pairResult
+
+func (key *pairKey) resultKey() resultKey { return resultKey{key.subject, key.signal} }
+
 // split handles only Admit's output. A provider-wide status has no fields identifying a particular
 // pair: it can explain missing answers, but it can never replace an admitted value for another pair.
-func (j *job) split(admitted Admitted, failure Class, next string) map[pairKey]*pairResult {
+func (j *job) split(admitted Admitted, failure Class, next string) jobResults {
 	base := j.pairs[0].key
 	if base.window.keep != 0 {
 		return splitPage(base, admitted, next, failure)
 	}
-	results := make(map[pairKey]*pairResult, len(j.pairs))
+	results := make(jobResults, len(j.pairs))
 	var missing *pairResult
 	for i := range admitted.Frames {
 		frame := &admitted.Frames[i]
@@ -323,7 +374,7 @@ func (j *job) split(admitted Admitted, failure Class, next string) map[pairKey]*
 			continue
 		}
 		if frame.Meta.Kind == signals.KindNumeric {
-			splitNumeric(results, base, frame)
+			splitNumeric(results, base.owner.Connection, frame)
 			continue
 		}
 		addFrame(results, base, frame, next != "")
@@ -342,14 +393,15 @@ func (j *job) split(admitted Admitted, failure Class, next string) map[pairKey]*
 		missing = failureResult(base.window.kind, ClassNotFound)
 	}
 	for _, p := range j.pairs {
-		if results[p.key] == nil {
-			results[p.key] = missing
+		key := p.key.resultKey()
+		if results[key] == nil {
+			results[key] = missing
 		}
 	}
 	return results
 }
 
-func addFrame(results map[pairKey]*pairResult, key pairKey, frame *signals.Frame, more bool) {
+func addFrame(results jobResults, key pairKey, frame *signals.Frame, more bool) {
 	if frame.Meta.Kind == signals.KindSeries {
 		key.signal = frame.Fields[valueField].Name
 		key.subject = entryID(&frame.Meta.Subjects[0])
@@ -362,54 +414,136 @@ func addFrame(results map[pairKey]*pairResult, key pairKey, frame *signals.Frame
 	if more {
 		own.Meta.Truncated = signals.Cut(append(own.Meta.Truncated.Causes, signals.CauseRows)...)
 	}
-	if results[key] == nil {
-		results[key] = new(pairResult)
+	id := key.resultKey()
+	if results[id] == nil {
+		results[id] = new(pairResult)
 	}
-	results[key].add(own)
+	results[id].add(own)
 }
 
-func splitNumeric(results map[pairKey]*pairResult, key pairKey, frame *signals.Frame) {
-	key.signal = frame.Fields[valueField].Name
-	for row, n := range frame.Fields[subjectField].Refs {
-		entry := frame.Meta.Subjects[n]
-		entry.N = 0
-		entry.Subject = cloneSubject(entry.Subject)
-		entry.Subject.Route.Connection = key.owner.Connection
-		key.subject = entryID(&entry)
-		one := *frame
-		one.Rows = 1
-		one.Meta.Subjects = []signals.SubjectEntry{entry}
-		one.Meta.Truncated.Causes = slices.Clone(frame.Meta.Truncated.Causes)
-		one.Fields = slices.Clone(frame.Fields)
-		one.Fields[subjectField].Refs = []uint32{0}
-		one.Fields[valueField].Numbers = []float64{frame.Fields[valueField].Numbers[row]}
-		one.Fields[statusField].Codes = []uint16{frame.Fields[statusField].Codes[row]}
-		one.Fields[observedAtField].Times = []int64{frame.Fields[observedAtField].Times[row]}
-		for i := range one.Fields {
-			one.Fields[i].Valid = nil
-			if frame.Fields[i].IsNull(row) {
-				one.Fields[i].Valid = []byte{0}
-			}
-		}
+// Only the immutable header is shared across entries. It has no references to a provider's
+// columns or subject table, so keeping one pair never pins another subject's data.
+type numericHeader struct {
+	spec   signals.NumericSpec
+	causes []signals.Cause
+}
+
+type numericSample struct {
+	*numericHeader
+	entry           signals.SubjectEntry
+	value           float64
+	at              int64
+	code            uint16
+	noValue, noTime bool
+}
+
+func numericHeaderOf(frame *signals.Frame) *numericHeader {
+	value := &frame.Fields[valueField]
+	return &numericHeader{
+		spec: signals.NumericSpec{
+			Source: frame.Meta.Source, Stream: nil, Rows: 0, Signal: value.Name, Display: value.Display,
+			Unit: value.Unit, IdentityScope: frame.Meta.IdentityScope,
+		},
+		causes: slices.Clone(frame.Meta.Truncated.Causes),
+	}
+}
+
+func sampleAt(frame *signals.Frame, i int, header *numericHeader) *numericSample {
+	entry := frame.Meta.Subjects[frame.Fields[subjectField].Refs[i]]
+	entry.N = 0
+	return &numericSample{
+		numericHeader: header,
+		entry:         entry,
+		value:         frame.Fields[valueField].Numbers[i],
+		at:            frame.Fields[observedAtField].Times[i],
+		code:          frame.Fields[statusField].Codes[i],
+		noValue:       frame.Fields[valueField].IsNull(i),
+		noTime:        frame.Fields[observedAtField].IsNull(i),
+	}
+}
+
+// Charge the SDK Size of a one-row frame, including each null bitmap. The column widths and
+// metadata are constant across all rows, so ask the SDK for them once without copying the data.
+func numericBytes(frame *signals.Frame) int {
+	one := *frame
+	one.Rows, one.Meta.Subjects = 1, nil
+	var fields [observedAtField + 1]signals.Field
+	copy(fields[:], frame.Fields)
+	one.Fields = fields[:]
+	fields[subjectField].Refs = fields[subjectField].Refs[:1]
+	fields[valueField].Numbers = fields[valueField].Numbers[:1]
+	fields[statusField].Codes = fields[statusField].Codes[:1]
+	fields[observedAtField].Times = fields[observedAtField].Times[:1]
+	for i := range fields {
+		fields[i].Valid = nil
+	}
+	return one.Size()
+}
+
+func splitNumeric(results jobResults, connection string, frame *signals.Frame) {
+	if frame.Rows == 0 {
+		return
+	}
+	header, size := numericHeaderOf(frame), numericBytes(frame)
+	for i := range frame.Rows {
+		row := sampleAt(frame, i, header)
+		row.entry.Subject = cloneSubject(row.entry.Subject)
+		row.entry.Subject.Route.Connection = connection
+		var table signals.Frame
+		table.Meta.Subjects = []signals.SubjectEntry{row.entry}
 		result := new(pairResult)
-		result.add(one)
-		results[key] = result
+		result.sample, result.bytes = row, size+table.Size()
+		if row.noValue {
+			result.bytes++
+		}
+		if row.noTime {
+			result.bytes++
+		}
+		results[resultKey{entryID(&row.entry), header.spec.Signal}] = result
 	}
 }
 
-func cloneSubject(subject resourcev2.Subject) resourcev2.Subject {
+// Reserve references and scopes together only within a single outgoing request or frame.
+// Cache rows use their own storage so an eviction can release one subject independently.
+type ownedReference struct {
+	ref         resourcev2.ResourceReference
+	incarnation string
+}
+
+type subjectCopies struct {
+	refs   []ownedReference
+	scopes []resourcev2.ScopeEntry
+}
+
+func (b *subjectCopies) reserve(references, scopes int) {
+	b.refs = make([]ownedReference, 0, references)
+	b.scopes = make([]resourcev2.ScopeEntry, 0, scopes)
+}
+
+func (b *subjectCopies) clone(subject resourcev2.Subject) resourcev2.Subject {
 	if ref := subject.Reference; ref != nil {
-		copyRef := *ref
-		copyRef.Address.Scope = slices.Clone(ref.Address.Scope)
-		if ref.Incarnation != nil {
-			copyRef.Incarnation = new(*ref.Incarnation)
+		b.refs = append(b.refs, ownedReference{ref: *ref, incarnation: ""})
+		owned := &b.refs[len(b.refs)-1]
+		if scope := ref.Address.Scope; scope != nil {
+			start := len(b.scopes)
+			b.scopes = append(b.scopes, scope...)
+			owned.ref.Address.Scope = b.scopes[start:len(b.scopes):len(b.scopes)]
 		}
-		subject.Reference = &copyRef
+		if ref.Incarnation != nil {
+			owned.incarnation = *ref.Incarnation
+			owned.ref.Incarnation = &owned.incarnation
+		}
+		subject.Reference = &owned.ref
 	}
 	if subject.Part != nil {
 		subject.Part = new(*subject.Part)
 	}
 	return subject
+}
+
+func cloneSubject(subject resourcev2.Subject) resourcev2.Subject {
+	var one subjectCopies
+	return one.clone(subject)
 }
 
 // Provider, cache and caller own separate mutable storage. A caller can retain or mutate a delivered
@@ -449,54 +583,122 @@ func cloneFrame(frame *signals.Frame) signals.Frame {
 	return out
 }
 
-// Pack current samples in request order. Different units, identity scopes or provenance do not share
-// a frame. Truncation causes from cache hits and fresh rows are deduplicated by the SDK.
+// A request usually has a single source per signal. Remember the last matching group but keep
+// the full spec as the grouping key: even a difference in identity scope needs a separate frame.
 type numericGroups struct {
-	order []signals.NumericSpec
-	rows  map[signals.NumericSpec][]*signals.Frame
+	last  [signals.MaxSignals]*numericGroup
+	order []*numericGroup
+	byKey map[signals.NumericSpec]*numericGroup
 }
 
-func (g *numericGroups) add(frame *signals.Frame) {
-	value := &frame.Fields[valueField]
-	spec := signals.NumericSpec{
-		Source: frame.Meta.Source, Stream: nil, Rows: 0, Signal: value.Name, Display: value.Display,
-		Unit: value.Unit, IdentityScope: frame.Meta.IdentityScope,
-	}
-	if g.rows == nil {
-		g.rows = make(map[signals.NumericSpec][]*signals.Frame)
-	}
-	if len(g.rows[spec]) == 0 {
-		g.order = append(g.order, spec)
-	}
-	g.rows[spec] = append(g.rows[spec], frame)
+type numericGroup struct {
+	spec signals.NumericSpec
+	rows []*numericSample
 }
 
+// After a catalog refresh even an exact numeric hit must be admitted against the new descriptor.
+// A promotion or a range assembled from fragments already has frames to check.
+func (g *numericGroups) collect(result *pairResult, slot *pairSlot, q QueryRequest, subject, signal int) ([]signals.Frame, error) {
+	frames := result.frames
+	if row := result.sample; row != nil {
+		if !slot.recheck {
+			g.add(row, signal)
+			return nil, nil
+		}
+		group := numericGroup{spec: row.spec, rows: []*numericSample{row}}
+		frame, err := group.pack()
+		if err != nil {
+			return nil, err
+		}
+		frames = []signals.Frame{frame}
+	}
+	if slot.recheck {
+		frames = checkReuse(q, subject, signal, slot.desc, frames)
+	}
+	return frames, nil
+}
+
+func (g *numericGroups) add(row *numericSample, signal int) {
+	spec := row.spec
+	group := g.last[signal]
+	if group == nil || group.spec != spec {
+		if g.byKey == nil {
+			g.byKey = make(map[signals.NumericSpec]*numericGroup)
+		}
+		group = g.byKey[spec]
+		if group == nil {
+			group = &numericGroup{spec: spec, rows: nil}
+			g.byKey[spec] = group
+			g.order = append(g.order, group)
+		}
+		g.last[signal] = group
+	}
+	group.rows = append(group.rows, row)
+}
+
+// The SDK supplies the schema. Every row has already passed Admit and every subject identity
+// occurs once per requested signal. Copy its validated address key rather than encoding the
+// address again and building a second deduplication index. Only the new table owns its subjects.
 func (g *numericGroups) appendTo(out *Answer) error {
-	for _, spec := range g.order {
-		rows := g.rows[spec]
-		spec.Rows = len(rows)
-		builder := signals.NewNumeric(spec)
-		var causes []signals.Cause
-		for _, row := range rows {
-			entry := &row.Meta.Subjects[0]
-			n, err := builder.AddSubject(entry.PluginID, cloneSubject(entry.Subject))
-			if err != nil {
-				return NewError(ClassTooLarge)
-			}
-			at := row.Fields[observedAtField].Times[0]
-			if row.Fields[valueField].IsNull(0) {
-				builder.NoValue(n, signals.StatusFromCode(int(row.Fields[statusField].Codes[0])), at)
-			} else {
-				builder.Value(n, row.Fields[valueField].Numbers[0], at)
-			}
-			causes = append(causes, row.Meta.Truncated.Causes...)
+	out.Frames = slices.Grow(out.Frames, len(g.order))
+	for _, group := range g.order {
+		frame, err := group.pack()
+		if err != nil {
+			return err
 		}
-		frame, err := builder.Frame()
-		if err != nil || frame.Rows != len(rows) {
-			return NewError(ClassTooLarge)
-		}
-		frame.Meta.Truncated = signals.Cut(causes...)
 		out.Frames = append(out.Frames, frame)
 	}
 	return nil
+}
+
+func (g *numericGroup) pack() (signals.Frame, error) {
+	frame, err := signals.NewNumeric(g.spec).Frame()
+	if err != nil {
+		return frame, NewError(ClassTooLarge)
+	}
+	n := len(g.rows)
+	frame.Rows = n
+	frame.Meta.Subjects = make([]signals.SubjectEntry, n)
+	ref, value := &frame.Fields[subjectField], &frame.Fields[valueField]
+	status, observed := &frame.Fields[statusField], &frame.Fields[observedAtField]
+	ref.Refs, value.Numbers = make([]uint32, n), make([]float64, n)
+	status.Codes, observed.Times = make([]uint16, n), make([]int64, n)
+	var refs, scopes int
+	for _, row := range g.rows {
+		if r := row.entry.Subject.Reference; r != nil {
+			refs++
+			scopes += len(r.Address.Scope)
+		}
+	}
+	var copies subjectCopies
+	copies.reserve(refs, scopes)
+	var causes []signals.Cause
+	var pos uint32
+	for i, row := range g.rows {
+		entry := row.entry
+		entry.Subject = copies.clone(entry.Subject)
+		entry.N, ref.Refs[i] = pos, pos
+		pos++
+		frame.Meta.Subjects[i] = entry
+		value.Numbers[i], status.Codes[i], observed.Times[i] = row.value, row.code, row.at
+		if row.noValue {
+			markNull(value, i, n)
+		}
+		if row.noTime {
+			markNull(observed, i, n)
+		}
+		causes = append(causes, row.causes...)
+	}
+	frame.Meta.Truncated = signals.Cut(causes...)
+	return frame, nil
+}
+
+func markNull(field *signals.Field, i, n int) {
+	if field.Valid == nil {
+		field.Valid = make([]byte, (n+bitsPerByte-1)/bitsPerByte)
+		for j := range n {
+			field.Valid[j/bitsPerByte] |= 1 << (j % bitsPerByte)
+		}
+	}
+	field.Valid[i/bitsPerByte] &^= 1 << (i % bitsPerByte)
 }
