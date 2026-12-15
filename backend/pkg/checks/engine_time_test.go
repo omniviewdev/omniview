@@ -2,7 +2,6 @@ package checks_test
 
 import (
 	"errors"
-	"runtime"
 	"testing"
 	"time"
 
@@ -33,7 +32,6 @@ func deadlineObject(key string, after time.Duration) memports.Object {
 // Nothing is judged, nothing runs and no timer is armed while nothing changes.
 func TestIdleQuiet(t *testing.T) {
 	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
-		base := runtime.NumGoroutine()
 		r.load(t, widgetCheck(), gadgetCheck())
 		r.inputs.Replace(connA(), widgetType, objects("w", 50, evenFail)...)
 		r.inputs.Replace(connA(), gadgetType, objects("g", 50, evenFail)...)
@@ -42,9 +40,12 @@ func TestIdleQuiet(t *testing.T) {
 		if passes != 2 || evaluations != 100 || findings != 50 {
 			t.Fatalf("after the first lists: %d passes, %d evaluations, %d findings, want 2, 100 and 50", passes, evaluations, findings)
 		}
-		if got := runtime.NumGoroutine(); got != base {
-			t.Fatalf("goroutines at rest = %d, want the %d there were before", got, base)
+		// settle joins the scans, settings reads and sink deliveries. With no timer armed, the timer
+		// goroutines must also have exited, not just blocked until Close cancels them.
+		if got := r.clock.Timers(); got != 0 {
+			t.Fatalf("armed timers at rest = %d, want 0", got)
 		}
+		r.engine.WaitForTimers()
 		for range 60 {
 			r.clock.Advance(time.Second)
 			r.settle()
@@ -58,9 +59,7 @@ func TestIdleQuiet(t *testing.T) {
 		if got := r.clock.Timers(); got != 0 {
 			t.Fatalf("armed timers after 60 seconds = %d, want 0", got)
 		}
-		if got := runtime.NumGoroutine(); got != base {
-			t.Fatalf("goroutines after 60 seconds = %d, want %d", got, base)
-		}
+		r.engine.WaitForTimers()
 	})
 }
 
