@@ -1,0 +1,54 @@
+/* The Relationships section's own rules, host composition: layer ov.shell, above the kit's parts. The groups stand one under another in the section's body; each is a heading with its count over the kit's rows. */
+@layer ov.shell {
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    padding-block: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  /* The heading of a group is inset as the rows under it are (4 px edge and the 8 px gap of the rows' grid). */
+  .head {
+    padding-inline: var(--ov-spacing-12);
+  }
+
+  /* The button that shows the rest of a group stands at the start of the rows' text. */
+  .more {
+    align-self: flex-start;
+    margin-inline-start: var(--ov-spacing-8);
+  }
+
+  /* The meta of a row: what stands of the resource, then how long the relationship has stood. */
+  .meta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A resource that is drawn under the one that owns it stands in by one step for each level it is under, as far as three. */
+  .indent {
+    display: block;
+    min-inline-size: 0;
+  }
+
+  .indent[data-depth='1'] {
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .indent[data-depth='2'] {
+    padding-inline-start: calc(2 * var(--ov-spacing-16));
+  }
+
+  .indent[data-depth='3'] {
+    padding-inline-start: calc(3 * var(--ov-spacing-16));
+  }
+}

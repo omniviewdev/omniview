@@ -62,9 +62,11 @@ function readsAs(value: unknown, required: readonly string[], optional: readonly
 const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'reference', 'addressKey');
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
+// A neighbourhood says which types it did not read; every other answer, and a neighbourhood with none, leaves the key out.
+const coverageOptional = keysOf<GraphHistoryCoverage>('unread');
 
 function readsAsCoverage(coverage: unknown): void {
-  readsAs(coverage, coverageKeys);
+  readsAs(coverage, coverageKeys, coverageOptional);
   for (const population of (coverage as { unobserved: unknown[] }).unobserved) {
     readsAs(population, populationKeys, [], ['connection']);
   }
@@ -80,7 +82,7 @@ describe('what a window is sent', () => {
       readsAs((node as { resource: unknown }).resource, resourceKeys, [], ['part']);
     }
     for (const edge of answer.edges as unknown[]) {
-      readsAs(edge, keysOf<GraphHistoryEdge>('source', 'target', 'type', 'label', 'from', 'to'), [], ['sense', 'origin', 'via']);
+      readsAs(edge, keysOf<GraphHistoryEdge>('source', 'target', 'type', 'label', 'from', 'to'), keysOf<GraphHistoryEdge>('sense', 'origin', 'via'));
     }
   });
 

@@ -1,0 +1,261 @@
+import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { neighbourhood, node } from '../../../graph/testing';
+import { createRefreshes } from './port';
+import { RelationshipsSection } from './RelationshipsSection';
+import { RelationshipsSlot } from './RelationshipsSlot';
+import { createPortDouble, link, REQUEST, type PortDouble } from './testing';
+
+// The Relationships section as a person meets it, over invented resources: what it draws for an answer, by marks and rows, and what it reads and when. Every read waits for the test to answer it.
+
+const alpha = node('widgets', 'alpha', 0);
+
+afterEach(() => {
+  cleanup();
+});
+
+function open(double: PortDouble = createPortDouble()) {
+  const refreshes = createRefreshes();
+  const view = render(<RelationshipsSection port={double.port} request={REQUEST} refreshes={refreshes} />);
+  return { ...double, refreshes, view, user: userEvent.setup() };
+}
+
+/** Answers the read the test names, and lets what follows it be drawn. */
+async function answer(double: PortDouble, index: number, value: GraphHistoryNeighbourhood): Promise<void> {
+  await act(async () => {
+    double.asked[index]?.answer(value);
+    await Promise.resolve();
+  });
+}
+
+const section = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
+
+const gadgets = (count: number) => Array.from({ length: count }, (_, index) => node('gadgets', `g${String(index).padStart(2, '0')}`, 1));
+const uses = (count: number) => Array.from({ length: count }, (_, index) => link(0, index + 1, 'uses'));
+
+describe('what is drawn', () => {
+  it('is nothing while the first read is on its way, and nothing when the object is related to nothing', async () => {
+    const double = open();
+    expect(section()).toBeNull();
+
+    await answer(double, 0, neighbourhood([alpha]));
+    expect(section()).toBeNull();
+  });
+
+  it('is a group for each relationship the way it reads, with its count and the first five rows, and the button that shows the rest', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(7), node('widgets', 'owner', -1)], [...uses(7), link(8, 0, 'owns', { sense: 'inverse' })]));
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Relationships' })).toBeInTheDocument();
+    expect(section()?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('8');
+    const heads = screen.getAllByRole('heading', { level: 3 }).map((head) => head.textContent);
+    expect(heads).toEqual(['Owned by', 'Uses']);
+    const used = screen.getByRole('list', { name: 'Uses' });
+    expect(within(used).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(screen.getByRole('list', { name: 'Owned by' })).getAllByRole('listitem')).toHaveLength(1);
+
+    await double.user.click(screen.getByRole('button', { name: 'Show all 7' }));
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(7);
+    await double.user.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Show all 7' })).toHaveAttribute('aria-expanded', 'false');
+    // A group of five or fewer has nothing to show.
+    expect(within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button')).toBeNull();
+  });
+
+  it('says the name of each resource, with its kind and how it is related, and leads nowhere', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], [link(0, 1, 'uses', { label: 'mounts' })]));
+
+    const [row] = within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem');
+    expect(row).toHaveTextContent('g');
+    expect(row).toHaveTextContent('Gadget · east · mounts');
+    expect(row?.querySelector('a')).toBeNull();
+  });
+
+  it('says it was read live once, in the heading, for an answer that is live throughout, and shows no age for it', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(2)], [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' })]));
+
+    expect(within(section()!).getAllByRole('img', { name: 'Live' })).toHaveLength(1);
+  });
+
+  it('says a recorded answer by the age of its relationships and no live mark', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], [link(0, 1, 'uses')]));
+
+    expect(screen.queryByRole('img', { name: 'Live' })).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('listitem').querySelector('[data-ov-part="meta"]')).not.toBeNull();
+  });
+
+  it('says what it could not read and why, the kinds that were refused and the ones not read yet, and draws them even when nothing is related', async () => {
+    const double = open();
+    await answer(
+      double,
+      0,
+      neighbourhood([alpha], [], {
+        partial: true,
+        unread: [
+          { connection: 'north', type: 'gadgets', reason: 'refused' },
+          { connection: 'north', type: 'sprockets', reason: 'pending' },
+        ],
+      }),
+    );
+
+    const block = screen.getByRole('list', { name: 'Not read' });
+    const [refused, pending] = within(block).getAllByRole('listitem');
+    expect(refused).toHaveTextContent('Gadget');
+    expect(within(refused).getByRole('img', { name: 'Refused' })).toBeInTheDocument();
+    expect(pending).toHaveTextContent('Sprocket');
+    expect(within(pending).getByRole('img', { name: 'Not read yet' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual(['Not read']);
+  });
+
+  it('says the bound that cut the read and gives every count as at least what it says, and none for the section', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(2)], uses(2), {}, ['nodes']));
+
+    expect(within(section()!).getByRole('img', { name: 'Node limit: 2 or more' })).toBeInTheDocument();
+    expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
+  });
+
+  it('does not say it was cut for the depth it was asked for', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], uses(1), {}, ['depth']));
+
+    expect(screen.queryByRole('img', { name: /limit/i })).toBeNull();
+    expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toHaveTextContent('1');
+  });
+
+  it('says a resource that only a relationship names, and one of that name that does not exist', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, node('gadgets', 'known', 1, 'live', [], true), node('gadgets', 'missing', 1, 'removed', [], true)], uses(2)));
+
+    const [known, missing] = within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem');
+    expect(within(known).getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
+    expect(within(missing).getByRole('img', { name: 'Not found' })).toBeInTheDocument();
+  });
+
+  it('draws a resource under the resource that owns it', async () => {
+    const double = open();
+    await answer(
+      double,
+      0,
+      neighbourhood([alpha, node('sprockets', 'owner', -1), node('gadgets', 'child', -1)], [link(1, 0, 'uses'), link(2, 0, 'uses'), link(1, 2, 'owns', { sense: 'inverse' })]),
+    );
+
+    const [owner, child] = within(screen.getByRole('list', { name: 'Used by' })).getAllByRole('listitem');
+    expect(owner?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '0');
+    expect(child?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '1');
+  });
+});
+
+describe('a read that failed', () => {
+  it('says the host\'s sentence with a Retry, which reads again', async () => {
+    const double = open();
+    await act(async () => {
+      double.asked[0]?.fail({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The connection is not connected.' });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t read relationships');
+    expect(screen.getByRole('alert')).toHaveTextContent('The connection is not connected.');
+    await double.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(double.asked).toHaveLength(2);
+    await answer(double, 1, neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Uses' })).toBeInTheDocument();
+  });
+
+  it('offers no Retry for a refusal that asking again cannot help', async () => {
+    const double = open();
+    await act(async () => {
+      double.asked[0]?.fail({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'Name a plugin and a connection together, or neither.' });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Name a plugin and a connection together, or neither.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+describe('when it reads', () => {
+  it('is once when it is drawn, and not again for a render', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    double.view.rerender(<RelationshipsSection port={double.port} request={{ ...REQUEST }} refreshes={double.refreshes} />);
+    double.view.rerender(<RelationshipsSection port={double.port} request={REQUEST} refreshes={double.refreshes} />);
+
+    expect(double.asked).toHaveLength(1);
+  });
+
+  it('is again when the host says the history changed, and when the page\'s Refresh is asked', async () => {
+    const double = open();
+    await answer(double, 0, neighbourhood([alpha, ...gadgets(1)], uses(1)));
+
+    act(() => {
+      double.follower.signal({ data: true });
+    });
+    expect(double.asked).toHaveLength(2);
+    await answer(double, 1, neighbourhood([alpha, ...gadgets(2)], uses(2)));
+    expect(within(screen.getByRole('list', { name: 'Uses' })).getAllByRole('listitem')).toHaveLength(2);
+
+    act(() => {
+      double.refreshes.ask();
+    });
+    expect(double.asked).toHaveLength(3);
+  });
+
+  it('follows the connection while it is drawn and no longer when it is not, and an unmounted section holds no read', async () => {
+    const double = open();
+    expect(double.follower.followed()).toEqual([{ target: { pluginID: 'acme', connectionID: 'north' }, data: true }]);
+
+    double.view.unmount();
+    expect(double.follower.listening().changes).toBe(0);
+    expect(double.asked[0]?.cancelled).toBe(true);
+  });
+});
+
+describe('the slot a detail page is given', () => {
+  it('is one section for one object: another record of the same name is another section, and reads once', async () => {
+    const double = createPortDouble();
+    const refreshes = createRefreshes();
+    const view = render(<RelationshipsSlot port={double.port} request={REQUEST} refreshes={refreshes} />);
+    // The section is read after the page's first paint: it is drawn when its code has come.
+    await waitFor(() => {
+      expect(double.asked).toHaveLength(1);
+    });
+
+    view.rerender(<RelationshipsSlot port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, address: { ...REQUEST.reference.address } } }} refreshes={refreshes} />);
+    expect(double.asked).toHaveLength(1);
+    view.rerender(<RelationshipsSlot port={double.port} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }} refreshes={refreshes} />);
+    await waitFor(() => {
+      expect(double.asked).toHaveLength(2);
+    });
+    expect(double.asked[0]?.cancelled).toBe(true);
+  });
+
+  it('is the section\'s failure, in its own card with a Retry, when what it draws throws: the page around it stays', async () => {
+    const double = createPortDouble();
+    const port = { ...double.port, changes: { ...double.port.changes, onChange: () => {
+      throw new Error('The follower cannot be reached.');
+    } } };
+    // The boundary reports what it caught to the console, which this test asserts by the exact words of the page.
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <div>
+        <p>the rest of the page</p>
+        <RelationshipsSlot port={port} request={REQUEST} refreshes={createRefreshes()} />
+      </div>,
+    );
+
+    expect(await screen.findByText('Relationships failed to display.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByText('the rest of the page')).toBeInTheDocument();
+    expect(reported).toHaveBeenCalled();
+    reported.mockRestore();
+  });
+});

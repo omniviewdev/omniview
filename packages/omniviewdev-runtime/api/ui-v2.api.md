@@ -569,6 +569,7 @@ export type GraphHistoryCoverage = {
     readonly historyStart: GraphHistoryInstant;
     readonly beforeHistoryStart: boolean;
     readonly skipped: readonly GraphHistorySkipped[];
+    readonly unread?: readonly GraphHistoryUnread[];
 };
 
 // @public (undocumented)
@@ -596,6 +597,9 @@ export type GraphHistoryEdge = {
     readonly label: string;
     readonly from: GraphHistoryInstant;
     readonly to: GraphHistoryInstant;
+    readonly sense?: GraphHistorySense;
+    readonly origin?: GraphHistoryOrigin;
+    readonly via?: GraphHistoryVia;
 };
 
 // @public (undocumented)
@@ -688,6 +692,9 @@ export type GraphHistoryOlderDetails = {
 export type GraphHistoryOlderDetailsState = 'awaiting' | 'removing' | 'removed' | 'kept';
 
 // @public
+export type GraphHistoryOrigin = 'stored' | 'keys' | 'live';
+
+// @public
 export type GraphHistoryPopulation = {
     readonly type: string;
     readonly scope: string;
@@ -734,6 +741,9 @@ export type GraphHistoryResource = {
     readonly addressKey: string;
 };
 
+// @public
+export type GraphHistorySense = 'forward' | 'inverse' | 'symmetric';
+
 // @public (undocumented)
 export type GraphHistoryTruncation = {
     readonly truncated: boolean;
@@ -748,6 +758,16 @@ export type GraphHistoryUnit = {
     readonly type: string;
     readonly scope?: readonly ScopeEntry[];
 };
+
+// @public
+export type GraphHistoryUnread = {
+    readonly connection: string;
+    readonly type: string;
+    readonly reason: GraphHistoryUnreadReason;
+};
+
+// @public
+export type GraphHistoryUnreadReason = 'pending' | 'refused';
 
 // @public (undocumented)
 export type GraphHistoryVersion = {
@@ -772,6 +792,14 @@ export type GraphHistoryVersions = {
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
     readonly settled?: GraphHistoryInstant;
+};
+
+// @public
+export type GraphHistoryVia = {
+    readonly kind: string;
+    readonly value: string;
+    readonly rule: string;
+    readonly strength: string;
 };
 
 // @public

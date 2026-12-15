@@ -1,0 +1,117 @@
+import type { IconName } from '@omniviewdev/kit';
+import type { GraphHistorySkipReason } from '@omniviewdev/runtime/models';
+import { causeName, causeWord, limitsName, stateWords } from '../../../graph/words';
+
+// The Relationships section's words (docs/ui-next/AGENTS.md: strings live in a words file per area). The section says what it knows by marks: a glyph or a count with a name, and the sentence behind a mark is its accessible description, which nothing
+// draws. What a mark is called is its name and the whole of its tip; no sentence stands in the section. Words about a relationship are the history's own vocabulary (the SDK's), said from the resource the section is about.
+
+/** How a relationship reads from the resource the section is about: `out`, it reads to the others ("Uses"); `in`, the others read to it ("Used by"); `symmetric`, it reads both ways ("Same as"). */
+export type Reading = 'out' | 'in' | 'symmetric';
+
+type Words = { readonly out: string; readonly in: string };
+
+/** The words of each core relationship of the vocabulary that reads one way. */
+const WORDS: Readonly<Record<string, Words>> = {
+  owns: { out: 'Owns', in: 'Owned by' },
+  member_of: { out: 'Member of', in: 'Members' },
+  runs_on: { out: 'Runs on', in: 'Running here' },
+  uses: { out: 'Uses', in: 'Used by' },
+  backed_by: { out: 'Backed by', in: 'Backs' },
+  authenticates_with: { out: 'Authenticates with', in: 'Used to authenticate' },
+  issued_by: { out: 'Issued by', in: 'Issuer of' },
+  exposes: { out: 'Exposes', in: 'Exposed by' },
+  selects: { out: 'Selects', in: 'Selected by' },
+  manages: { out: 'Manages', in: 'Managed by' },
+};
+
+/** The one core relationship that reads both ways. */
+const BOTH: Readonly<Record<string, string>> = { same_resource: 'Same as' };
+
+/** The order the section draws the relationships in: what holds a resource and what it holds first, then what it needs, then what it offers, the one that reads both ways, and a plugin's own after them, by name. */
+const ORDER: readonly string[] = ['owns', 'member_of', 'runs_on', 'uses', 'backed_by', 'authenticates_with', 'issued_by', 'exposes', 'selects', 'manages', 'same_resource'];
+
+/** Where a relationship stands among the ones the section draws. */
+export const rankOf = (type: string): number => {
+  const at = ORDER.indexOf(type);
+  return at === -1 ? ORDER.length : at;
+};
+
+/** A plugin's own relation is `<plugin>.<name>`: the section says the name, in words. */
+const nameOf = (type: string): string => {
+  const [, ...rest] = type.split('.');
+  const name = (rest.length === 0 ? type : rest.join('.')).replaceAll('_', ' ');
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+};
+
+/** What a relationship is called from the resource the section is about. A relation this build has no words for is its own name. */
+export function relationshipName(type: string, reading: Reading): string {
+  if (reading === 'symmetric') {
+    return Object.hasOwn(BOTH, type) ? (BOTH[type] ?? nameOf(type)) : nameOf(type);
+  }
+
+  const known = Object.hasOwn(WORDS, type) ? WORDS[type] : undefined;
+  if (known !== undefined) {
+    return known[reading];
+  }
+
+  return reading === 'out' ? nameOf(type) : `${nameOf(type)} (incoming)`;
+}
+
+/** A mark of the section: its glyph, and its name with the sentence behind it. */
+export type MarkWords = { readonly icon: IconName; readonly label: string; readonly description: string };
+
+/** The connection was not read, by the reason the host gives. */
+const SKIPPED: Readonly<Record<GraphHistorySkipReason, MarkWords>> = {
+  notConnected: { icon: 'unplug', label: 'Not connected', description: 'The connection is not open, so it was not read.' },
+  notObserved: { icon: 'unplug', label: 'Not read just now', description: 'The connection is not being read just now. It will be read when it is.' },
+  neverRecorded: { icon: 'unplug', label: 'Not recorded', description: 'Nothing was recorded of the connection.' },
+  notPermitted: { icon: 'unplug', label: 'Not permitted', description: 'The connection may not be read from here.' },
+  capped: { icon: 'unplug', label: 'Not read: limit', description: 'The read reached the most connections it covers before it came to the connection.' },
+};
+
+/** What the section's own marks say. */
+export const MARKS = {
+  live: { icon: 'radar', label: 'Live', description: 'Read from the connection as it is now. Nothing is recorded of this connection.' } satisfies MarkWords,
+  /** The bound that cut the read, by its name; what it cut is in the description. */
+  cut: (causes: readonly string[]): MarkWords => ({
+    icon: 'circle-half',
+    label: limitsName(causes.map(causeName)),
+    description: `${causes.map((cause) => causeWord(cause, 1)).join(' ')} Counts are at least what is shown.`,
+  }),
+  partial: { icon: 'eye-off', label: 'Partly observed', description: 'Some of what can be related to this resource was not observed, so what is listed may be missing some.' } satisfies MarkWords,
+  skipped: SKIPPED,
+};
+
+/** A kind of the connection that can hold relationships into the resource and that the section could not list: why. */
+export type NotReadReason = 'refused' | 'pending' | 'unobserved';
+
+/** The block of the kinds that were not read: its name, and what each reason says. */
+export const NOT_READ = {
+  title: 'Not read',
+  reasons: {
+    refused: { icon: 'ban', label: 'Refused', description: 'The plugin refused to list this kind, so what it holds of this resource is not shown. Asking again does not help.' },
+    pending: { icon: 'hourglass', label: 'Not read yet', description: 'This kind is not read yet, or not just now, so what it holds of this resource is not shown yet.' },
+    unobserved: { icon: 'eye-off', label: 'Not observed', description: 'This kind was not observed, so what it holds of this resource is not shown.' },
+  } satisfies Readonly<Record<NotReadReason, MarkWords>>,
+};
+
+/** The state of a resource that a relationship names, as a mark on its row. */
+export type RowState = 'only-referenced' | 'not-found' | 'removed' | 'replaced' | 'last-known';
+
+export const ROW_MARKS: Readonly<Record<RowState, MarkWords>> = {
+  'only-referenced': { icon: 'circle-dashed', label: stateWords.unresolved, description: 'A relationship names it, and nothing is recorded of what it is yet.' },
+  'not-found': { icon: 'circle-minus', label: 'Not found', description: 'A relationship names it, and nothing of that name exists now.' },
+  removed: { icon: 'trash', label: 'Removed', description: 'It no longer exists.' },
+  replaced: { icon: 'replace', label: 'Replaced', description: 'Its name holds another object now.' },
+  'last-known': { icon: 'clock', label: 'Last known', description: 'What is shown of it is what was last observed.' },
+};
+
+export const MORE = {
+  show: (count: number): string => `Show all ${String(count)}`,
+  fewer: 'Show fewer',
+};
+
+export const FAILED = {
+  title: 'Couldn’t read relationships',
+  retry: 'Retry',
+};

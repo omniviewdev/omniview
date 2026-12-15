@@ -1,0 +1,162 @@
+import type { Cancellable } from '@omniviewdev/runtime/api';
+import type { GraphHistoryInfo, GraphHistoryNeighbourhood, GraphHistoryNeighbourhoodRequest } from '@omniviewdev/runtime/models';
+import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { neighbourhood, node } from '../../graph/testing';
+import { installDialog } from '../../shell/palette/testing';
+import { recordedState } from '../../shell/settings/model/testing';
+import { createFollowerDouble } from '../../testing/followerDouble';
+import { acme } from '../testing';
+import type { HistorySource } from './historyHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
+import type { PluginEntry } from './pluginStore';
+import { link } from './relationships/testing';
+import type { HostRoute } from './route';
+
+// The Relationships section through the host, against an invented plugin (Acme) whose detail page reports the reference of the object it shows and contributes no extension strip: the host draws the section in the Overview all the same, reads the hub once
+// for the plugin, the connection and the object, and reads it again when the page's Refresh is asked. The hub is a fake that answers when the test says so.
+
+const REFERENCE: ResourceReference = { address: { provider: 'acme', authority: 'saved', type: 'sprockets', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } };
+
+const view: DetailView = {
+  state: { role: 'running', label: 'Running' },
+  facts: [{ text: 'Sprocket' }],
+  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Bay', value: 'east' }] }] } },
+};
+
+/** What the page reports of the object it shows: `reference` is what the host reads the neighbourhood of. */
+const pageOf = (reference: ResourceReference | undefined): DetailPageV1 => ({
+  kind: 'detail',
+  definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: ['bay'] }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  usePage: (context: ContextV1) => ({
+    scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],
+    source: { state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined },
+    ...(reference === undefined ? {} : { resourceReference: reference }),
+  }),
+});
+
+const plugins = (reference: ResourceReference | undefined) => {
+  const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { ...acme().pages, sprocket: pageOf(reference) } }) }];
+  return { getSnapshot: () => entries, subscribe: () => () => undefined };
+};
+
+const noShells = Object.freeze([]);
+
+/** The page, its lazily read section and the reads behind it each take turns, and a first render of the host is slow on a busy machine: what is waited for is an event, with room. */
+const LONG = { timeout: 8000 };
+const deep = (connection: string): HostRoute => ({ plugin: 'acme', page: 'sprocket', connection, params: { name: 'alpha', bay: 'east' } });
+
+const answered = <T,>(value: T): Cancellable<T> => Object.assign(Promise.resolve(value), { cancel: () => undefined });
+const INFO: GraphHistoryInfo = { available: true, usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false }, historyStart: '1700000000000000', settings: [], neighbourhoodDepth: 2, skipped: [] };
+
+/** The window's history over a hub that answers a neighbourhood with `around`, and keeps what it was asked. The setting records no connection: the section reads all the same. */
+function sourceOf(around: (request: GraphHistoryNeighbourhoodRequest) => GraphHistoryNeighbourhood) {
+  const asked: GraphHistoryNeighbourhoodRequest[] = [];
+  const follower = createFollowerDouble();
+  const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
+  const source: HistorySource = {
+    reads: {
+      info: () => answered(INFO),
+      neighbourhood: (request) => {
+        asked.push(request);
+        return answered(around(request));
+      },
+      changes: never,
+      coverage: never,
+      history: never,
+      actionRuns: never,
+      find: never,
+    },
+    changes: follower.follower,
+    authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
+    catalog: () => answered({ provider: 'acme', types: [{ type: 'gadgets', displayName: 'Gadget' }] } as never),
+    recorded: { getSnapshot: () => RECORDED, subscribe: () => () => undefined, markNoticed: async () => undefined },
+    offered: () => true,
+  };
+  return { source, asked, follower };
+}
+
+/** The setting records no connection, and answers the one state each time it is read, as a store does. */
+const RECORDED = recordedState([]);
+
+const ALPHA = node('sprockets', 'alpha', 0, 'live', [['bay', 'east']]);
+const TWO = neighbourhood([ALPHA, node('gadgets', 'g', 1), node('gadgets', 'h', 1)], [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' })]);
+
+function mount(entries: PluginHostProps['plugins'], history: HistorySource | undefined, route: HostRoute = deep('north')) {
+  const props: PluginHostProps = { plugins: entries, inventory: 'ready', link: route, onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, ...(history === undefined ? {} : { history }) };
+  return { ...render(<PluginHost {...props} />), user: userEvent.setup() };
+}
+
+beforeEach(() => {
+  installDialog();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.location.hash = '';
+});
+
+describe('the Relationships section of a detail page', () => {
+  it('is drawn in the Overview for a plugin with no extension strip, read once for the plugin, the connection and the object, with the kinds named by the plugin', async () => {
+    const { source, asked } = sourceOf(() => TWO);
+    mount(plugins(REFERENCE), source);
+
+    const section = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
+      expect(found).not.toBeNull();
+      return found!;
+    }, LONG);
+    const rows = within(within(section).getByRole('list', { name: 'Uses' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Gadget');
+    expect(within(section).getByRole('img', { name: 'Live' })).toBeInTheDocument();
+    // After the plugin's own sections.
+    expect(document.querySelector('[data-detail-section="details"]')?.compareDocumentPosition(section)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { ...REFERENCE.address, authority: 'current' } } }, up: 1, down: 1 });
+  });
+
+  it('is read again when the page\'s Refresh is asked, and when the host says the history of the connection changed', async () => {
+    const { source, asked, follower } = sourceOf(() => TWO);
+    const { user } = mount(plugins(REFERENCE), source);
+    await screen.findByRole('list', { name: 'Uses' }, LONG);
+
+    await user.click(screen.getByRole('button', { name: 'Refresh alpha' }));
+    await waitFor(() => {
+      expect(asked).toHaveLength(2);
+    }, LONG);
+    follower.signal({ data: true }, { pluginID: 'acme', connectionID: 'north' });
+    await waitFor(() => {
+      expect(asked).toHaveLength(3);
+    }, LONG);
+  });
+
+  it('is not drawn when the object has nothing related to it, and nothing is said of a page that reports no object', async () => {
+    const empty = sourceOf(() => neighbourhood([ALPHA]));
+    mount(plugins(REFERENCE), empty.source);
+    await waitFor(() => {
+      expect(empty.asked).toHaveLength(1);
+    }, LONG);
+    expect(await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG)).toBeInTheDocument();
+    expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
+    cleanup();
+
+    const unreported = sourceOf(() => TWO);
+    mount(plugins(undefined), unreported.source);
+    expect(await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG)).toBeInTheDocument();
+    expect(unreported.asked).toHaveLength(0);
+    expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
+  });
+
+  it('is not drawn in a window that has no history source, and the page is drawn as it was', async () => {
+    mount(plugins(REFERENCE), undefined);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG)).toBeInTheDocument();
+    expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
+  });
+});

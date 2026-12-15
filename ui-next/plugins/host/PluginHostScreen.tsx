@@ -98,6 +98,8 @@ const historySource: HistorySource = {
     // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
     resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
   },
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+  catalog: (plugin, route) => ResourceClient.Catalog(plugin, { route }),
   recorded: createRecordedStore(runtimeClient()),
   // graph-history: remove at publication
   offered: () => graphHistoryOffer.unavailable() === undefined,
