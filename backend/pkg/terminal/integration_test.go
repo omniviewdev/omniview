@@ -238,11 +238,12 @@ func newIntegrationFixture(t *testing.T, name, shell string, env ...string) *int
 	})
 	f.m = NewManager(t.Context(), logger, answering)
 	answering.m = f.m
-	t.Cleanup(func() {
-		for _, id := range f.m.running() {
-			_ = f.m.CloseSession(id)
-		}
-	})
+	// The manager's context is the test's, which is cancelled just before the cleanups run: that starts Shutdown on the manager's own
+	// goroutine, and it can take a session into its end before a close of this cleanup asks for it. A session that is ending is not found
+	// by CloseSession (nor is a channel terminal), so that close would not wait for it, and the test's directories would be removed while
+	// its shell still runs (a bash with no HISTFILE=/dev/null writes its history into the home when the hangup reaches it). Shutdown waits
+	// for every session, whoever began to end it.
+	t.Cleanup(f.m.Shutdown)
 	f.m.base = func() ([]string, error) { return userEnvironment(home, env...), nil }
 	return f
 }
