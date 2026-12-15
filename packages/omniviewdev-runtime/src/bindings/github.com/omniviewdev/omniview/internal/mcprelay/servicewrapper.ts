@@ -82,9 +82,9 @@ export function SaveUserPreset(name: string): $CancellablePromise<void> {
 }
 
 /**
- * SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on for a plugin that is on asks in the native
- * window; turning it off applies at once, and so does turning it on for a plugin that is off, which shows nothing until the plugin
- * is switched on (see [ServiceWrapper.SetPluginEnabled]).
+ * SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on asks in the native window, whether the plugin
+ * is on or off: it takes away a denial that the person stored, and the plugin's own switch does not undo that. Turning it off applies at
+ * once.
  */
 export function SetAgentContent(pluginID: string, enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(823224834, pluginID, enabled);

@@ -3,10 +3,12 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,31 +405,49 @@ func TestContextPolicyWhatWidens(t *testing.T) {
 		require.Equal(t, widens, sharingWidens(change[0], change[1]), "%s to %s", change[0], change[1])
 	}
 
-	state := func(pluginOn bool, contentOn *bool) *Config {
-		cfg := DefaultConfig("tok")
-		cfg.PluginEnabled[fixturePlugin] = pluginOn
-		if contentOn != nil {
-			cfg.setAgentContent(fixturePlugin, *contentOn)
-		}
-		return &cfg
-	}
-	for _, c := range []struct {
-		name          string
-		before, after *Config
+	// The switch of a plugin and the switch of its content make four states, and a change from each to each is sixteen, the ones that change
+	// nothing included. A change widens what the person said when it takes a denial of the content off: the stored switch goes from off
+	// to on, whatever the plugin's own switch says, because the person may switch the plugin on later and the content that they
+	// denied would come with it. (A plugin that goes from off to on is the question of switching it on.) The rows are written out,
+	// and not worked out from the rule.
+	type state [2]bool // the plugin's switch, the content's switch
+	off, on := false, true
+	rows := []struct {
+		before, after state
 		widens        bool
 	}{
-		{"content on while the plugin is on", state(true, new(false)), state(true, new(true)), true},
-		{"content on, as it is by default, while the plugin is on", state(true, new(false)), state(true, nil), true},
-		{"content off while the plugin is on", state(true, new(true)), state(true, new(false)), false},
-		{"content on while the plugin is off", state(false, new(false)), state(false, new(true)), false},
-		{"content off while the plugin is off", state(false, new(true)), state(false, new(false)), false},
-		{"the plugin on with its content on", state(false, new(true)), state(true, new(true)), true},
-		{"the plugin on with its content off", state(false, new(false)), state(true, new(false)), false},
-		{"nothing changes", state(true, nil), state(true, nil), false},
-	} {
-		require.Equal(t, c.widens, contentWidens(c.before, c.after, fixturePlugin), c.name)
-		require.False(t, contentWidens(c.before, c.after, otherPlugin), "the content of another plugin does not change: %s", c.name)
+		{state{off, off}, state{off, off}, false},
+		{state{off, off}, state{off, on}, true}, // The denial comes off while the plugin is off.
+		{state{off, off}, state{on, off}, false},
+		{state{off, off}, state{on, on}, true}, // Both come on.
+		{state{off, on}, state{off, off}, false},
+		{state{off, on}, state{off, on}, false},
+		{state{off, on}, state{on, off}, false}, // The plugin comes on and the content goes off.
+		{state{off, on}, state{on, on}, false},  // The plugin comes on: its question, not the content's.
+		{state{on, off}, state{off, off}, false},
+		{state{on, off}, state{off, on}, true}, // The plugin goes off and the denial comes off.
+		{state{on, off}, state{on, off}, false},
+		{state{on, off}, state{on, on}, true},
+		{state{on, on}, state{off, off}, false},
+		{state{on, on}, state{off, on}, false},
+		{state{on, on}, state{on, off}, false},
+		{state{on, on}, state{on, on}, false},
 	}
+	require.Len(t, rows, 16)
+	seen := map[[2]state]bool{}
+	config := func(s state) *Config {
+		cfg := DefaultConfig("tok")
+		cfg.PluginEnabled[fixturePlugin] = s[0]
+		cfg.setAgentContent(fixturePlugin, s[1])
+		return &cfg
+	}
+	for _, c := range rows {
+		seen[[2]state{c.before, c.after}] = true
+		name := fmt.Sprintf("plugin %t content %t to plugin %t content %t", c.before[0], c.before[1], c.after[0], c.after[1])
+		require.Equal(t, c.widens, contentWidens(config(c.before), config(c.after), fixturePlugin), name)
+		require.False(t, contentWidens(config(c.before), config(c.after), otherPlugin), "the content of another plugin does not change: %s", name)
+	}
+	require.Len(t, seen, 16, "every change from a state to a state is there once")
 }
 
 // keyState is what the three keys, and the switch of the plugin they are tried on, say.
@@ -457,6 +477,23 @@ func keysRelayOver(t *testing.T, saved string, logs *logtest.RecordingSink) (*Re
 	if saved != "" {
 		store.data = []byte(saved)
 	}
+	return keysRelayWith(t, store, logs)
+}
+
+// countingStore is a store that counts what is written to it.
+type countingStore struct {
+	*memoryStore
+	saves atomic.Int32
+}
+
+func (s *countingStore) SaveMCPRelayConfig(cfg any) error {
+	s.saves.Add(1)
+	return s.memoryStore.SaveMCPRelayConfig(cfg)
+}
+
+// keysRelayWith is keysRelayOver with the store that the relay keeps its document in.
+func keysRelayWith(t *testing.T, store ConfigStore, logs *logtest.RecordingSink) (*Relay, *ServiceWrapper, context.Context) {
+	t.Helper()
 	log := logging.NewNop()
 	if logs != nil {
 		log = logging.New(logging.Config{Backend: logging.NewSinkBackend(logs), Level: logging.NewLevelController(logging.LevelDebug)})
@@ -547,7 +584,7 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 		{"turn off the content of a plugin that is on", nil, contentSwitch(fixturePlugin, false), nil, standard, contentOffState},
 		{"turn on content that is on", nil, contentSwitch(fixturePlugin, true), nil, standard, standard},
 		{"turn off content that is off", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, false), nil, contentOffState, contentOffState},
-		{"turn on the content of a plugin that is off", []step{contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true), nil,
+		{"turn on the content of a plugin that is off", []step{contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true), contentQuestion,
 			pluginOffContentOff, pluginOffState},
 		{"turn off the content of a plugin that is off", []step{pluginSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, false), nil, pluginOffState, pluginOffContentOff},
 		{"switch on a plugin, which lets its content through", []step{pluginSwitch(fixturePlugin, false)}, pluginSwitch(fixturePlugin, true), pluginQuestion, pluginOffState, standard},

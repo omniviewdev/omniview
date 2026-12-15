@@ -358,9 +358,9 @@ func (s *ServiceWrapper) SetContextSearchText(ctx context.Context, include bool)
 	})
 }
 
-// SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on for a plugin that is on asks in the native
-// window; turning it off applies at once, and so does turning it on for a plugin that is off, which shows nothing until the plugin
-// is switched on (see [ServiceWrapper.SetPluginEnabled]).
+// SetAgentContent sets whether what a plugin offers agents is shown to them. Turning it on asks in the native window, whether the plugin
+// is on or off: it takes away a denial that the person stored, and the plugin's own switch does not undo that. Turning it off applies at
+// once.
 func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, enabled bool) error {
 	return s.updateKey(ctx, keyChange{
 		operation: "agent-content", plugin: pluginID,
@@ -373,8 +373,11 @@ func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, e
 			if !contentWidens(before, next, pluginID) {
 				return settingsWithoutConfirmation(nil)
 			}
-			return settingsConfirmation("agent-content", "Show plugin content to agents",
-				"Clients may be shown what this plugin offers agents, as allowed by your relay policy.",
+			message := "Clients may be shown what this plugin offers agents, as allowed by your relay policy."
+			if !before.PluginOn(pluginID) {
+				message += " Nothing is shown while the plugin is switched off."
+			}
+			return settingsConfirmation("agent-content", "Show plugin content to agents", message,
 				"Show plugin content", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{
 					settingsScopeKey: "Agent content of the plugin", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
 				}), nil

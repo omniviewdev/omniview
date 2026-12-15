@@ -3,11 +3,14 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
@@ -79,8 +82,8 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 }
 
 // TestContextPolicyOnlyAnAbsentKeyTakesItsDefault: a document that does not have a key takes the key's default, and one that has it says
-// what it says. An empty level is no level: it is refused, and is not read as the default, which would show an agent the page that
-// the document may have meant to keep from it.
+// what it says. An empty level is no level, and neither is a null for any key that has a default: each is refused, and none is read as
+// the default, which would show an agent what the document may have meant to keep from it.
 func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 	const head = `{"enabled":false,"port":9590,"token":"saved-token","global":{"preset":"read-only","toolOverrides":{}},` +
 		`"pluginEnabled":{},"userPresets":{},"connections":{}`
@@ -92,13 +95,17 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 	}{
 		{"there is no context", ``, ContextPolicy{Sharing: SharingPage, SearchText: false}, ""},
 		{"a context has no level", `,"context":{"searchText":true}`, ContextPolicy{Sharing: SharingPage, SearchText: true}, ""},
-		{"a context that is null", `,"context":null`, ContextPolicy{Sharing: SharingPage, SearchText: false}, ""},
-		{"a level that is null", `,"context":{"sharing":null,"searchText":true}`, ContextPolicy{Sharing: SharingPage, SearchText: true}, ""},
+		{"a context has no keys", `,"context":{}`, ContextPolicy{Sharing: SharingPage, SearchText: false}, ""},
 		{"a level that is off", `,"context":{"sharing":"off","searchText":true}`, ContextPolicy{Sharing: SharingOff, SearchText: true}, ""},
 		{"a level that is selection", `,"context":{"sharing":"selection"}`, ContextPolicy{Sharing: SharingSelection, SearchText: false}, ""},
-		{"a level that is empty", `,"context":{"sharing":"","searchText":false}`, ContextPolicy{}, "context sharing"},
-		{"a level that is empty and no search text", `,"context":{"sharing":""}`, ContextPolicy{}, "context sharing"},
-		{"a level that is not one", `,"context":{"sharing":"everything"}`, ContextPolicy{}, "context sharing"},
+		{"agent content that is empty", `,"agentContent":{}`, ContextPolicy{Sharing: SharingPage, SearchText: false}, ""},
+		{"a context that is null", `,"context":null`, ContextPolicy{}, "context is null"},
+		{"a level that is null", `,"context":{"sharing":null,"searchText":true}`, ContextPolicy{}, "context.sharing is null"},
+		{"search text that is null", `,"context":{"sharing":"off","searchText":null}`, ContextPolicy{}, "context.searchText is null"},
+		{"agent content that is null", `,"agentContent":null`, ContextPolicy{}, "agentContent is null"},
+		{"a level that is empty", `,"context":{"sharing":"","searchText":false}`, ContextPolicy{}, "stored config is invalid: context sharing"},
+		{"a level that is empty and no search text", `,"context":{"sharing":""}`, ContextPolicy{}, "stored config is invalid: context sharing"},
+		{"a level that is not one", `,"context":{"sharing":"everything"}`, ContextPolicy{}, "stored config is invalid: context sharing"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,7 +117,7 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 			err := relay.loadConfig()
 			if c.refused != "" {
 				require.ErrorContains(t, err, c.refused)
-				require.ErrorContains(t, err, "stored config is invalid")
+				require.False(t, relay.loaded, "a document that is refused is not loaded")
 				return
 			}
 			require.NoError(t, err)
@@ -306,4 +313,251 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 	require.Error(t, sharingLevel("everything")(ctx, service))
 	require.Empty(t, recorded())
 	require.Equal(t, SharingOff, relaySettingsConfig(relay).Context.Sharing)
+}
+
+// TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonApproves: the switch of a plugin's content is a denial that
+// the person stored, and it comes off only with their approval, whatever the plugin's own switch says: a plugin that is off shows
+// nothing, but the person may switch it on, and what they denied would come with it.
+func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonApproves(t *testing.T) {
+	relay, service, ctx := keysRelay(t)
+	apply(ctx, t, service, contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false))
+
+	relay.broker = nil
+	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval unavailable")
+	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff, "the denial is still there")
+
+	refusing := &askedBroker{answer: false}
+	relay.broker = refusing.broker()
+	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval denied")
+	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff)
+	require.Len(t, refusing.questions(), 1)
+
+	approving := &askedBroker{answer: true}
+	relay.broker = approving.broker()
+	apply(ctx, t, service, contentSwitch(fixturePlugin, true))
+	asked := approving.questions()
+	require.Len(t, asked, 1)
+	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy. Nothing is shown while the plugin is switched off.",
+		asked[0].Message, "the question says that the plugin's own switch is off")
+	require.Empty(t, service.GetConfig().AgentContentOff)
+	cfg := relaySettingsConfig(relay)
+	require.False(t, cfg.contentOn(fixturePlugin), "and the plugin is still off")
+
+	on, onService, onCtx := keysRelay(t)
+	apply(onCtx, t, onService, contentSwitch(fixturePlugin, false))
+	person := &askedBroker{answer: true}
+	on.broker = person.broker()
+	apply(onCtx, t, onService, contentSwitch(fixturePlugin, true))
+	require.Len(t, person.questions(), 1)
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy.", person.questions()[0].Message)
+}
+
+// pluginContent is what the relay holds of a plugin that the two switches decide: the plugin's own, and the one of its content for agents.
+type pluginContent struct{ plugin, content bool }
+
+func (p pluginContent) String() string {
+	return fmt.Sprintf("plugin %s content %s", onOff(p.plugin), onOff(p.content))
+}
+
+func pluginContentOf(r *Relay) pluginContent {
+	cfg := relaySettingsConfig(r)
+	return pluginContent{plugin: cfg.PluginOn(fixturePlugin), content: cfg.agentContentOn(fixturePlugin)}
+}
+
+// contentMove turns one of the two switches of the plugin from what it is in one state to what it is in another.
+type contentMove struct {
+	name      string
+	run       step
+	raises    bool
+	operation string
+	turn      func(pluginContent) pluginContent
+}
+
+// contentMoves are the two switches turned from before to after, in each of the two orders.
+func contentMoves(before, after pluginContent) [][]contentMove {
+	content := contentMove{"the content", contentSwitch(fixturePlugin, after.content), !before.content && after.content, "agent-content",
+		func(s pluginContent) pluginContent { s.content = after.content; return s }}
+	plugin := contentMove{"the plugin", pluginSwitch(fixturePlugin, after.plugin), !before.plugin && after.plugin, "plugin",
+		func(s pluginContent) pluginContent { s.plugin = after.plugin; return s }}
+	return [][]contentMove{{content, plugin}, {plugin, content}}
+}
+
+// relayInState is a relay whose plugin and its content are in the state, as a person who switched them off would leave it.
+func relayInState(t *testing.T, state pluginContent) (*Relay, *ServiceWrapper, context.Context) {
+	t.Helper()
+	relay, service, ctx := keysRelay(t)
+	if !state.content {
+		apply(ctx, t, service, contentSwitch(fixturePlugin, false))
+	}
+	if !state.plugin {
+		apply(ctx, t, service, pluginSwitch(fixturePlugin, false))
+	}
+	require.Equal(t, state, pluginContentOf(relay), "the state the changes start from")
+	return relay, service, ctx
+}
+
+// TestContextPolicyEveryChangeOfAPluginAndItsContentAsksForWhatItRaises: the switch of a plugin and the switch of its content make four
+// states, and a change from each to each is sixteen, the ones that change nothing included. The two switches are turned in either
+// order. One that is turned on asks, whatever the other is, and one that is turned off does not. With no one to ask, what would be
+// raised is not, and a denial of the content that was stored never comes off.
+func TestContextPolicyEveryChangeOfAPluginAndItsContentAsksForWhatItRaises(t *testing.T) {
+	states := []pluginContent{{false, false}, {false, true}, {true, false}, {true, true}}
+	require.Len(t, states, 4)
+	runs := 0
+	for _, before := range states {
+		for _, after := range states {
+			for _, order := range contentMoves(before, after) {
+				name := fmt.Sprintf("%s to %s, %s first", before, after, order[0].name)
+				runs++
+				t.Run(name+"/the person approves", func(t *testing.T) { checkMovesWhenThePersonApproves(t, before, after, order) })
+				t.Run(name+"/there is no one to ask", func(t *testing.T) { checkMovesWithNoOneToAsk(t, before, order) })
+			}
+		}
+	}
+	require.Equal(t, 32, runs, "sixteen changes, each in both orders")
+}
+
+func checkMovesWhenThePersonApproves(t *testing.T, before, after pluginContent, order []contentMove) {
+	t.Helper()
+	relay, service, ctx := relayInState(t, before)
+	person := &askedBroker{answer: true}
+	relay.broker = person.broker()
+	var want []string
+	for _, m := range order {
+		apply(ctx, t, service, m.run)
+		if m.raises {
+			want = append(want, settingsConfirmationPrefix+m.operation)
+		}
+	}
+	var asked []string
+	for _, question := range person.questions() {
+		asked = append(asked, question.MCPName)
+	}
+	require.Equal(t, want, asked, "what is turned on is asked, and nothing else")
+	require.Equal(t, after, pluginContentOf(relay))
+}
+
+func checkMovesWithNoOneToAsk(t *testing.T, before pluginContent, order []contentMove) {
+	t.Helper()
+	relay, service, ctx := relayInState(t, before)
+	relay.broker = nil
+	now := before
+	for _, m := range order {
+		err := m.run(ctx, service)
+		if m.raises {
+			require.ErrorContains(t, err, "approval unavailable", m.name)
+		} else {
+			require.NoError(t, err, m.name)
+			now = m.turn(now)
+		}
+		require.Equal(t, now, pluginContentOf(relay), m.name)
+	}
+	if !before.content {
+		require.False(t, pluginContentOf(relay).content, "a denial of the content that was stored does not come off without the person's approval")
+	}
+}
+
+// TestContextPolicyAWindowThatTheRealmDidNotSeeTheHostCreateIsNoWindowOfThePerson: a realm that is not attached to the window manager
+// (the server build's) admits a window by the number that it is given, and says of none that the host created it. What only the
+// person's own window may do is not inferred from a caller being a window: every change of a key, and the question that switches the
+// relay on, refuse such a window, and the realm of the host admits the window that it saw the host create.
+func TestContextPolicyAWindowThatTheRealmDidNotSeeTheHostCreateIsNoWindowOfThePerson(t *testing.T) {
+	relay, person, personCtx := keysRelay(t)
+	window := &settingsTestWindow{Window: nil, onClose: nil}
+	unmarkedCtx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
+	unmarked := &ServiceWrapper{Relay: relay, Windows: invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))}
+
+	_, scope, err := unmarked.Windows.AdmitCaller(unmarkedCtx)
+	require.NoError(t, err, "the realm admits the window by its number")
+	require.False(t, unmarked.Windows.HostWindow(scope.Principal()), "and does not say that the host created it")
+	_, own, err := person.Windows.AdmitCaller(personCtx)
+	require.NoError(t, err)
+	require.True(t, person.Windows.HostWindow(own.Principal()), "the realm of the host says that it did, of the window it saw created")
+
+	asked := &askedBroker{answer: true}
+	relay.broker = asked.broker()
+	for _, c := range []struct {
+		name   string
+		change step
+	}{
+		{"lower sharing", sharingLevel(SharingOff)},
+		{"keep sharing", sharingLevel(SharingPage)},
+		{"raise sharing", sharingLevel(SharingSelection)},
+		{"include search text", searchTextSwitch(true)},
+		{"leave out search text that is left out", searchTextSwitch(false)},
+		{"turn off the content of a plugin", contentSwitch(fixturePlugin, false)},
+		{"turn on content that is on", contentSwitch(fixturePlugin, true)},
+	} {
+		before, revision := keyStateOf(relay), configRevisionOf(relay)
+		require.ErrorIs(t, c.change(unmarkedCtx, unmarked), errSettingsWindow, c.name)
+		require.Equal(t, before, keyStateOf(relay), c.name)
+		require.Equal(t, revision, configRevisionOf(relay), "%s: nothing was saved", c.name)
+	}
+	require.ErrorIs(t, unmarked.SetEnabled(unmarkedCtx, true), errSettingsWindow)
+	require.ErrorIs(t, unmarked.CopyClientSetup(unmarkedCtx, ClientSetupToken), errSettingsWindow)
+	require.False(t, relaySettingsConfig(relay).Enabled)
+	require.Empty(t, asked.questions(), "the person is asked of nothing that a window of theirs did not ask")
+
+	apply(personCtx, t, person, sharingLevel(SharingOff))
+	require.Equal(t, SharingOff, relaySettingsConfig(relay).Context.Sharing, "their own window can")
+}
+
+// TestContextPolicyAnUnchangedKeyWritesNothingAndRevokesNothing: a change that leaves the document as it is saves nothing, moves no
+// revision and withdraws no question that the person is being asked, while a lowering of the key that the question is for does
+// withdraw it: the question was asked of a document that is no longer there.
+func TestContextPolicyAnUnchangedKeyWritesNothingAndRevokesNothing(t *testing.T) {
+	store := &countingStore{memoryStore: &memoryStore{}}
+	relay, service, ctx := keysRelayWith(t, store, nil)
+	presenter := newControlledConsent()
+	relay.broker = actions.NewBroker(presenter)
+
+	raised := make(chan error, 1)
+	go func() { raised <- sharingLevel(SharingSelection)(ctx, service) }()
+	pending := presenter.next(t)
+	require.Equal(t, settingsConfirmationPrefix+"context-sharing", pending.request.MCPName)
+
+	saves, revision := store.saves.Load(), configRevisionOf(relay)
+	apply(ctx, t, service, searchTextSwitch(false), sharingLevel(SharingPage), contentSwitch(fixturePlugin, true), contentSwitch(otherPlugin, true))
+	require.Equal(t, saves, store.saves.Load(), "nothing was saved")
+	require.Equal(t, revision, configRevisionOf(relay), "the document is the revision that the question was asked of")
+	require.NoError(t, pending.ctx.Err(), "and the question is still asked")
+
+	pending.decide <- true
+	require.NoError(t, awaitSettingsEvent(t, raised))
+	require.Equal(t, SharingSelection, relaySettingsConfig(relay).Context.Sharing, "so the answer to it applies")
+	require.Greater(t, store.saves.Load(), saves)
+
+	apply(ctx, t, service, sharingLevel(SharingPage))
+	go func() { raised <- sharingLevel(SharingSelection)(ctx, service) }()
+	pending = presenter.next(t)
+	apply(ctx, t, service, sharingLevel(SharingOff))
+	require.ErrorIs(t, awaitSettingsEvent(t, raised), errSettingsStale, "the lowering of the same key withdraws the raise that was asked")
+	require.Error(t, pending.ctx.Err(), "and the question")
+	require.Equal(t, SharingOff, relaySettingsConfig(relay).Context.Sharing)
+}
+
+// TestContextPolicyADocumentHoldsOnlyTheSwitchesThatAreOff: a plugin's content is on unless a switch says it is off, so the document
+// holds a switch for a plugin that is off and for no other. A saved document that holds one that is on (written by hand, or by
+// another build) is read without it, and the next save does not keep it.
+func TestContextPolicyADocumentHoldsOnlyTheSwitchesThatAreOff(t *testing.T) {
+	const saved = `{"enabled":false,"port":9590,"token":"saved-token","global":{"preset":"read-only","toolOverrides":{}},` +
+		`"pluginEnabled":{},"userPresets":{},"connections":{},"agentContent":{"on-plugin":true,"off-plugin":false}}`
+	store := &memoryStore{data: []byte(saved)}
+	relay, service, ctx := keysRelayWith(t, store, nil)
+	loaded := relaySettingsConfig(relay)
+	require.Equal(t, map[string]bool{"off-plugin": false}, loaded.AgentContent)
+	require.Equal(t, []string{"off-plugin"}, service.GetConfig().AgentContentOff)
+	require.True(t, loaded.contentOn("on-plugin"))
+	require.False(t, loaded.contentOn("off-plugin"))
+
+	apply(ctx, t, service, sharingLevel(SharingOff)) // Any change saves the whole document.
+	var written map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(store.data, &written))
+	require.JSONEq(t, `{"off-plugin":false}`, string(written["agentContent"]))
+
+	cfg := DefaultConfig("tok")
+	cfg.AgentContent = map[string]bool{"a": true, "b": false}
+	require.Equal(t, map[string]bool{"b": false}, cfg.clone().AgentContent, "a copy holds none that is on")
+	require.Equal(t, map[string]bool{"a": true, "b": false}, cfg.AgentContent, "and the document that was copied is as it was")
 }

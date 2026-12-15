@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -66,7 +67,7 @@ type Config struct {
 	UserPresets               map[string]UserPreset                  `json:"userPresets"`
 	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID
 	Context                   ContextPolicy                          `json:"context"`
-	AgentContent              map[string]bool                        `json:"agentContent"` // absent = true; see context_policy.go
+	AgentContent              map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 }
 
 // DefaultConfig returns the initial document: server off, read-only preset.
@@ -93,6 +94,47 @@ func configBase() Config {
 	return base
 }
 
+// jsonNull is the value that a document gives a key to say that it has none.
+const jsonNull = "null"
+
+// UnmarshalJSON decodes a saved document over c, as json.Unmarshal decodes into any struct: a key that the document does not have keeps
+// what c holds of it, which for a Config that [configBase] made is its default. What it adds is that a key that has a default, and that
+// the document has with a null, is refused. The decoder skips such a null as if the key were not there, which would give the key its
+// default; only a key that is not there takes it, and a null says nothing that a default could stand for.
+func (c *Config) UnmarshalJSON(data []byte) error {
+	type document Config // The same fields without this method, so that decoding it does not come back here.
+	if err := json.Unmarshal(data, (*document)(c)); err != nil {
+		return err
+	}
+	var keys struct {
+		Context      json.RawMessage `json:"context"`
+		AgentContent json.RawMessage `json:"agentContent"`
+	}
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	var policy struct {
+		Sharing    json.RawMessage `json:"sharing"`
+		SearchText json.RawMessage `json:"searchText"`
+	}
+	if len(keys.Context) > 0 && string(keys.Context) != jsonNull {
+		if err := json.Unmarshal(keys.Context, &policy); err != nil {
+			return err
+		}
+	}
+	for _, key := range []struct {
+		name  string
+		value json.RawMessage
+	}{
+		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
+	} {
+		if string(key.value) == jsonNull {
+			return fmt.Errorf("%s is null: a key has a value or is not there", key.name)
+		}
+	}
+	return nil
+}
+
 // normalize replaces nil maps so that mutators never touch a nil map.
 func (c *Config) normalize() {
 	if c.Global.ToolOverrides == nil {
@@ -109,6 +151,11 @@ func (c *Config) normalize() {
 	}
 	if c.AgentContent == nil {
 		c.AgentContent = map[string]bool{}
+	}
+	for plugin, on := range c.AgentContent { // A plugin's content is on unless its entry says off: an entry that says on is no entry.
+		if on {
+			delete(c.AgentContent, plugin)
+		}
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {

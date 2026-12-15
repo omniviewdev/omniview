@@ -76,11 +76,13 @@ func sharingWidens(before, after ContextSharing) bool {
 	return slices.Index(order, after) > slices.Index(order, before)
 }
 
-// contentWidens says whether the content of the plugin is shown to an agent in after and was not in before. A plugin that is off
-// shows nothing whatever its content switch says, so turning the content of such a plugin on widens nothing; switching the plugin on
-// does, and its approval says so (see [ServiceWrapper.SetPluginEnabled]).
+// contentWidens says whether the change takes a denial off the content of the plugin: the stored switch goes from off to on. It
+// compares the stored switches, and not what an agent is shown, which also depends on the plugin's own switch: a plugin that is off
+// shows nothing, but the person may switch it on, and what they denied would come with it. A denial that is stored therefore comes off
+// only with their approval, whatever the plugin's own switch says. (Switching the plugin on is a question of its own, see
+// [ServiceWrapper.SetPluginEnabled].)
 func contentWidens(before, after *Config, plugin string) bool {
-	return !before.contentOn(plugin) && after.contentOn(plugin)
+	return !before.agentContentOn(plugin) && after.agentContentOn(plugin)
 }
 
 // agentContentOn reports whether the switch of the plugin's content for agents is on (absent = on). It says nothing of the plugin's own

@@ -22,6 +22,9 @@ var (
 	errSettingsNotLoaded = errors.New("mcp relay is not initialised")
 	errSettingsStale     = errors.New("mcp relay settings changed while awaiting approval; try again")
 	errSettingsWindow    = errors.New("mcp relay settings approval requires an authenticated native window")
+	// errSettingsUnchanged is what a change answers when it leaves the document as it is: updateKey says so to updateSettings, which
+	// then saves nothing.
+	errSettingsUnchanged = errors.New("mcp relay settings are as the change makes them")
 )
 
 func settingsConfirmation(operation, title, message, label string, scope Scope, details map[string]string) access.Confirmation {
@@ -54,6 +57,11 @@ func (s *ServiceWrapper) admitSettings(ctx context.Context, operation string, ta
 	}
 	_, scope, err := s.Windows.AdmitCaller(ctx)
 	if err != nil {
+		return ctx, errSettingsWindow
+	}
+	// A realm that is not attached to the window manager (the server build's) admits a window by the number it is given. Only a window that
+	// the realm saw the host create is the person's own: what they alone may do is not inferred from a caller being a window.
+	if !s.Windows.HostWindow(scope.Principal()) {
 		return ctx, errSettingsWindow
 	}
 	var boundary invocation.Boundary
@@ -161,7 +169,8 @@ type keyApplied struct {
 // such window may lower a key as little as it may raise one. And a change that applies is recorded. The relay keeps no record of its
 // settings but its log, so the record is one Info line there ([keyChangedMessage]), which is not a durable one: the operation, the plugin
 // if the change is a plugin's, the kind of the principal, whether the person was asked, and the value of the key before and after, a
-// level or a switch and never what anyone typed. A change that changes nothing, and one that was refused, is not recorded.
+// level or a switch and never what anyone typed. A change that changes nothing, and one that was refused, is not recorded; and one that
+// changes nothing saves nothing and moves no revision, so that it withdraws no question that the person is being asked.
 func (s *ServiceWrapper) updateKey(ctx context.Context, key keyChange) error {
 	var applied keyApplied
 	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
@@ -176,11 +185,17 @@ func (s *ServiceWrapper) updateKey(ctx context.Context, key keyChange) error {
 		if err != nil {
 			return request, err
 		}
+		if key.value(before) == key.value(next) {
+			return settingsWithoutConfirmation(errSettingsUnchanged)
+		}
 		call, _ := invocation.FromContext(admitted)
 		applied = keyApplied{principal: call.Principal().Kind(), asked: request.MCPName != "", before: key.value(before), after: key.value(next)}
 		return request, nil
 	})
-	if err != nil || applied.before == applied.after {
+	switch {
+	case errors.Is(err, errSettingsUnchanged):
+		return nil
+	case err != nil:
 		return err
 	}
 	fields := []any{"operation", key.operation, "principalKind", string(applied.principal), "asked", applied.asked,

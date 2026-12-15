@@ -130,8 +130,12 @@ type subscription struct {
 	// policy is the revision of the policy that the subscription was admitted under: the bound read that the provider's watch holds
 	// is of it.
 	policy uint64
-	// ready is closed once the watch has started or failed; a request for the same subscription that comes meanwhile waits for it.
-	ready chan struct{}
+	// ready is closed once the admission that a request for the same subscription awaits is over, and settled says that it is. The
+	// first admission is over when the watch has started or failed. A change of the policy takes the subscription out of service to
+	// admit it again ([subscriptions.readmitLocked]), and that admission has a ready of its own, which is over when the new watch has
+	// started, or the subscription ended: a request that comes meanwhile awaits that one, and not the first, which was over long ago.
+	ready   chan struct{}
+	settled bool
 	// cancel stops the provider's watch, once it started and until the subscription ends.
 	cancel func()
 	// failure is why the watch did not start.
@@ -389,7 +393,7 @@ func (s *subscriptions) runWatch(call *watchCall, sub *subscription, gen uint64,
 func (s *subscriptions) finish(sub *subscription, cancel func(), err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer close(sub.ready)
+	defer sub.settleLocked()
 	switch {
 	case err != nil:
 		sub.failure = err
@@ -442,42 +446,68 @@ func (s *subscriptions) finishReadmit(sub *subscription, cancel func(), err erro
 		s.pumpLocked()
 		return nil
 	case err != nil:
+		sub.failure = err // A request that awaits this admission is told what a request for a watch that the provider refuses is told.
 		s.release(cancel)
 		s.release(s.endLocked(sub))
 		return err
 	}
 	sub.cancel, sub.policy = cancel, policy
 	sub.committed, sub.readmitting, sub.owed = true, false, true
+	sub.settleLocked()
 	s.dispatchLocked(sub)
 	return nil
 }
 
 // refuse ends a subscription whose admission again was refused before the call of its watch, and gives back the place that the
-// table held for it. The client is told nothing.
+// table held for it. The client is told nothing. A request that awaits the admission is told what a request for a resource that the
+// policy keeps from the agent is told: that it is not found.
 func (s *subscriptions) refuse(sub *subscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !sub.ended {
+		sub.failure = ErrNotFound
+	}
 	s.release(s.endLocked(sub))
 	s.endWatchLocked(sub.session)
 }
 
-// await waits for the watch of a subscription that another request started, and answers how it went: a request for a
-// subscription that the session holds already gets the outcome of the first, whether the watch starts or not.
+// settleLocked says that the admission that requests for the subscription await is over, which wakes them. It is idempotent.
+func (sub *subscription) settleLocked() {
+	if !sub.settled {
+		sub.settled = true
+		close(sub.ready)
+	}
+}
+
+// await waits for the admission of a subscription that another request made, and answers how it went: a request for a subscription
+// that the session holds already is told what the admission that is in progress comes to, whether the watch starts or not. That is the
+// first admission, or, when a change of the policy has taken the subscription out of service to admit it again, that one: the first
+// was over long ago, and the provider may be about to refuse the new one.
 func (s *subscriptions) await(ctx context.Context, sub *subscription) error {
-	select {
-	case <-sub.ready:
-	case <-ctx.Done():
-		return context.Cause(ctx)
+	for {
+		s.mu.Lock()
+		ready := sub.ready
+		s.mu.Unlock()
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+		s.mu.Lock()
+		current := sub.ready == ready // If not, another admission began after the one that was awaited was over, and it is the current one.
+		var told error
+		switch {
+		case !current:
+		case sub.failure != nil:
+			told = sub.failure
+		case sub.ended:
+			told = errAuthority
+		}
+		s.mu.Unlock()
+		if current {
+			return told
+		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case sub.failure != nil:
-		return sub.failure
-	case sub.ended:
-		return errAuthority
-	}
-	return nil
 }
 
 // establish says that the server holds the subscription: what its watch reported before is told now. It is the subscription that
@@ -666,6 +696,7 @@ func (s *subscriptions) endLocked(sub *subscription) func() {
 		return nil
 	}
 	sub.ended, sub.owed = true, false
+	sub.settleLocked()
 	if sub.stop != nil {
 		sub.stop()
 		sub.stop = nil
@@ -720,6 +751,7 @@ func (s *subscriptions) revalidate(served func(uri string) (source, bool), lists
 // request that makes it holds a bound read of the old revision, which does not complete.
 func (s *subscriptions) readmitLocked(sub *subscription) {
 	sub.readmitting, sub.committed = true, false
+	sub.ready, sub.settled = make(chan struct{}), false
 	sub.watchGen++
 	if sub.stop != nil {
 		sub.stop()
