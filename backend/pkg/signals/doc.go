@@ -27,9 +27,11 @@
 // The hub uses the time package, and its tests run in testing/synctest bubbles with no sleeps. Its spans are started with [telemetryutil.StartOp] under the tracer
 // "omniview.signals". A test (boundary_test.go) holds every package here to a list of permitted direct imports.
 //
-// # What is not here yet
+// # Discovery and reads
 //
-// This is the core: the ports, the errors, the limits, the reach of a call and admission. The catalog, the query core with its cache and range reuse, the poller and the
-// reader are added to the hub in the changes that follow, each behind the same check. The provider contract's wire, and the settings a datasource is configured with, are the
-// provider contract's (S2 and S4), which extend the SDK's types and [Providers] in place.
+// [Hub.Catalog] resolves the applicable sources of each signal. [Hub.Query] shares the same discovery,
+// scheduler and completed pairs across principals. A caller receives only the requested pairs it may
+// still read. [Hub.Retire] fences work on either the subject's connection or a configured source's.
+// Range reuse, polling and the bounded reader build on this path. S2 adds the provider wire and S4
+// supplies the host's configured sources and preferences.
 package signals

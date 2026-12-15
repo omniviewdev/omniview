@@ -1,14 +1,13 @@
 package signals
 
 import (
-	"context"
 	"errors"
-	"sync/atomic"
+	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -18,6 +17,10 @@ type Config struct {
 	Providers Providers
 	// Policy says whether the rules let a caller read a connection. It is required.
 	Policy Policy
+	// Sources lists additional providers configured by the host for a subject connection. Each has its own
+	// plugin and connection and needs its own permission. A nil function selects just the subject's provider.
+	// Neither a request nor a provider's descriptor can add a route here. S4 supplies the saved settings.
+	Sources func(access.Key) []access.Key
 	// Preferences chooses the source of a signal that two claim. It is optional: a hub without it takes [NativeFirst].
 	Preferences Preferences
 }
@@ -32,7 +35,25 @@ type Hub struct {
 	providers   Providers
 	policy      Policy
 	preferences Preferences
-	closed      atomic.Bool
+	sources     func(access.Key) []access.Key
+
+	// mu is the only lock. It guards admission, dispatch, retirement and both caches. Never call a port,
+	// provider or sink under it. Published catalogs and pair results are immutable, even after eviction.
+	mu         sync.Mutex
+	closed     bool
+	readers    map[*reader]bool
+	requested  int
+	shares     map[principalKey]*share
+	background usage
+	lastTurn   uint64
+	catalogs   map[access.Key]*description
+	demand     map[pairKey]*demand
+	jobs       map[*job]bool
+	cache      pairCache
+	sequence   uint64
+	nextStart  time.Time
+	timer      *time.Timer
+	wakeAt     time.Time
 }
 
 // New returns a hub over the ports of config. It refuses a config that has no providers or no policy: a hub that cannot ask who may read would read for anyone.
@@ -47,38 +68,100 @@ func New(config Config) (*Hub, error) {
 	if preferences == nil {
 		preferences = NativeFirst{}
 	}
-	return &Hub{providers: config.Providers, policy: config.Policy, preferences: preferences, closed: atomic.Bool{}}, nil
+	h := new(Hub)
+	h.providers, h.policy, h.preferences, h.sources = config.Providers, config.Policy, preferences, config.Sources
+	h.readers = make(map[*reader]bool)
+	h.shares = make(map[principalKey]*share)
+	h.catalogs = make(map[access.Key]*description)
+	h.demand = make(map[pairKey]*demand)
+	h.jobs = make(map[*job]bool)
+	return h, nil
 }
 
 // Close stops the hub: every call after it is answered as unavailable. It is safe to call more than once.
-func (h *Hub) Close() { h.closed.Store(true) }
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for r := range h.readers {
+		h.abortLocked(r, NewError(ClassUnavailable))
+	}
+	clear(h.catalogs)
+	h.cache.clear()
+	h.scheduleLocked()
+}
+
+// Retire invalidates the connection's catalogs, queued and running reads and completed pairs. An empty
+// connection retires the entire plugin. A provider ignoring cancellation keeps its slot until it returns.
+func (h *Hub) Retire(plugin, connection string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	matches := func(key access.Key) bool {
+		return key.Plugin == plugin && (connection == "" || key.Connection == connection)
+	}
+	for r := range h.readers {
+		for key := range r.catalogs {
+			if matches(key) {
+				h.abortLocked(r, NewError(ClassUnavailable))
+				break
+			}
+		}
+	}
+	for key := range h.catalogs {
+		if matches(key) {
+			delete(h.catalogs, key)
+		}
+	}
+	for key := range h.cache.pairs {
+		if matches(key.owner) || matches(key.provider) {
+			h.cache.remove(key)
+		}
+	}
+	h.scheduleLocked()
+}
+
+// Readers hold the exact descriptions they joined through delivery. These pointers are generation fences:
+// an old completion cannot publish into a replacement, and no map of abandoned connections is needed.
+func (h *Hub) invalidateLocked(key access.Key, keep *description) {
+	for r := range h.readers {
+		if d := r.catalogs[key]; d != nil && d != keep {
+			h.abortLocked(r, NewError(ClassUnavailable))
+		}
+	}
+	h.cache.invalidate(key)
+}
 
 // reach is the first thing every call of the hub does for a connection: it decides whether the caller may read its signals, and finds the provider that would serve them. It
 // answers in a fixed order, so that what a caller learns is only what its rules let it:
 //
 //  1. the rule of the caller's kind: a kind with no rule is [ClassDenied];
 //  2. the rules for this connection: a connection they refuse is [ClassDenied], with the same words as step 1;
-//  3. availability: a hub that is closed, or a plugin that has no provider now, is [ClassUnavailable];
-//  4. only then may a call look at a cache, take a slot or read.
+//  3. check for close, validate the key and reserve a bounded reader before looking up the provider;
+//  4. only a successful lookup may lead to a cache hit, a provider slot or a read.
 //
 // A connection that the caller may not read is the same answer whether or not it exists, and whether or not its plugin has a provider, because the rules come first and ask the
 // host nothing. The provider serves the whole plugin, so it stays inside the hub: the grant is only for key.Connection.
-func (h *Hub) reach(ctx context.Context, caller invocation.Principal, key access.Key) (signals.Provider, error) {
-	_, end := startOp(ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), attribute.String("signals.connection", key.Connection))
-	provider, err := h.providerFor(caller, key)
+func (h *Hub) reach(r *reader, key access.Key) (signals.Provider, error) {
+	_, end := startOp(r.ctx, "signals.reach", attribute.String("signals.plugin", key.Plugin), attribute.String("signals.connection", key.Connection))
+	provider, err := h.providerFor(r, key)
 	end(&err)
 	return provider, err
 }
 
-func (h *Hub) providerFor(caller invocation.Principal, key access.Key) (signals.Provider, error) {
-	if !h.policy.Permits(caller, key) {
-		return nil, &Error{Class: ClassDenied, cause: access.ErrNotPermitted}
+func (h *Hub) providerFor(r *reader, key access.Key) (signals.Provider, error) {
+	if !h.policy.Permits(r.caller, key) {
+		return nil, denied()
 	}
-	if h.closed.Load() {
-		return nil, NewError(ClassUnavailable)
+	// Register the authorized key before calling the registry. Retire can then fence a lookup in
+	// progress, without holding the hub lock over a port or looking up a provider a second time.
+	if err := h.reserve(r, key); err != nil {
+		return nil, err
 	}
 	provider, found := h.providers.Provider(key.Plugin)
 	if !found || provider == nil {
+		h.mu.Lock()
+		delete(r.catalogs, key)
+		h.mu.Unlock()
 		return nil, NewError(ClassUnavailable)
 	}
 	return provider, nil
