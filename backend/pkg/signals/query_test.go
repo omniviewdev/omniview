@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
@@ -454,6 +455,44 @@ func TestProviderCannotRewriteAdmissionOrExposeDiagnostic(t *testing.T) {
 	})
 }
 
+func TestPackedHitsOwnTheirMetadataAndPreserveNullsAcrossBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		q := current("0", "cpu")
+		q.Subjects = pods("0", "1", "2", "3", "4", "5", "6", "7", "8")
+		builder := signals.NewNumeric(signals.NumericSpec{Signal: "cpu", Source: hubtest.Source(hubtest.Alpha)})
+		for i, subject := range q.Subjects {
+			ref := subject.Subject.Reference
+			ref.Incarnation = new("uid-" + strconv.Itoa(i))
+			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "ns", Value: "default"}}
+			n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+			require.NoError(t, err)
+			if i == 0 || i == 8 {
+				builder.NoValue(n, signals.StatusMissing, 0)
+			} else {
+				builder.Value(n, float64(i), micro(0))
+			}
+		}
+		frame, err := builder.Frame()
+		require.NoError(t, err)
+		fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			return respond(frame), nil
+		})
+		first := mustQuery(t, h, q).Frames[0]
+		require.Equal(t, frame, first)
+		owned := first.Meta.Subjects[0].Subject.Reference
+		*owned.Incarnation = "other"
+		owned.Address.Scope[0].Value = "private"
+		owned.Address.Scope = append(owned.Address.Scope, resourcev2.ScopeEntry{Dimension: "cluster", Value: "elsewhere"})
+		require.Equal(t, "default", first.Meta.Subjects[1].Subject.Reference.Address.Scope[0].Value)
+		first.Fields[1].Valid[1] = 1
+		first.Fields[3].Valid[0] = 0
+		hit := mustQuery(t, h, q).Frames[0]
+		require.Equal(t, frame, hit)
+		require.Len(t, fake.Queries(), 1)
+	})
+}
+
 func TestCacheAndJobMergeTruncationWithoutRepeatingCauses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, fake := setup(t, "cpu")
@@ -525,7 +564,7 @@ func TestViewportReusesPairsWithoutExtendingExpiry(t *testing.T) {
 		page := func(offset int) hub.QueryRequest {
 			q := current("a", "cpu")
 			q.Subjects = nil
-			for i := range hub.CacheEntries / 2 {
+			for i := range signals.MaxSubjects {
 				name := strconv.Itoa(i + offset)
 				q.Subjects = append(q.Subjects, pods(name)[0])
 			}
@@ -536,12 +575,9 @@ func TestViewportReusesPairsWithoutExtendingExpiry(t *testing.T) {
 		advance(3 * time.Second)
 		require.Equal(t, one, mustQuery(t, h, page(0)))
 		require.Len(t, fake.Queries(), 2)
-		mustQuery(t, h, current("outside", "cpu"))
-		mustQuery(t, h, page(0))
-		require.Equal(t, pods("0"), fake.Queries()[3].Subjects, "oldest pair alone was evicted")
 		advance(hub.CacheTTL - 3*time.Second)
 		mustQuery(t, h, page(0))
-		require.Equal(t, page(0).Subjects[1:], fake.Queries()[4].Subjects)
+		require.Equal(t, page(0).Subjects, fake.Queries()[2].Subjects)
 	})
 }
 
@@ -810,40 +846,184 @@ func TestAggregatePointsAcrossCacheAndJob(t *testing.T) {
 	})
 }
 
+// Four pairs fit the SDK response budget exactly. Reuse one short string for all the label
+// values: the SDK charges each occurrence, including those on repeated frames. Trim the last
+// pair by a caller-specified amount to hit an exact cache boundary.
+func pressureSeries(t *testing.T, id string, trim int) []signals.Frame {
+	t.Helper()
+	label := strings.Repeat("x", signals.MaxLabelValueBytes)
+	var labels []signals.Label
+	for i := range signals.MaxLabels {
+		labels = append(labels, signals.Label{Key: "k" + strconv.Itoa(i), Value: label})
+	}
+	frame := seriesOf(t, pods(id)[0], 1)
+	frame.Fields[1].Labels = labels
+	frames := slices.Repeat([]signals.Frame{frame}, signals.MaxSeriesPerSubject)
+	trim += frame.Size()*len(frames) - signals.MaxResponseBytes/4
+	for i := 0; trim > 0; i++ {
+		frames[i].Fields = slices.Clone(frame.Fields)
+		frames[i].Fields[1].Labels = slices.Clone(labels)
+		for j := range labels {
+			cut := min(trim, len(label)-1)
+			frames[i].Fields[1].Labels[j].Value = label[cut:]
+			trim -= cut
+		}
+	}
+	return frames
+}
+
+func cachePressure(t *testing.T) (*hub.Hub, *hubtest.Fake, func(string) hub.QueryRequest) {
+	t.Helper()
+	fake := hubtest.NewFake()
+	fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+	h := configured(t, hub.Config{
+		Providers: hubtest.Providers{hubtest.Alpha: fake},
+		Policy:    hubtest.Policy(nil, route(hubtest.Alpha, connection)),
+	})
+	frames := make(map[string][]signals.Frame)
+	for i := range 10 {
+		name := strconv.Itoa(i)
+		frames[name] = pressureSeries(t, name, 0)
+	}
+	extra := seriesOf(t, pods("extra")[0], 1)
+	fake.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
+		id := request.Subjects[0].Subject.Reference.Address.ID
+		if id == "extra" {
+			return respond(extra), nil
+		}
+		return respond(frames[id]...), nil
+	})
+	return h, fake, func(id string) hub.QueryRequest {
+		q := current(id, "cpu")
+		q.Window = rangeAsk(q.Subjects...).Request.Window
+		return q
+	}
+}
+
 func TestCacheBytesAndAssembledResponseBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h, fake := setup(t, "cpu")
-		q := current("a", "cpu")
-		q.Window = rangeAsk(q.Subjects...).Request.Window
-		// All labels share one string. The SDK charges each occurrence, including repeated frames.
-		label := strings.Repeat("x", signals.MaxLabelValueBytes)
-		var labels []signals.Label
-		for i := range signals.MaxLabels {
-			labels = append(labels, signals.Label{Key: "k" + strconv.Itoa(i), Value: label})
+		h, fake, query := cachePressure(t)
+		mustQuery(t, h, query("0"))
+		charge := h.Diagnostics().CacheBytes
+		require.Greater(t, charge, signals.MaxResponseBytes/4, "frame data alone omits its retained headers and key")
+		entries := hub.CacheBytes / charge
+		for i := 1; i < entries; i++ {
+			mustQuery(t, h, query(strconv.Itoa(i)))
 		}
-		frames := make(map[string]signals.Frame)
-		for i := range 8 {
-			name := strconv.Itoa(i)
-			frame := seriesOf(t, pods(name)[0], 1)
-			frame.Fields[1].Labels = labels
-			frames[name] = frame
-		}
-		fake.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-			frame := frames[request.Subjects[0].Subject.Reference.Address.ID]
-			return respond(slices.Repeat([]signals.Frame{frame}, signals.MaxSeriesPerSubject)...), nil
-		})
-		for i := range 8 {
-			q.Subjects = pods(strconv.Itoa(i))
-			mustQuery(t, h, q)
-		}
-		q.Subjects = pods("0")
-		mustQuery(t, h, q)
-		require.Len(t, fake.Queries(), 9, "byte budget evicts before the entry count does")
-		q.Subjects = pods("0", "5", "6", "7")
+		require.Equal(t, entries*charge, h.Diagnostics().CacheBytes)
+		mustQuery(t, h, query("0")) // Make the first pair more recent than the second.
+		mustQuery(t, h, query(strconv.Itoa(entries)))
+		require.Equal(t, entries*charge, h.Diagnostics().CacheBytes)
+		mustQuery(t, h, query("0"))
+		require.Len(t, fake.Queries(), entries+1, "a hit keeps its place in the cache")
+		mustQuery(t, h, query("1"))
+		require.Len(t, fake.Queries(), entries+2, "one more pair evicts the least recently used")
+		mustQuery(t, h, query("extra"))
+		q := query("0")
+		q.Subjects = pods("0", "1", "3", "4", "extra")
 		answer, err := h.Query(t.Context(), host(), q)
 		require.ErrorIs(t, err, hub.NewError(hub.ClassTooLarge))
 		require.Empty(t, answer)
-		require.Len(t, fake.Queries(), 9)
+		require.Len(t, fake.Queries(), entries+3, "the response cap is independent of cache accounting")
+	})
+}
+
+func TestCacheExactByteLimitReclaimsExpiredBeforeLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake, query := cachePressure(t)
+		mustQuery(t, h, query("0"))
+		charge := h.Diagnostics().CacheBytes
+		for i := 1; i < hub.CacheBytes/charge; i++ {
+			mustQuery(t, h, query(strconv.Itoa(i)))
+		}
+		fake.OnQuery(echo)
+		expiring := current("old", "cpu")
+		expiring.Window.Current.MaxSampleAge = time.Second
+		mustQuery(t, h, expiring)
+		left := hub.CacheBytes - h.Diagnostics().CacheBytes
+		fill := pressureSeries(t, "8", charge-left)
+		fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			return respond(fill...), nil
+		})
+		mustQuery(t, h, query("8"))
+		require.Equal(t, hub.CacheBytes, h.Diagnostics().CacheBytes)
+		advance(time.Second)
+		fake.OnQuery(echo)
+		mustQuery(t, h, current("new", "cpu"))
+		require.Equal(t, hub.CacheBytes, h.Diagnostics().CacheBytes)
+		count := len(fake.Queries())
+		mustQuery(t, h, query("0"))
+		require.Len(t, fake.Queries(), count, "the newer expired row made room for the newcomer")
+		mustQuery(t, h, current("one", "cpu"))
+		require.Less(t, h.Diagnostics().CacheBytes, hub.CacheBytes, "one more row evicts a live pair")
+	})
+}
+
+func TestCacheBackgroundReadersShareOneHalfAndRefreshHits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, f, query := cachePressure(t)
+		grant := invocation.NewGrantHandle("grant-0001", hubtest.Alpha, connection)
+		agent, automation := invocation.ForAgent("session").Principal(), invocation.ForAutomation(grant).Principal()
+		read := func(who invocation.Principal, id string) {
+			answer, err := h.Query(t.Context(), who, query(id))
+			require.NoError(t, err)
+			require.Empty(t, answer.NoData)
+			require.LessOrEqual(t, h.Diagnostics().CacheBytes, hub.CacheBytes/2)
+		}
+		read(agent, "0")
+		read(automation, "1")
+		read(invocation.ForAgent("other").Principal(), "2")
+		read(automation, "0")
+		read(agent, "3")
+		read(agent, "0")
+		require.Len(t, f.Queries(), 4, "a hit by another principal protected the first pair")
+		read(automation, "1")
+		require.Len(t, f.Queries(), 5, "the background classes do not have independent allowances")
+	})
+}
+
+func TestCacheBackgroundInsertCannotDisplaceAWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, f, query := cachePressure(t)
+		warm(t, h)
+		agent := invocation.ForAgent("session").Principal()
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		// The first pair has both classes of waiter. The agent got there first.
+		first := start(t.Context(), h, agent, query("0"))
+		synctest.Wait()
+		joined := start(t.Context(), h, window, query("0"))
+		synctest.Wait()
+		require.NoError(t, (<-first).err)
+		require.NoError(t, (<-joined).err)
+		entries := hub.CacheBytes / h.Diagnostics().CacheBytes
+		for i := 1; i < entries; i++ {
+			_, err := h.Query(t.Context(), window, query(strconv.Itoa(i)))
+			require.NoError(t, err)
+		}
+		for range 2 {
+			answer, err := h.Query(t.Context(), agent, query("9"))
+			require.NoError(t, err)
+			require.Empty(t, answer.NoData)
+		}
+		require.Len(t, f.Queries(), entries+2, "return the answer without caching it when no room is available")
+		_, err := h.Query(t.Context(), window, query("0"))
+		require.NoError(t, err)
+		require.Len(t, f.Queries(), entries+2, "the oldest window entry is still warm")
+	})
+}
+
+func TestCacheAccountsForKeyTextOutsideTheFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, f := setup(t, "cpu")
+		q := current("a", "cpu")
+		mustQuery(t, h, q)
+		initial := h.Diagnostics().CacheBytes
+		h.Retire(hubtest.Alpha, connection)
+		catalog := catalogOf(hubtest.Alpha, "cpu")
+		catalog.Epoch = "another-generation"
+		f.SetCatalog(catalog)
+		mustQuery(t, h, q)
+		require.Equal(t, initial+len(catalog.Epoch), h.Diagnostics().CacheBytes)
 	})
 }
 

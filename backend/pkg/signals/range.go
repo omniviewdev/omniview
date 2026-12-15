@@ -33,7 +33,7 @@ func (r *pairResult) completeSeries() bool {
 // Recheck a derived answer against the reader's own bounds and grid, not the provider's subquery.
 // The split restored the subject's route. This runs outside mu and after the delivery policy check.
 func checkReuse(q QueryRequest, subject, signal int, desc *signals.Descriptor, frames []signals.Frame) []signals.Frame {
-	if desc == nil || frames[0].Meta.Status != signals.StatusOK {
+	if frames[0].Meta.Status != signals.StatusOK {
 		return frames
 	}
 	var ask Ask
@@ -135,15 +135,15 @@ type rangePlan struct {
 
 // All changes to a plan, its demand links, the span index and the reader's share are one operation
 // under Hub.mu. Joining here (not at dispatch) closes the race with the original reader canceling.
-func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool, error) {
+func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time, hits *cacheRead) (bool, error) {
 	slot := &r.pairs[index]
 	w := p.key.window.span
-	covered, hit, err := h.cache.collectRange(p, now, signals.MaxPoints-r.points)
+	covered, hit, err := hits.collectRange(p, now, signals.MaxPoints-r.points)
 	if err != nil {
 		return false, err
 	}
 	if hit != nil {
-		slot.check = p.desc
+		slot.recheck = true
 		if err = r.accept(index, hit); err != nil || len(covered) == 0 || covered[0] == grid(w) {
 			return true, err // Exact status or complete coverage.
 		}
@@ -153,7 +153,7 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 		return false, nil // The ordinary exact path is enough.
 	}
 	plan := &rangePlan{ask: p, covered: covered, waiting: nil}
-	slot.pending, slot.parts, slot.check = nil, plan, p.desc
+	slot.parts, slot.recheck = plan, true
 	reserved := slices.Clone(covered)
 	for _, other := range flights {
 		x, ok := overlap(w, other.key.window.span)
@@ -169,51 +169,40 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 	return true, h.fetchLocked(r, index, reserved.holes(w), now)
 }
 
-type rangeMatch struct {
-	entry cachedPair
-	span  span
-	exact bool
-}
-
-func (c *pairCache) rangeMatches(p *demand, now time.Time) []rangeMatch {
-	w, base := p.key.window.span, p.key.withoutWindow()
-	var matches []rangeMatch
-	for key, entry := range c.pairs {
-		if key.window.kind != signals.KindSeries || key.withoutWindow() != base || !entry.valid(p, now) {
+// Visit cache entries newest first and take only the still-unsettled parts of each. In particular
+// an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
+func (c *cacheRead) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
+	w := p.key.window.span
+	var covered coverage
+	var pieces []piece
+	domain := grid(w)
+	for e := c.ranges[p.key.withoutWindow()]; e != nil; e = e.olderRange {
+		if !e.valid(p, now) {
 			continue
 		}
-		reached, ok := reachedWindow(key.window.span, entry.received)
+		reached, ok := reachedWindow(e.key.window.span, e.received)
 		if !ok {
 			continue
 		}
 		// Even identical wire bounds need a tail fetch if the cached read ended in the future.
-		exact := key == p.key && reached.To == grid(w).to
-		if x, overlaps := overlap(w, reached); overlaps && (entry.reusable || exact) {
-			matches = append(matches, rangeMatch{entry, x, exact})
+		if len(covered) == 0 && e.key == p.key && reached.To == domain.to {
+			c.touch(e)
+			return nil, e.result, nil
 		}
-	}
-	slices.SortFunc(matches, func(a, b rangeMatch) int { return cmp.Compare(b.entry.order, a.entry.order) })
-	return matches
-}
-
-// Visit cache entries newest first and take only the still-unsettled parts of each. In particular
-// an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
-func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
-	w := p.key.window.span
-	var covered coverage
-	var pieces []piece
-	for _, m := range c.rangeMatches(p, now) {
-		if m.exact && len(covered) == 0 {
-			return nil, m.entry.result, nil
-		}
-		if !m.entry.reusable || !m.entry.result.completeSeries() {
+		x, overlaps := overlap(w, reached)
+		if !overlaps || !e.reusable || !e.result.completeSeries() {
 			continue
 		}
-		for _, gap := range covered.gaps(m.span, w.Step) {
-			pieces = append(pieces, piece{gap, m.entry.result})
+		gaps := covered.gaps(x, w.Step)
+		if len(gaps) == 0 {
+			continue
 		}
-		covered = covered.add(m.span, w.Step)
-		if covered[0] == grid(w) {
+		c.touch(e)
+		for _, gap := range gaps {
+			pieces = append(pieces, piece{gap, e.result})
+		}
+		covered = covered.add(x, w.Step)
+		if covered[0] == domain {
 			break
 		}
 	}
@@ -270,6 +259,7 @@ func (h *Hub) fetchLocked(r *reader, index int, holes []signals.Window, now time
 	for _, w := range holes {
 		p := new(demand)
 		p.key, p.provider, p.subject, p.desc = seed.key, seed.provider, seed.subject, seed.desc
+		p.revision = seed.revision
 		p.key.window.span = w
 		if err := h.attachLocked(r, index, p, now); err != nil {
 			return err

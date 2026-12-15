@@ -1,14 +1,14 @@
 // Package signals is the one place the host reads signals through. A signal is a number, a series of numbers, a log or an event that a plugin's provider answers for a
 // connection, as the frames of the SDK's signals package. The hub decides who may read which signal, finds the provider, and checks what the provider sends back; the
-// windows, the agents and the checks of the host read through it and through nothing else.
+// hub needs neither a window nor a plugin process. The host supplies its providers, access policy and optional source preferences to [New].
 //
 // # Who may read
 //
 // Every call names the [invocation.Principal] it is made for. The hub asks the rules of package access whether that caller may read the connection of each subject
 // ([access.Policy.Permits]), and it holds no rule of its own. The question is asked first and in a fixed order: the rule of the caller's kind, then the rules for
 // the connection, then whether a provider is there to answer, and only then a cache, a queue or a read. A connection that the caller may not read has one answer, whether it
-// exists or not. Because the check is made for each call, before any cache is looked at, a cache and a coalesced read are shared between callers of different reach, and a
-// result goes only to a caller that passed the check for the pair it asks for.
+// exists or not. An additional source configured by the host needs permission of its own. Both permissions are checked again on delivery, including a cache hit, a reused
+// range and every poll. A caller sees only its own subjects and signals, even when it shares work with a caller of wider reach.
 //
 // # What a provider sends
 //
@@ -22,16 +22,24 @@
 // [Table] holds each of the eight classes with its frame status, check reason, gRPC code and host sentence. [ProviderClassOf] classifies untrusted provider errors.
 // A limit that is passed ([MaxInterests], [MaxRequestedPairs] and the rest in limits.go) is [ClassTooLarge] and never a cut that nobody is told of.
 //
-// # Time and diagnostics
-//
-// The hub uses the time package, and its tests run in testing/synctest bubbles with no sleeps. Its spans are started with [telemetryutil.StartOp] under the tracer
-// "omniview.signals". A test (boundary_test.go) holds every package here to a list of permitted direct imports.
-//
 // # Discovery and reads
 //
-// [Hub.Catalog] resolves the applicable sources of each signal. [Hub.Query] shares the same discovery,
-// scheduler and completed pairs across principals. A caller receives only the requested pairs it may
-// still read. [Hub.Retire] fences work on either the subject's connection or a configured source's.
-// Range reuse, polling and the bounded reader build on this path. S2 adds the provider wire and S4
-// supplies the host's configured sources and preferences.
+// [Hub.Catalog] resolves the applicable sources of each signal. [Hub.Query] joins reads of the same pairs. Discovery and samples take turns by principal in one queue.
+// The hub batches only subjects asking for the same signals. It splits a batch at the provider's limits rather than asking for extra pairs or cutting an answer short.
+// At a deadline the caller keeps the frames already available and gets a failed status for the rest. Canceling a reader stops only work no other reader needs.
+//
+// The cache counts pairs, not provider calls. Each key names both connections, the source, the catalog epoch, the subject, the signal and the requested window.
+// A hit refreshes recency, not expiry. Agent sessions and automation grants together can fill at most half the cache and cannot evict a window's samples.
+// When the descriptor allows range reuse, the hub reads just the holes on the same grid, repeating their touching boundaries. A cached range can cover at most the
+// part of the grid already reached when the host received it. A change of catalog epoch or [Hub.Retire] on either connection fences late replies.
+//
+// [Hub.Read] uses the same path for bounded pages and series summaries. A continuation belongs to the principal and request that opened it.
+// [Hub.Observe] reads immediately and again no sooner than the largest of the caller's interval, the descriptors' minimum intervals and [PollFloor].
+// An interest keeps its share between reads, not a worker. A busy sink misses ticks rather than accumulating answers; the next delivery says so.
+//
+// # Lifetime and diagnostics
+//
+// Close an [Interest] when its answers are no longer needed. [Hub.Close] cancels readers, provider calls and sinks. A provider ignoring cancellation keeps its slot
+// until it returns but cannot publish. One timer serves the earliest wake; idle caches need neither a timer nor a goroutine. [Hub.Diagnostics] samples live state on
+// request. The host registers that sample with telemetry. Spans use [telemetryutil.StartOp] under the tracer "omniview.signals".
 package signals

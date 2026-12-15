@@ -9,39 +9,44 @@ import (
 // A terminal evaluation can establish absence without establishing a physical observation. Rank by
 // evaluation on the requested grid, breaking ties by receipt order, never by a provider's ObservedAt.
 // An exact current answer (including an absence) has already won before this lookup.
-func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
+func (c *cacheRead) promote(p *demand, now time.Time) *pairResult {
 	read := p.key.window.current
 	at := min(read.At, now.UnixMicro())
 	base := p.key.withoutWindow()
-	var best *signals.Frame
-	var order uint64
+	var best *cachedPair
+	var found bool
 	var latest int64
-	for key, entry := range c.pairs {
-		if !entry.promotable || key.withoutWindow() != base || !entry.valid(p, now) || !entry.result.completeSeries() {
+	for entry := c.ranges[base]; entry != nil; entry = entry.olderRange {
+		if !entry.promotable || !entry.valid(p, now) || !entry.result.completeSeries() {
 			continue
 		}
-		evaluation, value, reached := entry.terminal(key.window.span, at)
-		if !reached || (order != 0 && (evaluation < latest || (evaluation == latest && entry.order <= order))) {
-			continue
+		evaluation, value, reached := entry.terminal(entry.key.window.span, at)
+		if !reached || (found && evaluation <= latest) {
+			continue // The newest receipt for a tied evaluation came first.
 		}
-		latest, order, best = evaluation, entry.order, nil
+		latest, found, best = evaluation, true, nil
 		if value {
-			best = &entry.result.frames[0]
+			best = entry
 		}
 	}
-	if best == nil || best.Meta.ObservedAt == nil {
+	if best == nil || best.result.frames[0].Meta.ObservedAt == nil {
 		return nil
 	}
-	observed := *best.Meta.ObservedAt
+	frame := &best.result.frames[0]
+	observed := *frame.Meta.ObservedAt
 	if observed == 0 || observed > latest || observed < read.At-read.MaxSampleAge.Microseconds() {
 		return nil
 	}
-	return currentSample(best, observed)
+	sample := currentSample(frame, observed)
+	if sample != nil {
+		c.touch(best)
+	}
+	return sample
 }
 
 // A numeric row cannot identify which of multiple labelled series it represents. An ambiguous
 // evaluation cannot supply a value, but it still supersedes an older unambiguous answer.
-func (e cachedPair) terminal(w signals.Window, at int64) (int64, bool, bool) {
+func (e *cachedPair) terminal(w signals.Window, at int64) (int64, bool, bool) {
 	window, ok := reachedWindow(w, min(e.received, at))
 	if !ok {
 		return 0, false, false

@@ -219,7 +219,7 @@ func (h *Hub) batchLocked(seed *demand) *job {
 	}
 	groups := make(map[subjectKey]*bundle)
 	for _, p := range h.demand {
-		if p.job != nil || p.maxBatch != seed.maxBatch || p.key.partition != seed.key.partition {
+		if p.job != nil || p.maxBatch != seed.maxBatch || p.revision != seed.revision || p.key.partition != seed.key.partition {
 			continue
 		}
 		b := groups[p.key.subject]
@@ -232,7 +232,7 @@ func (h *Hub) batchLocked(seed *demand) *job {
 	}
 	base := groups[seed.key.subject]
 	base.first = 0 // Another principal's older demand must not displace the seed at a cap.
-	var rows []*bundle
+	rows := make([]*bundle, 0, len(groups))
 	for _, b := range groups {
 		if b.matches(base) {
 			rows = append(rows, b)
@@ -270,7 +270,9 @@ func (j *job) fill(rows []*bundle, seed *demand) {
 		headers = 0 // One frame per signal packs all subjects; only the first row pays for the header.
 	}
 	slices.Sort(ids)
-	for i, row := range rows[:min(len(rows), signals.MaxSubjects, pairs/len(ids))] {
+	rows = rows[:min(len(rows), signals.MaxSubjects, pairs/len(ids))]
+	j.pairs = make([]*demand, 0, len(rows)*len(ids))
+	for i, row := range rows {
 		if i != 0 {
 			left -= len(ids)*row.signals[ids[0]].subjectBytes(points) + headers
 			if left < 0 {
@@ -341,7 +343,7 @@ func (b *bundle) oldestSignals(seed *demand, limit int) []string {
 
 func (h *Hub) run(j *job) {
 	var catalog signals.Catalog
-	var results map[pairKey]*pairResult
+	var results jobResults
 	var failure Class
 	switch {
 	case j.ctx.Err() != nil:
@@ -377,7 +379,7 @@ func (h *Hub) run(j *job) {
 		}
 	default:
 		for _, p := range j.pairs {
-			h.settleLocked(p, results[p.key], failure)
+			h.settleLocked(p, results[p.key.resultKey()], failure)
 		}
 	}
 	j.retire()
@@ -417,7 +419,7 @@ func (j *job) ask() Ask {
 	return ask
 }
 
-func (j *job) read() (map[pairKey]*pairResult, Class) {
+func (j *job) read() (jobResults, Class) {
 	ask := j.ask()
 	if ask.Request.Validate() != nil {
 		return nil, ClassInvalid
@@ -428,8 +430,17 @@ func (j *job) read() (map[pairKey]*pairResult, Class) {
 	request.Window = j.pairs[0].key.window.sdk()
 	request.Signals = slices.Clone(request.Signals)
 	request.Subjects = slices.Clone(request.Subjects)
+	var refs, scopes int
 	for i := range request.Subjects {
-		request.Subjects[i].Subject = cloneSubject(request.Subjects[i].Subject)
+		if ref := request.Subjects[i].Subject.Reference; ref != nil {
+			refs++
+			scopes += len(ref.Address.Scope)
+		}
+	}
+	var copies subjectCopies
+	copies.reserve(refs, scopes)
+	for i := range request.Subjects {
+		request.Subjects[i].Subject = copies.clone(request.Subjects[i].Subject)
 	}
 	response, err := j.provider.Query(j.ctx, request)
 	j.received = time.Now()

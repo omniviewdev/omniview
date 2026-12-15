@@ -170,9 +170,11 @@ type pairKey struct {
 // one range. Every demand (including a hole) has an exact key and its own cancellation links.
 type pairSlot struct {
 	provider access.Key
+	desc     *signals.Descriptor
+	kind     signals.Kind
 	pending  *demand
 	parts    *rangePlan
-	check    *signals.Descriptor
+	recheck  bool
 	result   *pairResult
 }
 
@@ -193,11 +195,26 @@ type demand struct {
 	provider signals.Provider
 	subject  signals.QuerySubject
 	desc     *signals.Descriptor
+	revision uint64 // Unique to a validated catalog snapshot, even across refreshes of the same epoch.
 	queued   time.Time
 	order    uint64
 	maxBatch int
 	job      *job
-	waiters  map[*reader]int
+	// Most pairs have one reader. Allocate an index only when another reader joins.
+	first  *reader
+	index  int
+	others map[*reader]int
+}
+
+func (p *demand) waiters(yield func(*reader, int) bool) {
+	if p.first != nil && !yield(p.first, p.index) {
+		return
+	}
+	for r, index := range p.others {
+		if !yield(r, index) {
+			return
+		}
+	}
 }
 
 func identities(subjects []signals.QuerySubject, authorized map[access.Key]routes) ([]subjectKey, error) {
@@ -219,22 +236,44 @@ func identities(subjects []signals.QuerySubject, authorized map[access.Key]route
 	return ids, nil
 }
 
-func (h *Hub) plan(r *reader, q QueryRequest, ids []subjectKey) []pairSlot {
-	pairs := make([]pairSlot, 0, r.count)
-	window := windowOf(q.Window)
-	for i, subject := range q.Subjects {
+// Keep the subjects and normalized window once, not in a heap-allocated demand for every
+// cache hit. Only actual work outlives enqueue; it gets its own key and subject before dispatch.
+type queryPlan struct {
+	pairs    []pairSlot
+	subjects []signals.QuerySubject
+	ids      []subjectKey
+	width    int
+	window   readWindow
+}
+
+func (h *Hub) plan(r *reader, q QueryRequest, ids []subjectKey) queryPlan {
+	plan := queryPlan{make([]pairSlot, 0, r.count), q.Subjects, ids, len(q.Signals), windowOf(q.Window)}
+	for _, subject := range q.Subjects {
 		route := r.routes[ownerOf(subject)]
 		for _, signal := range q.Signals {
 			var slot pairSlot
 			if route.err != nil {
-				slot.result = failureResult(window.kind, ClassOf(route.err))
+				slot.result = failureResult(plan.window.kind, ClassOf(route.err))
 			} else {
-				slot = h.selectPair(r, subject, ids[i], signal, window)
+				slot = h.selectPair(r, subject, signal, q.Window)
 			}
-			pairs = append(pairs, slot)
+			plan.pairs = append(plan.pairs, slot)
 		}
 	}
-	return pairs
+	return plan
+}
+
+func (plan *queryPlan) demand(r *reader, index int) demand {
+	slot := &plan.pairs[index]
+	i := index / plan.width
+	subject := plan.subjects[i]
+	catalog := r.catalogs[slot.provider]
+	var p demand
+	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window}, plan.ids[i], slot.desc.ID}
+	p.key.window.kind = slot.kind
+	p.desc, p.subject, p.provider = slot.desc, subject, r.serving[slot.provider]
+	p.revision = catalog.order
+	return p
 }
 
 func identify(subject signals.QuerySubject) (subjectKey, error) {
@@ -249,9 +288,10 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 	return subjectID(subject.PluginID, address, &subject.Subject), nil
 }
 
-func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, id subjectKey, signal string, window readWindow) pairSlot {
+func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
 	owner := ownerOf(subject)
-	var options []candidate
+	var first [1]candidate
+	options := first[:0]
 	var failure Class
 	for _, key := range r.routes[owner].sources {
 		d := r.catalogs[key]
@@ -269,30 +309,26 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, id subjectKey,
 		if failure == "" {
 			failure = ClassUnsupported
 		}
-		slot.result = failureResult(window.kind, failure)
+		slot.result = failureResult(windowOf(window).kind, failure)
 		return slot
 	}
 	chosen := options[h.choose(owner, signal, options)]
 	slot.provider = chosen.provider.key
-	kind, supported := chosen.desc.FrameKind(window.sdk())
+	kind, supported := chosen.desc.FrameKind(window)
 	if !supported {
-		slot.result = failureResult(window.kind, ClassUnsupported)
+		slot.result = failureResult(windowOf(window).kind, ClassUnsupported)
 		return slot
 	}
 	if chosen.provider.failure != "" {
 		slot.result = failureResult(kind, chosen.provider.failure)
 		return slot
 	}
-	window.kind = kind
-	p := new(demand)
-	p.key = pairKey{partition{owner, slot.provider, chosen.desc.Source, chosen.provider.catalog.Epoch, window}, id, signal}
-	p.desc, p.subject, p.provider = chosen.desc, subject, r.serving[slot.provider]
-	slot.pending = p
+	slot.desc, slot.kind = chosen.desc, kind
 	return slot
 }
 
-func (h *Hub) collect(r *reader, pairs []pairSlot) error {
-	if err := h.enqueue(r, pairs); err != nil || r.ready == nil {
+func (h *Hub) collect(r *reader, plan queryPlan) error {
+	if err := h.enqueue(r, &plan); err != nil || r.ready == nil {
 		return err
 	}
 	select {
@@ -306,7 +342,7 @@ func (h *Hub) collect(r *reader, pairs []pairSlot) error {
 }
 
 // A poller yields its worker while the same query queue that serves one-shot reads does the I/O.
-func (h *Hub) enqueue(r *reader, pairs []pairSlot) error {
+func (h *Hub) enqueue(r *reader, plan *queryPlan) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if r.err != nil {
@@ -315,10 +351,17 @@ func (h *Hub) enqueue(r *reader, pairs []pairSlot) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	r.pairs = pairs
+	r.pairs = plan.pairs
+	var hits cacheRead
+	hits.pairCache = &h.cache
+	defer hits.finish()
 	now := time.Now()
 	for i := range r.pairs {
-		if err := h.collectPairLocked(r, i, now); err != nil {
+		if r.pairs[i].desc == nil {
+			continue
+		}
+		ask := plan.demand(r, i)
+		if err := h.collectPairLocked(r, i, &ask, now, &hits); err != nil {
 			h.abortLocked(r, err)
 			h.scheduleLocked()
 			return err
@@ -331,19 +374,19 @@ func (h *Hub) enqueue(r *reader, pairs []pairSlot) error {
 	return nil
 }
 
-func (h *Hub) collectPairLocked(r *reader, index int, now time.Time) error {
+func (h *Hub) collectPairLocked(r *reader, index int, ask *demand, now time.Time, hits *cacheRead) error {
 	slot := &r.pairs[index]
-	p := slot.pending
-	if p == nil {
-		return nil
+	if !ask.reusable() {
+		if hit, recheck := hits.lookup(ask, now); hit != nil {
+			slot.recheck = recheck
+			return r.accept(index, hit)
+		}
 	}
+	p := new(*ask)
 	if p.reusable() {
-		if used, err := h.reuseLocked(r, index, p, now); used || err != nil {
+		if used, err := h.reuseLocked(r, index, p, now, hits); used || err != nil {
 			return err
 		}
-	} else if hit := h.cache.lookup(p, now); hit != nil {
-		slot.check = p.desc
-		return r.accept(index, hit)
 	}
 	slot.pending = h.joinLocked(r, index, p, now)
 	r.missing++
@@ -352,18 +395,27 @@ func (h *Hub) collectPairLocked(r *reader, index int, now time.Time) error {
 
 func (h *Hub) joinLocked(r *reader, index int, p *demand, now time.Time) *demand {
 	if shared := h.demand[p.key]; shared != nil {
+		if p.revision != shared.revision {
+			r.pairs[index].recheck = true
+		}
 		p = shared
 	} else {
 		p.queued, p.order = now, h.sequenceLocked()
 		p.subject.Subject = cloneSubject(p.subject.Subject)
-		p.waiters = make(map[*reader]int)
 		h.demand[p.key] = p
 		if p.reusable() {
 			base := p.key.withoutWindow()
 			h.spans[base] = append(h.spans[base], p)
 		}
 	}
-	p.waiters[r] = index
+	if p.first == nil {
+		p.first, p.index = r, index
+	} else {
+		if p.others == nil {
+			p.others = make(map[*reader]int)
+		}
+		p.others[r] = index
+	}
 	return p
 }
 
@@ -378,7 +430,7 @@ func (r *reader) accept(index int, result *pairResult) error {
 	}
 	slot.pending, slot.result = nil, result
 	r.points += result.points
-	if result.frames[0].Meta.Kind != signals.KindNumeric {
+	if result.sample == nil && result.frames[0].Meta.Kind != signals.KindNumeric {
 		r.bytes += result.bytes
 	}
 	if r.points > signals.MaxPoints || r.bytes > signals.MaxResponseBytes {
@@ -388,8 +440,12 @@ func (r *reader) accept(index int, result *pairResult) error {
 }
 
 func (h *Hub) dropLocked(r *reader, p *demand) {
-	delete(p.waiters, r)
-	if len(p.waiters) != 0 || h.demand[p.key] != p {
+	if r == p.first {
+		p.first = nil
+	} else {
+		delete(p.others, r)
+	}
+	if p.first != nil || len(p.others) != 0 || h.demand[p.key] != p {
 		return
 	}
 	h.unqueueLocked(p)
@@ -409,13 +465,16 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	if result == nil {
 		result = failureResult(p.key.window.kind, failure)
 	}
-	keep := false
+	// A shared pair belongs to the ordinary class if any live ordinary reader needs it.
+	// Neither the principal that seeded the job nor the order of the waiters decides this.
+	keep, background := false, true
 	for r, index := range p.waiters {
 		if err := r.ctx.Err(); err != nil {
 			h.abortLocked(r, err)
 			continue
 		}
 		keep = true
+		background = background && r.share.key.background()
 		done, err := h.receiveLocked(r, index, p, result, failure)
 		if err != nil {
 			h.abortLocked(r, err)
@@ -426,9 +485,9 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 			}
 		}
 	}
-	clear(p.waiters)
+	p.first, p.others = nil, nil
 	if keep && failure == "" {
-		h.cache.store(p, result, p.job.received)
+		h.cache.store(p, result, p.job.received, background)
 	}
 }
 
@@ -441,14 +500,17 @@ func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) 
 		subject, signal := i/len(q.Signals), i%len(q.Signals)
 		owner := ownerOf(q.Subjects[subject])
 		result := slot.result
-		if !allowed[owner] || (slot.provider.Plugin != "" && !allowed[slot.provider]) {
+		if !allowed[owner] || (slot.provider.Plugin != "" && slot.provider != owner && !allowed[slot.provider]) {
 			if !errors.Is(r.routes[owner].err, NewError(ClassUnavailable)) {
 				result = failureResult(windowOf(q.Window).kind, ClassDenied)
 			}
 		} else {
 			permitted = true
 		}
-		frames := checkReuse(q, subject, signal, slot.check, result.frames)
+		frames, err := packed.collect(result, &slot, q, subject, signal)
+		if err != nil {
+			return Answer{}, err
+		}
 		for j := range frames {
 			frame := &frames[j]
 			switch {
@@ -456,7 +518,8 @@ func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) 
 				out.NoData = append(out.NoData, NoData{Frame: len(out.Frames), Subject: subject, Signal: signal})
 				out.Frames = append(out.Frames, cloneFrame(frame))
 			case frame.Meta.Kind == signals.KindNumeric:
-				packed.add(frame)
+				// A promotion or a re-admission from another catalog snapshot.
+				packed.add(sampleAt(frame, 0, numericHeaderOf(frame)), signal)
 			case mode == ReadSummary:
 				// summaryOf borrows the columns and copies only metadata that leaves the hub.
 				out.Frames = append(out.Frames, *frame)
