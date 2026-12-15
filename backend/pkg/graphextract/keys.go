@@ -4,17 +4,18 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// What a type declares of its keys is read here, with the same extractor of the SDK that a plugin's tests read it with ([link.Extractor]): the fields are validated and their paths
-// kept once for a type, and each member is read with them. This file adds to it what only the host decides: which values are stored as a keyed hash, what is counted of the values that
-// no key is made of, and the shape of the second place the keys of a member go.
+// What a type declares of its keys is read here, as the extractor of the SDK that a plugin's tests read it with reads it ([link.Extractor]): the fields are validated by it, and their paths and kinds
+// are kept once for a type. A member is read through the [Doc] that its edges are read through, so that the body is scanned for a path once, and what the host decides is added to it: which values
+// are stored as a keyed hash, what is counted of the values that no key is made of, and the shape of the second place the keys of a member go.
 
 // KeyHasher stores the value of a key of a sensitive kind: the keyed hash that goes to the history in its place. A hash of one kind is compared only with the hash of that kind. The
 // plain value never leaves the call.
@@ -100,79 +101,152 @@ func (m KeyMarks) Counts() []KeyCount {
 // KeyReader reads the keys of the members of one type from the fields the type declares. It is made once for a type and read for every member. It holds no member, and is safe for
 // concurrent use.
 type KeyReader struct {
-	extractor *link.Extractor
+	// fields are the keys the type declares, in the order it declares them, each with its kind resolved once.
+	fields []keyField
 	// sensitive holds the kinds whose values are stored as a keyed hash, sorted.
 	sensitive []string
 	hasher    KeyHasher
-	// droppers lend the function that counts the values the extractor drops, so that a read allocates none.
-	droppers sync.Pool
 }
 
-// keyDropper counts the values a read drops into the marks it is lent.
-type keyDropper struct {
-	marks *KeyMarks
-	fn    func(link.Drop)
+// keyField is a key a type declares, with its kind resolved.
+type keyField struct {
+	kind         link.Kind
+	path         string
+	split        byte
+	relationship string
+	// hashed says that the values of the field are stored as a keyed hash.
+	hashed bool
 }
 
 // NewKeyReader makes the reader of the keys of a type from the fields it declares, which are validated as [link.Validate] validates them with the kinds of table. sensitive names the kinds
 // whose values are stored as a keyed hash, and hasher makes the hash: a value of such a kind is sent only through it, and is left out when hasher is nil or has no key.
 func NewKeyReader(table *link.Table, fields []link.KeyField, sensitive []string, hasher KeyHasher) (*KeyReader, error) {
-	extractor, err := link.NewExtractor(table, fields)
-	if err != nil {
+	if _, err := link.NewExtractor(table, fields); err != nil {
 		return nil, err
 	}
-	return &KeyReader{extractor: extractor, sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher, droppers: sync.Pool{New: nil}}, nil
-}
-
-// newKeyDropper makes a function that counts the values an extractor drops, into the marks it is lent.
-func newKeyDropper() *keyDropper {
-	dropper := new(keyDropper)
-	dropper.fn = func(drop link.Drop) { dropper.marks.Add(drop.Kind, KeyLeft(drop.Reason)) }
-	return dropper
-}
-
-// dropper lends a function that counts the values a read drops: the one a read before it gave back, and a new one when none is there.
-func (r *KeyReader) dropper() *keyDropper {
-	if dropper, ok := r.droppers.Get().(*keyDropper); ok {
-		return dropper
-	}
-	return newKeyDropper()
-}
-
-// Read appends to into the keys of a member whose body is JSON, as the history takes them, and returns the result. A key is held or referred to as its field says, its value is written as its
-// kind writes it, a key that the body names twice is one, and a member holds at most [graphhistory.MaxKeys], counted from the length of into. A value that is no key is left out and counted in
-// marks, which may be nil. A value of a sensitive kind is stored as the hash the hasher makes of it, and is left out when there is none: the plain value is in no result and in no mark.
-func (r *KeyReader) Read(body []byte, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
-	var found [8]link.Key
-	var drop func(link.Drop)
-	var dropper *keyDropper
-	if marks != nil {
-		dropper = r.dropper()
-		dropper.marks, drop = marks, dropper.fn
-	}
-	keys := r.extractor.Extract(body, found[:0], drop)
-	if dropper != nil {
-		dropper.marks = nil
-		r.droppers.Put(dropper)
-	}
-	for i := range keys {
-		value := keys[i].Value
-		if r.sensitiveKind(keys[i].Kind) {
-			hashed, ok := "", false
-			if r.hasher != nil {
-				hashed, ok = r.hasher.Hash(keys[i].Kind, value)
-			}
-			if !ok {
-				if marks != nil {
-					marks.Add(keys[i].Kind, KeyWithheld)
-				}
-				continue
-			}
-			value = hashed
+	reader := &KeyReader{fields: make([]keyField, len(fields)), sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher}
+	for i, field := range fields {
+		kind, _ := table.Lookup(field.Kind)
+		reader.fields[i] = keyField{kind: kind, path: field.Path, split: 0, relationship: field.Relationship, hashed: reader.sensitiveKind(kind.Name)}
+		if field.Split != "" {
+			reader.fields[i].split = field.Split[0]
 		}
-		into = append(into, graphhistory.Key{Kind: keys[i].Kind, Value: value, Relationship: keys[i].Relationship})
 	}
-	return into
+	return reader, nil
+}
+
+// maxKeyArrayDepth is how many arrays deep a path may reach: "#" over "#" reads an array of arrays. It is the bound of the SDK's extractor.
+const maxKeyArrayDepth = 4
+
+// Read appends to into the keys of a member whose body is JSON, as the history takes them, and returns the result. See [KeyReader.ReadDoc].
+func (r *KeyReader) Read(body []byte, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
+	doc := NewDoc(body)
+	return r.ReadDoc(&doc, into, marks)
+}
+
+// ReadDoc appends to into the keys of a member whose body is looked up through doc, and returns the result: the paths of the fields are looked up in the Doc the edges of the member are read
+// through, so that the body is scanned for a path once whichever of them asks. A key is held or referred to as its field says, its value is written as its kind writes it, a key that the
+// body names twice is one, and a member holds at most [graphhistory.MaxKeys], counted from the length of into. A value that is no key is left out and counted in marks, which may be nil.
+// A value of a sensitive kind is stored as the hash the hasher makes of it, and is left out when there is none: the plain value is in no result and in no mark.
+//
+// It reads as the SDK's extractor does ([link.Extractor.Extract]), and is held to it by a test that compares the two over bodies of every shape the SDK bounds.
+func (r *KeyReader) ReadDoc(doc *Doc, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
+	run := keyRun{reader: r, keys: into, start: len(into), marks: marks, field: nil}
+	for i := range r.fields {
+		run.field = &r.fields[i]
+		run.read(doc.Get(run.field.path), 0)
+	}
+	return run.keys
+}
+
+// keyRun is the reading of one member.
+type keyRun struct {
+	reader *KeyReader
+	keys   []graphhistory.Key
+	start  int
+	marks  *KeyMarks
+	field  *keyField
+}
+
+func (k *keyRun) read(value gjson.Result, depth int) {
+	switch {
+	case !value.Exists() || value.Type == gjson.Null:
+	case value.IsArray():
+		if depth >= maxKeyArrayDepth {
+			k.left(KeyNotText)
+			return
+		}
+		value.ForEach(func(_, item gjson.Result) bool {
+			k.read(item, depth+1)
+			return true
+		})
+	case value.Type == gjson.String:
+		k.text(value.Str)
+	default:
+		k.left(KeyNotText)
+	}
+}
+
+// text reads the text of a field, which holds one value, or a list of them when the field has a separator.
+func (k *keyRun) text(text string) {
+	sep := k.field.split
+	if sep == 0 {
+		k.add(text)
+		return
+	}
+	for {
+		end := strings.IndexByte(text, sep)
+		if end < 0 {
+			k.add(strings.TrimSpace(text))
+			return
+		}
+		k.add(strings.TrimSpace(text[:end]))
+		text = text[end+1:]
+	}
+}
+
+func (k *keyRun) add(item string) {
+	switch {
+	case item == "":
+		return
+	case len(item) > link.MaxKeyValueBytes:
+		k.left(KeyTooLong)
+		return
+	}
+	value, ok := k.field.kind.Normalize(item)
+	if !ok {
+		k.left(KeyUnresolved)
+		return
+	}
+	if k.field.hashed {
+		hashed, hashes := "", false
+		if k.reader.hasher != nil {
+			hashed, hashes = k.reader.hasher.Hash(k.field.kind.Name, value)
+		}
+		if !hashes {
+			k.left(KeyWithheld)
+			return
+		}
+		value = hashed
+	}
+	key := graphhistory.Key{Kind: k.field.kind.Name, Value: value, Relationship: k.field.relationship}
+	if slices.Contains(k.keys[k.start:], key) {
+		return
+	}
+	if len(k.keys)-k.start >= link.MaxKeysPerResource {
+		k.left(KeyOverCap)
+		return
+	}
+	if k.keys == nil {
+		k.keys = make([]graphhistory.Key, 0, len(k.reader.fields))
+	}
+	k.keys = append(k.keys, key)
+}
+
+func (k *keyRun) left(reason KeyLeft) {
+	if k.marks != nil {
+		k.marks.Add(k.field.kind.Name, reason)
+	}
 }
 
 // Sensitive reports whether the values of a kind are stored as a keyed hash by this reader.

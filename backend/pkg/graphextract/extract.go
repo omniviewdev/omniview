@@ -84,15 +84,25 @@ type Result struct {
 // index answers the selectors, and may be none when the type has no selector. limit is the most edges a member holds, and the
 // ones that sort first are kept.
 func (r Reader) Read(environment graphhistory.Environment, member Member, index *Index, limit int) Result {
+	return r.ReadDoc(environment, member, nil, index, limit)
+}
+
+// ReadDoc is [Reader.Read] for a member whose body is looked up through doc, a [Doc] of the member's Body, which the keys of its type are read through as well: a path that both ask is scanned for
+// once. A nil doc is one that is made for the member, and then no one shares it. The doc is a parameter and not a field of the member so that the caller's Doc stays on its stack.
+func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc *Doc, index *Index, limit int) Result {
 	var result Result
 	var edges []graphhistory.Edge
 	if member.Body != nil {
+		if doc == nil {
+			owned := NewDoc(member.Body)
+			doc = &owned
+		}
 		for i := range r.Rules {
 			rule := &r.Rules[i]
 			if rule.Selecting() {
-				edges = rule.selected(environment, member, index, limit, edges, &result)
+				edges = rule.selected(environment, member, doc, index, limit, edges, &result)
 			} else {
-				edges = rule.referenced(environment, member.Body, member.Keep, edges)
+				edges = rule.referenced(environment, doc, member.Keep, edges)
 			}
 		}
 	}
@@ -122,12 +132,12 @@ func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
-func (r *Rule) referenced(environment graphhistory.Environment, body []byte, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
-	reading := Read(r.Descriptor, body)
+func (r *Rule) referenced(environment graphhistory.Environment, doc *Doc, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
+	reading := ReadDoc(r.Descriptor, doc)
 	if len(reading.Names) == 0 {
 		return into
 	}
-	scope, ok := TargetScope(r.Descriptor, body)
+	scope, ok := TargetScopeDoc(r.Descriptor, doc)
 	if !ok || !scopeIs(scope, r.Identity) {
 		return into
 	}
@@ -148,19 +158,20 @@ func (r *Rule) referenced(environment graphhistory.Environment, body []byte, kee
 // selected reads the edges of a selector: the members of the target type, in the scope the body gives, that it selects. The
 // selection is kept in the index, so that a change of the labels of a member finds it. A selector that the index cannot answer
 // yet makes no edge and is not claimed.
-func (r *Rule) selected(environment graphhistory.Environment, member Member, index *Index, limit int, into []graphhistory.Edge, result *Result) []graphhistory.Edge {
-	reading := Read(r.Descriptor, member.Body)
-	scope, scoped := TargetScope(r.Descriptor, member.Body)
+func (r *Rule) selected(environment graphhistory.Environment, member Member, doc *Doc, index *Index, limit int, into []graphhistory.Edge, result *Result) []graphhistory.Edge {
+	holder := member.Holder
+	reading := ReadDoc(r.Descriptor, doc)
+	scope, scoped := TargetScopeDoc(r.Descriptor, doc)
 	if !reading.Selecting || !scoped || !scopeIs(scope, r.Identity) {
 		if index != nil {
-			index.Unselect(member.Holder, r.Origin)
+			index.Unselect(holder, r.Origin)
 		}
 		return into
 	}
 	key := graphhistory.ScopeKey(scope)
 	if member.Keep != nil && !member.Keep(r.Target, key) {
 		if index != nil {
-			index.Unselect(member.Holder, r.Origin)
+			index.Unselect(holder, r.Origin)
 		}
 		return into
 	}
@@ -168,7 +179,7 @@ func (r *Rule) selected(environment graphhistory.Environment, member Member, ind
 	var total int
 	covered := false
 	if index != nil {
-		names, total, covered = index.Select(member.Holder, r.Origin, Selection{Type: r.Target, Scope: key, Selector: reading.Selector}, limit)
+		names, total, covered = index.Select(holder, r.Origin, Selection{Type: r.Target, Scope: key, Selector: reading.Selector}, limit)
 	}
 	if !covered {
 		result.Unclaimed = append(result.Unclaimed, r.Origin)

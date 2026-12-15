@@ -61,7 +61,7 @@ type Connection struct {
 	// written as its kind writes it. The connection holds each, and refers to none, so that it and what it reaches are one thing seen twice. A key that refers to a value
 	// is left out, as is one the history cannot hold.
 	Keys []graphhistory.Key
-	// Withheld counts the keys that the source left out of Keys because their kind is sensitive: the history keeps no hash of a value yet, and a plain value is never sent.
+	// Withheld counts the keys that the source left out of Keys because their kind is sensitive and the host had no key to hash a value with (the key custody was not available): a plain value is never sent.
 	Withheld int
 }
 

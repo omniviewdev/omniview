@@ -101,14 +101,30 @@ type ingestKeyState struct {
 	sensitive func(kind string) bool
 }
 
-// SetKeyHasher gives the ingest what hashes the values of keys of sensitive kinds. It is set once, when the host is wired, before a connection is ready: with none, a sensitive kind produces no key.
-func (g *GraphIngest) SetKeyHasher(hasher GraphKeyHasher) {
+// setHasher gives what hashes the values of keys of sensitive kinds, or takes it back.
+func (s *ingestKeyState) setHasher(hasher GraphKeyHasher) {
 	if hasher == nil {
-		g.keys.hasher.Store(nil)
+		s.hasher.Store(nil)
 		return
 	}
-	g.keys.hasher.Store(&keyHasherBox{hasher: hasher})
+	s.hasher.Store(&keyHasherBox{hasher: hasher})
 }
+
+// hasherNow returns what hashes the values of keys of sensitive kinds, or none.
+func (s *ingestKeyState) hasherNow() GraphKeyHasher {
+	if box := s.hasher.Load(); box != nil {
+		return box.hasher
+	}
+	return nil
+}
+
+// isSensitive says whether the host stores the values of a kind as a keyed hash because its own table says so, which is a kind that the SDK does not mark sensitive.
+func (s *ingestKeyState) isSensitive(kind string) bool {
+	return s.sensitive != nil && s.sensitive(kind)
+}
+
+// SetKeyHasher gives the ingest what hashes the values of keys of sensitive kinds. It is set once, when the host is wired, before a connection is ready: with none, a sensitive kind produces no key.
+func (g *GraphIngest) SetKeyHasher(hasher GraphKeyHasher) { g.keys.setHasher(hasher) }
 
 // SetKeyFeed gives the ingest the second place the keys of what it follows go, beside the history: the host's live key index. It is set once, when the host is wired, before a connection is ready. With a
 // feed the ingest follows the types that bear keys whether or not their connection is recorded, and a source writes the same frames to both; with none it follows only what it records.
@@ -121,11 +137,17 @@ func (g *GraphIngest) SetKeyFeed(feed graphextract.KeyFeed) {
 }
 
 // keyHasher returns what hashes the values of sensitive kinds, or none.
-func (g *GraphIngest) keyHasher() GraphKeyHasher {
-	if box := g.keys.hasher.Load(); box != nil {
-		return box.hasher
+func (g *GraphIngest) keyHasher() GraphKeyHasher { return g.keys.hasherNow() }
+
+// preparedKeyHasher returns what hashes the values of sensitive kinds, once its key is made ready, and none when the ingest has none. It asks the custody for the key and never waits for a person: a
+// hasher that has no key says so when it hashes, and its values are left out.
+func (g *GraphIngest) preparedKeyHasher(ctx context.Context) graphextract.KeyHasher {
+	hasher := g.keyHasher()
+	if hasher == nil {
+		return nil
 	}
-	return nil
+	hasher.Prepare(ctx)
+	return hasher
 }
 
 // keyFeed returns the feed of keys, or none.
@@ -137,9 +159,7 @@ func (g *GraphIngest) keyFeed() graphextract.KeyFeed {
 }
 
 // sensitiveKind says whether the host stores the values of a kind as a keyed hash because its own table says so, which is a kind that the SDK does not mark sensitive.
-func (g *GraphIngest) sensitiveKind(kind string) bool {
-	return g.keys.sensitive != nil && g.keys.sensitive(kind)
-}
+func (g *GraphIngest) sensitiveKind(kind string) bool { return g.keys.isSensitive(kind) }
 
 // ingestKeysOf reads what each type of a catalog declares of its keys, and what the catalog adds to the rules that join keys. sensitive says which kinds the host stores as a keyed hash besides the ones
 // the SDK marks. It reads nothing from a catalog that declares no keys. The catalog was admitted ([graphextract.AdmitKeys] and the SDK's own checks), so its declarations are valid; an error is the

@@ -751,6 +751,7 @@ func main() {
 		access.WithHostWindows(authenticatedWindows))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
+	graphLive.SetKeyHasher(graphKeys)
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
 	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,

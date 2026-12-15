@@ -836,17 +836,22 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 	return projected, true, nil
 }
 
-// ingestBodyOnce decodes the body of a member the first time it is asked for, and keeps what it found for the others: the declarations of the edges of a type and of its keys read the same body.
+// ingestBodyOnce decodes the body of a member the first time it is asked for, and keeps what it found for the others: the declarations of the edges of a type and of its keys read the same body, through
+// the same [graphextract.Doc], so that the body is scanned for a path once, whichever of them asks for it.
 type ingestBodyOnce struct {
 	raw  []byte
 	err  error
 	read bool
+	doc  graphextract.Doc
 }
 
 func (b *ingestBodyOnce) get(c *controller, member sourceMember) ([]byte, error) {
 	if !b.read {
 		b.raw, b.err = c.ingestBody(member)
 		b.read = true
+		if b.err == nil {
+			b.doc = graphextract.NewDoc(b.raw)
+		}
 	}
 	return b.raw, b.err
 }
@@ -871,12 +876,12 @@ func (s *ingestSource) withKeys(upsert *graphhistory.Upsert, member sourceMember
 		s.passMarks.Add("", graphextract.KeyUnread)
 		return nil
 	}
-	raw, err := body.get(s.conn.ingest.ctrl, member)
+	_, err := body.get(s.conn.ingest.ctrl, member)
 	if errors.Is(err, errSourceReadLimit) {
 		return err
 	}
 	if err == nil {
-		upsert.Keys = s.keys.Read(raw, nil, &s.passMarks)
+		upsert.Keys = s.keys.ReadDoc(&body.doc, nil, &s.passMarks)
 		return nil
 	}
 	s.passMarks.Add("", graphextract.KeyUnread)
@@ -911,7 +916,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 	}
 	if err == nil {
 		read.Body = raw
-		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
+		s.cut += s.typ.attachDoc(upsert, s.env, read, &body.doc, s.conn.index, s.claimed)
 	}
 	return nil
 }

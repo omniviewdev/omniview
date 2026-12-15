@@ -263,7 +263,11 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	plan.refuse(refused)
 	plan.refuse(refusedLinks)
 	// A connection whose declarations the SDK refuses has no key: it is recorded with the host's connections all the same, and what it reaches is not told.
-	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog)
+	var hasher graphextract.KeyHasher
+	if len(catalog.ConnectionKeys) > 0 {
+		hasher = g.preparedKeyHasher(ctx)
+	}
+	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog, hasher)
 	if keysErr != nil {
 		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
 	}

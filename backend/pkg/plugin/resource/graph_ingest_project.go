@@ -326,7 +326,12 @@ func (m *sourceMember) labels() map[string]string {
 // that it selects nothing. The list is the upsert's own, because a sink may repair what it is given in place. It returns how many
 // edges the member holds more than the history keeps for one resource, which are left out.
 func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, index *graphextract.Index, claimed []string) int {
-	result := t.reader.Read(environment, member, index, maxGraphIngestEdges)
+	return t.attachDoc(upsert, environment, member, nil, index, claimed)
+}
+
+// attachDoc is attach for a member whose body is looked up through doc, which its keys are read through as well (see [graphextract.Reader.ReadDoc]).
+func (t *ingestType) attachDoc(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, doc *graphextract.Doc, index *graphextract.Index, claimed []string) int {
+	result := t.reader.ReadDoc(environment, member, doc, index, maxGraphIngestEdges)
 	upsert.Edges = result.Edges
 	upsert.EdgeOrigins = slices.Clone(claimed)
 	if len(result.Unclaimed) > 0 {
