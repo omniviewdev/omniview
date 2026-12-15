@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { isStatusRefinement, type StatusRefinement } from './refinement';
 import { Status, type StatusProps, type StatusRole } from './Status';
-import { STATUS_GLYPHS, STATUS_ROLES } from './roles';
+import { isStatusRole, STATUS_GLYPHS, STATUS_ROLES } from './roles';
 import * as examples from './Status.examples';
 
 const glyphOf = (container: HTMLElement) => container.querySelector('svg')?.getAttribute('data-ov-glyph');
@@ -31,6 +31,13 @@ const ROLES: ReadonlyArray<readonly [StatusRole, string, string]> = [
 describe('the state-role table', () => {
   it('has the seven roles of the design, no more', () => {
     expect([...STATUS_ROLES].sort()).toEqual(['attention', 'error', 'healthy', 'info', 'progress', 'running', 'stopped']);
+  });
+
+  it('knows its roles by name, for a word that comes from outside, and no other word, however it is spelled or inherited', () => {
+    expect(STATUS_ROLES.every(isStatusRole)).toBe(true);
+    for (const word of ['danger', 'Error', '', 'toString', '__proto__', 'neutral']) {
+      expect(isStatusRole(word), word).toBe(false);
+    }
   });
 
   it('gives each role the glyph the design fixes for it', () => {

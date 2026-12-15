@@ -2200,11 +2200,17 @@ export function isBrandMarkId(id: unknown): id is BrandMarkId;
 // @public
 export const isIconName: (name: string) => name is IconName;
 
+// @public
+export const isKindTileTone: (name: string) => name is KindTileTone;
+
 // @public (undocumented)
 export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
 
 // @public
 export function isStatusRefinement(value: unknown): value is StatusRefinement;
+
+// @public
+export const isStatusRole: (name: string) => name is StatusRole;
 
 // @public
 export function justBefore(instant: TimeInstant): TimeInstant | undefined;

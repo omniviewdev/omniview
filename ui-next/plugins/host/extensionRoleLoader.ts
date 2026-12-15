@@ -12,8 +12,8 @@ import { contributorRuntime } from './extensionRuntime';
 type Surface = PlacementOf<'view'>;
 type Role = 'features' | 'views';
 type Callable = (...args: never[]) => unknown;
-/** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`). */
-export type Feature = (input: ExtensionInput, second: unknown) => unknown;
+/** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`), and the `watch` of an item of a bar its `emit` and then its signal. */
+export type Feature = (input: ExtensionInput, second: unknown, third?: unknown) => unknown;
 export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly related?: ExtensionRelated }) => ReactElement | null;
 export const EXTENSION_DEADLINE_MS = 5000;
 export const EXTENSION_TIMEOUT = Symbol('extension deadline');
@@ -347,10 +347,11 @@ export async function loadExtensionBody(authority: ExtensionAuthority, demand: E
   return await load(authority, demand, 'views', demand.signal) as ExtensionBody;
 }
 
-/** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too. */
+/** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too, and so is the `watch` of an item of a bar. */
 export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, signal: AbortSignal): Promise<Feature> {
   const { declaration, placement } = demand.binding;
   if (!(declaration.kind === 'section' && isPlacementOf('section', placement)) &&
+      !(declaration.kind === 'item' && isPlacementOf('item', placement)) &&
       !(declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placementTakes(placement, declaration.action.kind))) {
     throw unavailable();
   }

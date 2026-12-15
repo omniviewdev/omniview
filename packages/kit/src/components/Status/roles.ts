@@ -18,6 +18,9 @@ export type StatusRole = 'healthy' | 'running' | 'progress' | 'attention' | 'err
 
 export const STATUS_ROLES: readonly StatusRole[] = ['healthy', 'running', 'progress', 'attention', 'error', 'stopped', 'info'];
 
+/** Whether a name that came from outside (a plugin's contribution) is a role of the design: checked before it is drawn, as `isIconName` checks a glyph. */
+export const isStatusRole = (name: string): name is StatusRole => (STATUS_ROLES as readonly string[]).includes(name);
+
 /** The glyph of each role. A refinement never changes this table. */
 export const STATUS_GLYPHS: Readonly<Record<StatusRole, IconName>> = {
   healthy: 'status-success',

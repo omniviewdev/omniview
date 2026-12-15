@@ -1,0 +1,761 @@
+import type { ReactNode } from 'react';
+import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
+import { line } from '../../../shell/core/notices/text';
+import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from '../extensionAuthority';
+import { messageOf, tell } from '../extensionDiagnostics';
+import { arranged, hintOf, type Arranged } from '../extensionOrder';
+import { EXTENSION_DEADLINE_MS, loadExtensionFeature, type Feature } from '../extensionRoleLoader';
+import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
+import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
+import type { HostBarSpec, HostItemStore } from './hostItems';
+import { readItem, refusal, sameFace, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
+
+// The items of the window's bars (the status bar and the top row): what plugins offer at the host's points `host/status-bar` and `host/top-bar`, kept live, and what the host itself says (`hostItems.tsx`), as one set of entries for each bar, in the order a
+// person arranged. One controller for the window, no React: the shell reads it as an external store. It owns, for every placement of the catalogue that takes items, one lease of the extension authority (so a placement added to the catalogue needs no code here),
+// and for every offer the authority admits at it, one `watch` of the contributor's code that runs while the item is drawn and stops when it is not.
+//
+// WHEN. Nothing is read, begun or called before the window's first paint (the catalogue's `load: idle-after-paint`: two animation frames, then an idle moment) or while the layout document's first read is out (a hidden item never loads, even for the moment the document
+// takes to arrive). A hidden window runs nothing: its leases are closed, which aborts every `watch`, and it holds no timer or frame; what the bars showed stays, and everything starts again when it is shown. At most `ITEM_LANE` loads and first calls are in flight.
+//
+// WHAT. A value is read against the placement's `result` before anything of it is kept (`itemResult.ts`); one that cannot be drawn, a `watch` that throws and a first value that does not come in `EXTENSION_DEADLINE_MS` are failures of stage `evaluate`, and the
+// item draws its failure look. A failed item is not run again by a timer: it runs again when its input changes, when it is shown after a hide, or when its plugin reloads.
+//
+// HOW OFTEN. One paint for each animation frame and at most four a second for one item, the last value kept; the first value in the next frame. A face that is the same as the one shown changes nothing, and an item has one frozen entry for as long as it says
+// the same, so a paint of one item replaces that item's entry alone. The controller holds at most one timer or one frame at a time, for the earliest thing it waits for (a publish, or a first value's deadline), and none when it waits for nothing.
+
+/** At most this many loads and first calls of an item's `watch` are in flight at once. */
+export const ITEM_LANE = 4;
+/** The least time between two paints of one item: at most four a second. */
+export const ITEM_REPAINT_MS = 250;
+/** How long the window may take to be idle before the gate opens anyway. */
+const IDLE_TIMEOUT_MS = 1000;
+const UNANSWERED = `It did not answer within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`;
+
+/** What a bar draws of one item. */
+export type BarEntry = {
+  /** The qualified id of the offer (`<plugin>/<offer>`), or the host's (`host/<name>`): the id the layout document files the person's arrangement under. */
+  readonly id: string;
+  /** The offer's label, or the host item's: its accessible name and its name in a menu. */
+  readonly label: string;
+  /** What it shows. Nothing for an item that failed, which draws its failure look. */
+  readonly face: BarFace | undefined;
+  readonly failed: boolean;
+  /** What a press does: nothing, draws information in a popover, or acts. */
+  readonly press: 'none' | 'popover' | 'press';
+  /** What a host item's popover draws. */
+  readonly content?: ReactNode;
+};
+
+/** One bar as an external store. `ids` is the same array until an item comes, goes or changes its place; `entry` is the same object until that item changes, so each item reads its own and a paint of one renders no other. */
+export type BarStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  /** The ids of the entries in the order they are drawn, without the ones a person hid. */
+  readonly ids: () => readonly string[];
+  readonly entry: (id: string) => BarEntry | undefined;
+};
+
+export type ItemController = {
+  readonly bar: (placement: ItemPlacement) => BarStore;
+  /** What a press on a host item does. A press on an offer's item acts through the authority and is not here. */
+  readonly activate: (placement: ItemPlacement, id: string) => void;
+  /** Closes the leases, stops every `watch`, and lets go of the window. */
+  readonly dispose: () => void;
+};
+
+export type ItemControllerOptions = {
+  readonly authority: ExtensionAuthority;
+  /** The facts of the chrome points: the tab on screen. */
+  readonly facts: ChromeFactsStore;
+  /** The order and hiding a person chose for the bars. */
+  readonly layouts: ChromeLayoutStore;
+  readonly hostItems: HostItemStore;
+};
+
+/** What an item shows or its failure: frozen, and compared by content. */
+type Look = { readonly face: BarFace | undefined; readonly failed: boolean };
+const BLANK: Look = Object.freeze({ face: undefined, failed: false });
+const FAILED: Look = Object.freeze({ face: undefined, failed: true });
+const sameLook = (a: Look, b: Look): boolean => a.failed === b.failed && sameFace(a.face, b.face);
+
+/** The `watch` of one demand: it begins with the demand and ends with it. */
+type Run = {
+  readonly demand: ExtensionDemand;
+  ended: boolean;
+  /** A valid value has come (or `undefined`, which hides the item). */
+  answered: boolean;
+  began: number;
+  /** When its first value is due, until it comes. */
+  deadline: number | undefined;
+};
+
+type Item = {
+  readonly binding: ExtensionBinding;
+  readonly placement: ItemPlacement;
+  /** What the bar shows of it now. */
+  shown: Look;
+  /** What it is to show: the last value that was emitted, or its failure, or nothing after its input changed. It is shown at the next frame the item may repaint at. */
+  want: Look;
+  /** When `shown.face` was shown. */
+  at: number;
+  run: Run | undefined;
+  /** The entry made for `shown`, until `shown` changes. */
+  entry: BarEntry | undefined;
+  /** The sentence of the failure that was last said of it, so that a watch that emits the same wrong value a hundred times a second is said once. */
+  reported: string | undefined;
+};
+
+type View = { readonly ids: readonly string[]; readonly entries: ReadonlyMap<string, BarEntry> };
+const NO_VIEW: View = Object.freeze({ ids: Object.freeze([]), entries: new Map() });
+const NO_ITEMS: readonly ArrangedItem[] = Object.freeze([]);
+
+/** One bar: its lease, what the person arranged for it, the items the authority admits at it and what it shows. */
+type Slot = {
+  readonly placement: ItemPlacement;
+  /** `host/<point>`. */
+  readonly point: string;
+  /** What the person's arrangement is filed under in the authority (`ExtensionOutlet.place`). */
+  readonly place: string;
+  readonly holder: Record<string, unknown>;
+  token: ExtensionPlacement | undefined;
+  /** The items of this bar in the layout document, and what the authority was told of them. */
+  list: readonly ArrangedItem[];
+  held: Arranged | undefined;
+  readonly items: Map<ExtensionBinding, Item>;
+  view: View;
+};
+
+/** Thrown to a reader of a value that its `watch` has ended, by the check that reads call after each step a trap could withdraw it in. */
+const WITHDRAWN = new Error('The watch ended.');
+
+/** After the window's first paint: two animation frames, then an idle callback where the engine has one (WebKit has none: the next task). The answer cancels it. */
+function afterPaint(then: () => void): () => void {
+  let cancel: () => void = () => undefined;
+  const first = requestAnimationFrame(() => {
+    const second = requestAnimationFrame(() => {
+      if (typeof requestIdleCallback === 'function') {
+        const idle = requestIdleCallback(then, { timeout: IDLE_TIMEOUT_MS });
+        cancel = () => {
+          cancelIdleCallback(idle);
+        };
+      } else {
+        const task = setTimeout(then, 0);
+        cancel = () => {
+          clearTimeout(task);
+        };
+      }
+    });
+    cancel = () => {
+      cancelAnimationFrame(second);
+    };
+  });
+  cancel = () => {
+    cancelAnimationFrame(first);
+  };
+
+  return () => {
+    cancel();
+  };
+}
+
+const pressOf = ({ declaration }: ExtensionBinding): BarEntry['press'] => (declaration.kind === 'item' && declaration.action?.kind === 'info' ? 'popover' : 'none');
+
+class Items implements ItemController {
+  readonly #authority: ExtensionAuthority;
+  readonly #layouts: ChromeLayoutStore;
+  readonly #hostItems: HostItemStore;
+  readonly #factsStore: ChromeFactsStore;
+  /** One for the controller's life: a lease that is placed again with another visit is closed and made anew, and so is every demand of it. */
+  readonly #visit: Record<string, unknown> = {};
+  readonly #slots: readonly Slot[];
+  readonly #bars: ReadonlyMap<ItemPlacement, BarStore>;
+  readonly #listeners = new Set<() => void>();
+  readonly #stops: Array<() => void> = [];
+  readonly #hostEntries = new WeakMap<HostBarSpec, BarEntry>();
+  /** The loads and first calls waiting for the lane, in the order they came. */
+  readonly #entering = new Set<() => void>();
+  #lane = 0;
+  #facts: ChromeFacts;
+  #snapshot: ChromeLayoutSnapshot | undefined;
+  #waiting: boolean;
+  #hidden: boolean;
+  #open = false;
+  #cancelGate: (() => void) | undefined;
+  #frame: number | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** When the timer fires. */
+  #at: number | undefined;
+  #queued = false;
+  #disposed = false;
+
+  constructor({ authority, facts, layouts, hostItems }: ItemControllerOptions) {
+    this.#authority = authority;
+    this.#layouts = layouts;
+    this.#hostItems = hostItems;
+    this.#factsStore = facts;
+    this.#facts = facts.getSnapshot();
+    this.#hidden = document.hidden;
+    this.#waiting = layouts.waiting();
+    this.#slots = PLACEMENTS_BY_KIND.item.map((placement): Slot => ({
+      placement, point: `${HOST_OWNER}/${PLACEMENTS[placement].hostPoint.id}`, place: `chrome/${placement}`, holder: {}, token: undefined,
+      list: NO_ITEMS, held: undefined, items: new Map(), view: NO_VIEW,
+    }));
+    this.#bars = new Map(this.#slots.map((slot) => [slot.placement, { subscribe: this.#subscribe, ids: () => slot.view.ids, entry: (id: string) => slot.view.entries.get(id) }]));
+    this.#stops.push(
+      facts.subscribe(this.#onFacts),
+      layouts.subscribe(this.#onLayout),
+      hostItems.subscribe(() => {
+        this.#commit();
+      }),
+      // What the authority admits at a point changes when an offer comes or goes, is turned off or reloads: it says so, and nothing here polls.
+      ...this.#slots.map((slot) => authority.subscribePoint(slot.point, this.#reconcileSoon)),
+    );
+    document.addEventListener('visibilitychange', this.#onVisibility);
+    this.#applyLayout();
+    if (!this.#hidden) {
+      this.#place();
+      this.#gate();
+    }
+  }
+
+  bar(placement: ItemPlacement): BarStore {
+    return this.#bars.get(placement)!;
+  }
+
+  activate(placement: ItemPlacement, id: string): void {
+    const press = this.#hostItems.items(placement).find((spec) => spec.id === id)?.press;
+    if (press?.kind === 'press') {
+      press.run();
+    }
+  }
+
+  dispose(): void {
+    if (this.#disposed) {
+      return;
+    }
+
+    this.#disposed = true;
+    for (const stop of this.#stops) {
+      stop();
+    }
+
+    document.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#cancelGate?.();
+    this.#cancelGate = undefined;
+    this.#close();
+    this.#idle();
+    this.#listeners.clear();
+  }
+
+  readonly #subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  // ── the window ───────────────────────────────────────────────────────────────
+
+  readonly #onVisibility = (): void => {
+    if (document.hidden === this.#hidden) {
+      return;
+    }
+
+    this.#hidden = document.hidden;
+    if (this.#hidden) {
+      this.#cancelGate?.();
+      this.#cancelGate = undefined;
+      this.#close();
+      this.#idle();
+      return;
+    }
+
+    // The tab may have changed while the window was hidden: nothing was told of it.
+    this.#facts = this.#factsStore.getSnapshot();
+    this.#place();
+    if (this.#open) {
+      this.#reconcile();
+    } else {
+      this.#gate();
+    }
+  };
+
+  readonly #onFacts = (): void => {
+    const facts = this.#factsStore.getSnapshot();
+    if (facts !== this.#facts) {
+      this.#facts = facts;
+      if (!this.#hidden) {
+        // The authority ends the demand of every item whose projected input changed, and keeps the rest; what each point may show changes with the facts, and it does not say so.
+        this.#place();
+        this.#reconcileSoon();
+      }
+    }
+  };
+
+  readonly #onLayout = (): void => {
+    const changed = this.#applyLayout();
+    const waiting = this.#layouts.waiting();
+    if (changed || waiting !== this.#waiting) {
+      this.#waiting = waiting;
+      this.#reconcileSoon();
+    }
+  };
+
+  /** What the person arranged, told to the authority before any demand begins, so that an offer they hid is never one. */
+  #applyLayout(): boolean {
+    const snapshot = this.#layouts.snapshot();
+    if (snapshot === this.#snapshot) {
+      return false;
+    }
+
+    this.#snapshot = snapshot;
+    for (const slot of this.#slots) {
+      const list = chromeItemsOf(snapshot, slot.placement);
+      if (list !== slot.list) {
+        slot.list = list;
+        const arrangement = arrangementOf(list);
+        this.#authority.setArrangement(slot.place, arrangement);
+        slot.held = arranged(arrangement);
+      }
+    }
+
+    this.#commit();
+    return true;
+  }
+
+  /** The leases, with the facts as they are. Placing one again with the same visit keeps it and checks every demand of it: the authority ends the ones whose input is not what it was (`EXTENSION_INPUT_CHANGED`). */
+  #place(): void {
+    for (const slot of this.#slots) {
+      slot.token = this.#authority.setPlacement(slot.holder, {
+        point: slot.point, owner: HOST_OWNER, placement: slot.placement, ready: true, visible: true, visit: this.#visit, subject: HOST_OWNER, place: slot.place, context: this.#facts,
+      });
+    }
+  }
+
+  /** The leases end, and with them every demand and every `watch`. */
+  #close(): void {
+    for (const slot of this.#slots) {
+      this.#authority.setPlacement(slot.holder, undefined);
+      slot.token = undefined;
+    }
+  }
+
+  /** Whether a demand may begin: the window's first paint is behind it, it is shown, and the layout document has been read or has run out of time. */
+  #running(): boolean {
+    return this.#open && !this.#hidden && !this.#disposed && !this.#layouts.waiting();
+  }
+
+  #gate(): void {
+    if (!this.#open && this.#cancelGate === undefined) {
+      this.#cancelGate = afterPaint(() => {
+        this.#cancelGate = undefined;
+        this.#open = true;
+        this.#reconcile();
+      });
+    }
+  }
+
+  // ── the demands ──────────────────────────────────────────────────────────────
+
+  readonly #reconcileSoon = (): void => {
+    if (!this.#queued) {
+      this.#queued = true;
+      queueMicrotask(() => {
+        this.#queued = false;
+        this.#reconcile();
+      });
+    }
+  };
+
+  /** Makes what runs what the authority admits now: a demand for each item it shows that has none, and nothing for one it does not. */
+  #reconcile(): void {
+    if (!this.#running()) {
+      return;
+    }
+
+    for (const slot of this.#slots) {
+      const { token } = slot;
+      if (token === undefined) {
+        continue;
+      }
+
+      const eligible = this.#authority.eligible(token);
+      const shown = new Set(eligible);
+      for (const item of slot.items.values()) {
+        if (!shown.has(item.binding)) {
+          if (item.run !== undefined) {
+            this.#authority.endDemand(item.run.demand);
+          }
+
+          slot.items.delete(item.binding);
+        }
+      }
+
+      for (const binding of eligible) {
+        let item = slot.items.get(binding);
+        if (item === undefined) {
+          item = { binding, placement: slot.placement, shown: BLANK, want: BLANK, at: 0, run: undefined, entry: undefined, reported: undefined };
+          slot.items.set(binding, item);
+        }
+
+        if (item.run === undefined) {
+          this.#begin(item, token);
+        }
+      }
+    }
+
+    this.#commit();
+    this.#arm();
+  }
+
+  #begin(item: Item, token: ExtensionPlacement): void {
+    // Nothing is begun twice for one offer at a lease: a second demand retires the first. Nothing here begins a demand while one is live.
+    const demand = this.#authority.beginDemand(token, item.binding);
+    if (demand === undefined) {
+      return; // Not now (its input cannot be made, or it is crowded out): the next change of what the authority admits asks again.
+    }
+
+    const run: Run = { demand, ended: false, answered: false, began: 0, deadline: undefined };
+    item.run = run;
+    demand.signal.addEventListener('abort', () => {
+      this.#ended(item, run);
+    }, { once: true });
+    void this.#start(item, run);
+  }
+
+  /** The demand ended: its offer was withdrawn or hidden, its lease closed, its contributor reloaded, or its input changed. */
+  #ended(item: Item, run: Run): void {
+    run.ended = true;
+    run.deadline = undefined;
+    if (item.run === run) {
+      item.run = undefined;
+    }
+
+    // A face belongs to its input: what another connection's value was is not shown for this one. Every other end keeps it, which is what a window shown again has until its `watch` says something.
+    if (run.demand.signal.reason === EXTENSION_INPUT_CHANGED) {
+      item.reported = undefined;
+      this.#want(item, BLANK);
+    }
+
+    this.#reconcileSoon();
+  }
+
+  async #start(item: Item, run: Run): Promise<void> {
+    const release = await this.#enter(run.demand.signal);
+    if (release === undefined) {
+      return;
+    }
+
+    try {
+      const feature = await this.#load(item, run);
+      if (feature !== undefined && this.#live(run)) {
+        this.#call(item, run, feature);
+      }
+    } finally {
+      release();
+    }
+  }
+
+  /** The lane: at most `ITEM_LANE` loads and first calls at a time. Nothing once the demand has ended. */
+  async #enter(signal: AbortSignal): Promise<(() => void) | undefined> {
+    return new Promise((resolve) => {
+      const waiting = this.#entering;
+      const take = () => {
+        signal.removeEventListener('abort', leave);
+        waiting.delete(take);
+        this.#lane++;
+        let released = false;
+        resolve(() => {
+          if (!released) {
+            released = true;
+            this.#lane--;
+            waiting.values().next().value?.();
+          }
+        });
+      };
+
+      function leave() {
+        waiting.delete(take);
+        resolve(undefined);
+      }
+
+      if (signal.aborted) {
+        leave();
+      } else if (this.#lane < ITEM_LANE) {
+        take();
+      } else {
+        waiting.add(take);
+        signal.addEventListener('abort', leave, { once: true });
+      }
+    });
+  }
+
+  async #load(item: Item, run: Run): Promise<Feature | undefined> {
+    try {
+      return await loadExtensionFeature(this.#authority, run.demand, run.demand.signal);
+    } catch {
+      // The loader said why it failed, in the record of the offer; a demand that was withdrawn meanwhile is nobody's failure.
+      if (this.#live(run)) {
+        this.#want(item, FAILED);
+      }
+
+      return undefined;
+    }
+  }
+
+  /** Whether the demand still holds, as the authority says it at this moment. */
+  #live(run: Run): boolean {
+    return !run.ended && !this.#disposed && this.#authority.current(run.demand);
+  }
+
+  #call(item: Item, run: Run, feature: Feature): void {
+    const { demand } = run;
+    run.began = performance.now();
+    run.deadline = run.began + EXTENSION_DEADLINE_MS;
+    this.#arm();
+    let returned: unknown;
+    try {
+      returned = feature(demand.input, (value: unknown) => {
+        this.#emitted(item, run, value);
+      }, demand.signal);
+    } catch (thrown) {
+      this.#fail(item, run, thrown);
+      return;
+    }
+
+    // A `watch` written as an `async` function that fails has thrown too.
+    if (returned instanceof Promise) {
+      returned.catch((thrown: unknown) => {
+        if (this.#live(run)) {
+          this.#fail(item, run, thrown);
+        }
+      });
+    }
+  }
+
+  #emitted(item: Item, run: Run, value: unknown): void {
+    if (run.ended) {
+      return;
+    }
+
+    let read: ItemRead;
+    try {
+      read = readItem(item.placement, value, () => {
+        if (run.ended) {
+          throw WITHDRAWN;
+        }
+      });
+    } catch (thrown) {
+      // Only what the contributor's own value threw (a proxy's trap) is its failure: a read that was withdrawn is nobody's.
+      if (thrown !== WITHDRAWN) {
+        this.#fail(item, run, thrown);
+      }
+
+      return;
+    }
+
+    if ('refused' in read) {
+      this.#fail(item, run, undefined, refusal(read.refused));
+      return;
+    }
+
+    if (!run.answered || item.reported !== undefined) {
+      // The first valid value ends the wait for one, and a valid value after a failure ends the failure: the record of the step says it is not failing any more.
+      this.#authority.diagnostics.timed(item.binding, 'evaluate', performance.now() - run.began);
+    }
+
+    run.answered = true;
+    run.deadline = undefined;
+    item.reported = undefined;
+    this.#want(item, read.face === undefined ? BLANK : Object.freeze({ face: read.face, failed: false }));
+  }
+
+  /** A failure of stage `evaluate`, said once in the record of the offer for as long as it is the same, and drawn as the item's failure look. The `watch` is left running: a later valid value ends it. */
+  #fail(item: Item, run: Run, thrown: unknown, message?: string): void {
+    run.deadline = undefined;
+    const said = message ?? messageOf(thrown);
+    if (item.reported !== said) {
+      item.reported = said;
+      this.#authority.diagnostics.failed(item.binding, 'evaluate', thrown, message);
+    }
+
+    this.#want(item, FAILED);
+  }
+
+  // ── what is shown ────────────────────────────────────────────────────────────
+
+  #want(item: Item, look: Look): void {
+    if (!sameLook(look, item.want)) {
+      item.want = look;
+      this.#arm();
+    }
+  }
+
+  /** When an item may show what it is to: now (at the next frame) for a first face, a failure or its going, and `ITEM_REPAINT_MS` after its last face for another face. Nothing when it shows it already. */
+  #due(item: Item, now: number): number | undefined {
+    if (sameLook(item.want, item.shown)) {
+      return undefined;
+    }
+
+    return item.shown.face !== undefined && item.want.face !== undefined ? item.at + ITEM_REPAINT_MS : now;
+  }
+
+  /** The one thing the controller waits for: a frame when something may be shown now, else a timer for the earliest of what may be shown later and a first value's deadline, else nothing. */
+  #arm(): void {
+    if (this.#hidden || this.#disposed) {
+      this.#idle();
+      return;
+    }
+
+    const now = performance.now();
+    let frame = false;
+    let wake = Infinity;
+    for (const slot of this.#slots) {
+      for (const item of slot.items.values()) {
+        const due = this.#due(item, now);
+        if (due !== undefined) {
+          if (due <= now) {
+            frame = true;
+          } else {
+            wake = Math.min(wake, due);
+          }
+        }
+
+        if (item.run?.deadline !== undefined) {
+          wake = Math.min(wake, item.run.deadline);
+        }
+      }
+    }
+
+    if (frame) {
+      this.#clear();
+      this.#frame ??= requestAnimationFrame(this.#onFrame);
+    } else if (wake === Infinity) {
+      this.#idle();
+    } else if (this.#at !== wake || this.#timer === undefined) {
+      this.#idle();
+      this.#at = wake;
+      this.#timer = setTimeout(this.#onTimer, Math.max(0, Math.ceil(wake - now)));
+    }
+  }
+
+  #clear(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#at = undefined;
+  }
+
+  #idle(): void {
+    this.#clear();
+    if (this.#frame !== undefined) {
+      cancelAnimationFrame(this.#frame);
+      this.#frame = undefined;
+    }
+  }
+
+  readonly #onTimer = (): void => {
+    this.#timer = undefined;
+    this.#at = undefined;
+    const now = performance.now();
+    for (const slot of this.#slots) {
+      for (const item of slot.items.values()) {
+        const { run } = item;
+        if (run?.deadline !== undefined && run.deadline <= now) {
+          this.#fail(item, run, undefined, UNANSWERED);
+        }
+      }
+    }
+
+    this.#arm();
+  };
+
+  /** One paint for the frame: every item that may show what it is to now shows it, and whoever reads the bars is told once. */
+  readonly #onFrame = (): void => {
+    this.#frame = undefined;
+    const now = performance.now();
+    let changed = false;
+    for (const slot of this.#slots) {
+      for (const item of slot.items.values()) {
+        if (sameLook(item.want, item.shown)) {
+          item.want = item.shown;
+          continue;
+        }
+
+        const due = this.#due(item, now);
+        // What is shown is rechecked at display: a face of a demand that does not hold is nobody's.
+        if (due === undefined || due > now || (item.want.face !== undefined && item.run !== undefined && !this.#authority.current(item.run.demand))) {
+          continue;
+        }
+
+        item.shown = item.want;
+        item.entry = undefined;
+        if (item.shown.face !== undefined) {
+          item.at = now;
+        }
+
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.#commit();
+    }
+
+    this.#arm();
+  };
+
+  // ── what the bars read ───────────────────────────────────────────────────────
+
+  #entryOf(item: Item): BarEntry {
+    const { binding, shown } = item;
+    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding) });
+    return item.entry;
+  }
+
+  #hostEntryOf(spec: HostBarSpec): BarEntry {
+    let entry = this.#hostEntries.get(spec);
+    if (entry === undefined) {
+      const { press } = spec;
+      entry = Object.freeze({
+        id: spec.id, label: spec.label, face: spec.face, failed: false, press: press === undefined ? 'none' : press.kind,
+        ...(press?.kind === 'popover' ? { content: press.content } : {}),
+      });
+      this.#hostEntries.set(spec, entry);
+    }
+
+    return entry;
+  }
+
+  /** What each bar shows, from what the items show and the host says, in the person's order; whoever reads is told when any of it changed. */
+  #commit(): void {
+    let changed = false;
+    for (const slot of this.#slots) {
+      const candidates: Array<{ readonly id: string; readonly hint: number; readonly entry: BarEntry }> = [];
+      for (const item of slot.items.values()) {
+        if (item.shown.face !== undefined || item.shown.failed) {
+          candidates.push({ id: item.binding.offer, hint: hintOf(item.binding.declaration), entry: this.#entryOf(item) });
+        }
+      }
+
+      for (const spec of this.#hostItems.items(slot.placement)) {
+        candidates.push({ id: spec.id, hint: spec.order ?? OFFER_ORDER.default, entry: this.#hostEntryOf(spec) });
+      }
+
+      const ordered = arrangeBar(candidates, slot.held, slot.placement);
+      const same = ordered.length === slot.view.ids.length && ordered.every(({ id, entry }, i) => slot.view.ids[i] === id && slot.view.entries.get(id) === entry);
+      if (!same) {
+        const ids = ordered.length === slot.view.ids.length && ordered.every(({ id }, i) => slot.view.ids[i] === id) ? slot.view.ids : Object.freeze(ordered.map(({ id }) => id));
+        slot.view = { ids, entries: new Map(ordered.map(({ id, entry }) => [id, entry])) };
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      tell(this.#listeners);
+    }
+  }
+}
+
+export function createItemController(options: ItemControllerOptions): ItemController {
+  return new Items(options);
+}
