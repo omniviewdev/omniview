@@ -166,6 +166,18 @@ export const entries = {
       'Each mark is a 12 px glyph with a one-word label, which is its tooltip and accessible name.',
     ],
   },
+  CellView: {
+    summary: 'Draw one value of the closed cell vocabulary: sixteen kinds in one component, the same pixels in a list, a section and a document.',
+    guidance: [
+      'Use it when the value is data that arrives from elsewhere: a row model, a section of a page, a document. Pass cell, a plain object with a kind. When you know at write time what a cell shows, use its part (Status, Meter, Link) directly.',
+      'The kinds are text, status, age, elapsed, time, ref, none, number, quantity, ratio, tags, bool, finding, mark, sparkline and stackbar, and each is one kit part: status is Status, ref a Link around the name, none MissingValue, ratio Meter, tags ChipRow (the first eight, and every tag after them as one +N), finding a Status with a Count, sparkline Sparkline, stackbar StackBar on the micro track. A text is one span; one of more than 64 units keeps its end with MiddleEllipsis.',
+      'A cell is data: never a function, a node or a colour. A status has one of the seven roles, a tag has a Chip tone, and a ratio takes the tone of the highest threshold its value has reached. Amounts are in the base unit of the signal vocabulary (bytes, seconds, cores, a ratio of 0 to 1) and are scaled here for the eye, so 1048576000 bytes of a quantity reads 1,000 MiB. An instant is epoch milliseconds.',
+      'age is one unit kept current by the page’s one age clock, with the instant and the span in words as its tip, read when the cell mounts. elapsed counts a run that has no until and stays fixed once it has one. time is the wall clock of the viewer. Only a cell that keeps time subscribes to the clock.',
+      'A missing value is the none cell, never an empty string, a zero or a phrase. It is drawn as the dash of MissingValue, and so is a value no formatter can read and a tags, sparkline or stackbar cell with nothing in it. A cell refused at a boundary is drawn the same way by the caller, and a kind the part does not know draws nothing: check what comes from outside with admitCell of the runtime before it is drawn.',
+      'State is shown by marks and by the platform’s own word, never by a sentence: the glyph of a role, a check or a dashed check, the worst severity with its count. A ref or a tag with to is a link and needs the LinkProvider of the page.',
+      'The part adds no element of its own, so a column of thousands of cells costs the elements of its parts: a text is one span, a status is the status part, a running span is a text node. The column gives the width and the cell is cut at its edge, whole in its tip.',
+    ],
+  },
   ResourceCard: {
     summary: 'The card for one thing in a collection: identity, up to three facts, and commands.',
     guidance: [
