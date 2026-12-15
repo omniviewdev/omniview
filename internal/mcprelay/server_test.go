@@ -227,6 +227,12 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessWith(t, func(*Options) {})
+}
+
+// newHarnessWith is newHarness with the options of the relay changed by configure before the relay is built.
+func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
+	t.Helper()
 	fakeTools := &fakeTools{plugins: map[string]tools.PluginTools{
 		"kubernetes": {
 			Meta: config.PluginMeta{ID: "kubernetes", Name: "Kubernetes"},
@@ -248,10 +254,12 @@ func newHarness(t *testing.T) *harness {
 	store := &memoryStore{}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
-	relay := New(Options{
+	options := Options{
 		Log: logging.NewNop(), Store: store, Tools: fakeTools, Connections: connections, Version: "test",
 		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
-	})
+	}
+	configure(&options)
+	relay := New(options)
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
 

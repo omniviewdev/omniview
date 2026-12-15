@@ -40,6 +40,8 @@ type authorityCall struct {
 	delegation              *invocation.Delegation
 	sessionLifetime         context.Context
 	generationLifetime      context.Context
+	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
+	read *readBinding
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -146,6 +148,10 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
 		return false
 	}
+	if c.read != nil {
+		// A read holds while its session, the epoch and the policy it was admitted under do; the tool catalog does not apply to it.
+		return c.policy == a.policy
+	}
 	if !c.bound {
 		return true
 	}
@@ -248,7 +254,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	boundCtx := context.WithValue(callCtx, authorityContextKey{}, c)
 	a.mu.Unlock()
-	a.Record(boundCtx, "admitted")
+	a.Record(boundCtx, auditAdmitted)
 	return boundCtx, nil
 }
 
@@ -411,6 +417,10 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	defer a.mu.Unlock()
 	c := a.calls[p.Owner()]
 	if c == nil || c.principal != p || !a.allowedLocked(c) {
+		return errAuthority
+	}
+	if c.read != nil {
+		// A provider reads host stores as the host and the graph through the hub; the agent's own authority admits nothing for it.
 		return errAuthority
 	}
 	if !c.bound {

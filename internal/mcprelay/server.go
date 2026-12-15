@@ -1,5 +1,8 @@
-// Package mcprelay serves one Streamable HTTP MCP endpoint on loopback and
-// relays tool calls to plugins that expose the SDK "tools" capability.
+// Package mcprelay serves one Streamable HTTP MCP endpoint on loopback. It
+// relays tool calls to plugins that expose the SDK "tools" capability and to
+// the host's own tool families, and it serves the resources and prompts that
+// host providers register, with completion of their arguments. Every call is
+// admitted against the relay's policy by the authority.
 package mcprelay
 
 import (
@@ -20,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -81,6 +85,12 @@ type Options struct {
 	HostTools []HostTools
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
+	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
+	// relay advertises a kind only when a provider of it is registered, and New panics on an entry that cannot be served.
+	Resources []ResourceProvider
+	Prompts   []PromptProvider
+	// Access is the policy for what a caller may read of the graph, which a provider asks through its BoundRead; nil: nothing.
+	Access *access.Policy
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -103,6 +113,12 @@ type Relay struct {
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	hostTools            []HostTools
 	names                func(pluginID string) string
+	access               *access.Policy
+	resourceProviders    []ResourceProvider
+	promptProviders      []PromptProvider
+	unsubscribeProviders []func()
+	refresh              listRefresh // runs the passes that read the providers' lists; its pass alone writes listsRead
+	listsRead            bool
 	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
 	resyncMu             sync.Mutex
@@ -113,7 +129,7 @@ type Relay struct {
 	lifecycleCancel      context.CancelFunc
 	unsubscribeTools     func()
 
-	mu                    sync.Mutex // guards cfg, catalog, registered, listener state
+	mu                    sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg                   Config
 	loaded                bool
 	catalog               []ToolInfo
@@ -128,6 +144,8 @@ type Relay struct {
 	discoveredBorrowed    map[string][]string
 	registered            map[string]bool
 	published             map[string]ToolInfo
+	lists                 providerLists // the providers' lists as last asked (provider_projection.go)
+	surface               *surface      // what the server holds of them
 	// hostCalls runs each host tool of the catalog, by MCP name.
 	hostCalls map[string]hostCall
 	listener  net.Listener
@@ -164,6 +182,9 @@ func New(o Options) *Relay {
 	r.borrowedConnections = o.BorrowedConnections
 	r.hostTools = o.HostTools
 	r.names = o.Names
+	r.access = o.Access
+	r.resourceProviders = o.Resources
+	r.promptProviders = o.Prompts
 	for _, family := range r.hostTools {
 		if gated, ok := family.(PluginGated); ok {
 			gated.SetPluginGate(r.pluginReachable)
@@ -173,15 +194,18 @@ func New(o Options) *Relay {
 	r.authority.SetAudit(func(event AuditEvent) {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
 	})
+	//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
+	serverOptions := &mcp.ServerOptions{
+		Instructions:       instructions,
+		KeepAlive:          keepAliveInterval,
+		InitializedHandler: r.onInitialized,
+	}
+	r.advertise(serverOptions)
 	r.server = mcp.NewServer(
 		&mcp.Implementation{Name: "omniview", Version: o.Version},
-		//nolint:exhaustruct // Unset SDK options intentionally use their defaults.
-		&mcp.ServerOptions{
-			Instructions:       instructions,
-			KeepAlive:          keepAliveInterval,
-			InitializedHandler: r.onInitialized,
-		},
+		serverOptions,
 	)
+	r.surface = newSurface(r.server)
 	r.server.AddReceivingMiddleware(r.observeMiddleware())
 	if source, ok := o.Connections.(interface{ OnInventoryChange(func()) func() }); ok {
 		r.unsubscribeInventory = source.OnInventoryChange(r.inventoryChanged)
@@ -194,6 +218,7 @@ func New(o Options) *Relay {
 	for _, family := range r.hostTools {
 		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
 	}
+	r.wireProviders()
 	return r
 }
 
@@ -239,6 +264,10 @@ func (r *Relay) ServiceShutdown() error {
 	for _, unsubscribe := range r.unsubscribeHost {
 		unsubscribe()
 	}
+	for _, unsubscribe := range r.unsubscribeProviders {
+		unsubscribe()
+	}
+	r.refresh.close()
 	r.stopListener()
 	return nil
 }
@@ -814,6 +843,7 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 	if r.stopped || revision != r.configRevision {
 		return
 	}
+	r.projectProvidersLocked()
 	desired := map[string]ToolInfo{}
 	allowedByRoute := map[string][]string{}
 	for _, tool := range r.catalog {
