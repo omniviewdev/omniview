@@ -16,6 +16,7 @@ import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfStatusItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
+import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
 import { watchRegistryCache } from './shell/plugins-page/registry';
@@ -89,7 +90,9 @@ function Screen() {
   return (
     <WindowAppearance boot={firstPaint}>
       <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />}>
-        <PluginHostScreen statusItems={<>{statusItems}<RegistryThemePreviewStatus /></>} />
+        <ChromeItemsProvider>
+          <PluginHostScreen statusItems={<>{statusItems}<RegistryThemePreviewStatus /></>} />
+        </ChromeItemsProvider>
       </WindowKindScreen>
     </WindowAppearance>
   );

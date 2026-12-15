@@ -1,5 +1,6 @@
 import { Icon, Text } from '@omniviewdev/kit';
-import type { MouseEvent, ReactNode } from 'react';
+import { useRef, type MouseEvent, type ReactNode } from 'react';
+import type { ChromeSeat } from './chrome/types';
 import type { Platform } from './core/chords';
 import { dispositionOf, type Route } from './core/tabs';
 import { Bell } from './notices/Bell';
@@ -30,22 +31,26 @@ function ParentCrumb({ label, route, platform }: { readonly label: string; reado
 }
 
 /**
- * The status bar holds the panel toggle, the active tab's path (S61), the items the host adds (`items`) and the notification bell. Only parents with a route are controls;
+ * The status bar holds the panel toggle, the active tab's path (S61), the items the host adds and the notification bell. Only parents with a route are controls;
  * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description. The host's items are drawn as given, after the path: the bar knows nothing of what they are.
+ * They are two kinds. `items` is a node the host draws as it is given. `chrome` is the seat of the items plugins and the host offer: a component the host loaded, once the window had painted and the bar had something to arrange, and drawn
+ * between the path and `items` (`chrome/`). Until then, and for a bar that has nothing, the bar is exactly what it is without it: no element, no width, no gap and no menu.
  */
-export function StatusBar({ platform, items }: { readonly platform: Platform; readonly items?: ReactNode }) {
+export function StatusBar({ platform, items, chrome }: { readonly platform: Platform; readonly items?: ReactNode; readonly chrome?: ChromeSeat | undefined }) {
   const store = useTabs();
   const crumbs = useBreadcrumb(store)?.crumbs ?? [];
   const panel = useMaybePanel();
   const centre = useMaybeNotices()?.centre;
+  const footer = useRef<HTMLElement>(null);
+  const path = useRef<HTMLElement>(null);
   return (
-    <footer className={styles.statusBar} data-shell-region="statusBar" aria-label="Status bar">
+    <footer ref={footer} className={styles.statusBar} data-shell-region="statusBar" aria-label="Status bar">
       {panel === null ? null : (
-        <div className={styles.items} role="toolbar" aria-label="Status items" data-shell-part="statusItems">
+        <div className={styles.items} role="toolbar" aria-label="Panel" data-shell-part="panelToggles">
           <StatusToggle platform={platform} />
         </div>
       )}
-      <nav className={styles.path} aria-label="Current resource">
+      <nav ref={path} className={styles.path} aria-label="Current resource">
         <ol className={styles.crumbs}>
           {crumbs.map((crumb, index) => {
             const isLast = index === crumbs.length - 1;
@@ -64,6 +69,7 @@ export function StatusBar({ platform, items }: { readonly platform: Platform; re
           })}
         </ol>
       </nav>
+      {chrome === undefined ? null : <chrome.Items bar={chrome.bar} path={path} footer={footer} />}
       {items}
       {centre === undefined ? null : <Bell centre={centre} />}
     </footer>

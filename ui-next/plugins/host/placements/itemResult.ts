@@ -98,19 +98,3 @@ export function readItem<P extends ItemPlacement>(placement: P, raw: unknown, ch
 
   return { face: Object.freeze(face) as BarFace<P> };
 }
-
-/** Whether two faces say the same: the members of a face are text, numbers and flags. */
-export function sameFace(a: BarFace | undefined, b: BarFace | undefined): boolean {
-  if (a === b) {
-    return true;
-  }
-
-  if (a === undefined || b === undefined) {
-    return false;
-  }
-
-  const left: Readonly<Record<string, unknown>> = a;
-  const right: Readonly<Record<string, unknown>> = b;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && Object.is(left[key], right[key]));
-}

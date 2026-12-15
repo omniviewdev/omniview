@@ -1,0 +1,158 @@
+/* The items a host adds to a bar (the status bar's contributed group; the top row's later): the group, one box for each item, the colour of a tone and the busy mark. */
+@layer ov.shell {
+  /* The group is one flex item of the bar: the toolbar inside it lays the items out, and the bar's own gap stands between the path and it. */
+  .group {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  /* One item's box, whatever it holds: measured as a whole, so that the kit part inside it (a popover's trigger) and the ones drawn here are laid out alike. */
+  .slot {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+  }
+
+  /* An item: a 24 px target in the style of the panel's toggle (the same radius, hover and focus), holding a 16 px glyph and a caption 4 px apart. The box is the one the kit's quiet row command has, which is what a popover's trigger is, so that every item is as wide as
+     its words whatever it does: 4 px above and below, 12 px beside, in the bar's own type and colour. */
+  .item,
+  .slot > [data-ov-part='popover-trigger'] {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    box-sizing: border-box;
+    gap: var(--ov-spacing-4);
+    inline-size: auto;
+    block-size: 24px;
+    min-block-size: 24px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg-muted);
+    font: inherit;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  .item > svg,
+  .slot > [data-ov-part='popover-trigger'] > svg {
+    color: var(--ov-icon);
+  }
+
+  /* What a person can press fills on hover and when it is open and pressed, as the toggle does; an item that only shows something does neither. */
+  button.item:hover,
+  .slot > [data-ov-part='popover-trigger']:hover {
+    background-color: var(--ov-hover-toolbar);
+    color: var(--ov-fg);
+  }
+
+  button.item:active,
+  .slot > [data-ov-part='popover-trigger']:active {
+    background-color: var(--ov-pressed);
+    color: var(--ov-fg);
+  }
+
+  button.item[aria-expanded='true'],
+  .slot > [data-ov-part='popover-trigger'][aria-expanded='true'] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .item:focus-visible,
+  .slot > [data-ov-part='popover-trigger']:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The caption: the plugin's own words, in one line. It gives way with an ellipsis before the box does, so a long text never moves what is beside it. */
+  .text {
+    min-inline-size: 0;
+    max-inline-size: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A tone colours the glyph and the text, from the kit's own tokens: the visual tones are the brand hues, and a status role is its status ink. Neutral is the bar's own colour. */
+  .slot [data-tone] > svg {
+    color: currentcolor;
+  }
+
+  .slot [data-tone='orange'] {
+    color: var(--ov-brand-orange);
+  }
+
+  .slot [data-tone='green'] {
+    color: var(--ov-brand-green);
+  }
+
+  .slot [data-tone='blue'] {
+    color: var(--ov-brand-blue);
+  }
+
+  .slot [data-tone='purple'] {
+    color: var(--ov-brand-purple);
+  }
+
+  .slot [data-tone='pink'] {
+    color: var(--ov-brand-pink);
+  }
+
+  .slot [data-tone='red'] {
+    color: var(--ov-brand-red);
+  }
+
+  .slot [data-tone='teal'] {
+    color: var(--ov-brand-teal);
+  }
+
+  .slot [data-tone='healthy'] {
+    color: var(--ov-status-healthy);
+  }
+
+  .slot [data-tone='running'] {
+    color: var(--ov-status-running);
+  }
+
+  .slot [data-tone='progress'] {
+    color: var(--ov-status-progress);
+  }
+
+  .slot [data-tone='attention'] {
+    color: var(--ov-status-attention);
+  }
+
+  .slot [data-tone='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .slot [data-tone='stopped'] {
+    color: var(--ov-status-stopped);
+  }
+
+  .slot [data-tone='info'] {
+    color: var(--ov-status-info);
+  }
+
+  /* Busy: the glyph that starts the face turns, as the kit's popover trigger does, under the same two gates: the window's own motion setting and the system's. */
+  :where(:root:not([data-ov-motion='reduced'])) .item[data-busy='true'] > svg:first-child {
+    animation: spin 1.2s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .item[data-busy='true'] > svg:first-child {
+      animation: none;
+    }
+  }
+}

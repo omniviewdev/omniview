@@ -73,7 +73,7 @@
     outline-offset: -2px;
   }
 
-  /* The status items: the toggle is the only one. */
+  /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */
   .items {
     display: flex;
     flex: 0 0 auto;

@@ -1,2 +1,2 @@
-export { Popover } from './Popover';
-export type { PopoverProps, PopoverWidth } from './Popover';
+export { Popover, PopoverPanel } from './Popover';
+export type { PopoverPanelProps, PopoverProps, PopoverWidth } from './Popover';

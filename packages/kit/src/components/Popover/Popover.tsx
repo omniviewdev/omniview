@@ -102,21 +102,33 @@ function escape(event: KeyboardEvent, open: boolean, close: (restoreFocus: boole
   }
 }
 
-type PanelProps = {
+export type PopoverPanelProps = {
+  /** The panel's id: what its opener's `aria-controls` names. */
   readonly id: string;
+  /** Names the panel (a `dialog`). */
   readonly label: string;
+  /** The element the panel lines up with: its trigger, or any element that stands for what the panel is about. */
   readonly anchor: RefObject<HTMLElement | null>;
+  /** The panel's width in pixels; it is never wider than the window. */
   readonly width: number;
+  /** The edge of the anchor the panel lines up with: its start or its end. The panel opens below the anchor or above it, wherever there is room. */
   readonly align: 'start' | 'end';
+  /** The panel asks to go: Escape (`true`: the focus goes back to the opener) or a press or the focus elsewhere (`false`: it has gone where the person put it). */
   readonly onClose: (restoreFocus: boolean) => void;
+  /** The focus goes into the panel once it is placed. Default: yes. */
   readonly focus?: boolean | undefined;
   readonly onPointerEnter?: (() => void) | undefined;
   readonly onPointerLeave?: (() => void) | undefined;
   readonly children: ReactNode;
 };
 
-/** The panel: in the top layer, placed against its trigger once it is measured, drawn only then. */
-export function PopoverPanel({ id, label, anchor, width, align, onClose, focus = true, onPointerEnter, onPointerLeave, children }: PanelProps) {
+/**
+ * The panel of a popover with no trigger of its own: in the top layer, placed against an element the caller names once it is measured, drawn only then. It is what a `Popover` opens, for a surface that opens from somewhere else, as the choice of a
+ * menu does: the caller owns whether it is open, mounts it to open it and says what the person's Escape and a press elsewhere do (`onClose`). Props are closed: no `className`, no `style`.
+ * @category Overlays
+ * @icon message-square
+ */
+export function PopoverPanel({ id, label, anchor, width, align, onClose, focus = true, onPointerEnter, onPointerLeave, children }: PopoverPanelProps) {
   // The place is made again when what the panel holds changes its height: one that opens above its trigger keeps its lower edge on it.
   const [height, setHeight] = useState(0);
   const { popup, placement } = usePopup({

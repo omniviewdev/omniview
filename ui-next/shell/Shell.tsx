@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
+import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import { createTreeMemory } from './core/tree';
@@ -104,6 +105,12 @@ export type ShellProps = {
    */
   readonly statusItems?: ReactNode;
   /**
+   * What the host says of the items its bars draw (`chrome/types.ts`): the items plugins offer and the host adds, as the bar's own stores, with what a person can do with them (hide one, arrange the bar), and the component that draws them. The host reads that code
+   * after the window's first paint and only for a bar that has something to arrange, so the shell carries none of it: it seats what it is given and knows nothing of what the items are or where they come from. Absent, and while the host has nothing to give: the bars are
+   * as they were, with no item, no gap and no menu of their own.
+   */
+  readonly chrome?: ChromeBindings | undefined;
+  /**
    * How much of a tab's name its tab draws, for the strip of pages and the strip of sessions: the window's setting (Settings, Appearance, Tab labels), which the host reads and the shell never does. `full`, the default, is the title; `short` the
    * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
    */
@@ -114,7 +121,7 @@ export type ShellProps = {
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems, chrome, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -150,7 +157,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} items={statusItems} />
+        <StatusBar platform={platform} items={statusItems} chrome={chrome?.statusBar} />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}

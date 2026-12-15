@@ -12,6 +12,7 @@ import type { PointerEvent as PointerEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 import { RefCallback } from 'react';
+import { RefObject } from 'react';
 
 // @public
 export function AccessChip(input: AccessChipProps): JSX.Element;
@@ -360,6 +361,25 @@ export type ChoiceCardsProps = {
 export type ChoiceCardVisual = Pick<KindTileProps, 'icon' | 'tone'> & {
     readonly image?: string | undefined;
     readonly brand?: string | undefined;
+};
+
+// @public
+export function ChooserPanel(input: ChooserPanelProps): JSX.Element;
+
+// @public (undocumented)
+export type ChooserPanelProps = {
+    readonly label: string;
+    readonly columns: readonly ColumnChooserColumn[];
+    readonly layout?: DataTableLayout | undefined;
+    readonly onLayoutChange: (next: DataTableLayout) => void;
+    readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+    readonly disabledReason?: string | undefined;
+    readonly noun: string;
+    readonly hint?: string | undefined;
+    readonly reset?: {
+        readonly label: string;
+        readonly unchanged: string;
+    } | undefined;
 };
 
 // @public
@@ -3375,6 +3395,23 @@ export type PluginRoleValue = {
 
 // @public
 export function Popover(input: PopoverProps): JSX.Element;
+
+// @public
+export function PopoverPanel(input: PopoverPanelProps): JSX.Element;
+
+// @public (undocumented)
+export type PopoverPanelProps = {
+    readonly id: string;
+    readonly label: string;
+    readonly anchor: RefObject<HTMLElement | null>;
+    readonly width: number;
+    readonly align: 'start' | 'end';
+    readonly onClose: (restoreFocus: boolean) => void;
+    readonly focus?: boolean | undefined;
+    readonly onPointerEnter?: (() => void) | undefined;
+    readonly onPointerLeave?: (() => void) | undefined;
+    readonly children: ReactNode;
+};
 
 // @public (undocumented)
 export type PopoverProps = {
