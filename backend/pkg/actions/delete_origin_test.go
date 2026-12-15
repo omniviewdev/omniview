@@ -38,6 +38,8 @@ type wailsDeleteOriginFixture struct {
 	caller         context.Context
 	otherCaller    context.Context
 	replaceCaller  func() context.Context
+	replaceOther   func() context.Context
+	activity       *hostactivity.Service
 	prompt         chan struct{}
 	decision       chan bool
 	rechecks       atomic.Int32
@@ -56,7 +58,7 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
 	})
-	f := &wailsDeleteOriginFixture{prompt: make(chan struct{}, 1), decision: make(chan bool)}
+	f := &wailsDeleteOriginFixture{prompt: make(chan struct{}, 1), decision: make(chan bool), activity: activity}
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
 		f.prompt <- struct{}{}
@@ -103,6 +105,11 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	f.caller, f.otherCaller = call(first), call(other)
 	f.replaceCaller = func() context.Context {
 		replacement := &wailsDeleteOriginWindow{id: first.ID()}
+		registerNative(replacement)
+		return call(replacement)
+	}
+	f.replaceOther = func() context.Context {
+		replacement := &wailsDeleteOriginWindow{id: other.ID()}
 		registerNative(replacement)
 		return call(replacement)
 	}
