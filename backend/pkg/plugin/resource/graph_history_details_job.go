@@ -12,7 +12,7 @@ import (
 // The removal of older details is work of the loop that maintains the history, and runs in it, so that it never overlaps a step of
 // the deletion of old history: the history has one writer, and each step of either holds it. A person chooses it, and it takes
 // as long as the history needs, so it is paced as the deletion is, and it hands the loop back after a time of its own, so that the
-// retention and the size limit are kept while a removal of a very large history goes on.
+// retention is kept while a removal of a very large history goes on.
 //
 // The numbers come from a pass over the largest population of a history of ten million rows (176,000 Pods with 768,000
 // versions), measured on a machine that was in use:

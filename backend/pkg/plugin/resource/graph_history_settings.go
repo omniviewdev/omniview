@@ -14,7 +14,9 @@ type GraphHistorySettings interface {
 	NeighbourhoodDepth() int
 	// RetentionDays is how many days of history are kept.
 	RetentionDays() int
-	// MaxSizeBytes is the most the history may use, in bytes.
+	// MaxSizeBytes is the most the history may hold of one environment, in bytes: the cap the ingest gives the history for each environment it names, and
+	// which the history keeps by expiring the oldest history of an environment that holds more. An environment is one cluster or account, which a connection
+	// reads; two connections that read the same one share it.
 	MaxSizeBytes() int64
 	// Promptness is how soon the history commits what the host reports: the person's choice between a history that follows its
 	// resources as they change and a smaller one.

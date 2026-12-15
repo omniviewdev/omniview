@@ -31,7 +31,17 @@ type AdmitFunc func(ctx context.Context, operation string, location access.Locat
 // Option changes what a read reaches.
 type Option func(*options)
 
-type options struct{ targets []invocation.Target }
+type options struct {
+	targets []invocation.Target
+	size    bool
+}
+
+// WithSize asks [Hub.Info] to tell the size of what the history holds of the environments the connection reads. That size is the history's measure of the whole
+// environment: it includes what is recorded there of populations that the caller's reach leaves out, so that the answer would depend on what the caller may not
+// read. The host asks for it only for the person's own window, which is shown its own disk and no more than the whole history's usage; every other call is answered a zero size.
+func WithSize() Option {
+	return func(o *options) { o.size = true }
+}
 
 // WithTargets names connections that a read reaches besides the one its request names, which is read first: the call reads the union of what the caller may read
 // of them, in the order they are named, and says in its coverage which of them it did not read and why. A target may narrow its connection to one resource type. The
@@ -106,6 +116,8 @@ type call struct {
 	target    Target
 	// extra are the connections the read names besides the one of its request.
 	extra []invocation.Target
+	// size says that the call is to be told the size of the environments its reach holds (see [WithSize]).
+	size  bool
 	reach access.Reach
 	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
 	root    graphhistory.Ref
@@ -158,7 +170,7 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		option(&chosen)
 	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, reach: access.Reach{}, located: nil, bound: binding{},
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, size: chosen.size, reach: access.Reach{}, located: nil, bound: binding{},
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}

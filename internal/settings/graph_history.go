@@ -154,8 +154,8 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistorySize: {
 			ID:          settingGraphHistorySize,
-			Label:       "Size limit (MiB)",
-			Description: "The most disk the history may use, from 64 to 1048576. Over it, the oldest history is deleted first, even if it is newer than the days it is kept for.",
+			Label:       "Limit per connection (MiB)",
+			Description: "The most disk the history of one connection may use, from 64 to 1048576. Over it, the oldest history of that connection is deleted first, even if it is newer than the days it is kept for. Connections that read the same cluster or account share one history and one limit.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistorySizeMiB,
 			Validator: terminalWholeNumber("graph_history_size", "Enter a whole number of mebibytes from 64 to 1048576.",
@@ -334,8 +334,8 @@ func (r GraphHistoryReader) RetentionDays() int {
 	return days
 }
 
-// MaxSizeBytes is the size the recorded history may use, in bytes. A value that cannot be read, or is out of its bounds, is
-// the default.
+// MaxSizeBytes is the size that the history of one environment may hold, in bytes: the host gives it to the history as the cap of each environment, and the
+// history keeps to it. A value that cannot be read, or is out of its bounds, is the default.
 func (r GraphHistoryReader) MaxSizeBytes() int64 {
 	mebibytes, err := r.provider.GetInt(graphHistorySizeID)
 	if err != nil || mebibytes < minGraphHistorySizeMiB || mebibytes > maxGraphHistorySizeMiB {

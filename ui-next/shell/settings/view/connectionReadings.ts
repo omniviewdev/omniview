@@ -3,11 +3,11 @@ import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime
 import { useEffect, useState } from 'react';
 import type { ListedPlugin } from '../connectionsService';
 import { recordsConnection, type RecordedState } from '../model/recordedConnections';
-import { UNKNOWN, type ConnectionFigures } from './historyUsage';
+import { UNKNOWN, type ConnectionFigures, type ConnectionSize } from './historyUsage';
 import { cancelledWith, nothingRecorded, type AccessSource, type Nothing } from './recordedAccess';
 
-// What the Resource history page reads of the connections it lists, as the host says it: for each recorded connection its `Info` (whether recording comes to anything, and since when its history begins) and, while it is connected and
-// the host has named its environment, its catalog (how many live resources it reaches); and, once for the page, `Info` of the history as a whole (what it uses). Every call is cancelled when the page hides, the list changes or the page goes. A
+// What the Resource history page reads of the connections it lists, as the host says it: for each recorded connection its `Info` (whether recording comes to anything, since when its history begins, and how much it holds of what it may hold) and,
+// while it is connected and the host has named its environment, its catalog (how many live resources it reaches). Every call is cancelled when the page hides, the list changes or the page goes. A
 // call that fails marks nothing and says nothing: not knowing is not a claim. They are read once the list is drawn and again when the host says that what it records changed, never by the clock; a catalog that was read is not read again while
 // the page is open, and one that could not be read is asked for again then.
 
@@ -20,21 +20,16 @@ export const hostResources: ResourcesSource = async (plugin, connection, signal)
 /** How many calls of the host the page has in flight at once: a window of many connections asks for each of them, and the host answers a few at a time. */
 export const READ_AT_ONCE = 6;
 
-/** What the page reads of the history as a whole: what it uses, since when it holds it, and the time the host said so, which the days it holds are counted to. */
-export type Whole = { readonly used: number; readonly start: string; readonly at: number };
-
 export type Readings = {
   /** Why a recorded connection records nothing, for the ones that record nothing. */
   readonly nothing: ReadonlyMap<string, Nothing>;
   /** What each recorded connection holds, as far as the host says. */
   readonly figures: ReadonlyMap<string, ConnectionFigures>;
-  /** What the history as a whole uses, and since when it holds it; absent until the host says, and when it cannot. */
-  readonly whole: Whole | undefined;
 };
 
 const NO_NOTHING: ReadonlyMap<string, Nothing> = new Map();
 const NO_FIGURES: ReadonlyMap<string, ConnectionFigures> = new Map();
-export const NO_READINGS: Readings = { nothing: NO_NOTHING, figures: NO_FIGURES, whole: undefined };
+export const NO_READINGS: Readings = { nothing: NO_NOTHING, figures: NO_FIGURES };
 
 export const keyOf = (plugin: string, connection: string): string => `${plugin}\u0000${connection}`;
 
@@ -61,6 +56,15 @@ export async function inPool<Item, Answer>(items: readonly Item[], limit: number
 /** When a connection's history begins, as the host says it: only to a connection that is connected and reaches something of it. */
 const sinceOf = (info: GraphHistoryInfo): string | undefined => (info.available && info.recording?.connected === true && info.historyStart !== '' ? info.historyStart : undefined);
 
+/** How much the history holds of what a connection reads, and how much it may hold, as the host says it, and when it said so. The host tells it only to a connection that reaches something of the history and only to the person's own window, and says zero otherwise: zero is no figure. */
+const sizeOf = (info: GraphHistoryInfo, at: number): ConnectionSize | undefined => {
+  if (!info.available || info.recording?.connected !== true || (info.size.usedBytes === 0 && info.size.capBytes === 0)) {
+    return undefined;
+  }
+
+  return { used: info.size.usedBytes, cap: info.size.capBytes, over: info.size.overCap, at };
+};
+
 /** Whether the host can say what a connection reaches: it is connected and the host has named its environment. */
 const reachable = (info: GraphHistoryInfo): boolean => info.available && info.recording?.connected === true && info.recording.environment;
 
@@ -71,10 +75,9 @@ export function countedOf(catalog: GraphHistoryCatalog): Pick<ConnectionFigures,
 
 /** Whether two readings say the same, so that a reading that changes nothing draws nothing. */
 function same(a: Readings, b: Readings): boolean {
-  const figures = (x: ConnectionFigures | undefined, y: ConnectionFigures | undefined): boolean => x?.resources === y?.resources && x?.atLeast === y?.atLeast && x?.since === y?.since;
+  const figures = (x: ConnectionFigures | undefined, y: ConnectionFigures | undefined): boolean =>
+    x?.resources === y?.resources && x?.atLeast === y?.atLeast && x?.since === y?.since && x?.size?.used === y?.size?.used && x?.size?.cap === y?.size?.cap && x?.size?.over === y?.size?.over;
   return (
-    a.whole?.used === b.whole?.used &&
-    a.whole?.start === b.whole?.start &&
     a.nothing.size === b.nothing.size &&
     [...b.nothing].every(([key, why]) => a.nothing.get(key) === why) &&
     a.figures.size === b.figures.size &&
@@ -94,7 +97,7 @@ export type ReadingsInput = {
   readonly resources: ResourcesSource;
   /** What tells the page that the host's recording changed, so that it reads again and never by the clock. */
   readonly changes: GraphHistoryFollower;
-  /** The time in milliseconds, which the host's answer about the whole history is stamped with. */
+  /** The time in milliseconds, which the host's answer about how much a connection's history holds is stamped with. */
   readonly now: () => number;
 };
 
@@ -134,19 +137,15 @@ export function useReadings({ active, plugins, listing, record, access, resource
       };
 
       void (async () => {
-        const [whole, infos] = await Promise.all([
-          access('', '', signal).then(
-            (info) => (info.available ? { used: info.usage.usedBytes, start: info.usage.historyStart, at: now() } : undefined),
-            () => undefined,
-          ),
-          inPool(asked, READ_AT_ONCE, async ({ plugin, connection }) => access(plugin, connection, signal)),
-        ]);
+        const infos = await inPool(asked, READ_AT_ONCE, async ({ plugin, connection }) => access(plugin, connection, signal));
         if (signal.aborted) {
           return;
         }
 
+        const said = now();
         const nothing = new Map<string, Nothing>();
         const since = new Map<string, string | undefined>();
+        const sizes = new Map<string, ConnectionSize | undefined>();
         const connected: Array<(typeof asked)[number]> = [];
         asked.forEach(({ plugin, connection }, at) => {
           const info = infos[at];
@@ -161,6 +160,7 @@ export function useReadings({ active, plugins, listing, record, access, resource
           }
 
           since.set(key, sinceOf(info));
+          sizes.set(key, sizeOf(info, said));
           if (reachable(info) && !counted.has(key)) {
             connected.push({ plugin, connection });
           }
@@ -168,10 +168,10 @@ export function useReadings({ active, plugins, listing, record, access, resource
         const publish = (): void => {
           const figures = new Map<string, ConnectionFigures>();
           for (const [key, start] of since) {
-            figures.set(key, { ...UNKNOWN, ...counted.get(key), since: start });
+            figures.set(key, { ...UNKNOWN, ...counted.get(key), since: start, size: sizes.get(key) });
           }
 
-          const next: Readings = { nothing, figures, whole };
+          const next: Readings = { nothing, figures };
           setReadings((held) => (same(held, next) ? held : next));
         };
 

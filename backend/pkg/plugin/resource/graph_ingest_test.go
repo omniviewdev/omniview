@@ -67,6 +67,9 @@ type ingestSink struct {
 	broken  []string
 	stamp   graphhistory.Instant
 	levels  []graphhistory.Promptness
+	caps    []graphhistory.CapRequest
+	capped  map[graphhistory.Environment]int64
+	capErr  error
 	paceErr error
 
 	actionRows   []graphhistory.ActionRun
@@ -130,6 +133,42 @@ func (s *ingestSink) emit(event graphhistory.Event) {
 	handler := s.handler
 	s.mu.Unlock()
 	handler(event)
+}
+
+// SetCap notes the cap the ingest gave an environment, and keeps it unless the test made the history refuse it (see refuseCaps).
+func (s *ingestSink) SetCap(_ context.Context, request graphhistory.CapRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.caps = append(s.caps, request)
+	if s.capErr != nil {
+		return s.capErr
+	}
+	if s.capped == nil {
+		s.capped = make(map[graphhistory.Environment]int64)
+	}
+	s.capped[request.Environment] = request.Bytes
+	return nil
+}
+
+// refuseCaps makes the history answer err to every cap it is given, until it is told nil.
+func (s *ingestSink) refuseCaps(err error) {
+	s.mu.Lock()
+	s.capErr = err
+	s.mu.Unlock()
+}
+
+// capsGiven lists every cap the ingest gave the history, in the order it gave them, those the history refused included.
+func (s *ingestSink) capsGiven() []graphhistory.CapRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]graphhistory.CapRequest(nil), s.caps...)
+}
+
+// capHeld is the cap the history holds for an environment: the last that it took, and zero when it took none.
+func (s *ingestSink) capHeld(environment graphhistory.Environment) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.capped[environment]
 }
 
 // failNext makes the next frame of the kind answer err.
@@ -266,13 +305,21 @@ func (s *ingestSink) promptnesses() []graphhistory.Promptness {
 type ingestSettings struct {
 	enabled atomic.Bool
 	level   atomic.Value
+	maxSize atomic.Int64
 }
 
 func (s *ingestSettings) Active() bool                { return true }
 func (s *ingestSettings) Enabled(string, string) bool { return s.enabled.Load() }
 func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
 func (s *ingestSettings) RetentionDays() int          { return 30 }
-func (s *ingestSettings) MaxSizeBytes() int64         { return 1 << 30 }
+
+// MaxSizeBytes is the limit the test chose, a gibibyte until it chooses.
+func (s *ingestSettings) MaxSizeBytes() int64 {
+	if limit := s.maxSize.Load(); limit > 0 {
+		return limit
+	}
+	return 1 << 30
+}
 
 // Promptness is the level the test chose, live until it chooses.
 func (s *ingestSettings) Promptness() graphhistory.Promptness {

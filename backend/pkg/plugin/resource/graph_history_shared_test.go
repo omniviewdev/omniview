@@ -49,6 +49,10 @@ func (h *sharedHistory) EnsureEnvironment(ctx context.Context, spec graphhistory
 	return h.sink.EnsureEnvironment(ctx, spec)
 }
 
+func (h *sharedHistory) SetCap(ctx context.Context, request graphhistory.CapRequest) error {
+	return h.sink.SetCap(ctx, request)
+}
+
 // hold makes the snapshots of a type wait until the function it returns is called: a listing that began is then not taken by the history.
 func (h *sharedHistory) hold(typ string) func() {
 	gate := make(chan struct{})

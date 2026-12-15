@@ -55,18 +55,18 @@ export const GUIDE = {
   },
   usage: 'Size limit',
   usageRows: {
-    gauge: 'What the history uses of its size limit. Past the limit, the oldest history is deleted first.',
+    gauge: 'Size: what a connection’s history uses of its size limit, which is the limit of each connection. Past it, the oldest history of that connection is deleted first.',
     kept: 'The days the limit keeps, estimated from how much the history holds over the days it holds. Shown after two days.',
-    near: 'Near limit: the history is over 80% of its limit, or would reach it within 14 days at that rate.',
-    at: 'At limit: the oldest history is being deleted to stay under the limit.',
-    large: 'Large: a connection that holds over half the resources recorded, while the history is near its limit.',
+    near: 'Near limit: the connection’s history is over 80% of its limit, or would reach it within 14 days at that rate.',
+    at: 'At limit: the oldest history of the connection is being deleted to stay under the limit.',
+    over: 'Over limit: what the connection has now is more than its limit, and nothing older is left to delete. Raise the limit.',
     resources: 'Resources: how many a connection has now, and its share of all that are counted. Read while it is connected.',
     since: 'Since: the day the connection’s own history begins.',
-    size: 'The size of one connection’s history is not measured. Turn a connection off, or clear its history, to free room.',
+    size: 'Connections that read the same cluster or account share one history, and show the same size. Turn a connection off, or clear its history, to free room.',
   },
   disk: 'Free disk space',
   diskRows: {
-    deletes: 'The host deletes history past the days it is kept and past the size limit, a little at a time. The room that leaves is reused by what is recorded next.',
+    deletes: 'The host deletes history past the days it is kept, a little at a time, and the history deletes the oldest of a connection past its size limit. The room that leaves is reused by what is recorded next.',
   },
   diskNotes: {
     compact: 'Compacting gives it back to the disk. It needs free disk space of up to twice the size of the history’s file, can take minutes, and pauses recording while it runs.',
@@ -300,20 +300,20 @@ export const RECORD = {
   chosen: { label: 'Chosen', tip: 'Only chosen' },
 } as const;
 
-/** How full the history is, and what each connection holds: numbers and marks, and no sentence. A tip is a name of at most three words, and the sentences are the guide's. */
+/** How full each connection's history is, and what it holds: numbers and marks, and no sentence. A tip is a name of at most three words, and the sentences are the guide's. */
 export const USAGE = {
-  /** The name of the meter, and of the line it stands on. */
-  meter: 'Size limit',
+  /** The name of the meter of a connection's history against its size limit, and of the figure when the host sets no limit. */
+  size: 'Size',
   used: 'Used',
   near: 'Near limit',
   at: 'At limit',
+  over: 'Over limit',
   /** The tip of the days the limit keeps. */
   kept: 'Days kept',
   resources: 'Resources',
   since: 'Since',
   /** The share of the resources that are counted, beside the count. */
   share: 'Share',
-  large: 'Large',
   /** The dash of a figure the host does not say: a connection that is not connected has no count and no start. */
   notKnown: 'Not known',
 } as const;

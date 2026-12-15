@@ -18,7 +18,6 @@ type Held = {
   record?: string | undefined;
   enabled?: boolean | undefined;
   noticed?: boolean | undefined;
-  limit?: number | undefined;
 };
 
 function hostWith(initial: Held) {
@@ -34,7 +33,6 @@ function hostWith(initial: Held) {
         setting('connections', 'text', 'Recorded connections', '', held.connections),
         ...(held.excluded === undefined ? [] : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
         ...(held.noticed === undefined ? [] : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
-        ...(held.limit === undefined ? [] : [setting('maxSizeMiB', 'integer', 'Size limit (MiB)', '', held.limit)]),
       ]),
     },
   });
@@ -161,22 +159,22 @@ describe('what the mode records', () => {
 });
 
 describe('the store of the lists', () => {
-  it('reads the mode and both lists, the switch of the whole history, the notice and the size limit', async () => {
-    const host = hostWith({ connections: EAST, excluded: WEST, record: 'all', enabled: true, noticed: false, limit: 2048 });
+  it('reads the mode and both lists, the switch of the whole history and the notice', async () => {
+    const host = hostWith({ connections: EAST, excluded: WEST, record: 'all', enabled: true, noticed: false });
     const store = createRecordedStore(host.client);
     expect(store.getSnapshot().phase).toBe('loading');
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'all', chosen: [entry('acme', 'east')], excluded: [entry('acme', 'west')], on: true, noticed: false, limitMiB: 2048 });
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'all', chosen: [entry('acme', 'east')], excluded: [entry('acme', 'west')], on: true, noticed: false });
   });
 
-  it('is `chosen` for a host that declares no mode, which is the only way such a host records, and not told of the notice or the limit it cannot keep', async () => {
+  it('is `chosen` for a host that declares no mode, which is the only way such a host records, and not told of the notice it cannot keep', async () => {
     const store = createRecordedStore(hostWith({ connections: EAST }).client);
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'chosen', chosen: [entry('acme', 'east')], excluded: [], on: true, noticed: true, limitMiB: undefined });
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'chosen', chosen: [entry('acme', 'east')], excluded: [], on: true, noticed: true });
   });
 
   it('is failed for a mode it does not know, and for a list it cannot read', async () => {

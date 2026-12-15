@@ -34,6 +34,21 @@ type Usage struct {
 	HistoryStart Instant `json:"historyStart"`
 }
 
+// Size says how much the history holds of the environments that a connection reads, and how much it may hold of them: what the history measures of each, added up for
+// the connection. The person's size limit is the cap of every environment, so a connection that reads one environment may hold that limit, and one that reads two
+// may hold twice it. It is the connection's own: a connection that reads the same environment as another reads the same size, and no environment the connection does not read
+// is counted.
+type Size struct {
+	// UsedBytes is what the history holds of the environments the connection reads, by the history's own measure: their versions and the details of them, their
+	// relationships, their keys and the identities of their resources. It is a measure of the recorded graph and not of a file, and it falls when history expires.
+	UsedBytes int64 `json:"usedBytes"`
+	// CapBytes is the most those environments may hold together, and zero when one of them has no cap.
+	CapBytes int64 `json:"capBytes"`
+	// OverCap is true when one of the environments holds more than its cap and has nothing left to expire to come under it: what is left is the live state of the
+	// connection, which a cap never deletes. It is false while an expiry for a cap is still under way.
+	OverCap bool `json:"overCap"`
+}
+
 // Setting is one setting the history runs with, for a person to read.
 type Setting struct {
 	Name  string `json:"name"`
@@ -64,8 +79,11 @@ type Info struct {
 	Reason    Reason `json:"reason,omitempty"`
 	// Version names the implementation and the layout of what it keeps.
 	Version string `json:"version,omitempty"`
-	// Usage says how large the history is.
+	// Usage says how large the history is, as a whole.
 	Usage Usage `json:"usage"`
+	// Size says how much the history holds of the connection the request names, and how much it may hold. It is zero when the request names none, and for a
+	// connection that reaches nothing.
+	Size Size `json:"size"`
 	// HistoryStart is the earliest instant the history answers for the connection the request names, and empty when the request names none or nothing has
 	// been recorded for it.
 	HistoryStart Instant `json:"historyStart"`

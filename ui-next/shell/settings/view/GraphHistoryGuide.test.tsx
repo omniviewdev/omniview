@@ -29,11 +29,11 @@ describe('GraphHistoryGuide', () => {
     // The two modes and every mark of the size limit: what the page draws as a name or a number is said here, with the thresholds it uses.
     expect(said.getByText(/^All: every connection is recorded while it is connected/)).toBeInTheDocument();
     expect(said.getByText(/^Chosen: only the connections you turn on/)).toBeInTheDocument();
-    for (const mark of ['Near limit:', 'At limit:', 'Large:', 'Resources:', 'Since:']) {
+    for (const mark of ['Near limit:', 'At limit:', 'Over limit:', 'Resources:', 'Since:']) {
       expect(said.getByText(new RegExp(`^${mark}`)), mark).toBeInTheDocument();
     }
 
-    expect(said.getByText(/^The size of one connection’s history is not measured/)).toBeInTheDocument();
+    expect(said.getByText(/^Connections that read the same cluster or account share one history/)).toBeInTheDocument();
     expect(said.getByText(/recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out\./)).toBeInTheDocument();
     expect(said.getByText(/including what other connections to the same system recorded and what was recorded before its own access began\./)).toBeInTheDocument();
     for (const state of [

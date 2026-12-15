@@ -11,9 +11,9 @@ import type { GraphHistoryClearClient } from './clearClient';
 import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
 import { hostResources, keyOf, useReadings, type ResourcesSource } from './connectionReadings';
 import { hostChanges } from './historySignal';
-import { historyFigures, isLarge, shareOf, totalResources, type ConnectionFigures } from './historyUsage';
-import { CONNECTIONS, RECORD, SECTION, USAGE } from './historyWords';
-import { RowFigures, UsageGauge } from './UsageFigures';
+import { historyFigures, shareOf, totalResources, type ConnectionFigures } from './historyUsage';
+import { CONNECTIONS, RECORD, SECTION } from './historyWords';
+import { RowFigures, SizeMark } from './UsageFigures';
 import { hostAccess, type AccessSource, type Nothing } from './recordedAccess';
 import styles from './GraphHistoryConnections.module.css';
 
@@ -22,8 +22,8 @@ import styles from './GraphHistoryConnections.module.css';
 // turned on is recorded from its next connect, or at once when it is connected. The list says no sentence: a state of it is a mark or a state screen of a few words, and what recording is and how far a connection's access reaches is in the page's guide.
 // A recorded connection that records nothing is marked as the Graph page marks it ("No access", "Can't record"), since its switch would say the opposite of what the host does.
 //
-// What the history holds is drawn above the list and in each row (`UsageFigures.tsx`): the size it uses of its limit, with a mark when it is near it, and for each recorded connection the live resources it has and the day its history begins. Those are read
-// once the list is drawn, with the marks of a connection that records nothing: `connectionReadings.ts` says what is asked of the host (one `Info` for each recorded connection and for the history as a whole, and a catalog for each one that is connected), and
+// What each connection's history holds is drawn in its row (`UsageFigures.tsx`): the size it uses of its limit, with a mark when it is near it, at it or over it, the live resources the connection has and the day its history begins. Those are read
+// once the list is drawn, with the marks of a connection that records nothing: `connectionReadings.ts` says what is asked of the host (one `Info` for each recorded connection, and a catalog for each one that is connected), and
 // never holds the list: the rows and their switches are there whatever the host answers, and the calls are cancelled when the window hides, the list changes or the page goes. A row whose history the host knows, recording on or off, has a small control that opens its menu,
 // where Clear history is: the control, the line under the row, the confirm dialogs and the mark of a lost record are `useClearing`'s.
 
@@ -103,7 +103,7 @@ function Editor({
 }) {
   const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { phase, mode, chosen, excluded, on: historyOn, limitMiB } = state;
+  const { phase, mode, chosen, excluded, on: historyOn } = state;
   const [listed, setListed] = useState<ListedState>({ phase: 'loading' });
   const [serial, setSerial] = useState(0);
   const [pending, setPending] = useState<string>();
@@ -183,8 +183,7 @@ function Editor({
   /** The mark of a row whose last change could not be saved: its words are the host's. */
   const failed = (key: string) => (problem?.key === key ? <Badge icon="status-error" tone="error" label={CONNECTIONS.saveFailed} detail={problem.text} /> : null);
 
-  // What the history holds: its size against its limit, and for each recorded connection the resources it has, as a share of the largest. Nothing is drawn of what the host does not say.
-  const gauge = historyOn && readings.whole !== undefined && limitMiB !== undefined ? historyFigures(readings.whole.used, limitMiB, readings.whole.start, readings.whole.at) : undefined;
+  // What each recorded connection holds: its history against its limit, and the resources it has, as a share of the largest. Nothing is drawn of what the host does not say.
   const figures = historyOn ? readings.figures : NO_FIGURES;
   const counted = [...figures.values()].filter((held) => held.resources !== undefined);
   const total = totalResources(counted);
@@ -249,7 +248,6 @@ function Editor({
           />
         </span>
       </div>
-      {gauge === undefined ? null : <UsageGauge figures={gauge} />}
       {clearing.notice}
       {rows.plugins.length === 0 && unlisted.length === 0 && clearing.removed.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
       {rows.plugins.map(({ plugin, connections: held }) => (
@@ -263,14 +261,15 @@ function Editor({
               const why = on ? readings.nothing.get(key) : undefined;
               const numbers = on ? figures.get(key) : undefined;
               const share = shareOf(numbers?.resources, total);
+              const held = numbers?.size === undefined ? undefined : historyFigures(numbers.size, numbers.since ?? '');
               return (
                 <li key={id} className={styles.row}>
                   <Text data-ov-prose="data">{name}</Text>
                   <span className={styles.end}>
-                    {gauge !== undefined && numbers !== undefined && isLarge(share, gauge.level, counted.length) ? <Badge icon="status-warning" tone="warning" label={USAGE.large} data-settings-part="large" /> : null}
+                    <SizeMark held={held} />
                     {why === undefined ? null : <RecordsNothing why={why} />}
                     {failed(key)}
-                    {numbers === undefined ? null : <RowFigures figures={numbers} share={share} largest={largest} />}
+                    {numbers === undefined ? null : <RowFigures figures={numbers} share={share} largest={largest} held={held} />}
                     {clearing.menu(plugin, id, name)}
                     <Toggle label={CONNECTIONS.toggle(name)} checked={on} disabledReason={blocked} onCheckedChange={(next) => {
                       void record(plugin, id, next);

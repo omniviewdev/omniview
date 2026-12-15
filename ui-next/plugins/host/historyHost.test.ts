@@ -416,7 +416,7 @@ describe('what the handle tells of the history', () => {
     window.asked[0]?.answer.resolve({
       available: true,
       version: 'implementation 10',
-      usage: { fileBytes: 10, logBytes: 1, usedBytes: 11, freeBytes: 100, historyStart: '5' },
+      usage: { fileBytes: 10, logBytes: 1, usedBytes: 11, freeBytes: 100, historyStart: '5' }, size: { usedBytes: 0, capBytes: 0, overCap: false },
       historyStart: '5',
       settings: [{ name: 'path', value: '/somewhere/private' }],
       neighbourhoodDepth: 2,
@@ -436,7 +436,7 @@ describe('what the handle tells of the history', () => {
     window.asked[0]?.answer.resolve({
       available: true,
       version: 'implementation 10',
-      usage: { fileBytes: 10, logBytes: 1, usedBytes: 11, freeBytes: 100, historyStart: '5' },
+      usage: { fileBytes: 10, logBytes: 1, usedBytes: 11, freeBytes: 100, historyStart: '5' }, size: { usedBytes: 0, capBytes: 0, overCap: false },
       historyStart: '5',
       settings: [],
       neighbourhoodDepth: 2,
@@ -451,7 +451,7 @@ describe('what the handle tells of the history', () => {
     const handle = must(window.handle());
     const read = handle.info();
     await flush();
-    window.asked[0]?.answer.resolve({ available: false, reason: 'file', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '', settings: [], neighbourhoodDepth: 0 } as never);
+    window.asked[0]?.answer.resolve({ available: false, reason: 'file', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false }, historyStart: '', settings: [], neighbourhoodDepth: 0 } as never);
 
     expect(await read).toEqual({ available: false, reason: 'file', historyStart: '', neighbourhoodDepth: 0 });
   });

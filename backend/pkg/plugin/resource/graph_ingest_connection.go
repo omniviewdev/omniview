@@ -104,6 +104,18 @@ func (c *ingestConnection) forgetEnvironments() {
 	c.wake()
 }
 
+// environmentHandles returns the handle of each environment the sink gave the connection, which is the environments that it has named and that the history has
+// not forgotten.
+func (c *ingestConnection) environmentHandles() []graphhistory.Environment {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	handles := make([]graphhistory.Environment, 0, len(c.environments))
+	for _, handle := range c.environments {
+		handles = append(handles, handle)
+	}
+	return handles
+}
+
 // running returns the sources the connection holds.
 func (c *ingestConnection) running() []*ingestSource {
 	c.mu.Lock()
@@ -217,7 +229,9 @@ type ingestEnvironment struct {
 }
 
 // ensureEnvironments names the environments of the types of the plan to the sink, once for each: types that declare the
-// same environment share one. It answers the handle of each type.
+// same environment share one. It answers the handle of each type. An environment that is new to the connection is given its size cap before anything is
+// written into it, and a connection that cannot have the cap given records nothing into the environment until it can: the plan is tried again, as when the
+// sink does not take the environment.
 func (c *ingestConnection) ensureEnvironments(plan ingestPlan) (map[string]graphhistory.Environment, error) {
 	var groups []*ingestEnvironment
 	member := make(map[string]*ingestEnvironment, len(plan.types))
@@ -250,9 +264,20 @@ func (c *ingestConnection) ensureEnvironments(plan ingestPlan) (map[string]graph
 			if handle, err = c.ingest.sink.EnsureEnvironment(c.ctx, spec); err != nil {
 				return nil, err
 			}
+			// The handle is held while the cap is given, so that a change of the limit that comes meanwhile gives its cap to this environment too.
 			c.mu.Lock()
 			c.environments[key] = handle
 			c.mu.Unlock()
+			if err = c.ingest.capEnvironment(c.ctx, handle); err != nil {
+				c.mu.Lock()
+				delete(c.environments, key)
+				c.mu.Unlock()
+				// An environment that the history does not hold, because it is being cleared, has no cap to give: it is named again when the clearing is
+				// over, and no source writes into it before.
+				if !errors.Is(err, graphhistory.ErrNotFound) {
+					return nil, err
+				}
+			}
 		}
 		group.handle = handle
 	}

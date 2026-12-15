@@ -167,11 +167,10 @@
 // kept with the history, and survives Close and the opening of the history again. It counts the recorded graph of the environment ([EnvironmentUsage.UsedBytes]), and
 // not its action runs, which have a journal and an age of their own, nor the coverage of its populations, which an expiry keeps.
 //
-// The cap of an environment is the history's, and the size limit of the whole history is the host's. The host keeps its own trim, which reads [Usage] and, over its limit,
-// asks [Maintenance.Expire] for a horizon that expires the oldest share of every environment together, one that has no cap or is within its own included. It stays the host's
-// until the caps of the history replace it, and until then it is the known exception to the rule that no other environment is touched. [Info.Environments], like
-// [Info.Horizons], lists an environment only while the history holds it for a read, which it does not while a pass of [Maintenance.Clear] clears it, and the host tells a connection
-// the usage of an environment, as it tells its horizon, only while the connection reaches a population of it.
+// The size of the history is the history's, one environment at a time: the host gives it the size the person allows each environment, as the cap of that environment, and measures and
+// expires nothing for it. The host asks [Maintenance.Expire] for a horizon by age alone, so the cap of an environment is the only thing that expires its history for its size, and no environment
+// loses history to the size of another. [Info.Environments], like [Info.Horizons], lists an environment only while the history holds it for a read, which it does not while a pass of
+// [Maintenance.Clear] clears it, and the host tells a connection the usage of the environments it reads, as it tells its horizon, only while the connection reaches a population of them.
 //
 // # What a statement answers
 //
