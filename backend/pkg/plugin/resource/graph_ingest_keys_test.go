@@ -87,6 +87,14 @@ func (f *recordingFeed) End(source graphextract.KeySource, unit string, complete
 	f.note(feedCall{kind: "end", source: source, unit: unit, complete: complete, listed: listed})
 }
 
+func (f *recordingFeed) EndPoll(source graphextract.KeySource, whole bool, listed time.Time) {
+	f.note(feedCall{kind: "endPoll", source: source, complete: whole, listed: listed})
+}
+
+func (f *recordingFeed) FailPoll(source graphextract.KeySource) {
+	f.note(feedCall{kind: "failPoll", source: source})
+}
+
 func (f *recordingFeed) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
 	f.note(feedCall{kind: "update", source: source, unit: unit, members: upserts, gone: removes})
 }

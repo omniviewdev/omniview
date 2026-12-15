@@ -574,8 +574,13 @@ type KeyFeed interface {
 	Begin(source KeySource, unit string)
 	// Part adds members of the listing.
 	Part(source KeySource, unit string, members []KeyMember)
-	// End ends the listing, at the time of the host that the listing was made. complete says that it was exhaustive: the members that no part named are gone.
+	// End ends the listing of a unit of an update source. complete says that the members of this unit that no part named are gone.
 	End(source KeySource, unit string, complete bool, listed time.Time)
+	// EndPoll ends all units of one poll together, even when there were none. A whole poll enumerated the type without uncertainty,
+	// so it also closes members of scopes that no longer appear. The history's per-unit completeness is independent of this.
+	EndPoll(source KeySource, whole bool, listed time.Time)
+	// FailPoll reports a failed poll, even when opening the session failed before the first unit began. No absence is a deletion.
+	FailPoll(source KeySource)
 	// Update tells the members that appeared or changed and the members that were removed.
 	Update(source KeySource, unit string, upserts []KeyMember, removes []KeyGone)
 	// Reset says that the source stopped observing the unit, and why. What the feed holds stays as the last that was seen.

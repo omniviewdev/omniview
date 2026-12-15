@@ -41,6 +41,7 @@ type modelCell struct {
 	polled  bool
 	units   map[string]*modelUnit
 	members map[modelName]*modelResource
+	last    modelUnit
 }
 
 type modelType struct{ connection, typ string }
@@ -72,7 +73,28 @@ func (c *modelCell) unit(name string) *modelUnit {
 	return c.units[name]
 }
 
-func (c *modelCell) put(u *modelUnit, unit string, in graphextract.KeyMember) {
+// A unit has no identity of its own after its last key is gone and no listing is open. The result of the last list belongs to the type.
+func (c *modelCell) prune() {
+	for unit, u := range c.units {
+		if u.listing {
+			continue
+		}
+		held := false
+		for _, resource := range c.members {
+			if resource.unit == unit {
+				held = true
+				break
+			}
+		}
+		if !held {
+			delete(c.units, unit)
+		}
+	}
+}
+
+func (c *modelCell) put(unit string, in graphextract.KeyMember) {
+	defer c.prune()
+	u := c.unit(unit)
 	name := modelName{scope: in.Scope, name: in.Name}
 	keys := make(map[modelKey]bool)
 	for _, k := range in.Keys {
@@ -101,9 +123,8 @@ func (m *model) begin(source graphextract.KeySource, unit string) {
 
 func (m *model) part(source graphextract.KeySource, unit string, members []graphextract.KeyMember) {
 	if c := m.claim(source, false); c != nil {
-		u := c.unit(unit)
 		for _, in := range members {
-			c.put(u, unit, in)
+			c.put(unit, in)
 		}
 	}
 }
@@ -122,32 +143,38 @@ func (m *model) end(source graphextract.KeySource, unit string, complete bool, l
 		}
 	}
 	u.listing, u.indexed, u.failed, u.whole, u.listedAt = false, true, false, complete, listed
+	c.last = *u
+	c.prune()
 }
 
 func (m *model) update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
 	if c := m.claim(source, false); c != nil {
-		u := c.unit(unit)
 		for _, in := range upserts {
-			c.put(u, unit, in)
+			c.put(unit, in)
 		}
 		for _, gone := range removes {
 			delete(c.members, modelName{scope: gone.Scope, name: gone.Name})
 		}
+		c.prune()
 	}
 }
 
 func (m *model) reset(source graphextract.KeySource, unit string, reason graphhistory.ResetReason) {
 	c := m.claim(source, false)
-	if c == nil || c.units[unit] == nil {
+	if c == nil {
 		return
 	}
 	u := c.units[unit]
-	switch {
-	case u.listing:
-		u.listing, u.failed = false, true
-	case u.indexed && !u.failed && reason != graphhistory.ResetStopped:
-		u.failed = true
+	if u == nil {
+		if c.last.indexed && reason != graphhistory.ResetStopped {
+			c.last.failed = true
+		}
+		return
 	}
+	if u.listing || (u.indexed && !u.failed && reason != graphhistory.ResetStopped) {
+		u.listing, u.failed, c.last.failed = false, true, true
+	}
+	c.prune()
 }
 
 func (m *model) forget(source graphextract.KeySource) {
@@ -158,8 +185,8 @@ func (m *model) forget(source graphextract.KeySource) {
 
 // state is what the model says of a type.
 func (c *modelCell) state() (Phase, time.Time, bool) {
-	listing, failed, indexed, whole := false, false, false, true
-	var listedAt time.Time
+	listing, failed, indexed, whole := false, c.last.failed, c.last.indexed, c.last.whole
+	listedAt := c.last.listedAt
 	for _, u := range c.units {
 		listing, failed = listing || u.listing, failed || u.failed
 		if u.indexed {

@@ -50,6 +50,8 @@ func DefaultLimits() Limits {
 // to grow, rounded as the allocator rounds, and a text at its length and the record that names it. They are not measured on each call: BenchmarkLinksIndex reports what the process holds
 // for what the index says it holds, and a test keeps them from drifting below the size of the records.
 const (
+	// costUnit is a unit and its entry in the cell's map, besides the bytes of its name.
+	costUnit = 160
 	// costResource is the record of a resource, with its entry in the map that finds it by name and its place in the list of its unit. The name is added at its length.
 	costResource = 144
 	// costKey is the entry of a resource for one of its keys and the entry of the value for the resource.

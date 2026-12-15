@@ -3,6 +3,7 @@ package resource
 import (
 	"cmp"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,12 +24,14 @@ import (
 // ingestLinks is what the ingest holds of the live key index it keeps current.
 type ingestLinks struct {
 	index atomic.Pointer[links.Index]
+	// switchMu serializes changes of the global switch while the retiring sessions are being forgotten.
+	switchMu sync.Mutex
 	// refreshes spaces the lists that a refresh, or a read that found a type stale, asks a connection for.
 	refreshes *links.Throttle
 }
 
 func newIngestLinks() ingestLinks {
-	return ingestLinks{index: atomic.Pointer[links.Index]{}, refreshes: links.NewThrottle(links.RefreshInterval)}
+	return ingestLinks{index: atomic.Pointer[links.Index]{}, switchMu: sync.Mutex{}, refreshes: links.NewThrottle(links.RefreshInterval)}
 }
 
 // SetLinks gives the ingest the host's live key index: it is made the feed of keys (see [GraphIngest.SetKeyFeed]), so that every type that declares keys is followed for them whether or not
@@ -41,6 +44,25 @@ func (g *GraphIngest) SetLinks(index *links.Index) {
 	}
 	g.linkIndex.index.Store(index)
 	g.SetKeyFeed(index)
+}
+
+// applyLinkSwitch closes registration before forgetting the index. A planner already reading a catalog cannot issue another session
+// while the switch is off, and frames already in flight cannot repopulate the index. The planners own the final resets and cleanup.
+func (g *GraphIngest) applyLinkSwitch() {
+	g.linkIndex.switchMu.Lock()
+	defer g.linkIndex.switchMu.Unlock()
+	off := !g.settings.Active()
+	g.mu.Lock()
+	g.keys.off = off
+	through := g.keys.sessions
+	g.mu.Unlock()
+	if !off {
+		return
+	}
+	if index := g.linkIndex.index.Load(); index != nil {
+		index.ForgetAll(through)
+	}
+	g.each(func(source *ingestSource) { source.cancel() })
 }
 
 // GraphRefreshOutcome says what a request to list the keys of a connection again did.
@@ -77,13 +99,15 @@ func (g *GraphIngest) RefreshLinks(pluginID, connection string) GraphRefreshLink
 // interval for the whole connection, whoever asks; a request that comes before the interval is over is refused, and says when it may come again.
 func (g *GraphIngest) relistKeys(pluginID, connection string, onlyStale bool) GraphRefreshLinksResult {
 	none := GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}
-	if g == nil {
+	if g == nil || !g.settings.Active() {
 		return none
 	}
 	held := g.connection(pluginID, connection)
 	if held == nil {
 		return none
 	}
+	held.refreshMu.Lock()
+	defer held.refreshMu.Unlock()
 	now := g.clock.Now()
 	index := g.linkIndex.index.Load()
 	var idle []*ingestSource
@@ -98,7 +122,14 @@ func (g *GraphIngest) relistKeys(pluginID, connection string, onlyStale bool) Gr
 		}
 	}
 	if len(idle) > 0 {
+		// Retirement forgets the throttle under this same lock. A selection made before a disconnect must not spend the next connection's interval.
+		g.mu.Lock()
+		if g.connections[held.key] != held || g.keys.off || g.stopped {
+			g.mu.Unlock()
+			return none
+		}
 		retry, taken := g.linkIndex.refreshes.Take(pluginID, connection, now)
+		g.mu.Unlock()
 		switch {
 		case taken:
 			for _, source := range idle {
@@ -147,7 +178,7 @@ func (g *GraphIngest) LinkIndexing(pluginID, connection string, person bool) Gra
 	var none GraphLinkIndexing
 	index := g.linkIndex.index.Load()
 	held := g.connection(pluginID, connection)
-	if held == nil || index == nil {
+	if held == nil || index == nil || !g.settings.Active() {
 		return none
 	}
 	sources := held.running()

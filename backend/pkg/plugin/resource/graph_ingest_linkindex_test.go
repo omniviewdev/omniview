@@ -8,15 +8,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -63,6 +64,196 @@ func requireNoOpen(t *testing.T, rig *ingestRig, why string) {
 			return
 		}
 	}
+}
+
+func TestLinkIndexIsEmptyAndStopsReadingWhileHistoryIsOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, index := newLinksRig(t)
+		rig.settings.inactive.Store(true)
+		rig.ingest.connectionReady("p1", "conn-1")
+		synctest.Wait()
+		held := rig.ingest.connection("p1", "conn-1")
+		require.Empty(t, held.running())
+		require.Empty(t, rig.provider.opens)
+
+		rig.settings.enabled.Store(false)
+		rig.settings.inactive.Store(false)
+		rig.ingest.SettingsChanged()
+		open := rig.open(t, "gadgets")
+		polledSnapshot(open, resourcev2.EnumerationExhausted, ingestObservation(open, "g", "", keyedBody(map[string]string{"groups": groupA}), nil))
+		synctest.Wait()
+		require.Len(t, groupHits(index, groupA), 1, "a left-out connection still contributes in memory")
+		require.Empty(t, rig.sink.all())
+		old := polledSource(t, rig).keySource()
+
+		rig.settings.inactive.Store(true)
+		rig.ingest.SettingsChanged()
+		assert.Empty(t, index.States(nil), "the switch forgets every cell before it returns")
+		index.Begin(old, "")
+		assert.Empty(t, index.States(nil), "an in-flight frame cannot repopulate the index")
+		assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+		synctest.Wait()
+		assert.Empty(t, held.running())
+		assert.Empty(t, groupHits(index, groupA))
+
+		rig.settings.inactive.Store(false)
+		rig.ingest.SettingsChanged()
+		open = rig.open(t, "gadgets")
+		polledSnapshot(open, resourcev2.EnumerationExhausted, ingestObservation(open, "g", "", keyedBody(map[string]string{"groups": groupB}), nil))
+		synctest.Wait()
+		assert.Len(t, groupHits(index, groupB), 1)
+	})
+}
+
+func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := polledRig(t)
+		index := links.New(links.DefaultLimits())
+		t.Cleanup(index.Close)
+		rig.ingest.SetLinks(index)
+		rig.provider.declareKeys("r1", map[string][]link.KeyField{"gadgets": {{Kind: link.KindAWSVPCID, Path: "spec.groups", Relationship: "uses"}}}, nil, nil)
+		catalog := rig.provider.CatalogFunc
+		rig.provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			result, err := catalog(ctx, req)
+			regions := []string{"east"}
+			for i := range result.Types {
+				typ := &result.Types[i]
+				if typ.Type != "gadgets" {
+					continue
+				}
+				typ.IdentityDimensions, typ.QueryDimensions = ingestDimensions([]string{"region", "zone"}), ingestDimensions([]string{"region", "zone"})
+				for j := range typ.Capabilities {
+					typ.Capabilities[j].Scope = resourcev2.QueryScope{
+						{Dimension: "region", Match: resourcev2.ScopeOneOf, Values: &regions}, {Dimension: "zone", Match: resourcev2.ScopeAny},
+					}
+				}
+			}
+			return result, err
+		}
+		rig.ingest.connectionReady("p1", "conn-1")
+		list := func(enumeration string, groups ...string) {
+			open := rig.open(t, "gadgets")
+			var observations []resourcev2.SourceObservation
+			for _, group := range groups {
+				row := ingestObservation(open, "g", "", keyedBody(map[string]string{"groups": group}), nil)
+				row.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "region", Value: "east"}, {Dimension: "zone", Value: group}}
+				observations = append(observations, row)
+			}
+			polledSnapshot(open, enumeration, observations...)
+			synctest.Wait()
+		}
+		refresh := func() {
+			rig.clock.move(links.RefreshInterval)
+			require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+		}
+		list(resourcev2.EnumerationExhausted, groupA, groupB)
+		require.Len(t, groupHits(index, groupA), 1)
+		ends := rig.sink.of("end", "gadgets")
+		require.Len(t, ends, 2)
+		assert.False(t, ends[0].complete, "history never closes a member-scope population by absence")
+		assert.True(t, mustState(t, index, "gadgets").Whole)
+
+		refresh()
+		list(resourcev2.EnumerationPartial, groupB)
+		assert.Len(t, groupHits(index, groupA), 1)
+		assert.False(t, mustState(t, index, "gadgets").Whole)
+		refresh()
+		list(resourcev2.EnumerationExhausted, groupB)
+		assert.Empty(t, groupHits(index, groupA))
+		assert.Len(t, groupHits(index, groupB), 1)
+		refresh()
+		list(resourcev2.EnumerationExhausted)
+		assert.Empty(t, groupHits(index, groupB))
+		state := mustState(t, index, "gadgets")
+		assert.Equal(t, links.Indexed, state.Phase)
+		assert.True(t, state.Whole)
+		assert.Equal(t, rig.clock.Now(), state.ListedAt)
+	})
+}
+
+// idleLinkSource registers a source without a poll goroutine, so the test controls the exact point of a hand-off or disconnect.
+func idleLinkSource(t *testing.T, g *GraphIngest) *ingestSource {
+	t.Helper()
+	key := ingestConnectionKey{pluginID: "p1", connection: "conn-1"}
+	held := g.newConnection(key)
+	t.Cleanup(held.cancel)
+	g.connections[key] = held
+	typ := ingestType{typ: "gadgets", polled: true, keysOnly: true, keys: ingestKeys{owner: "p1", fields: []link.KeyField{{Kind: link.KindAWSVPCID, Path: "spec.groups"}}}}
+	s := newIngestSource(held, typ, "", "r1", nil)
+	s.listing.Store(false)
+	held.sources[typ.typ] = s
+	s.followFeed()
+	return s
+}
+
+func TestLinkIndexRejectsASessionFromAReplacedPlanner(t *testing.T) {
+	rig, index := newLinksRig(t)
+	old := idleLinkSource(t, rig.ingest)
+	rig.ingest.connectionStopped("p1", "conn-1")
+	current := idleLinkSource(t, rig.ingest)
+	index.Begin(current.keySource(), "")
+	index.Part(current.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
+	index.End(current.keySource(), "", true, rig.clock.Now())
+
+	late := newIngestSource(old.conn, old.typ, "", "r1", nil)
+	defer late.cancel()
+	assert.Zero(t, late.session)
+	late.followFeed()
+	late.forgetKeys()
+	assert.Len(t, groupHits(index, groupA), 1, "the planner that lost ownership cannot replace or forget the new source")
+}
+
+func TestPolledLinkOpenFailureMarksColdAndListedTypesFailed(t *testing.T) {
+	rig, index := newLinksRig(t)
+	s := idleLinkSource(t, rig.ingest)
+	err := errors.New("cannot open")
+	require.True(t, s.listEnded(err))
+	assert.Equal(t, links.Failed, mustState(t, index, "gadgets").Phase)
+	first := rig.clock.Now()
+	index.Begin(s.keySource(), "")
+	index.Part(s.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
+	index.End(s.keySource(), "", true, first)
+	rig.clock.move(time.Hour)
+	require.True(t, s.listEnded(err))
+	state := mustState(t, index, "gadgets")
+	assert.Equal(t, links.Failed, state.Phase)
+	assert.Equal(t, first, state.ListedAt)
+	assert.Len(t, groupHits(index, groupA), 1)
+}
+
+func TestPolledLinkRefreshJoinsAcrossTheChannelHandOff(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	s := idleLinkSource(t, rig.ingest)
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	<-s.relist
+	assert.Equal(t, GraphRefreshJoined, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	assert.Empty(t, s.relist, "a join does not schedule another list")
+}
+
+type reconnectClock struct {
+	*ingestFakeClock
+	reconnect func()
+}
+
+func (c *reconnectClock) Now() time.Time {
+	if reconnect := c.reconnect; reconnect != nil {
+		c.reconnect = nil
+		reconnect()
+	}
+	return c.ingestFakeClock.Now()
+}
+
+func TestLinkRefreshCannotTakeTheIntervalOfAReconnectedGeneration(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	old := idleLinkSource(t, rig.ingest)
+	rig.ingest.clock = &reconnectClock{ingestFakeClock: rig.clock, reconnect: func() {
+		rig.ingest.connectionStopped("p1", "conn-1")
+		idleLinkSource(t, rig.ingest)
+	}}
+
+	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	assert.Empty(t, old.relist)
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
 }
 
 func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhatTheSourceFedWhenTheSourceEnds(t *testing.T) {
@@ -183,6 +374,7 @@ func TestARefreshWhileTheConnectListIsUnderWayJoinsItAndAFailedListIsListedAgain
 	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
 	source := polledSource(t, rig)
 	require.Eventually(t, func() bool { return source.retrying.Load() && !source.busy() }, 10*time.Second, time.Millisecond)
+	assert.Equal(t, links.Failed, mustState(t, index, "gadgets").Phase)
 	assert.Len(t, groupHits(index, groupA), 1, "what a list that failed did not name is not closed")
 	rig.clock.move(links.MaxAge + time.Second)
 	rig.provider.refusing(nil)
@@ -309,22 +501,25 @@ func TestEverySourceThatFollowsATypeIsNumberedAndTheSourceThatReplacesAnotherHas
 func TestRefreshLinksAsksTheConnectionThroughTheServiceAndSaysWhatItDid(t *testing.T) {
 	rig, index := newLinksRig(t)
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
+		newCallersRealm([]string{"browser", "host"}, "host"), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	service := NewGraphQueryService(admission, nil, access.New(rig.ingest))
 	rig.ingest.connectionReady("p1", "conn-1")
 	landed(t, rig, index, rig.open(t, "gadgets"), groupA)
 	request := GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}}
 
-	started, err := service.RefreshLinks(context.Background(), request)
+	_, err := service.RefreshLinks(asCaller(t.Context(), "browser"), request)
+	require.Equal(t, "FORBIDDEN", codeOf(t, err), "a view-only page cannot make the plugin list or take the host's refresh interval")
+	ctx := asCaller(t.Context(), "host")
+	started, err := service.RefreshLinks(ctx, request)
 	require.NoError(t, err)
 	assert.Equal(t, GraphRefreshStarted, started.Outcome)
 	assert.Empty(t, started.RetryAt)
 	landed(t, rig, index, rig.open(t, "gadgets"), groupB)
-	refused, err := service.RefreshLinks(context.Background(), request)
+	refused, err := service.RefreshLinks(ctx, request)
 	require.NoError(t, err)
 	assert.Equal(t, GraphRefreshRefused, refused.Outcome, "a second call in the interval is refused, and a window draws the mark from it")
 	assert.NotEmpty(t, refused.RetryAt)
 
-	_, err = service.RefreshLinks(context.Background(), GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: ""}})
+	_, err = service.RefreshLinks(ctx, GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: ""}})
 	assert.Error(t, err, "a call names a plugin and a connection")
 }

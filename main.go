@@ -744,13 +744,13 @@ func main() {
 	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
 	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
 	graphIngest.SetKeyPolicy(graphKeyPolicy)
-	// The live key index holds, in memory and as digests, what the open connections say now of the keys of their resources, so that a resource that is not recorded can be joined to one that is. The ingest feeds it, the
-	// hub is its one reader, and nothing a window can call returns what it holds: a window may only ask for a connection to be listed again. It has no goroutine and no timer.
-	graphLinks := links.New(links.DefaultLimits())
-	defer graphLinks.Close()
-	graphIngest.SetLinks(graphLinks)
 	var actionHistory actions.RunHistory
 	if graphHistoryErr == nil && graphhistory.InBuild() {
+		// The history's live index holds key digests in memory, so the hub can join a resource that is not recorded to one that is.
+		// Without an open history there is no reader, and installing the feed would start unnecessary plugin reads.
+		graphLinks := links.New(links.DefaultLimits())
+		defer graphLinks.Close()
+		graphIngest.SetLinks(graphLinks)
 		actionHistory = actions.WithRunParamsKey(graphIngest)
 	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are

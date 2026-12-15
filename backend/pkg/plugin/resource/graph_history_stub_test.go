@@ -24,7 +24,7 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	settings := &historySettings{enabled: true, depth: 2}
 	admission := NewGraphHistoryAdmission(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), settings, nil, logging.Default(),
+		newHostWindowRealm(), invocation.NewBoundary(nil), settings, nil, logging.Default(),
 	)
 	policy := access.New(admission.ingest)
 	hub := NewGraphHub(backend, admission, policy, nil)
@@ -47,9 +47,10 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	_, coverageErr := service.Coverage(ctx, graphquery.CoverageRequest{Target: historyConnection()})
 	_, statementErr := service.Statement(ctx, graphquery.StatementRequest{Target: historyConnection(), Text: "any statement text"})
 	_, catalogErr := service.Catalog(ctx, graphquery.CatalogRequest{Target: historyConnection()})
+	_, refreshErr := service.RefreshLinks(ctx, GraphRefreshLinksRequest{PluginID: connection.PluginID, Route: connection.Route})
 	for name, readErr := range map[string]error{
 		"History": historyErr, "Neighbourhood": neighbourhoodErr, "Find": findErr, "Changes": changesErr,
-		"Coverage": coverageErr, "Statement": statementErr, "Catalog": catalogErr,
+		"Coverage": coverageErr, "Statement": statementErr, "Catalog": catalogErr, "RefreshLinks": refreshErr,
 	} {
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, readErr), name)
 	}

@@ -238,7 +238,6 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) *ingestConn
 	if held != nil {
 		held.cancel()
 	}
-	g.linkIndex.refreshes.Forget(pluginID, connection)
 	g.stateChangedOf(key)
 	// What the connection's plugin declared of what it reaches goes with the connection.
 	g.hostChangedFor(pluginID)
@@ -262,7 +261,6 @@ func (g *GraphIngest) pluginStopped(pluginID string) {
 	g.mu.Unlock()
 	for _, held := range gone {
 		held.cancel()
-		g.linkIndex.refreshes.Forget(held.key.pluginID, held.key.connection)
 	}
 	g.stateChanged()
 	g.connectionsForgotten(pluginID)
@@ -287,6 +285,9 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
+	}
+	if g.keyFeed() != nil {
+		g.applyLinkSwitch()
 	}
 	g.invalidateActionRuns(func(key ingestConnectionKey, _ graphhistory.Environment) bool { return !g.actionRecordingEnabled(key) })
 	g.applyPromptness()
@@ -362,6 +363,7 @@ func (g *GraphIngest) stopRecordingIn(environment graphhistory.Environment) {
 func (g *GraphIngest) retireLocked(held *ingestConnection) {
 	if held != nil {
 		g.ending[held] = struct{}{}
+		g.linkIndex.refreshes.Forget(held.key.pluginID, held.key.connection)
 	}
 }
 

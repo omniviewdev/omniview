@@ -33,7 +33,9 @@ type ingestConnection struct {
 	cancel context.CancelFunc
 	poke   chan struct{}
 
-	// mu guards the fields below: it is a leaf lock, but for the record of details, whose own lock takes none.
+	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
+	refreshMu sync.Mutex
+	// mu guards the fields below. A source registration may take the ingest's registry lock or the record of details' lock, never the reverse.
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
@@ -67,7 +69,7 @@ type ingestConnection struct {
 func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
-		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
 		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
@@ -171,10 +173,11 @@ func (c *ingestConnection) run() {
 // a channel that fires when it should be tried again, or nil.
 //
 // A connection follows two sets of types: the types it records, while its recording is on, and the types that bear keys, while something takes their keys besides the history (the feed of the host's
-// live key index). A type that is in both has one source, which writes to both; a connection whose recording is off follows only the types that bear keys, and none when nothing takes them.
+// live key index). A connection left out of recording follows only the types that bear keys. Switching off the history as a whole ends both sets.
 func (c *ingestConnection) reconcile() <-chan time.Time {
 	g := c.ingest
-	recording, indexing := g.settings.Enabled(c.key.pluginID, c.key.connection), g.keyFeed() != nil
+	recording := g.settings.Enabled(c.key.pluginID, c.key.connection)
+	indexing := g.keyFeed() != nil && g.settings.Active()
 	if !recording && !indexing {
 		c.stopAll(graphhistory.ResetStopped)
 		return nil
@@ -392,7 +395,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		next, keep := wanted[typ]
-		if keep && source.alive() && source.sameAs(next, environments[typ]) {
+		if keep && source.alive() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
 			delete(wanted, typ)
 			continue
 		}
@@ -414,11 +417,28 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		source := newIngestSource(c, t, environments[typ], plan.revision, c.retired[typ])
+		if source.session == 0 {
+			c.mu.Unlock()
+			source.cancel()
+			return
+		}
 		c.sources[typ] = source
 		c.mu.Unlock()
 		c.ingest.work.Add(1)
 		go source.run()
 	}
+}
+
+// sourceSession numbers a source only while its planner owns this connection. A reconnect can replace the planner before cancellation reaches it.
+func (c *ingestConnection) sourceSession() uint64 {
+	g := c.ingest
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.connections[c.key] != c || g.stopped || g.keys.off || c.ctx.Err() != nil {
+		return 0
+	}
+	g.keys.sessions++
+	return g.keys.sessions
 }
 
 // stopRecorded ends every source of the connection that records into the history, whatever the history, and waits until each has reset what it wrote. The sources of the types that are followed for their

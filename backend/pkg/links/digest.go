@@ -9,8 +9,8 @@ const DigestBytes = 16
 const digestScratch = 256
 
 // Digest names the kind and the value of a key in a fixed size: the first DigestBytes of the SHA-256 of the kind, a zero byte and the value. It is what the index holds in place of a
-// value, so that no value of any kind is held, and what a lookup asks for. A digest of 128 bits is not guessed, and two values do not share one short of a chance of 2 to the power
-// of minus 64 in about 2 to the power of 64 keys; a plugin chooses the values it declares, and cannot choose a collision.
+// value, so that no value of any kind is held, and what a lookup asks for. For a uniform 128-bit digest the birthday bound puts a likely collision at about 2^64 distinct inputs:
+// at 2^64 inputs the probability of at least one collision is about 39%.
 type Digest [DigestBytes]byte
 
 // DigestOf returns the digest of a key of the given kind and value, as the keys carry them: the value is the one its kind's normalizer wrote, or the keyed hash of it for a kind that

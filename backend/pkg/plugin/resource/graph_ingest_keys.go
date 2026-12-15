@@ -190,8 +190,9 @@ type keyFeedBox struct{ feed graphextract.KeyFeed }
 type ingestKeyState struct {
 	policy atomic.Pointer[GraphKeyPolicy]
 	feed   atomic.Pointer[keyFeedBox]
-	// sessions numbers the sources that follow a type, so that the feed can tell a source from the one it replaced (see [graphextract.KeySource]).
-	sessions atomic.Uint64
+	// The ingest's registry lock orders session numbers, connection replacement and the switch that stops all sources.
+	sessions uint64
+	off      bool
 }
 
 // SetKeyPolicy gives the ingest the policy that stores the values of keys of sensitive kinds: the one that the live walk and the keys of the connections take. It is set once, when the host is wired, before a connection is
@@ -199,7 +200,7 @@ type ingestKeyState struct {
 func (g *GraphIngest) SetKeyPolicy(policy *GraphKeyPolicy) { g.keys.policy.Store(policy) }
 
 // SetKeyFeed gives the ingest the second place the keys of what it follows go, beside the history: the host's live key index. It is set once, when the host is wired, before a connection is ready. With a
-// feed the ingest follows the types that bear keys whether or not their connection is recorded, and a source writes the same frames to both; with none it follows only what it records.
+// feed and Resource history on, the ingest follows the types that bear keys even on connections left out of recording. With none it follows only what it records.
 func (g *GraphIngest) SetKeyFeed(feed graphextract.KeyFeed) {
 	if feed == nil {
 		g.keys.feed.Store(nil)

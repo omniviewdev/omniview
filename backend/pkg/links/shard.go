@@ -54,17 +54,22 @@ type resource struct {
 	keys  []keyEntry
 }
 
-// unit is a population of a type that a source lists as one: a scope, or the whole type, as the history names it. A listing of it bumps its generation, a resource that the listing names
-// takes it, and the resources that do not are the ones that a complete listing closes.
-type unit struct {
-	gen      uint32
-	listing  bool
+// listState is the last result of a listing. The cell remembers it even when no member held a key and the unit itself was released.
+type listState struct {
 	indexed  bool
 	failed   bool
 	whole    bool
 	listedAt time.Time
-	members  []uint32
-	dropped  int
+}
+
+// unit is a population of a type that a source lists as one: a scope, or the whole type, as the history names it. A listing of it bumps its generation, a resource that the listing names
+// takes it, and the resources that do not are the ones that a complete listing closes.
+type unit struct {
+	name    string
+	gen     uint32
+	listing bool
+	last    listState
+	members []uint32
 	// pending are the kinds of the keys that began or ended in the parts of the listing that is under way: they are told when it ends, with the rest of what it changed, and not while it is
 	// under way.
 	pending kindSet
@@ -78,6 +83,11 @@ type cell struct {
 	session uint64
 	polled  bool
 	units   map[string]*unit
+	last    listState
+	// listing counts open units, including those whose metadata did not fit (omitted). No name of an omitted unit is retained.
+	listing int
+	omitted int
+	dropped int
 }
 
 // shard is one connection's index. Everything in it is guarded by mu, which is a leaf: nothing is called while it is held.
@@ -155,6 +165,9 @@ func (s *kindSet) add(kind string) {
 
 // take adds the kinds of another set to this one, and empties the other.
 func (s *kindSet) take(other *kindSet) {
+	if other == nil {
+		return
+	}
 	if s != nil {
 		for _, kind := range other.kinds {
 			s.add(kind)
@@ -199,21 +212,42 @@ func (sh *shard) claim(source graphextract.KeySource, create bool, changed *kind
 	if c != nil {
 		sh.dropCell(c, changed)
 	}
+	if _, held := sh.strs.lookup(source.Type); !held && !sh.fits(costText+int64(len(source.Type)), false) {
+		return nil
+	}
 	typID, added := sh.strs.intern(source.Type)
 	sh.charge(added)
-	c = &cell{typ: source.Type, typID: typID, session: source.Session, polled: source.Polled, units: make(map[string]*unit)}
-	sh.cells[source.Type] = c
+	c = &cell{
+		typ: sh.strs.get(typID), typID: typID, session: source.Session, polled: source.Polled, units: make(map[string]*unit),
+		last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}}, listing: 0, omitted: 0, dropped: 0,
+	}
+	sh.cells[c.typ] = c
 	return c
 }
 
-// unit returns the unit of a cell, and makes it when the cell has none of the name.
-func (c *cell) unit(name string) *unit {
-	u := c.units[name]
-	if u == nil {
-		u = &unit{gen: 0, listing: false, indexed: false, failed: false, whole: false, listedAt: time.Time{}, members: nil, dropped: 0, pending: kindSet{kinds: nil}}
-		c.units[name] = u
+// unit holds a unit only if the account has room for it and its name.
+func (sh *shard) unit(c *cell, name string) *unit {
+	if u := c.units[name]; u != nil {
+		return u
 	}
+	cost := costUnit + int64(len(name))
+	if !sh.fits(cost, false) {
+		return nil
+	}
+	u := &unit{
+		name: strings.Clone(name), gen: 0, listing: false, last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}},
+		members: nil, pending: kindSet{kinds: nil},
+	}
+	c.units[u.name] = u
+	sh.charge(cost)
 	return u
+}
+
+func (sh *shard) releaseUnit(c *cell, u *unit) {
+	if !u.listing && len(u.members) == 0 {
+		delete(c.units, u.name)
+		sh.charge(-costUnit - int64(len(u.name)))
+	}
 }
 
 // find returns the number of the resource of a cell that a scope and a name name.
@@ -228,37 +262,56 @@ func (sh *shard) find(c *cell, scope, name string) (uint32, bool) {
 
 // put sets the keys of a member of a unit to the keys it names, as a frame of the source says them: the complete set. A member that names none holds none, and is no resource. A member
 // that holds what it held is only taken by the listing that names it.
-func (sh *shard) put(c *cell, u *unit, m *wireMember, changed *kindSet) {
+func (sh *shard) put(c *cell, name string, m *wireMember, changed *kindSet) {
 	id, found := sh.find(c, m.scope, m.name)
 	if len(m.keys) == 0 {
 		if found {
-			sh.remove(id, changed)
+			sh.evict(c, id, changed)
 		}
 		return
 	}
-	if found {
-		r := &sh.res[id]
-		if r.unit == u && sh.sameKeys(r, m.keys) {
-			r.gen = u.gen
-			return
+	if !found {
+		if !sh.add(c, name, m, changed) {
+			c.dropped++
 		}
-		sh.dropKinds(r, m.keys, changed)
-		moved := r.unit != u
-		sh.dropKeys(id, nil)
-		if moved || !sh.fits(sh.keysCost(m.keys), false) {
-			sh.remove(id, nil)
-			if moved {
-				sh.add(c, u, m, nil)
-				return
-			}
-			u.dropped++
-			return
-		}
-		sh.res[id].gen = u.gen
-		sh.addKeys(id, m.keys, nil)
 		return
 	}
-	sh.add(c, u, m, changed)
+	r := &sh.res[id]
+	if r.unit.name == name && sh.sameKeys(r, m.keys) {
+		r.gen = r.unit.gen
+		return
+	}
+
+	// Admission is decided after releasing the old keys. Only a successful replacement changes the symmetric difference;
+	// a refusal ends every old key and starts none of the proposed ones.
+	var delta, ended *kindSet
+	var differences, removals [4]string
+	if changed != nil {
+		delta, ended = &kindSet{kinds: differences[:0]}, &kindSet{kinds: removals[:0]}
+		sh.dropKinds(r, m.keys, delta)
+	}
+	if sh.replace(c, id, name, m, ended) {
+		changed.take(delta)
+	} else {
+		c.dropped++
+		changed.take(ended)
+	}
+}
+
+func (sh *shard) replace(c *cell, id uint32, name string, m *wireMember, ended *kindSet) bool {
+	r := &sh.res[id]
+	if r.unit.name != name {
+		sh.evict(c, id, ended)
+		return sh.add(c, name, m, nil)
+	}
+	sh.dropKeys(id, ended)
+	if !sh.fits(sh.keysCost("", m.keys), false) {
+		sh.evict(c, id, nil)
+		return false
+	}
+	r.gen = r.unit.gen
+	sh.addKeys(id, m.keys, nil)
+	return true
 }
 
 // sameKeys says whether a resource holds the keys that a member names.
@@ -304,25 +357,43 @@ func (sh *shard) dropKinds(r *resource, keys []wireKey, changed *kindSet) {
 	}
 }
 
-// keysCost is what keys cost to hold: the entries, and a value for each digest that nothing holds a key of yet.
-func (sh *shard) keysCost(keys []wireKey) int64 {
+// keysCost counts each missing digest and each new interned text once, even when the scope, kinds and relationships share a text.
+func (sh *shard) keysCost(scope string, keys []wireKey) int64 {
 	cost := int64(len(keys)) * costKey
+	var scratch [8]string
+	fresh := scratch[:0]
+	include := func(text string) {
+		if _, held := sh.strs.lookup(text); !held && !slices.Contains(fresh, text) {
+			cost += costText + int64(len(text))
+			fresh = append(fresh, text)
+		}
+	}
+	include(scope)
 	for i := range keys {
+		include(keys[i].rel)
 		if i > 0 && keys[i].digest == keys[i-1].digest {
 			continue
 		}
 		if _, held := sh.byDigest[keys[i].digest]; !held {
 			cost += costValue
+			include(keys[i].kind)
 		}
 	}
 	return cost
 }
 
-// add holds a resource that is not held, if there is room: what does not fit is counted in its unit and left out.
-func (sh *shard) add(c *cell, u *unit, m *wireMember, changed *kindSet) {
-	if !sh.fits(costResource+int64(len(m.name))+sh.keysCost(m.keys), true) {
-		u.dropped++
-		return
+// add holds a resource that is not held, if there is room for it and its unit.
+func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) bool {
+	need := costResource + int64(len(m.name)) + sh.keysCost(m.scope, m.keys)
+	if c.units[unitName] == nil {
+		need += costUnit + int64(len(unitName))
+	}
+	if !sh.fits(need, true) {
+		return false
+	}
+	u := sh.unit(c, unitName)
+	if u == nil {
+		return false
 	}
 	scope, added := sh.strs.intern(m.scope)
 	sh.charge(added)
@@ -341,6 +412,7 @@ func (sh *shard) add(c *cell, u *unit, m *wireMember, changed *kindSet) {
 	sh.index.resources.Add(1)
 	sh.charge(costResource + int64(len(name)))
 	sh.addKeys(id, m.keys, changed)
+	return true
 }
 
 // addKeys posts the keys of a resource, in the order they are given in.
@@ -401,7 +473,7 @@ func (sh *shard) unpost(id uint32, i int, changed *kindSet) {
 			}
 		}
 	}
-	v.posts = v.posts[:last]
+	v.posts = trimSparse(v.posts[:last])
 	changed.add(sh.strs.get(v.kind))
 	sh.charge(-costKey - sh.strs.release(held.rel))
 	if last == 0 {
@@ -410,6 +482,24 @@ func (sh *shard) unpost(id uint32, i int, changed *kindSet) {
 		*v = value{digest: Digest{}, kind: 0, posts: nil}
 		sh.vfree = append(sh.vfree, held.value)
 	}
+}
+
+// trimSparse gives back a list's peak allocation when its population moves elsewhere. The gap between shrinking and growing amortizes the copy.
+func trimSparse[T any](items []T) []T {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) <= cap(items)/4 {
+		return slices.Clone(items)
+	}
+	return items
+}
+
+// evict removes a single member outside a sweep, where the caller does not already release the unit.
+func (sh *shard) evict(c *cell, id uint32, changed *kindSet) {
+	u := sh.res[id].unit
+	sh.remove(id, changed)
+	sh.releaseUnit(c, u)
 }
 
 // remove lets go of a resource and its keys.
@@ -424,7 +514,7 @@ func (sh *shard) remove(id uint32, changed *kindSet) {
 		u.members[r.pos] = moved
 		sh.res[moved].pos = r.pos
 	}
-	u.members = u.members[:last]
+	u.members = trimSparse(u.members[:last])
 	sh.charge(-costResource - int64(len(r.name)) - sh.strs.release(r.scope))
 	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil}
 	sh.free = append(sh.free, id)
@@ -448,6 +538,7 @@ func (sh *shard) dropCell(c *cell, changed *kindSet) {
 		for len(u.members) > 0 {
 			sh.remove(u.members[len(u.members)-1], changed)
 		}
+		sh.charge(-costUnit - int64(len(u.name)))
 	}
 	sh.charge(-sh.strs.release(c.typID))
 	delete(sh.cells, c.typ)
@@ -456,29 +547,28 @@ func (sh *shard) dropCell(c *cell, changed *kindSet) {
 // state says what the index knows of a type: it is listing while a unit is, failed when one failed and none is listing, indexed when every unit that was listed ended, and cold when
 // none has. It is as old as its oldest unit, and exhaustive only if each unit's last list was.
 func (sh *shard) state(c *cell) TypeState {
-	state := TypeState{Plugin: sh.plugin, Connection: sh.connection, Type: c.typ, Phase: Cold, Polled: c.polled, ListedAt: time.Time{}, Whole: true, Resources: 0, Dropped: 0}
-	listing, failed, indexed := false, false, false
+	state := TypeState{
+		Plugin: sh.plugin, Connection: sh.connection, Type: c.typ, Phase: Cold, Polled: c.polled,
+		ListedAt: c.last.listedAt, Whole: c.last.whole, Resources: 0, Dropped: c.dropped,
+	}
+	failed := c.last.failed
 	for _, u := range c.units {
 		state.Resources += len(u.members)
-		state.Dropped += u.dropped
-		listing, failed = listing || u.listing, failed || u.failed
-		if !u.indexed {
-			continue
-		}
-		indexed = true
-		state.Whole = state.Whole && u.whole
-		if state.ListedAt.IsZero() || u.listedAt.Before(state.ListedAt) {
-			state.ListedAt = u.listedAt
+		failed = failed || u.last.failed
+		if u.last.indexed {
+			state.Whole = state.Whole && u.last.whole
+			if u.last.listedAt.Before(state.ListedAt) {
+				state.ListedAt = u.last.listedAt
+			}
 		}
 	}
 	switch {
-	case listing:
+	case c.listing > 0:
 		state.Phase = Listing
 	case failed:
 		state.Phase = Failed
-	case indexed:
+	case c.last.indexed:
 		state.Phase = Indexed
 	}
-	state.Whole = state.Whole && indexed
 	return state
 }

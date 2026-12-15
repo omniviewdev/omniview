@@ -79,6 +79,83 @@ func TestAConnectionHoldsAtMostItsBytes(t *testing.T) {
 	assert.LessOrEqual(t, x.total.Load(), limits.ConnectionBytes, "what the index is charged never passes what a connection may hold")
 }
 
+func TestLinkIndexAdmitsTheInternedTextsOnlyOnceAndWithinBudget(t *testing.T) {
+	source := from("east", "gadgets", 1)
+	one := scoped("ns=a", "x", holds(kindSerial, "first"))
+	both := scoped("ns=a", "x", refers(kindSerial, "first", relUses), refers(kindSerial, "second", relUses))
+	full := newOpen(t)
+	list(full, source, epoch(), both)
+	exact := full.total.Load()
+
+	for _, budget := range []int64{400, exact - 1, exact} {
+		limits := open()
+		limits.ConnectionBytes, limits.TotalBytes = budget, budget
+		x := bounded(t, limits)
+		list(x, source, epoch(), one)
+		assert.LessOrEqual(t, x.total.Load(), budget)
+		if budget == 400 {
+			assert.Empty(t, hits(x, kindSerial, "first"))
+			assert.Equal(t, 1, stateOf(t, x, "east", "gadgets").Dropped)
+		}
+
+		x.Update(source, "", []graphextract.KeyMember{both}, nil)
+		assert.LessOrEqual(t, x.total.Load(), budget)
+		assert.Equal(t, budget == exact, len(hits(x, kindSerial, "second")) == 1, "the same new kind and relationship each cost one text")
+	}
+}
+
+func TestLinkIndexReleasesEmptyUnitsAndBoundsOpenOnes(t *testing.T) {
+	limits := open()
+	limits.ConnectionBytes, limits.ConnectionResources = 512, 0
+	x := bounded(t, limits)
+	source := from("east", "gadgets", 1)
+	x.Follow(source)
+	sh := x.find("acme", "east")
+	base := sh.used
+	for i := range 100 {
+		scope := fmt.Sprintf("ns=%d", i)
+		x.Begin(source, scope)
+		x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "x")})
+		x.End(source, scope, true, epoch())
+	}
+	assert.Empty(t, sh.cells["gadgets"].units)
+	assert.Equal(t, base, sh.used)
+	assert.Equal(t, Indexed, stateOf(t, x, "east", "gadgets").Phase, "even a list without keys landed")
+
+	for i := range 100 {
+		scope := fmt.Sprintf("ns=%d", i)
+		x.Begin(source, scope)
+		x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "x", holds(kindSerial, "a"))})
+	}
+	assert.Greater(t, sh.used, base)
+	assert.LessOrEqual(t, sh.used, limits.ConnectionBytes)
+	assert.Less(t, len(sh.cells["gadgets"].units), 100)
+	for i := range 100 {
+		x.End(source, fmt.Sprintf("ns=%d", i), true, epoch())
+	}
+	assert.Empty(t, sh.cells["gadgets"].units)
+	assert.Equal(t, base, sh.used)
+	state := stateOf(t, x, "east", "gadgets")
+	assert.Equal(t, Indexed, state.Phase)
+	assert.Equal(t, 100, state.Dropped, "even a scope that could not fit counts its missed resources")
+}
+
+func TestLinkIndexFreesTheCapacityOfSparsePostings(t *testing.T) {
+	x := newOpen(t)
+	source := from("east", "gadgets", 1)
+	batch := numbered(0, 512)
+	for i := range batch {
+		batch[i].Keys = []graphhistory.Key{holds(kindSerial, "shared")}
+	}
+	list(x, source, epoch(), batch...)
+	x.Update(source, "", numbered(1, len(batch)-1), nil)
+
+	assert.Equal(t, []Hit{hit("east", "gadgets", "g-0", "")}, hits(x, kindSerial, "shared"))
+	sh := x.find("acme", "east")
+	v := sh.byDigest[DigestOf(kindSerial, "shared")]
+	assert.LessOrEqual(t, cap(sh.values[v].posts), 4, "one posting must not retain a whole list's storage")
+}
+
 func TestEveryConnectionTogetherHoldAtMostTheTotalAndOneThatListsALotDoesNotTakeTheRoomOfTheOthersBack(t *testing.T) {
 	limits := open()
 	limits.TotalBytes = costOf(t, 2, 1) + 1

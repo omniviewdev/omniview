@@ -70,6 +70,23 @@ func TestAnUpdateTellsTheKindsOfTheKeysThatChangedAndNothingWhenNoneDid(t *testi
 	assert.Empty(t, told.take(), "what went and was not held changes nothing")
 }
 
+func TestLinkIndexReportsOnlyActualRemovalsWhenAReplacementCannotFit(t *testing.T) {
+	limits := open()
+	limits.ConnectionBytes = costOf(t, 1)
+	x := bounded(t, limits)
+	source := from("east", "gadgets", 1)
+	list(x, source, epoch(), numbered(1, 1)...)
+	require.Len(t, hits(x, kindSerial, "sn-1"), 1)
+	var told changes
+	x.OnChange(told.note)
+
+	x.Update(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"), holds(kindHost, "a.example"))}, nil)
+
+	assert.Empty(t, hits(x, kindSerial, "sn-1"))
+	assert.Empty(t, hits(x, kindHost, "a.example"))
+	assert.Equal(t, []Change{{Plugin: "acme", Connection: "east", Type: "gadgets", Kinds: []string{kindSerial}}}, told.take())
+}
+
 func TestAListThatFailsAndASourceThatEndsAreTold(t *testing.T) {
 	x := newOpen(t)
 	source := polled("east", "gadgets", 1)

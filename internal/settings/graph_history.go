@@ -113,7 +113,7 @@ var GraphHistory = settings.Category{
 		settingGraphHistoryExcluded: {
 			ID:          settingGraphHistoryExcluded,
 			Label:       "Left-out connections",
-			Description: "The connections that are not recorded while Record is All. Managed with the list on this page.",
+			Description: "The connections that are not recorded while Record is All. Managed with the list on this page. Omniview still reads a left-out connection's link keys into memory while it is connected; nothing is written.",
 			Type:        settings.Text,
 			Default:     "[]",
 			Validator:   validateGraphHistoryConnections,

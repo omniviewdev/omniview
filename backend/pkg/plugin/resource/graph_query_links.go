@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -28,7 +29,13 @@ func (s *GraphQueryService) RefreshLinks(ctx context.Context, request GraphRefre
 		return GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}, err
 	}
 	result := GraphRefreshLinksResult{Outcome: GraphRefreshNone, RetryAt: ""}
-	err := s.serveFree(ctx, operationRefreshLinks, target, func(context.Context, *graphHistoryCall) error {
+	err := s.serveWith(ctx, s.realm, operationRefreshLinks, target, s.readTimeout, false, s.requireHost, func(ctx context.Context, _ *graphHistoryCall) error {
+		if !s.settings.Active() {
+			return s.hub.Words(ctx, operationRefreshLinks, graphhistory.Unavailable(graphhistory.ReasonOff))
+		}
+		if s.ingest == nil || s.ingest.keyFeed() == nil {
+			return s.hub.Words(ctx, operationRefreshLinks, graphhistory.ErrUnavailable)
+		}
 		result = s.ingest.RefreshLinks(request.PluginID, request.Route.Connection)
 		return nil
 	})

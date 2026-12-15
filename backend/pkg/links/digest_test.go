@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 )
 
 func TestADigestNamesAKindAndAValueTogetherAndNeverTheOneForTheOther(t *testing.T) {
@@ -51,7 +53,26 @@ func TestTheIndexHoldsNoValueOfAnyKindAndOnlyTheDigestOfIt(t *testing.T) {
 	assert.Equal(t, []Hit{hit("east", "gadgets", "g-1", "")}, hits(x, kindToken, hashed), "a lookup by the value finds it all the same: the caller names the value, and the index compares digests")
 }
 
+func TestLinkIndexOwnsTheUnitNameAndForgetsItWithItsLastMember(t *testing.T) {
+	x := newOpen(t)
+	source := from("east", "gadgets", 1)
+	scope := strings.Repeat("n", 4096)[:4]
+	x.Begin(source, scope)
+	x.Part(source, scope, []graphextract.KeyMember{scoped(scope, "g", holds(kindSerial, "a"))})
+	x.End(source, scope, true, epoch())
+
+	units := x.find("acme", "east").cells["gadgets"].units
+	require.Len(t, units, 1)
+	for name := range units {
+		assert.NotSame(t, unsafe.StringData(scope), unsafe.StringData(name), "a scope must not retain its caller's buffer")
+	}
+	x.Update(source, scope, nil, []graphextract.KeyGone{{Scope: scope, Name: "g"}})
+	assert.Empty(t, units)
+	assert.Equal(t, Indexed, stateOf(t, x, "east", "gadgets").Phase)
+}
+
 func TestTheCostsOfTheIndexAreNotBelowTheRecordsTheyAreOf(t *testing.T) {
+	assert.GreaterOrEqual(t, int64(costUnit), int64(unsafe.Sizeof(unit{})+unsafe.Sizeof("")+unsafe.Sizeof((*unit)(nil))), "a unit is its record and its place in the cell")
 	assert.GreaterOrEqual(t, int64(costResource), int64(unsafe.Sizeof(resource{})+unsafe.Sizeof(nameKey{})), "a resource is its record and its place in the map that finds it")
 	assert.GreaterOrEqual(t, int64(costKey), int64(unsafe.Sizeof(keyEntry{})+unsafe.Sizeof(posting{})), "a key is its entry and its posting")
 	assert.GreaterOrEqual(t, int64(costValue), int64(unsafe.Sizeof(value{})+unsafe.Sizeof(Digest{})+unsafe.Sizeof(uint32(0))), "a value is its record and its place in the map that finds it")

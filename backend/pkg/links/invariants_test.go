@@ -56,12 +56,7 @@ func checkShard(t *testing.T, sh *shard) {
 	checkValues(t, sh, live, textUses, &used)
 	for _, c := range sh.cells {
 		textUses[c.typID]++
-		for _, u := range c.units {
-			for _, id := range u.members {
-				assert.True(t, live[id], "a unit names the live resources it holds")
-				assert.Same(t, u, sh.res[id].unit)
-			}
-		}
+		used += checkUnits(t, sh, c, live)
 	}
 	for id := 1; id < len(sh.strs.items); id++ {
 		item := sh.strs.items[id]
@@ -77,6 +72,27 @@ func checkShard(t *testing.T, sh *shard) {
 	for _, id := range sh.free {
 		assert.Nil(t, sh.res[id].unit, "a free record is free")
 	}
+}
+
+func checkUnits(t *testing.T, sh *shard, c *cell, live map[uint32]bool) int64 {
+	t.Helper()
+	var used int64
+	listing := c.omitted
+	for name, u := range c.units {
+		used += costUnit + int64(len(name))
+		assert.Equal(t, name, u.name)
+		if u.listing {
+			listing++
+		} else {
+			assert.NotEmpty(t, u.members, "an empty unit is held only while listing")
+		}
+		for _, id := range u.members {
+			assert.True(t, live[id], "a unit names the live resources it holds")
+			assert.Same(t, u, sh.res[id].unit)
+		}
+	}
+	assert.Equal(t, listing, c.listing)
+	return used
 }
 
 // checkValues checks the values of a shard against the resources. It adds what they cost to used, and what they name to textUses.

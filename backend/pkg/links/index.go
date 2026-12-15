@@ -21,6 +21,8 @@ type Index struct {
 	shards map[connection]*shard
 	list   atomic.Pointer[[]*shard]
 	closed atomic.Bool
+	// first is the oldest session still admitted after the person turned history off.
+	first atomic.Uint64
 	// total and resources are what every connection holds, in the account of the index and in resources.
 	total     atomic.Int64
 	resources atomic.Int64
@@ -42,7 +44,7 @@ var (
 func New(limits Limits) *Index {
 	x := &Index{
 		limits: limits, mu: sync.RWMutex{}, shards: make(map[connection]*shard), list: atomic.Pointer[[]*shard]{}, closed: atomic.Bool{},
-		total: atomic.Int64{}, resources: atomic.Int64{}, notify: atomic.Pointer[func(Change)]{},
+		first: atomic.Uint64{}, total: atomic.Int64{}, resources: atomic.Int64{}, notify: atomic.Pointer[func(Change)]{},
 	}
 	x.publish()
 	return x
@@ -65,8 +67,19 @@ func (x *Index) Close() {
 	if x.closed.Swap(true) {
 		return
 	}
+	x.clear()
+}
+
+// ForgetAll releases the whole index when history is switched off. Sessions numbered through the last one issued
+// before the switch may still be draining, but none of their frames can recreate a cell.
+func (x *Index) ForgetAll(through uint64) {
+	x.first.Store(through + 1)
+	x.clear()
+}
+
+func (x *Index) clear() {
 	x.mu.Lock()
-	shards := slices.Collect(maps.Values(x.shards))
+	shards := *x.list.Load()
 	clear(x.shards)
 	x.publish()
 	x.mu.Unlock()
@@ -152,8 +165,10 @@ func (x *Index) apply(source graphextract.KeySource, create bool, run func(sh *s
 		changed = &kindSet{kinds: nil}
 	}
 	moved := false
-	if c := sh.claim(source, create, changed); c != nil {
-		moved = run(sh, c, changed)
+	if source.Session >= x.first.Load() {
+		if c := sh.claim(source, create, changed); c != nil {
+			moved = run(sh, c, changed)
+		}
 	}
 	sh.dead = len(sh.cells) == 0
 	dead := sh.dead
@@ -175,10 +190,21 @@ func (x *Index) Follow(source graphextract.KeySource) {
 
 // Begin says that a list of a unit of the type starts. The members the list names are held as they arrive, and what it does not name is let go when it ends complete.
 func (x *Index) Begin(source graphextract.KeySource, unit string) {
-	x.apply(source, true, func(_ *shard, c *cell, _ *kindSet) bool {
-		u := c.unit(unit)
+	x.apply(source, true, func(sh *shard, c *cell, _ *kindSet) bool {
+		if c.listing == 0 {
+			c.dropped = 0
+		}
+		u := sh.unit(c, unit)
+		if u == nil {
+			c.listing++
+			c.omitted++
+			return false
+		}
+		if !u.listing {
+			c.listing++
+		}
 		u.gen++
-		u.listing, u.dropped = true, 0
+		u.listing = true
 		return false
 	})
 }
@@ -187,13 +213,20 @@ func (x *Index) Begin(source graphextract.KeySource, unit string) {
 func (x *Index) Part(source graphextract.KeySource, unit string, members []graphextract.KeyMember) {
 	wired := wireOf(members)
 	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		u := c.unit(unit)
-		var kinds *kindSet
-		if changed != nil {
-			kinds = &u.pending
+		u := c.units[unit]
+		if u == nil && c.omitted > 0 {
+			for i := range wired {
+				if len(wired[i].keys) > 0 {
+					c.dropped++
+				}
+			}
+			return false
+		}
+		if changed != nil && u != nil && u.listing {
+			changed = &u.pending
 		}
 		for i := range wired {
-			sh.put(c, u, &wired[i], kinds)
+			sh.put(c, unit, &wired[i], changed)
 		}
 		return false
 	})
@@ -203,15 +236,65 @@ func (x *Index) Part(source graphextract.KeySource, unit string, members []graph
 func (x *Index) End(source graphextract.KeySource, unit string, complete bool, listed time.Time) {
 	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
 		u := c.units[unit]
-		if u == nil {
+		if u == nil && c.omitted == 0 {
 			return false
 		}
-		if complete {
-			sh.sweep(u, changed)
+		c.last = listState{indexed: true, failed: false, whole: complete, listedAt: listed}
+		if u == nil {
+			c.omitted--
+			c.listing--
+			return true
 		}
-		changed.take(&u.pending)
-		u.listing, u.indexed, u.failed, u.whole, u.listedAt = false, true, false, complete, listed
+		if u.listing {
+			c.listing--
+		}
+		sh.finishUnit(c, u, changed)
 		return true
+	})
+}
+
+// EndPoll commits a single result for the type. An omitted scope of a whole poll has an empty new generation,
+// just as if the source had begun that unit and sent no parts for it.
+func (x *Index) EndPoll(source graphextract.KeySource, whole bool, listed time.Time) {
+	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
+		if c.listing == 0 {
+			c.dropped = 0
+		}
+		c.last = listState{indexed: true, failed: false, whole: whole, listedAt: listed}
+		for _, u := range c.units {
+			if whole && !u.listing {
+				u.gen++
+			}
+			sh.finishUnit(c, u, changed)
+		}
+		c.listing, c.omitted = 0, 0
+		return true
+	})
+}
+
+func (sh *shard) finishUnit(c *cell, u *unit, changed *kindSet) {
+	if c.last.whole {
+		sh.sweep(u, changed)
+	}
+	changed.take(&u.pending)
+	u.listing, u.last = false, c.last
+	sh.releaseUnit(c, u)
+}
+
+// FailPoll also covers a failure to open the session, before any unit was known. It keeps the time and keys of the last list.
+func (x *Index) FailPoll(source graphextract.KeySource) {
+	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
+		moved := !c.last.failed || c.listing > 0
+		c.last.failed = true
+		for _, u := range c.units {
+			if u.listing {
+				changed.take(&u.pending)
+				u.listing = false
+				sh.releaseUnit(c, u)
+			}
+		}
+		c.listing, c.omitted = 0, 0
+		return moved
 	})
 }
 
@@ -219,13 +302,12 @@ func (x *Index) End(source graphextract.KeySource, unit string, complete bool, l
 func (x *Index) Update(source graphextract.KeySource, unit string, upserts []graphextract.KeyMember, removes []graphextract.KeyGone) {
 	wired := wireOf(upserts)
 	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
-		u := c.unit(unit)
 		for i := range wired {
-			sh.put(c, u, &wired[i], changed)
+			sh.put(c, unit, &wired[i], changed)
 		}
 		for _, gone := range removes {
 			if id, found := sh.find(c, gone.Scope, gone.Name); found {
-				sh.remove(id, changed)
+				sh.evict(c, id, changed)
 			}
 		}
 		return false
@@ -235,19 +317,28 @@ func (x *Index) Update(source graphextract.KeySource, unit string, upserts []gra
 // Reset says that the source stopped observing a unit. What the index holds stays as the last seen. A list that ends in a reset failed, and so does a unit that lost its place; the
 // reset that ends every list of a polled source (stopped) is the gap between two lists, and changes nothing.
 func (x *Index) Reset(source graphextract.KeySource, unit string, reason graphhistory.ResetReason) {
-	x.apply(source, false, func(_ *shard, c *cell, changed *kindSet) bool {
+	x.apply(source, false, func(sh *shard, c *cell, changed *kindSet) bool {
 		u := c.units[unit]
 		switch {
+		case u == nil && c.omitted > 0:
+			c.omitted--
+			c.listing--
 		case u == nil:
+			if !c.last.indexed || c.last.failed || reason == graphhistory.ResetStopped {
+				return false
+			}
 		case u.listing:
 			changed.take(&u.pending)
-			u.listing, u.failed = false, true
-			return true
-		case u.indexed && !u.failed && reason != graphhistory.ResetStopped:
-			u.failed = true
-			return true
+			c.listing--
+			u.listing, u.last.failed = false, true
+			sh.releaseUnit(c, u)
+		case u.last.indexed && !u.last.failed && reason != graphhistory.ResetStopped:
+			u.last.failed = true
+		default:
+			return false
 		}
-		return false
+		c.last.failed = true
+		return true
 	})
 }
 
