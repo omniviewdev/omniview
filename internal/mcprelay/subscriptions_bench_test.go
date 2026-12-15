@@ -61,7 +61,7 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 	const sessions, each = maxSubscriptions / maxSessionSubscriptions, maxSessionSubscriptions
 	relay := providersRelay(b, 20, 50)
-	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {})
+	table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {})
 	b.Cleanup(table.close)
 	for i := range sessions {
 		life, end := context.WithCancel(context.Background())
@@ -75,18 +75,18 @@ func BenchmarkSubscriptionsRevalidate(b *testing.B) {
 			if !ok {
 				b.Fatalf("nothing serves %s", uri)
 			}
-			sub, _, err := table.reserve(key, owner, uri, src)
+			sub, _, err := table.reserve(key, owner, uri, src, 0)
 			if err != nil {
 				b.Fatal(err)
 			}
-			if startErr := table.start(context.Background(), sub, func(func()) func() { return func() {} }); startErr != nil {
+			if startErr := table.start(context.Background(), sub, func(func()) (func(), error) { return func() {}, nil }); startErr != nil {
 				b.Fatal(startErr)
 			}
 		}
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		table.revalidate(relay.servedSource, &relay.lists, &relay.cfg)
+		table.revalidate(relay.servedSource, &relay.lists, &relay.cfg, relay.authority.policyRevision())
 	}
 }
 
@@ -97,7 +97,7 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 	var before, after runtime.MemStats
 	for b.Loop() {
 		b.StopTimer()
-		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {})
+		table := newSubscriptions(wallClock{}, func(string) {}, func(error) {}, func(int) {}, func(*subscription) {})
 		keys := make([]*mcp.ServerSession, sessions)
 		owners := make([]*authoritySession, sessions)
 		ends := make([]context.CancelFunc, sessions)
@@ -111,11 +111,11 @@ func BenchmarkSubscriptionsHeld(b *testing.B) {
 		b.StartTimer()
 		for i := range sessions {
 			for j := range each {
-				sub, _, err := table.reserve(keys[i], owners[i], fmt.Sprintf("omniview://context/%d/%d", i, j), testSource())
+				sub, _, err := table.reserve(keys[i], owners[i], fmt.Sprintf("omniview://context/%d/%d", i, j), testSource(), 0)
 				if err != nil {
 					b.Fatal(err)
 				}
-				if startErr := table.start(context.Background(), sub, func(func()) func() { return func() {} }); startErr != nil {
+				if startErr := table.start(context.Background(), sub, func(func()) (func(), error) { return func() {}, nil }); startErr != nil {
 					b.Fatal(startErr)
 				}
 			}

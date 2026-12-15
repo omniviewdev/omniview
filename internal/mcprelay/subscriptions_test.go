@@ -186,10 +186,10 @@ func TestSubscriptionsEverySubscriptionStartsItsOwnWatchAndPaysForIt(t *testing.
 	done.Wait()
 	require.NoError(t, holdErr)
 
-	f.table.leave(a.server, uri)
+	f.leave(a, uri)()
 	watchA.waitStopped(t)
 	require.False(t, slow.isStopped(), "a subscription gives up its own watch and no other")
-	f.table.leave(b.server, uri)
+	f.leave(b, uri)()
 	slow.waitStopped(t)
 }
 
@@ -205,7 +205,7 @@ func TestSubscriptionsADuplicateRequestAwaitsTheStartOfTheFirst(t *testing.T) {
 			var done sync.WaitGroup
 			done.Go(func() { _, _, firstErr = f.hold(t, s, uri, testSource(), first) })
 			<-first.begun
-			sub, created, err := f.table.reserve(s.server, s.owner, uri, testSource())
+			sub, created, err := f.table.reserve(s.server, s.owner, uri, testSource(), 0)
 			require.NoError(t, err)
 			require.False(t, created, "the session holds it already")
 			done.Go(func() { duplicateErr = f.table.await(t.Context(), sub) })
@@ -240,7 +240,7 @@ func TestSubscriptionsAChangeReportedBeforeTheServerHoldsTheSubscriptionIsToldOn
 
 	watch.updated() // And again, after the watch started and before the server recorded the subscription.
 	require.Zero(t, f.sentCount())
-	f.table.established(s.server, sub.key)
+	f.table.establish(sub)
 	require.Equal(t, sub.key, f.next(t))
 	require.Zero(t, f.sentCount(), "what was reported meanwhile is one send")
 	require.Zero(t, f.clock.Started(), "the window starts with the send, not before")
@@ -269,7 +269,7 @@ func TestSubscriptionsAreBoundedForASessionAndForTheRelayWithRoomForSessionsThat
 	_, created, err = f.hold(t, first, "omniview://context/first-0", testSource(), newRecordedWatch("omniview://context/first-0"))
 	require.NoError(t, err)
 	require.False(t, created, "a subscription that is held again costs no room, even at the limit")
-	f.table.leave(first.server, "omniview://context/first-0")
+	f.leave(first, "omniview://context/first-0")()
 	require.NoError(t, take(first, "again", 1), "a subscription that is given up makes room")
 
 	// Fill the relay up to the point where the room that is kept starts.
@@ -331,16 +331,16 @@ func TestSubscriptionsKeysAreASetAsLargeAsTheBoundAndAKeyWaitsForItsSend(t *test
 	t.Run("a send holds its key", func(t *testing.T) {
 		entered, release := make(chan struct{}, 4), make(chan struct{})
 		var once sync.Once
-		t.Cleanup(func() { once.Do(func() { close(release) }) })
 		f := newTableFixture(t, func(string) {
 			entered <- struct{}{}
 			<-release
 		})
+		t.Cleanup(func() { once.Do(func() { close(release) }) }) // Runs before the table's close, which waits for the send.
 		a, b := f.session(t), f.session(t)
 		watchA, subA := f.subscribe(t, a, "omniview://context/a")
 		watchA.updated()
 		<-entered
-		f.table.leave(a.server, "omniview://context/a")
+		f.leave(a, "omniview://context/a")()
 		_, subB := f.subscribe(t, b, "omniview://context/b")
 		require.NotEqual(t, subA.key, subB.key, "the key of a send that runs is not given to another subscription")
 		once.Do(func() { close(release) })
@@ -390,7 +390,7 @@ func TestSubscriptionsRevalidateEndsWhatAReadWouldRefuseOrAnotherEntryServes(t *
 	watches[hidden].updated() // Nothing is told until the server holds a subscription: nothing waits on a timer either.
 	served := map[string]source{kept: pinned[kept], hidden: pinned[hidden], moved: {provider: 1, entry: "omniview://plugins/{id}/moved", plugin: otherPlugin}}
 
-	f.table.revalidate(func(uri string) (source, bool) { src, ok := served[uri]; return src, ok }, &lists, &cfg)
+	f.table.revalidate(func(uri string) (source, bool) { src, ok := served[uri]; return src, ok }, &lists, &cfg, 0)
 	for _, uri := range []string{hidden, gone, moved} {
 		watches[uri].waitStopped(t)
 	}
@@ -398,6 +398,187 @@ func TestSubscriptionsRevalidateEndsWhatAReadWouldRefuseOrAnotherEntryServes(t *
 	require.False(t, watches[kept].isStopped(), "what is still admitted and still served by the entry it was admitted for stays")
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
+}
+
+func TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyIsNotTheOneItWasAdmittedUnder(t *testing.T) {
+	f := newTableFixture(t, nil)
+	f.policy = 4
+	s := f.session(t)
+	const host, plugin = "omniview://context/host", "omniview://plugins/other-plugin/doc"
+	lists := providerLists{exact: map[string]string{host: "", plugin: otherPlugin}}
+	cfg := DefaultConfig("token")
+	entry := func(uri string) source { return source{provider: 0, entry: uri, plugin: lists.exact[uri]} }
+	watches := map[string]*recordedWatch{}
+	subs := map[string]*subscription{}
+	for uri := range lists.exact {
+		watch := newRecordedWatch(uri)
+		sub, _, err := f.hold(t, s, uri, entry(uri), watch)
+		require.NoError(t, err)
+		f.table.establish(sub)
+		watches[uri], subs[uri] = watch, sub
+	}
+	served := func(uri string) (source, bool) { return entry(uri), true }
+
+	f.table.revalidate(served, &lists, &cfg, 4)
+	require.False(t, watches[host].isStopped(), "the policy is the one that the subscription was admitted under")
+	f.table.revalidate(served, &lists, &cfg, 5)
+	watches[host].waitStopped(t) // Its watch holds a bound read of a policy that is not the policy now.
+	require.Same(t, subs[host], f.nextReadmission(t))
+	require.False(t, watches[plugin].isStopped(), "an entry of a plugin follows its plugin, which the relay checks, and not every change of the policy")
+
+	again := newRecordedWatch(host)
+	require.NoError(t, f.table.restart(t.Context(), subs[host], 5, again.start))
+	require.Equal(t, subs[host].key, f.next(t), "the client is told once, through the window of the subscription, to read again")
+	require.Zero(t, f.sentCount())
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{2, 2, 1}, [3]int{total, keys, sessions}, "a subscription that is admitted again is the same subscription")
+	f.table.mu.Lock()
+	require.Equal(t, uint64(5), subs[host].policy)
+	require.False(t, subs[host].readmitting)
+	f.table.mu.Unlock()
+
+	// What the new watch reports is told as ever, once the interval of the notification that was just sent ends, and the old one's
+	// is not.
+	watches[host].updated()
+	again.updated()
+	require.Equal(t, 1, f.clock.Armed())
+	f.clock.Advance(resourceUpdateInterval)
+	require.Equal(t, subs[host].key, f.next(t))
+	require.Zero(t, f.sentCount())
+}
+
+func TestSubscriptionsNothingLeavesBetweenAPolicyChangeAndTheAdmissionAgain(t *testing.T) {
+	hold, entered := make(chan struct{}), make(chan struct{}, 4)
+	var once sync.Once
+	f := newTableFixture(t, func(string) {
+		entered <- struct{}{}
+		<-hold
+	})
+	t.Cleanup(func() { once.Do(func() { close(hold) }) }) // Runs before the table's close, which waits for the send.
+	f.policy = 1
+	const host = "omniview://context/host"
+	lists := providerLists{exact: map[string]string{host: ""}}
+	cfg := DefaultConfig("token")
+	served := func(string) (source, bool) { return source{provider: 0, entry: host, plugin: ""}, true }
+	s := f.session(t)
+	old := newRecordedWatch(host)
+	sub, _, err := f.hold(t, s, host, source{provider: 0, entry: host, plugin: ""}, old)
+	require.NoError(t, err)
+	f.table.establish(sub)
+	old.updated()
+	<-entered // A send is under way, for the bound read that the watch holds.
+	_, told := f.table.target(s.server, sub.key)
+	require.True(t, told)
+
+	f.table.revalidate(served, &lists, &cfg, 2)
+	_, told = f.table.target(s.server, sub.key)
+	require.False(t, told, "what the old bound read made is held back once the policy changed")
+	once.Do(func() { close(hold) })
+	require.Equal(t, sub.key, f.next(t))
+	old.updated()
+	require.Zero(t, f.sentCount(), "and what its watch reports meanwhile is ignored, whether it waits for its place or not")
+	require.Equal(t, 0, f.clock.Started())
+
+	require.Same(t, sub, f.nextReadmission(t))
+	require.NoError(t, f.table.restart(t.Context(), sub, 2, newRecordedWatch(host).start))
+	require.Equal(t, 1, f.clock.Armed(), "it is told through the window that the send that was held back started")
+	f.clock.Advance(resourceUpdateInterval)
+	require.Equal(t, sub.key, f.next(t), "once, when it is admitted again")
+	require.Zero(t, f.sentCount())
+}
+
+// withinPlaces says that the table holds no more places for the calls of watches than the caps allow, and that it holds want of
+// them if want is not negative.
+func (f *tableFixture) withinPlaces(t *testing.T, want int) {
+	t.Helper()
+	f.table.mu.Lock()
+	defer f.table.mu.Unlock()
+	places := 0
+	for session, n := range f.table.watching {
+		require.LessOrEqual(t, n, maxSessionProviderCalls, "a session holds no more places than its share: %p", session)
+		places += n
+	}
+	require.LessOrEqual(t, places, maxProviderCalls)
+	if want >= 0 {
+		require.Equal(t, want, places)
+	}
+}
+
+// holdHostEntries makes each of sessions sessions hold a subscription to each of its each entries of the host's, with watches that
+// the test keeps. It answers the lists that serve them.
+func (f *tableFixture) holdHostEntries(t *testing.T, sessions, each int) (providerLists, []*recordedWatch) {
+	t.Helper()
+	lists := providerLists{exact: map[string]string{}}
+	var watches []*recordedWatch
+	for i := range sessions {
+		s := f.session(t)
+		for j := range each {
+			uri := fmt.Sprintf("omniview://context/%d-%d", i, j)
+			lists.exact[uri] = ""
+			watch := newRecordedWatch(uri)
+			sub, _, err := f.hold(t, s, uri, source{provider: 0, entry: uri, plugin: ""}, watch)
+			require.NoError(t, err)
+			f.table.establish(sub)
+			watches = append(watches, watch)
+		}
+	}
+	return lists, watches
+}
+
+func TestSubscriptionsAdmittedAgainAtOnceStayWithinTheCapsAndNoneIsDropped(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		sessions, each, now int
+	}{
+		{name: "the share of a session", sessions: 4, each: 25, now: 4 * maxSessionProviderCalls},
+		{name: "the share of the relay", sessions: 25, each: 8, now: maxProviderCalls},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newTableFixture(t, nil)
+			f.policy = 1
+			lists, watches := f.holdHostEntries(t, c.sessions, c.each)
+			total := len(watches)
+			cfg := DefaultConfig("token")
+			served := func(uri string) (source, bool) { return source{provider: 0, entry: uri, plugin: ""}, true }
+			f.table.revalidate(served, &lists, &cfg, 2)
+			for _, watch := range watches {
+				watch.waitStopped(t) // Every subscription gave up its watch, and waits for its turn.
+			}
+
+			handed := map[string]bool{}
+			receive := func() *subscription {
+				sub := f.nextReadmission(t)
+				require.False(t, handed[sub.uri], "a subscription is admitted again once: %s", sub.uri)
+				handed[sub.uri] = true
+				return sub
+			}
+			admit := func(sub *subscription) {
+				require.NoError(t, f.table.restart(t.Context(), sub, 2, newRecordedWatch(sub.uri).start))
+			}
+			first := make([]*subscription, c.now)
+			for i := range first {
+				first[i] = receive()
+			}
+			f.withinPlaces(t, c.now) // The caps allow this many calls at once, and no more subscription has its turn.
+			for _, sub := range first {
+				admit(sub)
+				f.withinPlaces(t, -1)
+			}
+			for len(handed) < total { // The ones that waited get their turn as places are given back.
+				sub := receive()
+				f.withinPlaces(t, -1)
+				admit(sub)
+			}
+			f.table.sends.Wait()
+			require.Len(t, f.sent, total, "each subscription is told once, to read again")
+			f.table.mu.Lock()
+			defer f.table.mu.Unlock()
+			for _, sub := range f.table.byKey {
+				require.False(t, sub.readmitting, sub.uri)
+				require.Equal(t, uint64(2), sub.policy, sub.uri)
+			}
+		})
+	}
 }
 
 func TestSubscriptionsAnEntryThatEndsWhileItsWatchStartsIsStoppedByTheCallThatStartedIt(t *testing.T) {
@@ -412,7 +593,7 @@ func TestSubscriptionsAnEntryThatEndsWhileItsWatchStartsIsStoppedByTheCallThatSt
 	<-watch.begun
 	cfg := DefaultConfig("token")
 	cfg.PluginEnabled = map[string]bool{fixturePlugin: false}
-	f.table.revalidate(func(string) (source, bool) { return testSource(), true }, &providerLists{exact: map[string]string{uri: fixturePlugin}}, &cfg)
+	f.table.revalidate(func(string) (source, bool) { return testSource(), true }, &providerLists{exact: map[string]string{uri: fixturePlugin}}, &cfg, 0)
 	close(watch.block)
 	done.Wait()
 	require.ErrorIs(t, err, errAuthority)
@@ -485,22 +666,7 @@ func TestSubscriptionsOutstandingCallsOfAProvidersCodeAreBoundedAndEndWhenTheyRe
 	t.Cleanup(func() { once.Do(func() { close(block) }) })
 	var stuck []*recordedWatch
 	for i := range maxProviderCalls {
-		s := f.session(t)
-		uri := fmt.Sprintf("omniview://context/stuck-%d", i)
-		watch := newRecordedWatch(uri)
-		watch.block = block
-		sub, created, err := f.table.reserve(s.server, s.owner, uri, testSource())
-		require.NoError(t, err)
-		require.True(t, created)
-		ctx, cancel := context.WithCancel(t.Context())
-		var startErr error
-		var done sync.WaitGroup
-		done.Go(func() { startErr = f.table.start(ctx, sub, watch.start) })
-		<-watch.begun
-		cancel() // The request gave up: the call of the provider's watch did not return.
-		done.Wait()
-		require.ErrorIs(t, startErr, context.Canceled)
-		stuck = append(stuck, watch)
+		stuck = append(stuck, f.stick(t, f.session(t), fmt.Sprintf("omniview://context/stuck-%d", i), block))
 	}
 	total, _, _ := f.held()
 	require.Zero(t, total, "the subscriptions whose watch did not return hold nothing")
@@ -539,10 +705,119 @@ func TestSubscriptionsAWatchThatPanicsOrCannotBeStoppedIsReportedAndTheTableGoes
 	stopsBadly.cancelPanics = true
 	_, _, err = f.hold(t, s, stopsBadly.uri, testSource(), stopsBadly)
 	require.NoError(t, err)
-	f.table.leave(s.server, stopsBadly.uri)
+	f.leave(s, stopsBadly.uri)()
 	stopsBadly.waitStopped(t)
 	require.ErrorAs(t, <-f.faults, &panicked)
 	f.subscribe(t, s, "omniview://context/c")
+}
+
+func TestSubscriptionsASessionThatIsRevokedIsToldNothingBeforeItsSubscriptionsAreGivenUp(t *testing.T) {
+	hold, entered := make(chan struct{}), make(chan struct{}, 4)
+	var once sync.Once
+	f := newTableFixture(t, func(string) {
+		entered <- struct{}{}
+		<-hold
+	})
+	t.Cleanup(func() { once.Do(func() { close(hold) }) }) // Runs before the table's close, which waits for the send.
+	const uri = "omniview://context/a"
+	life := newRevocableContext()
+	t.Cleanup(life.announce)
+	s := &tableSession{server: new(mcp.ServerSession), owner: &authoritySession{id: "revoked", epoch: 0, ctx: life, cancel: func() {}}, end: life.announce}
+	watch, sub := f.subscribe(t, s, uri)
+	watch.updated()
+	<-entered // A send is under way: the server is about to ask who the notification is for.
+	_, told := f.table.target(s.server, sub.key)
+	require.True(t, told, "a session that lives is told")
+
+	life.revoke() // The authority cancelled the session; the goroutine that gives up its subscriptions has not run.
+	_, told = f.table.target(s.server, sub.key)
+	require.False(t, told, "a notification for a session that was revoked is held back, whenever its subscriptions are given up")
+	once.Do(func() { close(hold) })
+	require.Equal(t, sub.key, f.next(t))
+	f.clock.Advance(resourceUpdateInterval)
+	watch.updated()
+	require.Zero(t, f.sentCount(), "and none is started")
+
+	life.announce()
+	watch.waitStopped(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+func TestSubscriptionsAKeyThatASessionGaveUpIsNotGivenBackToItUntilTheServerForgotIt(t *testing.T) {
+	f := newTableFixture(t, nil)
+	s := f.session(t)
+	_, given := f.subscribe(t, s, "omniview://context/x")
+	forgotten := f.leave(s, "omniview://context/x")
+	// The server forgets what the session held under the key after the handler of the unsubscribe returns. The session may ask for
+	// another subscription meanwhile: the server would record it under the key, and then forget it.
+	_, other := f.subscribe(t, s, "omniview://context/y")
+	require.NotEqual(t, given.key, other.key, "the key of a subscription that the session gave up is not the key of its next")
+	forgotten()
+	_, again := f.subscribe(t, s, "omniview://context/z")
+	require.Equal(t, given.key, again.key, "the key is in the set again once the server forgot it")
+}
+
+func TestSubscriptionsATimerThatFiresLateDoesNotUndoTheOneThatReplacedIt(t *testing.T) {
+	hold, entered := make(chan struct{}), make(chan struct{}, 1)
+	var sends atomic.Int32
+	var once sync.Once
+	f := newTableFixture(t, func(string) {
+		if sends.Add(1) == 2 {
+			entered <- struct{}{}
+			<-hold
+		}
+	})
+	t.Cleanup(func() { once.Do(func() { close(hold) }) }) // Runs before the table's close, which waits for the send.
+	watch, sub := f.subscribe(t, f.session(t), "omniview://context/a")
+	watch.updated()
+	require.Equal(t, sub.key, f.next(t))
+	watch.updated() // Inside the interval: the change waits on a timer.
+	require.Equal(t, 1, f.clock.Armed())
+	late := f.clock.Expire(0) // The timer expired, and its function waits for the lock of the table.
+
+	watch.updated() // The interval is over: this is told at once, and the timer that expired is of no use.
+	<-entered
+	watch.updated() // Another change comes while it is told.
+	once.Do(func() { close(hold) })
+	require.Equal(t, sub.key, f.next(t))
+	require.Equal(t, 1, f.clock.Armed(), "the change that came meanwhile waits on a new timer")
+
+	late()
+	require.Equal(t, 1, f.clock.Armed(), "a timer that fires late neither takes the handle of the one that replaced it nor arms another")
+	f.clock.Advance(resourceUpdateInterval)
+	require.Equal(t, sub.key, f.next(t))
+	watch.updated()
+	require.Equal(t, 1, f.clock.Armed())
+	f.table.close()
+	require.Zero(t, f.clock.Armed(), "no timer outlives the table")
+}
+
+func TestSubscriptionsOneSessionCannotHoldMoreThanItsShareOfTheProvidersCalls(t *testing.T) {
+	f := newTableFixture(t, nil)
+	block := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(block) }) })
+	a, b := f.session(t), f.session(t)
+	var stuck []*recordedWatch
+	for i := range maxSessionProviderCalls {
+		stuck = append(stuck, f.stick(t, a, fmt.Sprintf("omniview://context/stuck-%d", i), block))
+	}
+	refused := newRecordedWatch("omniview://context/refused")
+	_, _, err := f.hold(t, a, refused.uri, testSource(), refused)
+	require.ErrorIs(t, err, ErrUnavailable, "a session whose calls have not returned is asked for no more")
+	require.False(t, refused.wasStarted(), "the provider was not called")
+	other := newRecordedWatch("omniview://context/other")
+	_, _, err = f.hold(t, b, other.uri, testSource(), other)
+	require.NoError(t, err, "what one session holds is none of another's")
+
+	once.Do(func() { close(block) })
+	for _, watch := range stuck {
+		watch.waitStopped(t)
+	}
+	waitIdle(t, f.table)
+	_, _, err = f.hold(t, a, refused.uri, testSource(), newRecordedWatch(refused.uri))
+	require.NoError(t, err, "the session is asked again once its calls returned")
 }
 
 // ---- routing and the requests of a client ----
@@ -626,37 +901,59 @@ func TestSubscriptionsAListenRequestIsBoundedBeforeTheServerDispatchesIt(t *test
 	require.NotNil(t, seen)
 }
 
-func TestSubscriptionsTheServerIsToldWhenItHoldsASubscription(t *testing.T) {
+func TestSubscriptionsTheServerIsToldWhichSubscriptionItHolds(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	s := &tableSession{server: new(mcp.ServerSession)}
 	life, end := context.WithCancel(context.Background())
 	t.Cleanup(end)
 	s.owner = &authoritySession{id: "held", epoch: 0, ctx: life, cancel: end}
-	sub, created, err := f.relay.subs.reserve(s.server, s.owner, fixtureContext, testSource())
+	sub, created, err := f.relay.subs.reserve(s.server, s.owner, fixtureContext, testSource(), 0)
 	require.NoError(t, err)
 	require.True(t, created)
-	require.NoError(t, f.relay.subs.start(t.Context(), sub, func(func()) func() { return func() {} }))
-	f.relay.subs.mu.Lock()
-	before := sub.established
-	f.relay.subs.mu.Unlock()
-	require.False(t, before)
+	require.NoError(t, f.relay.subs.start(t.Context(), sub, func(func()) (func(), error) { return func() {}, nil }))
+	established := func() bool {
+		f.relay.subs.mu.Lock()
+		defer f.relay.subs.mu.Unlock()
+		return sub.established
+	}
+	require.False(t, established())
 
+	// The handler of the server holds the subscription in the scope of its request when it admits it, and the server records it
+	// after the handler returns.
+	handler := func(holds bool, answer error) mcp.MethodHandler {
+		return func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+			if scope, ok := ctx.Value(heldScopeKey{}).(*heldScope); ok && holds {
+				scope.sub = sub
+			}
+			return nil, answer
+		}
+	}
 	request := &mcp.ServerRequest[*mcp.SubscribeParams]{Session: s.server, Params: &mcp.SubscribeParams{URI: sub.key}}
-	refused := f.relay.subscriptionRequests()(func(context.Context, string, mcp.Request) (mcp.Result, error) {
-		return nil, context.Canceled
-	})
-	_, err = refused(t.Context(), subscribeMethod, request)
+	_, err = f.relay.subscriptionRequests()(handler(false, context.Canceled))(t.Context(), subscribeMethod, request)
 	require.ErrorIs(t, err, context.Canceled)
-	f.relay.subs.mu.Lock()
-	require.False(t, sub.established, "a subscription that the server did not record is not held")
-	f.relay.subs.mu.Unlock()
-
-	recorded := f.relay.subscriptionRequests()(func(context.Context, string, mcp.Request) (mcp.Result, error) { return nil, nil })
-	_, err = recorded(t.Context(), subscribeMethod, request)
+	require.False(t, established(), "a subscription that the server did not record is not held")
+	_, err = f.relay.subscriptionRequests()(handler(true, nil))(t.Context(), subscribeMethod, request)
 	require.NoError(t, err)
-	f.relay.subs.mu.Lock()
-	require.True(t, sub.established)
-	f.relay.subs.mu.Unlock()
+	require.True(t, established())
+}
+
+func TestSubscriptionsAKeyThatIsGivenAgainDoesNotEstablishTheSubscriptionThatTakesIt(t *testing.T) {
+	f := newTableFixture(t, nil)
+	s := f.session(t)
+	first := newRecordedWatch("omniview://context/x")
+	given, _, err := f.hold(t, s, first.uri, testSource(), first) // The request that made it has not said that the server holds it.
+	require.NoError(t, err)
+	f.table.end(given) // It ends before: the key is in the set again.
+	second := newRecordedWatch("omniview://context/y")
+	second.nudges = 1 // Its watch reported a change before the server holds it.
+	taken, _, err := f.hold(t, s, second.uri, testSource(), second)
+	require.NoError(t, err)
+	require.Equal(t, given.key, taken.key)
+
+	f.table.establish(given) // The request of the first says that the server holds what it held.
+	require.Zero(t, f.sentCount(), "the server does not hold the second yet: what its watch reported would be sent to no one")
+	f.table.establish(taken)
+	require.Equal(t, taken.key, f.next(t))
 }
 
 // ---- the relay ----
@@ -868,7 +1165,8 @@ func TestSubscriptionsAreAdmittedAsAReadIs(t *testing.T) {
 	require.Equal(t, [3]int{3, 3, 1}, [3]int{total, keys, sessions}, "the URIs that nothing serves leave no entry")
 
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, fixturePlugin, false))
-	require.Equal(t, 1, f.stopped(t), "switching a plugin off ends the subscriptions to its content")
+	f.relay.subs.attempts.Wait()
+	require.Equal(t, 1, f.stopped(t), "switching a plugin off ends the subscriptions to its content, and the host's own entry is admitted again, with a watch of its own")
 	total, keys, sessions = f.held()
 	require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
 	neverTold := agree("plugin off", never)
@@ -991,24 +1289,114 @@ func TestSubscriptionsAreGivenUpByTheClientAndNeedNoAdmission(t *testing.T) {
 	require.NotSame(t, first, f.watched.next(t), "a client that subscribes again gets a watch of its own")
 }
 
+func TestSubscriptionsAnUnsubscribeThatTheServerHasNotFinishedDoesNotTakeAwayANewSubscription(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	entered, gate := make(chan struct{}), make(chan struct{})
+	var once, release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	// The unsubscribe gives its subscription up first, and the server forgets what the session held under the key when the handler
+	// returns. Hold the request where it is audited, between the two.
+	f.relay.authority.SetAudit(func(event AuditEvent) {
+		if event.Operation == string(ResourcesUnsubscribe) && event.Outcome == auditAdmitted {
+			once.Do(func() { close(entered) })
+			<-gate
+		}
+		f.events <- event
+	})
+	unsubscribed := make(chan error, 1)
+	go func() { unsubscribed <- c.Unsubscribe(t.Context(), &mcp.UnsubscribeParams{URI: fixtureInstructions}) }()
+	<-entered
+	c.subscribe(t, fixtureContext) // The same session asks for another subscription meanwhile.
+	second := f.watched.next(t)
+	release.Do(func() { close(gate) })
+	require.NoError(t, <-unsubscribed)
+	first.wait(t)
+
+	second.updated()
+	c.expect(t, fixtureContext)
+}
+
+// TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyChanges tests an entry of the host's that serves the content of a
+// plugin (the context resource, here): the relay cannot tell what its provider may report, so when the policy changes the
+// subscription is admitted again, with the bound read of the policy of then, and the client is told once to read again.
+func TestSubscriptionsAnEntryOfTheHostIsAdmittedAgainWhenThePolicyChanges(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureContext)
+	first := f.watched.next(t)
+	f.quiet(t, c)
+
+	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, otherPlugin, false))
+	second := f.watched.next(t) // Admitted again: the watch that the provider is given the bound read of the policy of now.
+	first.wait(t)
+	require.Greater(t, second.call.policy, first.call.policy)
+	c.expect(t, fixtureContext) // The content may be other than what the client has: told once.
+	f.quiet(t, c)
+	first.updated() // A watch that was stopped reports nothing.
+	f.quiet(t, c)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
+
+	second.updated() // What changes after is told as ever, once the interval of the notification that was just sent ends.
+	f.quiet(t, c)
+	require.Equal(t, 1, f.clock.Armed())
+	f.clock.Advance(resourceUpdateInterval)
+	c.expect(t, fixtureContext)
+	f.quiet(t, c)
+}
+
+// TestSubscriptionsAnEntryOfTheHostThatItsProviderRefusesEndsWhenThePolicyChanges tests the entry of the host's that serves the
+// content of a plugin, whose provider asks the bound read that it is given: when the plugin is switched off the subscription is
+// admitted again and refused, and the client is told nothing.
+func TestSubscriptionsAnEntryOfTheHostThatItsProviderRefusesEndsWhenThePolicyChanges(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	f.watched.refuse = func(call BoundRead, _ string) error {
+		if !call.PluginContent(fixturePlugin) {
+			return ErrNotFound
+		}
+		return nil
+	}
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureContext)
+	first := f.watched.next(t)
+	f.quiet(t, c)
+
+	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, fixturePlugin, false))
+	first.wait(t)
+	f.relay.subs.attempts.Wait()
+	first.updated()
+	f.quiet(t, c) // Nothing was told: not that it ended, and not what its old watch reported.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+
+	// A client that subscribes while the plugin is off is refused as a read is: the content is not found.
+	hidden := c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext})
+	never := c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: "omniview://context/never-existed"})
+	hiddenCode, hiddenMessage, hiddenData := toldOf(t, hidden, fixtureContext)
+	neverCode, neverMessage, neverData := toldOf(t, never, "omniview://context/never-existed")
+	require.Equal(t, [3]any{neverCode, neverMessage, neverData}, [3]any{hiddenCode, hiddenMessage, hiddenData})
+	f.watched.none(t)
+}
+
 func TestSubscriptionsAPolicyChangeEndsWhatAReadWouldRefuse(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	a, b := f.connectWatching(t, ""), f.connectWatching(t, "")
 	a.subscribe(t, fixtureInstructions)
 	instructions := f.watched.next(t)
-	a.subscribe(t, fixtureContext)
-	hostOwn := f.watched.next(t)
 
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, otherPlugin, false))
-	require.Equal(t, 2, f.stopped(t), "a change of the policy that touches neither URI ends nothing")
+	require.Equal(t, 1, f.stopped(t), "a plugin's entry follows its plugin: a change of the policy that touches neither ends nothing")
 	f.watched.touch(fixtureInstructions)
 	a.expect(t, fixtureInstructions)
 	f.quiet(t, a)
 
 	require.NoError(t, f.service.SetPluginEnabled(f.settingsCtx, fixturePlugin, false))
 	instructions.wait(t)
-	require.Equal(t, 1, f.stopped(t))
-	require.False(t, hostOwn.isStopped(), "the host's own content is not the plugin's")
+	require.Zero(t, f.stopped(t))
 	require.Zero(t, f.clock.Started(), "no change waited for an interval, and the subscription that ended arms no timer")
 	instructions.updated() // A provider that kept the function: the subscription is over.
 	require.Zero(t, f.clock.Started())
@@ -1077,12 +1465,12 @@ func TestSubscriptionsGateHoldsBackWhatIsNotForASession(t *testing.T) {
 	t.Cleanup(end)
 	owner := &authoritySession{id: "gate", epoch: 0, ctx: life, cancel: end}
 	session, other := new(mcp.ServerSession), new(mcp.ServerSession)
-	sending, _, err := f.relay.holdSubscription(t.Context(), session, owner, fixtureInstructions)
+	sending, _, err := f.relay.holdSubscription(t.Context(), BoundRead{}, session, owner, fixtureInstructions)
 	require.NoError(t, err)
-	waiting, _, err := f.relay.holdSubscription(t.Context(), session, owner, fixtureContext)
+	waiting, _, err := f.relay.holdSubscription(t.Context(), BoundRead{}, session, owner, fixtureContext)
 	require.NoError(t, err)
-	f.relay.subs.established(session, sending.key)
-	f.relay.subs.established(session, waiting.key)
+	f.relay.subs.establish(sending)
+	f.relay.subs.establish(waiting)
 	watch := f.watched.next(t)
 	require.Equal(t, fixtureInstructions, watch.uri)
 	watch.updated() // The subscription to the instructions is sending; the one to the context was never told to.
@@ -1128,6 +1516,48 @@ func TestSubscriptionsGateHoldsBackWhatIsNotForASession(t *testing.T) {
 	require.Len(t, passed, 1, "and it goes again when the policy admits it again: it was never given up")
 }
 
+func TestSubscriptionsAnAcknowledgementEstablishesOnlyTheSubscriptionsItNames(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	sent := make(chan string, 8)
+	f.relay.subs.notify = func(key string) { sent <- key }
+	life, end := context.WithCancel(context.Background())
+	t.Cleanup(end)
+	owner := &authoritySession{id: "ack", epoch: 0, ctx: life, cancel: end}
+	session := new(mcp.ServerSession)
+	named := f.hold(t, session, owner, fixtureContext)
+	direct := f.hold(t, session, owner, fixtureInstructions)
+	watches := map[string]*fakeWatch{}
+	for range 2 {
+		watch := f.watched.next(t)
+		watches[watch.uri] = watch
+	}
+	receive := func() string {
+		t.Helper()
+		select {
+		case key := <-sent:
+			return key
+		case <-time.After(eventTimeout):
+			t.Fatal("nothing was sent")
+			return ""
+		}
+	}
+	watches[fixtureInstructions].updated() // The watch of a subscription that the server has not recorded yet reports a change.
+
+	gate := f.relay.gateResourceUpdates()(func(context.Context, string, mcp.Request) (mcp.Result, error) { return nil, nil })
+	ack := &mcp.ServerRequest[*mcp.SubscriptionsAcknowledgedParams]{Session: session, Params: &mcp.SubscriptionsAcknowledgedParams{
+		Notifications: mcp.NotificationSubscriptions{ResourceSubscriptions: []string{fixtureContext}},
+	}}
+	_, err := gate(t.Context(), subscriptionsAckMethod, ack)
+	require.NoError(t, err)
+	f.relay.subs.sends.Wait()
+	require.Empty(t, sent, "an acknowledgement is for the subscriptions that it names, and what the others reported is not told to no one")
+	watches[fixtureContext].updated()
+	require.Equal(t, named.key, receive())
+
+	f.relay.subs.establish(direct)
+	require.Equal(t, direct.key, receive(), "what the other subscription reported is told once the server recorded it")
+}
+
 func TestSubscriptionsAnEndedSubscriptionIsNotRevivedByThePolicyComingBack(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	release := make(chan struct{})
@@ -1138,15 +1568,15 @@ func TestSubscriptionsAnEndedSubscriptionIsNotRevivedByThePolicyComingBack(t *te
 	t.Cleanup(end)
 	owner := &authoritySession{id: "revived", epoch: 0, ctx: life, cancel: end}
 	session := new(mcp.ServerSession)
-	sub, _, err := f.relay.holdSubscription(t.Context(), session, owner, fixtureInstructions)
+	sub, _, err := f.relay.holdSubscription(t.Context(), BoundRead{}, session, owner, fixtureInstructions)
 	require.NoError(t, err)
-	f.relay.subs.established(session, sub.key)
+	f.relay.subs.establish(sub)
 	f.watched.next(t).updated()
 
 	// The plugin is switched off, and the projection that follows ends the subscription; the plugin is switched on again.
 	f.relay.mu.Lock()
 	f.relay.cfg.PluginEnabled = map[string]bool{fixturePlugin: false}
-	f.relay.subs.revalidate(f.relay.servedSource, &f.relay.lists, &f.relay.cfg)
+	f.relay.subs.revalidate(f.relay.servedSource, &f.relay.lists, &f.relay.cfg, f.relay.authority.policyRevision())
 	f.relay.cfg.PluginEnabled = map[string]bool{fixturePlugin: true}
 	f.relay.mu.Unlock()
 	_, ok := f.relay.deliverable(session, sub.key)
@@ -1163,9 +1593,9 @@ func TestSubscriptionsTheGateDecidesInOneStepUnderTheRelaysLock(t *testing.T) {
 	t.Cleanup(end)
 	owner := &authoritySession{id: "step", epoch: 0, ctx: life, cancel: end}
 	session := new(mcp.ServerSession)
-	sub, _, err := f.relay.holdSubscription(t.Context(), session, owner, fixtureInstructions)
+	sub, _, err := f.relay.holdSubscription(t.Context(), BoundRead{}, session, owner, fixtureInstructions)
 	require.NoError(t, err)
-	f.relay.subs.established(session, sub.key)
+	f.relay.subs.establish(sub)
 	f.watched.next(t).updated()
 
 	// The gate asks the table about the subscription while it holds the relay's lock, which the sweep of the policy needs to end a
@@ -1211,6 +1641,7 @@ func TestSubscriptionsEndWithTheirSessionAndWithTheRelaysStop(t *testing.T) {
 	require.NoError(t, f.service.SetEnabled(f.settingsCtx, false))
 	bWatch.wait(t)
 	own.wait(t)
+	f.relay.subs.attempts.Wait() // The admission again of the host's entry is refused: the relay is off.
 	require.Zero(t, f.stopped(t))
 	require.Zero(t, f.clock.Armed(), "stopping the relay stops the timers")
 	total, keys, sessions := f.held()
@@ -1364,6 +1795,11 @@ func TestSubscriptionsOnTheStatelessProtocol(t *testing.T) {
 	watch.wait(t)
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+	waitUntil(t, "the listen that ended gave its key back", func() bool {
+		f.relay.subs.mu.Lock()
+		defer f.relay.subs.mu.Unlock()
+		return len(f.relay.subs.free) == 1
+	})
 }
 
 func TestSubscriptionsAWatchThatPanicsIsTheContentBeingUnavailable(t *testing.T) {

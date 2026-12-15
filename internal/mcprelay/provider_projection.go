@@ -301,7 +301,7 @@ func (r *Relay) projectProviders(s *surface, lists *providerLists, cfg *Config) 
 func (r *Relay) projectProvidersLocked() {
 	if len(r.resourceProviders) > 0 || len(r.promptProviders) > 0 {
 		r.projectProviders(r.surface, &r.lists, &r.cfg)
-		r.subs.revalidate(r.servedSource, &r.lists, &r.cfg)
+		r.subs.revalidate(r.servedSource, &r.lists, &r.cfg, r.authority.policyRevision())
 	}
 }
 

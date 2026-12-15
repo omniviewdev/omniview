@@ -107,17 +107,62 @@ func (c *fakeClock) Started() int {
 	return c.started
 }
 
-// fakeWatch is a watch that the relay started on a provider: the function it was given to say that the resource changed, and
-// whether it was stopped.
+// Expire makes the nth timer that was armed expire with its function not run yet, as a timer of the runtime does between the
+// instant it fires and the goroutine of its function taking the lock that it needs: the clock moves to the instant of the timer,
+// the timer can no longer be stopped, and the function that it answers runs it when the test says.
+func (c *fakeClock) Expire(n int) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	timer := c.timers[n]
+	timer.fired = true
+	if timer.at.After(c.now) {
+		c.now = timer.at
+	}
+	return timer.f
+}
+
+// revocableContext is a context that says that it was cancelled before it tells those that wait for it, as the context of an
+// authority session does in the moment between its cancel and the goroutine that gives up its subscriptions.
+type revocableContext struct {
+	context.Context
+	revoked atomic.Bool
+	done    chan struct{}
+	once    sync.Once
+}
+
+func newRevocableContext() *revocableContext {
+	return &revocableContext{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *revocableContext) Err() error {
+	if c.revoked.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (c *revocableContext) Done() <-chan struct{} { return c.done }
+
+// revoke makes Err answer that the context was cancelled; announce tells those that wait for it.
+func (c *revocableContext) revoke() { c.revoked.Store(true) }
+
+func (c *revocableContext) announce() {
+	c.revoke()
+	c.once.Do(func() { close(c.done) })
+}
+
+// fakeWatch is a watch that the relay started on a provider: the bound read and the function it was given to say that the resource
+// changed, and whether it was stopped.
 type fakeWatch struct {
 	uri     string
+	call    BoundRead
 	updated func()
 	stopped chan struct{}
 	stop    sync.Once
 }
 
-func newFakeWatch(uri string, updated func()) *fakeWatch {
-	return &fakeWatch{uri: uri, updated: updated, stopped: make(chan struct{})}
+func newFakeWatch(uri string, call BoundRead, updated func()) *fakeWatch {
+	return &fakeWatch{uri: uri, call: call, updated: updated, stopped: make(chan struct{})}
 }
 
 // wait returns once the relay stopped the watch.
@@ -150,19 +195,27 @@ type watchedResources struct {
 	watchHook func(uri string, updated func())
 	// cancelHook, when set, runs inside the function that Watch answers, after the stop is recorded.
 	cancelHook func(uri string)
+	// refuse, when set, decides whether Watch refuses a subscription, with the bound read that it is given, as a provider that serves
+	// the content of a plugin through an entry of the host's does.
+	refuse func(call BoundRead, uri string) error
 }
 
 func newWatchedResources(specs ...ResourceSpec) *watchedResources {
 	return &watchedResources{fakeResources: newFakeResources(specs...), started: make(chan *fakeWatch, 4096)}
 }
 
-func (f *watchedResources) Watch(uri string, updated func()) func() {
+func (f *watchedResources) Watch(call BoundRead, uri string, updated func()) (func(), error) {
 	f.calls.Add(1)
 	f.check()
 	if f.watchHook != nil {
 		f.watchHook(uri, updated)
 	}
-	w := newFakeWatch(uri, updated)
+	if f.refuse != nil {
+		if err := f.refuse(call, uri); err != nil {
+			return nil, err
+		}
+	}
+	w := newFakeWatch(uri, call, updated)
 	f.watchMu.Lock()
 	f.watches = append(f.watches, w)
 	f.watchMu.Unlock()
@@ -173,7 +226,7 @@ func (f *watchedResources) Watch(uri string, updated func()) func() {
 		if f.cancelHook != nil {
 			f.cancelHook(uri)
 		}
-	}
+	}, nil
 }
 
 // next waits for the relay to start a watch, and answers it.
@@ -275,6 +328,16 @@ func (f *subscriptionsFixture) connectWatching(t *testing.T, version string) *wa
 	return c
 }
 
+// hold admits the subscription of a session to uri as the relay does, and records it, with its watch started. The server does not
+// hold it yet.
+func (f *subscriptionsFixture) hold(t *testing.T, session *mcp.ServerSession, owner *authoritySession, uri string) *subscription {
+	t.Helper()
+	var call BoundRead
+	sub, _, err := f.relay.holdSubscription(t.Context(), call, session, owner, uri)
+	require.NoError(t, err)
+	return sub
+}
+
 func (c *watchingClient) subscribe(t *testing.T, uri string) {
 	t.Helper()
 	require.NoError(t, c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: uri}))
@@ -370,16 +433,18 @@ type recordedWatch struct {
 	// panic.
 	cancelBlock  chan struct{}
 	cancelPanics bool
-	begun        chan struct{}
-	stopped      chan struct{}
-	stop         sync.Once
+	// refuses is what the watch answers, once released, in place of a function that stops it.
+	refuses error
+	begun   chan struct{}
+	stopped chan struct{}
+	stop    sync.Once
 }
 
 func newRecordedWatch(uri string) *recordedWatch {
 	return &recordedWatch{uri: uri, begun: make(chan struct{}), stopped: make(chan struct{})}
 }
 
-func (r *recordedWatch) start(updated func()) func() {
+func (r *recordedWatch) start(updated func()) (func(), error) {
 	r.updated = updated
 	close(r.begun)
 	for range r.nudges {
@@ -391,6 +456,9 @@ func (r *recordedWatch) start(updated func()) func() {
 	if r.panics {
 		panic("the watch panicked")
 	}
+	if r.refuses != nil {
+		return nil, r.refuses
+	}
 	return func() {
 		r.stop.Do(func() { close(r.stopped) })
 		if r.cancelBlock != nil {
@@ -399,7 +467,7 @@ func (r *recordedWatch) start(updated func()) func() {
 		if r.cancelPanics {
 			panic("the watch could not be stopped")
 		}
-	}
+	}, nil
 }
 
 func (r *recordedWatch) isStopped() bool {
@@ -439,18 +507,22 @@ type tableFixture struct {
 	sent      chan string
 	faults    chan error
 	abandoned chan int
+	// readmits holds the subscriptions that the table handed over to be admitted again, and have not been answered.
+	readmits chan *subscription
+	// policy is the revision of the policy that the subscriptions that the test records are admitted under.
+	policy uint64
 }
 
 // newTableFixture builds a table. onSend, when set, runs in each send before it is recorded.
 func newTableFixture(t *testing.T, onSend func(key string)) *tableFixture {
 	t.Helper()
-	f := &tableFixture{clock: newFakeClock(), sent: make(chan string, 8192), faults: make(chan error, 16), abandoned: make(chan int, 4)}
+	f := &tableFixture{clock: newFakeClock(), sent: make(chan string, 8192), faults: make(chan error, 16), abandoned: make(chan int, 4), readmits: make(chan *subscription, 1024)}
 	f.table = newSubscriptions(f.clock, func(key string) {
 		if onSend != nil {
 			onSend(key)
 		}
 		f.sent <- key
-	}, func(err error) { f.faults <- err }, func(calls int) { f.abandoned <- calls })
+	}, func(err error) { f.faults <- err }, func(calls int) { f.abandoned <- calls }, func(sub *subscription) { f.readmits <- sub })
 	t.Cleanup(f.table.close)
 	return f
 }
@@ -466,7 +538,7 @@ func (f *tableFixture) session(t *testing.T) *tableSession {
 // for the start of the one that the session holds. The server does not hold it yet.
 func (f *tableFixture) hold(t *testing.T, s *tableSession, uri string, src source, watch *recordedWatch) (*subscription, bool, error) {
 	t.Helper()
-	sub, created, err := f.table.reserve(s.server, s.owner, uri, src)
+	sub, created, err := f.table.reserve(s.server, s.owner, uri, src, f.policy)
 	if err != nil {
 		return nil, false, err
 	}
@@ -482,8 +554,48 @@ func (f *tableFixture) subscribe(t *testing.T, s *tableSession, uri string) (*re
 	watch := newRecordedWatch(uri)
 	sub, _, err := f.hold(t, s, uri, testSource(), watch)
 	require.NoError(t, err)
-	f.table.established(s.server, sub.key)
+	f.table.establish(sub)
 	return watch, sub
+}
+
+// nextReadmission waits for the table to hand over a subscription to be admitted again, as it does for the relay.
+func (f *tableFixture) nextReadmission(t *testing.T) *subscription {
+	t.Helper()
+	select {
+	case sub := <-f.readmits:
+		return sub
+	case <-time.After(eventTimeout):
+		t.Fatal("the table handed over no subscription to be admitted again")
+		return nil
+	}
+}
+
+// stick starts the watch of a subscription of s to uri on a provider that does not return until block is closed, and gives the
+// request up once the provider was called: the call of the provider's watch is outstanding and holds nothing else.
+func (f *tableFixture) stick(t *testing.T, s *tableSession, uri string, block chan struct{}) *recordedWatch {
+	t.Helper()
+	watch := newRecordedWatch(uri)
+	watch.block = block
+	sub, created, err := f.table.reserve(s.server, s.owner, uri, testSource(), f.policy)
+	require.NoError(t, err)
+	require.True(t, created)
+	ctx, cancel := context.WithCancel(t.Context())
+	var startErr error
+	var done sync.WaitGroup
+	done.Go(func() { startErr = f.table.start(ctx, sub, watch.start) })
+	<-watch.begun
+	cancel()
+	done.Wait()
+	require.ErrorIs(t, startErr, context.Canceled)
+	return watch
+}
+
+// leave gives up the subscription of s to uri as a request to unsubscribe does, and answers what the request does once the server
+// has forgotten what the session held under the key.
+func (f *tableFixture) leave(s *tableSession, uri string) func() {
+	scope := new(forgetScope)
+	f.table.leave(s.server, uri, scope)
+	return func() { f.table.forgotten(scope) }
 }
 
 // next waits for a send, and answers the key of the subscription that it is for once the send has ended: what the table decides

@@ -33,6 +33,7 @@ const (
 	// subscriptionsAckMethod is what the server sends once it holds the subscriptions that a subscriptions/listen asked for.
 	subscriptionsAckMethod = "notifications/subscriptions/acknowledged"
 	subscribeMethod        = "resources/subscribe"
+	unsubscribeMethod      = "resources/unsubscribe"
 	listenMethod           = "subscriptions/listen"
 )
 
@@ -51,6 +52,7 @@ const (
 	reservedSubscriptions   = 256
 	maxSubscribedURIBytes   = 2 << 10
 	maxProviderCalls        = 128
+	maxSessionProviderCalls = 8
 )
 
 // What a client is told when its subscription is refused for a reason that is not the policy. They are fixed sentences.
@@ -77,18 +79,28 @@ var errSubscriptionLimit = errors.New("subscription limit reached")
 // subscribe only when a provider is one, and refuses a subscription to a resource of a provider that is not.
 type ResourceWatcher interface {
 	// Watch says to the relay, by calling updated, that the resource at uri changed after the call. uri is one that Resources
-	// matches and that the policy lets an agent be told of. The relay calls Watch for each subscription, never for one on behalf
-	// of another, so that what a session is told, and when, cannot show that another session subscribed. It calls the function that
-	// Watch answers once, when the subscription ends: the session unsubscribes or ends, the policy no longer lets an agent be told
-	// of the resource, the provider no longer serves it, or the relay stops. updated never blocks and may be called from any
-	// goroutine, at any rate and from inside Watch: a change that it reports before Watch has returned is told once the server holds
-	// the subscription, and the changes of an interval are told once. A call that comes after cancel is ignored.
+	// matches and that the policy lets an agent be told of. call is the bound read of the subscription: the policy as it was when
+	// the subscription was admitted, which the provider asks what it may report, as its Read does. The relay checks the plugin of an
+	// entry that has one and nothing else: a provider that serves the content of a plugin through an entry of the host's asks
+	// [BoundRead.PluginContent] for that plugin, and one that reads the graph asks [BoundRead.Sees] and [BoundRead.Reach], and
+	// answers [ErrNotFound] to refuse a subscription that the policy keeps from the agent: the client is told what a read of it is
+	// told. The relay admits a subscription to an entry of the host's again when the policy changes, since what the agent may be told
+	// of can have changed: it calls cancel, and calls Watch with the bound read of the policy of then. A provider that refuses then
+	// ends the subscription, and the client is told nothing; for one that does not the client is told once, with no content, to read
+	// again.
+	//
+	// The relay calls Watch for each subscription, never for one on behalf of another, so that what a session is told, and when,
+	// cannot show that another session subscribed. It calls the function that Watch answers once, when the subscription ends or is
+	// admitted again: the session unsubscribes or ends, the policy no longer lets an agent be told of the resource, the provider no
+	// longer serves it, or the relay stops. updated never blocks and may be called from any goroutine, at any rate and from inside
+	// Watch: a change that it reports before Watch has returned is told once the server holds the subscription, and the changes of an
+	// interval are told once. A call that comes after cancel is ignored. cancel is nil when err is not.
 	//
 	// Watch is called with no lock of the relay held and within a deadline. One that panics, or does not return in time, is told to
 	// the client as content that is unavailable, and the watch that a late return starts is cancelled at once. The relay allows a
-	// bounded number of calls of the provider's watch functions to be outstanding: one more is refused as content that is
-	// unavailable.
-	Watch(uri string, updated func()) (cancel func())
+	// bounded number of calls of the provider's watch functions to be outstanding, and of them a few for each session: one more is
+	// refused as content that is unavailable, but for a subscription that is admitted again, which waits for its turn.
+	Watch(call BoundRead, uri string, updated func()) (cancel func(), err error)
 }
 
 // source says which entry of which provider serves a URI. A subscription holds the one that served its URI when it was admitted,
@@ -110,25 +122,39 @@ type subscription struct {
 	key  string
 	slot int
 	uri  string
-	// session is the one that the notifications are for.
+	// session is the one that the notifications are for, and owner is its session of the authority: once that is revoked nothing is
+	// told, whenever the subscriptions of the session are given up.
 	session *mcp.ServerSession
+	owner   *authoritySession
 	source  source
+	// policy is the revision of the policy that the subscription was admitted under: the bound read that the provider's watch holds
+	// is of it.
+	policy uint64
 	// ready is closed once the watch has started or failed; a request for the same subscription that comes meanwhile waits for it.
 	ready chan struct{}
 	// cancel stops the provider's watch, once it started and until the subscription ends.
 	cancel func()
 	// failure is why the watch did not start.
 	failure error
-	// ended says that the subscription is gone from the table: everything that finds it does nothing.
-	ended bool
+	// ended says that the subscription is gone from the table: everything that finds it does nothing. forgetting says that a request
+	// of the server gave it up and has not finished: the server holds the key for the session until it does, and the key is not given
+	// to another subscription before.
+	ended, forgetting bool
 	// committed says that the watch started. established says that the server holds the subscription: until then nothing is told,
 	// because the server would tell no one, and what the watch reports meanwhile waits.
 	committed, established bool
+	// readmitting says that the subscription waits to be admitted again, or is: the policy changed, its watch was stopped, and
+	// nothing is told meanwhile (see [subscriptions.revalidate]). watchGen numbers its watches: the function that a watch that was
+	// stopped holds does nothing.
+	readmitting bool
+	watchGen    uint64
 	// The notification: whether a change waits to be told, whether one was ever told and when, the timer that ends the wait for
-	// the interval, and whether a send runs. A send is for this subscription alone and a subscription has one at a time.
+	// the interval, and whether a send runs. A send is for this subscription alone and a subscription has one at a time. The timers
+	// are numbered: a timer that was stopped or replaced and fires late finds that it is not the one that waits.
 	owed, sent, sending bool
 	at                  time.Time
 	stop                func() bool
+	timer               uint64
 }
 
 // sessionWatches are the subscriptions of one session, and the registration that ends them with the session.
@@ -137,6 +163,27 @@ type sessionWatches struct {
 	// stop takes the registration back when the last of the subscriptions is given up.
 	stop func() bool
 }
+
+// forgetScope holds the subscriptions that one request of the server gave up, until the server has forgotten them. The server
+// forgets what a session held under a key after the handler of the request returns, and records a subscription that the session asks
+// for meanwhile under the key it is given: the key of a subscription given up is not given to another before. The requests that give
+// subscriptions up are an unsubscribe and a listen that ends (see [Relay.subscriptionRequests]). It belongs to the table's lock.
+type forgetScope struct {
+	subs []*subscription
+}
+
+// forgetScopeKey is the key under which the context of such a request holds its forgetScope.
+type forgetScopeKey struct{}
+
+// heldScope holds the subscription that a request to subscribe holds, for the middleware that says that the server recorded it.
+// The server records it under the key that the relay gave it, and a key is given again when a subscription ends: it is the
+// subscription itself, and not its key, that the middleware says that the server holds.
+type heldScope struct {
+	sub *subscription
+}
+
+// heldScopeKey is the key under which the context of a request to subscribe holds its heldScope.
+type heldScopeKey struct{}
 
 // subscriptions is the relay's table of subscriptions. Its lock is a leaf of the relay's locks: the sweep of the policy and the
 // gate of the notifications take it with the relay's held, and nothing takes the relay's while it is held. No call of a provider,
@@ -162,21 +209,30 @@ type subscriptions struct {
 	byKey     map[string]*subscription
 	bySession map[*mcp.ServerSession]*sessionWatches
 	// calls is how many goroutines run a provider's code for the table: a watch that starts and a watch that stops. idle is closed
-	// when there is none.
-	calls int
-	idle  chan struct{}
+	// when there is none. watching is how many watches of each session are starting, of which it may have maxSessionProviderCalls.
+	calls    int
+	idle     chan struct{}
+	watching map[*mcp.ServerSession]int
+	// policy is the latest revision of the policy that a sweep saw, and pending are the subscriptions that wait for a place to be
+	// admitted again, in the order of their turns. readmit is what the relay runs for one that has its place, in a goroutine of its
+	// own (see [subscriptions.pumpLocked]); attempts counts those goroutines.
+	policy   uint64
+	pending  []*subscription
+	readmit  func(sub *subscription)
+	attempts sync.WaitGroup
 
 	// sends counts the goroutines that ask the server to tell a subscription, which the relay waits for when it stops.
 	sends sync.WaitGroup
 }
 
-func newSubscriptions(clock Clock, notify func(key string), fault func(err error), abandon func(calls int)) *subscriptions {
+func newSubscriptions(clock Clock, notify func(key string), fault func(err error), abandon func(calls int), readmit func(sub *subscription)) *subscriptions {
 	return &subscriptions{
 		clock: clock, notify: notify, fault: fault, abandon: abandon, closeTimeout: shutdownTimeout,
 		mu: sync.Mutex{}, closed: false, total: 0, nextSlot: 0, free: nil,
 		byKey:     map[string]*subscription{},
 		bySession: map[*mcp.ServerSession]*sessionWatches{},
-		calls:     0, idle: nil,
+		calls:     0, idle: nil, watching: map[*mcp.ServerSession]int{},
+		policy: 0, pending: nil, readmit: readmit, attempts: sync.WaitGroup{},
 		sends: sync.WaitGroup{},
 	}
 }
@@ -187,7 +243,7 @@ func subscriptionKey(slot int) string { return subscriptionKeyPrefix + strconv.I
 // (created is then false). owner is the authority's session for it: its end gives the subscription up. A subscription that cannot
 // be held is not recorded. The caller starts the watch of a new subscription ([subscriptions.start]) and waits for the start of an
 // old one ([subscriptions.await]), and gives the new one up when the call that made it does not complete ([subscriptions.end]).
-func (s *subscriptions) reserve(session *mcp.ServerSession, owner *authoritySession, uri string, src source) (*subscription, bool, error) {
+func (s *subscriptions) reserve(session *mcp.ServerSession, owner *authoritySession, uri string, src source, policy uint64) (*subscription, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -210,7 +266,7 @@ func (s *subscriptions) reserve(session *mcp.ServerSession, owner *authoritySess
 		return nil, false, errSubscriptionLimit
 	}
 	sub := new(subscription)
-	sub.slot, sub.key, sub.uri, sub.session, sub.source = slot, subscriptionKey(slot), uri, session, src
+	sub.slot, sub.key, sub.uri, sub.session, sub.owner, sub.source, sub.policy = slot, subscriptionKey(slot), uri, session, owner, src, policy
 	sub.ready = make(chan struct{})
 	if held == nil {
 		held = &sessionWatches{subs: map[string]*subscription{}, stop: nil}
@@ -252,57 +308,79 @@ type watchResult struct {
 
 // start calls the provider's watch of a new subscription within the deadline of ctx, and answers how it went. The subscription
 // is held once it returns nil. Watch has no context to honour, so it is the wait that ends: a watch that returns after that is
-// stopped by the goroutine that called it. At most maxProviderCalls goroutines run a provider's code for the table at one time.
-func (s *subscriptions) start(ctx context.Context, sub *subscription, watch func(updated func()) func()) error {
+// stopped by the goroutine that called it. At most maxProviderCalls goroutines run a provider's code for the table at one time, and
+// at most maxSessionProviderCalls of them for the watches of one session: a session that holds that many requests against a slow
+// provider does not hold the share of the others.
+func (s *subscriptions) start(ctx context.Context, sub *subscription, watch func(updated func()) (func(), error)) error {
 	s.mu.Lock()
 	if sub.ended {
 		// It ended before the watch could start: the policy, the end of the session, or the stop of the relay.
 		s.mu.Unlock()
 		return s.finish(sub, nil, errAuthority)
 	}
-	if s.calls >= maxProviderCalls {
+	if s.calls >= maxProviderCalls || s.watching[sub.session] >= maxSessionProviderCalls {
 		s.mu.Unlock()
 		return s.finish(sub, nil, ErrUnavailable)
 	}
 	s.calls++
+	s.watching[sub.session]++
+	gen := sub.watchGen
 	s.mu.Unlock()
+	cancel, err := s.run(ctx, sub, gen, watch)
+	return s.finish(sub, cancel, err)
+}
+
+// run calls the provider's watch of a subscription from a goroutine of its own, in the place that the caller took, and waits for it
+// until the deadline of ctx: what the call answers, or why it did not in time. A watch that returns after that is stopped by the
+// goroutine that called it.
+func (s *subscriptions) run(ctx context.Context, sub *subscription, gen uint64, watch func(updated func()) (func(), error)) (func(), error) {
 	call := &watchCall{result: make(chan watchResult, 1), mu: sync.Mutex{}, gone: false}
-	go s.runWatch(call, sub, watch)
+	go s.runWatch(call, sub, gen, watch)
 	select {
 	case outcome := <-call.result:
-		return s.finish(sub, outcome.cancel, outcome.err)
+		return outcome.cancel, outcome.err
 	case <-ctx.Done():
 		call.mu.Lock()
 		select {
 		case outcome := <-call.result: // It returned as the wait ended.
 			call.mu.Unlock()
-			return s.finish(sub, outcome.cancel, outcome.err)
+			return outcome.cancel, outcome.err
 		default:
 		}
 		call.gone = true
 		call.mu.Unlock()
-		return s.finish(sub, nil, context.Cause(ctx))
+		return nil, context.Cause(ctx)
 	}
 }
 
 // runWatch is the goroutine that calls the provider's Watch. The call is over, for the count of the table, when Watch returns, and
 // before the request that waits for it is told: that request finds the call counted out. A watch that returns after nobody waits
-// is stopped by a call of its own, which the count holds until it returns.
-func (s *subscriptions) runWatch(call *watchCall, sub *subscription, watch func(updated func()) func()) {
-	cancel, err := guarded(func() func() { return watch(func() { s.updated(sub) }) })
+// is stopped by a call of its own, which the count holds until it returns. gen numbers the watch: what it reports after it was
+// stopped is ignored.
+func (s *subscriptions) runWatch(call *watchCall, sub *subscription, gen uint64, watch func(updated func()) (func(), error)) {
+	started, panicked := guarded(func() watchResult {
+		cancel, err := watch(func() { s.updated(sub, gen) })
+		return watchResult{cancel: cancel, err: err}
+	})
+	if panicked != nil {
+		started = watchResult{cancel: nil, err: panicked}
+	}
 	call.mu.Lock()
 	defer call.mu.Unlock()
 	s.mu.Lock()
 	gone := call.gone
 	if gone {
-		s.release(cancel)
+		s.release(started.cancel)
 	}
-	s.endCallLocked()
+	s.endWatchLocked(sub.session)
 	s.mu.Unlock()
 	if !gone {
-		call.result <- watchResult{cancel: cancel, err: err}
-	} else if err != nil {
-		s.fault(err)
+		call.result <- started
+		return
+	}
+	var failure *providerPanicError
+	if errors.As(started.err, &failure) {
+		s.fault(started.err)
 	}
 }
 
@@ -327,6 +405,60 @@ func (s *subscriptions) finish(sub *subscription, cancel func(), err error) erro
 	return nil
 }
 
+// restart starts the watch of a subscription that is admitted again, with the bound read of policy, in the place that the table held
+// for it: the call that does not start one gives the place back ([subscriptions.refuse]). It answers nil when the watch started, or
+// when it started under a bound read that a later revision of the policy replaced, in which case the subscription waits for its
+// turn again, and the error that ended the subscription otherwise.
+func (s *subscriptions) restart(ctx context.Context, sub *subscription, policy uint64, watch func(updated func()) (func(), error)) error {
+	s.mu.Lock()
+	if sub.ended {
+		s.endWatchLocked(sub.session)
+		s.mu.Unlock()
+		return errAuthority
+	}
+	gen := sub.watchGen
+	s.mu.Unlock()
+	cancel, err := s.run(ctx, sub, gen, watch)
+	return s.finishReadmit(sub, cancel, err, policy)
+}
+
+// finishReadmit records how the new watch of a subscription that is admitted again started, under the bound read of policy. The
+// client is told once that what it holds may have changed, through the window of the subscription, since what the agent may see can
+// have changed with the policy. A watch that started under a bound read older than the revision that the latest sweep saw is
+// stopped, and the subscription waits for its turn again.
+func (s *subscriptions) finishReadmit(sub *subscription, cancel func(), err error, policy uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case err != nil:
+		s.release(cancel)
+		s.release(s.endLocked(sub))
+		return err
+	case sub.ended:
+		s.release(cancel)
+		return errAuthority
+	case policy < s.policy:
+		s.release(cancel)
+		sub.watchGen++
+		s.pending = append(s.pending, sub)
+		s.pumpLocked()
+		return nil
+	}
+	sub.cancel, sub.policy = cancel, policy
+	sub.committed, sub.readmitting, sub.owed = true, false, true
+	s.dispatchLocked(sub)
+	return nil
+}
+
+// refuse ends a subscription whose admission again was refused before the call of its watch, and gives back the place that the
+// table held for it. The client is told nothing.
+func (s *subscriptions) refuse(sub *subscription) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.release(s.endLocked(sub))
+	s.endWatchLocked(sub.session)
+}
+
 // await waits for the watch of a subscription that another request started, and answers how it went: a request for a
 // subscription that the session holds already gets the outcome of the first, whether the watch starts or not.
 func (s *subscriptions) await(ctx context.Context, sub *subscription) error {
@@ -346,22 +478,26 @@ func (s *subscriptions) await(ctx context.Context, sub *subscription) error {
 	return nil
 }
 
-// established says that the server holds the subscription that has this key, for the session: what its watch reported before is
-// told now.
-func (s *subscriptions) established(session *mcp.ServerSession, key string) {
+// establish says that the server holds the subscription: what its watch reported before is told now. It is the subscription that
+// a request holds, and not a key, that is established: a key is given again when a subscription ends.
+func (s *subscriptions) establish(sub *subscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if sub := s.byKey[key]; sub != nil && sub.session == session {
-		s.establishLocked(sub)
-	}
+	s.establishLocked(sub)
 }
 
-// establishedAll says that the server holds every subscription of the session that it has acknowledged.
-func (s *subscriptions) establishedAll(session *mcp.ServerSession) {
+// establishedURIs says that the server holds the subscriptions of the session to these URIs, which it acknowledges: what their
+// watches reported before is told now. Another subscription of the session may be recorded by a request that the server has not
+// finished: the acknowledgement is not for it.
+func (s *subscriptions) establishedURIs(session *mcp.ServerSession, uris []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if held := s.bySession[session]; held != nil {
-		for _, sub := range held.subs {
+	held := s.bySession[session]
+	if held == nil {
+		return
+	}
+	for _, uri := range uris {
+		if sub := held.subs[uri]; sub != nil {
 			s.establishLocked(sub)
 		}
 	}
@@ -378,20 +514,24 @@ func (s *subscriptions) establishLocked(sub *subscription) {
 // updated is what the watch of a subscription calls when the resource changed. It never waits and calls nothing of the
 // provider's. The change waits to be told until the server holds the subscription; then the first is told at once, and one inside
 // the interval that the last told starts waits on the timer of the subscription, with the others that come meanwhile.
-func (s *subscriptions) updated(sub *subscription) {
+func (s *subscriptions) updated(sub *subscription, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if sub.ended {
+	if sub.ended || sub.watchGen != gen {
 		return
 	}
 	sub.owed = true
 	s.dispatchLocked(sub)
 }
 
-// due is what the timer of a subscription runs when its interval ended.
-func (s *subscriptions) due(sub *subscription) {
+// due is what the timer of a subscription that has this number runs when its interval ended. A timer that was stopped or replaced
+// fires late all the same, and finds that it is not the one that waits: it does nothing.
+func (s *subscriptions) due(sub *subscription, timer uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if sub.stop == nil || sub.timer != timer {
+		return
+	}
 	sub.stop = nil
 	s.dispatchLocked(sub)
 }
@@ -407,14 +547,16 @@ func (s *subscriptions) dispatchLocked(sub *subscription) {
 // the timer for what is left of the interval that the last notification started and answers false. The window is the
 // subscription's own: nothing that another subscription was told or is owed enters it.
 func (s *subscriptions) takeLocked(sub *subscription) bool {
-	if sub.ended || sub.sending || !sub.owed || !sub.committed || !sub.established {
+	if sub.ended || sub.sending || !sub.owed || !sub.committed || !sub.established || sub.owner.ctx.Err() != nil {
 		return false
 	}
 	now := s.clock.Now()
 	if sub.sent {
 		if wait := resourceUpdateInterval - now.Sub(sub.at); wait > 0 {
 			if sub.stop == nil {
-				sub.stop = s.clock.AfterFunc(wait, func() { s.due(sub) })
+				sub.timer++
+				timer := sub.timer
+				sub.stop = s.clock.AfterFunc(wait, func() { s.due(sub, timer) })
 			}
 			return false
 		}
@@ -435,7 +577,7 @@ func (s *subscriptions) deliver(sub *subscription) {
 		s.mu.Lock()
 		sub.sending = false
 		again := s.takeLocked(sub)
-		if !again && sub.ended {
+		if !again && sub.ended && !sub.forgetting {
 			s.freeSlotLocked(sub)
 		}
 		s.mu.Unlock()
@@ -452,15 +594,17 @@ func (s *subscriptions) target(session *mcp.ServerSession, key string) (string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := s.byKey[key]
-	if sub == nil || sub.session != session || !sub.sending || sub.ended {
+	if sub == nil || sub.session != session || !sub.sending || sub.ended || sub.readmitting || sub.owner.ctx.Err() != nil {
 		return "", false
 	}
 	return sub.uri, true
 }
 
 // leave gives up the subscription of session to uri, if it holds one, and answers the key that the server holds it under. It
-// never refuses: giving up what a session holds is always allowed.
-func (s *subscriptions) leave(session *mcp.ServerSession, uri string) (string, bool) {
+// never refuses: giving up what a session holds is always allowed. The key is not given to another subscription until scope, which
+// the request that gives the subscription up ends ([subscriptions.forgotten]), says that the server forgot what the session held
+// under it. A call with no scope has no request of the server to wait for: the key is free at once.
+func (s *subscriptions) leave(session *mcp.ServerSession, uri string, scope *forgetScope) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held := s.bySession[session]
@@ -471,8 +615,26 @@ func (s *subscriptions) leave(session *mcp.ServerSession, uri string) (string, b
 	if sub == nil {
 		return "", false
 	}
+	if scope != nil {
+		sub.forgetting = true
+		scope.subs = append(scope.subs, sub)
+	}
 	s.release(s.endLocked(sub))
 	return sub.key, true
+}
+
+// forgotten says that the server forgot what the sessions of a request that gave subscriptions up held under their keys: the keys
+// are in the set again, but for those of sends that still run.
+func (s *subscriptions) forgotten(scope *forgetScope) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sub := range scope.subs {
+		sub.forgetting = false
+		if !sub.sending {
+			s.freeSlotLocked(sub)
+		}
+	}
+	scope.subs = nil
 }
 
 // end gives up a subscription that a request made and did not complete.
@@ -515,7 +677,7 @@ func (s *subscriptions) endLocked(sub *subscription) func() {
 		}
 	}
 	s.total--
-	if !sub.sending {
+	if !sub.sending && !sub.forgetting {
 		s.freeSlotLocked(sub)
 	}
 	cancel := sub.cancel
@@ -532,26 +694,77 @@ func (s *subscriptions) freeSlotLocked(sub *subscription) {
 
 // revalidate ends the subscriptions that a read of their URI would no longer be admitted for, or that another entry serves now,
 // under the lists and the policy that the caller holds (the relay's lock): the plugin of a resource was switched off, the
-// provider no longer serves the URI, or another entry does. served says which entry serves a URI now. A session whose
-// subscription ended is not told; it subscribes again when it is admitted again.
-func (s *subscriptions) revalidate(served func(uri string) (source, bool), lists *providerLists, cfg *Config) {
+// provider no longer serves the URI, or another entry does. A session whose subscription ended is not told; it subscribes again
+// when it is admitted again. served says which entry serves a URI now, and policy is the revision of the policy. An entry of the
+// host's reads the policy itself, through the bound read that its watch was given, and that is of the revision that the
+// subscription was admitted under: when the revision is another the subscription is admitted again ([subscriptions.readmitLocked]),
+// as a subscribe request of its session would be.
+func (s *subscriptions) revalidate(served func(uri string) (source, bool), lists *providerLists, cfg *Config, policy uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.policy = max(s.policy, policy)
 	for _, sub := range s.byKey {
-		if now, ok := served(sub.uri); !ok || now != sub.source || !lists.admits(sub.uri, cfg) {
+		now, ok := served(sub.uri)
+		switch {
+		case !ok || now != sub.source || !lists.admits(sub.uri, cfg):
 			s.release(s.endLocked(sub))
+		case sub.source.plugin == "" && sub.committed && !sub.readmitting && sub.policy != policy:
+			s.readmitLocked(sub)
 		}
 	}
 }
 
+// readmitLocked takes a subscription out of service until it is admitted again: its watch is stopped, nothing is told for it, and it
+// waits for its turn at a place for the call of its new watch. A subscription whose watch has not started yet is not taken: the
+// request that makes it holds a bound read of the old revision, which does not complete.
+func (s *subscriptions) readmitLocked(sub *subscription) {
+	sub.readmitting, sub.committed = true, false
+	sub.watchGen++
+	if sub.stop != nil {
+		sub.stop()
+		sub.stop = nil
+	}
+	cancel := sub.cancel
+	sub.cancel = nil
+	s.release(cancel)
+	s.pending = append(s.pending, sub)
+	s.pumpLocked()
+}
+
+// pumpLocked starts the admission again of the subscriptions that wait, in the order of their turns, for as many as have a place.
+// A place is one of the calls of provider code that the table allows, relay-wide and for the session; the subscription holds it from
+// here until the call of its watch returns. One whose session has no place waits, and the ones after it go on. None is dropped.
+func (s *subscriptions) pumpLocked() {
+	kept := s.pending[:0]
+	for _, sub := range s.pending {
+		switch {
+		case sub.ended:
+		case s.calls >= maxProviderCalls || s.watching[sub.session] >= maxSessionProviderCalls:
+			kept = append(kept, sub)
+		default:
+			s.calls++
+			s.watching[sub.session]++
+			s.attempts.Add(1)
+			go func() {
+				defer s.attempts.Done()
+				s.readmit(sub)
+			}()
+		}
+	}
+	clear(s.pending[len(kept):])
+	s.pending = kept
+}
+
 // close ends every subscription and every watch, waits for the sends that run, and waits for the provider's code that still runs
-// until the table's timeout: what has not returned by then is the provider's, holds nothing of the relay's, and is counted.
+// until the table's timeout: what has not returned by then is the provider's, holds nothing of the relay's, and is counted. A send
+// is the server's to end, and it gives a notification up to ten seconds: close can take that long and the timeout after it.
 func (s *subscriptions) close() {
 	s.mu.Lock()
 	s.closed = true
 	for _, sub := range s.byKey {
 		s.release(s.endLocked(sub))
 	}
+	s.pending = nil
 	idle := s.idleLocked()
 	s.mu.Unlock()
 	s.sends.Wait()
@@ -597,10 +810,19 @@ func (s *subscriptions) endCall() {
 
 func (s *subscriptions) endCallLocked() {
 	s.calls--
+	s.pumpLocked()
 	if s.calls == 0 && s.idle != nil {
 		close(s.idle)
 		s.idle = nil
 	}
+}
+
+// endWatchLocked ends the call of a session's watch that has returned.
+func (s *subscriptions) endWatchLocked(session *mcp.ServerSession) {
+	if s.watching[session]--; s.watching[session] == 0 {
+		delete(s.watching, session)
+	}
+	s.endCallLocked()
 }
 
 // idleLocked answers a channel that is closed when no goroutine runs a provider's code for the table.
@@ -658,6 +880,14 @@ func (r *Relay) servedSource(uri string) (source, bool) {
 	return sourceOf(item), true
 }
 
+// policyRevision is how many times the policy has changed: a bound read holds the revision that it was admitted under. The caller
+// may hold the relay's lock.
+func (a *Authority) policyRevision() uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.policy
+}
+
 // admits says whether an agent may be told of the resource at uri: an entry of the lists serves it, and the content of the plugin
 // of every entry that can match it is on, which is what [Authority.BindRead] holds a read to (see [providerLists.pluginsOf]). It
 // holds nothing of the call that asked, so that the policy of now decides.
@@ -699,8 +929,8 @@ func (r *Relay) wireSubscriptions() {
 	}
 }
 
-// subscriptionRequests bounds a request to listen before the server dispatches it, and says that the server holds a subscription
-// once it has recorded it.
+// subscriptionRequests bounds a request to listen before the server dispatches it, says that the server holds a subscription once
+// it has recorded it, and says when the server has forgotten what the requests that give subscriptions up held under their keys.
 func (r *Relay) subscriptionRequests() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -709,26 +939,35 @@ func (r *Relay) subscriptionRequests() mcp.Middleware {
 				if err := boundListen(req); err != nil {
 					return nil, err
 				}
+				return r.forgetting(ctx, method, req, next)
+			case unsubscribeMethod:
+				return r.forgetting(ctx, method, req, next)
 			case subscribeMethod:
-				result, err := next(ctx, method, req)
-				if err == nil {
-					r.establishSubscribed(req)
-				}
-				return result, err
+				return r.subscribing(ctx, method, req, next)
 			}
 			return next(ctx, method, req)
 		}
 	}
 }
 
-// establishSubscribed says that the server holds the subscription that a request to subscribe asked for, which the server has
-// recorded under the key that the relay gave it.
-func (r *Relay) establishSubscribed(req mcp.Request) {
-	session, isSession := req.GetSession().(*mcp.ServerSession)
-	params, isParams := req.GetParams().(*mcp.SubscribeParams)
-	if isSession && isParams {
-		r.subs.established(session, params.URI)
+// forgetting runs a request that gives subscriptions up with a [forgetScope], and says that the server forgot what it held under
+// their keys when the request returns: the server runs the handler of an unsubscribe for each subscription of a listen that ends, and
+// forgets what the session held under the key after each handler returns.
+func (r *Relay) forgetting(ctx context.Context, method string, req mcp.Request, next mcp.MethodHandler) (mcp.Result, error) {
+	scope := new(forgetScope)
+	defer r.subs.forgotten(scope)
+	return next(context.WithValue(ctx, forgetScopeKey{}, scope), method, req)
+}
+
+// subscribing runs a request to subscribe, and says that the server holds the subscription that the request holds once the server
+// has recorded it, under the key that the relay gave it.
+func (r *Relay) subscribing(ctx context.Context, method string, req mcp.Request, next mcp.MethodHandler) (mcp.Result, error) {
+	held := new(heldScope)
+	result, err := next(context.WithValue(ctx, heldScopeKey{}, held), method, req)
+	if err == nil && held.sub != nil {
+		r.subs.establish(held.sub)
 	}
+	return result, err
 }
 
 // boundListen removes the URIs that a request to listen names twice, and refuses a request that names more than a session may hold:
@@ -765,9 +1004,7 @@ func (r *Relay) gateResourceUpdates() mcp.Middleware {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			switch method {
 			case subscriptionsAckMethod:
-				if session, ok := req.GetSession().(*mcp.ServerSession); ok {
-					r.subs.establishedAll(session)
-				}
+				r.establishAcknowledged(req)
 			case resourceUpdatedMethod:
 				session, isSession := req.GetSession().(*mcp.ServerSession)
 				params, isUpdate := req.GetParams().(*mcp.ResourceUpdatedNotificationParams)
@@ -784,6 +1021,16 @@ func (r *Relay) gateResourceUpdates() mcp.Middleware {
 			}
 			return next(ctx, method, req)
 		}
+	}
+}
+
+// establishAcknowledged says that the server holds the subscriptions that an acknowledgement names: the URIs of the listen that it
+// acknowledges, and no other subscription of the session.
+func (r *Relay) establishAcknowledged(req mcp.Request) {
+	session, isSession := req.GetSession().(*mcp.ServerSession)
+	params, isAck := req.GetParams().(*mcp.SubscriptionsAcknowledgedParams)
+	if isSession && isAck {
+		r.subs.establishedURIs(session, params.Notifications.ResourceSubscriptions)
 	}
 }
 
@@ -821,9 +1068,10 @@ func (r *Relay) subscriptionTarget(operation ReadOperation, uri string) readTarg
 // holdSubscription admits the subscription of a session to uri as a read of it is admitted, and records it, in one step under the
 // relay's lock: which entry serves the URI, whether the policy of this moment lets an agent be told of it, and the record of the
 // subscription. A change of the lists or of the policy that comes after it finds the subscription and ends it if it must; one that
-// came before is seen by the admission. The watch is started after, with no lock held. It answers whether the subscription is new:
-// a request for one that the session holds waits for how its watch starts and answers that.
-func (r *Relay) holdSubscription(ctx context.Context, session *mcp.ServerSession, owner *authoritySession, uri string) (*subscription, bool, error) {
+// came before is seen by the admission. The watch is started after, with no lock held, and is given call, the bound read of the
+// request. It answers whether the subscription is new: a request for one that the session holds waits for how its watch starts and
+// answers that.
+func (r *Relay) holdSubscription(ctx context.Context, call BoundRead, session *mcp.ServerSession, owner *authoritySession, uri string) (*subscription, bool, error) {
 	if len(uri) > maxSubscribedURIBytes {
 		return nil, false, invalidParams(subscribeURITooLongSentence)
 	}
@@ -838,7 +1086,7 @@ func (r *Relay) holdSubscription(ctx context.Context, session *mcp.ServerSession
 		r.mu.Unlock()
 		return nil, false, invalidParams(subscribeUnwatchableSentence)
 	}
-	sub, created, err := r.subs.reserve(session, owner, uri, sourceOf(item))
+	sub, created, err := r.subs.reserve(session, owner, uri, sourceOf(item), call.policy)
 	r.mu.Unlock()
 	switch {
 	case errors.Is(err, errSubscriptionLimit):
@@ -848,7 +1096,44 @@ func (r *Relay) holdSubscription(ctx context.Context, session *mcp.ServerSession
 	case !created:
 		return sub, false, r.subs.await(ctx, sub)
 	}
-	return sub, true, r.subs.start(ctx, sub, func(updated func()) func() { return watcher.Watch(uri, updated) })
+	return sub, true, r.subs.start(ctx, sub, func(updated func()) (func(), error) { return watcher.Watch(call, uri, updated) })
+}
+
+// readmitSubscription admits a subscription to an entry of the host's again, as a request to subscribe from its session would be
+// admitted now, after the policy changed: with the bound read of the policy of now, which its provider's watch is given. The table
+// calls it in a goroutine of its own, with a place held for the call of the watch (see [subscriptions.pumpLocked]), and it leaves
+// the subscription admitted, or ended with the client told nothing. A policy that changes again meanwhile is for the table to see.
+func (r *Relay) readmitSubscription(sub *subscription) {
+	if sub.owner.receipt == nil {
+		r.subs.refuse(sub)
+		return
+	}
+	started := false
+	ctx := context.WithValue(sub.owner.ctx, authorityContextKey{}, sub.owner.receipt)
+	_ = r.serveRead(ctx, sub.session, r.subscriptionTarget(ResourcesSubscribe, sub.uri), func(ctx context.Context, call BoundRead) error {
+		watcher, ok := r.watcherOf(sub)
+		if !ok {
+			return ErrNotFound
+		}
+		started = true
+		return r.subs.restart(ctx, sub, call.policy, func(updated func()) (func(), error) { return watcher.Watch(call, sub.uri, updated) })
+	})
+	if !started {
+		r.subs.refuse(sub)
+	}
+}
+
+// watcherOf is the provider that serves the URI of a subscription with the entry that the subscription was admitted for, if it
+// still does, and the policy of now lets an agent be told of the resource.
+func (r *Relay) watcherOf(sub *subscription) (ResourceWatcher, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	item, routed := r.surface.serving(sub.uri)
+	if !routed || sourceOf(item) != sub.source || !r.lists.admits(sub.uri, &r.cfg) {
+		return nil, false
+	}
+	watcher, ok := r.resourceProviders[item.provider].(ResourceWatcher)
+	return watcher, ok
 }
 
 // subscribeResource is what the server runs for a request to subscribe to a resource. The subscription is a bound read of the
@@ -859,13 +1144,13 @@ func (r *Relay) subscribeResource(requestCtx context.Context, req *mcp.Subscribe
 	uri := req.Params.URI
 	var sub *subscription
 	created := false
-	err := r.serveRead(requestCtx, req.Session, r.subscriptionTarget(ResourcesSubscribe, uri), func(ctx context.Context, _ BoundRead) error {
+	err := r.serveRead(requestCtx, req.Session, r.subscriptionTarget(ResourcesSubscribe, uri), func(ctx context.Context, call BoundRead) error {
 		owner, ok := ctx.Value(authoritySessionKey{}).(*authoritySession)
 		if !ok {
 			return errAuthority
 		}
 		var holdErr error
-		sub, created, holdErr = r.holdSubscription(ctx, req.Session, owner, uri)
+		sub, created, holdErr = r.holdSubscription(ctx, call, req.Session, owner, uri)
 		return holdErr
 	})
 	if err != nil {
@@ -878,6 +1163,9 @@ func (r *Relay) subscribeResource(requestCtx context.Context, req *mcp.Subscribe
 		return err
 	}
 	req.Params.URI = sub.key
+	if held, ok := requestCtx.Value(heldScopeKey{}).(*heldScope); ok {
+		held.sub = sub
+	}
 	return nil
 }
 
@@ -887,7 +1175,8 @@ func (r *Relay) subscribeResource(requestCtx context.Context, req *mcp.Subscribe
 // what the session does not hold is not an error. The server forgets the subscription under the key that this puts in the request.
 func (r *Relay) unsubscribeResource(requestCtx context.Context, req *mcp.UnsubscribeRequest) error {
 	uri := req.Params.URI
-	key, held := r.subs.leave(req.Session, uri)
+	scope, _ := requestCtx.Value(forgetScopeKey{}).(*forgetScope)
+	key, held := r.subs.leave(req.Session, uri, scope)
 	req.Params.URI = noSubscriptionKey
 	if held {
 		req.Params.URI = key
