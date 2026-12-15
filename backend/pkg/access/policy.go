@@ -12,6 +12,8 @@ import (
 var (
 	// ErrDenied is what [Policy.Reach] answers for a kind of caller that has no rule: it reads nothing.
 	ErrDenied = errors.New("access: this kind of caller reads no graph")
+	// ErrNotPermitted is the error a reader can report when [Policy.Permits] is false. It reveals neither the rule nor whether the connection exists.
+	ErrNotPermitted = errors.New("access: the rules do not let this caller read the connection")
 	// ErrNotConnected is what [Sources.Observe] answers for a connection the host does not have open.
 	ErrNotConnected = errors.New("access: the connection is not connected")
 )
