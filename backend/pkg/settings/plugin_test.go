@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,23 @@ func TestPluginDurableUncertaintyKeepsRawIDs(t *testing.T) {
 	values, err := store.LoadPluginSettings(scope.PluginID)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"raw.dotted.id": "saved"}, values)
+}
+
+func TestAPluginCommitNamesNoCategoryForItsIDsAreItsOwn(t *testing.T) {
+	s, err := Initialize(Options{Store: openStore(t), Categories: definitions()})
+	require.NoError(t, err)
+	s.AttachPlugins(&uncertainPlugin{})
+	var told []Change
+	s.SetChangeHandler(func(change Change) { told = append(told, change) })
+	scope := Scope{Kind: "plugin", PluginID: "plugin.with.dots"}
+
+	_, err = s.Commit(scope, map[string]any{"raw.dotted.id": "saved"})
+	require.NoError(t, err)
+
+	require.Equal(t, []Change{{Scope: scope}}, told)
+	wire, err := json.Marshal(told[0])
+	require.NoError(t, err)
+	require.JSONEq(t, `{"kind":"plugin","pluginId":"plugin.with.dots"}`, string(wire))
 }
 
 func TestConnectionSettingsAreFailedBeforeThePluginSideIsAttached(t *testing.T) {

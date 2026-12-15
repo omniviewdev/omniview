@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { HostSnapshot, SettingsClient, SettingsScope } from '../../settings/model/types';
+import type { HostSnapshot, SettingsChange, SettingsClient } from '../../settings/model/types';
 import { DEFAULT_PREFERENCES, appTerminalPreferences, canonicalFontFamily, createTerminalPreferences, preferencesOf, sanitiseFontFamily, type PreferencesSourceOptions } from './preferences';
 
 // The terminal's settings as the page reads them (#697 step 1). The host declares and validates them (`internal/settings/terminal.go`); the page reads what the host's snapshot says as a value inside the
@@ -372,12 +372,12 @@ describe('the app\'s store when the settings chunk cannot load', () => {
 });
 
 describe('the app\'s store when the settings client cannot be loaded at first', () => {
-  const host = (): { client: SettingsClient; emit: (scope: SettingsScope) => void; values: Record<string, unknown>; listeners: () => number } => {
-    const heard = new Set<(scope: SettingsScope) => void>();
+  const host = (): { client: SettingsClient; emit: (change: SettingsChange) => void; values: Record<string, unknown>; listeners: () => number } => {
+    const heard = new Set<(change: SettingsChange) => void>();
     const values: Record<string, unknown> = {};
     const client = {
       snapshot: async () => Promise.resolve(snapshotOf(values)),
-      onChanged: (listener: (scope: SettingsScope) => void) => {
+      onChanged: (listener: (change: SettingsChange) => void) => {
         heard.add(listener);
         return () => {
           heard.delete(listener);
@@ -388,9 +388,9 @@ describe('the app\'s store when the settings client cannot be loaded at first', 
 
     return {
       client,
-      emit: (scope) => {
+      emit: (change) => {
         heard.forEach((listener) => {
-          listener(scope);
+          listener(change);
         });
       },
       values,
@@ -427,7 +427,7 @@ describe('the app\'s store when the settings client cannot be loaded at first', 
       expect(heard).toHaveBeenCalled();
 
       values.scrollback = 30_000;
-      emit({ kind: 'host' });
+      emit({ kind: 'host', categories: ['terminal'] });
       await store.settled();
       expect(store.getSnapshot().scrollback).toBe(30_000);
     } finally {
@@ -435,16 +435,29 @@ describe('the app\'s store when the settings client cannot be loaded at first', 
     }
   });
 
-  it('registers once, whatever the number of questions, and not for a plugin\'s scope', async () => {
+  it('registers once, whatever the number of questions, and asks again for a commit of the terminal category and for no other: not for a plugin\'s scope, not for the layout', async () => {
     const { client, emit, values, listeners } = host();
-    const store = appTerminalPreferences(async () => Promise.resolve(client));
+    let reads = 0;
+    const counted = { ...client, snapshot: async (scope: Parameters<SettingsClient['snapshot']>[0]) => {
+      reads += 1;
+      return client.snapshot(scope);
+    } };
+    const store = appTerminalPreferences(async () => Promise.resolve(counted));
     store.subscribe(vi.fn());
     await store.settled();
     await store.settled();
     expect(listeners()).toBe(1);
+    const asked = reads;
     values.fontSize = 30;
     emit({ kind: 'plugin', pluginId: 'p' });
+    emit({ kind: 'host', categories: ['layout'] });
+    emit({ kind: 'host', categories: [] });
     await store.settled();
     expect(store.getSnapshot().fontSize).toBe(12);
+    expect(reads).toBe(asked);
+    emit({ kind: 'host', categories: ['layout', 'terminal'] });
+    await store.settled();
+    expect(store.getSnapshot().fontSize).toBe(30);
+    expect(reads).toBe(asked + 1);
   });
 });

@@ -1,4 +1,4 @@
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient } from './types';
+import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from './types';
 
 // The person's visual rules as Settings edits them: one versioned document among the host's settings (`resourceVisuals.configuration`, version 2) that the backend's visual
 // engine reads, and the engine's own account of what it knows (the catalog) and of what a draft would do (the preview). The host refuses a commit whose revision is not the
@@ -6,6 +6,9 @@ import { HOST_SCOPE, type HostSnapshot, type SettingsClient } from './types';
 // reported, and it never blocks a change to another rule: the host compares its text, so the editor writes such a rule back exactly as it is stored.
 
 export const VISUAL_SETTING = 'resourceVisuals.configuration';
+
+/** The category of the host's settings that holds it: the store asks the host again for a commit that wrote to it, and for none other. */
+const CATEGORY = 'resourceVisuals';
 
 /** The most rules the editor writes (the host's own bound). */
 export const MAX_VISUAL_RULES = 256;
@@ -418,8 +421,8 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
         };
 
         stops = [
-          client.onChanged((scope) => {
-            if (scope.kind === 'host') {
+          client.onChanged((change) => {
+            if (touches(change, CATEGORY)) {
               changed();
             }
           }),

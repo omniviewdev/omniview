@@ -603,7 +603,24 @@ describe('the switches of extension points that the screen tells the authority (
       expect(offers()).toEqual(['peer/detail', 'peer/more']);
     });
     world.settings.mockResolvedValue(turned(true, ['peer/more']));
-    world.on.mock.calls.find(([name]) => name === 'settings/changed')?.[1]({ data: { kind: 'host' } });
+    // The host tells every window part that listens (the layout store listens too), with the categories a commit wrote to, and each asks again for its own: a commit of the layout is the layout store's alone.
+    const tell = (categories: readonly string[]): void => {
+      for (const [name, listener] of world.on.mock.calls) {
+        if (name === 'settings/changed') {
+          listener({ data: { kind: 'host', categories } });
+        }
+      }
+    };
+
+    const asked = world.settings.mock.calls.length;
+    tell(['layout']);
+    expect(world.settings.mock.calls.length - asked).toBe(1);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(offers()).toEqual(['peer/detail', 'peer/more']);
+    tell(['extensions']);
+    expect(world.settings.mock.calls.length - asked).toBe(2);
     await waitFor(() => {
       expect(offers()).toEqual(['peer/detail']);
     });

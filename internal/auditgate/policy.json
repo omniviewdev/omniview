@@ -537,7 +537,7 @@
     {"match": "exact", "name": "credential/revocation_changed", "decision": "allow", "reason": "journal entry change signal; carries the operation id of the lease and nothing else"},
     {"match": "exact", "name": "credential/store_status_changed", "decision": "allow", "reason": "credential store status signal; carries a fixed reason code and a recovery hint, no path and no text"},
     {"match": "exact", "name": "credential/store_reset", "decision": "allow", "reason": "credential store reset signal; carries nothing: a window reads the lists and the status again"},
-    {"match": "exact", "name": "settings/changed", "decision": "allow", "reason": "settings change signal; carries the scope, no values"},
+    {"match": "exact", "name": "settings/changed", "decision": "allow", "reason": "settings change signal; carries the scope and the ids of the categories changed, no values"},
     {"match": "exact", "name": "appearance/changed", "decision": "allow", "reason": "appearance invalidation; carries only a revision number"},
     {"match": "exact", "name": "settings/state", "decision": "allow", "reason": "settings window visibility"},
     {"match": "exact", "name": "windows/changed", "decision": "allow", "reason": "window list refresh"},

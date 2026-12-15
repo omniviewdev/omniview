@@ -57,9 +57,10 @@ const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
 const firstTable = () => held.tables[0] as NonNullable<Table> | undefined;
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
-const CREDENTIALS = 'host:credentials';
-const CONNECTIONS = 'host:connections';
-const OTHER = 'host:problems';
+// The names the document files the host's tables under: the owner of the host's own tables, a slash and the table's scope.
+const CREDENTIALS = 'host:tables/host:credentials';
+const CONNECTIONS = 'host:tables/host:connections';
+const OTHER = 'host:tables/host:problems';
 
 const stored = (lists: Readonly<Record<string, unknown>>) => ({ version: 1, lists: { [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] }, ...lists } });
 /** The person's choice for the credentials: Plugin and Updated are off. */

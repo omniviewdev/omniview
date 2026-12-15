@@ -1,10 +1,8 @@
-import type { PluginDataSnapshot, PluginDataSwap } from '@omniviewdev/runtime/ui/v2';
 import { vi, type Mock } from 'vitest';
-import { HOST_OWNER } from './hostColumns';
-import { createColumnLayouts, type ColumnLayouts, type LayoutBackend } from './store';
+import { createColumnLayouts, type ColumnLayouts, type LayoutBackend, type LayoutSnapshot, type LayoutSwap } from './store';
 
-// A stand-in for the runtime's `pluginData` store of one key, for the tests of the column layout store and of what draws from it. It is what the runtime's store is as far as the layout store reads it: a snapshot (`phase`, `value`,
-// `revision`) that changes when the host's key is read again, and a compare-and-swap that answers after the key was read again. The host's key is its own (`host`), and nothing reads it until the test says the host answered (`answer`),
+// A stand-in for the host's layout document, for the tests of the layout store and of what draws from it. It is what the host's document is as far as the layout store reads it: a snapshot (`phase`, `value`, `revision`) that changes
+// when the document is read again, and a compare-and-swap that answers after the document was read again. The host's document is its own (`host`), and nothing reads it until the test says the host answered (`answer`),
 // as a first read that takes its time is the case to test; a write is decided as the host decides it (the revision that was read), or as the test says (`hold`, then `settle`).
 
 export type Swap = { readonly expected: string; readonly value: unknown };
@@ -37,7 +35,7 @@ const copy = (value: unknown): unknown => (value === undefined ? undefined : JSO
 export function fakeBackend(stored?: unknown): FakeBackend {
   let host = { value: copy(stored), revision: stored === undefined ? '' : 'r0' };
   let sequence = 0;
-  let snapshot: PluginDataSnapshot = { phase: 'loading', value: undefined, revision: '' };
+  let snapshot: LayoutSnapshot = { phase: 'loading', value: undefined, revision: '' };
   let holding = false;
   let readFails = false;
   let interleaved: { readonly value: unknown } | undefined;
@@ -45,7 +43,7 @@ export function fakeBackend(stored?: unknown): FakeBackend {
   const swaps: Swap[] = [];
   const waiting: Array<(kind: 'conflict' | 'failed' | 'refused' | undefined) => void> = [];
 
-  const publish = (next: PluginDataSnapshot): void => {
+  const publish = (next: LayoutSnapshot): void => {
     if (next.phase === snapshot.phase && next.revision === snapshot.revision) {
       return;
     }
@@ -66,7 +64,7 @@ export function fakeBackend(stored?: unknown): FakeBackend {
     publish({ phase: 'ready', value: copy(host.value), revision: host.revision });
   };
 
-  const decide = (expected: string, value: unknown, forced: 'conflict' | 'failed' | 'refused' | undefined): PluginDataSwap => {
+  const decide = (expected: string, value: unknown, forced: 'conflict' | 'failed' | 'refused' | undefined): LayoutSwap => {
     if (forced === 'refused') {
       return { kind: 'refused', reason: 'too-large' };
     }
@@ -153,8 +151,8 @@ export type HostWindow = {
 export function hostWindow(stored?: unknown, { answered = true }: { readonly answered?: boolean } = {}): HostWindow {
   const backend = fakeBackend(stored);
   const reported = vi.fn();
-  const layouts = createColumnLayouts({ backend: () => backend, lifecycle: { onHide: () => () => undefined }, report: reported });
-  layouts.activate(HOST_OWNER);
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: reported });
+  layouts.activate();
   if (answered) {
     backend.answer();
   }

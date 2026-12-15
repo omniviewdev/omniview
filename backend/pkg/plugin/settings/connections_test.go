@@ -35,7 +35,7 @@ const (
 )
 
 // page starts flux, with an Integer `offset` that takes any number and a count that says why it refuses, behind the real wire. It returns what a page calls: the binding over the controller as main.go builds it, and the events the service emits.
-func page(t *testing.T, ctrl *controller) (pkgsettings.Provider, *settingsservice.Binding, chan settingsservice.Scope) {
+func page(t *testing.T, ctrl *controller) (pkgsettings.Provider, *settingsservice.Binding, chan settingsservice.Change) {
 	t.Helper()
 	declared := fluxSettings(false)
 	declared["offset"] = pkgsettings.Setting{ID: "offset", Label: "Offset", Type: pkgsettings.Integer, Default: 0, ConnectionOverridable: true}
@@ -50,8 +50,8 @@ func page(t *testing.T, ctrl *controller) (pkgsettings.Provider, *settingsservic
 	service, err := settingsservice.Initialize(settingsservice.Options{Store: ctrl.store, Categories: nil, Migrations: nil, Logger: nil})
 	require.NoError(t, err)
 	service.AttachPlugins(ctrl)
-	told := make(chan settingsservice.Scope, 32)
-	service.SetChangeHandler(func(scope settingsservice.Scope) { told <- scope })
+	told := make(chan settingsservice.Change, 32)
+	service.SetChangeHandler(func(change settingsservice.Change) { told <- change })
 	return provider, &settingsservice.Binding{Service: service}, told
 }
 
@@ -168,16 +168,16 @@ func TestACancelledCallAsksThePluginNothingAndStoresNothing(t *testing.T) {
 func TestAWriteAClearARefusalAndAResetAreEachToldAndAResetEmptiesEveryConnection(t *testing.T) {
 	ctrl, _ := newController(t)
 	provider, binding, told := page(t, ctrl)
-	scope := settingsservice.Scope{Kind: "connection", PluginID: "flux"}
+	change := settingsservice.Change{Scope: settingsservice.Scope{Kind: "connection", PluginID: "flux"}}
 
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", map[string]any{"image": "x"}, nil, false)
-	assert.Equal(t, scope, await(t, "the write", told), "every window hears of it, for the plugin and not for a connection")
+	assert.Equal(t, change, await(t, "the write", told), "every window hears of it, for the plugin and not for a connection, and no category is named")
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", nil, []string{"image"}, false)
-	assert.Equal(t, scope, await(t, "the clear", told))
+	assert.Equal(t, change, await(t, "the clear", told))
 	image, _ := holds(t, provider, "a")
 	assert.Equal(t, "base", image, "a cleared setting is the plugin-level value again")
 	binding.CommitConnectionSettings(t.Context(), "flux", "a", map[string]any{"image": "bad"}, nil, false)
-	assert.Equal(t, scope, await(t, "the refusal", told), "a refusal is told too")
+	assert.Equal(t, change, await(t, "the refusal", told), "a refusal is told too")
 	binding.GetConnectionSettings("flux", "a")
 	assert.Empty(t, told, "a read tells no one")
 
@@ -186,7 +186,7 @@ func TestAWriteAClearARefusalAndAResetAreEachToldAndAResetEmptiesEveryConnection
 	await(t, "the write of a", told)
 	await(t, "the write of b", told)
 	assert.Empty(t, binding.ResetConnectionSettings(t.Context(), "flux").Refusal)
-	assert.Equal(t, scope, await(t, "the reset", told))
+	assert.Equal(t, change, await(t, "the reset", told))
 	for _, connection := range []string{"a", "b"} {
 		image, _ = holds(t, provider, connection)
 		assert.Equal(t, "base", image, connection)

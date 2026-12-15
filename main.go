@@ -533,6 +533,7 @@ func main() {
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.LayoutDocument:               coresettings.GuardLayout(),
 		},
 		Logger: nil,
 	})

@@ -53,8 +53,9 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
 const lastTable = () => held.tables.at(-1) as NonNullable<Table>;
 const firstTable = () => held.tables[0] as NonNullable<Table> | undefined;
 
-const SCOPE = 'host:extensions';
-const OTHER = 'host:problems';
+// The names the document files the host's tables under: the owner of the host's own tables, a slash and the table's scope.
+const SCOPE = 'host:tables/host:extensions';
+const OTHER = 'host:tables/host:problems';
 
 const point = 'owner/tabs';
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;

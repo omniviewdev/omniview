@@ -1,11 +1,10 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, HOST_OWNER, type ColumnLayouts } from '../../page/columnLayout';
+import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, type ColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend, type FakeBackend } from '../../page/columnLayout/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
-import { activateColumnLayouts } from './columnLayouts';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
@@ -18,8 +17,8 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return this.getAttribute('role') === 'region' ? 1117 : 0;
 } });
 
-// A plugin's lists through the host with the person's column choices: the owner's store of them is started when the plugin comes up, a list is filed under the type it lists (else its page), it waits a moment for the first
-// read and then draws as it can. The plugin is invented (Acme); what is under test is what the HOST does with its definition and its owner's store.
+// A plugin's lists through the host with the person's column choices: the window's one store of them is started with the window, a list is filed under its owner and the type it lists (else its page), it waits a moment for the
+// first read and then draws as it can. The plugin is invented (Acme); what is under test is what the HOST does with its definition and its owner's view of the store.
 
 type Row = { readonly key: string; readonly name: string; readonly count: number };
 const ROWS: readonly Row[] = [{ key: 'a', name: 'alpha', count: 10 }, { key: 'b', name: 'beta', count: 9 }];
@@ -28,7 +27,7 @@ const TYPE = 'type:acme/res:/widgets';
 
 const WIDGETS_SCOPE = { columns: [{ id: 'name' }, { id: 'count', hidden: true }, { id: 'note' }] };
 const GADGETS_SCOPE = { columns: [{ id: 'name' }, { id: 'note', hidden: true }, { id: 'count' }] };
-const DOCUMENT = { version: 1, lists: { [TYPE]: WIDGETS_SCOPE, 'page:gadgets': GADGETS_SCOPE } };
+const DOCUMENT = { version: 1, lists: { [`acme/${TYPE}`]: WIDGETS_SCOPE, 'acme/page:gadgets': GADGETS_SCOPE, 'other/page:gadgets': { columns: [{ id: 'count' }] } } };
 
 /** What the pages' data hooks saw of the owner's store the first time each was called: whether the store was already waiting for its first read. */
 const seen: Array<{ readonly page: string; readonly waiting: boolean }> = [];
@@ -74,12 +73,12 @@ function sessionOf(page: string): LoadedSession | undefined {
   return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
 }
 
-/** The window as the screen builds it: the owner's stores, over a stand-in for the host's data, and the plugin store that tells them when a plugin is up. The plugin's interface is loading when the host is mounted, as it is in a window. */
+/** The window as the screen builds it: the window's one store, over a stand-in for the host's document, started with the window, and the plugin store. The plugin's interface is loading when the host is mounted, as it is in a window. */
 function mount(initial: readonly PluginEntry[], page: string) {
   const backend: FakeBackend = fakeBackend(DOCUMENT);
-  // The host's own tables keep their choices elsewhere (`windowColumnLayout.ts`): the window starts that store with itself, and it is not the plugin's.
-  const own = fakeBackend();
-  layouts = createColumnLayouts({ backend: (owner) => (owner === HOST_OWNER ? own : backend), lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  // As the window does it: the store starts with the window, before any page of any plugin.
+  layouts.activate();
   let entries = initial;
   const listeners = new Set<() => void>();
   const plugins = {
@@ -97,12 +96,9 @@ function mount(initial: readonly PluginEntry[], page: string) {
       <PluginHost {...props} />
     </ColumnLayoutsContext.Provider>,
   );
-  // As the window does it: the host is mounted and listens first, and the activation after it.
-  const stop = activateColumnLayouts(plugins, layouts);
   return {
     ...screenOf,
     backend,
-    stop,
     /** The plugin's interface comes up (or goes): the plugin store tells everyone that listens, in the order they listen. */
     set: (next: readonly PluginEntry[]) => {
       act(() => {
@@ -138,7 +134,7 @@ describe('a plugin\'s list through the host: the columns its owner\'s store hold
       first.backend.answer();
     });
     expect(headers()).toEqual(['Name', 'Note']);
-    first.stop();
+    layouts?.dispose();
     cleanup();
 
     const other = mount([entry('loading')], 'gadgets');
@@ -149,28 +145,29 @@ describe('a plugin\'s list through the host: the columns its owner\'s store hold
     expect(headers()).toEqual(['Name', 'Count']);
   });
 
-  it('starts the owner\'s store when the plugin\'s interface comes up, before the first page of it is drawn: its data hook finds the store already waiting for the first read', () => {
+  it('has the store reading with the window, before any plugin\'s interface is up: the data hook of the first page finds it already waiting for the first read', () => {
     const view = mount([entry('loading')], 'widgets');
-    expect(view.backend.followers()).toBe(0);
+    expect(view.backend.followers()).toBe(1);
     expect(seen).toEqual([]);
     view.set([entry('ready')]);
-    expect(view.backend.followers()).toBe(1);
     expect(seen[0]).toEqual({ page: 'widgets', waiting: true });
   });
 
-  it('starts the store of a plugin once, however often the plugin\'s interface is loaded again', () => {
+  it('is one store whatever the plugins do: a plugin\'s interface loaded again starts nothing', () => {
     const view = mount([entry('loading')], 'widgets');
     view.set([entry('ready')]);
-    expect(view.backend.followers()).toBe(1);
     view.set([entry('loading')]);
     view.set([entry('ready')]);
     expect(view.backend.followers()).toBe(1);
   });
 
-  it('does not start the store of a plugin that has no interface up: it has no list to draw', () => {
-    const view = mount([entry('loading')], 'widgets');
-    view.set([{ id: 'acme', name: 'Acme plugin', phase: 'loading' }]);
-    expect(view.backend.followers()).toBe(0);
+  it('reads the lists of the plugin\'s own name and no other\'s: another plugin\'s choice for the same page does not reach it', () => {
+    const view = mount([entry('loading')], 'gadgets');
+    view.set([entry('ready')]);
+    act(() => {
+      view.backend.answer();
+    });
+    expect(headers()).toEqual(['Name', 'Count']);
   });
 
   it('holds the list while the first read is out, in the loading state of the host, and draws it with the choices when the read answers', () => {

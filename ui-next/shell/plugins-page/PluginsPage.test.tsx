@@ -733,12 +733,57 @@ describe('registry', () => {
     show(onRetry, false);
     id = 'berry';
     await act(async () => {
-      h.events.emit('settings/changed', { kind: 'host' });
+      h.events.emit('settings/changed', { kind: 'host', categories: ['developer'] });
       await settle();
     });
     show(onRetry);
     await screen.findByRole('button', { name: /Berry/ });
     expect(names()).toEqual(['Berry']);
+  });
+
+  it('keeps the catalog it has, and asks the registry for nothing, when a commit of another category is told (a column choice), and discards it for the developer settings', async () => {
+    let id = 'apple';
+    const catalog = vi.fn<RegistryClient['catalog']>(async () => Promise.resolve([catalogEntry(id)]));
+    const { user, h } = await mount([], { entries: [], windowCache: true, registry: registryFixture({ catalog }) });
+    await user.click(await screen.findByRole('radio', { name: 'Registry 1' }));
+    expect(names()).toEqual(['Apple']);
+    id = 'berry';
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host', categories: ['layout'] });
+      h.events.emit('settings/changed', { kind: 'host', categories: ['terminal', 'appearance'] });
+      h.events.emit('settings/changed', { kind: 'host' });
+      h.events.emit('settings/changed', { kind: 'plugin', pluginId: 'alpha' });
+      await settle();
+    });
+    expect(names()).toEqual(['Apple']);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host', categories: ['layout', 'developer'] });
+      await settle();
+    });
+    await screen.findByRole('button', { name: /Berry/ });
+    expect(names()).toEqual(['Berry']);
+    expect(catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an open confirmation through a commit of another category, and closes it for the developer settings its release came from', async () => {
+    const { user, h } = await mount(four, { registry: registryFixture({
+      catalog: async () => [catalogEntry('alpha')],
+      releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable' }),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Registry' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host', categories: ['layout'] });
+      h.events.emit('settings/changed', { kind: 'host' });
+      await settle();
+    });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await act(async () => {
+      h.events.emit('settings/changed', { kind: 'host', categories: ['developer'] });
+      await settle();
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('loads releases for an installed feature plugin missing from the stable catalog', async () => {

@@ -19,7 +19,7 @@ import { ExtensionSettingsContext } from './extensionPageContexts';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
-import { activateColumnLayouts, productionColumnLayouts } from './columnLayouts';
+import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
@@ -184,16 +184,15 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [authority] = useState(() => new ExtensionAuthority({ awaitSwitches: true }));
   const [extensionWindow] = useState(() => new ExtensionWindow(authority, store));
-  // The columns each person chose for the lists of each plugin: one store for each owner, started when the plugin's interface is up (the store tells it) and before any page of it draws, and let go with the window. The watch is
-  // in place before the first plugin is handed to the store (a layout effect, which runs before the one that loads them), so no plugin can come up unwatched.
-  const [columnLayouts] = useState(productionColumnLayouts);
+  // What each person arranged (the columns of the lists, the tabs and sections of the detail pages, the bars' order): ONE store for the window, over the host's `layout` document, started with the window and before any page of any plugin
+  // draws (a layout effect, which runs before the one that loads the plugins), and let go with it.
+  const [layouts] = useState(createWindowLayouts);
   useLayoutEffect(() => {
-    const stop = activateColumnLayouts(store, columnLayouts);
+    layouts.activate();
     return () => {
-      stop();
-      columnLayouts.dispose();
+      layouts.dispose();
     };
-  }, [store, columnLayouts]);
+  }, [layouts]);
   const [extensionSettings] = useState(() => createHostExtensionSettings());
   // What each dimension of a connection offers to be chosen, read from the plugin's backend (`ResourceClient.ScopeValues`) when a picker opens and again when the host says the values changed (`productionWatcher`): one store for the life of the window, which ends the reads still in flight and the watches when the screen goes.
   const [scopeValues] = useState(() => createScopeValues(productionReader, productionWatcher));
@@ -297,7 +296,7 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
   return (
     <ExtensionAuthorityContext.Provider value={authority}>
       <ExtensionSettingsContext.Provider value={extensionSettings}>
-        <ColumnLayoutsContext.Provider value={columnLayouts}>
+        <ColumnLayoutsContext.Provider value={layouts}>
           <ActivityProvider>
             <ActivityTap control={activity} />
             {loaded === undefined ? null : (

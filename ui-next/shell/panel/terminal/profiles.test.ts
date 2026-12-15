@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SettingsScope } from '../../settings/model/types';
+import type { SettingsChange } from '../../settings/model/types';
 
 const changedClient = vi.hoisted(() => ({
-  onChanged: vi.fn<(listener: (scope: SettingsScope) => void) => void>(), off: vi.fn(), list: vi.fn(async () => Promise.resolve([])),
+  onChanged: vi.fn<(listener: (change: SettingsChange) => void) => void>(), off: vi.fn(), list: vi.fn(async () => Promise.resolve([])),
 }));
-vi.mock('../../settings/runtime', () => ({ runtimeClient: () => ({ onChanged: (listener: (scope: SettingsScope) => void) => {
+vi.mock('../../settings/runtime', () => ({ runtimeClient: () => ({ onChanged: (listener: (change: SettingsChange) => void) => {
   changedClient.onChanged(listener); return changedClient.off;
 } }) }));
 vi.mock('@omniviewdev/runtime/api', () => ({ ExecClient: { ListTerminalShells: changedClient.list } }));
@@ -209,7 +209,7 @@ describe('the list of the app', () => {
     expect(changedClient.off).toHaveBeenCalledTimes(1);
   });
 
-  it('refreshes the terminal profiles for host changes, not plugin settings commits', async () => {
+  it('refreshes the terminal profiles for commits of the terminal category, not for a plugin\'s settings or another category\'s', async () => {
     changedClient.onChanged.mockClear();
     changedClient.list.mockClear();
     const stop = appShellList().subscribe(() => undefined);
@@ -218,9 +218,10 @@ describe('the list of the app', () => {
     const change = changedClient.onChanged.mock.calls[0][0];
     changedClient.list.mockClear();
     change({ kind: 'plugin', pluginId: 'terminal' });
+    change({ kind: 'host', categories: ['layout'] });
     await turns();
     expect(changedClient.list).not.toHaveBeenCalled();
-    change({ kind: 'host' });
+    change({ kind: 'host', categories: ['layout', 'terminal'] });
     await turns();
     expect(changedClient.list).toHaveBeenCalledTimes(1);
     stop();

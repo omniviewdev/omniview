@@ -1,7 +1,8 @@
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY } from '../registryDirectory';
+import { onHostCategories } from '../settings/changes';
+import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY, REGISTRY_SETTINGS_CATEGORY } from '../registryDirectory';
 import { releaseId, type CatalogPlugin, type RegistryClient, type RegistryRef } from './core/catalog';
 
 const FRESH_FOR = 5 * 60_000;
@@ -37,11 +38,9 @@ export function watchRegistryCache(queryClient: QueryClient, events: EventSource
   // The new source stamp gives edited registries fresh query keys. Do not
   // refetch the stale stamp while the directory update is still in flight.
   const stopRegistries = events.On(REGISTRIES_CHANGED, refreshDirectory);
-  const stopSettings = events.On('settings/changed', ({ data }) => {
-    if (typeof data === 'object' && data !== null && 'kind' in data && data.kind === 'host') {
-      void queryClient.resetQueries({ queryKey: registryKey });
-      refreshDirectory();
-    }
+  const stopSettings = onHostCategories(events, [REGISTRY_SETTINGS_CATEGORY], () => {
+    void queryClient.resetQueries({ queryKey: registryKey });
+    refreshDirectory();
   });
   return () => {
     stopRegistries();

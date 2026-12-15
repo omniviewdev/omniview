@@ -70,7 +70,10 @@ const ASK_DEADLINE = 10_000;
 const RETRY_WAITS = [500, 1000, 2000, 4000, 8000] as const;
 
 
-function createScopeSession({ client, scheduler }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: () => void } {
+/** Whether the form draws a setting of the host's category `id`: a page of Settings that is only a command or an editor of its own (the layout's) has none, so a commit that wrote to it tells the form nothing. */
+const draws = (model: SettingsModel, id: string): boolean => model.pages.some((page) => page.id === id && page.fields.length > 0);
+
+function createScopeSession({ client, scheduler }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
   let state: SessionState = LOADING;
   // A stale form can be hidden before its in-flight writes have finished. Keep ownership until their results settle.
   let ownedForm: FormStore | undefined;
@@ -531,9 +534,17 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     startLoad(state.warning);
   }
 
-  const changed = (): void => {
+  /** The host says its settings changed: `categories` are the ones a commit wrote to, none for a change that names none (the events connection came back). */
+  const changed = (categories?: readonly string[]): void => {
     if (disposed) {
       return;
+    }
+
+    if (categories !== undefined && state.phase === 'ready') {
+      const { model } = state;
+      if (!categories.some((id) => draws(model, id))) {
+        return;
+      }
     }
 
     retries = 0;
@@ -607,11 +618,11 @@ export function createSettingsSession(options: SessionOptions): SettingsSession 
   const { client } = options;
   const core = createScopeSession(options, HOST_SCOPE);
   const plugins = createPluginPages(client.inventory, (pluginId) => createScopeSession(options, { kind: 'plugin', pluginId }));
-  const offChanged = client.onChanged((scope) => {
-    if (scope.kind === 'host') {
-      core.changed();
+  const offChanged = client.onChanged((change) => {
+    if (change.kind === 'host') {
+      core.changed(change.categories);
     } else {
-      plugins.changed(scope.pluginId);
+      plugins.changed(change.pluginId);
     }
   });
   const offInventory = client.onInventoryChanged(plugins.refresh);

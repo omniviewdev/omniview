@@ -28,6 +28,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
+import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -59,6 +60,8 @@ export type DetailPageProps = {
   /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  /** Host-only: where the person's order and hiding of this page's tabs and sections are kept (`columnLayout/`): its owner's view of the window's store and the scope the page is filed under. Absent: the page draws what its owner declares. */
+  readonly layout?: DetailLayoutBinding | undefined;
   /** Retires open command menus when the host withdraws or replaces the displayed action target. */
   readonly menuRevision?: PageHeaderProps['menuRevision'];
   /** Host-only return action after a confirmed deletion is observed. */
@@ -166,14 +169,16 @@ function Section({ section }: { readonly section: DetailSection }) {
 type OverviewProps = {
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
   readonly afterMainSections?: ReactNode;
+  /** The order and hiding of the sections the person arranged, inside their columns. */
+  readonly arranged?: readonly ArrangedItem[] | undefined;
 };
 
 /**
  * The Overview (design 13 OVW1): the sections with something to say, the main column's first at the top of the panel and the aside's beside it from 992 px of page width, under it below. Nothing stands between the strip
  * and the first section: a line that came with the data would move the sections below it, and the two columns would start at different heights. A page with no aside is the main column alone.
  */
-function Overview({ content, afterMainSections }: OverviewProps) {
-  const { main, aside } = overviewColumns(content.sections);
+function Overview({ content, afterMainSections, arranged }: OverviewProps) {
+  const { main, aside } = overviewColumns(content.sections, arranged);
   const column = (
     <Stack gap={12}>
       {main.map((section) => (
@@ -207,7 +212,7 @@ function Overview({ content, afterMainSections }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
       return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
@@ -223,7 +228,7 @@ function Body({ body, afterMainSections, notFoundAction }: { readonly body: Deta
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <Overview content={body.content} afterMainSections={afterMainSections} /> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <Overview content={body.content} afterMainSections={afterMainSections} arranged={arranged} /> : <>{body.content.content}</>;
   }
 
   return null;
@@ -238,13 +243,15 @@ function Body({ body, afterMainSections, notFoundAction }: { readonly body: Deta
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, operationFallback }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, operationFallback, layout }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
-  const model = deriveDetailModel(definition, params, source, { tab: chosen });
+  // What the person arranged for this kind of page: the order and hiding of the owner's tabs and sections, from the first frame (the store holds it before any page is drawn).
+  const { arrangement } = useDetailLayout(layout);
+  const model = deriveDetailModel(definition, params, source, { tab: chosen }, arrangement);
   // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
@@ -312,10 +319,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
         ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
+        panel: afterMainSections => <Body body={model.body} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
       }) : (
         <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-          <TabPanel id={id} selected={model.selected}><Body body={model.body} notFoundAction={notFoundAction} /></TabPanel>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
         </ViewFrame>
       )}
       <span className={styles.live} role="status">

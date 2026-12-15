@@ -22,8 +22,8 @@ import (
 const settingsChangedEvent = "settings/changed"
 
 func init() {
-	// Invalidation only: setting values can contain credentials.
-	application.RegisterEvent[settingsservice.Scope](settingsChangedEvent)
+	// Invalidation only: the scope and the ids of the categories that changed, never a value, which can be a credential.
+	application.RegisterEvent[settingsservice.Change](settingsChangedEvent)
 	application.RegisterEvent[uint64](settingsservice.AppearanceChangedEvent)
 }
 
@@ -104,9 +104,9 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 		b.Log.Infow(ctx, "telemetry config updated from settings")
 		return nil
 	})
-	b.Settings.SetChangeHandler(func(scope settingsservice.Scope) {
+	b.Settings.SetChangeHandler(func(change settingsservice.Change) {
 		if app := application.Get(); app != nil {
-			app.Event.Emit(settingsChangedEvent, scope)
+			app.Event.Emit(settingsChangedEvent, change)
 		}
 	})
 }

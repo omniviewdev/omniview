@@ -1,5 +1,6 @@
 import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ArrangedItem, DetailArrangement } from './columnLayout';
 import { headingOf, nameOf, type RouteParams } from './detailIdentity';
 
 // The detail page as a function of its definition, its route and its source: the decisions, in plain data, with no framework. The page draws them (`DetailPage.tsx`); the tests read them.
@@ -119,12 +120,33 @@ function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefi
   return added.length === 0 ? definition.tabs : [...definition.tabs, ...added];
 }
 
-/** The page, decided. */
-export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery): DetailModel {
+const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [] };
+
+/**
+ * The owner's items as the person arranged them: the first `pinned` items stay where they are and are never hidden (the first tab), the ones the arrangement names follow in its order, the ones it does not name (new to the person) come
+ * after them in the owner's order, and the ones it hides are left out. An id the arrangement names and the owner does not offer is ignored: it stays in the stored arrangement, and a plugin that is briefly off loses nothing. An item with no id
+ * is never hidden and never moves. With nothing arranged the items are returned as they are.
+ */
+export function arrangeItems<T extends { readonly id?: unknown }>(items: readonly T[], arranged: readonly ArrangedItem[], pinned = 0): readonly T[] {
+  if (arranged.length === 0) {
+    return items;
+  }
+
+  const rank = new Map(arranged.map(({ id }, index) => [id, index]));
+  const hidden = new Set(arranged.filter((item) => item.hidden === true).map(({ id }) => id));
+  const rest = items.slice(pinned);
+  const named = rest.filter((item) => rank.has(item.id as string)).sort((a, b) => (rank.get(a.id as string) ?? 0) - (rank.get(b.id as string) ?? 0));
+  const fresh = rest.filter((item) => !rank.has(item.id as string));
+  return [...items.slice(0, pinned), ...[...named, ...fresh].filter((item) => !hidden.has(item.id as string))];
+}
+
+/** The page, decided. `arranged` is what the person arranged for the page's scope (`columnLayout`): the order and hiding of the owner's tabs, the first of which stays first and shown. */
+export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery, arranged: DetailArrangement = NOTHING_ARRANGED): DetailModel {
   const name = nameOf(definition, params);
   const view = shownView(source);
   const loading = view === undefined && (source.state.kind === 'loading' || source.state.kind === 'ready');
-  const offered = offeredTabs(definition, view);
+  // A tab the person hid that was asked for is no tab of the page: the first is on screen, as for a tab that is not there.
+  const offered = arrangeItems(offeredTabs(definition, view), arranged.tabs, 1);
   const selected = offered.some((tab) => tab.id === query.tab) ? (query.tab ?? '') : (offered[0]?.id ?? '');
   const facts = view?.facts !== undefined && view.facts.length > 0 ? view.facts : view?.state === undefined ? [{ text: definition.kind }] : [];
   return {
@@ -189,12 +211,13 @@ export type OverviewColumns = {
  * The Overview's sections in their two columns: the ones with something to say, each in the column it asks for (a table is never in the aside), lowest priority first, and in the
  * order they were given among equals.
  */
-export function overviewColumns(sections: readonly DetailSection[]): OverviewColumns {
+export function overviewColumns(sections: readonly DetailSection[], arranged: readonly ArrangedItem[] = []): OverviewColumns {
   const drawn = sections
     .map((section, index) => ({ section, index }))
     .filter(({ section }) => hasContent(section))
     .sort((a, b) => (a.section.priority ?? DEFAULT_PRIORITY) - (b.section.priority ?? DEFAULT_PRIORITY) || a.index - b.index)
     .map(({ section }) => section);
   const inAside = (section: DetailSection): boolean => section.kind !== 'table' && section.placement === 'aside';
-  return { main: drawn.filter((section) => !inAside(section)), aside: drawn.filter(inAside) };
+  // The person's order is inside a column: a section never changes column, whatever it is arranged as.
+  return { main: arrangeItems(drawn.filter((section) => !inAside(section)), arranged), aside: arrangeItems(drawn.filter(inAside), arranged) };
 }

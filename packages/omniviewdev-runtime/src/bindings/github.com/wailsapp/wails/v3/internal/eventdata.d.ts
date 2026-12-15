@@ -92,7 +92,7 @@ declare module "@wailsio/runtime" {
             "resource/connection/metadata": resource$0.HostConnectionMetadata;
             "resource/graph-history/changed": resource$0.GraphHistoryChangedPayload;
             "resource/scope-values/changed": resource$0.ScopeValuesChangedPayload;
-            "settings/changed": settings$0.Scope;
+            "settings/changed": settings$0.Change;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
             "themes/changed": string;

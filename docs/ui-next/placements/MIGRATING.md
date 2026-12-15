@@ -95,3 +95,42 @@ The prose helpers have the names and signatures of the copy a plugin kept in its
 ## Documentation
 
 `docs/ui-next/decisions.md`, rows R10 and A29, named `@omniviewdev/runtime/ui/v1`. The curated entry is `@omniviewdev/runtime/ui/v2`; the loader still refuses a bundle that imports `ui/v1`.
+
+## Layout store
+
+Every arrangement a person makes of a kind of resource is one host-owned document, the settings category `layout` (`internal/settings/layout.go`), kept by one store for the window (`ui-next/plugins/host/layout/`, over `ui-next/shell/settings/hostDocument.ts`). It replaces the interim column store of host #1121 to #1128 and Kubernetes #396, which kept each plugin's choices in the key `host.table-layout.v1` of its saved data and the host's own tables' in the `columns` slot of the main window's saved state.
+
+| You used | Now use |
+| --- | --- |
+| The key `host.table-layout.v1` of a plugin's saved data, and `LAYOUT_KEY` | `layout.document`, filed `<plugin id>/<scope>` (`lists`) |
+| The `columns` slot of the main window in `windows.json`, `COLUMNS_SLOT`, `columnsSlot`, `slotBackend` | `layout.document`, filed `host:tables/<scope>` |
+| `productionColumnLayouts`, `activateColumnLayouts` (one store for each plugin, started when the plugin's interface came up) | `createWindowLayouts`: one store for the window, started by `PluginHostScreen` with the window |
+| `createColumnLayouts({ backend: (owner) => … })`, `layouts.activate(plugin)` | `createColumnLayouts({ backend })`, `layouts.activate()`; `layouts.of(owner)` is the owner's view of the one store |
+| `LayoutBackend = Pick<PluginData, 'subscribe' \| 'getSnapshot' \| 'swap'>` | the page package's own `LayoutBackend` (`LayoutSnapshot`, `LayoutSwap`): it imports nothing from the runtime's `pluginData` |
+
+`ColumnLayoutStore`, `ColumnLayoutBinding`, `useColumnLayout`, `useHostColumns`, `ColumnLayoutsContext`, `layoutScope`, `ColumnLayoutsHostV1` and `CustomPageContextV1.columns` keep their members. The same document holds the tabs and sections of detail pages (`details`) and the order of the bars' items (`chrome`); a later phase adds members by id with no version change.
+
+### What it costs
+
+`SettingsService.GetSnapshot` of the host scope is 38,958 B with the default document and 301,048 B with a full 256 KiB document. The app entry grows by 4,728 B, 1,608 B gzip. Both were measured on main 4f3aaf529 against this change.
+
+Every column choice is a commit of the host's settings, so `settings/changed` names the categories a commit wrote to (`{ kind: 'host', categories: ['layout'] }`), and a reader of the host's settings asks the host again only for the categories it reads: for example the Plugins page and the registry cache for `developer`, the extension switches for `extensions`, the terminal for `terminal`, the layout store for `layout`, and Settings for the categories it draws a setting of. A change of a plugin's settings, or of a connection's, names none. A commit to a category this change does not know, such as a later `keymap`, reaches only the readers of that category.
+
+### Choices people already made
+
+Not carried over. Nothing moves the choices of the interim stores into the layout document: it starts empty, and a person arranges their lists again.
+
+Nothing reads the places those stores wrote to. They stay on disk until someone deletes them by hand (`<state root>` is the host's state directory):
+
+- `<state root>/plugins/<plugin id>/data/host.table-layout.v1.json`, one file for each plugin whose lists a person arranged: the key `host.table-layout.v1` of the plugin's saved data;
+- the `columns` slot of the main window in `<state root>/windows.json` (`states.main.columns`): the host's own tables' choices. The rest of the file belongs to the window service and stays;
+- where there is one, `<state root>/plugins/kubernetes/data/table.v1.json`: the key `table.v1` of the Kubernetes plugin's saved data, the connections table's own saved columns.
+
+### Breaking: what is dropped
+
+- Every column choice made since Dec 14 in the interim stores (host #1121 to #1128, Kubernetes #396), as above.
+- The Kubernetes connections table's own saved columns, `table.v1`, are not read (placements plan Q24: people choose its columns again). Kubernetes #396, merged after the plan, carried them into the interim store, and that carry-over is dropped with the store.
+
+### Until the Kubernetes change lands
+
+Reset all does not stick for the Kubernetes landing table until the Kubernetes plugin's own column store is deleted in its paired change: the table keeps the choices of that store, which a reset of the layout document does not touch.

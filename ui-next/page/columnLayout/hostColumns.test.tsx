@@ -16,7 +16,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
   { id: 'age', header: 'Age', fit: 'fixed', width: 80, cell: () => 'age' },
 ];
 
-const DOC = { version: 1, lists: { 'host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state', hidden: true }] }, 'host:others': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } } };
+const DOC = { version: 1, lists: { 'host:tables/host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state', hidden: true }] }, 'host:tables/host:others': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } } };
 
 /** What a table of the host read of its choices, each time it was drawn, written where a test can see it. */
 const drawn: HostColumns[] = [];
@@ -127,7 +127,7 @@ describe('useHostColumns', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
     expect(backend.swaps).toHaveLength(1);
-    expect(backend.host().value).toEqual({ version: 1, lists: { ...DOC.lists, 'host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state' }] } } });
+    expect(backend.host().value).toEqual({ version: 1, lists: { ...DOC.lists, 'host:tables/host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state' }] } } });
   });
 
   it('is read-only, with the reason, while the host has not answered, and says the choices could not be read when they cannot', async () => {

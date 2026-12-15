@@ -5,7 +5,7 @@ import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLa
 import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
-import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore } from '../../page/columnLayout';
+import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
 import { perfMark } from '../../perf/perfMark';
 import {
@@ -1145,7 +1145,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const view = page.usePage(context);
   const { frame } = view;
   const source = view.source;
-  // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The store was started when the plugin came up, so it is reading, or has read, by now.
+  // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The window's store was started with the window (`PluginHostScreen`), so it is reading, or has read, by now.
   const layouts = useContext(ColumnLayoutsContext);
   const columnLayout = useMemo<ColumnLayoutBinding | undefined>(
     () => layouts === undefined ? undefined : { store: layouts.of(entry.id), scope: layoutScope(page.resourceType, pageId) },
@@ -1405,6 +1405,12 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
+  // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
+  const windowLayouts = useContext(ColumnLayoutsContext);
+  const layout = useMemo<DetailLayoutBinding | undefined>(
+    () => windowLayouts === undefined ? undefined : { store: windowLayouts.detailsOf(entry.id), scope: layoutScope(definition.tile.type, pageId) },
+    [windowLayouts, entry.id, definition.tile.type, pageId],
+  );
   const gone = requested && state.kind === 'not-found';
   const displayed = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1458,6 +1464,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       menuRevision={actionHeader?.revision}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
+      layout={layout}
     />
   );
 }
@@ -1484,6 +1491,11 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
   const { definition } = page;
   const detail = useMemo(() => overviewAsDetail(definition), [definition]);
+  const windowLayouts = useContext(ColumnLayoutsContext);
+  const layout = useMemo<DetailLayoutBinding | undefined>(
+    () => windowLayouts === undefined ? undefined : { store: windowLayouts.detailsOf(entry.id), scope: layoutScope(detail.tile.type, pageId) },
+    [windowLayouts, entry.id, detail.tile.type, pageId],
+  );
   const pluginName = entry.contribution.plugin.name;
   // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
   const name = useConnectionName(scope, names, entry.id, connection);
@@ -1496,7 +1508,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
   }, [frames, route, face, definition.tile.icon, path, scope]);
 
-  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} />;
+  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />;
 }
 
 type ConnectionFaceProps = {

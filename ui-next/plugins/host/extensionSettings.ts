@@ -1,11 +1,12 @@
 import { SettingsService } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { HOST_SCOPE, type HostCommit, type HostSnapshot } from '../../shell/settings/model/types';
+import { onHostCategories } from '../../shell/settings/changes';
 import { sameSwitches, type ExtensionSwitches } from './extensionAuthority';
 
 // The switches of UI extension points as the window reads them (EX5a, decision A28): two settings of the host's own settings service, category `extensions` (`internal/settings/extensions.go`, declared by the next shell's host only), kept in its store like every other setting.
 // Settings draws the first one (`enabled`: every extension); the Extensions page writes the second (`disabled`: a JSON list of qualified offer IDs, `<plugin>/<offer>`). They are a recovery control: nothing is off until a person turns it off, nothing asks them anything, and a
-// host that cannot be asked, or that declares no such category, leaves everything on. The store keeps the last answer for as long as something listens, asks the host again on its `settings/changed` and when the events connection comes back (nothing told meanwhile is
+// host that cannot be asked, or that declares no such category, leaves everything on. The store keeps the last answer for as long as something listens, asks the host again on its `settings/changed` for this category and when the events connection comes back (nothing told meanwhile is
 // replayed), and asks again after a read that failed, so that the switches a person set are not lost for the life of the window to one failed read.
 //
 // What the store holds is what is LIVE. A write the host saved and did not take into effect (`applied: false`, or an outcome it cannot vouch for, as the Settings session reads them) is not: the answer says so with the host's own sentence, the store keeps what was live, and
@@ -19,6 +20,7 @@ const RETRY_WAITS_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000];
 
 const ENABLED = 'extensions.enabled';
 const DISABLED = 'extensions.disabled';
+const CATEGORY = 'extensions';
 
 /** What a write that the host could not vouch for says when the host gave no sentence of its own. */
 const NOT_VOUCHED = 'The host did not say that the change took effect.';
@@ -252,15 +254,11 @@ export function createExtensionSettings(client: ExtensionSettingsClient): Extens
   };
 }
 
-/** The host's settings service as the switches read it: the runtime's own calls and its `settings/changed`, for the host's scope only. */
+/** The host's settings service as the switches read it: the runtime's own calls and its `settings/changed`, for the commits that wrote to the `extensions` category and no others. */
 const hostClient: ExtensionSettingsClient = {
   snapshot: async () => SettingsService.GetSnapshot(HOST_SCOPE),
   commit: async (values) => SettingsService.Commit(HOST_SCOPE, values),
-  onChanged: (listener) => Events.On('settings/changed', ({ data }) => {
-    if (typeof data === 'object' && data !== null && 'kind' in data && data.kind === 'host' && (!('pluginId' in data) || data.pluginId === '')) {
-      listener();
-    }
-  }),
+  onChanged: (listener) => onHostCategories(Events, [CATEGORY], listener),
   onReconnect: (listener) => onEventsReconnect(listener),
 };
 
