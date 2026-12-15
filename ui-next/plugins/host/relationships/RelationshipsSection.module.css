@@ -34,21 +34,10 @@
     min-inline-size: 0;
   }
 
-  /* A resource that is drawn under the one that owns it stands in by one step for each level it is under, as far as three. */
+  /* One step of the indent of a resource that is drawn under the one that owns it. A resource stands in by one step for each level it is under, as far as three: each level is a wrapper inside the one above it (`Indented`), so that the steps add up where they are nested. */
   .indent {
     display: block;
     min-inline-size: 0;
-  }
-
-  .indent[data-depth='1'] {
     padding-inline-start: var(--ov-spacing-16);
-  }
-
-  .indent[data-depth='2'] {
-    padding-inline-start: calc(2 * var(--ov-spacing-16));
-  }
-
-  .indent[data-depth='3'] {
-    padding-inline-start: calc(3 * var(--ov-spacing-16));
   }
 }

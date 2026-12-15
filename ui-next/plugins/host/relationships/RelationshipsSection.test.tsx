@@ -31,6 +31,18 @@ async function answer(double: PortDouble, index: number, value: GraphHistoryNeig
 
 const section = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
 
+/** How many steps in a part of a row stands: the wrappers of the indent it is inside of. */
+const stepsOf = (part: HTMLElement): number => {
+  let steps = 0;
+  let step = part.closest('[data-indent]');
+  while (step !== null) {
+    steps += 1;
+    step = step.parentElement?.closest('[data-indent]') ?? null;
+  }
+
+  return steps;
+};
+
 const gadgets = (count: number) => Array.from({ length: count }, (_, index) => node('gadgets', `g${String(index).padStart(2, '0')}`, 1));
 const uses = (count: number) => Array.from({ length: count }, (_, index) => link(0, index + 1, 'uses'));
 
@@ -138,17 +150,21 @@ describe('what is drawn', () => {
     expect(within(missing).getByRole('img', { name: 'Not found' })).toBeInTheDocument();
   });
 
-  it('draws a resource under the resource that owns it', async () => {
+  it('draws a resource under the resource that owns it, a step in for each level, each level inside the one above it', async () => {
     const double = open();
     await answer(
       double,
       0,
-      neighbourhood([alpha, node('sprockets', 'owner', -1), node('gadgets', 'child', -1)], [link(1, 0, 'uses'), link(2, 0, 'uses'), link(1, 2, 'owns', { sense: 'inverse' })]),
+      neighbourhood(
+        [alpha, node('sprockets', 'owner', -1), node('gadgets', 'child', -1), node('widgets', 'leaf', -1)],
+        [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses'), link(1, 2, 'owns', { sense: 'inverse' }), link(2, 3, 'owns', { sense: 'inverse' })],
+      ),
     );
 
-    const [owner, child] = within(screen.getByRole('list', { name: 'Used by' })).getAllByRole('listitem');
-    expect(owner?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '0');
-    expect(child?.querySelector('[data-depth]')).toHaveAttribute('data-depth', '1');
+    const [owner, child, leaf] = within(screen.getByRole('list', { name: 'Used by' })).getAllByRole('listitem');
+    expect([stepsOf(within(owner).getByText('owner')), stepsOf(within(child).getByText('child')), stepsOf(within(leaf).getByText('leaf'))]).toEqual([0, 1, 2]);
+    // The detail of a row stands in as its name does.
+    expect(stepsOf(within(leaf).getByText('Widget'))).toBe(2);
   });
 });
 

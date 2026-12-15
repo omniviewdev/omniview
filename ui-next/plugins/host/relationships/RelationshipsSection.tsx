@@ -1,5 +1,5 @@
 import { Badge, Button, CellView, Count, ErrorBody, Line, ListRows, ResourceGlyph, SectionCard, Text, type ListRow } from '@omniviewdev/kit';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { NotLive } from '../../../shell/core/history/NotLive';
 import type { Group, Relationships, Row } from './model';
 import type { RelationshipsPort } from './port';
@@ -93,21 +93,32 @@ function Said({ relationships, port, request }: { readonly relationships: Relati
   );
 }
 
+/** What stands in by the levels a resource is drawn under its owners: each level is a wrapper inside the one above it, and each wrapper is one step in (`.indent`). A resource of no owner has none. */
+function Indented({ depth, children }: { readonly depth: number; readonly children: ReactNode }): ReactNode {
+  return depth === 0 ? (
+    children
+  ) : (
+    <span className={styles.indent} data-indent>
+      <Indented depth={depth - 1}>{children}</Indented>
+    </span>
+  );
+}
+
 /** A row of the kit's list: the resource's glyph, its name over where it is and how it is related, and, at the end, what stands of it and since when. Every cell is the kit's `CellView`, which keeps an age current by the page's one age clock. */
 function rowOf(row: Row): ListRow {
   return {
     id: row.key,
     icon: <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback="box" size={16} />,
     title: (
-      <span className={styles.indent} data-depth={row.depth}>
+      <Indented depth={row.depth}>
         <CellView cell={row.name} />
-      </span>
+      </Indented>
     ),
     detail:
       row.detail === undefined ? undefined : (
-        <span className={styles.indent} data-depth={row.depth}>
+        <Indented depth={row.depth}>
           <CellView cell={row.detail} />
-        </span>
+        </Indented>
       ),
     meta:
       row.states.length === 0 && !row.live && row.since === undefined ? undefined : (
