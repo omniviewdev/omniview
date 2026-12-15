@@ -163,3 +163,17 @@ The chords of the window are one keymap now: `ui-next/shell/core/keymap/` over t
 | the file-private `keydown` listeners of the tab, panel, palette, settings, slots and region hooks | `registerChordRoute` in `ui-next/shell/chords/router.ts`: four listeners for the window, one per phase |
 
 A command is bindable by a person once its id is in a route's list (`ROUTES` in `ui-next/shell/core/keymap/keymap.ts`) or has no route, in which case the `actions` route runs it through the palette. A key a terminal or an editor owns (`panel/terminal/keys.ts`, `CodeEditor/runChord.ts`) and the keys of the consent dialog are not part of the keymap.
+
+## U2: the command of an item
+
+The status bar and the top bar take the `command` action as well as `info`. An item that carries a command exports it under its id and the word `Command`, beside its `watch` (`sweep` and `sweepCommand`), and a manifest where an offer has the id `<id>Command` of an item that carries a command is refused, in the packager, the window and Go alike, naming both offers. Nothing existing changes for a plugin: items could carry `info` only.
+
+| Before | After |
+| --- | --- |
+| `actions: ["info"]` of `status-bar` and `top-bar` in `placements.v1.json` | `["info", "command"]`; the command is typed `ItemCommandV1<typeof offer>` |
+| the exports of an offer: its id, in `featureExports`, `viewExports` and the packager's `Role.names` | `offerExports(offer)` of `wire.ts` (`commandExportOf` names the command's); the packager's `Role.exports` lists `{ name, offer }` |
+| `loadExtensionFeature(authority, demand, signal)` | `loadExtensionFeature(authority, demand, name, signal)`: `name` is the export wanted, one of the offer's own |
+| `declaration.kind === 'menu' && declaration.action.kind === 'command'` | `commandActionOf(declaration)`: a menu item's command, or an item's |
+| `commandKey` inside `contributedMenu` | `commandKey(binding, chosenFor)` of `extensionCommand.ts`: one key for a menu and for a bar |
+| `createItemController({ authority, facts, layouts, hostItems })` | the same and `command`, the run every surface has (`commandActs`); `BarEntry` has `busy` |
+| `ResolveExtensionCommand` refusing every point of the host | it resolves a point the host declares against the catalogue and `extplace.HostGeneration` (the build of the catalogue, generated beside `HOST_GENERATION`) |

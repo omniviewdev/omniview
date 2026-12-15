@@ -129,20 +129,23 @@ function signatureChecks(roles: readonly Role[]): string {
     if (view) {
       lines.push('import type * as views from \'./views.js\';', `import type {ViewProps} from '${SDK}';`, 'import type {ReactElement} from \'react\';');
     } else {
-      lines.push('import type * as features from \'./features.js\';', `import type {CommandContextV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';`,
+      lines.push('import type * as features from \'./features.js\';', `import type {CommandContextV1, CommandResultV1, ItemCommandV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';`,
         'type ExactResult<R, E> = R extends unknown ? Exclude<keyof R, E extends unknown ? keyof E : never> extends never ? true : false : never;');
     }
 
-    for (const name of role.names) {
-      const key = JSON.stringify(name);
+    for (const { name, offer: id } of role.exports) {
       const offer = `O${i}`, impl = `F${i}`, result = `R${i}`, handler = `H${i}`;
-      lines.push(`type ${offer} = typeof descriptor.offers[${key}];`,
-        `type ${impl} = typeof ${view ? 'views' : 'features'}[${key}];`,
+      // An item's command is a second export of its offer, under a name of its own: it is the command of a menu offer, which an item's own export (its watch) is not.
+      const command = name !== id;
+      lines.push(`type ${offer} = typeof descriptor.offers[${JSON.stringify(id)}];`,
+        `type ${impl} = typeof ${view ? 'views' : 'features'}[${JSON.stringify(name)}];`,
         // An item watches: it is given the means to emit its value, and what it may emit is the result of its point. A command takes the host's context where the other features take a signal, and answers its outcome asynchronously.
-        ...(view ? [] : [`type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, signal: AbortSignal) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
+        ...(view ? [] : [command
+          ? `type ${handler} = ItemCommandV1<${offer}>;`
+          : `type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, signal: AbortSignal) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
         `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view ? `(props: ViewProps<${offer}>) => ReactElement | null` : handler} ? true : false>;`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
-        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, Awaited<OfferResult<${offer}>>>`}>;`);
+        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>;`);
       i++;
     }
   }

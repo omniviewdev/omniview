@@ -77,6 +77,9 @@ type extensionCommandQuestion struct {
 // contributor code and cannot dispatch a command or grant resource authority.
 func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
 	var denied actions.CommandContract
+	if owner, _, _ := strings.Cut(request.Point, "/"); owner == extplace.HostOwner {
+		return pm.resolveHostCommand(request)
+	}
 	ownerID, pointID, ok := readEndpoint(request.Point)
 	if !ok {
 		return denied, false
@@ -108,11 +111,14 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 		len(point.Contract) == 0 || point.Contract[0] != '{' || !extensionCommandProtocol(point.Protocol, ownerID) || point.Protocol != offer.Protocol {
 		return denied, false
 	}
-	pointOptional, ok := point.menuOptional()
+	if !point.commanding(extplace.KindMenu) || !offer.commanding(extplace.KindMenu) {
+		return denied, false
+	}
+	pointOptional, ok := point.commandFacts()
 	if !ok {
 		return denied, false
 	}
-	offerOptional, ok := offer.menuOptional()
+	offerOptional, ok := offer.commandFacts()
 	if !ok || !maps.Equal(point.Fields, offer.Fields) || !maps.Equal(pointOptional, offerOptional) {
 		return denied, false
 	}
@@ -128,11 +134,66 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 	if !pm.extensionCurrentLocked(ownerID, owner) || !pm.extensionCurrentLocked(contributorID, contributor) {
 		return denied, false
 	}
+	contract := commandContract(offer, question, pm.records[contributorID].Metadata.Name)
+	contract.ManifestDigest = [2][sha256.Size]byte{ownerDigest, contributorDigest}
+	contract.OwnerLife, contract.ContributorLife = owner.life, contributor.life
+	return contract, true
+}
+
+// resolveHostCommand is ResolveExtensionCommand for an offer at a point the host declares. The host has no manifest: the catalogue defines the point, so the facts it supplies and
+// which of them are optional are its entry's, and the generation of the build of the catalogue is the owner's, so that a question confirmed for one build is not one for another. An item
+// offer carries no definition of its own (CheckHostBindings refuses one at install), and one that does is not the offer the host publishes. The owner lives as long as the plugin manager.
+func (pm *pluginManager) resolveHostCommand(request actions.CommandRequest) (actions.CommandContract, bool) {
+	var denied actions.CommandContract
+	entry, ok := extplace.LookupHostPoint(request.Point)
+	contributorID, offerID, valid := readEndpoint(request.Offer)
+	life := pm.ctx
+	if !ok || !valid || offerID == "default" || life == nil || !entry.Takes(extplace.ActionCommand) || request.OwnerGeneration != extplace.HostGeneration {
+		return denied, false
+	}
+	contributor := pm.currentInstall(contributorID, request.ContributorGeneration)
+	if contributor == nil {
+		return denied, false
+	}
+	manifest, digest, ok := pm.extensionCommandManifest(contributor)
+	if !ok {
+		return denied, false
+	}
+	offer := extensionCommandDeclarationOf(manifest.Offers, offerID)
+	binding := extensionCommandBindingOf(manifest.Bindings, request.Point, offerID)
+	if offer == nil || binding == nil || !offer.commanding(entry.Kind) || offer.Protocol != entry.HostPoint.Protocol ||
+		len(offer.Fields) != 0 || len(offer.Optional) != 0 {
+		return denied, false
+	}
+	offer.Fields = entry.Facts
+	optional := make(map[string]bool, len(entry.Optional))
+	for _, fact := range entry.Optional {
+		optional[fact] = true
+	}
+	question := offer.question()
+	if question == nil || !extensionCommandInput(offer, optional, binding, request.Input) {
+		return denied, false
+	}
+
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	if !pm.extensionCurrentLocked(contributorID, contributor) {
+		return denied, false
+	}
+	contract := commandContract(offer, question, pm.records[contributorID].Metadata.Name)
+	contract.ManifestDigest = [2][sha256.Size]byte{sha256.Sum256([]byte(extplace.HostGeneration)), digest}
+	contract.OwnerLife, contract.ContributorLife = life, contributor.life
+	return contract, true
+}
+
+// commandContract is what the native question is asked from: its words, what it is for and who offers it. The caller adds what it was resolved against: the manifests (for a point the host declares, the
+// build of the catalogue and the contributor's manifest) and the loads, so that an answer is for the same question and is withdrawn with either load.
+func commandContract(offer *extensionCommandDeclaration, question *extensionCommandQuestion, contributorName string) actions.CommandContract {
 	return actions.CommandContract{
 		Title: question.Title, Body: question.Body, Verb: question.Verb, Label: offer.Label,
-		ContributorName: pm.records[contributorID].Metadata.Name, Destructive: len(question.Destructive) != 0,
-		ManifestDigest: [2][sha256.Size]byte{ownerDigest, contributorDigest}, OwnerLife: owner.life, ContributorLife: contributor.life,
-	}, true
+		ContributorName: contributorName, Destructive: len(question.Destructive) != 0,
+		ManifestDigest: [2][sha256.Size]byte{}, OwnerLife: nil, ContributorLife: nil,
+	}
 }
 
 func (pm *pluginManager) extensionCommandManifest(install *extensionInstall) (extensionCommandManifest, [sha256.Size]byte, bool) {
@@ -198,9 +259,15 @@ func extensionCommandProtocol(protocol, owner string) bool {
 	return true
 }
 
-func (d *extensionCommandDeclaration) menuOptional() (map[string]bool, bool) {
-	if d.Kind != extplace.KindMenu || !extensionCommandText(d.Label, commandMenuLabelLimit) || d.Fields == nil || len(d.Fields) > commandManifestFieldLimit ||
-		len(d.Schema) != 0 || len(d.Read) != 0 || len(d.RequestRead) != 0 {
+// commanding reports whether a declaration is one that a command's question can be asked for: of the kind its placement takes, with a label a menu can show, and with no schema or read
+// of its own.
+func (d *extensionCommandDeclaration) commanding(kind string) bool {
+	return d.Kind == kind && extensionCommandText(d.Label, commandMenuLabelLimit) && len(d.Schema) == 0 && len(d.Read) == 0 && len(d.RequestRead) == 0
+}
+
+// commandFacts reads the facts a point or an offer of an owner declares, and which of them it says are optional.
+func (d *extensionCommandDeclaration) commandFacts() (map[string]bool, bool) {
+	if d.Fields == nil || len(d.Fields) > commandManifestFieldLimit {
 		return nil, false
 	}
 	for field, kind := range d.Fields {

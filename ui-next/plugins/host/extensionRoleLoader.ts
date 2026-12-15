@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { isPlacementOf, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, offerExports, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -267,8 +267,8 @@ function start(authority: ExtensionAuthority, binding: ExtensionBinding, role: R
   return flight;
 }
 
-/** The export list of a prepared source is unique per source lifetime AND role; names and versions alone are not keys. */
-async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role: Role, signal: AbortSignal): Promise<Callable> {
+/** The export list of a prepared source is unique per source lifetime AND role; names and versions alone are not keys. `name` is the export that is wanted: one of the offer's own. */
+async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role: Role, name: string, signal: AbortSignal): Promise<Callable> {
   const { binding } = demand;
   const current = () => !document.hidden && !signal.aborted && !demand.signal.aborted && authority.current(demand);
   if (!current()) {
@@ -328,7 +328,7 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   // The role is loaded for this binding, by its own read or from the code that a sibling's read left: the failure it had is over, and the time is the wait (none for a hit).
   authority.diagnostics.timed(binding, 'load', performance.now() - began);
 
-  const named = functions.get(binding.declaration.id);
+  const named = functions.get(name);
   if (!named || !current()) {
     throw unavailable();
   }
@@ -344,17 +344,21 @@ export async function loadExtensionBody(authority: ExtensionAuthority, demand: E
     throw unavailable();
   }
 
-  return await load(authority, demand, 'views', demand.signal) as ExtensionBody;
+  return await load(authority, demand, 'views', binding.declaration.id, demand.signal) as ExtensionBody;
 }
 
-/** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too, and so is the `watch` of an item of a bar. */
-export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, signal: AbortSignal): Promise<Feature> {
+/**
+ * A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too, and so is the `watch` of an item of a bar. `name` is the export wanted, and it is one of the offer's own (`offerExports`): the
+ * `watch` of an item is under its id and its command, where it carries one, under the name `commandExportOf` gives. A name that is not the offer's is never loaded, whatever else the module exports.
+ */
+export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, name: string, signal: AbortSignal): Promise<Feature> {
   const { declaration, placement } = demand.binding;
-  if (!(declaration.kind === 'section' && isPlacementOf('section', placement)) &&
-      !(declaration.kind === 'item' && isPlacementOf('item', placement)) &&
-      !(declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placementTakes(placement, declaration.action.kind))) {
+  const runs = (declaration.kind === 'section' && isPlacementOf('section', placement)) ||
+    (declaration.kind === 'item' && isPlacementOf('item', placement) && (name === declaration.id || placementTakes(placement, 'command'))) ||
+    (declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placementTakes(placement, declaration.action.kind));
+  if (!runs || !offerExports(declaration).includes(name)) {
     throw unavailable();
   }
 
-  return await load(authority, demand, 'features', signal) as Feature;
+  return await load(authority, demand, 'features', name, signal) as Feature;
 }

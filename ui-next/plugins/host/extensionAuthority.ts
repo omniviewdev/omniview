@@ -10,7 +10,7 @@ import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
-import { actionOf, contributedOffers, declaredPoints, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
+import { actionOf, commandActionOf, contributedOffers, declaredPoints, pluginOf, whenOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
 export type { Arrangement };
@@ -954,17 +954,24 @@ export class ExtensionAuthority {
     return this.#check(token, false);
   }
 
-  /** Native confirmation binds the command to the live menu lease, not a route supplied by the contributor. */
+  /**
+   * Native confirmation binds the command to the live lease, not a route supplied by the contributor. A placement with a scope key of its own (a menu's) says the key of the lease. One without (the host's bars) is its own scope: the key is the placement, and the connection is the one
+   * the offer was given, when it asked for one and the tab has one. The scope describes the choice to the person who is asked and authorises nothing.
+   */
   commandScope(token: ExtensionDemand): { readonly subject: string; readonly scopeKey: string; readonly connection?: string } | undefined {
     const demand = this.#demands.get(token);
     const outlet = demand?.lease.outlet;
     const declaration = demand?.row.binding.declaration;
-    if (outlet === undefined || !placementTakes(outlet.placement, 'command') || declaration?.kind !== 'menu' ||
-        declaration.action.kind !== 'command' || !this.current(token)) {
+    if (outlet === undefined || declaration === undefined || !placementTakes(outlet.placement, 'command') || commandActionOf(declaration) === undefined || !this.current(token)) {
       return undefined;
     }
 
     const { subject, connection, scopeKey } = outlet;
+    if (!PLACEMENTS[outlet.placement].scoped) {
+      const projected = token.input.connection;
+      return { subject, scopeKey: outlet.placement, ...(typeof projected === 'string' ? { connection: projected } : {}) };
+    }
+
     return scopeKey ? { subject, scopeKey, ...(connection === undefined ? {} : { connection }) } : undefined;
   }
 
@@ -1000,7 +1007,7 @@ export class ExtensionAuthority {
   beginRun(token: ExtensionDemand): ExtensionRun | undefined {
     const demand = this.#demands.get(token);
     const declaration = demand?.row.binding.declaration;
-    if (!demand || declaration?.kind !== 'menu' || declaration.action.kind !== 'command') {
+    if (!demand || declaration === undefined || commandActionOf(declaration) === undefined) {
       return undefined;
     }
 

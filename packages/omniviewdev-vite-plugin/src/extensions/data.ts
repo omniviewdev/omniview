@@ -5,7 +5,9 @@ export type Data = string | number | boolean | Data[] | DataObject;
 export type DataObject = { [key: string]: Data };
 export type Locator = { package: string; version: string; export: string };
 export type LiteralExport = { file: string; name: string; value: Data };
-export type Role = { source: 'features.ts' | 'views.tsx'; asset: 'extensions.js' | 'views.js'; names: string[] };
+/** One export of a role module, and the offer it is the code of: an item's command is a second export of the item's offer. */
+export type RoleExport = { readonly name: string; readonly offer: string };
+export type Role = { source: 'features.ts' | 'views.tsx'; asset: 'extensions.js' | 'views.js'; exports: RoleExport[] };
 export type Watch = (file: string) => void;
 
 export function fail(message: string): never {

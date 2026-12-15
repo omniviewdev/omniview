@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v1';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
@@ -171,14 +171,14 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
 
   const json = wireJSON({ schemaVersion: 1, id: installedId, points, offers, bindings });
   const manifest = decodeExtensionManifest(installedId, json);
-  const features: Role = { source: 'features.ts', asset: 'extensions.js', names: [] };
-  const views: Role = { source: 'views.tsx', asset: 'views.js', names: [] };
+  const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
+  const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
   for (const offer of manifest.offers) {
     const role = extensionOfferRole(offer);
     if (role !== undefined) {
-      (role === 'features' ? features : views).names.push(offer.id);
+      (role === 'features' ? features : views).exports.push(...offerExports(offer).map(name => ({ name, offer: offer.id })));
     }
   }
 
-  return { json, roles: [features, views].filter(role => role.names.length > 0) };
+  return { json, roles: [features, views].filter(role => role.exports.length > 0) };
 }

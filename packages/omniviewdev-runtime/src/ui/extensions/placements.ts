@@ -65,7 +65,7 @@ export const PLACEMENTS = Object.freeze({
         busy: Object.freeze({ type: 'flag', optional: true } as const),
       } as const),
     } as const),
-    actions: Object.freeze(['info'] as const),
+    actions: Object.freeze(['info', 'command'] as const),
     read: false,
     scoped: false,
     caps: Object.freeze({ surface: 8, contributor: 2, edgeWindow: 32 } as const),
@@ -88,7 +88,7 @@ export const PLACEMENTS = Object.freeze({
         count: Object.freeze({ type: 'whole', min: 0, max: 99, optional: true } as const),
       } as const),
     } as const),
-    actions: Object.freeze(['info'] as const),
+    actions: Object.freeze(['info', 'command'] as const),
     read: false,
     scoped: false,
     caps: Object.freeze({ surface: 4, contributor: 1, edgeWindow: 32 } as const),
@@ -135,7 +135,7 @@ export const OWNER_KINDS = Object.freeze(['section', 'menu', 'view'] as const);
 export const HOST_OWNER = 'host';
 
 /** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
-export const HOST_GENERATION = '41d7235587b414ed';
+export const HOST_GENERATION = 'b4449283466aaf72';
 
 /** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
 export const RESERVED_OWNERS = Object.freeze(['host', 'visuals', 'navigation'] as const);

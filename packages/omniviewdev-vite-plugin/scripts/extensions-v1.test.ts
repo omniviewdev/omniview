@@ -46,7 +46,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 18);
+  assert.equal(data.offers.length, 19);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
@@ -64,16 +64,19 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.deepEqual(commands, {
     probe: {kind:'command'}, refuse: {kind:'command'},
     purge: {kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}},
+    sweep: {kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}, // An item's command, which is a second export of the item.
   });
   assert.deepEqual(data.bindings.find((binding: { offer: string }) => binding.offer === 'purge'), {offer:'purge',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Task'}]});
   // An item names the host's protocol and nothing of its definition, is bound to the host's point by its target and has no contract locator; its feature is a features export like any other.
   assert.deepEqual(data.offers.filter((offer: { kind: string }) => offer.kind === 'item'), [
     { id:'pulse', label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}, protocol:'host/status-item@1', kind:'item' },
     { id:'alerts', label:'Peer alerts', requests:['plugin'], protocol:'host/top-item@1', kind:'item' },
+    { id:'sweep', label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}, protocol:'host/status-item@1', kind:'item' },
   ]);
-  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['pulse', 'alerts'].includes(binding.offer)), [{offer:'pulse',target:'host/status-bar'}, {offer:'alerts',target:'host/top-bar'}]);
+  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['pulse', 'alerts', 'sweep'].includes(binding.offer)), [{offer:'pulse',target:'host/status-bar'}, {offer:'alerts',target:'host/top-bar'}, {offer:'sweep',target:'host/status-bar'}]);
   const exported = read(path.join(assets(root), 'extensions.js'));
   assert.ok(exported.includes('pulse') && exported.includes('alerts'), 'the features module exports the watch of each item');
+  assert.ok(exported.includes('sweepCommand'), 'and the command of the item that carries one, under its id and the word Command');
   assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), [RUNTIME]); // The commands read their own plugin's backend through the curated runtime entry.
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
@@ -321,7 +324,7 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
     [items(pulse.replace('hostPoints.statusBar', "{...hostPoints.statusBar, label:'Bar'}")), /expected the actual named export of a pinned public contract package/],
     [items(pulse.replace('defineItemOffer', 'defineOffer')), /defineOffer: unexpected member/],
     [items(`defineOffer(hostPoints.statusBar.protocol,{label:'Pulse',requests:['plugin'],targets:[hostPoints.statusBar]})`), /expected defineItemOffer for this protocol/],
-    [items(pulse.replace("{kind:'info'}", "{kind:'command'}")), /action of offer "pulse": expected a kind that status-bar takes \(info\)/],
+    [items(pulse.replace("{kind:'info'}", "{kind:'action',id:'cache/restart'}")), /action of offer "pulse": expected a kind that status-bar takes \(info, command\)/],
     [items(pulse.replace("requests:['plugin']", "requests:['uid']")), /requests of offer "pulse": expected distinct keys declared in fields/],
     [items(pulse.replace('order:5', "order:'5'")), /order of offer "pulse": expected a whole number from 0 to 100/],
     [items(pulse.replace('order:5', 'order:101')), /order of offer "pulse": expected a whole number from 0 to 100/],
@@ -337,6 +340,44 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
   await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
   write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: string } | undefined) => void) => { emit(undefined); };`);
   await compile(root);
+});
+
+test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), featureFile = path.join(src, 'features.ts');
+  const items = (...offers: string[]) => `import {definePlugin, defineItemOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ ${offers.join(', ')} }});`;
+  const sweep = `sweep: defineItemOffer(hostPoints.statusBar,{label:'Sweep',requests:['connection'],action:{kind:'command'}})`;
+  const code = (command: string) => `import type plugin from './extension.js'; import type {ItemCommandV1, ItemWatchV1} from '${SDK}';
+    export const sweep: ItemWatchV1<typeof plugin.offers.sweep> = (input, emit) => { emit({text: input.connection ?? 'none'}); };
+    ${command}`;
+  const command = `export const sweepCommand: ItemCommandV1<typeof plugin.offers.sweep> = async (input) => ({ok: true, message: input.connection ?? 'nothing'});`;
+  write(descriptor, items(sweep));
+  write(featureFile, code(command));
+  write(path.join(src, 'views.tsx'), 'export {};');
+  await compile(root);
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(offers, [{ id:'sweep', label:'Sweep', requests:['connection'], action:{kind:'command'}, protocol:'host/status-item@1', kind:'item' }]);
+  assert.deepEqual(bindings, [{ offer:'sweep', target:'host/status-bar' }]);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json']);
+  assert.ok(read(path.join(assets(root), 'extensions.js')).includes('sweepCommand'));
+  // The module exports what the manifest says and nothing else: the command is missing, or there is one for an item that carries none.
+  write(featureFile, code(''));
+  await assert.rejects(compile(root), /sweepCommand/);
+  write(descriptor, items(sweep.replace("{kind:'command'}", "{kind:'info'}")));
+  write(featureFile, code(command));
+  await assert.rejects(compile(root), /sweepCommand|emitted named exports must match exactly the offers for this role/);
+  // The command answers an outcome as a menu's does, and takes the host's context, not the means to emit a value.
+  write(descriptor, items(sweep));
+  write(featureFile, code(`export const sweepCommand: ItemCommandV1<typeof plugin.offers.sweep> = async () => ({ok: 'yes'});`));
+  await assert.rejects(compile(root), /features\.ts:\d+:\d+: TS2322/);
+  write(featureFile, code(`export const sweepCommand = async (_input: unknown, emit: (value: { text: string }) => void) => { emit({ text: 'Swept' }); return {ok: true}; };`));
+  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
+  write(featureFile, code(`export const sweepCommand = async (_input: unknown) => ({ok: true, note: 'Swept'});`));
+  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/); // What it answers beyond an outcome is refused, as for a menu's command.
+  // The name of the command is an export of the item, so no other offer has it.
+  write(descriptor, items(sweep, `sweepCommand: defineItemOffer(hostPoints.topBar,{label:'Count',requests:[]})`));
+  write(featureFile, code(command));
+  await assert.rejects(compile(root), /Extension manifest id of offer "sweepCommand": expected an id that is not the export of the command of offer "sweep"/);
 });
 
 test('a condition on a list or a scalar compiles on every kind of binding; a malformed one is refused at build time with a sentence', async () => {

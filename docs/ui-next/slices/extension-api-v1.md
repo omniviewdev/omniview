@@ -147,7 +147,7 @@ export { Detail as detail };
 | `section` | `overview-section` | A feature returning `{ label, value }` | |
 | `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view may declare a `read`. A `sidebar` point may declare facts and never a read. |
-| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info` only | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. The bars draw no item yet. |
+| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info` or `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. The bars draw no item yet. |
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 
@@ -180,7 +180,7 @@ An outlet is placed with the pure builders, which return exactly `{ point, conte
 
 Rules for every outlet: place object-scoped mounts only from a ready record that matches the route's object, connection and incarnation; never from loading, denied, not-found, failed, retained or wrong-connection data. `extensionScopeKey` is a nonempty opaque string of at most 256 UTF-16 units, stable for one object and new when it is replaced; it is no route, permission or prop, and the host never says it to a person. A related read needs `DetailView.extensionRoot = extensionRootOf(record)`, from the live record the native collection issued (a clone, a retained record or a matching string is not a witness); without it the Body mounts and is told `unavailable`. The root is not passed to a contributor and is not saved in a route.
 
-**What a menu offers where.** Information and commands are offered on every surface. An item that opens a view is offered only where there is somewhere to open it: a **sidebar** view on a page read in a connection (a list's rows and header, a custom page of scope `connection`); a **tab** where the page has its strip (a detail page's header) or on a list row whose list says where the row's page is. A landing, read in no connection, has no sidebar: information and commands only. A known-ineligible destination is not offered.
+**What a menu offers where.** Information and commands are offered on every surface, and an item of the status bar or the top bar carries information or a command too, run by a press on the item. An item that opens a view is offered only where there is somewhere to open it: a **sidebar** view on a page read in a connection (a list's rows and header, a custom page of scope `connection`); a **tab** where the page has its strip (a detail page's header) or on a list row whose list says where the row's page is. A landing, read in no connection, has no sidebar: information and commands only. A known-ineligible destination is not offered.
 
 ### A tab on a row
 
@@ -227,6 +227,26 @@ const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
 | Before it starts | From the choice to the moment your code is given the facts, the choice must still stand: your plugin neither withdrawn nor replaced, the offer on, the facts as asked, the page, tab and connection on screen. Otherwise nothing runs and nothing is said. |
 | After it starts | None of that matters. Switching tabs, leaving the page, closing the menu or a change of the facts (your command may flip the fact that gates its own offer) leave it running, and the result is told wherever the person is. **Four things stop it**: your plugin's load ending, the offer being turned off, the window losing its connection to the host, and the 60 s deadline. The first three are silent (`signal` aborts, `openPage` and `copyText` throw, nothing is told). |
 | Your backend | Only through the bound runtime copy ([Reading your own plugin's data](#reading-your-own-plugins-data)). It is fenced per **load**, not per run: after the deadline, a turned-off offer or a lost connection a call your code still makes is refused only once your load is withdrawn. A command that wants to stop must watch `signal`. Cancellation is not a rollback. |
+
+### A command on an item
+
+An item of the status bar or the top bar may carry a command too (`action: { kind: 'command', confirm? }` on `defineItemOffer`), and then everything above holds: the question, the context, the outcome, the notice, the 60 s. An item already exports its `watch` under its id, so the command is a **second export**, under the id and the word `Command`:
+
+```ts
+// extension.ts
+const sweep = defineItemOffer(hostPoints.statusBar, { label: 'Sweep', requests: ['connection'],
+  action: { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything the plugin cached is lost.', verb: 'Sweep', destructive: true } } });
+// features.ts
+export const sweep: ItemWatchV1<Offers['sweep']> = (input, emit) => { emit({ text: 'Cache', icon: 'trash' }); };
+export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input, context) => ({ ok: true, message: 'Swept.' });
+```
+
+| | Rule |
+|---|---|
+| When it runs | For a press on the item, and for nothing else: not for a chord, the palette, a timer or the item's own `watch`, and the host offers it no chord. Its code is read when the press asks for it; it is in the module the `watch` was read from. |
+| What it was chosen for | The bar and, when the offer asked for the `connection` fact and the tab on screen has one, that connection. The host's question says so. It authorises nothing. |
+| One at a time | While it runs the item shows its busy mark and a press does nothing, whatever tab the person is in. |
+| The name | `<id>Command` is the export of the item's command, so no other offer may have that id: the build and the window refuse a manifest where one does, naming both offers. |
 
 ## Reading your own plugin's data
 

@@ -82,6 +82,21 @@ export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefin
   return offer satisfies never;
 }
 
+/**
+ * The export that holds an offer's command, when it has one. A menu offer's one export is its command, so it is under the offer's id. An item's own export is its `watch`, so the command of an item is a second export, `<id>Command`.
+ * The packager, the host and the decoder name it through this and nowhere else.
+ */
+export function commandExportOf(offer: Offer): string | undefined {
+  if (offer.kind === 'item') return offer.action?.kind === 'command' ? `${offer.id}Command` : undefined;
+  return offer.kind === 'menu' && offer.action.kind === 'command' ? offer.id : undefined;
+}
+
+/** Every export of a role module that belongs to an offer: its id, and for an item that carries a command the name of the command's too (`commandExportOf`). */
+export function offerExports(offer: Offer): readonly string[] {
+  const command = commandExportOf(offer);
+  return command === undefined || command === offer.id ? [offer.id] : [offer.id, command];
+}
+
 type Obj = Record<string, unknown>;
 
 function fail(at: string, expected: string): never {
@@ -454,6 +469,12 @@ function manifest(value: unknown, installedId: string): asserts value is Manifes
     if (offers.has(o.id)) fail(`${at}.id`, 'a unique local offer ID');
     offers.set(o.id, { offer: o, at, targets: new Set() });
     remember(o, at, protocols, reads);
+  }
+  // The names that offers export are one set: the command of an item has a name of its own, and no other offer may have it.
+  for (const { offer } of offers.values()) {
+    for (const name of offerExports(offer)) {
+      if (name !== offer.id && offers.has(name)) fail(`id of offer "${name}"`, `an id that is not the export of the command of offer "${offer.id}"`);
+    }
   }
   for (const [i, b] of value.bindings.entries()) binding(b, `bindings[${i}]`, installedId, points, offers);
   for (const { offer, at, targets } of offers.values()) {

@@ -200,7 +200,7 @@ type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
 
 /**
  * An offer of an item at a point the host declares. The point gives it its protocol and its one binding, so there is nothing to name twice; `when` narrows what the offer applies to, as a target's does.
- * Its feature is exported under its id and is an `ItemWatchV1`.
+ * Its feature is exported under its id and is an `ItemWatchV1`. An item whose action is a `command` exports the command too, under `<id>Command`, as an `ItemCommandV1`.
  */
 export function defineItemOffer<const T extends HostPoint, const A extends ItemOptions<NoInfer<T>['protocol']>>(
   point: T,
@@ -235,6 +235,12 @@ export function definePlugin<const D extends Plugin>(descriptor: D & Declaration
 export type ItemWatchV1<O extends Offer> = (
   input: OfferInput<O>, emit: (value: (O['protocol'] extends PublishedProtocol ? ResultOf<O['protocol']> : never) | undefined) => void, signal: Signal,
 ) => void;
+
+/**
+ * What the command of an item is: the function a person's press on the item runs, exported under the item's id and the word `Command` (`pulseCommand` for the offer `pulse`). It is the command of a menu offer, with the same context and the same outcome: the host asks the offer's `confirm`
+ * first when it declares one, runs it once for the press with the facts the item asked for, and tells the person what came of it as a notice in the plugin's name. It runs for a press and for nothing else.
+ */
+export type ItemCommandV1<O extends Offer> = (input: OfferInput<O>, context: CommandContextV1) => Promise<CommandResultV1>;
 
 /** The host can grant any subset of the requested fields. A match does not make a prop required. */
 export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>;

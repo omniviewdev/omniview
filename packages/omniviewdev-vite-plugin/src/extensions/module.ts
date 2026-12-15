@@ -125,7 +125,7 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
     }
 
     const actual = new Set(chunk.exports);
-    if (actual.size !== role.names.length || role.names.some(name => !actual.has(name))) {
+    if (actual.size !== role.exports.length || role.exports.some(({ name }) => !actual.has(name))) {
       fail(`${role.asset}: emitted named exports must match exactly the offers for this role`);
     }
 

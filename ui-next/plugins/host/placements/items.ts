@@ -2,8 +2,11 @@ import type { ReactNode } from 'react';
 import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
 import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
 import { line } from '../../../shell/core/notices/text';
-import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from '../extensionAuthority';
+import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionPlacement } from '../extensionAuthority';
+import { commandKey } from '../extensionCommand';
+import { commandActionOf } from '../extensionDeclarations';
 import { messageOf, tell } from '../extensionDiagnostics';
+import type { MenuActs } from '../extensionMenu';
 import { arranged, hintOf, type Arranged } from '../extensionOrder';
 import { EXTENSION_DEADLINE_MS, loadExtensionFeature, type Feature } from '../extensionRoleLoader';
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
@@ -23,6 +26,9 @@ import { readItem, refusal, sameFace, type BarFace, type ItemPlacement, type Ite
 //
 // HOW OFTEN. One paint for each animation frame and at most four a second for one item, the last value kept; the first value in the next frame. A face that is the same as the one shown changes nothing, and an item has one frozen entry for as long as it says
 // the same, so a paint of one item replaces that item's entry alone. The controller holds at most one timer or one frame at a time, for the earliest thing it waits for (a publish, or a first value's deadline), and none when it waits for nothing.
+//
+// PRESS. An item that carries a command is chosen by a press and by nothing else: the press takes a lease of its own, as the opening of a menu does for the item it offers, and the run is the one every surface has (`carryOutCommand`, through the `command` the window gives
+// the controller). The item shows its busy mark for as long as the command runs, and a press while it runs does nothing. No chord, no timer and no `watch` has a part in it.
 
 /** At most this many loads and first calls of an item's `watch` are in flight at once. */
 export const ITEM_LANE = 4;
@@ -43,6 +49,8 @@ export type BarEntry = {
   readonly failed: boolean;
   /** What a press does: nothing, draws information in a popover, or acts. */
   readonly press: 'none' | 'popover' | 'press';
+  /** Its command runs now: the bar draws its busy mark, whatever the item emitted, and a press does nothing until the run ends. */
+  readonly busy: boolean;
   /** What a host item's popover draws. */
   readonly content?: ReactNode;
 };
@@ -57,7 +65,7 @@ export type BarStore = {
 
 export type ItemController = {
   readonly bar: (placement: ItemPlacement) => BarStore;
-  /** What a press on a host item does. A press on an offer's item acts through the authority and is not here. */
+  /** What a press on an item that acts does: a host item's function, or the command of an offer's item, which asks the question its offer declares, runs the code and tells the person what came of it. */
   readonly activate: (placement: ItemPlacement, id: string) => void;
   /** Closes the leases, stops every `watch`, and lets go of the window. */
   readonly dispose: () => void;
@@ -70,6 +78,8 @@ export type ItemControllerOptions = {
   /** The order and hiding a person chose for the bars. */
   readonly layouts: ChromeLayoutStore;
   readonly hostItems: HostItemStore;
+  /** What runs a command: the window's record of what runs and the run itself, as every surface that offers commands is given them (`commandActs`). A press on an item that carries a command is run by it. */
+  readonly command: NonNullable<MenuActs['command']>;
 };
 
 /** What an item shows or its failure: frozen, and compared by content. */
@@ -103,6 +113,10 @@ type Item = {
   entry: BarEntry | undefined;
   /** The sentence of the failure that was last said of it, so that a watch that emits the same wrong value a hundred times a second is said once. */
   reported: string | undefined;
+  /** What its command is recorded under while it runs, for an item that carries one. */
+  readonly key: string | undefined;
+  /** Whether its command runs now: what its entry says. */
+  busy: boolean;
 };
 
 type View = { readonly ids: readonly string[]; readonly entries: ReadonlyMap<string, BarEntry> };
@@ -158,12 +172,19 @@ function afterPaint(then: () => void): () => void {
   };
 }
 
-const pressOf = ({ declaration }: ExtensionBinding): BarEntry['press'] => (declaration.kind === 'item' && declaration.action?.kind === 'info' ? 'popover' : 'none');
+const pressOf = ({ declaration }: ExtensionBinding): BarEntry['press'] => {
+  if (commandActionOf(declaration) !== undefined) {
+    return 'press';
+  }
+
+  return declaration.kind === 'item' && declaration.action?.kind === 'info' ? 'popover' : 'none';
+};
 
 class Items implements ItemController {
   readonly #authority: ExtensionAuthority;
   readonly #layouts: ChromeLayoutStore;
   readonly #hostItems: HostItemStore;
+  readonly #command: ItemControllerOptions['command'];
   readonly #factsStore: ChromeFactsStore;
   /** One for the controller's life: a lease that is placed again with another visit is closed and made anew, and so is every demand of it. */
   readonly #visit: Record<string, unknown> = {};
@@ -174,6 +195,8 @@ class Items implements ItemController {
   readonly #hostEntries = new WeakMap<HostBarSpec, BarEntry>();
   /** The loads and first calls waiting for the lane, in the order they came. */
   readonly #entering = new Set<() => void>();
+  /** The leases that presses took, until their commands end. */
+  readonly #leases = new Set<ExtensionPlacement>();
   #lane = 0;
   #facts: ChromeFacts;
   #snapshot: ChromeLayoutSnapshot | undefined;
@@ -188,10 +211,11 @@ class Items implements ItemController {
   #queued = false;
   #disposed = false;
 
-  constructor({ authority, facts, layouts, hostItems }: ItemControllerOptions) {
+  constructor({ authority, facts, layouts, hostItems, command }: ItemControllerOptions) {
     this.#authority = authority;
     this.#layouts = layouts;
     this.#hostItems = hostItems;
+    this.#command = command;
     this.#factsStore = facts;
     this.#facts = facts.getSnapshot();
     this.#hidden = document.hidden;
@@ -205,6 +229,10 @@ class Items implements ItemController {
       facts.subscribe(this.#onFacts),
       layouts.subscribe(this.#onLayout),
       hostItems.subscribe(() => {
+        this.#commit();
+      }),
+      // What runs is told by whoever runs it, and a bar draws the busy mark of its items for it.
+      command.commands.subscribe(() => {
         this.#commit();
       }),
       // What the authority admits at a point changes when an offer comes or goes, is turned off or reloads: it says so, and nothing here polls.
@@ -226,6 +254,15 @@ class Items implements ItemController {
     const press = this.#hostItems.items(placement).find((spec) => spec.id === id)?.press;
     if (press?.kind === 'press') {
       press.run();
+      return;
+    }
+
+    const slot = this.#slots.find((candidate) => candidate.placement === placement)!;
+    for (const item of slot.items.values()) {
+      if (item.binding.offer === id && item.key !== undefined && slot.view.entries.has(id)) {
+        this.#press(slot, item, item.key);
+        return;
+      }
     }
   }
 
@@ -242,6 +279,11 @@ class Items implements ItemController {
     document.removeEventListener('visibilitychange', this.#onVisibility);
     this.#cancelGate?.();
     this.#cancelGate = undefined;
+    for (const lease of this.#leases) {
+      this.#authority.endPlacement(lease);
+    }
+
+    this.#leases.clear();
     this.#close();
     this.#idle();
     this.#listeners.clear();
@@ -323,13 +365,48 @@ class Items implements ItemController {
     return true;
   }
 
+  /** What a bar's lease is placed as: the host's point, no connection and no scope key of its own, and the facts as they are. */
+  #outlet({ point, placement, place }: Slot): ExtensionOutlet {
+    return { point, owner: HOST_OWNER, placement, ready: true, visible: true, visit: this.#visit, subject: HOST_OWNER, place, context: this.#facts };
+  }
+
   /** The leases, with the facts as they are. Placing one again with the same visit keeps it and checks every demand of it: the authority ends the ones whose input is not what it was (`EXTENSION_INPUT_CHANGED`). */
   #place(): void {
     for (const slot of this.#slots) {
-      slot.token = this.#authority.setPlacement(slot.holder, {
-        point: slot.point, owner: HOST_OWNER, placement: slot.placement, ready: true, visible: true, visit: this.#visit, subject: HOST_OWNER, place: slot.place, context: this.#facts,
-      });
+      slot.token = this.#authority.setPlacement(slot.holder, this.#outlet(slot));
     }
+  }
+
+  /**
+   * A press on an item that carries a command. The record of what runs is taken first, so that a second press does nothing; then one lease of its own at the item's point, with the facts as they are, and a demand of it: the item's `watch` goes on under the lease it has, and a
+   * choice is checked as every choice is, when it is made. The run is the one of every surface: it asks the question the offer declares, runs the code and tells the person, and ends the demand; the lease and the busy mark end with it.
+   */
+  #press(slot: Slot, item: Item, key: string): void {
+    const end = this.#command.commands.begin(key);
+    if (end === undefined) {
+      return;
+    }
+
+    const lease = this.#authority.setPlacement({}, this.#outlet(slot));
+    const demand = lease === undefined ? undefined : this.#authority.beginDemand(lease, item.binding);
+    if (lease === undefined || demand === undefined) {
+      end();
+      if (lease !== undefined) {
+        this.#authority.endPlacement(lease);
+      }
+
+      return;
+    }
+
+    this.#leases.add(lease);
+    this.#command.run(item.binding, demand, {
+      release: () => {
+        end();
+        this.#leases.delete(lease);
+        this.#authority.endPlacement(lease);
+      },
+      about: undefined,
+    });
   }
 
   /** The leases end, and with them every demand and every `watch`. */
@@ -394,7 +471,11 @@ class Items implements ItemController {
       for (const binding of eligible) {
         let item = slot.items.get(binding);
         if (item === undefined) {
-          item = { binding, placement: slot.placement, shown: BLANK, want: BLANK, at: 0, run: undefined, entry: undefined, reported: undefined };
+          const key = commandActionOf(binding.declaration) === undefined ? undefined : commandKey(binding, { subject: HOST_OWNER });
+          item = {
+            binding, placement: slot.placement, shown: BLANK, want: BLANK, at: 0, run: undefined, entry: undefined, reported: undefined,
+            key, busy: key !== undefined && this.#command.commands.running(key),
+          };
           slot.items.set(binding, item);
         }
 
@@ -492,7 +573,7 @@ class Items implements ItemController {
 
   async #load(item: Item, run: Run): Promise<Feature | undefined> {
     try {
-      return await loadExtensionFeature(this.#authority, run.demand, run.demand.signal);
+      return await loadExtensionFeature(this.#authority, run.demand, item.binding.declaration.id, run.demand.signal);
     } catch {
       // The loader said why it failed, in the record of the offer; a demand that was withdrawn meanwhile is nobody's failure.
       if (this.#live(run)) {
@@ -708,7 +789,7 @@ class Items implements ItemController {
 
   #entryOf(item: Item): BarEntry {
     const { binding, shown } = item;
-    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding) });
+    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding), busy: item.busy });
     return item.entry;
   }
 
@@ -717,7 +798,7 @@ class Items implements ItemController {
     if (entry === undefined) {
       const { press } = spec;
       entry = Object.freeze({
-        id: spec.id, label: spec.label, face: spec.face, failed: false, press: press === undefined ? 'none' : press.kind,
+        id: spec.id, label: spec.label, face: spec.face, failed: false, press: press === undefined ? 'none' : press.kind, busy: false,
         ...(press?.kind === 'popover' ? { content: press.content } : {}),
       });
       this.#hostEntries.set(spec, entry);
@@ -732,6 +813,12 @@ class Items implements ItemController {
     for (const slot of this.#slots) {
       const candidates: Array<{ readonly id: string; readonly hint: number; readonly entry: BarEntry }> = [];
       for (const item of slot.items.values()) {
+        const busy = item.key !== undefined && this.#command.commands.running(item.key);
+        if (busy !== item.busy) {
+          item.busy = busy;
+          item.entry = undefined;
+        }
+
         if (item.shown.face !== undefined || item.shown.failed) {
           candidates.push({ id: item.binding.offer, hint: hintOf(item.binding.declaration), entry: this.#entryOf(item) });
         }
