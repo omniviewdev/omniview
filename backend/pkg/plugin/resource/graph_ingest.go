@@ -30,6 +30,8 @@ func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return ti
 type graphIngestSink interface {
 	graphhistory.Sink
 	SetCap(ctx context.Context, request graphhistory.CapRequest) error
+	// Find is the history's own read, which the host environment reads back through what an earlier run left in it (see [GraphIngest.liveScopes]).
+	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 }
 
 type ingestConnectionKey struct {
@@ -82,8 +84,10 @@ type GraphIngest struct {
 	// connectionListsMu guards connectionLists, the plugins whose connections the host knows (see connectionsListed). It is a leaf lock.
 	connectionListsMu sync.Mutex
 	connectionLists   map[string]struct{}
-	// removedPlugins holds the plugins that are gone for good, whose connections the host environment closes (see connectionsRemoved).
+	// removedPlugins holds the plugins that are gone for good, whose connections the host environment closes (see connectionsRemoved), and installed the plugins that are
+	// installed, once the plugin system has said which (see PluginsInstalled): it is nil until then.
 	removedPlugins map[string]struct{}
+	installed      map[string]struct{}
 
 	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
 	// sink or a source.
@@ -443,7 +447,7 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 	case graphhistory.EventResumed:
 		g.noRoom.Store(false)
 		g.each((*ingestSource).relistSoon)
-		g.hostChanged()
+		g.hostRelisted()
 		g.stateChanged()
 	case graphhistory.EventFailed:
 		g.fail(event.Err)

@@ -3,6 +3,7 @@ package hostgraph_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -55,20 +56,50 @@ func (c *connections) asked() ([]string, []int) {
 	return slices.Clone(c.topics), slices.Clone(c.limits)
 }
 
+// plugins is the installed plugins of the test, which are not known until the test says so, as the plugin system has not initialized until the host is told.
+type plugins struct {
+	mu    sync.Mutex
+	ids   map[string]struct{}
+	known bool
+}
+
+func (p *plugins) set(ids ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ids, p.known = make(map[string]struct{}, len(ids)), true
+	for _, id := range ids {
+		p.ids[id] = struct{}{}
+	}
+}
+
+func (p *plugins) installed() (map[string]struct{}, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.ids), p.known
+}
+
 // connectionRig is a host with the connection writer over the reference history, running.
 type connectionRig struct {
 	*rig
-	source *connections
+	source    *connections
+	installed *plugins
 }
 
 func newConnectionRig(t *testing.T) *connectionRig {
 	t.Helper()
-	sink, gate, source := newRecordingSink(), newGate(), &connections{}
-	host, err := hostgraph.New(sink, gate, logging.NewNop(), hostgraph.NewConnectionWriter(source.list))
+	return newConnectionRigOver(t, newRecordingSink())
+}
+
+// newConnectionRigOver is a host over a history that an earlier run recorded into: it reads back what that run left.
+func newConnectionRigOver(t *testing.T, sink *recordingSink) *connectionRig {
+	t.Helper()
+	gate, source, installed := newGate(), &connections{}, &plugins{}
+	gate.history = sink
+	host, err := hostgraph.New(sink, gate, logging.NewNop(), hostgraph.NewConnectionWriter(source.list, installed.installed))
 	require.NoError(t, err)
 	return &connectionRig{
 		rig:    &rig{sink: sink, gate: gate, host: host, writer: nil, cancel: func() {}, done: make(chan struct{})},
-		source: source,
+		source: source, installed: installed,
 	}
 }
 
@@ -193,19 +224,18 @@ func TestConnectionWriterRecordsAConnectionThatIsAddedAndEndsOneThePluginNoLonge
 
 	r.source.set(pluginOf("acme", "east", "west"))
 	r.host.WakeTopic("acme")
-	r.waitEvents(t, 2)
+	r.waitEvents(t, 1)
 	r.settle()
-	assert.Equal(t, sorted(scope("acme", "east"), scope("acme", "west")), r.scopes(), "a connection that is added is recorded")
+	assert.Equal(t, sorted(scope("acme", "east"), scope("acme", "west")), r.scopes(), "a connection that is added is recorded, and the one that did not change is not written again")
 
 	// The plugin no longer lists east, or the person no longer records it: the writer ends its scope.
 	r.source.set(pluginOf("acme", "west"))
 	r.host.WakeTopic("acme")
-	events := r.waitEvents(t, 3)
+	events := r.waitEvents(t, 2)
 	r.settle()
 	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, []string{events[0].population.Scope + " acme/east"}, "the population that ends is east's, and it is first")
 	assert.Equal(t, call{kind: "end", population: events[0].population, complete: true}, events[0], "a complete listing of nothing closes its node")
 	assert.Equal(t, call{kind: "reset", population: events[0].population, reason: graphhistory.ResetStopped}, events[1], "and nobody observes the population any more")
-	assert.Equal(t, scope("acme", "west"), events[2].population.Scope, "what stays is listed after what ends: a connection is withdrawn before another is published")
 	assert.Equal(t, []string{scope("acme", "west") + " acme/west"}, r.live(t), "the node of a connection that ended is no longer live")
 	assert.Equal(t, []string{"acme/east"}, r.removed(t), "and the history says it existed and was closed")
 	assert.Equal(t, []string{scope("acme", "west")}, r.scopes())
@@ -220,6 +250,8 @@ func TestConnectionWriterListsOnlyThePluginATopicNames(t *testing.T) {
 	r.settle()
 	ends := len(r.sink.of("end"))
 
+	renamed := hostgraph.PluginConnections{Plugin: "widgets", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "east", Name: "Renamed", Keys: nil, Withheld: 0}}}
+	r.source.set(pluginOf("acme", "east"), renamed)
 	r.host.WakeTopic("widgets")
 	r.waitEvents(t, 1)
 	r.settle()
@@ -239,7 +271,7 @@ func TestConnectionWriterDoesNotVouchForAPluginTheSourceDoesNotName(t *testing.T
 	// The plugin of acme is not running: nothing is said of what it holds.
 	r.source.set(pluginOf("widgets", "east"))
 	r.host.Wake()
-	events := r.waitEvents(t, 2)
+	events := r.waitEvents(t, 1)
 	r.settle()
 
 	assert.Equal(t, call{
@@ -266,15 +298,17 @@ func TestConnectionWriterEndsEveryConnectionOfAPluginThatIsGoneForGood(t *testin
 	gone.Removed = true
 	r.source.set(gone, pluginOf("widgets", "east"))
 	r.host.Wake()
-	r.waitEvents(t, 5)
+	r.waitEvents(t, 4)
 	r.settle()
 
 	assert.Equal(t, []string{scope("widgets", "east") + " widgets/east"}, r.live(t), "no node of the plugin that was uninstalled stays live")
 	assert.ElementsMatch(t, []string{"acme/east", "acme/west"}, r.removed(t))
 	assert.Equal(t, []string{scope("widgets", "east")}, r.scopes())
 
-	// The source goes on saying so until the plugin lists again: nothing more is written for it.
+	// The source goes on saying so until the plugin lists again: nothing more is written for it, and the plugin that stays is written again when it changed.
 	ends := len(r.sink.of("end"))
+	renamed := hostgraph.PluginConnections{Plugin: "widgets", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "east", Name: "Renamed", Keys: nil, Withheld: 0}}}
+	r.source.set(gone, renamed)
 	r.host.Wake()
 	r.waitEvents(t, 1)
 	r.settle()
@@ -354,6 +388,59 @@ func TestConnectionWriterDecidesWhoIsInsideTheBoundByPluginAndConnectionAndRefil
 	assert.Len(t, r.scopes(), hostgraph.MaxRecorded)
 	assert.Contains(t, r.scopes(), displaced)
 	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 0, Invalid: 0}, r.host.Marks(), "and nothing is left out any more")
+}
+
+// The history keeps live state for good, and a run of the host forgets what it listed. The next run reads back what the history holds from the runs before, and ends what no plugin
+// that is installed lists any more: a connection that was deleted, one the person no longer records, and every connection of a plugin that was uninstalled while the host was not
+// running.
+func TestConnectionWriterEndsWhatAnEarlierRunLeftThatNoInstalledPluginListsAnyMore(t *testing.T) {
+	first := newConnectionRig(t)
+	first.source.set(pluginOf("acme", "east", "west"), pluginOf("widgets", "east"), pluginOf("gadgets", "north"))
+	first.start(t)
+	first.waitEvents(t, 4)
+	first.settle()
+	first.stop()
+	first.waitEvents(t, 4)
+	require.Len(t, first.live(t), 4, "the run ended and every node it recorded is still live")
+
+	second := newConnectionRigOver(t, first.sink)
+	second.installed.set("acme", "gadgets")
+	second.source.set(pluginOf("acme", "east"), pluginOf("gadgets"))
+	second.start(t)
+	second.waitEvents(t, 7)
+	second.settle()
+
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, second.live(t), "only what a plugin that is installed lists is live")
+	assert.ElementsMatch(t, []string{"acme/west", "widgets/east", "gadgets/north"}, second.removed(t),
+		"a connection that was deleted, a plugin that was uninstalled and a connection that is no longer recorded are closed")
+}
+
+// A plugin that has not started is no plugin that is gone: until the plugin system has said which plugins are installed, nothing of a plugin that does not run is closed, and
+// when it has, what is not installed is.
+func TestConnectionWriterClosesNothingOfAPluginThatDoesNotRunUntilThePluginSystemHasInitialized(t *testing.T) {
+	first := newConnectionRig(t)
+	first.source.set(pluginOf("acme", "east"), pluginOf("widgets", "east"))
+	first.start(t)
+	first.waitEvents(t, 2)
+	first.settle()
+	first.stop()
+	first.waitEvents(t, 2)
+
+	second := newConnectionRigOver(t, first.sink)
+	second.source.set(pluginOf("acme", "east"))
+	second.start(t)
+	second.waitEvents(t, 1)
+	second.settle()
+	assert.Len(t, second.live(t), 2, "the plugin of widgets has not started: what was recorded of it stays")
+	assert.Empty(t, second.removed(t))
+
+	second.installed.set("acme")
+	second.host.Wake()
+	second.waitEvents(t, 2)
+	second.settle()
+
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, second.live(t), "and when the plugin system says it is not installed, it is closed")
+	assert.Equal(t, []string{"widgets/east"}, second.removed(t))
 }
 
 // A listing that the history refuses while the host closes what a plugin that was uninstalled held is not lost: the host owes the history that closing until it has taken it.

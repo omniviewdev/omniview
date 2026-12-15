@@ -176,6 +176,20 @@ the connections. Decided here, in the order a reader meets them:
   closed and nobody reads them until the plugin lists again. A plugin that is uninstalled or renamed (`OnPluginUninstalled`) has no connections: the host records a complete
   listing of nothing for each of its connections' populations, so that no node of it stays live. That removal is held until the writer takes it: a plugin that comes back and lists
   before then cancels nothing, and what it held is closed and what it lists now is new.
+- **A run after a run.** The history keeps live state for good, expiry never deletes it, and a run of the host forgets what it listed: a node that an earlier run recorded and no run
+  lists any more would stay live for ever, and the person cannot clear `omniview`. The host therefore reads back, once in each run and before it lists anything, the live scopes of
+  each type from the history, through the seam's own read (`Gate.Live`, `Writer.Remembers`), and the connection writer ends a remembered scope whose plugin runs and no longer lists
+  it (a connection that was deleted, or that the person no longer records) and one whose plugin is not installed (uninstalled or renamed while the host was not running). A plugin
+  that does not run is closed only once the plugin system has said which plugins are installed (`GraphIngest.PluginsInstalled`, told by the bootstrap when they have initialized):
+  a plugin that has not started is not a plugin that is gone.
+- **What is written, and how often.** A listing that holds what the history was last given is no write and no version: the host keeps a digest of what each scope was last given,
+  dropped with the state at a reset, a forgotten environment and a request of the history to list again. An owner, which is a plugin for its connections, writes at most
+  `ChangesPerInterval` (128) updates of scopes that exist in each `ChangeInterval` (ten minutes) on the ingest's clock, so that the churn of one plugin cannot age out the history of
+  the others in the cap they share; the latest listing of the rest is written when the interval ends, through one wait that exists only while something waits. A scope that is new, and
+  one that ends, are never held back: they are what is read.
+- **What the registry hears.** The registry of watches wakes a watch only for populations it indexed, so a watch of the host environment would never hear of a connection recorded
+  for the first time. The host tells the gate once for what a pass or a reset changed in what it observes (`Gate.Observing`), and the ingest tells the registry that the reach of
+  the host key changed (`ReachChanged`), as it does when the switches or a clearing change.
 - **Bounds.** At most 128 connections of one plugin and 256 in all (`MaxPerPlugin`, `MaxRecorded`). Who is inside is decided from every plugin that runs, in the order of the
   plugin and then of the connection, and never by who listed first: a plugin that lists later takes the places of the plugins after it, and a plugin that lists fewer gives
   its places to the connections that were cut, whatever the topic of the call. A connection beyond a bound has no node and no population, so no listing is ever cut and
@@ -200,9 +214,10 @@ the connections. Decided here, in the order a reader meets them:
 - **Known gap.** Until plugin UI calls are tagged (permissions phase), plugin UI in the main window can read the host environment as the window can: its calls arrive as the
   window it runs in, so it can enumerate the recorded connections of every plugin (their identifiers, display names and keys) as the window can.
 - **Not done here.** No person-facing choice clears this environment yet: the list of histories a person clears is by connection, and the writers stop and record again when
-  an environment is cleared (`stopRecordingIn`, `Gate.Clearing`). A node of a connection that vanishes while the host is not running stays live and unread: the seam gives a
-  writer no read of what it wrote, and no population is observed for it. No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No
-  edge is written between host nodes: credentials and issuers are the links plan's L6.
+  an environment is cleared (`stopRecordingIn`, `Gate.Clearing`). Clearing a connection's history does not clear its node in the host environment: the seam clears an environment
+  (`Maintenance.Clear`) and no population, so the closed node of a connection ages out with retention, and a population-level clear in the seam is what clearing one would take.
+  No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No edge is written between host nodes: credentials and issuers are the links
+  plan's L6.
 
 ## Shapes chosen where the plan names only the concept
 

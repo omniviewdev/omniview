@@ -3,6 +3,8 @@ package resource
 import (
 	"cmp"
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -33,16 +35,24 @@ func (g graphHostGate) Capped(ctx context.Context, environment graphhistory.Envi
 	return g.ingest.capEnvironment(ctx, environment)
 }
 
+func (g graphHostGate) Now() time.Time { return g.ingest.clock.Now() }
+
 func (g graphHostGate) After(delay time.Duration) <-chan time.Time {
 	return g.ingest.clock.After(delay)
 }
+
+func (g graphHostGate) Live(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error) {
+	return g.ingest.liveScopes(ctx, environment, typ)
+}
+
+func (g graphHostGate) Observing() { g.ingest.watchHostReach() }
 
 func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
 
 // attachHost makes the writers of the host environment and starts them with the ingest: they end with it, and Shutdown waits for them. It is called once, by the
 // constructor of the ingest the host uses.
 func (g *GraphIngest) attachHost() error {
-	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections))
+	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins))
 	if err != nil {
 		return err
 	}
@@ -63,7 +73,73 @@ func (g *GraphIngest) hostChanged() {
 	}
 	if host := g.host.Load(); host != nil {
 		host.Wake()
+		// What a caller may read of the host environment follows the switches and the clearing too, before the writers list again.
+		g.watchHostReach()
 	}
+}
+
+// hostRelisted says that the history may not hold what the host listed of itself, as when it stopped for want of room and went on: the host forgets what it was last given and lists every
+// population again, written before or not.
+func (g *GraphIngest) hostRelisted() {
+	g.hostChanged()
+	if host := g.host.Load(); host != nil {
+		host.Relist(graphhistory.Population{Environment: host.Environment(), Type: hostgraph.ConnectionType, Scope: ""})
+	}
+}
+
+// watchHostReach tells the registry of watches that what a caller may read of the host environment changed: the populations the host observes, or what decides which of them a caller
+// may read. The watches that name the host, and the watches of every connection that a caller that reads it may read, compute their reach again and are told if it is another.
+func (g *GraphIngest) watchHostReach() {
+	g.watchReachChanged(ingestConnectionKey{pluginID: access.HostPlugin, connection: access.HostConnection})
+}
+
+// liveScopes lists the scopes of a type of an environment of which the history holds a live resource, through the history's own read, a page at a time: what a run of the host left in
+// the host environment, which nothing but the host's own writers can close.
+func (g *GraphIngest) liveScopes(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error) {
+	query := graphhistory.FindQuery{
+		Environment: environment, Type: typ, Scope: "", Prefix: "", Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "",
+		Limit: graphhistory.MaxFindResults, Cursor: "", Allow: []graphhistory.Population{{Environment: environment, Type: typ, Scope: ""}}, IncludeRemoved: false,
+	}
+	var scopes []string
+	for {
+		result, err := g.sink.Find(ctx, query)
+		if errors.Is(err, graphhistory.ErrNotFound) {
+			return scopes, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, match := range result.Matches {
+			scopes = append(scopes, match.Ref.Scope)
+		}
+		if result.Next == "" {
+			return scopes, nil
+		}
+		query.Cursor = result.Next
+	}
+}
+
+// PluginsInstalled tells the host environment which plugins are installed, once the plugin system has initialized them. Until it has, the host cannot say that a plugin that does not
+// run is gone, and closes nothing of one; when it has, what an earlier run recorded of the connections of a plugin that is not among them is closed.
+func (g *GraphIngest) PluginsInstalled(ids []string) {
+	if g == nil {
+		return
+	}
+	installed := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		installed[id] = struct{}{}
+	}
+	g.connectionListsMu.Lock()
+	g.installed = installed
+	g.connectionListsMu.Unlock()
+	g.hostChanged()
+}
+
+// installedPlugins says which plugins are installed, and whether the plugin system has said so yet.
+func (g *GraphIngest) installedPlugins() (map[string]struct{}, bool) {
+	g.connectionListsMu.Lock()
+	defer g.connectionListsMu.Unlock()
+	return maps.Clone(g.installed), g.installed != nil
 }
 
 // hostChangedFor says that what the writers list of one plugin's connections may have changed: only that plugin is listed again.
@@ -106,6 +182,7 @@ func (g *GraphIngest) connectionsRemoved(pluginID string) {
 	}
 	g.connectionListsMu.Lock()
 	delete(g.connectionLists, pluginID)
+	delete(g.installed, pluginID)
 	g.removedPlugins[pluginID] = struct{}{}
 	g.connectionListsMu.Unlock()
 	g.hostChangedFor(pluginID)

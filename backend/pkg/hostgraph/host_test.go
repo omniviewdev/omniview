@@ -152,11 +152,65 @@ type gate struct {
 	asked    chan struct{}
 	started  chan struct{}
 	ended    chan struct{}
+	// observing receives each time the host says that what it observes changed. now is the clock of the host, which a test moves. history is what the host reads back what an earlier
+	// run left through.
+	observing chan struct{}
+	now       time.Time
+	history   finder
+}
+
+// finder is the read of the history that the host reads back what an earlier run left through.
+type finder interface {
+	Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error)
 }
 
 func newGate() *gate {
 	return &gate{
 		active: true, passes: make(chan struct{}, 256), asked: make(chan struct{}, 256), started: make(chan struct{}, 256), ended: make(chan struct{}, 256),
+		observing: make(chan struct{}, 256), now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
+	}
+}
+
+func (g *gate) Now() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.now
+}
+
+// advance moves the clock of the host.
+func (g *gate) advance(by time.Duration) {
+	g.mu.Lock()
+	g.now = g.now.Add(by)
+	g.mu.Unlock()
+}
+
+func (g *gate) Observing() { g.observing <- struct{}{} }
+
+// Live reads the scopes of a type that the history holds a live resource of, as the ingest does: through the read of the history, a page at a time.
+func (g *gate) Live(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error) {
+	if g.history == nil {
+		return nil, nil
+	}
+	query := graphhistory.FindQuery{
+		Environment: environment, Type: typ, Limit: graphhistory.MaxFindResults,
+		Allow: []graphhistory.Population{{Environment: environment, Type: typ, Scope: ""}},
+	}
+	var scopes []string
+	for {
+		result, err := g.history.Find(ctx, query)
+		if errors.Is(err, graphhistory.ErrNotFound) {
+			return scopes, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, match := range result.Matches {
+			scopes = append(scopes, match.Ref.Scope)
+		}
+		if result.Next == "" {
+			return scopes, nil
+		}
+		query.Cursor = result.Next
 	}
 }
 
@@ -263,6 +317,7 @@ type testWriter struct {
 	listings    []hostgraph.Listing
 	err         error
 	topics      []string
+	remembered  [][]string
 }
 
 // asked lists the topics the host asked the writer for, in order.
@@ -275,6 +330,13 @@ func (w *testWriter) asked() []string {
 func (w *testWriter) Name() string                       { return w.name }
 func (w *testWriter) Sensitivity() hostgraph.Sensitivity { return w.sensitivity }
 
+// Remembers notes what the host said the history held from the runs before.
+func (w *testWriter) Remembers(scopes []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.remembered = append(w.remembered, slices.Clone(scopes))
+}
+
 func (w *testWriter) Lists(_ context.Context, topic string) ([]hostgraph.Listing, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -285,7 +347,7 @@ func (w *testWriter) Lists(_ context.Context, topic string) ([]hostgraph.Listing
 	// The host takes the members over, so what it is given is a copy.
 	listings := make([]hostgraph.Listing, len(w.listings))
 	for i, listing := range w.listings {
-		listings[i] = hostgraph.Listing{Scope: listing.Scope, Members: slices.Clone(listing.Members), Fate: listing.Fate}
+		listings[i] = hostgraph.Listing{Scope: listing.Scope, Members: slices.Clone(listing.Members), Fate: listing.Fate, Owner: listing.Owner}
 	}
 	return listings, nil
 }
@@ -558,11 +620,13 @@ func TestHostWriterAsksForTheTopicAWakeNamesAndForTheWholeOnlyWhenNothingNamesOn
 	r.settle()
 	assert.Equal(t, []string{""}, r.writer.asked(), "the first pass lists the whole")
 
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("two")}})
 	r.host.WakeTopic("acme")
 	r.sink.next(t)
 	r.settle()
 	assert.Equal(t, []string{"", "acme"}, r.writer.asked(), "a wake that names a topic asks for that topic, and for no other")
 
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("three")}})
 	r.host.Wake()
 	r.sink.next(t)
 	r.settle()
@@ -735,6 +799,126 @@ func TestHostWithdrawsWhatAWriterEndsBeforeItPublishesWhatItListsInItsPlace(t *t
 
 func listedPopulation(r *rig) graphhistory.Population {
 	return graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: scopeOf("acme")}
+}
+
+// recoloured is a gadget of another colour, which is another version of it.
+func recoloured(name, colour string) graphhistory.Upsert {
+	member := gadget(name)
+	member.Labels = map[string]string{"colour": colour}
+	return member
+}
+
+// A listing that holds what the history was last given is no write and no version, and nothing waits meanwhile; one that holds something else is written.
+func TestHostDoesNotWriteAgainWhatTheHistoryWasLastGiven(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}, Owner: "acme"})
+	r.start(t)
+	r.sink.next(t)
+	r.settle()
+	writes := len(r.sink.of("begin"))
+
+	r.host.Wake()
+	r.gate.pass(t)
+	r.settle()
+
+	assert.Len(t, r.sink.of("begin"), writes, "the same listing again is no write")
+	assert.Empty(t, r.gate.delays(), "and nothing is waiting for anything")
+
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{recoloured("one", "blue")}, Owner: "acme"})
+	r.host.Wake()
+	r.sink.next(t)
+	r.settle()
+	assert.Len(t, r.sink.of("begin"), writes+1, "a listing that holds something else is")
+
+	// What the history asks to be listed again is listed again, whatever it was last given.
+	r.host.Relist(listedPopulation(r))
+	r.sink.next(t)
+	r.settle()
+	assert.Len(t, r.sink.of("begin"), writes+2)
+}
+
+// One owner's updates are bounded in an interval, so that its churn does not age out the history of the others in the cap they share: the first listing of a scope is no update,
+// the updates beyond the bound wait for the interval of the owner to end and the latest of them is written then, and nothing runs while nothing waits.
+func TestHostWritesAtMostSoManyUpdatesOfOneOwnerInAnIntervalAndTheRestWhenItHasEnded(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	many := func(colour string) []hostgraph.Listing {
+		listings := make([]hostgraph.Listing, hostgraph.ChangesPerInterval+1)
+		for i := range listings {
+			listings[i] = hostgraph.Listing{
+				Scope: scopeOf(fmt.Sprintf("s%03d", i)), Members: []graphhistory.Upsert{recoloured(fmt.Sprintf("g%03d", i), colour)}, Owner: "acme",
+			}
+		}
+		return listings
+	}
+	r.writer.set(many("red")...)
+	r.start(t)
+	for range hostgraph.ChangesPerInterval + 1 {
+		r.sink.next(t)
+	}
+	r.settle()
+	require.Len(t, r.sink.of("begin"), hostgraph.ChangesPerInterval+1, "a scope that is new is written at once, whatever its owner has done")
+	assert.Empty(t, r.gate.delays())
+
+	r.writer.set(many("blue")...)
+	r.host.Wake()
+	for range hostgraph.ChangesPerInterval {
+		r.sink.next(t)
+	}
+	r.gate.waitStarted(t)
+	r.settle()
+	assert.Len(t, r.sink.of("begin"), 2*hostgraph.ChangesPerInterval+1, "one update more than the interval allows waits")
+	assert.Equal(t, []time.Duration{hostgraph.ChangeInterval}, r.gate.delays(), "and the host waits for the interval of its owner to end, and for nothing else")
+
+	r.gate.advance(hostgraph.ChangeInterval)
+	r.gate.fire()
+	r.sink.next(t)
+	r.settle()
+	assert.Len(t, r.sink.of("begin"), 2*hostgraph.ChangesPerInterval+2, "it is written when the interval has ended")
+	assert.Equal(t, []string{"g128"}, r.names(t, scopeOf("s128")))
+	assert.Len(t, r.gate.delays(), 1, "and nothing waits any more")
+}
+
+// The gate is told once for what a pass changed in what the host observes, and not when a pass changed nothing.
+func TestHostTellsTheGateOnceForWhatAPassChangedInWhatItObserves(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	listed := func(scopes ...string) []hostgraph.Listing {
+		listings := make([]hostgraph.Listing, len(scopes))
+		for i, scope := range scopes {
+			listings[i] = hostgraph.Listing{Scope: scopeOf(scope), Members: []graphhistory.Upsert{gadget(scope)}}
+		}
+		return listings
+	}
+	told := func() int {
+		n := len(r.gate.observing)
+		for range n {
+			<-r.gate.observing
+		}
+		return n
+	}
+	r.writer.set(listed("a", "b", "c")...)
+	r.start(t)
+	for range 3 {
+		r.sink.next(t)
+	}
+	r.settle()
+	assert.Equal(t, 1, told(), "three populations that a pass wrote are one change")
+
+	r.host.Wake()
+	r.gate.pass(t)
+	r.settle()
+	assert.Zero(t, told(), "a pass that changed nothing says nothing")
+
+	r.writer.set(append(listed("a", "c"), hostgraph.Listing{Scope: scopeOf("b"), Fate: hostgraph.Ended})...)
+	r.host.Wake()
+	for range 2 {
+		r.sink.next(t)
+	}
+	r.settle()
+	assert.Equal(t, 1, told(), "a population that ends is a change")
+
+	r.host.Stop(context.Background(), r.host.Environment())
+	r.settle()
+	assert.Equal(t, 1, told(), "and so is the host stopping what it observes")
 }
 
 func TestHostWriterEndsWhenTheHistoryCannotBeUsedAnyMore(t *testing.T) {

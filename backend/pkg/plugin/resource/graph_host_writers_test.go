@@ -197,17 +197,27 @@ func newHostRig(t *testing.T) *hostRig {
 // buildHostRig is an ingest over the reference history whose writers are not started, over a controller that runs the plugins p1 and p2.
 func buildHostRig(t *testing.T, active bool) *hostRig {
 	t.Helper()
+	return buildHostRigOver(t, newHostSink(), true, active, "p1", "p2")
+}
+
+// buildHostRigOver is an ingest over a history, over a controller that runs the plugins it is given. A history that an earlier run recorded into is the one an ingest of a later
+// run is given, and it is closed by whoever opened it: the rig closes it when it is the one that did.
+func buildHostRigOver(t *testing.T, sink *hostSink, closes, active bool, plugins ...string) *hostRig {
+	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerMockPlugin(ctrl, "p1", &mockProvider{})
-	registerMockPlugin(ctrl, "p2", &mockProvider{})
+	for _, plugin := range plugins {
+		registerMockPlugin(ctrl, plugin, &mockProvider{})
+	}
 	rig := &hostRig{
-		ctrl: ctrl, sink: newHostSink(), settings: &hostSettings{active: active},
+		ctrl: ctrl, sink: sink, settings: &hostSettings{active: active},
 		clock: &announcingClock{ingestFakeClock: &ingestFakeClock{}, retries: make(chan struct{}, 16)},
 	}
 	rig.ingest = newGraphIngest(ctrl, rig.sink, rig.settings, logging.NewNop(), rig.clock)
 	ctrl.graphIngest.Store(rig.ingest)
 	// The sink is closed after the ingest has ended: it belongs to whoever opened it.
-	t.Cleanup(func() { assert.NoError(t, rig.sink.Close(context.Background())) })
+	if closes {
+		t.Cleanup(func() { assert.NoError(t, rig.sink.Close(context.Background())) })
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hostGuard)
 		defer cancel()
@@ -352,8 +362,9 @@ func TestHostEnvironmentIsRecordedUnderTheHistorySwitchOfTheIngestAndGivenItsCap
 	assert.Equal(t, []string{"p1/a"}, rig.nodes(t))
 
 	rig.settings.set(true, "p1/a")
+	rig.connections("p1", types.Connection{ID: "a", Name: "Alpha again"})
 	rig.ingest.SettingsChanged()
-	assert.Equal(t, "end", rig.waitEvents(t, 1)[0].kind, "the writers list again whenever the switches are decided again")
+	assert.Equal(t, "end", rig.waitEvents(t, 1)[0].kind, "the writers list again whenever the switches are decided again, and write what changed")
 	rig.settle()
 	ensured, caps = rig.sink.told()
 	assert.Len(t, ensured, 1, "a change of the settings does not name the environment again")
@@ -390,9 +401,9 @@ func TestConnectionWriterRecordsTheConnectionsThePersonRecordsAndFollowsTheLists
 
 	rig.settings.set(true, "p1/a", "p1/b")
 	rig.ingest.SettingsChanged()
-	rig.waitEvents(t, 2)
+	rig.waitEvents(t, 1)
 	rig.settle()
-	assert.Equal(t, []string{"p1/a", "p1/b"}, rig.nodes(t), "recording a connection records it")
+	assert.Equal(t, []string{"p1/a", "p1/b"}, rig.nodes(t), "recording a connection records it, and what did not change is not written again")
 
 	rig.connections("p1", types.Connection{ID: "b", Name: "Beta again"})
 	rig.ctrl.emitConnectionSync("p1")
@@ -431,7 +442,7 @@ func TestConnectionWriterRecordsTheKeysOfAConnectionFromItsPlanAndNoneOnceItIsNo
 	assert.Equal(t, "p1/a", holders[0].Ref.Name, "a connection holds the keys that identify what it reaches: the connection that is connected, and no other")
 
 	rig.ingest.connectionStopped("p1", "a")
-	rig.waitEvents(t, 2)
+	rig.waitEvents(t, 1)
 	rig.settle()
 	assert.Empty(t, rig.find(t, graphhistory.FindQuery{Key: cluster}), "a connection that is no longer connected has no plan, and so holds no key")
 	assert.Equal(t, []string{"p1/a", "p1/b"}, rig.nodes(t), "but it is still a connection of the host")
@@ -597,6 +608,37 @@ func TestHostConnectionsKeepTheRemovalOfAPluginThatComesBackBeforeTheWriterAsks(
 	assert.False(t, again[0].Removed)
 }
 
+// The history keeps live state for good, and a run of the host forgets what it recorded: the next run reads back what the history holds through the history's own read and closes
+// what no plugin that is installed lists any more, a plugin that was uninstalled while the host was not running included.
+func TestHostEnvironmentClosesWhatAnEarlierRunLeftThatNoInstalledPluginListsAnyMore(t *testing.T) {
+	first := newHostRig(t)
+	first.settings.set(true, "p1/a", "p1/b", "p2/c")
+	first.connections("p1", types.Connection{ID: "a", Name: "Alpha"}, types.Connection{ID: "b", Name: "Beta"})
+	first.connections("p2", types.Connection{ID: "c", Name: "Gamma"})
+	first.ctrl.emitConnectionSync("p1")
+	first.waitEvents(t, 2)
+	first.ctrl.emitConnectionSync("p2")
+	first.waitEvents(t, 1)
+	first.settle()
+	first.ingest.cancel()
+	first.ingest.work.Wait()
+	first.waitEvents(t, 3)
+	require.Equal(t, []string{"p1/a", "p1/b", "p2/c"}, first.nodes(t), "the run ended and every node it recorded is live")
+
+	// The next run: the connection b was deleted and the plugin p2 was uninstalled while the host was not running.
+	second := buildHostRigOver(t, first.sink, false, true, "p1")
+	second.settings.set(true, "p1/a")
+	second.connections("p1", types.Connection{ID: "a", Name: "Alpha"})
+	require.NoError(t, second.ingest.attachHost())
+	second.ingest.PluginsInstalled([]string{"p1"})
+	second.ingest.connectionsListed("p1")
+	second.waitEvents(t, 5)
+	second.settle()
+
+	assert.Equal(t, []string{"p1/a"}, second.nodes(t), "only what an installed plugin lists is live")
+	assert.ElementsMatch(t, []string{"p1/b", "p2/c"}, second.closed(t), "what the history held and no installed plugin lists any more is closed")
+}
+
 func TestHostEnvironmentClosesWhatAPluginHeldWhenItIsInstalledAgainBeforeTheWritersListAndRecordsWhatItListsNow(t *testing.T) {
 	rig := newHostRig(t)
 	rig.settings.set(true, "p1/a")
@@ -610,6 +652,7 @@ func TestHostEnvironmentClosesWhatAPluginHeldWhenItIsInstalledAgainBeforeTheWrit
 	rig.sink.mu.Lock()
 	rig.sink.beginErr = graphhistory.ErrRelist
 	rig.sink.mu.Unlock()
+	rig.connections("p1", types.Connection{ID: "a", Name: "Alpha again"})
 	rig.ingest.SettingsChanged()
 	assert.Equal(t, "reset", rig.waitEvents(t, 1)[0].kind)
 	receive(t, rig.clock.retries, "wait before it tries again")
@@ -814,7 +857,7 @@ func TestHostEnvironmentRevokesTheNodeOfAConnectionTheMomentThePersonStopsRecord
 
 	// The writers list again: the node is closed. The history holds it, and nobody reads it.
 	rig.ingest.SettingsChanged()
-	rig.waitEvents(t, 3)
+	rig.waitEvents(t, 2)
 	rig.settle()
 	assert.Equal(t, []string{"p1/a"}, rig.closed(t), "the history says the node of a connection that is not recorded was closed, so that it ages out")
 	assert.Equal(t, []string{"p1/b"}, rig.readableBy(t, policy, window), "and the closed node, with its history, is read by no call")
@@ -822,7 +865,7 @@ func TestHostEnvironmentRevokesTheNodeOfAConnectionTheMomentThePersonStopsRecord
 	// The person turns it on again: the connection is recorded again, and read again.
 	rig.settings.set(true, "p1/a", "p1/b")
 	rig.ingest.SettingsChanged()
-	rig.waitEvents(t, 2)
+	rig.waitEvents(t, 1)
 	rig.settle()
 	assert.Equal(t, []string{"p1/a", "p1/b"}, rig.readableBy(t, policy, window))
 }

@@ -46,6 +46,10 @@ type Listing struct {
 	// history's (see [graphhistory.Upsert]). The host sets the scope of each to the scope of the listing. It is ignored for any other fate.
 	Members []graphhistory.Upsert
 	Fate    Fate
+	// Owner names who the changes of the scope are counted against, as a plugin is for its connections: the host writes at most [ChangesPerInterval] updates of the scopes of
+	// one owner in each [ChangeInterval], so that one owner's churn does not age out the history of the others in the cap they share. The empty owner is no one's, and its
+	// scopes are not bounded.
+	Owner string
 }
 
 // Marks counts what the host and its writers left out of what they record of the host, by why. A mark says that the record is not whole, and never what was left out: no
@@ -76,6 +80,9 @@ type Writer interface {
 	// scopes and no other. A scope that a call leaves out is left as it is. It fails only when it cannot say what the listings are: the host then records nothing, says that
 	// it lost its place (what it observed of the populations is no longer known), and asks again after a wait. It never takes the failure for an empty list.
 	Lists(ctx context.Context, topic string) ([]Listing, error)
+	// Remembers tells the writer, once in each run of the host and before the first listing, the scopes of its type that the history holds a live resource of from the runs before:
+	// what an earlier run recorded and this one lists no more is the writer's to end, with an [Ended] listing, and nothing else will, for the history keeps live state for good.
+	Remembers(scopes []string)
 }
 
 // batch is how many members one frame carries to the history.
@@ -106,10 +113,10 @@ func validate(writers []Writer) error {
 // one bad member never costs the others. It reports false for a listing whose scope the history cannot hold: the listing is left out whole.
 func prepare(sensitivity Sensitivity, listing Listing) (Listing, int, bool) {
 	if _, err := graphhistory.ParseScopeKey(listing.Scope); err != nil || !graphhistory.ValidText(listing.Scope) {
-		return Listing{Scope: "", Members: nil, Fate: Listed}, max(1, len(listing.Members)), false
+		return Listing{Scope: "", Members: nil, Fate: Listed, Owner: ""}, max(1, len(listing.Members)), false
 	}
 	if listing.Fate != Listed {
-		return Listing{Scope: listing.Scope, Members: nil, Fate: listing.Fate}, 0, true
+		return Listing{Scope: listing.Scope, Members: nil, Fate: listing.Fate, Owner: listing.Owner}, 0, true
 	}
 	kept, leftOut := listing.Members[:0], 0
 	named := make(map[string]struct{}, len(listing.Members))
@@ -125,5 +132,5 @@ func prepare(sensitivity Sensitivity, listing Listing) (Listing, int, bool) {
 		named[member.Name] = struct{}{}
 		kept = append(kept, member)
 	}
-	return Listing{Scope: listing.Scope, Members: kept, Fate: Listed}, leftOut, true
+	return Listing{Scope: listing.Scope, Members: kept, Fate: Listed, Owner: listing.Owner}, leftOut, true
 }

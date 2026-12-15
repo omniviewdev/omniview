@@ -83,6 +83,10 @@ type PluginConnections struct {
 // at most limit of its recorded connections, the first by identifier. A plugin whose list the host does not know is not among them.
 type Source func(topic string, limit int) []PluginConnections
 
+// Installed says which plugins are installed: those the host knows of, whether they run or not, and whether it knows them yet. It does not before the plugin system has
+// initialized, and until it does the writer closes the connections of no plugin that does not run: a plugin that has not started is no plugin that is gone.
+type Installed func() (map[string]struct{}, bool)
+
 // entry is a connection the writer may list: its scope, its node, and how many keys the source left out of it.
 type entry struct {
 	scope    string
@@ -109,10 +113,12 @@ type pick struct {
 // Which connections are inside the bounds ([MaxPerPlugin] of a plugin, [MaxRecorded] in all) is decided from what the writer holds of every plugin that runs, in the order of
 // the plugin and then of the connection, and never by who listed first: a plugin that lists later takes the places of the connections after it, and a plugin that lists fewer
 // gives its places to the connections that were cut, whatever the topic of the call. A connection that is outside, that the plugin no longer lists or that the person no longer
-// records is ended, as are all the connections of a plugin that was uninstalled. A plugin that is not running is not vouched for: what was recorded of its connections stays as
-// it was last seen, and is read by nobody until the plugin lists again.
+// records is ended, as are all the connections of a plugin that was uninstalled, whether it was while the host ran or while it did not: the writer is told what the history holds
+// from the runs before ([ConnectionWriter.Remembers]), and ends what no plugin that is installed lists any more. A plugin that is not running is not vouched for: what was
+// recorded of its connections stays as it was last seen, and is read by nobody until the plugin lists again, or is found to be gone.
 type ConnectionWriter struct {
-	source Source
+	source    Source
+	installed Installed
 
 	// mu guards the fields below and nothing else.
 	mu sync.Mutex
@@ -125,10 +131,23 @@ type ConnectionWriter struct {
 	over     int
 }
 
-// NewConnectionWriter returns the writer of the connections of the host over a source.
-func NewConnectionWriter(source Source) *ConnectionWriter {
+// NewConnectionWriter returns the writer of the connections of the host over a source and what it knows of the plugins that are installed.
+func NewConnectionWriter(source Source, installed Installed) *ConnectionWriter {
 	return &ConnectionWriter{
-		source: source, mu: sync.Mutex{}, plugins: make(map[string]heard), listed: make(map[string]string), withheld: make(map[string]int), over: 0,
+		source: source, installed: installed, mu: sync.Mutex{}, plugins: make(map[string]heard), listed: make(map[string]string), withheld: make(map[string]int), over: 0,
+	}
+}
+
+// Remembers takes in the connections the history holds a live node of from the runs before this one, as connections the writer listed: it ends those that nothing lists now.
+func (w *ConnectionWriter) Remembers(scopes []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, scope := range scopes {
+		if plugin, _, ok := ConnectionOf(scope); ok {
+			if _, listed := w.listed[scope]; !listed {
+				w.listed[scope] = plugin
+			}
+		}
 	}
 }
 
@@ -143,9 +162,13 @@ func (*ConnectionWriter) Sensitivity() Sensitivity { return Recorded }
 func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, error) {
 	// The source reaches into the host, so it is asked before the lock of the writer is taken, and never under it.
 	named := w.source(topic, MaxPerPlugin)
+	installed, known := w.installed()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	gone := w.learn(topic, named)
+	if known {
+		w.leftBehind(gone, installed)
+	}
 	chosen := w.choose()
 	var ended, unvouched, listed []Listing
 	for _, scope := range slices.Sorted(maps.Keys(w.listed)) {
@@ -155,10 +178,10 @@ func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, er
 		_, removed := gone[plugin]
 		switch {
 		case removed, running && !inside:
-			ended = append(ended, Listing{Scope: scope, Members: nil, Fate: Ended})
+			ended = append(ended, Listing{Scope: scope, Members: nil, Fate: Ended, Owner: ""})
 		case !running && (topic == "" || topic == plugin):
 			// A plugin that is not running is not vouched for: nothing is said of what it holds.
-			unvouched = append(unvouched, Listing{Scope: scope, Members: nil, Fate: Unvouched})
+			unvouched = append(unvouched, Listing{Scope: scope, Members: nil, Fate: Unvouched, Owner: ""})
 		}
 	}
 	for _, scope := range slices.Sorted(maps.Keys(chosen)) {
@@ -166,7 +189,7 @@ func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, er
 		_, was := w.listed[scope]
 		_, removed := gone[each.plugin]
 		if topic == "" || topic == each.plugin || !was || removed {
-			listed = append(listed, Listing{Scope: scope, Members: []graphhistory.Upsert{each.entry.member}, Fate: Listed})
+			listed = append(listed, Listing{Scope: scope, Members: []graphhistory.Upsert{each.entry.member}, Fate: Listed, Owner: each.plugin})
 		}
 	}
 	for _, listing := range ended {
@@ -178,6 +201,18 @@ func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, er
 		w.listed[listing.Scope], w.withheld[listing.Scope] = each.plugin, each.entry.withheld
 	}
 	return slices.Concat(ended, unvouched, listed), nil
+}
+
+// leftBehind adds to gone the plugins of which the writer holds a scope, that do not run and are not installed: they are gone for good, though no one said so while the host ran.
+func (w *ConnectionWriter) leftBehind(gone, installed map[string]struct{}) {
+	for _, plugin := range w.listed {
+		if _, running := w.plugins[plugin]; running {
+			continue
+		}
+		if _, present := installed[plugin]; !present {
+			gone[plugin] = struct{}{}
+		}
+	}
 }
 
 // learn takes in what the source said of the plugins the topic names, and returns the plugins it said are gone for good. A plugin the source did not name is not running, or

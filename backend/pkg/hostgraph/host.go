@@ -3,6 +3,8 @@ package hostgraph
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -18,12 +20,21 @@ import (
 // history and this wait after a failure: no timer lists a population that nothing changed.
 const RetryAfter = 10 * time.Second
 
+// The bound on how often an owner changes what the history holds of its scopes. A version is what a change costs, every owner of a writer shares the cap of the environment, and a plugin
+// that lists its connections again and again, or whose names and keys flap, would otherwise write a version of each for every listing and age out the history of the others. The host writes a
+// scope again only when what it lists differs from what the history was last given, and it writes at most [ChangesPerInterval] updates of one owner in each [ChangeInterval]: an update
+// beyond that waits for the interval to end, and the latest of them is written then. A scope that is new, and one that ends, are not bounded: they are what is read.
+const (
+	ChangeInterval     = 10 * time.Minute
+	ChangesPerInterval = MaxPerPlugin
+)
+
 // errNotHeld says that the history does not hold the environment the host was just given: it is being cleared, so the cap could not be given.
 var errNotHeld = errors.New("hostgraph: the history does not hold the environment")
 
-// Gate is what the host says of the history around its writers: the switches of the person, the clearing of a history, the size cap, the wait before a retry and the end of
-// a history that cannot be used any more. The ingest of the history implements it, so that the writers of the host environment follow the same switches as everything it
-// records.
+// Gate is what the host says of the history around its writers: the switches of the person, the clearing of a history, the size cap, the clock, the wait before a retry, the end of
+// a history that cannot be used any more, what the history holds from earlier runs and what the host observes. The ingest of the history implements it, so that the writers of the host
+// environment follow the same switches as everything it records.
 type Gate interface {
 	// Active says whether the history is on as a whole: the person's first switch. Off, nothing is written and the history is not asked for anything.
 	Active() bool
@@ -32,10 +43,18 @@ type Gate interface {
 	// Capped gives an environment that is new to the host the size cap the person allows, before anything is written into it. It answers [graphhistory.ErrNotFound]
 	// for an environment that the history does not hold because it is being cleared: the host then writes nothing, and names the environment again after a wait.
 	Capped(ctx context.Context, environment graphhistory.Environment) error
+	// Now returns the instant on the clock of the host, which the bound on how often an owner changes its scopes is kept with.
+	Now() time.Time
 	// After returns a channel that receives when the delay has passed.
 	After(delay time.Duration) <-chan time.Time
 	// Failed says that the history cannot be used any more: the host ends its work, as the ingest does, and the history is unavailable until it is opened again.
 	Failed(err error)
+	// Live returns the scopes of a type of an environment of which the history holds a live resource. The host reads them back through the seam's own read, once in each run
+	// and before it lists anything, so that a writer closes what an earlier run left and no run lists any more. An environment the history does not hold has none.
+	Live(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error)
+	// Observing says that the populations the host observes changed: one was written, ended or stopped, or the host lost its place. It is said once for what a pass or a reset
+	// changed, and it never waits and reads nothing, so that whatever follows what a reader may read can follow it.
+	Observing()
 }
 
 // Observed is a type of the host environment that the host observes now, and the scopes of it that it listed.
@@ -44,12 +63,18 @@ type Observed struct {
 	Scopes []string
 }
 
-// state is what the host holds of one writer: the scopes of its populations that it queued a frame of since they were last reset, the ones it listed completely, and, for
-// each scope it listed, how many members the history could not hold.
+// state is what the host holds of one writer: the scopes of its populations that it queued a frame of since they were last reset, the ones it listed completely with what the history
+// was last given of each, and, for each scope it listed, how many members the history could not hold.
 type state struct {
 	touched map[string]struct{}
-	listed  map[string]struct{}
+	listed  map[string][sha256.Size]byte
 	invalid map[string]int
+}
+
+// account is how many updates an owner made in the interval that began at start.
+type account struct {
+	start time.Time
+	spent int
 }
 
 // stopRequest asks the loop to end what it wrote into an environment, and says when it has.
@@ -81,6 +106,13 @@ type Host struct {
 	// closing holds, for each writer, the scopes it ended and that the history has not taken the closing of yet. A writer forgets a scope when it ends it, so the host owes
 	// the history the closing until it has it: it survives a pass that failed, a reset and an environment that was forgotten, which empty what the host observes and no more.
 	closing []map[string]struct{}
+	// accounts holds, for each writer, what each owner spent of its updates in its interval, and deferred the latest listing of each scope whose update waits for the interval of
+	// its owner to end. Neither is what the host observes, so a reset keeps the first and drops the second: the listing that follows it lists everything again.
+	accounts []map[string]account
+	deferred []map[string]Listing
+	// remembered says that the writers were told what the history held from earlier runs, and observedChanged that what the host observes changed since the gate was told.
+	remembered      bool
+	observedChanged bool
 }
 
 // New returns the host of the writers, recording into sink. It refuses writers that cannot be written together: a name that is not "omniview/" and a word, no
@@ -93,6 +125,7 @@ func New(sink graphhistory.Sink, gate Gate, log logging.Logger, writers ...Write
 		sink: sink, gate: gate, log: log, writers: slices.Clone(writers),
 		poke: make(chan struct{}, 1), stops: make(chan stopRequest), finished: make(chan struct{}),
 		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}), closing: make([]map[string]struct{}, len(writers)),
+		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), remembered: false, observedChanged: false,
 	}, nil
 }
 
@@ -137,11 +170,32 @@ func (h *Host) takePending() []string {
 	return topics
 }
 
-// Relist says that the history asked for a population to be listed again. A population that is none of the host's is not.
+// Relist says that the history asked for a population to be listed again. A population that is none of the host's is not. What the host listed of it is not what the history holds,
+// so the host does not observe it, and does not take what it lists next for what it listed before, until it has listed it again.
 func (h *Host) Relist(population graphhistory.Population) {
-	if h.Covers(population) {
-		h.Wake()
+	if !h.Covers(population) {
+		return
 	}
+	h.mu.Lock()
+	for i, w := range h.writers {
+		if w.Name() != population.Type {
+			continue
+		}
+		if population.Scope == "" {
+			h.observedChanged = h.observedChanged || len(h.state[i].listed) > 0
+			clear(h.state[i].listed)
+			clear(h.deferred[i])
+			continue
+		}
+		if _, held := h.state[i].listed[population.Scope]; held {
+			delete(h.state[i].listed, population.Scope)
+			h.observedChanged = true
+		}
+		delete(h.deferred[i], population.Scope)
+	}
+	h.mu.Unlock()
+	h.Wake()
+	h.announce()
 }
 
 // Forget says that the history no longer knows the environment the host named: the host names it again and lists every population, for what it queued under the old
@@ -149,9 +203,20 @@ func (h *Host) Relist(population graphhistory.Population) {
 func (h *Host) Forget() {
 	h.mu.Lock()
 	h.env = ""
-	h.state = make([]state, len(h.writers))
+	h.drop()
+	h.remembered = false
 	h.mu.Unlock()
 	h.Wake()
+	h.announce()
+}
+
+// drop forgets what the host holds of every writer but what it owes: what it observes, what it wrote and what waits to be written. The caller holds mu.
+func (h *Host) drop() {
+	for _, held := range h.state {
+		h.observedChanged = h.observedChanged || len(held.listed) > 0
+	}
+	h.state = make([]state, len(h.writers))
+	h.deferred = make([]map[string]Listing, len(h.writers))
 }
 
 // Covers reports whether the population is one the host writes: the host environment, and a type of a writer.
@@ -256,8 +321,10 @@ func (h *Host) Run(ctx context.Context) {
 	}
 }
 
-// reconcile brings what the history holds of the host in line with what the writers list now. It returns a channel that receives when it should be tried again, or nil.
+// reconcile brings what the history holds of the host in line with what the writers list now. It returns a channel that receives when it should be tried again, or nil: after
+// a failure, and while an update waits for its interval to end. It tells the gate once when what the host observes changed.
 func (h *Host) reconcile(ctx context.Context) <-chan time.Time {
+	defer h.announce()
 	if !h.gate.Active() {
 		h.reset(graphhistory.ResetStopped)
 		return nil
@@ -281,12 +348,16 @@ func (h *Host) reconcile(ctx context.Context) <-chan time.Time {
 		h.reset(graphhistory.ResetContinuityLost)
 		return h.retry(ctx, "graph history could not take what the host records of itself", err)
 	}
-	return nil
+	return h.due()
 }
 
-// pass closes what the host owes the history, and then asks each writer for each topic that is waiting. What was owed is closed first, so that a scope that a writer lists
-// again, as when the plugin of its connections came back, is a new listing of the scope and not one the closing comes after.
+// pass tells the writers what the history held from earlier runs, if it has not yet, closes what the host owes the history, writes the updates that waited for their interval
+// and then asks each writer for each topic that is waiting. What was owed is closed first, so that a scope that a writer lists again, as when the plugin of its connections came
+// back, is a new listing of the scope and not one the closing comes after.
 func (h *Host) pass(ctx context.Context, environment graphhistory.Environment) error {
+	if err := h.remember(ctx, environment); err != nil {
+		return err
+	}
 	for i, w := range h.writers {
 		h.mu.Lock()
 		owed := slices.Sorted(maps.Keys(h.closing[i]))
@@ -297,6 +368,9 @@ func (h *Host) pass(ctx context.Context, environment graphhistory.Environment) e
 			}
 		}
 	}
+	if err := h.release(environment); err != nil {
+		return err
+	}
 	for _, topic := range h.takePending() {
 		for i, w := range h.writers {
 			if err := h.list(ctx, i, environment, w, topic); err != nil {
@@ -305,6 +379,68 @@ func (h *Host) pass(ctx context.Context, environment graphhistory.Environment) e
 		}
 	}
 	return nil
+}
+
+// remember reads back what the history holds of each type from the runs before this one, once in each run, and tells the writers before they list anything: what an earlier run
+// recorded and no run says any more is theirs to close, and nothing else can, for the history never deletes live state and a person cannot clear this environment.
+func (h *Host) remember(ctx context.Context, environment graphhistory.Environment) error {
+	h.mu.Lock()
+	done := h.remembered
+	h.mu.Unlock()
+	if done {
+		return nil
+	}
+	for _, w := range h.writers {
+		live, err := h.gate.Live(ctx, environment, w.Name())
+		if err != nil {
+			return err
+		}
+		w.Remembers(live)
+	}
+	h.mu.Lock()
+	h.remembered = true
+	h.mu.Unlock()
+	return nil
+}
+
+// release writes the updates that waited for the interval of their owner to end, those that its interval allows now.
+func (h *Host) release(environment graphhistory.Environment) error {
+	for i, w := range h.writers {
+		h.mu.Lock()
+		waiting := slices.Sorted(maps.Keys(h.deferred[i]))
+		h.mu.Unlock()
+		for _, scope := range waiting {
+			h.mu.Lock()
+			listing, held := h.deferred[i][scope]
+			h.mu.Unlock()
+			if !held {
+				continue
+			}
+			if err := h.publish(i, graphhistory.Population{Environment: environment, Type: w.Name(), Scope: scope}, listing); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// due returns a channel that receives when an update that waits may be written, and nil when none waits: nothing runs while nothing waits.
+func (h *Host) due() <-chan time.Time {
+	now := h.gate.Now()
+	h.mu.Lock()
+	var next time.Time
+	for i, waiting := range h.deferred {
+		for _, listing := range waiting {
+			if at := h.accounts[i][listing.Owner].start.Add(ChangeInterval); next.IsZero() || at.Before(next) {
+				next = at
+			}
+		}
+	}
+	h.mu.Unlock()
+	if next.IsZero() {
+		return nil
+	}
+	return h.gate.After(max(0, next.Sub(now)))
 }
 
 // name returns the handle of the host environment, which the history is asked for once, and gives the environment its size cap when it is new. An environment that the
@@ -354,7 +490,7 @@ func (h *Host) list(ctx context.Context, index int, environment graphhistory.Env
 			case listing.Fate == Unvouched && withdrawn:
 				h.unvouch(index, population)
 			case listing.Fate == Listed && !withdrawn:
-				err = h.write(index, population, listing.Members)
+				err = h.publish(index, population, listing)
 			}
 			if err != nil {
 				return err
@@ -400,8 +536,89 @@ func (h *Host) owe(index int, listings []Listing) {
 	}
 }
 
-// write queues one listing: a snapshot of the population in parts of a bounded size, which is complete.
-func (h *Host) write(index int, population graphhistory.Population, members []graphhistory.Upsert) error {
+// publish writes a listed scope, unless the history was last given what it lists: that is no write and no version. A scope that is new is written at once, and so is the update
+// of one whose owner has updates left in its interval; an update beyond them waits, and the latest listing of the scope is written when the interval has ended.
+func (h *Host) publish(index int, population graphhistory.Population, listing Listing) error {
+	digest := digestOf(listing.Members)
+	h.mu.Lock()
+	held, observed := h.state[index].listed[listing.Scope]
+	if observed && held == digest {
+		delete(h.deferred[index], listing.Scope)
+		h.mu.Unlock()
+		return nil
+	}
+	h.mu.Unlock()
+	if observed && listing.Owner != "" && !h.spend(index, listing.Owner) {
+		h.mu.Lock()
+		if h.deferred[index] == nil {
+			h.deferred[index] = make(map[string]Listing)
+		}
+		h.deferred[index][listing.Scope] = listing
+		h.mu.Unlock()
+		return nil
+	}
+	h.mu.Lock()
+	delete(h.deferred[index], listing.Scope)
+	h.mu.Unlock()
+	return h.write(index, population, listing.Members, digest)
+}
+
+// spend takes one of the updates an owner may make in its interval, and says whether it had one. The interval of an owner begins at its first update after the one before it
+// ended.
+func (h *Host) spend(index int, owner string) bool {
+	now := h.gate.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	held := h.accounts[index][owner]
+	if held.start.IsZero() || now.Sub(held.start) >= ChangeInterval {
+		held = account{start: now, spent: 0}
+	}
+	allowed := held.spent < ChangesPerInterval
+	if allowed {
+		held.spent++
+	}
+	if h.accounts[index] == nil {
+		h.accounts[index] = make(map[string]account)
+	}
+	h.accounts[index][owner] = held
+	return allowed
+}
+
+// digestOf says what a listing holds, so that one that holds what the history was last given is not written again: the members as the history takes them, in the order of
+// their names.
+func digestOf(members []graphhistory.Upsert) [sha256.Size]byte {
+	ordered := slices.Clone(members)
+	slices.SortFunc(ordered, func(a, b graphhistory.Upsert) int { return cmp.Compare(a.Name, b.Name) })
+	hash := sha256.New()
+	encoder := json.NewEncoder(hash)
+	for i := range ordered {
+		// A member the history can hold is plain data, which encodes; a listing is never taken for another by what could not be.
+		_ = encoder.Encode(&ordered[i])
+	}
+	var sum [sha256.Size]byte
+	hash.Sum(sum[:0])
+	return sum
+}
+
+// write queues one listing of a scope and notes what the history was given of it: it is observed from now.
+func (h *Host) write(index int, population graphhistory.Population, members []graphhistory.Upsert, digest [sha256.Size]byte) error {
+	if err := h.send(index, population, members); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	if h.state[index].listed == nil {
+		h.state[index].listed = make(map[string][sha256.Size]byte)
+	}
+	if _, was := h.state[index].listed[population.Scope]; !was {
+		h.observedChanged = true
+	}
+	h.state[index].listed[population.Scope] = digest
+	h.mu.Unlock()
+	return nil
+}
+
+// send queues one listing: a snapshot of the population in parts of a bounded size, which is complete.
+func (h *Host) send(index int, population graphhistory.Population, members []graphhistory.Upsert) error {
 	h.mu.Lock()
 	add(&h.state[index].touched, population.Scope)
 	h.mu.Unlock()
@@ -413,13 +630,7 @@ func (h *Host) write(index int, population graphhistory.Population, members []gr
 			return err
 		}
 	}
-	if err := h.sink.EndSnapshot(population, true); err != nil {
-		return err
-	}
-	h.mu.Lock()
-	add(&h.state[index].listed, population.Scope)
-	h.mu.Unlock()
-	return nil
+	return h.sink.EndSnapshot(population, true)
 }
 
 func add(set *map[string]struct{}, scope string) {
@@ -432,7 +643,7 @@ func add(set *map[string]struct{}, scope string) {
 // end closes every member the history holds of a population, with a complete listing of nothing, and stops observing it. The host owes the history no more closing of it once
 // the history has taken the listing.
 func (h *Host) end(index int, population graphhistory.Population) error {
-	if err := h.write(index, population, nil); err != nil {
+	if err := h.send(index, population, nil); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -455,9 +666,13 @@ func (h *Host) forget(index int, scope string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, touched := h.state[index].touched[scope]
+	if _, observed := h.state[index].listed[scope]; observed {
+		h.observedChanged = true
+	}
 	delete(h.state[index].touched, scope)
 	delete(h.state[index].listed, scope)
 	delete(h.state[index].invalid, scope)
+	delete(h.deferred[index], scope)
 	return touched
 }
 
@@ -480,6 +695,17 @@ func (h *Host) noteInvalid(ctx context.Context, index int, name, scope string, l
 	}
 }
 
+// announce tells the gate that what the host observes changed, once for what a pass or a reset changed.
+func (h *Host) announce() {
+	h.mu.Lock()
+	changed := h.observedChanged
+	h.observedChanged = false
+	h.mu.Unlock()
+	if changed {
+		h.gate.Observing()
+	}
+}
+
 // reset tells the history that the host stopped observing every population it wrote. What it recorded stays: a reset ends coverage and no fact, and the members are still
 // the last state that was seen. The host stops saying that it observes them before the history is told, so that no reader claims what it reads from members that may be
 // gone, and lists the whole of every type when it writes again.
@@ -492,12 +718,13 @@ func (h *Host) reset(reason graphhistory.ResetReason) {
 			touched = append(touched, graphhistory.Population{Environment: environment, Type: h.writers[i].Name(), Scope: scope})
 		}
 	}
-	h.state = make([]state, len(h.writers))
+	h.drop()
 	h.pendingAll = true
 	h.mu.Unlock()
 	for _, population := range touched {
 		h.resetPopulation(population, reason)
 	}
+	h.announce()
 }
 
 func (h *Host) resetPopulation(population graphhistory.Population, reason graphhistory.ResetReason) {

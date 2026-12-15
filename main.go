@@ -955,6 +955,7 @@ func main() {
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
 		GraphHistory:         graphIngest,
+		InstalledPlugins:     graphIngest.PluginsInstalled,
 		Keymap: func(bound keymap.Bound) {
 			if rebuild := rebuildMenu.Load(); rebuild != nil {
 				(*rebuild)(bound)

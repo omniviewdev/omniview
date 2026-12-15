@@ -136,6 +136,11 @@ func (s *ingestSink) emit(event graphhistory.Event) {
 	handler(event)
 }
 
+// Find reads nothing: what a run of the host left in the host environment is not what the tests of the ingest are about.
+func (s *ingestSink) Find(context.Context, graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	return graphhistory.FindResult{}, nil
+}
+
 // SetCap notes the cap the ingest gave an environment, and keeps it unless the test made the history refuse it (see refuseCaps).
 func (s *ingestSink) SetCap(_ context.Context, request graphhistory.CapRequest) error {
 	s.mu.Lock()
