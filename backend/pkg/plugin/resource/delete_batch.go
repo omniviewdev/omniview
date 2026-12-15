@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -117,7 +116,7 @@ func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCat
 // never acquire a replacement epoch while previewing this exact mutation.
 func deleteRelationshipObservation(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType) (Observation, error) {
 	var absent Observation
-	if _, ok := source.provider.(resourcev2.RelationshipProvider); !ok || slices.Contains(descriptor.Links, deleteDependentLink) {
+	if _, graph := deleteDependentsRule(source, descriptor); !graph {
 		return absent, nil
 	}
 	if observed, ok := ctx.Value(observationKey{}).(Observation); ok {
