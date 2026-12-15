@@ -1,0 +1,54 @@
+/*
+ * The caption buttons of a frameless window on Windows, as Windows 11 draws them:
+ * 46 px wide, the full height of the bar, flush with its top and end.
+ */
+.Controls {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  --wails-draggable: no-drag;
+}
+
+.Button {
+  inline-size: 46px;
+  min-inline-size: 46px;
+  min-width: 46px;
+  block-size: auto;
+  min-block-size: 0;
+  min-height: 0;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ov-color-fg-default);
+  box-shadow: none;
+}
+
+.Button:hover {
+  background: var(--ov-color-state-hover);
+}
+
+.Button:active {
+  background: var(--ov-color-state-pressed);
+}
+
+.Button:focus-visible {
+  outline: 2px solid var(--ov-color-border-focus);
+  outline-offset: -2px;
+}
+
+/* Close turns the Windows red with a white glyph, in every theme, as the native one does. */
+.Close:hover,
+.Close:active {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.Glyph {
+  inline-size: 10px;
+  block-size: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1px;
+}

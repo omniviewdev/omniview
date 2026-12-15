@@ -8,6 +8,7 @@ import DrawerTabPanels from '@/providers/BottomDrawer/DrawerTabPanels';
 import type { DrawerSlot } from '@/providers/BottomDrawer/drawerSlot';
 import { useBottomDrawerWindow } from '@/providers/BottomDrawer/windowContext';
 import { toggleMaximiseOnDoubleClick } from '@/layouts/core/main/Header/toggleMaximise';
+import { WindowControls } from '@/layouts/core/windowControls/WindowControls';
 import styles from './PanelWindowShell.module.css';
 
 /**
@@ -62,7 +63,10 @@ export const PanelWindowShell: React.FC = () => {
       data-ov-window-kind={currentWindow.kind}
     >
       <div className={styles.TitleBar} style={titleBarStyle} onClick={maximiseOnTitleBarDoubleClick}>
-        <BottomDrawerTabs />
+        <div className={styles.Tabs}>
+          <BottomDrawerTabs />
+        </div>
+        {!isFullscreen && <WindowControls />}
       </div>
       <DrawerTabPanels />
     </div>
