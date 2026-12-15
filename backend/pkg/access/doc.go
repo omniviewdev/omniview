@@ -1,0 +1,45 @@
+// Package access decides what a caller may read of the recorded graph. One method, [Policy.Reach], says which
+// connections and which populations of the history a principal may read, and how to name a recorded resource in the
+// host's terms. Nothing else in the host decides it.
+//
+// A call names connections as [invocation.Target]s, each optionally narrowed to one resource type, or names none and
+// reads every connection its caller may read. The answer is a [Reach]: a value that is not changed once it is returned
+// and that never asks the host again. It holds the union of the populations of every connection that reads, which is
+// what the history is asked for; every connection the call asked about or expanded, with why it reads nothing when it
+// reads nothing; and the means to name a resource of the history in the caller's terms, or to drop it.
+//
+// # Rules
+//
+// The rules are today's, one for each kind of caller, and a kind that has no rule reads nothing:
+//
+//	host                 every connection the host has open
+//	window               the same: a person at a window of the host reads any recorded connection
+//	plugin-ui, plugin    the connections of the caller's own plugin
+//	agent                the connections the relay's policy allows ([AgentPolicy])
+//	automation, other    nothing: [Policy.Reach] answers [ErrDenied]
+//
+// A connection that a named target points to and the rules refuse is listed as [NotPermitted], and the host is not asked
+// about it. A list of connections that the call did not name holds only connections the rules allow, so a caller never
+// learns of a connection it did not name and may not read.
+//
+// # Bounds
+//
+// One call reads at most [MaxConnections] connections and [graphhistory.MaxAllow] populations. The first connection
+// that would pass either bound, and every one after it, is listed as [Capped]: the cut is told in the answer and never
+// made silently. A connection reads whole or not at all.
+//
+// Two connections to one cluster share an environment, so a population that both observe is in the union once, and a
+// resource of it is named through the first of the two in the order of the targets.
+//
+// # Limits
+//
+// The table of limits is limits.go: the connections of one read and the calls of the graph services that one principal
+// may run at once.
+//
+// # Ports
+//
+// The package imports the standard library, [invocation], [graphhistory] and the plugin SDK's resource package, and
+// nothing of the host's services. The host implements the ports: [Sources] over what the history records of its
+// connections, [AgentPolicy] over the relay's policy and [Windows] over the transport that authenticates a window. The
+// accesstest package holds a fake of each.
+package access
