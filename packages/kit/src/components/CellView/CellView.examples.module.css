@@ -1,0 +1,12 @@
+/* The box a cell sits in: one table column, as wide as a column of a list, and a narrow one that cuts what it holds. */
+@layer ov.components {
+  .column {
+    width: 240px;
+    max-width: 100%;
+  }
+
+  .narrow {
+    width: 120px;
+    max-width: 100%;
+  }
+}

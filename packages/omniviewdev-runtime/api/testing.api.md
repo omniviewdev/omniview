@@ -4,6 +4,7 @@
 
 ```ts
 
+import { Cell } from '@omniviewdev/kit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
@@ -18,6 +19,29 @@ export type Admission = {
 
 // @public
 export function admit(exports: unknown, pluginId?: string): Admission;
+
+// @public
+export function admitCell(value: unknown): Cell | CellRefusal;
+
+// @public
+export const CELL_LIMITS: Readonly<{
+    word: 128;
+    tip: 512;
+    tags: 64;
+    thresholds: 8;
+    sparkline: 256;
+    stackbar: 12;
+    page: 64;
+    params: 8;
+    paramName: 64;
+    paramValue: 256;
+}>;
+
+// @public
+export const CELL_VOCABULARY = "omniview.cell/v1";
+
+// @public
+export type CellRefusal = 'kind' | 'field' | 'cap' | 'unit' | 'role';
 
 // @public
 export const CONTRIBUTION_EXPORT_V1 = "contributionV1";

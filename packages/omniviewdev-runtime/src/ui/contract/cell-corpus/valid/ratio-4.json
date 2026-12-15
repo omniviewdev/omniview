@@ -1,0 +1,39 @@
+{
+  "kind": "ratio",
+  "value": 0,
+  "label": "Requests",
+  "thresholds": [
+    {
+      "at": 0,
+      "tone": "info"
+    },
+    {
+      "at": 0.125,
+      "tone": "info"
+    },
+    {
+      "at": 0.25,
+      "tone": "info"
+    },
+    {
+      "at": 0.375,
+      "tone": "info"
+    },
+    {
+      "at": 0.5,
+      "tone": "info"
+    },
+    {
+      "at": 0.625,
+      "tone": "info"
+    },
+    {
+      "at": 0.75,
+      "tone": "info"
+    },
+    {
+      "at": 0.875,
+      "tone": "info"
+    }
+  ]
+}

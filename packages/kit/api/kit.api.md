@@ -29,6 +29,12 @@ export type AccessMode = 'read-only' | 'write-only' | 'read-write';
 export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined;
 
 // @public
+export type AgeCell = {
+    readonly kind: 'age';
+    readonly at: number;
+};
+
+// @public
 export type AgeFormatter = (date: Date, now: number) => AgeLabel;
 
 // @public
@@ -149,6 +155,14 @@ export type BarListRow = {
 });
 
 // @public
+export type BoolCell = {
+    readonly kind: 'bool';
+    readonly value: boolean;
+    readonly trueLabel?: string;
+    readonly falseLabel?: string;
+};
+
+// @public
 export const BRAND_MARK_IDS: readonly BrandMarkId[];
 
 // Warning: (ae-forgotten-export) The symbol "BrandMarkBox" needs to be exported by the entry point index.d.ts
@@ -234,6 +248,29 @@ export type CardGridGroup<T> = {
 export type CardGridProps<T> = {
     readonly label: string;
 } & CardGridContent<T> & DataAttributes;
+
+// @public
+export type Cell = TextCell | StatusCell | AgeCell | ElapsedCell | TimeCell | RefCell | NoneCell | NumberCell | QuantityCell | RatioCell | TagsCell | BoolCell | FindingCell | MarkCell | SparklineCell | StackBarCell;
+
+// @public (undocumented)
+export type CellKind = Cell['kind'];
+
+// @public
+export type CellTag = {
+    readonly text: string;
+    readonly value?: string;
+    readonly tone?: ChipTone;
+    readonly icon?: IconName;
+    readonly to?: LinkTarget;
+};
+
+// @public
+export function CellView(input: CellViewProps): ReactNode;
+
+// @public (undocumented)
+export type CellViewProps = {
+    readonly cell: Cell;
+};
 
 // @public
 export function ChangeDensity(input: ChangeDensityProps): JSX.Element;
@@ -1095,6 +1132,13 @@ export type EditorWorkspaceProps = {
 export type EffectiveThemeDefinition = CompiledThemeDefinition | BuiltinThemeDefinition;
 
 // @public
+export type ElapsedCell = {
+    readonly kind: 'elapsed';
+    readonly since: number;
+    readonly until?: number;
+};
+
+// @public
 export const elapsedSince: AgeFormatter;
 
 // @public
@@ -1285,6 +1329,13 @@ export type FilterListProps = {
     readonly groups: readonly FilterListGroup[];
     readonly onChange: (group: string, item: string, checked: boolean) => void;
 } & DataAttributes;
+
+// @public
+export type FindingCell = {
+    readonly kind: 'finding';
+    readonly worst: 'error' | 'warning' | 'info';
+    readonly count: number;
+};
 
 // @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
@@ -2253,6 +2304,9 @@ export function instantOf(count: bigint): TimeInstant;
 export function isBrandMarkId(id: unknown): id is BrandMarkId;
 
 // @public
+export const isChipTone: (name: string) => name is ChipTone;
+
+// @public
 export const isIconName: (name: string) => name is IconName;
 
 // @public
@@ -2725,6 +2779,13 @@ export type LogViewState = {
 };
 
 // @public
+export type MarkCell = {
+    readonly kind: 'mark';
+    readonly state: 'all' | 'some' | 'none';
+    readonly tip?: string;
+};
+
+// @public
 export function Markdown(input: MarkdownProps): JSX.Element;
 
 // @public (undocumented)
@@ -3022,6 +3083,12 @@ export type NavListProps = {
 } & DataAttributes;
 
 // @public
+export type NoneCell = {
+    readonly kind: 'none';
+    readonly reason?: string;
+};
+
+// @public
 export function Notice(input: NoticeProps): JSX.Element;
 
 // @public
@@ -3051,6 +3118,14 @@ export type NoticeProps = {
 
 // @public
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
+
+// @public
+export type NumberCell = {
+    readonly kind: 'number';
+    readonly value: number;
+    readonly unit?: UnitId;
+    readonly precision?: number;
+};
 
 // @public
 export function NumberInput(input: NumberInputProps): JSX.Element;
@@ -3525,6 +3600,13 @@ export type PushLogFeedOptions = {
 };
 
 // @public
+export type QuantityCell = {
+    readonly kind: 'quantity';
+    readonly value: number;
+    readonly unit: UnitId;
+};
+
+// @public
 export type QuickFilter = {
     readonly id: string;
     readonly label: string;
@@ -3601,6 +3683,21 @@ export type RatingProps = {
 }) & DataAttributes;
 
 // @public
+export type RatioCell = {
+    readonly kind: 'ratio';
+    readonly value: number;
+    readonly label: string;
+    readonly text?: string;
+    readonly thresholds?: readonly RatioThreshold[];
+};
+
+// @public
+export type RatioThreshold = {
+    readonly at: number;
+    readonly tone: ChipTone;
+};
+
+// @public
 export function Readout(input: ReadoutProps): JSX.Element;
 
 // @public (undocumented)
@@ -3611,6 +3708,14 @@ export type ReadoutProps = {
 
 // @public
 export type ReadoutWidth = 'short' | 'medium' | 'long';
+
+// @public
+export type RefCell = {
+    readonly kind: 'ref';
+    readonly text: string;
+    readonly to?: LinkTarget;
+    readonly tip?: string;
+};
 
 // @public
 export function resolveColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined, previous?: ReadonlyArray<DataTableColumn<TRow>>): ReadonlyArray<DataTableColumn<TRow>>;
@@ -4045,6 +4150,14 @@ export type SpacingStep = 2 | 4 | 6 | 8 | 12 | 16 | 20 | 24;
 // @public
 export function Sparkline(input: SparklineProps): JSX.Element;
 
+// @public
+export type SparklineCell = {
+    readonly kind: 'sparkline';
+    readonly label: string;
+    readonly values: ReadonlyArray<number | null>;
+    readonly unit?: UnitId;
+};
+
 // @public (undocumented)
 export type SparklineProps = {
     readonly label: string;
@@ -4076,6 +4189,20 @@ export type StackAlign = 'start' | 'center' | 'end' | 'stretch' | 'baseline';
 
 // @public
 export function StackBar(input: StackBarProps): JSX.Element;
+
+// @public
+export type StackBarCell = {
+    readonly kind: 'stackbar';
+    readonly label: string;
+    readonly parts: readonly StackBarCellPart[];
+};
+
+// @public
+export type StackBarCellPart = {
+    readonly label: string;
+    readonly value: number;
+    readonly tone?: ChipTone | DataColor;
+};
 
 // @public (undocumented)
 export type StackBarPart = {
@@ -4163,6 +4290,15 @@ export type StatTrend = {
 
 // @public
 export function Status(input: StatusProps): string | JSX.Element;
+
+// @public
+export type StatusCell = {
+    readonly kind: 'status';
+    readonly label: string;
+    readonly role: StatusRole;
+    readonly queued?: boolean;
+    readonly tip?: string;
+};
 
 // Warning: (ae-forgotten-export) The symbol "StatusWord" needs to be exported by the entry point index.d.ts
 //
@@ -4332,6 +4468,12 @@ export type TagListProps = {
 } & DataAttributes;
 
 // @public
+export type TagsCell = {
+    readonly kind: 'tags';
+    readonly items: readonly CellTag[];
+};
+
+// @public
 function Text_2(input: TextProps): JSX.Element;
 export { Text_2 as Text }
 
@@ -4368,6 +4510,14 @@ export type TextAreaProps = {
 
 // @public
 export type TextAreaWidth = 'short' | 'normal' | 'wide' | 'fill';
+
+// @public
+export type TextCell = {
+    readonly kind: 'text';
+    readonly text: string;
+    readonly mono?: boolean;
+    readonly tip?: string;
+};
 
 // @public (undocumented)
 export type TextElement = 'span' | 'p' | 'h1' | 'h2' | 'h3' | 'h4';
@@ -4700,6 +4850,13 @@ export type TimeBucket = {
     readonly from: TimeInstant;
     readonly count: number;
     readonly dated?: boolean | undefined;
+};
+
+// @public
+export type TimeCell = {
+    readonly kind: 'time';
+    readonly at: number;
+    readonly show?: TimeStyle;
 };
 
 // @public

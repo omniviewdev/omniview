@@ -1,0 +1,13 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "ref",
+    "text": "orders-api",
+    "to": {
+      "page": "services",
+      "params": {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "a"
+      }
+    }
+  }
+}

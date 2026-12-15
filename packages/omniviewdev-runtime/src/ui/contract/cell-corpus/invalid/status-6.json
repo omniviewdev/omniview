@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "status",
+    "label": "Running",
+    "role": 7
+  }
+}

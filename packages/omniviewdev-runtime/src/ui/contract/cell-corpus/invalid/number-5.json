@@ -1,0 +1,7 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "number",
+    "value": 9007199254740992
+  }
+}

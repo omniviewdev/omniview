@@ -1,0 +1,15 @@
+{
+  "kind": "stackbar",
+  "label": "Subnets",
+  "parts": [
+    {
+      "label": "Public",
+      "value": 3
+    },
+    {
+      "label": "Private",
+      "value": 6,
+      "tone": "blue"
+    }
+  ]
+}

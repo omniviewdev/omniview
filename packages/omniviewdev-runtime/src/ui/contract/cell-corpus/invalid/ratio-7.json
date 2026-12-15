@@ -1,0 +1,12 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "ratio",
+    "value": 0.5,
+    "label": "Requests",
+    "thresholds": {
+      "at": 0.8,
+      "tone": "error"
+    }
+  }
+}

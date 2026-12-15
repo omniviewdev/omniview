@@ -1,0 +1,12 @@
+{
+  "kind": "ref",
+  "text": "orders-api",
+  "to": {
+    "page": "services",
+    "params": {
+      "name": "orders-api",
+      "scope": "north"
+    }
+  },
+  "tip": "orders-api in north"
+}

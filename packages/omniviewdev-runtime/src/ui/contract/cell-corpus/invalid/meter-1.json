@@ -1,0 +1,9 @@
+{
+  "refusal": "kind",
+  "value": {
+    "kind": "meter",
+    "label": "Requests",
+    "ratio": 0.4,
+    "valueText": "40%"
+  }
+}

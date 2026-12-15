@@ -1,0 +1,54 @@
+{
+  "kind": "stackbar",
+  "label": "Zones",
+  "parts": [
+    {
+      "label": "zone-1",
+      "value": 1
+    },
+    {
+      "label": "zone-2",
+      "value": 2
+    },
+    {
+      "label": "zone-3",
+      "value": 3
+    },
+    {
+      "label": "zone-4",
+      "value": 4
+    },
+    {
+      "label": "zone-5",
+      "value": 5
+    },
+    {
+      "label": "zone-6",
+      "value": 6
+    },
+    {
+      "label": "zone-7",
+      "value": 7
+    },
+    {
+      "label": "zone-8",
+      "value": 8
+    },
+    {
+      "label": "zone-9",
+      "value": 9
+    },
+    {
+      "label": "zone-10",
+      "value": 10
+    },
+    {
+      "label": "zone-11",
+      "value": 11
+    },
+    {
+      "label": "zone-12",
+      "value": 12
+    }
+  ]
+}

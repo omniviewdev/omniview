@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "bool",
+    "value": false,
+    "falseLabel": 7
+  }
+}

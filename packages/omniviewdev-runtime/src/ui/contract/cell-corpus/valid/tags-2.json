@@ -1,0 +1,23 @@
+{
+  "kind": "tags",
+  "items": [
+    {
+      "text": "env",
+      "value": "prod"
+    },
+    {
+      "text": "Production",
+      "tone": "success",
+      "icon": "check"
+    },
+    {
+      "text": "north-yard",
+      "to": {
+        "page": "groups",
+        "params": {
+          "name": "north-yard"
+        }
+      }
+    }
+  ]
+}
