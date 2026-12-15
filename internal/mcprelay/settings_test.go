@@ -25,6 +25,8 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 	require.NoError(t, s.SetConnectionAccess(ctx, scope.PluginID, scope.ConnectionID, AccessBlocked))
 	require.NoError(t, s.SetToolOverride(ctx, scope, "kubernetes_resource_write", ToolOverride{Enabled: new(false), Confirm: new(true)}))
 	require.NoError(t, s.ApplyPreset(ctx, Scope{}, PresetNone))
+	require.NoError(t, s.SetContextSharing(ctx, SharingOff))
+	require.NoError(t, s.SetAgentContent(ctx, fixturePlugin, false))
 
 	before := relaySettingsConfig(h.relay)
 	copied := false
@@ -50,6 +52,9 @@ func TestRelaySettingsDenyPrivilegeIncreasesWithoutBroker(t *testing.T) {
 			return s.SetToolOverride(ctx, scope, "kubernetes_resource_write", ToolOverride{Enabled: new(false), Confirm: new(false)})
 		}},
 		{"widen preset", func() error { return s.ApplyPreset(ctx, Scope{}, PresetAll) }},
+		{"raise context sharing", func() error { return s.SetContextSharing(ctx, SharingPage) }},
+		{"include search text", func() error { return s.SetContextSearchText(ctx, true) }},
+		{"turn on the content of a plugin that is on", func() error { return s.SetAgentContent(ctx, fixturePlugin, true) }},
 		{"copy credential", func() error { return s.CopyClientSetup(ctx, ClientSetupJSON) }},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {

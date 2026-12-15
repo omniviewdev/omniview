@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -65,6 +66,8 @@ type Config struct {
 	PluginEnabled             map[string]bool                        `json:"pluginEnabled"` // absent = true
 	UserPresets               map[string]UserPreset                  `json:"userPresets"`
 	Connections               map[string]map[string]ConnectionPolicy `json:"connections"` // pluginID -> connectionID
+	Context                   ContextPolicy                          `json:"context"`
+	AgentContent              map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 }
 
 // DefaultConfig returns the initial document: server off, read-only preset.
@@ -77,7 +80,59 @@ func DefaultConfig(token string) Config {
 		PluginEnabled: map[string]bool{},
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
+		Context:       defaultContext(),
+		AgentContent:  map[string]bool{},
 	}
+}
+
+// configBase is the Config that a saved document is decoded over. A key that the document does not have keeps the default that is
+// here, and one that it has says what it says: normalize makes no level, so an empty one is refused by Validate and is not read as the
+// default, which would show an agent what the document may have meant to keep from it.
+func configBase() Config {
+	var base Config
+	base.Context = defaultContext()
+	return base
+}
+
+// jsonNull is the value that a document gives a key to say that it has none.
+const jsonNull = "null"
+
+// UnmarshalJSON decodes a saved document over c, as json.Unmarshal decodes into any struct: a key that the document does not have keeps
+// what c holds of it, which for a Config that [configBase] made is its default. What it adds is that a key that has a default, and that
+// the document has with a null, is refused. The decoder skips such a null as if the key were not there, which would give the key its
+// default; only a key that is not there takes it, and a null says nothing that a default could stand for.
+func (c *Config) UnmarshalJSON(data []byte) error {
+	type document Config // The same fields without this method, so that decoding it does not come back here.
+	if err := json.Unmarshal(data, (*document)(c)); err != nil {
+		return err
+	}
+	var keys struct {
+		Context      json.RawMessage `json:"context"`
+		AgentContent json.RawMessage `json:"agentContent"`
+	}
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	var policy struct {
+		Sharing    json.RawMessage `json:"sharing"`
+		SearchText json.RawMessage `json:"searchText"`
+	}
+	if len(keys.Context) > 0 && string(keys.Context) != jsonNull {
+		if err := json.Unmarshal(keys.Context, &policy); err != nil {
+			return err
+		}
+	}
+	for _, key := range []struct {
+		name  string
+		value json.RawMessage
+	}{
+		{"context", keys.Context}, {"context.sharing", policy.Sharing}, {"context.searchText", policy.SearchText}, {"agentContent", keys.AgentContent},
+	} {
+		if string(key.value) == jsonNull {
+			return fmt.Errorf("%s is null: a key has a value or is not there", key.name)
+		}
+	}
+	return nil
 }
 
 // normalize replaces nil maps so that mutators never touch a nil map.
@@ -93,6 +148,14 @@ func (c *Config) normalize() {
 	}
 	if c.Connections == nil {
 		c.Connections = map[string]map[string]ConnectionPolicy{}
+	}
+	if c.AgentContent == nil {
+		c.AgentContent = map[string]bool{}
+	}
+	for plugin, on := range c.AgentContent { // A plugin's content is on unless its entry says off: an entry that says on is no entry.
+		if on {
+			delete(c.AgentContent, plugin)
+		}
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {
@@ -111,6 +174,7 @@ func (c Config) clone() Config {
 	out := c
 	out.Global.ToolOverrides = cloneOverrides(c.Global.ToolOverrides)
 	out.PluginEnabled = maps.Clone(c.PluginEnabled)
+	out.AgentContent = maps.Clone(c.AgentContent)
 	out.UserPresets = make(map[string]UserPreset, len(c.UserPresets))
 	for name, preset := range c.UserPresets {
 		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools)}
@@ -172,6 +236,9 @@ func (c *Config) Validate() error {
 	}
 	if !c.presetExists(c.Global.Preset) {
 		return fmt.Errorf("unknown global preset %q", c.Global.Preset)
+	}
+	if !c.Context.Sharing.valid() {
+		return fmt.Errorf("context sharing %q is not one of off, page, selection", c.Context.Sharing)
 	}
 	for pluginID, policies := range c.Connections {
 		for connectionID, policy := range policies {

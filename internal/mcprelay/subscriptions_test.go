@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,15 @@ func waitUntil(t *testing.T, what string, condition func() bool) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// parkedIn says whether a goroutine is inside a function whose name holds symbol: a request that waits for the table is parked in it.
+// It lets a test that something waits wait for that, and for nothing else.
+func parkedIn(t *testing.T, symbol string) bool {
+	t.Helper()
+	var dump bytes.Buffer
+	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 2))
+	return strings.Contains(dump.String(), symbol)
 }
 
 // held is how many subscriptions, keys and sessions the relay's table holds.
@@ -224,6 +234,162 @@ func TestSubscriptionsADuplicateRequestAwaitsTheStartOfTheFirst(t *testing.T) {
 			require.Equal(t, [3]int{1, 1, 1}, [3]int{total, keys, sessions})
 		})
 	}
+}
+
+// TestSubscriptionsARequestForASubscriptionThatIsBeingAdmittedAgainAwaitsThatAdmission: a change of the policy takes a subscription out of
+// service until its provider has been asked to watch again, under the bound read of the policy of then. A request for the same
+// subscription that comes meanwhile is told how that admission went, and not how the first one did, which was over long ago: the
+// provider may be about to refuse, and the client is not told that it subscribed to what it will not be told of.
+func TestSubscriptionsARequestForASubscriptionThatIsBeingAdmittedAgainAwaitsThatAdmission(t *testing.T) {
+	const uri = "omniview://context/a"
+	cfg := DefaultConfig("token")
+	lists := providerLists{exact: map[string]string{uri: ""}}
+	served := func(string) (source, bool) { return testSource(), true }
+	cases := []struct {
+		name string
+		// settle ends the admission that is in progress. waiting notes whether the request has been told anything yet.
+		settle func(t *testing.T, f *tableFixture, s *tableSession, sub *subscription, waiting func())
+		// told checks what the request is told, and holds is how many subscriptions, keys and sessions the table holds then.
+		told  func(t *testing.T, err error)
+		holds [3]int
+	}{
+		{"the provider watches", func(t *testing.T, f *tableFixture, _ *tableSession, sub *subscription, _ func()) {
+			require.NoError(t, f.table.restart(t.Context(), sub, 5, newRecordedWatch(uri).start))
+		}, func(t *testing.T, err error) { require.NoError(t, err) }, [3]int{1, 1, 1}},
+		{"the provider refuses", func(t *testing.T, f *tableFixture, _ *tableSession, sub *subscription, _ func()) {
+			again := newRecordedWatch(uri)
+			again.refuses = ErrNotFound
+			require.ErrorIs(t, f.table.restart(t.Context(), sub, 5, again.start), ErrNotFound)
+		}, func(t *testing.T, err error) { require.ErrorIs(t, err, ErrNotFound) }, [3]int{0, 0, 0}},
+		{"the provider cannot watch just now", func(t *testing.T, f *tableFixture, _ *tableSession, sub *subscription, _ func()) {
+			again := newRecordedWatch(uri)
+			again.refuses = ErrUnavailable
+			require.ErrorIs(t, f.table.restart(t.Context(), sub, 5, again.start), ErrUnavailable)
+		}, func(t *testing.T, err error) { require.ErrorIs(t, err, ErrUnavailable) }, [3]int{0, 0, 0}},
+		{"the table refuses it before the provider is asked", func(_ *testing.T, f *tableFixture, _ *tableSession, sub *subscription, _ func()) {
+			f.table.refuse(sub)
+		}, func(t *testing.T, err error) { require.ErrorIs(t, err, ErrNotFound) }, [3]int{0, 0, 0}},
+		{"its session ends meanwhile", func(t *testing.T, f *tableFixture, s *tableSession, sub *subscription, _ func()) {
+			s.end()
+			waitUntil(t, "the subscription of the session ends", func() bool {
+				total, _, _ := f.held()
+				return total == 0
+			})
+			f.table.refuse(sub) // The place that the hand-over holds is given back.
+		}, func(t *testing.T, err error) { require.ErrorIs(t, err, errAuthority) }, [3]int{0, 0, 0}},
+		{"the policy changes again while it waits", func(t *testing.T, f *tableFixture, _ *tableSession, sub *subscription, waiting func()) {
+			f.revision.Store(6)
+			stale := newRecordedWatch(uri)
+			require.NoError(t, f.table.restart(t.Context(), sub, 5, stale.start), "a watch under a policy that is not the policy is stopped, and its subscription waits for its turn")
+			stale.waitStopped(t)
+			require.Same(t, sub, f.nextReadmission(t))
+			waiting() // The admission that the request awaits is still not over.
+			require.NoError(t, f.table.restart(t.Context(), sub, 6, newRecordedWatch(uri).start))
+		}, func(t *testing.T, err error) { require.NoError(t, err) }, [3]int{1, 1, 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newTableFixture(t, nil)
+			f.policy = 4
+			s := f.session(t)
+			first, sub := f.subscribe(t, s, uri)
+			f.table.revalidate(served, &lists, &cfg, 5)
+			first.waitStopped(t)
+			require.Same(t, sub, f.nextReadmission(t), "the subscription waits to be admitted again")
+
+			var finished, early atomic.Bool
+			var told error
+			var done sync.WaitGroup
+			done.Go(func() {
+				told = f.table.await(t.Context(), sub)
+				finished.Store(true)
+			})
+			waitUntil(t, "a request for the subscription awaits its admission", func() bool { return finished.Load() || parkedIn(t, "(*subscriptions).await(") })
+			// The admission is settled whatever is found, so that the place that the table holds for it is given back and the table closes.
+			waiting := func() {
+				if finished.Load() {
+					early.Store(true)
+				}
+			}
+			waiting()
+
+			c.settle(t, f, s, sub, waiting)
+			done.Wait()
+			require.False(t, early.Load(), "a request for a subscription that is being admitted again is told nothing until that admission is over")
+			c.told(t, told)
+			total, keys, sessions := f.held()
+			held := [3]int{total, keys, sessions}
+			require.Equal(t, c.holds, held)
+		})
+	}
+
+	t.Run("a request that comes when no admission is in progress is told at once", func(t *testing.T) {
+		f := newTableFixture(t, nil)
+		s := f.session(t)
+		_, sub := f.subscribe(t, s, uri)
+		require.NoError(t, f.table.await(t.Context(), sub))
+		f.table.revalidate(served, &lists, &cfg, 5)
+		again := f.nextReadmission(t)
+		require.NoError(t, f.table.restart(t.Context(), again, 5, newRecordedWatch(uri).start))
+		require.NoError(t, f.table.await(t.Context(), sub), "the admission that was in progress is over")
+	})
+}
+
+// TestSubscriptionsADuplicateSubscribeAwaitsTheAdmissionAgainThatALoweredKeyBegan is that, as a client sees it, for the change that
+// reaches it: a person lowers the level of context sharing, the subscription to what the person has open is admitted again under the
+// level of now, and its provider, which shows nothing at that level, is about to refuse. A client that subscribes again meanwhile is not
+// told that it subscribed: it is told what a read of that content is told, and its first subscription ends with nothing sent.
+func TestSubscriptionsADuplicateSubscribeAwaitsTheAdmissionAgainThatALoweredKeyBegan(t *testing.T) {
+	f := newSubscriptionsFixture(t)
+	closeIdleConnections(t)
+	f.watched.refuse = func(call BoundRead, uri string) error {
+		if uri == fixtureContext && call.Sharing() == SharingOff {
+			return ErrNotFound
+		}
+		return nil
+	}
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureContext)
+	first := f.watched.next(t)
+	f.quiet(t, c)
+
+	entered, gate := make(chan struct{}), make(chan struct{})
+	var enter, release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate) }) })
+	f.watched.watchHook = func(string, func()) {
+		enter.Do(func() { close(entered) })
+		<-gate
+	}
+	apply(f.settingsCtx, t, f.service, sharingLevel(SharingOff))
+	select {
+	case <-entered: // The new watch is in its provider, under the lowered level.
+	case <-time.After(eventTimeout):
+		t.Fatal("the subscription was not admitted again")
+	}
+	first.wait(t)
+
+	duplicate := make(chan error, 1)
+	go func() { duplicate <- c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext}) }()
+	waitUntil(t, "the duplicate subscribe awaits the admission", func() bool { return len(duplicate) > 0 || parkedIn(t, "(*subscriptions).await(") })
+	require.Empty(t, duplicate, "the client is not told that it subscribed while the admission that decides it is not over")
+
+	release.Do(func() { close(gate) }) // The provider refuses.
+	var told error
+	select {
+	case told = <-duplicate:
+	case <-time.After(eventTimeout):
+		t.Fatal("the duplicate subscribe was never answered")
+	}
+	require.Error(t, told)
+	code, message, data := toldOf(t, told, fixtureContext)
+	neverCode, neverMessage, neverData := toldOf(t, c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: "omniview://context/never-existed"}), "omniview://context/never-existed")
+	require.Equal(t, [3]any{neverCode, neverMessage, neverData}, [3]any{code, message, data}, "content that the policy keeps from an agent is told as content that does not exist")
+
+	f.relay.subs.attempts.Wait()
+	f.quiet(t, c) // Its first subscription ended with nothing sent.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
 }
 
 func TestSubscriptionsAChangeReportedBeforeTheServerHoldsTheSubscriptionIsToldOnceItDoes(t *testing.T) {

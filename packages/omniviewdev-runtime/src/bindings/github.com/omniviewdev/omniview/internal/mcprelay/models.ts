@@ -18,6 +18,18 @@ export class ConfigView {
     "globalPreset": string;
     "userPresets": string[];
 
+    /**
+     * ContextSharing and ContextSearchText are the two global keys of what an agent may be shown of what the person has open.
+     */
+    "contextSharing": ContextSharing;
+    "contextSearchText": boolean;
+
+    /**
+     * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
+     * switch is off shows no content to agents whatever it says.
+     */
+    "agentContentOff": string[];
+
     /** Creates a new ConfigView instance. */
     constructor($$source: Partial<ConfigView> = {}) {
         if (!("enabled" in $$source)) {
@@ -38,6 +50,15 @@ export class ConfigView {
         if (!("userPresets" in $$source)) {
             this["userPresets"] = [];
         }
+        if (!("contextSharing" in $$source)) {
+            this["contextSharing"] = ContextSharing.$zero;
+        }
+        if (!("contextSearchText" in $$source)) {
+            this["contextSearchText"] = false;
+        }
+        if (!("agentContentOff" in $$source)) {
+            this["agentContentOff"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -47,9 +68,13 @@ export class ConfigView {
      */
     static createFrom($$source: any = {}): ConfigView {
         const $$createField5_0 = $$createType0;
+        const $$createField8_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
             $$parsedSource["userPresets"] = $$createField5_0($$parsedSource["userPresets"]);
+        }
+        if ("agentContentOff" in $$parsedSource) {
+            $$parsedSource["agentContentOff"] = $$createField8_0($$parsedSource["agentContentOff"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
@@ -106,6 +131,24 @@ export class ConnectionPolicyView {
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
+
+/**
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
+ * selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
+ */
+export enum ContextSharing {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The levels of [ContextSharing], from the least that an agent is shown to the most.
+     */
+    SharingOff = "off",
+    SharingPage = "page",
+    SharingSelection = "selection",
+};
 
 /**
  * PresetView is one selectable preset.
