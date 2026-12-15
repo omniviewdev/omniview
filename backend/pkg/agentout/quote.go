@@ -66,6 +66,18 @@ func Quote(source Source, text string) string {
 	return b.String()
 }
 
+// Plain returns text as [Quote] would write it inside its envelope, and without the envelope: cleaned as step 1 of Quote
+// says and with the tags of step 2 defused. It is for text that is a value on its own, a name, a title or an item of a list,
+// where an envelope around each would be noise: the text cannot hide from a person what an agent reads, and cannot end or
+// start an envelope of its own. Like Quote it does not cut text and does not redact it.
+func Plain(text string) string {
+	text = clean(text)
+	var b strings.Builder
+	b.Grow(len(text) + quoteSlack)
+	writeEscaped(&b, text)
+	return b.String()
+}
+
 const (
 	openTagStart = `<` + tagName + ` source="`
 	closeTag     = `</` + tagName + `>`
