@@ -279,6 +279,8 @@ For a desktop window of the new UI with a plugin built from its checkout, withou
 task dev:native-next PLUGIN_DIRS=~/path/to/omniview-plugin-kubernetes
 ```
 
+On repeat macOS development builds, the new UI reuses Kit only when its inputs and built files still match the last successful build. Editing Kit or removing a built file triggers a rebuild. Release builds always build Kit fresh when they use the new UI.
+
 It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with a channel of its own per `NAME` (`feature-nn-<NAME>`), which is also its single-instance identity (`com.omniview.<channel>`): it starts while the installed Omniview or another `NAME` runs, and nothing of the installed Omniview is read or written. A channel and its `NAME` can run only once at a time. Parameters (`task --summary dev:native-next`):
 
 | Variable | Default | Meaning |
