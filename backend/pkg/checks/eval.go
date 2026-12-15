@@ -3,7 +3,6 @@ package checks
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +14,11 @@ import (
 )
 
 // Evaluation is the result of one check on one subject, or on one part of it.
+//
+// What an Evaluation holds belongs to the receiver. The evidence of a result that fired is allocated for that result
+// alone and no buffer of the binding refers to it, so a receiver may keep it as it is: the findings store does, without
+// a copy, and nothing changes it afterwards. Part points into the storage of the parts of one evaluate call, which
+// would stay in memory for as long as the pointer does, so a receiver that keeps a part copies it.
 type Evaluation struct {
 	// Check is the id of the check.
 	Check string
@@ -192,12 +196,7 @@ func (b *binding) clearGone(p *program, kind string, fired []resourcev2.Part, ds
 			gone = append(gone, part)
 		}
 	}
-	slices.SortFunc(gone, func(x, y resourcev2.Part) int {
-		if c := strings.Compare(x.Kind, y.Kind); c != 0 {
-			return c
-		}
-		return strings.Compare(x.Name, y.Name)
-	})
+	slices.SortFunc(gone, comparePart)
 	for i := range gone {
 		dst = append(dst, Evaluation{
 			Check: p.data.ID,
