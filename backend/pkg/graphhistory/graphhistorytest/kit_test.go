@@ -128,6 +128,7 @@ func mutationCases() []mutationCase {
 		{"a sink that drops the commits that come past a bound", mutDropsPastBound, "committed: a handler that does not return"},
 		{"a sink whose frame calls wait for a handler that does not return", mutWaitsForHandler, "committed: a handler that does not return"},
 		{"a sink that drops denied attempts", mutActionSkipDenied, "action runs: a denied attempt"},
+		{"a sink that loses the origin of a run", mutActionLosesOrigin, "action runs: a run keeps its origin"},
 		{"a reader that leaks other action links", mutActionLeakyLinks, "action runs: only the exact"},
 		{"a sink that loses action runs at reconnect", mutActionForgetOnReconnect, "action runs: evidence is kept"},
 		{"a reader that reverses the tie break", mutActionPageTiesReverse, "action runs: pages are ordered"},

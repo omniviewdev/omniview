@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as access$0 from "../access/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as activity$0 from "../../../../plugin-sdk/pkg/activity/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -14,7 +17,7 @@ import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js"
 
 /**
  * Actor is the host's attribution for an action. The session label is display
- * text only; activity views do not expose the full MCP session identifier.
+ * text only; activity views do not expose the full session or grant ID.
  */
 export class Actor {
     "kind": string;
@@ -59,6 +62,7 @@ export class Record {
     "data"?: resourcev2$0.Value | null;
     "visibility": activity$0.Visibility;
     "actor"?: Actor | null;
+    "origin"?: access$0.Origin | null;
     "retryRootId"?: string;
     "attempt"?: number;
     "retryEligible"?: boolean;
@@ -112,7 +116,8 @@ export class Record {
         const $$createField13_0 = $$createType7;
         const $$createField15_0 = $$createType8;
         const $$createField16_0 = $$createType10;
-        const $$createField21_0 = $$createType12;
+        const $$createField17_0 = $$createType12;
+        const $$createField22_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -135,8 +140,11 @@ export class Record {
         if ("actor" in $$parsedSource) {
             $$parsedSource["actor"] = $$createField16_0($$parsedSource["actor"]);
         }
+        if ("origin" in $$parsedSource) {
+            $$parsedSource["origin"] = $$createField17_0($$parsedSource["origin"]);
+        }
         if ("typeTarget" in $$parsedSource) {
-            $$parsedSource["typeTarget"] = $$createField21_0($$parsedSource["typeTarget"]);
+            $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -162,7 +170,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType14;
+        const $$createField1_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -191,7 +199,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType15;
+        const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -212,8 +220,10 @@ const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = activity$0.Visibility.createFrom;
 const $$createType9 = Actor.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = resourcev2$0.TypeActionTarget.createFrom;
+const $$createType11 = access$0.Origin.createFrom;
 const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = Record.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = Snapshot.createFrom;
+const $$createType13 = resourcev2$0.TypeActionTarget.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = Record.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = Snapshot.createFrom;

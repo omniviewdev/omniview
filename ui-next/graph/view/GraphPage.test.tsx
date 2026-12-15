@@ -1115,6 +1115,8 @@ describe('the Graph page: the History view', () => {
         runs: [
           actionRun('widget.repair', { actorKind: 'agent', sessionLabel: 'a1b2c3d4', outcome: 'unknown', role: 'affected', disposition: 'uncertain', incomplete: true }),
           actionRun('widget.delete', { finished: '1700000001000000', outcome: 'denied' }),
+          actionRun('widget.fix', { actorKind: 'automation', sessionLabel: 'grant-00' }),
+          actionRun('widget.future', { actorKind: 'future' as never, sessionLabel: 'private' }),
         ],
         next: '',
         skipped: [],
@@ -1123,7 +1125,7 @@ describe('the Graph page: the History view', () => {
     });
 
     const list = within(actions.getByRole('list', { name: 'Action runs' }));
-    const [repair, remove] = list.getAllByRole('listitem').map((item) => within(item));
+    const [repair, remove, fix, future] = list.getAllByRole('listitem').map((item) => within(item));
     expect(repair?.getByText('widget.repair')).toBeDefined();
     expect(repair?.getByText('Agent · a1b2c3d4')).toBeDefined();
     expect(repair?.getByText(/^Finished .*:22$/u)).toBeDefined();
@@ -1134,6 +1136,9 @@ describe('the Graph page: the History view', () => {
     expect(remove?.getByText('Person')).toBeDefined();
     expect(remove?.getByText('Denied')).toBeDefined();
     expect(remove?.queryByText('Uncertain effect')).toBeNull();
+    expect(fix?.getByText('Automation · grant-00')).toBeDefined();
+    expect(future?.getByText('—')).toBeDefined();
+    expect(future?.queryByText(/Person|private/u)).toBeNull();
     expectNoProse(screen.getByRole('region', { name: 'Actions' }));
   });
 

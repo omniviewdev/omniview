@@ -269,6 +269,8 @@ describe('the table', () => {
       task('plugin', { title: 'Plugin task', state: 'failed', message: claimed }),
       { ...task('human', { title: 'Human action' }), actor: { kind: 'you' } },
       { ...task('agent', { title: 'Agent action', state: 'failed', message: claimed }), actor: { kind: 'agent', sessionLabel: '1234abcd' } },
+      { ...task('grant', { title: 'Grant action' }), actor: { kind: 'automation', sessionLabel: 'grant-00' } },
+      { ...task('automatic', { title: 'Unlabelled' }), actor: { kind: 'automation' } },
     ]);
 
     expect(stateOf('Plugin task').tip).toBe(claimed);
@@ -279,6 +281,9 @@ describe('the table', () => {
     expect(within(cell('Agent action', 'operation')).getByRole('note', { name: 'Started by Agent · Session 1234abcd' }))
       .toHaveTextContent('Agent · Session 1234abcd');
     expect(stateOf('Agent action').tip).toBe(claimed);
+    expect(within(cell('Grant action', 'operation')).getByRole('note', { name: 'Started by Automation · Grant grant-00' }))
+      .toHaveTextContent('Automation · Grant grant-00');
+    expect(within(cell('Unlabelled', 'operation')).getByRole('note').textContent).toBe('Automation');
   });
 
   it('draws the agent alone when the host leaves its session out, as it does for a window that is not its own', () => {

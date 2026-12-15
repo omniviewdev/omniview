@@ -366,6 +366,18 @@ describe('revisioned activity read model', () => {
     expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
   });
 
+  it('keeps the grant and origin across a newer receipt and a label-free change', () => {
+    const store = new ActivityStore();
+    const actor = { kind: 'automation', sessionLabel: 'grant-00' } as const;
+    const origin = { kind: 'fix', checkID: 'fixture-check', checkVersion: '1', findingID: 'issue', fixID: 'repair' } as const;
+    store.applyRecord(record('repair', 2));
+    store.applySnapshot({ revision: 1, records: [{ ...record('repair', 1), actor, origin }] });
+    expect(store.getSnapshot().records).toEqual([{ ...record('repair', 2), actor, origin }]);
+    store.applyRecord(record('repair', 3));
+    store.applyChange({ revision: 4, records: [{ ...record('repair', 4, 'succeeded'), actor: { kind: 'automation' }, origin }] });
+    expect(store.getSnapshot().records).toEqual([{ ...record('repair', 4, 'succeeded'), actor, origin }]);
+  });
+
   it('keeps the label of an agent session that a snapshot gave when a change arrives without it', () => {
     const store = new ActivityStore();
     store.applySnapshot({

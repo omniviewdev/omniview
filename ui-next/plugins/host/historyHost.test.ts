@@ -245,7 +245,7 @@ describe('a read is about the plugin and the connection the handle was made for'
     const handle = must(window.handle());
     void handle.versions({ reference: reference(), from: '10', to: '20', limit: 7, cursor: 'c', ...{ extra: true } });
     const selected = { ...reference(), incarnation: 'removed-uid' };
-    void handle.actionRuns?.({ reference: selected, from: '10', to: '20', limit: 7, cursor: 'opaque', ...{ extra: true } });
+    void handle.actionRuns?.({ reference: selected, from: '10', to: '20', limit: 7, cursor: 'opaque', ...{ extra: true, trimRuns: false } });
     void handle.neighbourhood({ reference: reference(), at: '30', up: 1, down: 2, relationships: ['owns'], maxNodes: 9 });
     void handle.changes({ reference: reference(), up: 1, down: 1, relationships: ['owns'], from: '1', to: '2', limit: 3, cursor: 'd' });
     void handle.coverage({ units: [{ type: 'widgets', scope: [{ dimension: 'bay', value: 'one' }] }], from: '5', to: '6' });
@@ -256,7 +256,7 @@ describe('a read is about the plugin and the connection the handle was made for'
     expect(Object.keys(requests.history as Record<string, unknown>).sort()).toEqual(['cursor', 'from', 'limit', 'target', 'to']);
     expect(requests.actionRuns).toEqual({
       target: { pluginID: PLUGIN, route: { connection: NORTH }, reference: { ...selected, address: { ...selected.address, authority: 'current-authority' } } },
-      from: '10', to: '20', limit: 7, cursor: 'opaque',
+      from: '10', to: '20', limit: 7, cursor: 'opaque', trimRuns: true,
     });
     expect(requests.neighbourhood).toMatchObject({ at: '30', up: 1, down: 2, relationships: ['owns'], maxNodes: 9 });
     expect(requests.changes).toMatchObject({ up: 1, down: 1, relationships: ['owns'], from: '1', to: '2', limit: 3, cursor: 'd' });
@@ -369,13 +369,38 @@ describe('a read of a resource', () => {
     await flush();
 
     const told = { runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: 'a1b2c3d4', paramsHash: 'a'.repeat(64), added: 'later', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false };
-    window.asked[0]?.answer.resolve({ runs: [told], next: 'later', skipped: [] } as never);
+    window.asked[0]?.answer.resolve({ trimmed: true, runs: [told], next: 'later', skipped: [] } as never);
 
     expect(await read).toStrictEqual({
+      trimmed: true,
       runs: [{ runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: '', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false }],
       next: 'later',
       skipped: [],
     });
+  });
+
+  it('links a rollback to the keyed name of the earlier row and refuses an untrimmed window answer', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    const request = { reference: { ...reference(), incarnation: 'uid' } };
+    const reason = { kind: 'rollback', checkID: 'fixture-check', checkVersion: '1', findingID: 'issue', fixID: 'repair' };
+    const row = { actionID: 'undo', actorKind: 'automation', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false };
+    const prior = { ...row, actionID: 'repair', runID: 'keyed-prior', sessionLabel: '' };
+    const rollback = { ...row, runID: 'keyed-undo', sessionLabel: '', origin: { ...reason, ofRun: prior.runID } };
+    const read = handle.actionRuns?.(request);
+    await flush();
+    expect(window.asked[0]?.request.trimRuns).toBe(true);
+    window.asked[0]?.answer.resolve({
+      trimmed: true, runs: [{ ...rollback, sessionLabel: 'grant-00', origin: { ...rollback.origin, evidenceHash: 'b'.repeat(64), extra: 'private' } }, prior], next: '', skipped: [],
+    } as never);
+    expect(await read).toStrictEqual({ trimmed: true, runs: [rollback, prior], next: '', skipped: [] });
+
+    const full = handle.actionRuns?.(request);
+    await flush();
+    window.asked[1]?.answer.resolve({
+      runs: [{ ...row, runID: 'activity-undo', origin: { ...reason, ofRun: 'activity-prior' } }, { ...prior, runID: 'activity-prior' }], next: '', skipped: [],
+    } as never);
+    await expect(full).rejects.toThrow('Action history did not return a trimmed page.');
   });
 
   it('makes no call when the signal is aborted already, and listens to a signal no longer once the call has answered', async () => {

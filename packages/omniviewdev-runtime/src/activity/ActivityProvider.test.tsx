@@ -228,6 +228,7 @@ describe('shared activity presentation', () => {
       },
       { ...record('Human action', true), actor: { kind: 'you' } },
       { ...record('Agent action', true), actor: { kind: 'agent', sessionLabel: '1234abcd' } },
+      { ...record('Grant action', true), actor: { kind: 'automation', sessionLabel: 'grant-00' } },
     ];
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
@@ -241,6 +242,9 @@ describe('shared activity presentation', () => {
     const agent = within(center.getByRole('article', { name: 'Agent action' }));
     expect(agent.getByRole('note', { name: 'Started by Agent · Session 1234abcd' }).textContent)
       .toBe('Agent · Session 1234abcd');
+    const automated = within(center.getByRole('article', { name: 'Grant action' }));
+    expect(automated.getByRole('note', { name: 'Started by Automation · Grant grant-00' }).textContent)
+      .toBe('Automation · Grant grant-00');
   });
 
   it('names the agent alone when the host leaves its session out, as it does for a window that is not its own', async () => {

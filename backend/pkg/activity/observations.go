@@ -146,7 +146,7 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 		return r, err
 	}
 	r.Kind = kindMessage
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, NativeAction: nil})
 }
 
 func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, error) {
@@ -207,7 +207,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		AcknowledgedAt: "",
 		SnoozedUntil:   "",
 	}
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, Origin: nil, NativeAction: nil})
 }
 
 func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.Record, error) {

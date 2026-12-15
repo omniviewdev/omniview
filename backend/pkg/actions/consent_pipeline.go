@@ -439,6 +439,9 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
 	}
+	if originOf(ctx) != nil {
+		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch cannot have a run origin.")
+	}
 	target := request.Target()
 	if confirmation.Target.Provider != target.Provider || confirmation.Target.Connection != target.Connection ||
 		confirmation.Target.ResourceType != target.ResourceType {
@@ -632,6 +635,9 @@ func (c *DeleteConsent) Commit() error { return c.pending.commit() }
 func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
+	}
+	if originOf(ctx) != nil {
+		return input, nil, resourcev2.NewError("INVALID_REQUEST", "A raw deletion cannot have a run origin.")
 	}
 	request, _ := invocation.FromContext(ctx)
 	target := request.Target()

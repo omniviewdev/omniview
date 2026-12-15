@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -66,12 +67,15 @@ type storedRecord struct {
 	Record       sdk.Record          `json:"record"`
 	Owner        string              `json:"owner"`
 	Actor        *storedActor        `json:"actor,omitempty"`
+	Origin       *access.Origin      `json:"origin,omitempty"`
 	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
 const (
-	actorAgent = "agent"
-	actorYou   = "you"
+	actorAgent      = "agent"
+	actorAutomation = "automation"
+	actorYou        = "you"
+	actorLabelBytes = 8
 )
 
 type storedActor struct {
@@ -655,33 +659,33 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 
 // BeginAgentTask is the native admission path for a relay operation. Session
 // identifies a host-issued MCP session, not a transport credential or tool arg.
-func (s *Service) BeginAgentTask(owner string, source sdk.Source, title, sessionID string) (sdk.Record, error) {
+func (s *Service) BeginAgentTask(owner string, source sdk.Source, title, sessionID string, origin *access.Origin) (sdk.Record, error) {
 	return s.beginOwnedTask(owner, sdk.Spec{
 		Presentation: sdk.Presentation{
 			Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil,
 		},
 		Source: &source, Severity: "", ParentID: "",
-	}, nil, &storedActor{Kind: actorAgent, SessionID: sessionID}, 0)
+	}, nil, &storedActor{Kind: actorAgent, SessionID: sessionID}, origin, 0)
 }
 
 // BeginUserActionTask records a native action admitted for a local user.
-func (s *Service) BeginUserActionTask(owner string, spec sdk.Spec) (sdk.Record, error) {
-	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorYou, SessionID: ""}, 0)
+func (s *Service) BeginUserActionTask(owner string, spec sdk.Spec, origin *access.Origin) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorYou, SessionID: ""}, origin, 0)
 }
 
 func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() error) (sdk.Record, error) {
-	return s.beginOwnedTask(owner, spec, cancel, nil, 0)
+	return s.beginOwnedTask(owner, spec, cancel, nil, nil, 0)
 }
 
 // BeginAutomationTask records a run that a standing grant starts. It is admitted as any owned task is, except that the last automationTaskHeadroom of the
 // producer's active tasks, and of the host's non-terminal activities, are never an automation's: a loop of automation runs, whatever scopes make them, cannot take
 // the room that the next action of a person needs, and is refused with the limit the person would have met.
-func (s *Service) BeginAutomationTask(owner string, spec sdk.Spec) (sdk.Record, error) {
-	return s.beginOwnedTask(owner, spec, nil, nil, automationTaskHeadroom)
+func (s *Service) BeginAutomationTask(owner string, spec sdk.Spec, grantID string, origin *access.Origin) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorAutomation, SessionID: grantID}, origin, automationTaskHeadroom)
 }
 
 // beginOwnedTask admits one task, and leaves reserve more of the limits free: the task is admitted only when it would still leave that many.
-func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor, reserve int) (sdk.Record, error) {
+func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor, origin *access.Origin, reserve int) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.admitRecordsLocked(owner, kindTask, 1+reserve); err != nil {
@@ -691,7 +695,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	if err != nil {
 		return r, err
 	}
-	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, NativeAction: nil})
+	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, Origin: cloneOrigin(origin), NativeAction: nil})
 	if err == nil && cancel != nil {
 		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
 	}

@@ -212,6 +212,16 @@ This adds host code, not plugins, and nothing registers an automation yet: a lat
 - **What it may hold.** At most 8 runs of one grant are in flight at once, whatever scopes make them (`RESOURCE_LIMIT` beyond), on the unary, tracked and staged lanes. An automation never takes the last 64 of a plugin's 128 active tasks (`hostactivity.BeginAutomationTask`), so the person's next action on the plugin always begins.
 - **A grant has no lifetime yet.** Revoking a grant while its question stands cancels nothing: the handle holds no context, so the question ends with its caller, the two minutes or the approver's answer. The permissions phase (Z0) gives the handle a context and ends the grant's runs and questions with it.
 
+## Read who ran an action and why
+
+The journal adds a third actor, `automation`, beside `person` and `agent`. Activity calls the person `you`. A run by an automation belongs to its grant, never to the person who issued it. Where a session label is shown, an automation's label is the first eight bytes of its grant ID. Neither the journal nor an Activity view includes the full grant ID.
+
+Host code can attach `access.Origin` with `actions.WithOrigin` to a write or destructive action for a window, an automation grant, or an agent whose relay recorded that origin. Host lifecycle calls, raw deletions and batches refuse an origin. No plugin action parameter or window request can set it.
+
+The optional `origin` names the check, its version, the finding and the fix. Its `kind` is `fix` or `rollback`; a rollback is a new run and `ofRun` names the run it undoes. Only the full journal view includes `evidenceHash`. Plugin pages receive the trimmed view: `runID` and `ofRun` link rows using the same keyed names, not Activity IDs. Existing records need no migration.
+
+Host code that starts an Activity action or agent task now passes the origin, or `nil` for an ordinary run. `BeginAutomationTask` also takes the admitted grant ID. No plugin SDK request changes.
+
 ## Offer actions in the next shell
 
 Replace a duplicate TypeScript command only when the host catalog offers the operation on the intended surface. Use the admitted Go descriptor for the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation.

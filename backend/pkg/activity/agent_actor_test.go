@@ -3,11 +3,13 @@ package activity
 import (
 	"encoding/json"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 )
@@ -54,9 +56,9 @@ func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	const owner = "native:alpha"
 	native, err := s.BeginOwnedTask(owner, taskSpec("Maintenance"), nil)
 	require.NoError(t, err)
-	agent, err := s.BeginAgentTask(owner, sdk.Source{PluginID: "alpha", ConnectionID: "", Resource: nil}, "Restart", actorTestSession)
+	agent, err := s.BeginAgentTask(owner, sdk.Source{PluginID: "alpha", ConnectionID: "", Resource: nil}, "Restart", actorTestSession, nil)
 	require.NoError(t, err)
-	user, err := s.BeginUserActionTask(owner, taskSpec("Update"))
+	user, err := s.BeginUserActionTask(owner, taskSpec("Update"), nil)
 	require.NoError(t, err)
 
 	// An event is heard by every window and socket, whichever subscription it was built for: it names the kind of the actor and no session label. The replies to the host's
@@ -132,7 +134,7 @@ func TestOnlyAHostWindowIsShownTheSessionLabelOfAnAgent(t *testing.T) {
 		topics[name] = "activity/change/" + sub.ID
 	}
 
-	agent, err := s.BeginAgentTask("native:alpha", sdk.Source{PluginID: "alpha", ConnectionID: "", Resource: nil}, "Restart", actorTestSession)
+	agent, err := s.BeginAgentTask("native:alpha", sdk.Source{PluginID: "alpha", ConnectionID: "", Resource: nil}, "Restart", actorTestSession, nil)
 	require.NoError(t, err)
 
 	for name, viewer := range viewers {
@@ -215,11 +217,99 @@ func TestNativeDeniedOutcomeSurvivesReloadAndCannotBeReportedByProducers(t *test
 	require.Equal(t, finished.FinishedAt, recovered.FinishedAt)
 }
 
+func TestRunOriginPersistsGrantAndHashWithoutBroadcastingThem(t *testing.T) {
+	s, root := testService(t)
+	realm, _, host := hostRealm(t, 1)
+	s.hostWindows = realm
+	sub, err := s.subscribeFor("view", host)
+	require.NoError(t, err)
+	_, err = s.attachFor("view", sub.ID, host, nil)
+	require.NoError(t, err)
+	var change Change
+	s.emit = func(_ string, emitted Change) { change = emitted }
+
+	const grant = "grant-0055:opaque/suffix"
+	const owner = "native:fixture-plugin"
+	origin := access.Origin{
+		Kind: "rollback", CheckID: "fixture-check", CheckVersion: "2", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("a", 64), OfRun: "original",
+	}
+	supplied := origin
+	spec := taskSpec("Repair")
+	spec.Source = &sdk.Source{PluginID: "fixture-plugin"}
+	started, err := s.BeginAutomationTask(owner, spec, grant, &supplied)
+	require.NoError(t, err)
+	supplied.CheckID = "changed after begin"
+	_, err = s.FinishOwnedTask(owner, sdk.FinishTaskRequest{ID: started.ID, State: stateSucceeded})
+	require.NoError(t, err)
+	require.Len(t, change.Records, 1)
+	event := change.Records[0]
+	require.Equal(t, &Actor{Kind: "automation"}, event.Actor)
+	public := origin
+	public.EvidenceHash = ""
+	require.Equal(t, &public, event.Origin)
+	wire, err := json.Marshal(change)
+	require.NoError(t, err)
+	require.NotContains(t, string(wire), grant[:8])
+	require.NotContains(t, string(wire), "evidenceHash")
+	event.Origin.FixID = "changed by a viewer"
+	require.Equal(t, &public, s.Snapshot().Records[0].Origin)
+	require.Empty(t, s.Snapshot().Records[0].Actor.SessionLabel)
+
+	loaded, err := NewService(root, nil, WithHostWindows(realm))
+	require.NoError(t, err)
+	require.Nil(t, loaded.LoadFailure())
+	stored := loaded.state.Records[started.ID]
+	require.Equal(t, &storedActor{Kind: "automation", SessionID: grant}, stored.Actor)
+	require.Equal(t, &origin, stored.Origin)
+	shown := nativeActionView(t, loaded.snapshotFor(host), started.ID)
+	require.Equal(t, &Actor{Kind: "automation", SessionLabel: grant[:8]}, shown.Actor)
+	require.Equal(t, &public, shown.Origin)
+	shown.Origin.OfRun = "changed in a reply"
+	require.Equal(t, &origin, loaded.state.Records[started.ID].Origin)
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*storedRecord)
+		want   string
+	}{
+		{"no actor", func(r *storedRecord) { r.Actor = nil }, "activity origin requires an attributed individual run"},
+		{"bad grant", func(r *storedRecord) { r.Actor.SessionID = "short" }, "invalid automation activity grant"},
+		{"no reference", func(r *storedRecord) { r.Origin.OfRun = "" }, "invalid activity origin"},
+		{"no evidence", func(r *storedRecord) { r.Origin.EvidenceHash = "" }, "invalid activity origin"},
+		{"forged owner", func(r *storedRecord) { r.Owner = "plugin:fixture-plugin:generation" }, "activity actor requires a host-owned task"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := stored
+			bad.Actor, bad.Origin = new(*stored.Actor), new(*stored.Origin)
+			tc.mutate(&bad)
+			data, marshalErr := json.Marshal(diskState{
+				Version: activityDiskVersion, Revision: bad.Record.Revision, Records: map[string]storedRecord{started.ID: bad},
+			})
+			require.NoError(t, marshalErr)
+			_, decodeErr := decodePersistedState(data)
+			require.ErrorContains(t, decodeErr, tc.want)
+		})
+	}
+}
+
+func TestRunOriginRejectsInvalidActivityProvenance(t *testing.T) {
+	s, _ := testService(t)
+	const owner = "native:fixture-plugin"
+	for _, grant := range []string{"", "short", "<unsafe>", "grant.01", "grant-00\xff", "grant-00\n"} {
+		_, err := s.BeginAutomationTask(owner, taskSpec("Repair"), grant, nil)
+		require.ErrorContains(t, err, "invalid automation activity grant")
+	}
+	_, err := s.BeginAutomationTask(owner, taskSpec("Repair"), "grant-01", &access.Origin{Kind: "fix"})
+	require.ErrorContains(t, err, "invalid activity origin")
+	require.Empty(t, s.Snapshot().Records)
+}
+
 func TestAgentActorIsDurableAndRequiresNativeHostProvenance(t *testing.T) {
 	s, root := testService(t)
 	const owner = "native:alpha"
 	source := sdk.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}
-	started, err := s.BeginAgentTask(owner, source, "Restart", actorTestSession)
+	started, err := s.BeginAgentTask(owner, source, "Restart", actorTestSession, nil)
 	require.NoError(t, err)
 	_, err = s.FinishOwnedTask(owner, sdk.FinishTaskRequest{ID: started.ID, State: "denied"})
 	require.NoError(t, err)

@@ -183,6 +183,41 @@ func wailsTestDeleteToken() string {
 	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
 }
 
+func TestRunOriginCannotBeSuppliedThroughAnyWindowLane(t *testing.T) {
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	origin, marshalErr := json.Marshal(fixtureOrigin())
+	require.NoError(t, marshalErr)
+	const unknown = "Unknown resource action field."
+	const action = wailsTestActionJSON
+	for _, field := range []string{"origin", "context"} {
+		inject := func(request string) string {
+			return strings.TrimSuffix(request, "}") + `,"` + field + `":` + string(origin) + `}`
+		}
+		domain := "unknown domain DTO field: " + field
+		for _, test := range []struct{ lane, request, message string }{
+			{laneUnary, inject(action), domain},
+			{laneStream, inject(action), domain},
+			{laneTracked, inject(`{"pluginID":"p1","request":` + action + `,"presentation":{"title":"Repair"}}`), unknown},
+			{laneBulk, inject(`{"requests":[` + action + `]}`), unknown},
+			{laneRetry, inject(`{"request":` + action + `,"retryOf":"prior"}`), unknown},
+			{laneDelete, inject(laneRequestJSON(wailsTestDeleteToken())), unknown},
+			{laneCommand, inject(wailsTestCommandJSON), unknown},
+			{laneTracked, `{"pluginID":"p1","request":` + inject(action) + `,"presentation":{"title":"Repair"}}`, domain},
+			{laneBulk, `{"requests":[` + inject(action) + `]}`, domain},
+			{laneRetry, `{"request":` + inject(action) + `,"retryOf":"prior"}`, domain},
+		} {
+			t.Run(test.lane+"/"+field, func(t *testing.T) {
+				result, err := service.Run(ctx, "p1", test.lane, test.request)
+				app := requireActionBindingFailure(t, err)
+				require.Equal(t, "INVALID_REQUEST", app.Code)
+				require.Equal(t, test.message, app.Detail)
+				require.Equal(t, test.lane == laneDelete, app.NotDispatched)
+				require.Empty(t, result)
+			})
+		}
+	}
+}
+
 func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 	const action = wailsTestActionJSON
 	token := wailsTestDeleteToken()

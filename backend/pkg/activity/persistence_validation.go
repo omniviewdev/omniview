@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -145,6 +146,14 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 
 func validateStoredActor(v *storedRecord) error {
 	actor := v.Actor
+	if v.Origin != nil {
+		if actor == nil || v.NativeAction.isBatch() {
+			return errors.New("activity origin requires an attributed individual run")
+		}
+		if err := v.Origin.Validate(); err != nil {
+			return fmt.Errorf("invalid activity origin: %w", err)
+		}
+	}
 	if actor == nil {
 		return nil
 	}
@@ -154,6 +163,11 @@ func validateStoredActor(v *storedRecord) error {
 	switch actor.Kind {
 	case actorAgent:
 		return validateAgentActor(actor.SessionID, &v.Record)
+	case actorAutomation:
+		if !validAutomationGrant(actor.SessionID) {
+			return errors.New("invalid automation activity grant")
+		}
+		return nil
 	case actorYou:
 		if actor.SessionID != "" {
 			return errors.New("human activity actor must not include a session")
@@ -162,6 +176,16 @@ func validateStoredActor(v *storedRecord) error {
 	default:
 		return errors.New("invalid activity actor kind")
 	}
+}
+
+func validAutomationGrant(id string) bool {
+	if len(id) < actorLabelBytes || !utf8.ValidString(id) || strings.IndexFunc(id, unicode.IsControl) >= 0 {
+		return false
+	}
+	// Only the journal label must be letters, digits, hyphens or underscores.
+	// The grant ID itself is opaque, not a producer owner.
+	label := id[:actorLabelBytes]
+	return persistedOwnerToken(label) && !strings.ContainsRune(label, '.')
 }
 
 func validateAgentActor(sessionID string, record *sdk.Record) error {

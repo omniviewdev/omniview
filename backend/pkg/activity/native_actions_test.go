@@ -67,14 +67,14 @@ func TestNativeActionRetryPersistsLineageAndTypeQuery(t *testing.T) {
 			{Dimension: "namespace", Match: resourcev2.ScopeAny, Values: nil},
 		},
 	}
-	first, err := s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, "")
+	first, err := s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, "", nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, first, stateDenied)
 	zones[0] = "changed"
 	view := nativeActionView(t, s.Snapshot(), first.ID)
 	require.Equal(t, &Actor{Kind: "you", SessionLabel: ""}, view.Actor)
 	require.True(t, view.RetryEligible)
-	_, err = s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
+	_, err = s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 
 	reopened, err := NewService(root, nil)
@@ -88,7 +88,7 @@ func TestNativeActionRetryPersistsLineageAndTypeQuery(t *testing.T) {
 
 	var changes []Change
 	watchActionBaseline(t, reopened, func(_ string, c Change) { changes = append(changes, c) })
-	second, err := reopened.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
+	second, err := reopened.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, second.ID)
 	require.Empty(t, second.ParentID)
@@ -122,57 +122,57 @@ func TestNativeActionRetryFencesIdentityAndOutcome(t *testing.T) {
 			Incarnation: new("old"),
 		},
 	}
-	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 	require.NoError(t, err)
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 	finishNativeAttempt(t, s, first, stateFailed)
 	before := s.Snapshot()
 
 	other := spec
 	other.Source = &sdk.Source{PluginID: "beta", ConnectionID: "cluster", Resource: nil}
-	_, err = s.BeginUserActionAttempt("native:beta", other, nativeAttemptPin(sdkaction.ScopeConnection), first.ID)
+	_, err = s.BeginUserActionAttempt("native:beta", other, nativeAttemptPin(sdkaction.ScopeConnection), first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 	wrong := pin
 	wrong.Digest = strings.Repeat("b", 64)
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 	*spec.Source.Resource.Reference.Incarnation = "new"
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 	*spec.Source.Resource.Reference.Incarnation = "old"
 	spec.ParentID = first.ID
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.Error(t, err)
 	spec.ParentID = ""
 	require.Equal(t, before, s.Snapshot())
 
 	for _, outcome := range []string{stateUnknown, stateSucceeded} {
-		record, startErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+		record, startErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 		require.NoError(t, startErr)
 		finishNativeAttempt(t, s, record, outcome)
-		_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, record.ID)
+		_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, record.ID, nil)
 		require.ErrorIs(t, err, ErrActionRetryUnavailable)
 	}
-	legacy, err := s.BeginUserActionTask(nativeAttemptOwner, spec)
+	legacy, err := s.BeginUserActionTask(nativeAttemptOwner, spec, nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, legacy, stateFailed)
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, legacy.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, legacy.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 
 	pluginOwner := "plugin:alpha:generation"
 	require.NoError(t, s.ActivateProducer(pluginOwner))
-	_, err = s.BeginUserActionAttempt(pluginOwner, spec, pin, "")
+	_, err = s.BeginUserActionAttempt(pluginOwner, spec, pin, "", nil)
 	require.Error(t, err)
 	wrong.Digest = "invalid"
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, "")
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, "", nil)
 	require.Error(t, err)
 }
 
 func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
-	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, first, stateFailed)
 
@@ -183,7 +183,7 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	for range 2 {
 		retries.Go(func() {
 			<-start
-			if next, retryErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID); retryErr != nil {
+			if next, retryErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil); retryErr != nil {
 				failures <- retryErr
 			} else {
 				accepted <- next
@@ -221,26 +221,26 @@ func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
 	superseded := nativeActionView(t, reopened.Snapshot(), first.ID)
 	require.False(t, superseded.RetryEligible)
 	require.True(t, superseded.RetrySuperseded)
-	_, err = reopened.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = reopened.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 }
 
 func TestNativeActionRetryWriteFailureLeavesPredecessorEligible(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
-	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, first, stateFailed)
 
 	before := s.Snapshot()
 	restore := obstructActionProgressStore(t, root)
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	restore()
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrActionRetryUnavailable)
 	require.Equal(t, before, s.Snapshot())
 	require.Equal(t, before, readActionBaselineSnapshot(t, root))
-	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.NoError(t, err)
 }
 
@@ -273,7 +273,7 @@ func TestNativeActionBatchCommitsOnceAndRejectsRelinking(t *testing.T) {
 			forged.ParentID = id
 			_, err = s.BeginOwnedTask(owner, forged, nil)
 			require.Error(t, err)
-			_, err = s.BeginUserActionTask(owner, forged)
+			_, err = s.BeginUserActionTask(owner, forged, nil)
 			require.Error(t, err)
 		}
 	}
@@ -541,7 +541,7 @@ func beginNativeStreamingAttempt(t *testing.T, s *Service) sdk.Record {
 	t.Helper()
 	pin := nativeAttemptPin(sdkaction.ScopeConnection)
 	pin.Streaming = true
-	attempt, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), pin, "")
+	attempt, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), pin, "", nil)
 	require.NoError(t, err)
 	return attempt
 }
@@ -1061,9 +1061,9 @@ func TestNativeActionStopRejectsUnauthorizedRegistration(t *testing.T) {
 	agentCaller := admitNativeActionStopCaller(invocation.NewScope(invocation.KindAgent).Context(t.Context()), t)
 	unboundUI := admitNativeActionStopCaller(invocation.NewScope(invocation.KindWindow).Context(t.Context()), t)
 	attempt := beginNativeStreamingAttempt(t, s)
-	nonStreaming, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection), "")
+	nonStreaming, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection), "", nil)
 	require.NoError(t, err)
-	agent, err := s.BeginAgentTask(nativeAttemptOwner, *nativeAttemptSpec().Source, "Restart", actorTestSession)
+	agent, err := s.BeginAgentTask(nativeAttemptOwner, *nativeAttemptSpec().Source, "Restart", actorTestSession, nil)
 	require.NoError(t, err)
 	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
 	require.NoError(t, err)
@@ -1108,10 +1108,10 @@ func TestNativeActionStopRejectsUnauthorizedRegistration(t *testing.T) {
 func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
-	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "", nil)
 	require.NoError(t, err)
 	finishNativeAttempt(t, s, first, stateFailed)
-	second, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	second, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID, nil)
 	require.NoError(t, err)
 	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
 	require.NoError(t, err)

@@ -124,10 +124,9 @@ function rowOf(id: string, record: TaskRecord, requested: boolean, retry: Operat
   const connection = record.source.connectionID;
   const active = ACTIVE[task.state];
   const { actor } = record;
-  // The host tells a window which session of an agent started the work only when the window is the host's own: for any other it leaves the label out, and the row names the actor alone.
-  const session = actor?.kind === 'agent' && actor.sessionLabel !== undefined && actor.sessionLabel !== '' ? ` · Session ${actor.sessionLabel}` : '';
-  const actorLabel = actor?.kind === 'agent' ? `Agent${session}`
-    : actor?.kind === 'you' ? 'You' : undefined;
+  const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
+    : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
+      : actor?.kind === 'you' ? 'You' : undefined;
   return {
     id,
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),

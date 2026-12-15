@@ -28,7 +28,7 @@ export type ActivityRecordLike = {
     readonly resource?: { readonly route: AccessRoute; readonly reference: ResourceReference } | undefined;
   };
   /** Immutable attribution from the host, not presentation supplied by a producer. */
-  readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent'; readonly sessionLabel?: string | undefined } | undefined;
+  readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent' | 'automation'; readonly sessionLabel?: string | undefined } | undefined;
   /** Linked attempts share only a root, not an operation ID or a bulk parent. */
   readonly retryRootId?: string | undefined;
   readonly attempt?: number | undefined;

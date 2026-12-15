@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -26,6 +27,7 @@ var errSavedActivityControlLimit = errors.New("activity presentation exceeds con
 type savedActivityRecord struct {
 	owner        string
 	actor        *storedActor
+	origin       *access.Origin
 	nativeAction *storedNativeAction
 	record       sdk.Record
 	pin          json.RawMessage
@@ -92,7 +94,7 @@ func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
 		return storedRecord{}, err
 	}
 	entry.record.Presentation = presentation
-	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor, NativeAction: entry.nativeAction}, nil
+	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor, Origin: entry.origin, NativeAction: entry.nativeAction}, nil
 }
 
 func (entry *savedActivityRecord) decodePin(legacy bool) error {
@@ -129,6 +131,8 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 				return decoder.Decode(&entry.owner)
 			case "actor":
 				return entry.decodeActor(decoder)
+			case "origin":
+				return entry.decodeOrigin(decoder)
 			case "nativeAction":
 				return entry.decodeNativeAction(decoder)
 			case "record":
@@ -144,6 +148,31 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 		return nil
 	})
 	return records, err
+}
+
+func (entry *savedActivityRecord) decodeOrigin(decoder *json.Decoder) error {
+	origin := new(access.Origin)
+	entry.origin = origin
+	return decodeActivityObject(decoder, "activity origin", func(key string) error {
+		switch key {
+		case savedActivityFieldKind:
+			return decoder.Decode(&origin.Kind)
+		case "checkID":
+			return decoder.Decode(&origin.CheckID)
+		case "checkVersion":
+			return decoder.Decode(&origin.CheckVersion)
+		case "findingID":
+			return decoder.Decode(&origin.FindingID)
+		case "fixID":
+			return decoder.Decode(&origin.FixID)
+		case "evidenceHash":
+			return decoder.Decode(&origin.EvidenceHash)
+		case "ofRun":
+			return decoder.Decode(&origin.OfRun)
+		default:
+			return errors.New("unknown activity origin field")
+		}
+	})
 }
 
 func (entry *savedActivityRecord) decodeActor(decoder *json.Decoder) error {

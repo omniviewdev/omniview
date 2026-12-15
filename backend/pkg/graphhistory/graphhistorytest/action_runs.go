@@ -16,8 +16,8 @@ func (k *kit) actionRun(id, outcome string, links ...graphhistory.ActionLink) gr
 	return graphhistory.ActionRun{
 		Environment: k.env, RunID: id, PluginID: "kubernetes", ActionID: "drain",
 		DescriptorDigest: strings.Repeat("a", digestHexBytes), ParamsHash: strings.Repeat("b", digestHexBytes),
-		ActorKind: "agent", SessionLabel: "a1234bcd", Outcome: outcome, RetryOf: "", ParentID: "",
-		Started: stamp, Finished: stamp, Admitted: "", Incomplete: false, Links: links,
+		ActorKind: "agent", SessionLabel: "a1234bcd", Origin: nil, Outcome: outcome, RetryOf: "", ParentID: "",
+		Started: stamp, Finished: stamp, Admitted: "", Recorded: "", Incomplete: false, Links: links,
 	}
 }
 
@@ -110,6 +110,37 @@ func sentenceActionAttempt(t T, harness Harness) {
 	k.must("record an unlinked attempt", k.recordAction(unlinked))
 	k.pass()
 	k.wantActions(query, run.RunID)
+}
+
+func sentenceActionOrigin(t T, harness Harness) {
+	k := start(t, harness)
+	pop := k.pop("objects")
+	target := targetLink(pop, "item", "item-uid")
+	query := actionQuery(target, pop)
+	run := k.actionRun("fix-run", "succeeded", target)
+	run.PluginID, run.ActionID = "fixture-plugin", "repair"
+	run.ActorKind, run.SessionLabel = "automation", "grant-00"
+	want := graphhistory.ActionOrigin{
+		Kind: "fix", CheckID: "fixture-check", CheckVersion: "1", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("c", len(run.DescriptorDigest)), OfRun: "",
+	}
+	run.Origin = new(want)
+	k.must("record a fix", k.recordAction(run))
+	run.Origin.FixID = "changed"
+	k.pass()
+	got := k.wantActions(query, run.RunID).Runs[0]
+	if got.Origin == nil || *got.Origin != want || got.ActorKind != run.ActorKind || got.SessionLabel != run.SessionLabel {
+		t.Fatalf("a fix lost its origin or automation grant: %+v", got)
+	}
+	got.Origin.CheckID = "changed"
+	run.Origin = &want
+	k.must("repeat the original fix", k.recordAction(run))
+	run.RunID = "bad-origin"
+	run.Origin.Kind = "rollback" // A rollback must name the run it undoes.
+	if err := k.recordAction(run); !errors.Is(err, graphhistory.ErrInvalid) {
+		t.Fatalf("record with an invalid origin: got %v, want ErrInvalid", err)
+	}
+	k.wantActions(query, "fix-run")
 }
 
 func sentenceActionIsolation(t T, harness Harness) {

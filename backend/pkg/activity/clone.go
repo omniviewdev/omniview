@@ -3,10 +3,18 @@ package activity
 import (
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+func cloneOrigin(origin *access.Origin) *access.Origin {
+	if origin == nil {
+		return nil
+	}
+	return new(*origin)
+}
 
 func cloneRecord(record sdk.Record) sdk.Record {
 	return cloneProjectedRecord(record, false)
@@ -68,16 +76,19 @@ const (
 func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Principal, who audience) Record {
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
-		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil,
+		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil, Origin: cloneOrigin(stored.Origin),
 		RetryRootID: "", Attempt: 0, RetryEligible: false, RetrySuperseded: false, TypeTarget: nil,
 		BatchSize: 0, BatchChild: false, BatchSkipped: false,
 	}
+	if out.Origin != nil {
+		out.Origin.EvidenceHash = ""
+	}
 	if actor := stored.Actor; actor != nil {
 		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
-		// The label of a session is shown to a person at a window of the host, in the reply to that window's own call, and to no other viewer and in no event: with an action
-		// run's own identifier it is what links an agent session to the resource it acted on, and a window that is not the host's is shown the runs of actions without it.
-		if who == asReply && actor.Kind == actorAgent && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
-			out.Actor.SessionLabel = actor.SessionID[:8]
+		// Only a reply to the host's own window names the agent session or automation grant.
+		// A change event can be heard by other windows and sockets.
+		if who == asReply && actor.SessionID != "" && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
+			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
 		}
 	}
 	if meta := stored.NativeAction; meta != nil {

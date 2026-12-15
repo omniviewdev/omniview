@@ -118,6 +118,11 @@ func (r *Reference) RecordActionRun(ctx context.Context, run graphhistory.Action
 		return nil
 	}
 	run.Links = slices.Clone(run.Links)
+	if r.is(mutActionLosesOrigin) {
+		run.Origin = nil
+	} else if run.Origin != nil {
+		run.Origin = new(*run.Origin)
+	}
 	stamp := r.tickLocked()
 	r.actions.runs[run.RunID] = &recordedRun{run: run, admitted: admitted, finished: finished, recorded: stamp}
 	var changed []graphhistory.Population
@@ -276,6 +281,9 @@ func (r *Reference) pageActionRuns(query graphhistory.ActionRunsQuery, matching 
 func (r *Reference) projectActionRun(record *recordedRun, matches func(graphhistory.ActionLink) bool) graphhistory.ActionRun {
 	projected := record.run
 	projected.Recorded = instant(record.recorded)
+	if projected.Origin != nil {
+		projected.Origin = new(*projected.Origin)
+	}
 	if r.is(mutActionLeakyLinks) {
 		projected.Links = slices.Clone(projected.Links)
 		return projected

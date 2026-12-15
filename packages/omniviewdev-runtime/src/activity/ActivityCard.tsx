@@ -62,10 +62,9 @@ export function ActivityCard({
   const [copyStatus, setCopyStatus] = React.useState('');
   const [presentationError, setPresentationError] = React.useState('');
   const { actor, presentation, visibility } = record;
-  // The host tells a window which session of an agent started the work only when the window is the host's own: for any other it leaves the label out, and the card names the actor alone.
-  const session = actor?.kind === 'agent' && actor.sessionLabel !== undefined && actor.sessionLabel !== '' ? ` · Session ${actor.sessionLabel}` : '';
-  const actorLabel = actor?.kind === 'agent' ? `Agent${session}`
-    : actor?.kind === 'you' ? 'You' : undefined;
+  const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
+    : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
+      : actor?.kind === 'you' ? 'You' : undefined;
   const canAnimateProgress = record.task
     ? record.task.state === 'starting' || record.task.state === 'running'
     : record.alert

@@ -4,8 +4,26 @@ import (
 	"context"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
+
+// Origin identifies the finding behind a fix or rollback. Only a rollback names an earlier run.
+// The host supplies the origin independently of both the caller's identity and the action input.
+type Origin struct {
+	Kind         string `json:"kind"`
+	CheckID      string `json:"checkID"`
+	CheckVersion string `json:"checkVersion"`
+	FindingID    string `json:"findingID"`
+	FixID        string `json:"fixID"`
+	EvidenceHash string `json:"evidenceHash,omitempty"`
+	OfRun        string `json:"ofRun,omitempty"`
+}
+
+// Validate applies the journal's bounds before a run is admitted.
+func (o Origin) Validate() error {
+	return graphhistory.ActionOrigin(o).Validate()
+}
 
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind

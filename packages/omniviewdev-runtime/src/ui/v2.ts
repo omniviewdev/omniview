@@ -99,6 +99,7 @@ export type {
   ActionConfirmation,
   ActionDescriptor,
   ActionEffect,
+  ActionOrigin,
   ActionPresentation,
   ActionScalar,
   ActionScope,

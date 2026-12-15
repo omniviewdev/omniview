@@ -148,8 +148,11 @@ func (g *GraphIngest) BindActionRun(ctx context.Context, start actions.RunStart)
 		Environment: bound.environment, RunID: start.RunID, PluginID: bound.held.key.pluginID, ActionID: request.Action,
 		DescriptorDigest: start.DescriptorDigest, ParamsHash: start.ParamsHash, ActorKind: start.ActorKind, SessionLabel: start.SessionLabel,
 		RetryOf: start.RetryOf, ParentID: start.ParentID, Started: graphhistory.InstantOf(start.Started), Admitted: g.sink.Clock(),
-		Outcome: "", Finished: "", Links: nil,
+		Outcome: "", Finished: "", Links: nil, Origin: nil,
 		Incomplete: request.TypeTarget == nil && request.Reference.Incarnation != nil && intended.Role == "",
+	}
+	if start.Origin != nil {
+		run.Origin = new(graphhistory.ActionOrigin(*start.Origin))
 	}
 	bytes, err := graphActionHeaderBytes(run)
 	if err != nil {

@@ -10,6 +10,17 @@ import styles from './Page.module.css';
 const words = HISTORY.actions;
 const roles = { succeeded: 'healthy', failed: 'error', cancelled: 'stopped', denied: 'error', unknown: 'attention', skipped: 'stopped' } as const satisfies Record<GraphActionRun['outcome'], StatusRole>;
 
+function actorMark(run: GraphActionRun): string {
+  switch (run.actorKind) {
+    case 'person': return words.person;
+    case 'agent': return words.agent(run.sessionLabel);
+    case 'automation': return words.automation(run.sessionLabel);
+  }
+
+  // A newer host can send a kind this renderer does not yet know.
+  return words.unknownActor;
+}
+
 function rowOf(run: GraphActionRun, say: Say): ListRow {
   const uncertain = run.disposition === 'uncertain';
   const relation = run.role === 'target' ? words.target : uncertain ? words.uncertain : words.affected;
@@ -18,7 +29,7 @@ function rowOf(run: GraphActionRun, say: Say): ListRow {
     title: <Text selectable data-ov-prose="data">{run.actionID}</Text>,
     detail: (
       <span className={styles.actionFacts}>
-        <span>{run.actorKind === 'agent' ? words.agent(run.sessionLabel) : words.person}</span>
+        <span>{actorMark(run)}</span>
         <span>{words.finished(say.moment(run.finished))}</span>
         <Chip size="small" tone={uncertain ? 'warning' : 'neutral'}>{relation}</Chip>
         {run.incomplete ? <Chip size="small" tone="warning">{words.incomplete}</Chip> : null}

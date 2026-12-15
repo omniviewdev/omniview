@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,9 +43,11 @@ type ActionRun struct {
 	DescriptorDigest string `json:"descriptorDigest"`
 	// ParamsHash is a keyed digest of canonical, safe parameters, in lowercase hexadecimal.
 	ParamsHash string `json:"paramsHash"`
-	// ActorKind is person or agent. Only agent has a SessionLabel, an eight-character short label.
-	ActorKind    string `json:"actorKind"`
-	SessionLabel string `json:"sessionLabel"`
+	// ActorKind is person, agent or automation. Only agents and automations have a SessionLabel:
+	// the first eight characters of the session or grant ID, respectively.
+	ActorKind    string        `json:"actorKind"`
+	SessionLabel string        `json:"sessionLabel"`
+	Origin       *ActionOrigin `json:"origin,omitempty"`
 	// Outcome is succeeded, failed, cancelled, denied, unknown, or skipped.
 	Outcome  string  `json:"outcome"`
 	RetryOf  string  `json:"retryOf"`
@@ -68,6 +71,53 @@ type ActionRun struct {
 	// Incomplete means the run does not have complete affected-resource evidence.
 	Incomplete bool         `json:"incomplete"`
 	Links      []ActionLink `json:"links"`
+}
+
+// ActionOrigin identifies the check, finding and fix that prompted a run. OfRun names the run
+// being undone and is present only for a rollback. No raw evidence is recorded.
+type ActionOrigin struct {
+	Kind         string `json:"kind"`
+	CheckID      string `json:"checkId"`
+	CheckVersion string `json:"checkVersion"`
+	FindingID    string `json:"findingId"`
+	FixID        string `json:"fixId"`
+	EvidenceHash string `json:"evidenceHash"`
+	OfRun        string `json:"ofRun,omitempty"`
+}
+
+// Validate checks the complete origin, including the evidence digest.
+func (o ActionOrigin) Validate() error {
+	const (
+		idBytes      = 128
+		versionBytes = 32
+		runBytes     = 64
+	)
+	switch o.Kind {
+	case "fix":
+		if o.OfRun != "" {
+			return invalidActionRun("a fix cannot name a run to undo")
+		}
+	case "rollback":
+		if !validOriginText(o.OfRun, runBytes) {
+			return invalidActionRun("a rollback needs a run to undo")
+		}
+	default:
+		return invalidActionRun("invalid action origin kind")
+	}
+	if !validOriginText(o.CheckID, idBytes) || !validOriginText(o.CheckVersion, versionBytes) ||
+		!validOriginText(o.FindingID, idBytes) || !validOriginText(o.FixID, idBytes) {
+		return invalidActionRun("invalid action origin identity")
+	}
+	if len(o.EvidenceHash) != actionDigestHexBytes || strings.IndexFunc(o.EvidenceHash, func(r rune) bool {
+		return !unicode.Is(unicode.ASCII_Hex_Digit, r)
+	}) >= 0 {
+		return invalidActionRun("invalid action origin evidence hash")
+	}
+	return nil
+}
+
+func validOriginText(text string, limit int) bool {
+	return text != "" && len(text) <= limit && utf8.ValidString(text) && strings.IndexFunc(text, unicode.IsControl) < 0
 }
 
 // ActionLink relates an attempt to one exact resource identity. An empty incarnation names an
@@ -157,8 +207,17 @@ func (r *ActionRun) validateMetadata() error {
 		if !validSessionLabel(r.SessionLabel) {
 			return invalidActionRun("an agent needs a short session label")
 		}
+	case "automation":
+		if !validSessionLabel(r.SessionLabel) {
+			return invalidActionRun("an automation needs a short grant label")
+		}
 	default:
 		return invalidActionRun("invalid action run actor")
+	}
+	if r.Origin != nil {
+		if err := r.Origin.Validate(); err != nil {
+			return err
+		}
 	}
 	switch r.Outcome {
 	case "succeeded", "failed", "cancelled", "denied", "unknown", "skipped":
@@ -249,8 +308,9 @@ func (link ActionLink) validate(environment Environment) error {
 
 // Count the compact JSON encoding without allocating it again in the sink and in the reader.
 const (
-	actionRunJSONBase  = len(`{"environment":"","runId":"","pluginId":"","actionId":"","descriptorDigest":"","paramsHash":"","actorKind":"","sessionLabel":"","outcome":"","retryOf":"","parentId":"","started":"","finished":"","incomplete":false,"links":[]}`)
-	actionLinkJSONBase = len(`{"node":{"environment":"","type":"","scope":"","name":""},"incarnation":"","role":"","disposition":""}`)
+	actionRunJSONBase    = len(`{"environment":"","runId":"","pluginId":"","actionId":"","descriptorDigest":"","paramsHash":"","actorKind":"","sessionLabel":"","outcome":"","retryOf":"","parentId":"","started":"","finished":"","incomplete":false,"links":[]}`)
+	actionOriginJSONBase = len(`,"origin":{"kind":"","checkId":"","checkVersion":"","findingId":"","fixId":"","evidenceHash":""}`)
+	actionLinkJSONBase   = len(`{"node":{"environment":"","type":"","scope":"","name":""},"incarnation":"","role":"","disposition":""}`)
 )
 
 func (r *ActionRun) jsonBaseBytes() int {
@@ -258,6 +318,13 @@ func (r *ActionRun) jsonBaseBytes() int {
 		jsonStringBytes(r.PluginID) + jsonStringBytes(r.ActionID) + jsonStringBytes(r.RetryOf) + jsonStringBytes(r.ParentID) +
 		len(r.DescriptorDigest) + len(r.ParamsHash) + len(r.ActorKind) + len(r.SessionLabel) + len(r.Outcome) +
 		len(r.Started) + len(r.Finished)
+	if o := r.Origin; o != nil {
+		size += actionOriginJSONBase + len(o.Kind) + jsonStringBytes(o.CheckID) + jsonStringBytes(o.CheckVersion) +
+			jsonStringBytes(o.FindingID) + jsonStringBytes(o.FixID) + len(o.EvidenceHash)
+		if o.OfRun != "" {
+			size += len(`,"ofRun":""`) + jsonStringBytes(o.OfRun)
+		}
+	}
 	if !r.Admitted.IsZero() {
 		size += len(`,"admitted":""`) + len(r.Admitted)
 	}
