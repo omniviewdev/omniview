@@ -26,11 +26,10 @@ func ingestErrorCode(err error) string {
 
 func TestIngestSaysWhatItRecordsOfAConnection(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	selector := &resourcev2.RelationshipExtractor{Method: "labelSelector", FieldPath: "spec.selector", LabelSelector: nil}
 	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
 		"pods": {
 			ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName")),
-			ingestDeclared(resourcev2.RelSelects, "nodes", resourcev2.EdgeOutgoing, selector),
+			ingestDeclared(resourcev2.RelSelects, "nodes", resourcev2.EdgeOutgoing, nil),
 		},
 	})
 	assert.Equal(t, &GraphHistoryRecording{Connected: false, Environment: false, Types: []GraphHistoryRecordedType{}, UnrecordedRelationships: []string{}},
@@ -58,7 +57,7 @@ func TestIngestSaysWhatItRecordsOfAConnection(t *testing.T) {
 		{Type: "nodes", State: GraphHistoryTypeRecording, Details: GraphHistoryDetailsUndeclared},
 		{Type: "pods", State: GraphHistoryTypeRecording, Details: GraphHistoryDetailsUndeclared},
 	}, recording.Types, "the plugin of this connection declares facts and the tracking of none of them")
-	assert.Equal(t, []string{"selects"}, recording.UnrecordedRelationships, "a selector is not recorded, and the window is told which relationship that leaves out")
+	assert.Equal(t, []string{"selects"}, recording.UnrecordedRelationships, "a declaration that leaves resolution to its plugin is not recorded, and the window is told which relationship that leaves out")
 }
 
 func TestIngestSaysWhichRecordedTypesCanNeverBeComplete(t *testing.T) {

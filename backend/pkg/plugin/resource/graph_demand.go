@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
@@ -232,6 +233,7 @@ func (s *GraphService) newDemand(ctx context.Context, request HostGraphObservati
 		}
 		demand.declarations[descriptor.Type] = declarations
 	}
+	demand.declarations, _ = graphextract.Admit(request.PluginID, demand.declarations)
 	if err := s.ctrl.currentGeneration(ctx, request.PluginID, generation); err != nil {
 		return nil, err
 	}
@@ -362,9 +364,7 @@ func (d *graphDemand) expand(ctx context.Context, nodes []graph.GraphNode, direc
 					}
 					continue
 				}
-				switch declaration.Extractor.Method {
-				case "fieldPath", "labelSelector", "labelSelectorObject":
-				default:
+				if !declaration.Extractor.Method.Valid() {
 					return resourcev2.NewError("UNSUPPORTED", "Graph declaration extractor is not supported.")
 				}
 				d.computed = true

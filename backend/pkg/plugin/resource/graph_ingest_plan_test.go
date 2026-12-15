@@ -9,9 +9,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// ingestEdgesOf reads the edges that the declarations of a type find in the body of a member.
+func ingestEdgesOf(typ *ingestType, body string) []graphhistory.Edge {
+	return typ.reader.Read("env-1", graphextract.Member{Body: []byte(body)}, nil, maxGraphIngestEdges).Edges
+}
 
 // Invented types: a cluster of acme things. The names say what the plan has to do, not what a real plugin calls them.
 
@@ -87,7 +93,7 @@ func TestIngestPlanRecordsTheTypesOfARecordedRelationshipAndNoOthers(t *testing.
 	assert.Equal(t, "r1", plan.revision)
 	for _, t2 := range plan.types {
 		if t2.typ == "pods" {
-			assert.Len(t, t2.declarations, 2)
+			assert.Len(t, t2.reader.Rules, 2)
 			assert.Equal(t, []ingestFact{{name: "phase", changes: false}}, t2.facts, "the facts a type declares are the only ones recorded, and one whose plugin declares no tracking is kept as last known")
 		}
 	}
@@ -112,27 +118,111 @@ func TestIngestPlanStoresEachRelationshipFromTheEndThatHoldsIt(t *testing.T) {
 	for _, recorded := range plan.types {
 		switch recorded.typ {
 		case "pods":
-			require.Len(t, recorded.declarations, 1)
-			assert.True(t, recorded.declarations[0].inverse, "owns reads from the owner to the owned, and is stored on the owned")
-			assert.Equal(t, resourcev2.RelOwns, recorded.declarations[0].descriptor.Type)
+			require.Len(t, recorded.reader.Rules, 1)
+			assert.Equal(t, graphhistory.SenseInverse, recorded.reader.Rules[0].Sense, "owns reads from the owner to the owned, and is stored on the owned")
+			assert.Equal(t, resourcev2.RelOwns, recorded.reader.Rules[0].Descriptor.Type)
 		case "replicasets":
-			assert.Empty(t, recorded.declarations, "the owner's own declaration is not recorded")
+			assert.Empty(t, recorded.reader.Rules, "the owner's own declaration is not recorded")
 		}
 	}
 	assert.Equal(t, []string{"runs_on"}, plan.unrecorded, "a relationship nothing records is said so")
 }
 
-func TestIngestPlanLeavesSelectorsOutAndSaysSo(t *testing.T) {
+func TestIngestPlanRecordsSelectorsAndLeavesOutWhatThePluginResolves(t *testing.T) {
 	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{ingestTestType("services", "namespace"), ingestTestType("pods", "namespace")}}
-	selector := &resourcev2.RelationshipExtractor{Method: "labelSelector", FieldPath: "spec.selector", LabelSelector: nil}
+	selector := &resourcev2.RelationshipExtractor{Method: resourcev2.MethodLabelSelector, FieldPath: "spec.selector", LabelSelector: nil}
 	declared := map[string][]resourcev2.RelationshipDescriptor{
 		"services": {ingestDeclared(resourcev2.RelSelects, "pods", resourcev2.EdgeOutgoing, selector), ingestDeclared(resourcev2.RelExposes, "pods", resourcev2.EdgeOutgoing, nil)},
 	}
 
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
 
-	assert.Empty(t, plan.types, "no type takes part in a relationship that is recorded")
-	assert.Equal(t, []string{"exposes", "selects"}, plan.unrecorded)
+	assert.Equal(t, []string{"pods", "services"}, ingestTypeTokens(plan), "the type that holds a selector is recorded, and so is the type it selects")
+	for _, recorded := range plan.types {
+		switch recorded.typ {
+		case "services":
+			assert.True(t, recorded.selector, "the service holds a selector")
+			assert.False(t, recorded.candidate)
+			require.Len(t, recorded.reader.Rules, 1)
+			assert.Equal(t, "selects", string(recorded.reader.Rules[0].Descriptor.Type))
+		case "pods":
+			assert.True(t, recorded.candidate, "the pods keep their labels for the selector")
+			assert.False(t, recorded.selector)
+		}
+	}
+	assert.Equal(t, []string{"exposes"}, plan.unrecorded, "a declaration that leaves resolution to its plugin is not recorded, and is said so")
+}
+
+func TestIngestPlanSaysARelationshipIsUnrecordedWhenTheTypeItPointsAtIsNot(t *testing.T) {
+	bare := ingestTestType("pods", "namespace")
+	bare.Environment = nil
+	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{ingestTestType("services", "namespace"), bare}}
+	selector := &resourcev2.RelationshipExtractor{Method: resourcev2.MethodLabelSelector, FieldPath: "spec.selector", LabelSelector: nil}
+	declared := map[string][]resourcev2.RelationshipDescriptor{
+		"services": {
+			ingestDeclared(resourcev2.RelSelects, "pods", resourcev2.EdgeOutgoing, selector),
+			ingestDeclared(resourcev2.RelUses, "pods", resourcev2.EdgeOutgoing, ingestFieldPath("spec.pod")),
+		},
+	}
+
+	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+
+	assert.Equal(t, []string{"services"}, ingestTypeTokens(plan), "the service is recorded: it holds declarations that could be read")
+	assert.Equal(t, []ingestSkip{{typ: "pods", state: GraphHistoryTypeNoEnvironment}}, plan.skipped)
+	assert.Empty(t, plan.types[0].reader.Rules, "and it reads no edge, because the type they point at is not recorded")
+	assert.Equal(t, []string{"selects", "uses"}, plan.unrecorded, "so the plan says that no edge of either is recorded, and not only the state of the type")
+}
+
+func TestIngestPlanRecordsLinksForTheTypesItRecordsAndAddsNoType(t *testing.T) {
+	carrier := ingestTestType("alpha", "namespace")
+	carrier.Links = []string{"owns", "member_of"}
+	bystander := ingestTestType("gamma", "namespace")
+	bystander.Links = []string{"owns", "acme.grants"}
+	elsewhere := ingestTestType("delta", "namespace")
+	elsewhere.Environment = ingestTestEnvironment("uid-other")
+	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{carrier, ingestTestType("beta", "namespace"), bystander, elsewhere}}
+	declared := map[string][]resourcev2.RelationshipDescriptor{
+		"alpha": {ingestDeclared(resourcev2.RelUses, "beta", resourcev2.EdgeOutgoing, ingestFieldPath("spec.to"))},
+		"delta": {ingestDeclared(resourcev2.RelUses, "delta", resourcev2.EdgeOutgoing, ingestFieldPath("spec.to"))},
+	}
+
+	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+
+	assert.Equal(t, []string{"alpha", "beta", "delta"}, ingestTypeTokens(plan), "a type that only carries links is not recorded: links select no type")
+	for _, recorded := range plan.types {
+		switch recorded.typ {
+		case "alpha":
+			assert.Equal(t, []string{"member_of", "owns"}, recorded.reader.Links.Relations)
+			assert.Equal(t, map[string][]string{"alpha": {"namespace"}, "beta": {"namespace"}}, recorded.reader.Links.Targets,
+				"a link may point at the types the plan records in the environment of the carrier, and at no other")
+			assert.True(t, recorded.reads())
+		case "beta":
+			assert.Empty(t, recorded.reader.Links.Relations)
+			assert.Empty(t, recorded.reader.Links.Targets, "a type that declares no relation for its links records none")
+		case "delta":
+			assert.Empty(t, recorded.reader.Links.Relations)
+		}
+	}
+	assert.Equal(t, []string{"acme.grants"}, plan.unrecorded, "a relation that only an unrecorded type carries is said to be unrecorded, and one that a recorded type carries is not")
+}
+
+func TestIngestPlanSaysWhichRelationsOfAPluginItRefuses(t *testing.T) {
+	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{ingestTestType("alpha", "namespace"), ingestTestType("beta", "namespace")}}
+	declared := map[string][]resourcev2.RelationshipDescriptor{
+		"alpha": {
+			ingestDeclared("acme.grants", "beta", resourcev2.EdgeOutgoing, ingestFieldPath("spec.to")),
+			ingestDeclared("other.grants", "beta", resourcev2.EdgeOutgoing, ingestFieldPath("spec.other")),
+		},
+	}
+	admitted, refused := graphextract.Admit("acme", declared)
+
+	plan := planIngest(catalog, admitted, maxGraphIngestTypes)
+	plan.refuse(refused)
+
+	require.Len(t, plan.types, 2)
+	require.Len(t, plan.types[0].reader.Rules, 1, "the relation of the plugin's own is recorded")
+	assert.Equal(t, "acme.grants", string(plan.types[0].reader.Rules[0].Descriptor.Type))
+	assert.Equal(t, []string{"other.grants"}, plan.unrecorded, "the relation of another plugin is refused, and the window is told so")
 }
 
 func TestIngestPlanSkipsTypesItCannotNameAndReportsThem(t *testing.T) {
@@ -180,7 +270,7 @@ func TestIngestPlanCapsTheTypesAndKeepsDeclarersFirst(t *testing.T) {
 	assert.Equal(t, []string{"gamma", "zeta"}, ingestTypeTokens(plan), "the types that hold an edge come before the ones it points at")
 	assert.Equal(t, []ingestSkip{{typ: "alpha", state: GraphHistoryTypeOverLimit}, {typ: "beta", state: GraphHistoryTypeOverLimit}}, plan.skipped)
 	for _, recorded := range plan.types {
-		assert.Empty(t, recorded.declarations, "an edge to a type that is not recorded is not recorded")
+		assert.Empty(t, recorded.reader.Rules, "an edge to a type that is not recorded is not recorded")
 	}
 }
 
@@ -305,21 +395,21 @@ func TestIngestEdgesAreReadFromTheBodyOfTheDeclaringResource(t *testing.T) {
 			pods = recorded
 		}
 	}
-	require.Len(t, pods.declarations, 1)
+	require.Len(t, pods.reader.Rules, 1)
 
-	edges := pods.edgesOf("env-1", []byte(`{"metadata":{"namespace":"shop"},"spec":{"configs":["cfg-b","cfg-a","cfg-a",""]}}`))
+	edges := ingestEdgesOf(&pods, `{"metadata":{"namespace":"shop"},"spec":{"configs":["cfg-b","cfg-a","cfg-a",""]}}`)
 
 	require.Len(t, edges, 2, "the same target named twice is one edge")
 	assert.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "configmaps", Scope: "namespace=shop", Name: "cfg-a"}, edges[0].Target)
 	assert.Equal(t, graphhistory.Ref{Environment: "env-1", Type: "configmaps", Scope: "namespace=shop", Name: "cfg-b"}, edges[1].Target)
 	assert.Equal(t, "uses", edges[0].Relationship)
 	assert.Equal(t, graphhistory.SenseForward, edges[0].Sense)
-	assert.Equal(t, pods.declarations[0].origin, edges[0].Origin)
+	assert.Equal(t, pods.reader.Rules[0].Origin, edges[0].Origin)
 	assert.Equal(t, "label of uses", edges[0].Label)
 
-	assert.Empty(t, pods.edgesOf("env-1", []byte(`{"spec":{"configs":["cfg-a"]}}`)), "a scope the body does not give names no target")
-	assert.Empty(t, pods.edgesOf("env-1", []byte(`{"metadata":{"namespace":"shop"},"spec":{}}`)), "a body without the field has no edge")
-	assert.Empty(t, pods.edgesOf("env-1", []byte(`{"metadata":{"namespace":"shop"},"spec":{"configs":[1,2]}}`)), "a target that is not text is not a target")
+	assert.Empty(t, ingestEdgesOf(&pods, `{"spec":{"configs":["cfg-a"]}}`), "a scope the body does not give names no target")
+	assert.Empty(t, ingestEdgesOf(&pods, `{"metadata":{"namespace":"shop"},"spec":{}}`), "a body without the field has no edge")
+	assert.Empty(t, ingestEdgesOf(&pods, `{"metadata":{"namespace":"shop"},"spec":{"configs":[1,2]}}`), "a target that is not text is not a target")
 }
 
 func TestIngestOriginsNameADeclarationAndNothingElse(t *testing.T) {
@@ -328,8 +418,8 @@ func TestIngestOriginsNameADeclarationAndNothingElse(t *testing.T) {
 	other := ingestDeclared(resourcev2.RelUses, "configmaps", resourcev2.EdgeOutgoing, ingestFieldPath("spec.envFrom"))
 	otherType := ingestDeclared(resourcev2.RelExposes, "configmaps", resourcev2.EdgeOutgoing, ingestFieldPath("spec.configs"))
 
-	assert.Equal(t, ingestOrigin(first), ingestOrigin(same), "the origin of a declaration is the same every time it is read")
-	assert.NotEqual(t, ingestOrigin(first), ingestOrigin(other), "two declarations of one type to one target are two origins")
-	assert.NotEqual(t, ingestOrigin(first), ingestOrigin(otherType))
-	assert.LessOrEqual(t, len(ingestOrigin(first)), graphhistory.MaxNameBytes)
+	assert.Equal(t, graphextract.Origin(first), graphextract.Origin(same), "the origin of a declaration is the same every time it is read")
+	assert.NotEqual(t, graphextract.Origin(first), graphextract.Origin(other), "two declarations of one type to one target are two origins")
+	assert.NotEqual(t, graphextract.Origin(first), graphextract.Origin(otherType))
+	assert.LessOrEqual(t, len(graphextract.Origin(first)), graphhistory.MaxNameBytes)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -115,7 +116,7 @@ func TestGraph_RemoveEdgesForConnection_SlashInID(t *testing.T) {
 		g.setSelector(
 			node("k8s", conn, "core::v1::Service", "default", "s1"),
 			resource.RelationshipDescriptor{Type: resource.RelSelects, TargetType: "core::v1::Pod"},
-			labelSelector{matchLabels: map[string]string{"app": "web"}},
+			graphextract.MatchLabels(map[string]string{"app": "web"}),
 			TargetBinding{},
 			nil,
 		)

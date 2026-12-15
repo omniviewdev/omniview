@@ -141,6 +141,36 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 		})
 	}
 	slices.SortFunc(recording.Types, func(a, b GraphHistoryRecordedType) int { return cmp.Compare(a.Type, b.Type) })
-	recording.UnrecordedRelationships = append(recording.UnrecordedRelationships, plan.unrecorded...)
+	recording.UnrecordedRelationships = append(recording.UnrecordedRelationships, unrecordedNow(&plan, sources)...)
 	return recording
+}
+
+// unrecordedNow lists, sorted, the relationships of which the host records no edge now: the ones its plan records none of, and the ones
+// it records only by selectors that are not answered yet. A selector is answered when the source of the type it selects follows the
+// type from a listing of the whole of it, which is when the type is recorded (see [ingestSource.status]); until then the history keeps
+// the edges the selector made, and gets none that it would make now.
+func unrecordedNow(plan *ingestPlan, sources map[string]*ingestSource) []string {
+	unrecorded := slices.Clone(plan.unrecorded)
+	answered, waiting := make(map[string]bool), make(map[string]bool)
+	for i := range plan.types {
+		reader := &plan.types[i].reader
+		for _, relation := range reader.Links.Relations {
+			answered[relation] = true
+		}
+		for j := range reader.Rules {
+			rule := &reader.Rules[j]
+			if source := sources[rule.Target]; rule.Selecting() && (source == nil || source.status() != GraphHistoryTypeRecording) {
+				waiting[string(rule.Descriptor.Type)] = true
+			} else {
+				answered[string(rule.Descriptor.Type)] = true
+			}
+		}
+	}
+	for relationship := range waiting {
+		if !answered[relationship] {
+			unrecorded = append(unrecorded, relationship)
+		}
+	}
+	slices.Sort(unrecorded)
+	return unrecorded
 }

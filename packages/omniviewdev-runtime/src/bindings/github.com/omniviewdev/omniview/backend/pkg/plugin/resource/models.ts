@@ -1447,8 +1447,9 @@ export class GraphHistoryRecording {
     "types": GraphHistoryRecordedType[];
 
     /**
-     * UnrecordedRelationships lists the relationship types the plugin declares of which the host records no edge: the ones
-     * that select by labels, and the ones the plugin leaves to its own resolution.
+     * UnrecordedRelationships lists the relationship types the plugin declares of which the host records no edge now: the ones the
+     * plugin leaves to its own resolution, the ones the host refuses (a relation named for another plugin), the ones that point only
+     * at types the host does not record, and the ones that select by labels while the type they select is not recorded yet.
      */
     "unrecordedRelationships": string[];
 

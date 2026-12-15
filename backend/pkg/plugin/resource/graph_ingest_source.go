@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -66,6 +67,12 @@ type ingestSource struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	relist  chan struct{}
+	// revisited wakes the source when members were added to revisits, and revisits are the keys of the members that the index
+	// of the connection says select something else than they were last recorded to: they are recorded again, whether or not
+	// they changed.
+	revisited  chan struct{}
+	revisiting sync.Mutex
+	revisits   map[string]struct{}
 
 	mu         sync.Mutex
 	stopReason graphhistory.ResetReason
@@ -93,6 +100,8 @@ type ingestSource struct {
 	failures int
 	// leftOut counts the members that a pass could not name to the history, and left out.
 	leftOut int
+	// cut counts the edges that a pass left out because a member holds no more than maxGraphIngestEdges.
+	cut int
 }
 
 func newIngestSource(conn *ingestConnection, t ingestType, environment graphhistory.Environment, revision string, retired []string) *ingestSource {
@@ -110,10 +119,62 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 	slices.Sort(claimed)
 	return &ingestSource{
 		conn: conn, typ: t, env: environment, revision: revision, origins: origins, claimed: claimed, ctx: ctx, cancel: cancel,
-		done: make(chan struct{}), relist: make(chan struct{}, 1), mu: sync.Mutex{}, stopReason: "",
+		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
-		refused: atomic.Bool{},
+		refused: atomic.Bool{}, cut: 0,
+	}
+}
+
+// revisit says that the members the holders name select something else than they were recorded to, and are to be recorded again.
+// It never waits.
+func (s *ingestSource) revisit(holders []graphextract.Holder) {
+	s.revisiting.Lock()
+	if s.revisits == nil {
+		s.revisits = make(map[string]struct{}, len(holders))
+	}
+	for _, holder := range holders {
+		s.revisits[holder.Key] = struct{}{}
+	}
+	s.revisiting.Unlock()
+	select {
+	case s.revisited <- struct{}{}:
+	default:
+	}
+}
+
+// takeRevisits returns the keys of the members that are to be recorded again, and forgets them.
+func (s *ingestSource) takeRevisits() map[string]struct{} {
+	s.revisiting.Lock()
+	defer s.revisiting.Unlock()
+	taken := s.revisits
+	s.revisits = nil
+	return taken
+}
+
+// withRevisits adds the members that are to be recorded again to the keys of the members that changed, each once.
+func (s *ingestSource) withRevisits(keys []string) []string {
+	revisits := s.takeRevisits()
+	for _, key := range keys {
+		delete(revisits, key)
+	}
+	return append(keys, slices.Sorted(maps.Keys(revisits))...)
+}
+
+// forgetIndex drops what the index of the connection holds for the type, as the source of the type ends.
+func (s *ingestSource) forgetIndex() {
+	if s.typ.indexed() {
+		s.conn.index.Forget(s.typ.typ)
+	}
+}
+
+// uncover says that the source no longer vouches for the members of its type that the index of the connection holds: it does not
+// observe the type, or its session lists only part of it, so that a member may be gone that the index still holds, or be there and
+// unknown to it. A selector that selects among them is answered by none, and claims none of its edges, until the type is listed
+// again: the history keeps what it holds of them. It marks no holder, because a holder that was recorded again now would say nothing.
+func (s *ingestSource) uncover() {
+	if s.typ.candidate {
+		s.conn.index.Cover(s.typ.typ, graphextract.Coverage{All: false, Scopes: nil})
 	}
 }
 
@@ -299,6 +360,7 @@ func (s *ingestSource) run() {
 	defer g.work.Done()
 	defer g.stateChangedOf(s.conn.key)
 	defer close(s.done)
+	defer s.forgetIndex()
 	for {
 		interest, err := s.acquire()
 		if err == nil {
@@ -383,6 +445,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			return passErr
 		})
 		s.reportLeftOut()
+		s.conn.dispatch()
 		var wait <-chan time.Time
 		switch {
 		case errors.Is(err, errIngestRelist):
@@ -410,6 +473,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			return s.ctx.Err()
 		case <-s.relist:
 			s.baseline = false
+		case <-s.revisited:
 		case <-wait:
 		case _, open := <-changed:
 			if !open {
@@ -451,7 +515,9 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	if s.baseline && coverage.state != readCoverageComplete && s.listedWhole() {
 		// The session now says that it lists only part of the type, as a plugin reports a credential that lost access. What the
 		// connection reads of the type rested on a listing that was whole and is not any more: the source observes none of it, and
-		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing.
+		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing. The index goes
+		// first, so that whoever finds the type incomplete finds no selector answered from it.
+		s.uncover()
 		s.listingTaken(s.requested(), nil, false)
 	}
 	if s.baseline {
@@ -536,6 +602,11 @@ func (l *ingestListing) end(complete bool) error {
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
 	asked := s.requested()
+	// A listing reads every member, so the members that were to be recorded again are recorded by it.
+	s.takeRevisits()
+	if s.typ.indexed() {
+		s.conn.index.Begin(s.typ.typ)
+	}
 	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert)}
 	next := make(map[string]ingestMember, len(s.members))
 	complete := exhaustive && s.typ.scopes.mode != ingestScopeMember
@@ -580,8 +651,25 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 	if whole {
 		units = slices.Sorted(maps.Keys(listing.begun))
 	}
+	if s.typ.indexed() {
+		s.conn.index.End(s.typ.typ)
+		s.conn.index.Cover(s.typ.typ, s.coverage(units))
+	}
 	s.listingTaken(asked, units, whole)
 	return nil
+}
+
+// coverage says in which scopes of its type the source holds every member now, which is what selectors of other types are
+// answered by: the whole type when it was listed whole and written whole, the scopes of the listing when the type is written by
+// scope, and none when the listing was partial.
+func (s *ingestSource) coverage(units []string) graphextract.Coverage {
+	switch {
+	case units == nil:
+		return graphextract.Coverage{All: false, Scopes: nil}
+	case s.typ.scopes.mode == ingestScopeWhole:
+		return graphextract.Coverage{All: true, Scopes: nil}
+	}
+	return graphextract.Coverage{All: false, Scopes: units}
 }
 
 // ingestProjected is what the source makes of a member to send it.
@@ -607,6 +695,9 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 		s.leftOut++
 		return none, false, nil
 	}
+	if s.typ.candidate {
+		s.conn.index.Put(graphextract.Candidate{Type: s.typ.typ, Scope: upsert.Scope, Name: upsert.Name, Labels: member.labels()})
+	}
 	if err := s.withEdges(&upsert, member); err != nil {
 		return none, false, err
 	}
@@ -627,11 +718,19 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 	if len(s.claimed) == 0 {
 		return nil
 	}
-	if len(s.typ.declarations) == 0 {
+	if !s.typ.reads() {
 		upsert.EdgeOrigins = slices.Clone(s.claimed)
 		return nil
 	}
 	if member.header.coverage.Kind != readCoverageComplete {
+		return nil
+	}
+	read := graphextract.Member{Holder: graphextract.Holder{Type: s.typ.typ, Key: member.header.key}, Provider: member.header.reference.Address.Provider, Body: nil, Links: nil}
+	if member.facts != nil {
+		read.Links = member.facts.Links()
+	}
+	if len(s.typ.reader.Rules) == 0 {
+		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
 		return nil
 	}
 	raw, err := s.conn.ingest.ctrl.ingestBody(member)
@@ -639,13 +738,19 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 		return err
 	}
 	if err == nil {
-		s.typ.attach(upsert, s.env, raw, s.claimed)
+		read.Body = raw
+		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
 	}
 	return nil
 }
 
-// reportLeftOut says, once for a pass, how many members it could not name to the history.
+// reportLeftOut says, once for a pass, how many members it could not name to the history, and how many edges it left out.
 func (s *ingestSource) reportLeftOut() {
+	if s.cut > 0 {
+		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the edges of resources that hold more than it records", "pluginID", s.conn.key.pluginID,
+			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut, "limit", maxGraphIngestEdges)
+		s.cut = 0
+	}
 	if s.leftOut == 0 {
 		return
 	}
@@ -678,7 +783,7 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 		return err
 	}
 	updates := make(map[string]*ingestUpdate)
-	if err = s.collectUpserts(ctx, snapshot, upserted, updates); err != nil {
+	if err = s.collectUpserts(ctx, snapshot, s.withRevisits(upserted), updates); err != nil {
 		return err
 	}
 	s.collectRemoves(removed, updates)
@@ -771,6 +876,12 @@ func (s *ingestSource) collectRemoves(keys []string, updates map[string]*ingestU
 			continue
 		}
 		delete(s.members, key)
+		if s.typ.candidate {
+			s.conn.index.Remove(s.typ.typ, held.scope, held.name)
+		}
+		if s.typ.selector {
+			s.conn.index.Release(graphextract.Holder{Type: s.typ.typ, Key: key})
+		}
 		unit, listed := s.unitOf(held.scope)
 		if !listed || !s.units[unit] {
 			continue
@@ -794,8 +905,11 @@ func (s *ingestSource) sinkError(err error) error {
 }
 
 // reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a
-// reset ends coverage and no fact, and the resources are still the last state that was seen.
+// reset ends coverage and no fact, and the resources are still the last state that was seen. The index of the connection no longer
+// answers from them (see [ingestSource.uncover]), before the history is told, so that no selector claims what it selects from
+// members that may be gone.
 func (s *ingestSource) reset(reason graphhistory.ResetReason) {
+	s.uncover()
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
 		if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
 			s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))

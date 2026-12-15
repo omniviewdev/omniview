@@ -24,7 +24,7 @@ hosts:
     channel: feature-ui-next
     ref: feature/ui-next
     commit: cc4ef4617
-    plugin_sdk: v0.44.0
+    plugin_sdk: v0.45.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly

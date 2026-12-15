@@ -111,6 +111,27 @@ The host service that the hub replaced, as it was measured before, from `backend
 | `Reads/catalog` | 0.096 (0.086 to 0.118) | 67,259 | 1,406 |
 | `Reads/info` | 0.004 (0.004 to 0.006) | 5,072 | 52 |
 
+## Selector edges (G5)
+
+The ingest records the edges of a selector (a service's `spec.selector`) and records the selecting resource again when the labels of a candidate change. These are what that costs, measured in the same container and with the same flags as the baselines above (a local approximation, 2-CPU container on Apple arm64, median of 5 samples; commit omniview `main` at `6a6b903ba` with the working tree of G5 PR 2). The dataset is one namespace of 500 services and 5,000 pods. In "distinct" each service selects by its own value of `app` and so selects 10 pods, and a relabelled pod moves between two services. In "shared" every service selects by one value of `tier`, which 10 pods carry, and the relabelled pod is one of them, so the change alters all 500 selections. A budget is not set: no read waits for this work, which runs in the source of the selecting type, after the pass that found the change.
+
+| Leaf | ns/op | B/op | allocs/op | What it times |
+| --- | --- | --- | --- | --- |
+| `graphextract` `BenchmarkSelectorChange/indexed/distinct` | 490 | 171 | 4 | `Index.Put` of the relabelled pod and `Index.Drain`: the 2 holders to record again are found |
+| `graphextract` `BenchmarkSelectorChange/scan/distinct` | 26,150 | 7 | 0 | The same answer from a walk over all 500 selectors, which is what a change costs without an index (the live graph's cache is scanned so today) |
+| `graphextract` `BenchmarkSelectorChange/indexed/shared` | 81,316 | 17,120 | 12 | The worst case: 500 holders marked, sorted and drained |
+| `graphextract` `BenchmarkSelectorChange/scan/shared` | 27,754 | 16 | 0 | The walk over 500 selectors, for the same worst case |
+| `graphextract` `BenchmarkSelectorSelect` | 618 | 500 | 5 | One selection that selects 10 of 5,000 pods: the shortest posting of its pair, and the pods in it |
+| `graphextract` `BenchmarkSelectorRelease/remove=500/of=5000` | 65,801 (131.6 per holder) | 0 | 0 | The removal of 500 holders while the index holds 5,000 selections, as a namespace that is deleted does, under the lock every source of the connection shares. A removal reads the selections of its holder and no other. It took 16,792,385 (33,585 per holder) when the index found them by reading all the selections it held |
+| `graphextract` `BenchmarkSelectorRelease/remove=500/of=500` | 63,463 (126.9 per holder) | 0 | 0 | The same 500 holders removed while 500 are held: 1,373,596 before. The cost of a holder is the same at either size, which it was not before (2,747 and 33,585) |
+| `resource` `BenchmarkGraphIngestSelectors/service/distinct` | 3,759 per service | 7,760 per service | 29.5 per service | The edges of one service: the body read, the selection answered by the index, the 10 edges made, the digest |
+| `resource` `BenchmarkGraphIngestSelectors/relabel/distinct` | 7,730 | 15,672 | 62 | One pod relabelled: the holders found and the 2 services recorded again |
+| `resource` `BenchmarkGraphIngestSelectors/relabel/shared` | 1,839,662 | 3,892,459 | 14,748 | The worst case: the 500 services recorded again, which is 500 times what one service costs |
+
+The two `Release` rows were measured before and after the index kept its selections by holder, in one container session with the two builds taking turns (3 rounds of 3 samples, median of 9), with the same flags. The other `graphextract` rows were measured that way too, and none moved by more than 6% (the walks, which do not use the index, moved by up to 3%); the `resource` rows were measured on the build before it, and rest on those.
+
+The index holds, for each candidate, its name and one pointer for each label, and a pair of label key and value once however many candidates carry it. A selector that names no pair (an empty selector, or expressions alone) is tested for every change of its scope, and so is as costly as the walk.
+
 ## Run them
 
 ```sh

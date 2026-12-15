@@ -6,12 +6,12 @@ import (
 	"math"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -139,7 +139,7 @@ func TestIngestProjectionStaysWithinTheBoundsOfTheHistoryWhateverItIsGiven(t *te
 		member := profile.member(t)
 		upsert, held, changing, ok := typ.upsertOf(member)
 		require.True(t, ok, name)
-		typ.attach(&upsert, "env-1", []byte(profile.body), typ.origins())
+		typ.attach(&upsert, "env-1", graphextract.Member{Body: []byte(profile.body)}, nil, typ.origins())
 
 		require.NoError(t, upsert.Validate(), name)
 		assert.Equal(t, profile.name, held.name, name)
@@ -168,30 +168,6 @@ func TestIngestLeavesOutAMemberItCannotNameAndKeepsTheRest(t *testing.T) {
 	}
 	_, _, _, ok := typ.upsertOf(boundsProfile{name: strings.Repeat("x", graphhistory.MaxNameBytes), namespace: longestScope()}.member(t))
 	assert.True(t, ok, "a name and a scope at the bound are held")
-}
-
-func TestIngestEdgeLabelsAreCutAtACharacterNeverPastTheirBoundAndHoldNoControlCharacter(t *testing.T) {
-	euro := "\u20ac" // three bytes
-	for name, test := range map[string]struct{ label, want string }{
-		"a short label is kept":           {"owned by", "owned by"},
-		"the longest label is kept":       {strings.Repeat("l", graphhistory.MaxEdgeLabelBytes), strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)},
-		"one byte more is cut":            {strings.Repeat("l", graphhistory.MaxEdgeLabelBytes+1), strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)},
-		"a label of 4 bounds":             {strings.Repeat("l", 4*graphhistory.MaxEdgeLabelBytes), strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)},
-		"a cut inside a character":        {strings.Repeat(euro, 86), strings.Repeat(euro, 85)},
-		"a label of whole characters":     {strings.Repeat("\u00e9", graphhistory.MaxEdgeLabelBytes/2), strings.Repeat("\u00e9", graphhistory.MaxEdgeLabelBytes/2)},
-		"a label that is not UTF-8":       {"a" + string([]byte{0xff}), ""},
-		"a label with a NUL":              {"a\x00b", ""},
-		"a label with a tab":              {"a\tb", ""},
-		"a label with U+0001":             {"a\x01b", ""},
-		"a label with an escape":          {"\x1b[0m", ""},
-		"a label with DEL":                {"a\x7fb", ""},
-		"a label past the bound of names": {strings.Repeat("l", graphhistory.MaxNameBytes+1), strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)},
-	} {
-		got := edgeLabel(test.label)
-		assert.Equal(t, test.want, got, name)
-		assert.True(t, utf8.ValidString(got), name)
-		assert.LessOrEqual(t, len(got), graphhistory.MaxEdgeLabelBytes, name)
-	}
 }
 
 func TestIngestFingerprintsAreSpecsTheHistoryResolves(t *testing.T) {
@@ -281,8 +257,8 @@ func TestIngestOriginsAreBoundedAndEachUpsertHasItsOwnList(t *testing.T) {
 
 	first := graphhistory.Upsert{Name: "a"}
 	second := graphhistory.Upsert{Name: "b"}
-	typ.attach(&first, "env-1", []byte(`{}`), source.claimed)
-	typ.attach(&second, "env-1", []byte(`{}`), source.claimed)
+	typ.attach(&first, "env-1", graphextract.Member{Body: []byte(`{}`)}, nil, source.claimed)
+	typ.attach(&second, "env-1", graphextract.Member{Body: []byte(`{}`)}, nil, source.claimed)
 	require.NotEmpty(t, first.EdgeOrigins)
 	first.EdgeOrigins[0] = "changed in place by a sink"
 	assert.NotEqual(t, first.EdgeOrigins[0], second.EdgeOrigins[0], "a sink may repair the list it is given in place, so no two upserts share one")

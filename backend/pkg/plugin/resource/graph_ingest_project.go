@@ -10,9 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -90,17 +89,6 @@ func clampText(text string, limit int) string {
 		cut--
 	}
 	return text[:cut]
-}
-
-// edgeLabel returns the label a declaration gives its edges as the history can hold it: at most the bound of a label of an edge, and
-// none when it is not valid text or holds a control character ([graphhistory.ValidLabelValue]), which the words a person reads for
-// an edge never need.
-func edgeLabel(text string) string {
-	label := clampText(text, graphhistory.MaxEdgeLabelBytes)
-	if !graphhistory.ValidLabelValue(label) {
-		return ""
-	}
-	return label
 }
 
 // ingestLabelKind says what the history records of a label of a member.
@@ -313,99 +301,32 @@ func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 	return ingestDigest(sum[:graphIngestDigestBytes])
 }
 
-// targetScope is the scope of the targets of a declaration read from the body of the declaring resource: its literal
-// entries and the ones its extractors read. It reports false when they do not name the identity of the target type.
-func (d ingestDeclaration) targetScope(raw []byte) ([]graphhistory.ScopeEntry, bool) {
-	scope := make([]graphhistory.ScopeEntry, 0, len(d.descriptor.TargetScope)+len(d.descriptor.ScopeExtractors))
-	dimensions := make([]string, 0, cap(scope))
-	for _, entry := range d.descriptor.TargetScope {
-		scope = append(scope, graphhistory.ScopeEntry{Dimension: entry.Dimension, Value: entry.Value})
-		dimensions = append(dimensions, entry.Dimension)
-	}
-	for _, extractor := range d.descriptor.ScopeExtractors {
-		value := gjson.GetBytes(raw, extractor.FieldPath)
-		if !value.Exists() || value.Type != gjson.String {
-			return nil, false
-		}
-		scope = append(scope, graphhistory.ScopeEntry{Dimension: extractor.Dimension, Value: value.String()})
-		dimensions = append(dimensions, extractor.Dimension)
-	}
-	slices.Sort(dimensions)
-	return scope, slices.Equal(dimensions, d.targetIdentity)
+// reads says that the members of the type hold edges the extractor reads: it has a recorded declaration, or links it may carry.
+func (t *ingestType) reads() bool {
+	return len(t.reader.Rules) > 0 || len(t.reader.Links.Relations) > 0
 }
 
-// graphEdgeSense is the sense of the edges that a declaration makes. The plugin SDK declares a relationship outgoing, which reads from the declaring
-// resource, or incoming, which reads from its target, and has none that reads both ways, so the host sends the two senses that it has and no more.
-func graphEdgeSense(inverse bool) graphhistory.Sense {
-	if inverse {
-		return graphhistory.SenseInverse
-	}
-	return graphhistory.SenseForward
-}
-
-// edges reads the references of a declaration from the body of a resource of the environment: the resources of the
-// same environment it points at.
-func (d ingestDeclaration) edges(environment graphhistory.Environment, raw []byte) []graphhistory.Edge {
-	field := gjson.GetBytes(raw, d.descriptor.Extractor.FieldPath)
-	if !field.Exists() {
+// labels returns the labels of a member, none when its plugin gave no metadata.
+func (m *sourceMember) labels() map[string]string {
+	if m.metadata == nil {
 		return nil
 	}
-	var names []string
-	switch {
-	case field.IsArray():
-		field.ForEach(func(_, value gjson.Result) bool {
-			if value.Type == gjson.String && value.String() != "" {
-				names = append(names, value.String())
-			}
-			return true
-		})
-	case field.Type == gjson.String && field.String() != "":
-		names = []string{field.String()}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	scope, ok := d.targetScope(raw)
-	if !ok {
-		return nil
-	}
-	key := graphhistory.ScopeKey(scope)
-	label := edgeLabel(d.descriptor.Label)
-	edges := make([]graphhistory.Edge, 0, len(names))
-	for _, name := range names {
-		target := graphhistory.Ref{Environment: environment, Type: d.descriptor.TargetType, Scope: key, Name: name}
-		if target.Validate() != nil {
-			continue
-		}
-		edges = append(edges, graphhistory.Edge{Relationship: string(d.descriptor.Type), Sense: graphEdgeSense(d.inverse), Label: label, Target: target, Origin: d.origin})
-	}
-	return edges
+	return m.metadata.Labels
 }
 
-// edgesOf reads the edges of the declarations of the type from the body of a member, once each, at most the history
-// keeps for one resource.
-func (t *ingestType) edgesOf(environment graphhistory.Environment, raw []byte) []graphhistory.Edge {
-	var edges []graphhistory.Edge
-	for _, declaration := range t.declarations {
-		edges = append(edges, declaration.edges(environment, raw)...)
-	}
-	slices.SortFunc(edges, func(a, b graphhistory.Edge) int {
-		return cmp.Or(cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Target.Scope, b.Target.Scope), cmp.Compare(a.Target.Name, b.Target.Name))
-	})
-	edges = slices.CompactFunc(edges, func(a, b graphhistory.Edge) bool { return a.Origin == b.Origin && a.Target == b.Target })
-	if len(edges) > maxGraphIngestEdges {
-		edges = edges[:maxGraphIngestEdges]
-	}
-	return edges
-}
-
-// attach completes the upsert of a member with the edges its type's declarations read from its body, and lists the origins
-// the source claims: the declarations of the type, and the ones dropped since, whether or not an edge of them is found, so
-// that an edge a declaration no longer yields closes. The list is the upsert's own, because a sink may repair what it is
-// given in place.
-func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, raw []byte, claimed []string) {
-	upsert.Edges = t.edgesOf(environment, raw)
+// attach completes the upsert of a member with the edges it holds, and lists the origins the source claims: the origins of the
+// type, and the ones dropped since, whether or not an edge of them is found, so that an edge a declaration no longer yields
+// closes. A selector that the index cannot answer yet is not claimed: the history knows nothing of what it selects, which is not
+// that it selects nothing. The list is the upsert's own, because a sink may repair what it is given in place. It returns how many
+// edges the member holds more than the history keeps for one resource, which are left out.
+func (t *ingestType) attach(upsert *graphhistory.Upsert, environment graphhistory.Environment, member graphextract.Member, index *graphextract.Index, claimed []string) int {
+	result := t.reader.Read(environment, member, index, maxGraphIngestEdges)
+	upsert.Edges = result.Edges
 	upsert.EdgeOrigins = slices.Clone(claimed)
+	if len(result.Unclaimed) > 0 {
+		upsert.EdgeOrigins = slices.DeleteFunc(upsert.EdgeOrigins, func(origin string) bool { return slices.Contains(result.Unclaimed, origin) })
+	}
+	return result.Cut
 }
 
 // ingestBody decodes the body of a member to the JSON the extractors read, and charges the decoding to the graph's
