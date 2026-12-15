@@ -1,5 +1,5 @@
-# Installs the Windows setup silently, checks what it installed, performs the swap the
-# in-app updater performs, then uninstalls and checks that everything is gone.
+# Installs the Windows setup silently, checks what it installed, runs the in-app updater's
+# helper against the installed copy, then uninstalls and checks that everything is gone.
 # Run it on a disposable Windows runner, as the user who will own the install:
 #   pwsh build/windows/installer/smoke.ps1 <setup.exe> <the Omniview.exe it should install>
 param(
@@ -37,15 +37,35 @@ if ($entry.InstallLocation -ne $dir) { Fail "InstallLocation is '$($entry.Instal
 if ($entry.QuietUninstallString -ne "`"$uninstaller`" /S") { Fail "QuietUninstallString is '$($entry.QuietUninstallString)'" }
 if ($entry.PSObject.Properties.Name -contains 'DisplayVersion') { Fail 'the uninstall key has a DisplayVersion, which goes stale after an update' }
 
-# The updater's swap, as the user: stage beside the exe, rename the running exe aside,
-# move the new one into its place. Both leftovers stay for the uninstaller to remove.
+# The in-app updater's own Wails helper, run from the installed copy as the user: it must
+# exit 0 (swapped and relaunched), leave the staged exe in place of the installed one, and
+# remove its wails-update-* staging folder. The Omniview it relaunched is stopped afterwards.
 $staging = Join-Path $dir 'wails-update-smoke'
 New-Item -ItemType Directory -Path $staging | Out-Null
-Copy-Item -LiteralPath $ExpectedExe -Destination (Join-Path $staging 'Omniview.exe')
-$aside = "$exe.old.$([DateTime]::UtcNow.Ticks)"
-Rename-Item -LiteralPath $exe -NewName (Split-Path -Leaf $aside)
-Move-Item -LiteralPath (Join-Path $staging 'Omniview.exe') -Destination $exe
-if ((Hash $exe) -ne $expected -or -not (Test-Path -LiteralPath $aside)) { Fail 'the updater-style swap did not take place' }
+$staged = Join-Path $staging 'Omniview.exe'
+Copy-Item -LiteralPath $ExpectedExe -Destination $staged
+$helperLog = Join-Path ([IO.Path]::GetTempPath()) 'omniview-helper-smoke.log'
+$ready = Join-Path ([IO.Path]::GetTempPath()) 'omniview-helper-smoke.ready'
+$helperEnv = @{
+  WAILS_UPDATER_HELPER        = '1'
+  WAILS_UPDATER_HELPER_TARGET = $exe
+  WAILS_UPDATER_HELPER_NEW    = $staged
+  WAILS_UPDATER_HELPER_PID    = '0'
+  WAILS_UPDATER_HELPER_LOG    = $helperLog
+  WAILS_UPDATER_HELPER_READY  = $ready
+}
+foreach ($name in $helperEnv.Keys) { Set-Item -LiteralPath "Env:$name" -Value $helperEnv[$name] }
+try {
+  $helper = Start-Process -FilePath $exe -PassThru
+  $null = $helper.Handle
+} finally {
+  foreach ($name in $helperEnv.Keys) { Remove-Item -LiteralPath "Env:$name" }
+}
+if (-not $helper.WaitForExit(120000)) { Fail 'the updater helper did not finish within 120 s' }
+if ($helper.ExitCode -ne 0) { Fail "the updater helper exited with $($helper.ExitCode): $(Get-Content -Raw -LiteralPath $helperLog -ErrorAction SilentlyContinue)" }
+if ((Hash $exe) -ne $expected) { Fail 'the updater helper did not install the staged executable' }
+if (Test-Path -LiteralPath $staging) { Fail 'the updater helper left its staging folder' }
+Get-Process -Name Omniview -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(30000) | Out-Null }
 
 # An uninstall while Omniview.exe is in use must leave everything in place. _?= runs the
 # uninstaller in place instead of from a %TEMP% copy, so -Wait and ExitCode are its own.
@@ -56,7 +76,7 @@ try {
   $lock.Dispose()
 }
 if ($run.ExitCode -ne 67) { Fail "the uninstaller exited with $($run.ExitCode) while Omniview.exe was in use, expected 67" }
-foreach ($path in $exe, $aside, $uninstaller, $key, $shortcut) {
+foreach ($path in $exe, $uninstaller, $key, $shortcut) {
   if (-not (Test-Path -LiteralPath $path)) { Fail "$path was removed by an uninstall that should have stopped" }
 }
 

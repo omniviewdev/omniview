@@ -102,3 +102,11 @@ jobs:
 
       - name: Smoke-test setup
         run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe" -ExpectedExe bin/Omniview
+
+      - name: Upload setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe
+          if-no-files-found: error
+          retention-days: 7
