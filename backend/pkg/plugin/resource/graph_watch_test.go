@@ -206,7 +206,7 @@ func newWatchHostRig(t *testing.T) *watchHostRig {
 	}))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	policy := access.New(rig.ingest)
-	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock)
+	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
 	rig.boundary, rig.policy = boundary, policy
 	windowA, windowB := newWatchWindow(1), newWatchWindow(2)

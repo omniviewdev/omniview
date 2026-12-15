@@ -41,7 +41,7 @@ func adminOver[H interface {
 	if scope, ok := admission.realm.(*invocation.Scope); ok && scope.Principal().Kind() == invocation.KindWindow {
 		admission.realm = newHostWindowRealm()
 	}
-	return NewGraphHistoryAdminService(admission, NewGraphHub(history, admission, access.New(admission.ingest)), graphquery.NewPresence(history), history, activity)
+	return NewGraphHistoryAdminService(admission, NewGraphHub(history, admission, access.New(admission.ingest), nil), graphquery.NewPresence(history), history, activity)
 }
 
 // codeOfOrEmpty is the class of an error a window would be shown, and empty for no error.

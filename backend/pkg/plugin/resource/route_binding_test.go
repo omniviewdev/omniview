@@ -89,7 +89,7 @@ func TestGraphHistoryAReadWithNothingToReachAsksThePluginNothing(t *testing.T) {
 
 	_, err := bench.reads()["find"](context.Background())
 
-	assert.Equal(t, "NOT_FOUND", codeOf(t, err))
+	assert.Equal(t, "UNAVAILABLE", codeOf(t, err))
 	assert.Zero(t, bench.catalogReads.Load(), "a read that reaches nothing is refused before the plugin is asked for a catalog")
 }
 

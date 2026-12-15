@@ -6,11 +6,16 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The ingest says to the access policy what the host has open and what the history reads of each connection.
-var _ access.Sources = (*GraphIngest)(nil)
+// The ingest says to the access policy what the host has open and what the history reads of each connection, and to the hub which of its types can hold what.
+var (
+	_ access.Sources     = (*GraphIngest)(nil)
+	_ graphquery.Holders = (*GraphIngest)(nil)
+)
 
 // Connected lists the connections the host has open that the ingest was told of, sorted by plugin and then by connection.
 func (g *GraphIngest) Connected() []access.Key {
@@ -56,6 +61,35 @@ func (g *GraphIngest) Observe(ctx context.Context, pluginID, connection string) 
 		return none, err
 	}
 	return access.Observation{Provider: binding.provider, Types: boundTypes(binding, observed), Unobserved: unobserved}, nil
+}
+
+// Holders says which types of the plan of a connection hold edges of the relationships (any when none is named) that point at the resources of a type: the types with a
+// recorded declaration that points at it, and the types that may carry a link of one of the relationships, which any recorded type may be the target of. It is the table the
+// hub reads a neighbourhood's missing types from: a type of it that the connection does not observe is a type whose members' edges the answer lacks.
+func (g *GraphIngest) Holders(plugin, connection, resourceType string, relationships []string) []string {
+	if g == nil {
+		return nil
+	}
+	held := g.connection(plugin, connection)
+	if held == nil {
+		return nil
+	}
+	plan, _, _ := held.decided()
+	wanted := func(relationship string) bool {
+		return len(relationships) == 0 || slices.Contains(relationships, relationship)
+	}
+	var holders []string
+	for i := range plan.types {
+		reader := &plan.types[i].reader
+		_, linkable := reader.Links.Targets[resourceType]
+		points := slices.ContainsFunc(reader.Rules, func(rule graphextract.Rule) bool {
+			return rule.Target == resourceType && wanted(string(rule.Descriptor.Type))
+		}) || (linkable && slices.ContainsFunc(reader.Links.Relations, wanted))
+		if points && plan.types[i].typ != resourceType {
+			holders = append(holders, plan.types[i].typ)
+		}
+	}
+	return holders
 }
 
 // unobservedTypes lists the types of a plan that the connection does not observe now, each with why, from the last end of the source that follows it: a type

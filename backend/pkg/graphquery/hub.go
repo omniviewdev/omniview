@@ -91,6 +91,10 @@ type Config struct {
 	// time, so it must be safe for concurrent use. The host tells the nudge to the window of the owner and to no other. A call that waits holds up the nudges of its owner and nothing
 	// else, and the hub does not wait for it when it is closed. A hub with none tells nobody: its watches are read with Next.
 	Nudge func(owner string, nudge Nudge)
+	// Live walks a connection that the history holds nothing of (see [Live]). A hub with none answers a neighbourhood of such a connection as it answers every other read.
+	Live Live
+	// Holders says which types of a connection can hold the relationships into a type (see [Holders]). A hub with none says nothing of the types that a neighbourhood lacks.
+	Holders Holders
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -108,6 +112,8 @@ type Hub struct {
 	rows    rowKeys
 	// watches is the registry of the watches that the hub's callers hold.
 	watches *registry
+	live    Live
+	holders Holders
 }
 
 // New returns the hub over what the host gives it, and the host's inputs of its registry of watches (see [Upkeep]), which only the caller that builds the hub holds. The keys of its
@@ -115,7 +121,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil,
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders,
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge)
 	return h, &Upkeep{registry: h.watches}
@@ -239,11 +245,26 @@ func (h *Hub) available(ctx context.Context, target Target) (graphhistory.Info, 
 // open starts a read that reaches the history and pages through nothing: the call must be the caller's, the history must be able to serve the connection, and the reach of
 // the call is computed and checked before the history is asked anything.
 func (h *Hub) open(ctx context.Context, operation string, principal invocation.Principal, target Target, opts []Option) (*call, error) {
+	c, err := h.openFor(ctx, operation, principal, target, opts)
+	var none noRecordError
+	if errors.As(err, &none) {
+		return nil, none.words
+	}
+	return c, err
+}
+
+// openFor is open for a read that can be answered another way when the history holds nothing of its connection: it returns the call with the error that says so (see
+// [noRecordError]), and no call with any other.
+func (h *Hub) openFor(ctx context.Context, operation string, principal invocation.Principal, target Target, opts []Option) (*call, error) {
 	if err := h.admits(ctx, principal); err != nil {
 		return nil, err
 	}
 	c := h.begin(operation, principal, target, opts)
 	if err := c.reachable(ctx); err != nil {
+		var none noRecordError
+		if errors.As(err, &none) {
+			return c, err
+		}
 		return nil, err
 	}
 	return c, nil
@@ -275,6 +296,10 @@ func (h *Hub) openPageAt(
 		return nil, "", "", err
 	}
 	if err = c.reachable(ctx); err != nil {
+		var none noRecordError
+		if errors.As(err, &none) {
+			return nil, "", "", none.words
+		}
 		return nil, "", "", err
 	}
 	return c, tag, cursor, nil
@@ -306,14 +331,32 @@ func (c *call) reachable(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if why == access.NotPermitted {
+	if why == access.NotPermitted || why == access.NotConnected {
 		return c.refusal(ctx, why)
+	}
+	// What the history says of the connection a call names, that it records nothing of it included, is for the callers that may read the connection: one that may not is refused
+	// whatever else the call reaches, before the history is asked.
+	if c.primaryNotPermitted(reach) {
+		return c.refusal(ctx, access.NotPermitted)
 	}
 	info, err := c.hub.available(ctx, c.target)
 	if err != nil {
+		if c.recordsNothing(err) {
+			// The history holds nothing of the connection, which is no reason to name a resource of a scope the connection did not list, or to read more than a call may.
+			if why == access.Unlisted || why == access.Capped {
+				return c.refusal(ctx, why)
+			}
+			if c.stalled(reach) {
+				return c.refusal(ctx, access.NotObserved)
+			}
+			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+		}
 		return c.words(ctx, err)
 	}
 	if why != access.Reads {
+		if c.holdsNothing(reach) {
+			return noRecordError{words: notRecorded(c.target.Route.Connection)}
+		}
 		return c.refusal(ctx, why)
 	}
 	if err = graphhistory.ValidateAllow(reach.Allow()); err != nil {

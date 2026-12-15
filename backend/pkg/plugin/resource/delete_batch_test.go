@@ -624,7 +624,7 @@ func TestNativeDeleteEvidenceDoesNotExposeReadAfterRevocation(t *testing.T) {
 	require.True(t, revoked.Load())
 	confirmation := waitForDeleteConsent(t, presented)
 	require.NotContains(t, confirmation.ArgumentsJSON, "example.org/revoked-read")
-	require.NotContains(t, confirmation.ArgumentsJSON, `"evidence"`)
+	require.Contains(t, confirmation.ArgumentsJSON, deleteEvidenceLimited, "a read that was refused is said to be missing, in the host's words, and is not shown as a resource with nothing to show")
 }
 
 func TestNativeDeleteEvidenceWarnsAboutTruncation(t *testing.T) {

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -18,6 +19,8 @@ const (
 	deleteDependentLink   = "delete.dependent"
 	deleteEvidenceItems   = 16
 	deleteEvidenceBytes   = 256
+	// deleteEvidenceLimited is what the review says when what it lists, or what it could not list, is not the whole of what the provider and the graph hold of the resource.
+	deleteEvidenceLimited = "Some provider deletion evidence could not be shown."
 )
 
 func deleteRepresentation(descriptor resourcev2.ResourceType) string {
@@ -83,10 +86,14 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 	return observed, nil
 }
 
+// errDeleteReadRefused is what an optional read of the review returns when the plugin or the caller's permission refused it. An optional read grants no mutation permission and
+// fails nothing, and what it would have shown is missing from the review, which says so: it never reads as a resource with nothing to show.
+var errDeleteReadRefused = errors.New("optional deletion read refused")
+
 func optionalDeleteReadError(err error) error {
 	switch apperror.ForResource(err, "").Code {
 	case scopeCodeUnsupported, forbiddenCode:
-		return nil // An optional read grants no mutation permission.
+		return errDeleteReadRefused
 	default:
 		return err
 	}
@@ -101,33 +108,72 @@ type deletePreview struct {
 
 func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, relationshipObservation Observation) (actions.DeleteEvidence, error) {
 	var preview deletePreview
+	derived, graph := deleteDependentsRule(source, descriptor)
 	record, err := c.observeDeleteRecord(ctx, source, catalog, descriptor, request)
-	if err != nil || record.SourceRevision == nil {
+	switch {
+	case errors.Is(err, errDeleteReadRefused):
+		// What the read would have shown is missing, whatever the type names as dependents.
+		preview.limited = true
+	case err != nil:
 		return preview.DeleteEvidence, err
-	}
-	if record.Derived != nil && resourcev2.ValidateDerivedFacts(descriptor, *record.Derived) == nil {
-		preview.addFacts(record.Derived.Facts)
-		for _, link := range record.Derived.Links {
-			if link.Relation == deleteDependentLink && !c.addDeleteDependent(ctx, source, catalog, &preview, link.Target, link.UID) {
-				break
+	case record.SourceRevision == nil:
+		// There is no record to review the resource by: the plugin gives none for the type, or the one it gives is bound to no revision, so that it cannot be taken for the resource that
+		// was selected. What a type that names dependents would have shown through it is missing.
+		preview.limited = derived || graph
+	default:
+		c.addDerivedDeleteEvidence(ctx, source, catalog, descriptor, record.Derived, &preview)
+		preview.addRepresentationFinalizers(record)
+		if graph {
+			if err = c.readDeleteRelationships(ctx, source, catalog, descriptor, request, relationshipObservation, record, &preview); err != nil {
+				return preview.DeleteEvidence, err
 			}
 		}
 	}
-	// Kubernetes already declares this versioned representation. It supplies
-	// finalizers without requiring a new SDK field or copying source bodies.
-	if len(preview.Finalizers) == 0 && strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
-		preview.addFinalizers(record.Body.Map["metadata"])
-		if record.Body.Map["kind"].String == "Namespace" {
-			preview.addFinalizers(record.Body.Map["spec"])
-		}
-	}
-	if relationshipObservation.admission.generation != nil {
-		c.readDeleteRelationships(WithObservation(ctx, relationshipObservation), source, catalog, record, &preview)
-	}
 	if preview.limited {
-		preview.Warnings = append(preview.Warnings, "Some provider deletion evidence could not be shown.")
+		preview.Warnings = append(preview.Warnings, deleteEvidenceLimited)
 	}
 	return preview.DeleteEvidence, nil
+}
+
+// deleteDependentsRule says how the review of a type learns what a deletion takes with the resource. The plugin may name the dependents with its record, which it does for a type that
+// declares the link for it, and the host lists them from its graph for a type of a plugin that offers relationships and declares no such link. A type that has neither has no rule
+// that names dependents: nothing is missing from its review when there are none to show. It answers whether the plugin names them with its record, and whether the graph lists them.
+func deleteDependentsRule(source actionCatalogSource, descriptor resourcev2.ResourceType) (bool, bool) {
+	_, relationships := source.provider.(resourcev2.RelationshipProvider)
+	derived := slices.Contains(descriptor.Links, deleteDependentLink)
+	return derived, relationships && !derived
+}
+
+// addDerivedDeleteEvidence adds what the plugin gave with its record: its facts, and the dependents it names. The evidence is the plugin's to give for the types that declare it, and
+// one fact or link that the type does not declare makes all of it invalid: none of it is shown, and the review says that it is missing.
+func (c *controller) addDerivedDeleteEvidence(
+	ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, derived *resourcev2.DerivedFacts, preview *deletePreview,
+) {
+	if derived == nil {
+		return
+	}
+	if resourcev2.ValidateDerivedFacts(descriptor, *derived) != nil {
+		preview.limited = true
+		return
+	}
+	preview.addFacts(derived.Facts)
+	for _, link := range derived.Links {
+		if link.Relation == deleteDependentLink && !c.addDeleteDependent(ctx, source, catalog, preview, link.Target, link.UID) {
+			return
+		}
+	}
+}
+
+// addRepresentationFinalizers adds the finalizers that the representation of a record names. Kubernetes already declares its versioned representation, which supplies finalizers
+// without requiring a new SDK field or copying source bodies.
+func (p *deletePreview) addRepresentationFinalizers(record resourcev2.Record) {
+	if len(p.Finalizers) != 0 || !strings.HasPrefix(record.Representation.ID, "kubernetes.object.v1/") {
+		return
+	}
+	p.addFinalizers(record.Body.Map["metadata"])
+	if record.Body.Map["kind"].String == "Namespace" {
+		p.addFinalizers(record.Body.Map["spec"])
+	}
 }
 
 func (p *deletePreview) addFacts(facts map[string]resourcev2.FactValue) {
@@ -176,24 +222,43 @@ func (p *deletePreview) publicText(text string) string {
 	return ""
 }
 
-func (c *controller) readDeleteRelationships(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, record resourcev2.Record, preview *deletePreview) {
-	request := resourcev2.GetRequest{Route: source.route, Reference: record.Reference, Representation: record.Representation.ID}
-	relationships, err := c.ResolveRelationships(ctx, source.plugin, request)
+// readDeleteRelationships lists what the host's own graph says the resource owns, which a deletion of it takes with it: the members whose owner references name it, read
+// from the connection as it is now. The plugin is not asked: what it resolves is its own word, and the host can say what it reads. A graph that cannot vouch for the list
+// (the plugin refused to list a type that holds such references, or a bound cut the read) says so with the mark of a list that could not be shown, never with a short list.
+func (c *controller) readDeleteRelationships(
+	ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, observation Observation,
+	record resourcev2.Record, preview *deletePreview,
+) error {
+	live := c.live.Load()
+	if live == nil || observation.admission.generation == nil {
+		// The graph cannot be asked, for want of the walk or of the observation of the catalog that the review is of: what it would have listed is missing.
+		preview.limited = true
+		return nil
+	}
+	ctx = WithObservation(ctx, observation)
+	owned, complete, err := live.Owned(ctx, source.plugin, source.route, record.Reference, deleteEvidenceItems)
 	if err != nil {
-		// Relationship discovery is optional and does not authorize deletion.
-		preview.limited = preview.limited || optionalDeleteReadError(err) != nil
-		return
+		// Relationship discovery is optional and does not authorize deletion, and whatever stopped it, the review does not read as if the resource owned nothing.
+		preview.limited = true
+		return nil //nolint:nilerr // the failure of an optional read is said in the mark of the review and fails nothing
 	}
-	for _, relationship := range relationships {
-		if relationship.Descriptor.Type != resourcev2.RelOwns || relationship.Descriptor.Direction != resourcev2.EdgeOutgoing {
-			continue
-		}
-		for _, target := range relationship.Targets {
-			if target.Route == source.route && !c.addDeleteDependent(ctx, source, catalog, preview, target.Reference, "") {
-				return
-			}
+	// The members are listed by the name of the resource. They are its members only if the resource that was selected stood while they were listed: one that was replaced has the
+	// members of its replacement listed under its name. It is read again, and a resource that is not the one selected fails the review, as it does when the first read finds it so.
+	again, err := c.observeDeleteRecord(ctx, source, catalog, descriptor, request)
+	if errors.Is(err, errDeleteReadRefused) || (err == nil && again.SourceRevision == nil) {
+		preview.limited = true
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, reference := range owned {
+		if !c.addDeleteDependent(ctx, source, catalog, preview, reference, "") {
+			return nil
 		}
 	}
+	preview.limited = preview.limited || !complete
+	return nil
 }
 
 func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, preview *deletePreview, reference resourcev2.ResourceReference, uid string) bool {

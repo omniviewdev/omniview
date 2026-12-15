@@ -275,7 +275,7 @@ func proveTheCapPath(t *testing.T, open func(t *testing.T) capPathHistory) {
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), rig.settings, rig.ingest, logging.NewNop(),
 	)
-	hub := NewGraphHub(history, admission, access.New(rig.ingest))
+	hub := NewGraphHub(history, admission, access.New(rig.ingest), nil)
 	scope := invocation.NewScope(invocation.KindWindow)
 	for connection, want := range map[string]graphhistory.EnvironmentUsage{"busy": busyAfter, "quiet": quietAfter} {
 		admitted, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), graphquery.OperationInfo, invocation.Target{Provider: "p1", Connection: connection})

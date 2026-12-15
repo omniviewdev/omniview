@@ -55,6 +55,8 @@ export {
     Target,
     Truncation,
     Unit,
+    Unread,
+    UnreadReason,
     Usage,
     Version,
     Via,

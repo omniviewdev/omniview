@@ -747,7 +747,7 @@ func main() {
 	// the transport which windows it authenticated. An agent reads nothing of it: its policy is built with the agent's output.
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
-	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess)
+	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, resource.NewGraphLive(resourceController, resourceBoundary))
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
 	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,
 		resource.NewGraphHistoryActivity(activityService),

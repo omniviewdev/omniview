@@ -478,3 +478,34 @@ fails until it implements the members below.
 
 - The host's SDK is v0.46.1, which has `pkg/link` (the key kinds, the declarations and `linktest`). The bindings of the runtime gain the two `Feature` members that the SDK added (`actionPreview`, `linkKeys`) and nothing else.
 - The hub and the window read no new member yet: the hub's reads pass `Links: false` and no `Beyond`, as before.
+
+## G5 PR 3a: the live fallback
+
+### Changed
+
+- **`Neighbourhood` is read live for a connection the history holds nothing of.** Recording off for the person or for the connection, a connection that observes none of its types, and a build with no history are answered by a
+  walk of the connection as it is now, when the host gives the hub a `graphquery.Live` (`Config.Live`; `resource.NewGraphLive` is the host's). Every edge of such an answer has the origin `live`
+  (`graphquery.OriginLive`), and the answer is complete up to no instant: `settled` is empty. A neighbourhood at an instant of such a connection is not answered live.
+- **Every other read of such a connection is `UNAVAILABLE` and names the connection**: "No history is recorded for connection <id>." It replaces `NOT_FOUND` "No history is recorded for this connection." for a connection that observes
+  nothing, and "Graph history is not available." for a call that names a connection while the history is off. A connection that is not connected is told so before the history is asked: "The connection is not connected."
+- **`Coverage.unread`** lists the types that can hold the relationships a neighbourhood asked for into its resource and that the connection is not reading, each with `pending` or `refused` (`graphquery.Unread`), and the
+  answer is then `partial`. The hub reads which types can hold them from `Config.Holders` (the ingest's plan); a live walk reports the types whose listing the plugin refused. The field is left out when it is empty.
+- **`resource.NewGraphHub`** takes the live walk as its fourth argument (nil for none).
+- **A connection the caller may not read is refused before the history says anything of it.** A call that names a connection the caller may not read is `FORBIDDEN` whatever else it reaches, and is not told whether recording is
+  on for the connection.
+- **A history that is down is not a connection that records nothing.** A history whose file cannot be used answers `UNAVAILABLE` "Graph history is not available.", as it did, and is never answered live. Only recording off (the person's
+  switch, or the connection's) and a build with no history are read live, and a resource of a scope that the connection does not list is refused whether the history is on or not. A connection
+  whose observation stalled (the host was told nothing of what it observes in the time it had for it) is skipped and said, and is not read live either: it answers `UNAVAILABLE` "The history of this
+  kind is not being read just now." until the host tries it again.
+- **A live walk's failures are told in the host's sentence for their class.** The class (`FORBIDDEN`, `UNAUTHORIZED`, `NOT_FOUND`, `RESOURCE_LIMIT`, `RESET_REQUIRED`, `UNAVAILABLE`, `UNSUPPORTED`) is kept and the text a plugin gave is not;
+  any other class is `INTERNAL` and is logged as a class.
+- **`graphquery.LiveRequest.Admit`**: the hub hands the walk the admission of the call, and a walk asks it of every resource it would count toward `MaxNodes` and its other bounds, so that the nodes of the answer and the truncation that
+  cuts it say nothing of a resource the caller may not be shown.
+- **The review of a deletion lists what a resource owns from the host's own graph.** The members whose owner references name the resource are read from the connection, in at most 16 items, and no plugin is asked to resolve
+  relationships. Whatever stops the listing (a type the plugin refused, a bound, a refused or unsupported read of the declarations) is said with the mark of a list that could not be shown, and a short list is never shown as if it were
+  whole. The resource is read again after the listing: one that was replaced while the graph was read fails the review with `RESET_REQUIRED`, as it does when the first read finds it so, and one whose record the plugin refuses to give is
+  said to be missing from the review and no longer reads as a resource with nothing to show.
+
+### For a window
+
+- `graphquery.Origin` gains `live`, and `graphquery.Coverage` gains the optional `unread` (`graphquery.Unread`, `graphquery.UnreadReason`). Run `task bindings`.

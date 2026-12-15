@@ -413,5 +413,7 @@ func TestGraphHistoryIsLookedAtAtOnceWhenItsSwitchIsTurnedBackOn(t *testing.T) {
 	settings.off.Store(false)
 	ingest.SettingsChanged()
 	require.Eventually(t, func() bool { return slices.Contains(backend.called(), "expire") }, 5*time.Second, time.Millisecond, "turned on, the history is looked at at once and not when the pause ends")
+	// The look is in the step that deletes; the loop waits again only when the step is over, which is the event to wait for before counting its pauses.
+	waitForLooks(3)
 	assert.Len(t, clock.delaysSoFar(), 3, "the pause of the loop was not waited out: it only waits again")
 }

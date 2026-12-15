@@ -58,7 +58,7 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Changes, 24 hours, 2 hops, first page / each next page | 200 ms / 50 ms | 8.72 (4.73) / 8.66 (4.65) | `Changes/first-page/seam` and `Changes/next-page/seam`. The next page is the sixth, asked by its cursor. The reference gathers the whole window for each page, so a later page costs about what the first does. |
 | Diff, 24 hours | 100 ms | Not measurable today | The seam has no Diff read. |
 | Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 6.09 (3.57) and 1.41 (0.90) | `Statement/names/seam`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
-| Live fallback, neighbourhood depth 2, a 10,000-resource connection | 100 ms | Not measurable today | No live fallback read exists. |
+| Live fallback, neighbourhood depth 2, a 10,000-resource connection | 100 ms | 55 (median of three runs of five samples; the 15 samples lie between 46.9 and 73.3) | `TestGraphLiveMeasureNeighbourhoodOfATenThousandResourceConnection` (`GRAPH_LIVE_MEASURE=1`), up 2 and down 2, 201 nodes, over populations that sources already hold: the walk and not the plugin's listing. See "Live fallback (G5)" below. |
 | Live key index at the Large estate | 48 MiB | Not measurable today | There are no keys and no index. |
 | Ingest with keys | under 5% more CPU than without | Not measurable today | Nothing derives keys at ingest, so there is no side with keys to compare with. The side without keys is timed: 2,612 ns for each member of the whole projection (`BenchmarkGraphIngest/project`, 3,200 members of the estate-eks-small shapes), in [`docs/links/BASELINE.md`](../links/BASELINE.md). |
 | Watch, commit to delivery | 750 ms | 0.0020 to a nudge, 0.030 to the delta that a waiting `Next` returns | `WatchCommitToNudge` and `WatchCommitToNext` in `watch_bench_test.go`, the registry's part only, for the first commit after a quiet interval, which is told at once; a commit inside the 250 ms interval of the last is told when it ends, so a burst costs a watch at most four nudges a second whatever its length. The nudge is told by a goroutine of its owner's, which calls the host's emitter, and the figure counts that call. `WatchCommitToNext` is read from the reference, which answers from the whole of its history, so its rig is built again every 256 commits. The sink's own delay before it reports a commit is not in these figures, and the number over the store is the one of graph-store's script. Median of 5 samples in a 2-CPU container on Apple arm64 (a local approximation). |
@@ -111,6 +111,21 @@ The host service that the hub replaced, as it was measured before, from `backend
 | `Reads/catalog` | 0.096 (0.086 to 0.118) | 67,259 | 1,406 |
 | `Reads/info` | 0.004 (0.004 to 0.006) | 5,072 | 52 |
 
+## Live fallback (G5)
+
+A connection that the history holds nothing of is answered by a walk of the connection as it is now (`resource.GraphLive`), over the same extractor the history is recorded with. The walk reads the populations that its frontier needs from the sources of the connection, and keeps every limit the live graph had: at most 64 populations, 128 MiB of metadata and of retained members for one walk, 256 MiB of retained members, 128 MiB of scratch and 32 MiB of results for all walks together, at most 10,000 resources reached, a neighbourhood of at most 250 nodes and depth at most 5.
+
+| What | Measured |
+| --- | --- |
+| Dataset | One connection of two types: 100 owners and 9,900 members, 10,000 resources. A member names its owner (an incoming `owns` declaration) and uses one other owner. Each type is held by a source that has listed it. The walk starts from one owner, up 2 and down 2: 201 nodes, 396 edges. |
+| Time of one walk | Median 55 ms. Each run takes five samples, each the median of 20 walks, and a run's median of the five was 55.0, 52.3 and 59.1 ms (the samples were 52.6 to 55.8, 49.7 to 53.1 and 46.9 to 73.3 ms). The budget is 100 ms. |
+| Allocated by one walk | 45.5 MiB (median of the samples, the same in the three runs). |
+| Retained by one walk | At most 14.8 MiB of the 256 MiB aggregate retention ledger, sampled while the walks ran. |
+| Machine | A local approximation, 2-CPU container on Apple arm64: `docker run --cpus 2`, `GOMAXPROCS=2`, image `ci2-linux-arm64` (Go 1.27.4, linux/arm64). The test binary was built with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -tags purego -c` and run in the container, one run at a time under the shared bench lock. The host was busy with other work: its load average was 28 when the first run began and 24 when the third ended. To be re-recorded on the reference machine class. |
+| Commit | omniview `main` at `45052e2ad` with the working tree of G5 PR 3a. |
+
+The time is the walk over sources that already hold their populations. The first walk of a connection whose populations no source holds also pays the plugin's listing of them, which no number here includes.
+
 ## Selector edges (G5)
 
 The ingest records the edges of a selector (a service's `spec.selector`) and records the selecting resource again when the labels of a candidate change. These are what that costs, measured in the same container and with the same flags as the baselines above (a local approximation, 2-CPU container on Apple arm64, median of 5 samples; commit omniview `main` at `6a6b903ba` with the working tree of G5 PR 2). The dataset is one namespace of 500 services and 5,000 pods. In "distinct" each service selects by its own value of `app` and so selects 10 pods, and a relabelled pod moves between two services. In "shared" every service selects by one value of `tier`, which 10 pods carry, and the relabelled pod is one of them, so the change alters all 500 selections. A budget is not set: no read waits for this work, which runs in the source of the selecting type, after the pass that found the change.
@@ -118,7 +133,7 @@ The ingest records the edges of a selector (a service's `spec.selector`) and rec
 | Leaf | ns/op | B/op | allocs/op | What it times |
 | --- | --- | --- | --- | --- |
 | `graphextract` `BenchmarkSelectorChange/indexed/distinct` | 490 | 171 | 4 | `Index.Put` of the relabelled pod and `Index.Drain`: the 2 holders to record again are found |
-| `graphextract` `BenchmarkSelectorChange/scan/distinct` | 26,150 | 7 | 0 | The same answer from a walk over all 500 selectors, which is what a change costs without an index (the live graph's cache is scanned so today) |
+| `graphextract` `BenchmarkSelectorChange/scan/distinct` | 26,150 | 7 | 0 | The same answer from a walk over all 500 selectors, which is what a change costs without an index (the cache of the old live graph, which the next change deletes, is scanned so; the live fallback uses the index) |
 | `graphextract` `BenchmarkSelectorChange/indexed/shared` | 81,316 | 17,120 | 12 | The worst case: 500 holders marked, sorted and drained |
 | `graphextract` `BenchmarkSelectorChange/scan/shared` | 27,754 | 16 | 0 | The walk over 500 selectors, for the same worst case |
 | `graphextract` `BenchmarkSelectorSelect` | 618 | 500 | 5 | One selection that selects 10 of 5,000 pods: the shortest posting of its pair, and the pods in it |
