@@ -2,6 +2,8 @@ package hostgraph_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,10 +16,13 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// connections is a source of connections the test fills.
+// connections is a source of connections the test fills. It answers as the host does: for the topic it is asked, at most the limit it is given of each plugin, and it says
+// what it was asked.
 type connections struct {
 	mu      sync.Mutex
 	plugins []hostgraph.PluginConnections
+	topics  []string
+	limits  []int
 }
 
 func (c *connections) set(plugins ...hostgraph.PluginConnections) {
@@ -26,10 +31,28 @@ func (c *connections) set(plugins ...hostgraph.PluginConnections) {
 	c.mu.Unlock()
 }
 
-func (c *connections) list() []hostgraph.PluginConnections {
+func (c *connections) list(topic string, limit int) []hostgraph.PluginConnections {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]hostgraph.PluginConnections(nil), c.plugins...)
+	c.topics, c.limits = append(c.topics, topic), append(c.limits, limit)
+	var listed []hostgraph.PluginConnections
+	for _, plugin := range c.plugins {
+		if topic != "" && topic != plugin.Plugin {
+			continue
+		}
+		if plugin.Total == 0 {
+			plugin.Total = len(plugin.Connections)
+		}
+		plugin.Connections = slices.Clone(plugin.Connections[:min(len(plugin.Connections), limit)])
+		listed = append(listed, plugin)
+	}
+	return listed
+}
+
+func (c *connections) asked() ([]string, []int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.topics), slices.Clone(c.limits)
 }
 
 // connectionRig is a host with the connection writer over the reference history, running.
@@ -49,92 +72,256 @@ func newConnectionRig(t *testing.T) *connectionRig {
 	}
 }
 
+// waitEvents waits for the next n frames that end a listing or an observation, and returns them.
+func (r *connectionRig) waitEvents(t *testing.T, n int) []call {
+	t.Helper()
+	events := make([]call, n)
+	for i := range events {
+		events[i] = r.sink.next(t)
+	}
+	return events
+}
+
 func (r *connectionRig) read(t *testing.T, query graphhistory.FindQuery) []graphhistory.Match {
 	t.Helper()
 	environment := r.host.Environment()
 	require.NotEmpty(t, environment)
+	query.Environment, query.Type = environment, hostgraph.ConnectionType
 	query.Allow = []graphhistory.Population{{Environment: environment, Type: hostgraph.ConnectionType, Scope: ""}}
 	result, err := r.sink.Find(context.Background(), query)
 	require.NoError(t, err)
 	return result.Matches
 }
 
+// live lists the connections that are live in the history, as "scope name", in the order the history lists them.
 func (r *connectionRig) live(t *testing.T) []string {
 	t.Helper()
 	var names []string
-	for _, match := range r.read(t, graphhistory.FindQuery{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: ""}) {
+	for _, match := range r.read(t, graphhistory.FindQuery{}) {
 		names = append(names, match.Ref.Scope+" "+match.Ref.Name)
 	}
 	return names
 }
 
-func TestConnectionWriterRecordsOneNodeForEachConnectionOfEachPlugin(t *testing.T) {
+// removed lists the names of the connections whose nodes the history says were closed.
+func (r *connectionRig) removed(t *testing.T) []string {
+	t.Helper()
+	var names []string
+	for _, match := range r.read(t, graphhistory.FindQuery{IncludeRemoved: true}) {
+		if match.Removed {
+			names = append(names, match.Ref.Name)
+		}
+	}
+	return names
+}
+
+// scopes lists the scopes the host observes of the connections, sorted.
+func (r *connectionRig) scopes() []string {
+	_, observed := r.host.Observed()
+	if len(observed) == 0 {
+		return nil
+	}
+	return observed[0].Scopes
+}
+
+func sorted(values ...string) []string {
+	slices.Sort(values)
+	return values
+}
+
+func scope(plugin, connection string) string { return hostgraph.ConnectionScope(plugin, connection) }
+
+func pluginOf(name string, ids ...string) hostgraph.PluginConnections {
+	listed := make([]hostgraph.Connection, len(ids))
+	for i, id := range ids {
+		listed[i] = hostgraph.Connection{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Keys: nil, Withheld: 0}
+	}
+	return hostgraph.PluginConnections{Plugin: name, Total: 0, Connections: listed, Removed: false}
+}
+
+func TestConnectionScopeNamesThePluginAndTheConnectionAndNoOtherScopeDoes(t *testing.T) {
+	for _, pair := range [][2]string{{"acme", "east"}, {"ac&me", "we=st x"}, {"acme", "é/ü?#"}, {"a", "plugin=b"}} {
+		plugin, connection, ok := hostgraph.ConnectionOf(scope(pair[0], pair[1]))
+
+		require.True(t, ok)
+		assert.Equal(t, [2]string{plugin, connection}, pair)
+	}
+	for _, other := range []string{"", "plugin=acme", "connection=east", "connection=east&plugin=acme&zone=a", "plugin=acme&connection=east", "not a scope"} {
+		_, _, ok := hostgraph.ConnectionOf(other)
+		assert.False(t, ok, other)
+	}
+}
+
+func TestConnectionWriterRecordsOneNodeInAPopulationOfItsOwnForEachConnection(t *testing.T) {
 	r := newConnectionRig(t)
 	r.source.set(
-		hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "east", Name: "East"}, {ID: "west", Name: "West"}}},
-		hostgraph.PluginConnections{Plugin: "widgets", Connections: []hostgraph.Connection{{ID: "east", Name: "Also east"}}},
+		hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "east", Name: "East"}, {ID: "west", Name: "West"}}},
+		hostgraph.PluginConnections{Plugin: "widgets", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "east", Name: "Also east"}}},
 	)
 	r.start(t)
-	r.sink.next(t)
-	r.sink.next(t)
+	r.waitEvents(t, 3)
+	r.settle()
 
-	assert.Equal(t, []string{scopeOf("acme") + " acme/east", scopeOf("acme") + " acme/west", scopeOf("widgets") + " widgets/east"}, r.live(t),
-		"one node for each connection, named by its plugin and its identifier, in the scope of its plugin")
-	named := r.read(t, graphhistory.FindQuery{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Labels: map[string]string{"name": "West"}})
+	want := sorted(scope("acme", "east"), scope("acme", "west"), scope("widgets", "east"))
+	assert.Equal(t, want, r.scopes(), "each connection is a population: what a caller may read of the host is decided for each")
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east", scope("widgets", "east") + " widgets/east", scope("acme", "west") + " acme/west"}, r.live(t),
+		"one node for each connection, named by its plugin and its identifier")
+	named := r.read(t, graphhistory.FindQuery{Labels: map[string]string{"name": "West"}})
 	require.Len(t, named, 1)
 	assert.Equal(t, "acme/west", named[0].Ref.Name, "the name a person sees is a label")
-	bySource := r.read(t, graphhistory.FindQuery{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Labels: map[string]string{"plugin": "widgets"}})
+	bySource := r.read(t, graphhistory.FindQuery{Labels: map[string]string{"plugin": "widgets"}})
 	require.Len(t, bySource, 1)
 	assert.Equal(t, "widgets/east", bySource[0].Ref.Name, "and so is its plugin")
 }
 
-func TestConnectionWriterRecordsAConnectionThatIsAddedAndClosesOneThatIsRemoved(t *testing.T) {
+func TestConnectionWriterRecordsAConnectionThatIsAddedAndEndsOneThePluginNoLongerLists(t *testing.T) {
 	r := newConnectionRig(t)
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "east", Name: "East"}}})
+	r.source.set(pluginOf("acme", "east"))
 	r.start(t)
-	r.sink.next(t)
-	assert.Equal(t, []string{scopeOf("acme") + " acme/east"}, r.live(t))
+	r.waitEvents(t, 1)
+	r.settle()
+	assert.Equal(t, []string{scope("acme", "east")}, r.scopes())
 
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "east", Name: "East"}, {ID: "west", Name: "West"}}})
-	r.host.Wake()
-	r.sink.next(t)
-	assert.Equal(t, []string{scopeOf("acme") + " acme/east", scopeOf("acme") + " acme/west"}, r.live(t), "a connection that is added is recorded")
+	r.source.set(pluginOf("acme", "east", "west"))
+	r.host.WakeTopic("acme")
+	r.waitEvents(t, 2)
+	r.settle()
+	assert.Equal(t, sorted(scope("acme", "east"), scope("acme", "west")), r.scopes(), "a connection that is added is recorded")
 
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "west", Name: "West"}}})
-	r.host.Wake()
-	r.sink.next(t)
-	assert.Equal(t, []string{scopeOf("acme") + " acme/west"}, r.live(t), "a connection that is removed is no longer live")
-	removed := r.read(t, graphhistory.FindQuery{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, IncludeRemoved: true})
-	require.Len(t, removed, 2)
-	assert.True(t, removed[0].Removed, "but the history says it existed: acme/east is the removed one")
-	assert.Equal(t, "acme/east", removed[0].Ref.Name)
+	// The plugin no longer lists east, or the person no longer records it: the writer ends its scope.
+	r.source.set(pluginOf("acme", "west"))
+	r.host.WakeTopic("acme")
+	events := r.waitEvents(t, 3)
+	r.settle()
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, []string{events[1].population.Scope + " acme/east"}, "the population that ends is east's")
+	assert.Equal(t, call{kind: "end", population: events[1].population, complete: true}, events[1], "a complete listing of nothing closes its node")
+	assert.Equal(t, call{kind: "reset", population: events[1].population, reason: graphhistory.ResetStopped}, events[2], "and nobody observes the population any more")
+	assert.Equal(t, []string{scope("acme", "west") + " acme/west"}, r.live(t), "the node of a connection that ended is no longer live")
+	assert.Equal(t, []string{"acme/east"}, r.removed(t), "and the history says it existed and was closed")
+	assert.Equal(t, []string{scope("acme", "west")}, r.scopes())
 	assert.Len(t, r.sink.of("ensure"), 1)
+}
+
+func TestConnectionWriterListsOnlyThePluginATopicNames(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(pluginOf("acme", "east"), pluginOf("widgets", "east"))
+	r.start(t)
+	r.waitEvents(t, 2)
+	r.settle()
+	ends := len(r.sink.of("end"))
+
+	r.host.WakeTopic("widgets")
+	r.waitEvents(t, 1)
+	r.settle()
+
+	assert.Len(t, r.sink.of("end"), ends+1, "one population was listed again: the plugin's that changed")
+	topics, limits := r.source.asked()
+	assert.Equal(t, []string{"", "widgets"}, topics, "the source was asked for the whole, and then for the plugin")
+	assert.Equal(t, []int{hostgraph.MaxPerPlugin, hostgraph.MaxPerPlugin}, limits, "and never for more of a plugin than the writer records")
+}
+
+func TestConnectionWriterDoesNotVouchForAPluginTheSourceDoesNotName(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(pluginOf("acme", "east"), pluginOf("widgets", "east"))
+	r.start(t)
+	r.waitEvents(t, 2)
+
+	// The plugin of acme is not running: nothing is said of what it holds.
+	r.source.set(pluginOf("widgets", "east"))
+	r.host.Wake()
+	events := r.waitEvents(t, 2)
+	r.settle()
+
+	assert.Equal(t, call{
+		kind: "reset", population: graphhistory.Population{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: scope("acme", "east")}, reason: graphhistory.ResetStopped,
+	}, events[1], "the writer does not vouch for the plugin: the host stops observing it and writes nothing of what it holds")
+	assert.Equal(t, []string{scope("widgets", "east")}, r.scopes(), "what the host records of a plugin that does not run is read by nobody")
+	assert.Equal(t, sorted(scope("acme", "east")+" acme/east", scope("widgets", "east")+" widgets/east"), sorted(r.live(t)...), "and stays as it was last seen: no node was closed")
+	assert.Empty(t, r.removed(t))
+
+	r.source.set(pluginOf("acme", "east"), pluginOf("widgets", "east"))
+	r.host.WakeTopic("acme")
+	r.waitEvents(t, 1)
+	r.settle()
+	assert.Equal(t, sorted(scope("acme", "east"), scope("widgets", "east")), r.scopes(), "the plugin lists again, and is read again")
+}
+
+func TestConnectionWriterEndsEveryConnectionOfAPluginThatIsGoneForGood(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(pluginOf("acme", "east", "west"), pluginOf("widgets", "east"))
+	r.start(t)
+	r.waitEvents(t, 3)
+
+	gone := pluginOf("acme")
+	gone.Removed = true
+	r.source.set(gone, pluginOf("widgets", "east"))
+	r.host.Wake()
+	r.waitEvents(t, 5)
+	r.settle()
+
+	assert.Equal(t, []string{scope("widgets", "east") + " widgets/east"}, r.live(t), "no node of the plugin that was uninstalled stays live")
+	assert.ElementsMatch(t, []string{"acme/east", "acme/west"}, r.removed(t))
+	assert.Equal(t, []string{scope("widgets", "east")}, r.scopes())
+
+	// The source goes on saying so until the plugin lists again: nothing more is written for it.
+	ends := len(r.sink.of("end"))
+	r.host.Wake()
+	r.waitEvents(t, 1)
+	r.settle()
+	assert.Len(t, r.sink.of("end"), ends+1, "only the connection of the plugin that stays is listed again")
+}
+
+func TestConnectionWriterBoundsWhatItRecordsAndCountsWhatItLeavesOut(t *testing.T) {
+	r := newConnectionRig(t)
+	many := func(plugin string, n int) hostgraph.PluginConnections {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("c%03d", i)
+		}
+		return pluginOf(plugin, ids...)
+	}
+	first := many("a", hostgraph.MaxPerPlugin+5)
+	first.Total = hostgraph.MaxPerPlugin + 5
+	r.source.set(first, many("b", hostgraph.MaxPerPlugin), many("c", 10))
+	r.start(t)
+	r.waitEvents(t, hostgraph.MaxRecorded)
+	r.settle()
+
+	assert.Len(t, r.scopes(), hostgraph.MaxRecorded, "no more than the writer records in all: the first plugins keep their connections")
+	begins, parts, ends := r.sink.of("begin"), r.sink.of("part"), r.sink.of("end")
+	assert.Len(t, begins, hostgraph.MaxRecorded, "a connection beyond a bound has no population at all: no truncated listing is recorded")
+	assert.Len(t, parts, hostgraph.MaxRecorded)
+	for i, part := range parts {
+		assert.Len(t, part.upserts, 1, "each population holds its one node")
+		assert.True(t, ends[i].complete, "and each listing is complete: what a bound cuts is never claimed to be nothing")
+	}
+	assert.Equal(t, hostgraph.Marks{OverCap: 5 + 10, Withheld: 0, Invalid: 0}, r.host.Marks(), "what was left out is counted, and never named")
 }
 
 func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *testing.T) {
 	r := newConnectionRig(t)
-	cluster := graphhistory.Key{Kind: "acme.cluster", Value: "cluster-1"}
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{
-		{ID: "east", Name: "East", Keys: []graphhistory.Key{
+	cluster := graphhistory.Key{Kind: "acme.cluster", Value: "cluster-1", Relationship: ""}
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Withheld: 0, Keys: []graphhistory.Key{
 			cluster,
 			cluster,
-			{Kind: "acme.account", Value: "9000"},
+			{Kind: "acme.account", Value: "9000", Relationship: ""},
 			{Kind: "acme.cluster", Value: "cluster-2", Relationship: "uses"},
-			{Kind: "@acme.cluster", Value: "reserved"},
-			{Kind: "acme.cluster", Value: ""},
+			{Kind: "@acme.cluster", Value: "reserved", Relationship: ""},
+			{Kind: "acme.cluster", Value: "", Relationship: ""},
 		}},
-		{ID: "west", Name: "West"},
+		{ID: "west", Name: "West", Keys: nil, Withheld: 0},
 	}})
 	r.start(t)
-	r.sink.next(t)
+	r.waitEvents(t, 2)
 
-	told := r.sink.of("part")
-	require.Len(t, told, 1)
 	byName := map[string]graphhistory.Upsert{}
-	for _, member := range told[0].upserts {
-		byName[member.Name] = member
+	for _, part := range r.sink.of("part") {
+		for _, member := range part.upserts {
+			byName[member.Name] = member
+		}
 	}
-	assert.Equal(t, []graphhistory.Key{cluster, {Kind: "acme.account", Value: "9000"}}, byName["acme/east"].Keys,
+	assert.Equal(t, []graphhistory.Key{cluster, {Kind: "acme.account", Value: "9000", Relationship: ""}}, byName["acme/east"].Keys,
 		"the connection holds each key once; a reference, a reserved kind and an empty value are left out")
 	assert.Empty(t, byName["acme/west"].Keys)
 	holders := r.read(t, graphhistory.FindQuery{Key: cluster})
@@ -142,33 +329,53 @@ func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *
 	assert.Equal(t, "acme/east", holders[0].Ref.Name, "a key of a connection finds the connection, and what else holds it")
 }
 
+func TestConnectionWriterCountsTheKeysTheSourceWithheldAndRecordsNoValueOfThem(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: nil, Withheld: 2}, {ID: "west", Name: "West", Keys: nil, Withheld: 1},
+	}})
+	r.start(t)
+	r.waitEvents(t, 2)
+	r.settle()
+
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 3, Invalid: 0}, r.host.Marks(), "the keys that were left out are counted")
+	for _, part := range r.sink.of("part") {
+		for _, member := range part.upserts {
+			assert.Empty(t, member.Keys, "and no node holds one")
+		}
+	}
+}
+
 func TestConnectionWriterRecordsNoConnectionWithoutAnIdentifierAndNoPluginWithoutAName(t *testing.T) {
 	r := newConnectionRig(t)
 	r.source.set(
-		hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "", Name: "Nameless"}, {ID: "east", Name: "East"}}},
-		hostgraph.PluginConnections{Plugin: "", Connections: []hostgraph.Connection{{ID: "orphan", Name: "Orphan"}}},
+		hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+			{ID: "", Name: "Nameless", Keys: nil, Withheld: 0}, {ID: "east", Name: "East", Keys: nil, Withheld: 0}, {ID: "east", Name: "East again", Keys: nil, Withheld: 0},
+		}},
+		hostgraph.PluginConnections{Plugin: "", Total: 0, Removed: false, Connections: []hostgraph.Connection{{ID: "orphan", Name: "Orphan", Keys: nil, Withheld: 0}}},
 	)
 	r.start(t)
-	r.sink.next(t)
+	r.waitEvents(t, 1)
+	r.settle()
 
-	assert.Equal(t, []string{scopeOf("acme") + " acme/east"}, r.live(t))
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, r.live(t), "a connection that is named twice is one node")
 	assert.Len(t, r.sink.of("end"), 1, "and a plugin with no name is no population")
 }
 
 func TestConnectionWriterWithholdsTheNameThatHoldsAControlCharacterAndCutsALongOne(t *testing.T) {
 	r := newConnectionRig(t)
 	long := strings.Repeat("é", graphhistory.MaxNameBytes)
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{
-		{ID: "controlled", Name: "East\x1b[31m"}, {ID: "long", Name: long}, {ID: "plain", Name: "Plain"},
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "controlled", Name: "East\x1b[31m", Keys: nil, Withheld: 0}, {ID: "long", Name: long, Keys: nil, Withheld: 0}, {ID: "plain", Name: "Plain", Keys: nil, Withheld: 0},
 	}})
 	r.start(t)
-	r.sink.next(t)
+	r.waitEvents(t, 3)
 
-	told := r.sink.of("part")
-	require.Len(t, told, 1)
 	byName := map[string]graphhistory.Upsert{}
-	for _, member := range told[0].upserts {
-		byName[member.Name] = member
+	for _, part := range r.sink.of("part") {
+		for _, member := range part.upserts {
+			byName[member.Name] = member
+		}
 	}
 	require.Len(t, byName, 3)
 	controlled := byName["acme/controlled"]
@@ -182,9 +389,11 @@ func TestConnectionWriterWithholdsTheNameThatHoldsAControlCharacterAndCutsALongO
 
 func TestConnectionWriterRecordsNothingThatAConnectionIsMadeOfBeyondItsPluginItsNameAndItsKeys(t *testing.T) {
 	r := newConnectionRig(t)
-	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{{ID: "east", Name: "East", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: "cluster-1"}}}}})
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: "cluster-1", Relationship: ""}}, Withheld: 0},
+	}})
 	r.start(t)
-	r.sink.next(t)
+	r.waitEvents(t, 1)
 
 	member := r.sink.of("part")[0].upserts[0]
 	assert.Equal(t, map[string]string{"plugin": "acme", "name": "East"}, member.Labels)

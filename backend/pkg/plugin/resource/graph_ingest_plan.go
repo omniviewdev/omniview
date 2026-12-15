@@ -105,6 +105,8 @@ type ingestPlan struct {
 	// connectionKeys are the keys that identify what the connection reaches, as its plugin declares them in the catalog the plan was made from, each written as its kind
 	// writes it. They are no part of what is recorded of the connection's types: the host environment records them with the connection (see [hostgraph.Connection]).
 	connectionKeys []graphhistory.Key
+	// keysWithheld counts the keys the catalog declares that are left out of connectionKeys because their kind is sensitive.
+	keysWithheld int
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {

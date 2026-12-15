@@ -6,16 +6,27 @@
 //
 // The environment is [EnvironmentSpec]: one fingerprint, strong and exclusive, that is the host's and no plugin's, so the history names it once and recognises it again in
 // every run. The host asks for it when the history first starts, keeps the handle the history gave, and asks again when the history says it has forgotten it. It is given
-// the size cap of every environment before anything is written into it, and what the host records into it follows the history as every other environment does: the history
-// switch of the person turns it on and off, a history that is being cleared is not written to, and a history that was cleared is recorded again from the start.
+// the size cap of every environment before anything is written into it, and a history that does not hold the environment when the cap is given (it is being cleared) is
+// written nothing and asked again. What the host records into it follows the history as every other environment does: the history switch of the person turns it on and
+// off, a history that is being cleared is not written to, and a history that was cleared is recorded again from the start.
 //
 // # The pattern of a writer
 //
 // A type of the host environment has exactly one writer, and a writer is a [Writer]: a name, which is the type of its populations ("omniview/connection"); what it may
-// record of a member ([Sensitivity]); and a source of its members, which lists them. What it lists is what the host sees now, one [Listing] for each scope of the type that it
-// can vouch for, and the host records each as the ingest records the listing of a plugin's type: a snapshot that is complete, so that the history closes the members the
-// listing leaves out. A scope the writer does not list is not claimed to be empty: what was recorded of it stays as it was last seen, and the history says it is no longer
-// observed. A writer lists again from the start whenever [Host.Wake] says that what it lists may have changed. It keeps no state to say what changed: it says what is.
+// record of a member ([Sensitivity]); and a source of its members, which lists them. What it lists is what the host sees now, one [Listing] for each scope of the type that
+// it has something to say of, and what it says of a scope is its [Fate]:
+//
+//   - [Listed]: the members are all there is. The host records them as the ingest records the listing of a plugin's type, a snapshot that is complete, so that the history
+//     closes the members the listing leaves out, and observes the scope.
+//   - [Ended]: the scope is over. The host records a complete listing of nothing, which closes every member, and stops observing the scope. What the history recorded of it
+//     stays as history and ages out with the rest, and nobody reads it: no population is observed for it.
+//   - [Unvouched]: the writer cannot say what the scope holds, as when the plugin that serves it is not running. The host writes nothing and stops observing the scope, and
+//     the members stay as they were last seen, which is no claim about what happens meanwhile.
+//
+// A writer lists again from the start whenever [Host.Wake] says that what it lists may have changed, and for one part of what it lists when [Host.WakeTopic] names it, in the
+// words of the writer: the connection writer's topic is a plugin, so that a change of one plugin's connections lists that plugin's scopes and no other. It keeps no state to
+// say what changed: it says what is. A writer that bounds what it lists says the bound, leaves out what is beyond it and counts it ([Marks], [Marked]): a bound is never a
+// truncated listing recorded as complete.
 //
 // A writer is registered with [New], with the sink the ingest records into and the [Gate] the host stands the writers on, and the host does the rest for it:
 //
@@ -29,6 +40,13 @@
 //     that lists what nothing changed;
 //   - what the host wrote is closed as stopped when it stops, so that the history never claims a member was seen when nobody looked.
 //
+// # Who reads what the host records
+//
+// A population is read only when the host observes it ([Host.Observed]), and the connection writer makes each connection a population, so that the reach of a call is decided
+// for each connection and not for each plugin: the access policy asks the host which populations it observes, and the host's glue leaves out the scope of a connection that the
+// person does not record. The switch of a connection ends the reading of its node, its name and its keys at once; what was recorded stays as history, as the history of a
+// connection's own resources does, until the writer ends it and retention ages it out.
+//
 // # How a later writer copies it
 //
 // The connection writer ([NewConnectionWriter]) is the first. The writers that follow copy it, each in its own file and with its own source of members:
@@ -38,7 +56,8 @@
 //   - omniview/issuer: what issues a credential, named <plugin>/<issuer>, [Sensitive];
 //   - omniview/finding: the problems that checks find, one node for each, whose transitions are its versions.
 //
-// To add one, give it a name under [Prefix], say its sensitivity, write the function that lists its members, hand it to [New] with the others and call [Host.Wake] from every
-// place that changes what it lists. A writer reads from the host's own state and never from a plugin; a member never holds a credential, a secret, a token or a value that a
-// person typed as one; and every type has one writer, so that the frames of a population are queued in one order.
+// To add one, give it a name under [Prefix], say its sensitivity, write the function that lists its members, hand it to [New] with the others and call [Host.Wake] or
+// [Host.WakeTopic] from every place that changes what it lists. A writer reads from the host's own state and never from a plugin; a member never holds a credential, a
+// secret, a token or a value that a person typed as one; a key of a sensitive kind is not recorded until the history keeps a keyed hash of it; and every type has one
+// writer, so that the frames of a population are queued in one order.
 package hostgraph

@@ -143,6 +143,7 @@ type gate struct {
 	mu       sync.Mutex
 	active   bool
 	clearing bool
+	capErr   error
 	capped   []graphhistory.Environment
 	failed   []error
 	waits    []time.Duration
@@ -178,7 +179,16 @@ func (g *gate) Capped(_ context.Context, environment graphhistory.Environment) e
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.capped = append(g.capped, environment)
-	return nil
+	err := g.capErr
+	g.capErr = nil
+	return err
+}
+
+// failCap makes the history answer err to the next cap it is given: the history does not hold the environment while it is being cleared.
+func (g *gate) failCap(err error) {
+	g.mu.Lock()
+	g.capErr = err
+	g.mu.Unlock()
 }
 
 func (g *gate) After(delay time.Duration) <-chan time.Time {
@@ -252,21 +262,30 @@ type testWriter struct {
 	mu          sync.Mutex
 	listings    []hostgraph.Listing
 	err         error
+	topics      []string
+}
+
+// asked lists the topics the host asked the writer for, in order.
+func (w *testWriter) asked() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.topics)
 }
 
 func (w *testWriter) Name() string                       { return w.name }
 func (w *testWriter) Sensitivity() hostgraph.Sensitivity { return w.sensitivity }
 
-func (w *testWriter) Lists(context.Context) ([]hostgraph.Listing, error) {
+func (w *testWriter) Lists(_ context.Context, topic string) ([]hostgraph.Listing, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.topics = append(w.topics, topic)
 	if w.err != nil {
 		return nil, w.err
 	}
 	// The host takes the members over, so what it is given is a copy.
 	listings := make([]hostgraph.Listing, len(w.listings))
 	for i, listing := range w.listings {
-		listings[i] = hostgraph.Listing{Scope: listing.Scope, Members: slices.Clone(listing.Members)}
+		listings[i] = hostgraph.Listing{Scope: listing.Scope, Members: slices.Clone(listing.Members), Fate: listing.Fate}
 	}
 	return listings, nil
 }
@@ -487,7 +506,7 @@ func TestHostWriterTakesAStopForAnEnvironmentThatIsNotItsOwnForNothing(t *testin
 	assert.Empty(t, r.sink.of("reset"))
 }
 
-func TestHostWriterListsOneScopeForEachPluginAndClosesNothingItDoesNotVouchFor(t *testing.T) {
+func TestHostWriterSaysWhatItHoldsOfEachScopeByItsFate(t *testing.T) {
 	r := newRig(t, hostgraph.Recorded)
 	acme, widgets := scopeOf("acme"), scopeOf("widgets")
 	r.writer.set(
@@ -500,25 +519,72 @@ func TestHostWriterListsOneScopeForEachPluginAndClosesNothingItDoesNotVouchFor(t
 	r.settle()
 	environment, observed := r.host.Observed()
 	assert.Equal(t, []hostgraph.Observed{{Type: "omniview/gadget", Scopes: []string{acme, widgets}}}, observed)
+	population := func(scope string) graphhistory.Population {
+		return graphhistory.Population{Environment: environment, Type: "omniview/gadget", Scope: scope}
+	}
 
-	// The host stops knowing what one plugin lists: it claims nothing of it, and closes none of what it recorded.
-	r.writer.set(hostgraph.Listing{Scope: widgets, Members: []graphhistory.Upsert{gadget("three"), gadget("four")}})
+	// The writer cannot say what one scope holds: the host claims nothing of it, and closes none of what it recorded.
+	r.writer.set(
+		hostgraph.Listing{Scope: acme, Fate: hostgraph.Unvouched},
+		hostgraph.Listing{Scope: widgets, Members: []graphhistory.Upsert{gadget("three"), gadget("four")}},
+	)
 	r.host.Wake()
-	assert.Equal(t, graphhistory.Population{Environment: environment, Type: "omniview/gadget", Scope: widgets}, r.sink.next(t).population)
-	left := r.sink.next(t)
-	assert.Equal(t, call{kind: "reset", population: graphhistory.Population{Environment: environment, Type: "omniview/gadget", Scope: acme}, reason: graphhistory.ResetStopped}, left)
-	assert.Equal(t, []string{"one", "two"}, r.names(t, acme), "what was recorded of a plugin whose list is not known stays as it was last seen")
+	assert.Equal(t, call{kind: "reset", population: population(acme), reason: graphhistory.ResetStopped}, r.sink.next(t))
+	assert.Equal(t, population(widgets), r.sink.next(t).population)
+	r.settle()
+	assert.Equal(t, []string{"one", "two"}, r.names(t, acme), "what was recorded of a scope that is not vouched for stays as it was last seen")
 	assert.ElementsMatch(t, []string{"three", "four"}, r.names(t, widgets))
 	_, observed = r.host.Observed()
-	assert.Equal(t, []hostgraph.Observed{{Type: "omniview/gadget", Scopes: []string{widgets}}}, observed)
+	assert.Equal(t, []hostgraph.Observed{{Type: "omniview/gadget", Scopes: []string{widgets}}}, observed, "and nobody reads it: the host observes it no more")
 
-	// A list that is known and empty closes what it names no more.
-	r.writer.set(hostgraph.Listing{Scope: widgets, Members: nil}, hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+	// A scope that is over has every member closed, and is observed no more.
+	r.writer.set(hostgraph.Listing{Scope: widgets, Fate: hostgraph.Ended}, hostgraph.Listing{Scope: acme, Members: []graphhistory.Upsert{gadget("one")}})
+	r.host.Wake()
+	assert.Equal(t, call{kind: "end", population: population(widgets), complete: true}, r.sink.next(t), "a complete listing of nothing closes what the scope held")
+	assert.Equal(t, call{kind: "reset", population: population(widgets), reason: graphhistory.ResetStopped}, r.sink.next(t))
+	r.sink.next(t)
+	r.settle()
+	assert.Empty(t, r.names(t, widgets), "every member of the scope that ended is closed")
+	assert.Equal(t, []string{"one"}, r.names(t, acme), "a complete listing closes the members it leaves out")
+	_, observed = r.host.Observed()
+	assert.Equal(t, []hostgraph.Observed{{Type: "omniview/gadget", Scopes: []string{acme}}}, observed)
+}
+
+func TestHostWriterAsksForTheTopicAWakeNamesAndForTheWholeOnlyWhenNothingNamesOne(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}})
+	r.start(t)
+	r.sink.next(t)
+	r.settle()
+	assert.Equal(t, []string{""}, r.writer.asked(), "the first pass lists the whole")
+
+	r.host.WakeTopic("acme")
+	r.sink.next(t)
+	r.settle()
+	assert.Equal(t, []string{"", "acme"}, r.writer.asked(), "a wake that names a topic asks for that topic, and for no other")
+
 	r.host.Wake()
 	r.sink.next(t)
+	r.settle()
+	assert.Equal(t, []string{"", "acme", ""}, r.writer.asked(), "a wake that names none asks for the whole")
+}
+
+func TestHostWriterWritesNothingIntoAnEnvironmentThatCouldNotBeGivenItsCapAndNamesItAgain(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.gate.failCap(graphhistory.ErrNotFound)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("acme"), Members: []graphhistory.Upsert{gadget("one")}})
+	r.start(t)
+
+	r.gate.waitStarted(t)
+	assert.Empty(t, r.sink.of("begin"), "a history that does not hold the environment when its cap is given is written nothing: a clearing that ends before the next look finds no cap")
+	assert.Empty(t, r.host.Environment(), "the handle is forgotten")
+	assert.Equal(t, []time.Duration{hostgraph.RetryAfter}, r.gate.delays())
+
+	r.gate.fire()
 	r.sink.next(t)
-	assert.Equal(t, []string{"one"}, r.names(t, acme), "a complete listing closes the members it leaves out")
-	assert.Empty(t, r.names(t, widgets))
+	assert.Len(t, r.sink.of("ensure"), 2, "the environment is named again")
+	assert.Len(t, r.gate.environments(), 2, "and given its cap before anything is written into it")
+	assert.Equal(t, []string{"one"}, r.names(t, scopeOf("acme")))
 }
 
 func TestHostWriterRecordsAListingAsACompleteSnapshotInPartsOfABoundedSize(t *testing.T) {
@@ -570,9 +636,11 @@ func TestHostWriterLeavesOutAMemberTheHistoryCannotHoldAndRecordsTheOthers(t *te
 	)
 	r.start(t)
 	r.sink.next(t)
+	r.settle()
 
 	assert.Equal(t, []string{"one", "two"}, r.names(t, scopeOf("acme")), "a member that is too long, one that is named twice, and listings of a scope that is not one are left out")
 	assert.Len(t, r.sink.of("end"), 1, "and no listing of the scope that is not one is claimed")
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 0, Invalid: 4}, r.host.Marks(), "what the history cannot hold is counted, and never named")
 }
 
 func TestHostWriterListsAgainWhenTheHistoryAsksForItAndWhenItForgetsTheEnvironment(t *testing.T) {

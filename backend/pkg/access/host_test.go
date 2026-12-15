@@ -19,11 +19,24 @@ const (
 	hostedType        = "gadgets/connection"
 )
 
-// hosted is a policy over the estate whose host also records one population of its own, in an environment that no connection reads.
-func hosted(options ...access.Option) *access.Policy {
+// windows are the two windows a test calls with, and the realm that says which of them the host created: the first, which is the host's own, and the second, which is not (a
+// page of a browser, or a session of the audit gateway).
+type windows struct{ created, browser invocation.Principal }
+
+func newWindows() windows { return windows{created: window(), browser: window()} }
+
+// HostWindow says that the host created the one window of the realm that it created, which is what the realm of the host does.
+func (w windows) HostWindow(principal invocation.Principal) bool {
+	return principal == w.created
+}
+
+// hosted is a policy over the estate whose host also records one population of its own, in an environment that no connection reads, and whose realm made the window the
+// test names.
+func hosted(w windows, options ...access.Option) *access.Policy {
 	options = append([]access.Option{
 		access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))),
 		access.WithHost(accesstest.Hosted(hostedEnvironment, hostedType)),
+		access.WithHostWindows(w),
 	}, options...)
 	return access.New(estate(), options...)
 }
@@ -39,16 +52,17 @@ func (a *askedOf) ObserveHost(ctx context.Context) (access.Observation, error) {
 	return a.HostSource.ObserveHost(ctx)
 }
 
-func TestHostEnvironmentIsReadByTheHostAndByAWindow(t *testing.T) {
+func TestHostEnvironmentIsReadByTheHostAndByAWindowTheHostCreated(t *testing.T) {
+	w := newWindows()
 	for _, tc := range []struct {
 		name   string
 		caller invocation.Principal
 	}{
 		{"host", host()},
-		{"window", window()},
+		{"a window the host created", w.created},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reach, err := hosted().Reach(t.Context(), tc.caller, targets(access.HostKey()))
+			reach, err := hosted(w).Reach(t.Context(), tc.caller, targets(access.HostKey()))
 
 			require.NoError(t, err)
 			require.Equal(t, []access.Connection{{Key: access.HostKey(), Reason: access.Reads}}, reach.Connections())
@@ -57,7 +71,8 @@ func TestHostEnvironmentIsReadByTheHostAndByAWindow(t *testing.T) {
 	}
 }
 
-func TestHostEnvironmentIsReadByNoPluginNoAgentAndNoAutomation(t *testing.T) {
+func TestHostEnvironmentIsReadByNoPluginNoAgentNoAutomationAndNoOtherWindow(t *testing.T) {
+	w := newWindows()
 	for _, tc := range []struct {
 		name   string
 		caller invocation.Principal
@@ -65,11 +80,11 @@ func TestHostEnvironmentIsReadByNoPluginNoAgentAndNoAutomation(t *testing.T) {
 		{"plugin-ui of p1", pluginUI("p1")},
 		{"plugin p1", plugin("p1")},
 		{"agent", agent()},
-		{"automation", automation("p1", "a")},
+		{"a window the host did not create: a page of a browser or a session of the audit gateway", w.browser},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := &askedOf{HostSource: accesstest.Hosted(hostedEnvironment, hostedType)}
-			policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"))), access.WithHost(source))
+			policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"))), access.WithHost(source), access.WithHostWindows(w))
 
 			named, err := policy.Reach(t.Context(), tc.caller, targets(access.HostKey()))
 			require.NoError(t, err)
@@ -85,22 +100,39 @@ func TestHostEnvironmentIsReadByNoPluginNoAgentAndNoAutomation(t *testing.T) {
 			require.Zero(t, source.asked, "the host is not asked what it records of itself for a caller that may not read it")
 		})
 	}
+
+	t.Run("automation", func(t *testing.T) {
+		_, err := hosted(w).Reach(t.Context(), invocation.Principal{}, targets(access.HostKey()))
+		require.ErrorIs(t, err, access.ErrDenied)
+	})
+
+	t.Run("a policy with no realm of windows: only the host", func(t *testing.T) {
+		policy := access.New(estate(), access.WithHost(accesstest.Hosted(hostedEnvironment, hostedType)))
+
+		own, err := policy.Reach(t.Context(), host(), targets(access.HostKey()))
+		require.NoError(t, err)
+		require.Equal(t, access.Reads, own.Connections()[0].Reason)
+		created, err := policy.Reach(t.Context(), w.created, targets(access.HostKey()))
+		require.NoError(t, err)
+		require.Equal(t, access.NotPermitted, created.Connections()[0].Reason, "no window is known to be the host's, so none reads it")
+	})
 }
 
-// What the host records of itself says what its connections are called and what they reach, so a caller that may not read a connection must not be told of it: the answer
-// of such a caller is the same whether the host records a connection node, records nothing, or has no source of its own at all.
+// What the host records of itself says what its connections are called and what they reach, so a caller that may not read it must not be told of it: the answer of such a
+// caller is the same whether the host records a connection node, records nothing, or has no source of its own at all.
 func TestHostEnvironmentTellsACallerThatMayNotReadItNothingWhateverTheHostRecords(t *testing.T) {
-	without := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))))
-	for name, host := range map[string]access.HostSource{
+	w := newWindows()
+	without := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))), access.WithHostWindows(w))
+	for name, source := range map[string]access.HostSource{
 		"the host records a node":   accesstest.Hosted(hostedEnvironment, hostedType),
 		"the host records nothing":  accesstest.HostFailing(access.ErrNotConnected),
 		"the host cannot be read":   accesstest.HostFailing(errors.New("not now")),
 		"the host has listed none":  accesstest.HostFailing(nil),
 		"the host has a second one": accesstest.Hosted("env-another", hostedType, "omniview/credential"),
 	} {
-		with := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c"))), access.WithHost(host))
+		with := hosted(w, access.WithHost(source))
 		for caller, principal := range map[string]invocation.Principal{
-			"plugin-ui of p1": pluginUI("p1"), "plugin p2": plugin("p2"), "agent": agent(), "automation": automation("p1", "a"),
+			"plugin-ui of p1": pluginUI("p1"), "plugin p2": plugin("p2"), "agent": agent(), "a window the host did not create": w.browser,
 		} {
 			for what, named := range map[string][]invocation.Target{
 				"naming no target":                 nil,
@@ -118,18 +150,26 @@ func TestHostEnvironmentTellsACallerThatMayNotReadItNothingWhateverTheHostRecord
 	}
 }
 
-func TestHostEnvironmentIsReadLastByACallThatNamesNoTargetAndOnlyForAKindThatMay(t *testing.T) {
-	reach, err := hosted().Reach(t.Context(), window(), nil)
+func TestHostEnvironmentIsReadLastByACallThatNamesNoTargetAndOnlyForACallerThatMay(t *testing.T) {
+	w := newWindows()
+
+	reach, err := hosted(w).Reach(t.Context(), w.created, nil)
 
 	require.NoError(t, err)
 	keys := keysOf(reach)
 	require.Equal(t, access.HostKey(), keys[len(keys)-1])
 	require.Equal(t, population(hostedEnvironment, hostedType), reach.Allow()[len(reach.Allow())-1])
 	require.Len(t, keys, 5, "the four connections of the estate and the host's own source")
+
+	elsewhere, err := hosted(w).Reach(t.Context(), w.browser, nil)
+	require.NoError(t, err)
+	require.NotContains(t, keysOf(elsewhere), access.HostKey())
+	require.Len(t, elsewhere.Allow(), 3, "a page of a browser reads the connections of the estate as a window does, and not the host")
 }
 
 func TestHostEnvironmentNamesItsResourcesInTheHostsTerms(t *testing.T) {
-	reach, err := hosted().Reach(t.Context(), window(), targets(access.HostKey()))
+	w := newWindows()
+	reach, err := hosted(w).Reach(t.Context(), w.created, targets(access.HostKey()))
 	require.NoError(t, err)
 	address := resourcev2.ResourceAddress{
 		Provider: access.HostPlugin, Authority: access.HostAuthority, Type: hostedType, Scope: []resourcev2.ScopeEntry{{Dimension: "plugin", Value: "p1"}}, ID: "p1/a",
@@ -149,12 +189,13 @@ func TestHostEnvironmentNamesItsResourcesInTheHostsTerms(t *testing.T) {
 }
 
 func TestHostEnvironmentResourcesCannotBeNamedByACallerThatMayNotReadThem(t *testing.T) {
+	w := newWindows()
 	address := resourcev2.ResourceAddress{Provider: access.HostPlugin, Authority: access.HostAuthority, Type: hostedType, Scope: nil, ID: "p1/a"}
 	reference := resourcev2.ResourceReference{Address: address, Incarnation: nil}
 	route := resourcev2.AccessRoute{Connection: access.HostConnection}
 
-	for _, caller := range []invocation.Principal{pluginUI("p1"), plugin("p1"), agent(), automation("p1", "a")} {
-		reach, err := hosted().Reach(t.Context(), caller, targets(access.HostKey(), key("p1", "a")))
+	for _, caller := range []invocation.Principal{plugin("p1"), agent(), w.browser} {
+		reach, err := hosted(w).Reach(t.Context(), caller, targets(access.HostKey(), key("p1", "a")))
 		require.NoError(t, err)
 
 		_, why := reach.Ref(access.HostPlugin, route, reference)
@@ -166,22 +207,25 @@ func TestHostEnvironmentResourcesCannotBeNamedByACallerThatMayNotReadThem(t *tes
 }
 
 func TestHostEnvironmentIsNoConnectionOfThePerson(t *testing.T) {
+	w := newWindows()
 	nothingIsRecorded := func(string, string) bool { return false }
 
-	reach, err := hosted(access.WithRecording(nothingIsRecorded)).Reach(t.Context(), window(), nil)
+	reach, err := hosted(w, access.WithRecording(nothingIsRecorded)).Reach(t.Context(), w.created, nil)
 
 	require.NoError(t, err)
 	require.Equal(t, []graphhistory.Population{population(hostedEnvironment, hostedType)}, reach.Allow(),
-		"the person's switch of the recording of a connection says nothing of what the host records of itself")
+		"the person's switch of the recording of a connection says nothing of what the host records of itself: the host says which of its populations are readable")
 	reasons := reasons(reach)
 	require.Equal(t, access.Reads, reasons[access.HostKey()])
 	require.Equal(t, access.NotObserved, reasons[key("p1", "a")])
 }
 
 func TestHostEnvironmentIsNotCountedInTheBoundOnConnections(t *testing.T) {
-	policy := access.New(accesstest.NewSources(many(access.MaxConnections+1, "pods")...), access.WithHost(accesstest.Hosted(hostedEnvironment, hostedType)))
+	w := newWindows()
+	policy := access.New(accesstest.NewSources(many(access.MaxConnections+1, "pods")...), access.WithHost(accesstest.Hosted(hostedEnvironment, hostedType)),
+		access.WithHostWindows(w))
 
-	reach, err := policy.Reach(t.Context(), window(), nil)
+	reach, err := policy.Reach(t.Context(), w.created, nil)
 
 	require.NoError(t, err)
 	connections := reach.Connections()
@@ -193,6 +237,7 @@ func TestHostEnvironmentIsNotCountedInTheBoundOnConnections(t *testing.T) {
 }
 
 func TestHostEnvironmentThatReadsNothingIsListedWhenNamedAndLeftOutOtherwise(t *testing.T) {
+	w := newWindows()
 	for _, tc := range []struct {
 		name   string
 		source access.HostSource
@@ -203,18 +248,18 @@ func TestHostEnvironmentThatReadsNothingIsListedWhenNamedAndLeftOutOtherwise(t *
 		{"it cannot be read just now", accesstest.HostFailing(errors.New("not now")), access.NotObserved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var options []access.Option
+			options := []access.Option{access.WithHostWindows(w)}
 			if tc.source != nil {
 				options = append(options, access.WithHost(tc.source))
 			}
 			policy := access.New(estate(), options...)
 
-			named, err := policy.Reach(t.Context(), window(), targets(access.HostKey()))
+			named, err := policy.Reach(t.Context(), w.created, targets(access.HostKey()))
 			require.NoError(t, err)
 			require.Equal(t, []access.Connection{{Key: access.HostKey(), Reason: tc.want}}, named.Connections())
 			require.Empty(t, named.Allow())
 
-			expanded, err := policy.Reach(t.Context(), window(), nil)
+			expanded, err := policy.Reach(t.Context(), w.created, nil)
 			require.NoError(t, err)
 			require.Len(t, expanded.Allow(), 3, "the connections of the estate read as they did")
 			require.NotContains(t, keysOf(expanded), access.HostKey(), "a call that names no source is told of none that reads nothing: it did not ask for it")
@@ -223,14 +268,14 @@ func TestHostEnvironmentThatReadsNothingIsListedWhenNamedAndLeftOutOtherwise(t *
 }
 
 func TestHostEnvironmentNotListedYetIsLeftOutOfACallThatNamesNoTargetAndNotOneThatNamesIt(t *testing.T) {
-	nothingYet := accesstest.HostFailing(nil)
-	policy := access.New(estate(), access.WithHost(nothingYet))
+	w := newWindows()
+	policy := hosted(w, access.WithHost(accesstest.HostFailing(nil)))
 
-	expanded, err := policy.Reach(t.Context(), window(), nil)
+	expanded, err := policy.Reach(t.Context(), w.created, nil)
 	require.NoError(t, err)
 	require.NotContains(t, keysOf(expanded), access.HostKey())
 
-	named, err := policy.Reach(t.Context(), window(), targets(access.HostKey()))
+	named, err := policy.Reach(t.Context(), w.created, targets(access.HostKey()))
 	require.NoError(t, err)
 	require.Equal(t, []access.Connection{{Key: access.HostKey(), Reason: access.NeverRecorded}}, named.Connections(),
 		"a call that asks for it is told why it reads nothing")

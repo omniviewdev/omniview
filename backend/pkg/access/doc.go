@@ -28,9 +28,12 @@
 // # The host's own source
 //
 // The host records a few populations of its own, in the host environment, and no plugin serves them. They are one more source of a call, named [HostKey], and a rule
-// of its own says who reads it: the host and a window do; a plugin, an agent and an automation never do, whichever connections they read, and a target that names it is listed
-// for them as [NotPermitted], as a connection the rules refuse is. A call that names no target reads it last, for the kinds that may. It is asked of [HostSource] and not of
-// [Sources], the person's switch of the recording of a connection does not apply to it, and it is not counted in the bound on connections.
+// of its own says who reads it: the host and a window the host created itself do ([WithHostWindows]); a plugin, an agent, an automation, the page of a browser and the session
+// of the audit gateway never do, whichever connections they read, and a target that names it is listed for them as [NotPermitted], as a connection the rules refuse is. A call
+// that names no target reads it last, for the callers that may. It is asked of [HostSource] and not of [Sources], and it says which populations are readable now: the host
+// leaves out the population of a connection that the person no longer records, so that what is read of the host is decided as it is for the connection itself, and at once.
+// It is not counted in the bound on connections. Until the calls of a plugin's views are tagged (the permissions phase), they arrive as the window they run in, and read it
+// as that window does.
 //
 // # Bounds
 //

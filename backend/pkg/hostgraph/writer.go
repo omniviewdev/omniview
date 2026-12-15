@@ -22,13 +22,45 @@ const (
 // Valid reports whether the value is a sensitivity: a writer says which it is, and the zero value says none.
 func (s Sensitivity) Valid() bool { return s == Recorded || s == Sensitive }
 
-// Listing is the complete list of one population of a writer: the members of one scope of its type, as the host sees them now.
+// Fate says what a writer says of one scope of its type.
+type Fate uint8
+
+const (
+	// Listed says that the members are all there is in the scope: the host records them as a complete snapshot, so that the history closes the members of the scope that
+	// the listing leaves out, and observes the scope. It is the zero value.
+	Listed Fate = iota
+	// Ended says that the scope is over: the host records an empty complete snapshot, so that the history closes every member it holds of the scope, and stops observing
+	// the scope. What the history recorded stays as history, and ages out with it.
+	Ended
+	// Unvouched says that the writer cannot say what the scope holds now, as when its source is not running: the host writes nothing and stops observing the scope, and the
+	// members stay as they were last seen. The history claims nothing of what happens meanwhile.
+	Unvouched
+)
+
+// Listing is what a writer says of one scope of its type.
 type Listing struct {
-	// Scope is the scope key of the population (see [graphhistory.ScopeKey]). A writer whose type has no scope lists the empty scope, which is every scope of the type.
+	// Scope is the scope key of the population (see [graphhistory.ScopeKey]).
 	Scope string
-	// Members are all the members of the scope, in no order. Each is a resource of the population: its name, labels, keys and edges are the history's (see
-	// [graphhistory.Upsert]). The host sets the scope of each to the scope of the listing.
+	// Members are all the members of the scope when Fate is [Listed], in no order. Each is a resource of the population: its name, labels, keys and edges are the
+	// history's (see [graphhistory.Upsert]). The host sets the scope of each to the scope of the listing. It is ignored for any other fate.
 	Members []graphhistory.Upsert
+	Fate    Fate
+}
+
+// Marks counts what the host and its writers left out of what they record of the host, by why. A mark says that the record is not whole, and never what was left out: no
+// name and no value is in it.
+type Marks struct {
+	// OverCap counts the members that a writer left out for the bound it states on what it lists.
+	OverCap int
+	// Withheld counts the values that a writer does not record because they are of a sensitive kind, and the history keeps no hash of one yet.
+	Withheld int
+	// Invalid counts the members that the history cannot hold: text it cannot take, or a name that another member of the listing has.
+	Invalid int
+}
+
+// Marked is a writer that counts what it left out, which the host adds to its own count ([Host.Marks]).
+type Marked interface {
+	Marks() Marks
 }
 
 // Writer is the one writer of one type of the host environment. See the package documentation for how the host runs it and how a later writer copies it.
@@ -38,12 +70,11 @@ type Writer interface {
 	Name() string
 	// Sensitivity says what the writer may record of a member.
 	Sensitivity() Sensitivity
-	// Lists says what the host sees of the type now, one listing for each scope that it can vouch for: it lists a scope only when it knows every member of it, so that
-	// the history closes the members of the scope that the listing leaves out, and a scope that is not listed is not claimed to hold nothing. A scope that was listed
-	// and is not any more is one that the host has stopped observing: the members it recorded stay as they were last seen. The listings hold members that nothing else
-	// holds, for the history takes them over. It fails only when it cannot say what the listings are: the host then records nothing, says that it lost its place (what
-	// it observed of the populations is no longer known), and asks again after a wait. It never takes the failure for an empty list.
-	Lists(ctx context.Context) ([]Listing, error)
+	// Lists says what the host sees now of the type, one [Listing] for each scope it has something to say of. The topic says which part of the type changed, in the words of
+	// the writer: the empty topic is the whole type, and any other is the part that [Host.WakeTopic] named, so that a change of one plugin's connections lists that plugin's
+	// scopes and no other. A scope that a call leaves out is left as it is. It fails only when it cannot say what the listings are: the host then records nothing, says that
+	// it lost its place (what it observed of the populations is no longer known), and asks again after a wait. It never takes the failure for an empty list.
+	Lists(ctx context.Context, topic string) ([]Listing, error)
 }
 
 // batch is how many members one frame carries to the history.
@@ -69,36 +100,16 @@ func validate(writers []Writer) error {
 	return nil
 }
 
-// prepared is what the history can hold of the listings of a writer, and how many members it left out.
-type prepared struct {
-	listings []Listing
-	// leftOut counts the members that the history cannot hold, the members that a listing named twice, and the members of a listing whose scope is not one the history
-	// can hold or that another listing of the writer has.
-	leftOut int
-}
-
-// prepare holds what a writer listed to what the history takes. A sensitive writer records no label and no attribute, whatever it listed; a member that is not within the
-// bounds of the history, or that names a resource another member of its listing names, is left out and counted, and a listing of a scope that is not one the history can
-// hold, or that another listing has, is left out whole: one bad member never costs the others. The listings and their members are filtered in place.
-func prepare(sensitivity Sensitivity, listings []Listing) prepared {
-	out := prepared{listings: listings[:0], leftOut: 0}
-	scopes := make(map[string]struct{}, len(listings))
-	for _, listing := range listings {
-		_, repeated := scopes[listing.Scope]
-		if _, err := graphhistory.ParseScopeKey(listing.Scope); err != nil || repeated {
-			out.leftOut += max(1, len(listing.Members))
-			continue
-		}
-		scopes[listing.Scope] = struct{}{}
-		members, leftOut := keep(sensitivity, listing)
-		out.leftOut += leftOut
-		out.listings = append(out.listings, Listing{Scope: listing.Scope, Members: members})
+// prepare holds what a writer said of a scope to what the history takes, and returns how many members it left out. A sensitive writer records no label and no attribute,
+// whatever it gave; a member that is not within the bounds of the history, or that names a resource another member of the listing names, is left out and counted, so that
+// one bad member never costs the others. It reports false for a listing whose scope the history cannot hold: the listing is left out whole.
+func prepare(sensitivity Sensitivity, listing Listing) (Listing, int, bool) {
+	if _, err := graphhistory.ParseScopeKey(listing.Scope); err != nil || !graphhistory.ValidText(listing.Scope) {
+		return Listing{Scope: "", Members: nil, Fate: Listed}, max(1, len(listing.Members)), false
 	}
-	return out
-}
-
-// keep returns the members of a listing that the history can hold, each in the scope of the listing, and how many it left out.
-func keep(sensitivity Sensitivity, listing Listing) ([]graphhistory.Upsert, int) {
+	if listing.Fate != Listed {
+		return Listing{Scope: listing.Scope, Members: nil, Fate: listing.Fate}, 0, true
+	}
 	kept, leftOut := listing.Members[:0], 0
 	named := make(map[string]struct{}, len(listing.Members))
 	for _, member := range listing.Members {
@@ -113,5 +124,5 @@ func keep(sensitivity Sensitivity, listing Listing) ([]graphhistory.Upsert, int)
 		named[member.Name] = struct{}{}
 		kept = append(kept, member)
 	}
-	return kept, leftOut
+	return Listing{Scope: listing.Scope, Members: kept, Fate: Listed}, leftOut, true
 }

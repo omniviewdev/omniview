@@ -82,6 +82,8 @@ type GraphIngest struct {
 	// connectionListsMu guards connectionLists, the plugins whose connections the host knows (see connectionsListed). It is a leaf lock.
 	connectionListsMu sync.Mutex
 	connectionLists   map[string]struct{}
+	// removedPlugins holds the plugins that are gone for good, whose connections the host environment closes (see connectionsRemoved).
+	removedPlugins map[string]struct{}
 
 	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
 	// sink or a source.
@@ -121,6 +123,7 @@ func newGraphIngest(ctrl *controller, sink graphIngestSink, settings GraphHistor
 	ingest.connections = make(map[ingestConnectionKey]*ingestConnection)
 	ingest.ending = make(map[*ingestConnection]struct{})
 	ingest.connectionLists = make(map[string]struct{})
+	ingest.removedPlugins = make(map[string]struct{})
 	ingest.signals = newGraphHistorySignals(ingest, clock, func(payload GraphHistoryChangedPayload) {
 		if ctrl != nil && ctrl.emitter != nil {
 			ctrl.emitter.Emit(EventGraphHistoryChanged, payload)
@@ -233,7 +236,7 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) *ingestConn
 	}
 	g.stateChangedOf(key)
 	// What the connection's plugin declared of what it reaches goes with the connection.
-	g.hostChanged()
+	g.hostChangedFor(pluginID)
 	return held
 }
 

@@ -15,10 +15,10 @@ import (
 // other fields are ignored. A call that names no target reads every connection the caller may read, in the order of
 // plugin and connection, and then what the host records of itself when the caller's kind reads it.
 //
-// A target may name the host's own source, with [HostPlugin] and [HostConnection], as it names a connection: the host and a window read it, and the rules of every other
-// kind refuse it as they refuse a connection, listed as [NotPermitted]. It is asked of [HostSource] and not of the sources, and the person's switch of the recording of a
-// connection and the bound on connections do not apply to it. It is local, and waits on no plugin: it has no deadline of its own and no backoff, and the context of the call
-// alone bounds it.
+// A target may name the host's own source, with [HostPlugin] and [HostConnection], as it names a connection: the host and a window the host created itself read it
+// ([WithHostWindows]), and every other caller, a page of a browser or a session of the audit gateway included, is refused it as it is refused a connection, listed as
+// [NotPermitted]. It is asked of [HostSource] and not of the sources, and the person's switch of the recording of a connection and the bound on connections do not apply to it.
+// It is local, and waits on no plugin: it has no deadline of its own and no backoff, and the context of the call alone bounds it.
 //
 // A target that the caller's rules refuse is listed as [NotPermitted] and the host is not asked about it. Any other is
 // asked of the host, and listed with why it reads nothing when it reads nothing: [NotConnected], [NotObserved] or
@@ -31,7 +31,7 @@ import (
 // is asked. A connection whose own observation times out is [NotObserved] until it can be tried again.
 func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets []invocation.Target) (Reach, error) {
 	var none Reach
-	permit, err := ruleOf(caller, p.agents)
+	permit, err := p.ruleOf(caller)
 	if err != nil {
 		return none, err
 	}
@@ -49,11 +49,29 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 // ExpandedWatch computes the reach of an admitted watch of every connection, repeating the boundary's admission
 // for each connection before asking the host what it observes.
 func (p *Policy) ExpandedWatch(ctx context.Context, request *invocation.Request) (Reach, error) {
-	permit, err := ruleOf(request.Principal(), p.agents)
+	permit, err := p.ruleOf(request.Principal())
 	if err != nil {
 		return Reach{}, err
 	}
 	return p.expanded(ctx, permit, request)
+}
+
+// ruleOf is the rule of a caller's kind, with what the host records of itself narrowed to the callers that read it: the host's own loops, and a window that the realm saw the host
+// create. The kind alone does not say it: a page of a browser and a session of the audit gateway are windows of the host too, and are refused. Every way a caller is asked what it
+// may read, [Policy.Reach], [Policy.ExpandedWatch] and [Policy.Permits], takes its rule from here, so that they agree.
+func (p *Policy) ruleOf(caller invocation.Principal) (rule, error) {
+	permit, err := ruleOf(caller, p.agents)
+	permit.host = permit.host && p.readsHost(caller)
+	return permit, err
+}
+
+// readsHost says whether the caller may read what the host records of itself. The calls of a plugin's own views arrive as the window they run in, until the permissions phase tags
+// them, so until then they read the host's own source as that window does.
+func (p *Policy) readsHost(caller invocation.Principal) bool {
+	if caller.Kind() == invocation.KindHost {
+		return true
+	}
+	return p.hostWindows != nil && p.hostWindows.HostWindow(caller)
 }
 
 // expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped. A caller whose kind reads what the host records of itself

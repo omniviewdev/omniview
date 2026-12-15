@@ -150,25 +150,45 @@ the connections. Decided here, in the order a reader meets them:
 
 - **Identity.** One strong, exclusive fingerprint, `{omniview, host}`: the history names the environment once and recognises it in every run. It is given the size cap of
   every environment before anything is written into it, and it follows the history switch, the clearing of a history and the requests of the history to list again as
-  every other environment does.
-- **One pattern for every writer.** A writer is a name (the type of its populations, under `omniview/`), a sensitivity and a source that lists its members. The host
-  records each listing as a complete snapshot, closes what the listing leaves out, resets what it wrote when it stops, and holds a sensitive writer to identity, keys and
-  relationships (no label, no attribute). `omniview/credential`, `omniview/issuer` and `omniview/finding` copy it; the package doc says how.
-- **A population for each plugin.** A connection is named `<plugin>/<connection id>` in the scope `plugin=<plugin>`, with the plugin and the name a person sees as labels.
-  Each plugin is listed as a population of its own, and only once the host knows the plugin's list (it listed, or the host told its windows). A host that has just started,
-  and a plugin that has not listed yet, are therefore no claim that a connection is gone; a plugin that stops is reset as stopped and what was recorded of it stays as it
-  was last seen. One list for every plugin would close every connection at every start.
-- **Only the connections the person records.** The switch of a connection decides whether anything of it is recorded: its name and what it reaches included.
-- **Keys from the catalog.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as their kinds write them
-  (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. They come from the plan the connection was last decided from, so they exist while it is
-  connected. A declaration the SDK refuses names no key and is logged by class; the connection is recorded all the same.
-- **The reach.** The host's own source is named `omniview` and `host` and read by the host and by windows only: the rule row is `readsHost` in `backend/pkg/access/rules.go`.
-  A plugin, an agent and an automation never read it, and a target that names it is `NotPermitted` for them. The person's switch of a connection does not apply to it and the
-  bound on connections does not count it. A call that names no target reads it last, and is told of it only when it reads something. Its types carry the authority `host`,
-  which an address needs and no connection assigns.
+  every other environment does. A history that does not hold the environment when its cap is given (it is being cleared) is written nothing: the pass ends, the handle is
+  forgotten and the environment is named again after a wait or at the next wake, so that no frame goes into an environment that has no cap.
+- **One pattern for every writer.** A writer is a name (the type of its populations, under `omniview/`), a sensitivity and a source that lists its members, one listing for
+  each scope it has something to say of, each with a fate: *listed* (the members are all there is: a complete snapshot), *ended* (the scope is over: a complete listing of
+  nothing, then the observation stops) or *unvouched* (the writer cannot say: nothing is written, the observation stops, the members stay as last seen). The host resets what
+  it wrote when it stops and holds a sensitive writer to identity, keys and relationships (no label, no attribute). A wake names a topic in the writer's words, so that a
+  change of one plugin's connections lists that plugin's scopes and no other. `omniview/credential`, `omniview/issuer` and `omniview/finding` copy it; the package doc says how.
+- **A population for each connection.** A connection is named `<plugin>/<connection id>` in the scope `connection=<id>&plugin=<plugin>`, with the plugin and the name a person
+  sees as labels. What a caller may read of the host is decided by the reach, and the reach is decided for populations, so a population for each plugin could not stop the
+  reading of one connection's node: each connection is a population of its own, and the host says at every call which of them are readable now.
+- **The rule of the history of a connection, and the host's node of it.** A connection whose recording the person turns off keeps what the history recorded of it until the
+  person clears it, and nobody reads it meanwhile (`access.WithRecording`; the clear list keeps the connection). The node of a connection in the host environment follows the
+  same rule, and the fix for the reading is the same, on the read side: `ObserveHost` asks the person's switch at each call and leaves the connection's population out of the
+  reach at once, before any writer lists again, so that the node, its keys, its closed state and its history (`IncludeRemoved`, `At`, `History`) are read by no call. The node
+  is also closed at the next listing, so that retention ages it out, because no person-facing choice clears the host environment yet; the history keeps what it recorded
+  until then. It is recorded again, as a node of a new listing, when the switch is turned on again.
+- **A plugin that stops, and one that is uninstalled.** A plugin that stops or restarts is not vouched for: its connections' populations are reset as stopped, no node is
+  closed and nobody reads them until the plugin lists again. A plugin that is uninstalled or renamed (`OnPluginUninstalled`) has no connections: the host records a complete
+  listing of nothing for each of its connections' populations, so that no node of it stays live.
+- **Bounds.** At most 128 connections of one plugin and 256 in all (`MaxPerPlugin`, `MaxRecorded`): the first ones the person records, in the order the plugin lists them. A
+  connection beyond a bound has no node and no population, so no listing is ever cut and recorded as complete; the writer counts what it left out (`Marks.OverCap`) and the host
+  adds the members the history could not hold (`Marks.Invalid`), for the status to show (`GraphIngest.HostMarks`). Only the plugin whose list changed is rebuilt, and no more of
+  a plugin's list than the bound is built.
+- **Keys from the catalog, none of a sensitive kind.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as
+  their kinds write them (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. A key of a sensitive kind is stored as a keyed hash, and the history keeps
+  none until the host extracts keys through `internal/keycustody` (G5b PR 5): until then no such key is recorded on the node, the plain value goes nowhere, and the keys left out
+  are counted (`Marks.Withheld`). They come from the plan the connection was last decided from, so they exist while it is connected. A declaration the SDK refuses names no key
+  and is logged by class; the connection is recorded all the same.
+- **The reach.** The host's own source is named `omniview` and `host` and read by the host's own loops and by the windows the host created itself (`access.WithHostWindows`, the
+  realm's `HostWindow`): the rule row is `readsHost` in `backend/pkg/access/rules.go`, narrowed to those windows in `Reach`. A plugin, an agent, an automation, a page of a browser
+  and a session of the audit gateway never read it, and a target that names it is `NotPermitted` for them, with a reach identical to one without it. The person's switch of a
+  connection does not apply to the source as a whole and the bound on connections does not count it. A call that names no target reads it last, and is told of it only when it
+  reads something. Its types carry the authority `host`, which an address needs and no connection assigns.
+- **Known gap.** Until plugin UI calls are tagged (permissions phase), plugin UI in the main window can read the host environment as the window can: its calls arrive as the
+  window it runs in, so it can enumerate the recorded connections of every plugin (their identifiers, display names and keys) as the window can.
 - **Not done here.** No person-facing choice clears this environment yet: the list of histories a person clears is by connection, and the writers stop and record again when
-  an environment is cleared (`stopRecordingIn`, `Gate.Clearing`). No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No edge
-  is written between host nodes: credentials and issuers are the links plan's L6.
+  an environment is cleared (`stopRecordingIn`, `Gate.Clearing`). A node of a connection that vanishes while the host is not running stays live and unread: the seam gives a
+  writer no read of what it wrote, and no population is observed for it. No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No
+  edge is written between host nodes: credentials and issuers are the links plan's L6.
 
 ## Shapes chosen where the plan names only the concept
 

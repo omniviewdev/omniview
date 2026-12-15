@@ -16,12 +16,15 @@ var _ plugintypes.PluginUninstallObserver = (*controller)(nil)
 // memory, its pending writes and its file): it describes what the plugin's
 // connections connected to, and an uninstalled plugin leaves none of that
 // behind. It erases the names a person gave the plugin's connections the same
-// way (connection_names.go). Everything else this controller keeps for the
+// way (connection_names.go). It tells the host environment that the connections no
+// longer exist (graph_host_writers.go). Everything else this controller keeps for the
 // plugin went when the plugin stopped, and the store files went with the
 // plugin directory.
 func (c *controller) OnPluginUninstalled(pluginID string) error {
 	c.finite.mu.Lock()
 	delete(c.finite.authorities, pluginID)
 	c.finite.mu.Unlock()
+	// The plugin's connections no longer exist: the host environment closes their nodes, as a plugin that is only stopped does not.
+	c.graphIngest.Load().connectionsRemoved(pluginID)
 	return errors.Join(c.lastKnown.erase(pluginID), c.names.erase(pluginID))
 }
