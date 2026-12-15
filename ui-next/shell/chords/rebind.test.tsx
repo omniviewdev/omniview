@@ -5,6 +5,8 @@ import type { ActionRunner } from '../../plugins/host/actions/run';
 import type { ActionItemV1 } from '../../plugins/host/actions/types';
 import { staticPanel } from '../panel/testing';
 import { usePanelChords } from '../panel/usePanelChords';
+import { boot } from '../core/tabs/testing';
+import { useTabChords } from '../tabs/useTabChords';
 import { memoryBindings, useWindowKeymap } from './testing';
 
 // A person rebinds a host command and an accepted action, through the router that exists: the command runs on the new chord and not on the old, a chord that conflicts is refused, a reset gives the
@@ -151,6 +153,56 @@ describe('a host command', () => {
     expect(open()).toBe(false);
     expect(press(next)).toBe(false);
     expect(open()).toBe(true);
+  });
+});
+
+describe('a host command bound to a key that types', () => {
+  // Next Tab on J and on Alt+N: a route that runs in the bubble phase is asked as much as one in the capture phase, and the window answers the key where a person is not typing.
+  async function mounted() {
+    const button = setup('Win32');
+    const { bindings } = await memoryBindings({ platform: 'other' });
+    const fixture = boot({ home: false });
+    fixture.openAll(['first', 'second']);
+    renderHook(() => {
+      useWindowKeymap(bindings);
+      useTabChords(fixture.store, undefined);
+    });
+    return { bindings, fixture, button };
+  }
+
+  /** What a person types in: a text field, and the editable part of a CodeMirror editor. */
+  function fields(): readonly Element[] {
+    const field = document.body.appendChild(document.createElement('input'));
+    const editor = document.body.appendChild(document.createElement('div'));
+    editor.className = 'cm-editor';
+    const content = editor.appendChild(document.createElement('div'));
+    content.setAttribute('contenteditable', 'true');
+    return [field, content];
+  }
+
+  it.each([
+    ['J', { code: 'KeyJ', key: 'j' }],
+    ['Alt+N', { code: 'KeyN', key: 'n', altKey: true }],
+  ] as const)('leaves %s to a field and an editor, and answers it anywhere else', async (chord, press) => {
+    const { bindings, fixture, button } = await mounted();
+    expect(await bindings.setCommand('host.tab.next', chord)).toBeUndefined();
+    const before = fixture.active();
+    for (const target of fields()) {
+      expect(fireEvent.keyDown(target, press)).toBe(true);
+      expect(fixture.active()).toBe(before);
+    }
+
+    expect(fireEvent.keyDown(button, press)).toBe(false);
+    expect(fixture.active()).not.toBe(before);
+  });
+
+  it('still answers a chord of the host\'s own in a field', async () => {
+    const { fixture } = await mounted();
+    const [field] = fields();
+    const before = fixture.active();
+    // Control Shift Tab is Previous Tab: a host chord, which stays the window's wherever the focus is.
+    expect(fireEvent.keyDown(field, { code: 'Tab', key: 'Tab', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(fixture.active()).not.toBe(before);
   });
 });
 

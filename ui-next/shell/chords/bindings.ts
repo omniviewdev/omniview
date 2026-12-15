@@ -74,12 +74,15 @@ function contextsOfEntry(entry: KeymapEntry, env: Env): readonly Context[] {
 
 const SYSTEMS = ['mac', 'other'] as const;
 
-/** Whether a default row and a chord a person chose, in the contexts they chose it for, can both answer one key. Defaults that overlap one another by design (the three Escapes) are not asked. */
+/**
+ * Whether a default row and a chord a person chose, in the contexts they chose it for, can both answer one key: on a system the row is for (a row of one platform is held to that platform), and where the contexts
+ * overlap. Defaults that overlap one another by design (the three Escapes) are not asked.
+ */
 function holds(row: DefaultRow, chord: string, contexts: readonly Context[]): boolean {
   return contexts.some((context) => overlaps(row.context, context, row.chord)) &&
     SYSTEMS.some((system) => {
       const mine = resolveChord(row.chord, system);
-      return mine !== undefined && mine === resolveChord(chord, system);
+      return (row.platform ?? system) === system && mine !== undefined && mine === resolveChord(chord, system);
     });
 }
 

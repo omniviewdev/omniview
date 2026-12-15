@@ -84,6 +84,22 @@ describe('what a reset gives back', () => {
     expect(bindings.getSnapshot().commands.size).toBe(0);
   });
 
+  it('is not refused for a chord that is only another platform\'s: a row of one platform is held to that platform', async () => {
+    const { bindings } = await memoryBindings({ platform: 'mac' });
+    // Focus Pane Above is Command Option Up on a Mac and has no row elsewhere; Control Option Up is another key on a Mac.
+    expect(await bindings.clearCommand('host.panel.pane.up')).toBeUndefined();
+    expect(await bindings.setCommand('host.panel.toggle', 'Control+Alt+ArrowUp')).toBeUndefined();
+    expect(await bindings.resetCommand('host.panel.pane.up')).toBeUndefined();
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.pane.up')).toBe('Mod+Alt+ArrowUp');
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Control+Alt+ArrowUp');
+
+    // The same chord on the platform the row is for is a collision.
+    expect(await bindings.clearCommand('host.panel.pane.up')).toBeUndefined();
+    expect(await bindings.setCommand('host.panel.toggle', 'Mod+Alt+ArrowUp')).toBeUndefined();
+    expect(await bindings.resetCommand('host.panel.pane.up')).toBe('collision');
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.pane.up')).toBeUndefined();
+  });
+
   it('is not refused for defaults that share a chord by design', async () => {
     const { bindings } = await memoryBindings();
     // Escape is the default of three commands whose contexts overlap: giving one of them back is no collision.

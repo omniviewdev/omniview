@@ -214,7 +214,7 @@ func (f *followed) show(want shown) string {
 			dropped = f.item.GetAccelerator()
 			// Windows binds an accelerator for each window and Linux for the application, and both must let go of the old one. macOS replaces the key equivalent when the new one is set, and cannot
 			// be asked to clear one (see `update`).
-			if runtime.GOOS != darwin {
+			if f.goos != darwin {
 				f.item.RemoveAccelerator()
 			}
 		}
@@ -236,6 +236,7 @@ func (f *followed) show(want shown) string {
 // follower holds the items of the menu that follow the keymap, so that a change of bindings is shown on the items the menu has, which are never made
 // again: a rebuilt menu would leave the old items in Wails' table of items for good, and on Windows and Linux the system does not take another menu.
 type follower struct {
+	// keys is what the items are made to show while the menu is built.
 	keys  keymap.Keymap
 	items []*followed
 }
@@ -251,24 +252,38 @@ func (f *follower) follow(item *application.MenuItem, command, goos string) {
 	entry.show(entry.wanted(f.keys))
 }
 
-// update gives every item what keys says. It answers the accelerators it took from items, which the system may still hold (Windows keeps one for the
-// window and one for the application), and false, having changed nothing, when the system cannot take an accelerator off an item that is on screen: macOS can
-// replace a key equivalent and not clear it (Wails 3.1.0 hands AppKit a NULL string, which raises), so a menu that loses a chord is made again.
-func (f *follower) update(keys keymap.Keymap) ([]string, bool) {
+// updateResult is what giving the items the bindings of a keymap came to.
+type updateResult struct {
+	// rebuild is set where the system cannot take the change on the items it has, and nothing was changed: the menu is made again.
+	rebuild bool
+	// changed is whether any item shows something other than it did. A commit that changes none (the chord of an action a person accepted, or of a command the menu has no item for) leaves the menus of
+	// the windows alone.
+	changed bool
+	// dropped are the accelerators taken off items, which the system may still hold (Windows keeps one for the window and one for the application).
+	dropped []string
+}
+
+// update gives every item what keys says. macOS can replace the key equivalent of an item that is on screen and cannot clear it (Wails 3.1.0 hands AppKit a NULL string, which raises), so where an item
+// would lose its chord there nothing is changed, and the result says to build the menu again.
+func (f *follower) update(keys keymap.Keymap) updateResult {
 	wanted := make([]shown, len(f.items))
 	for i, item := range f.items {
 		wanted[i] = item.wanted(keys)
-		if runtime.GOOS == darwin && item.now.accelerator != "" && wanted[i].accelerator == "" {
-			return nil, false
+		if item.goos == darwin && item.now.accelerator != "" && wanted[i].accelerator == "" {
+			return updateResult{rebuild: true, changed: false, dropped: nil}
 		}
 	}
-	var dropped []string
+	var result updateResult
 	for i, item := range f.items {
+		if wanted[i] == item.now {
+			continue
+		}
+		result.changed = true
 		if gone := item.show(wanted[i]); gone != "" {
-			dropped = append(dropped, gone)
+			result.dropped = append(result.dropped, gone)
 		}
 	}
-	return dropped, true
+	return result
 }
 
 // addCommands adds an item for each row, with what the keymap gives it on goos: an accelerator, the chord drawn as text
@@ -292,7 +307,7 @@ func addSettings(menu *application.Menu, follow *follower, goos string, openSett
 // act on the focused window and fall back to mainWindow. Its accelerators are the keymap's: the defaults and
 // what a person bound. The function it returns shows the bindings a person has now on the items the menu has, on the
 // main thread: Wails sets a menu as the window's only on macOS, so a menu made again would leave the old accelerators,
-// and the old items, in force on Windows and Linux.
+// and the old items, in force on Windows and Linux. A commit that changes no item touches nothing.
 func SetupAppMenu(
 	app *application.App,
 	mainWindow *application.WebviewWindow,
@@ -309,21 +324,22 @@ func SetupAppMenu(
 	return func(next keymap.Bound) {
 		keys := keymap.New(next)
 		application.InvokeSync(func() {
-			dropped, ok := follow.update(keys)
-			if !ok {
+			result := follow.update(keys)
+			switch {
+			case result.rebuild:
 				menu, follow = build(keys)
 				app.Menu.Set(menu)
-				return
+			case result.changed:
+				refreshWindows(app, menu, result.dropped)
 			}
-
-			refreshWindows(app, menu, dropped)
 		})
 	}
 }
 
-// refreshWindows is what Windows needs once the items hold new accelerators: it drops the accelerators the application still holds for them, and sets the
-// menu again as each window's bar, which draws the items as they are and binds their accelerators for the window. The Settings window has no bar, and a
-// bar set on it would be a new one. macOS and Linux bind and draw an item's accelerator when it is set.
+// refreshWindows is what Windows needs once an item shows another accelerator or another label: it drops the accelerators the application still holds for
+// them, and sets the menu again as each window's bar, which draws the items as they are and binds their accelerators for the window. It is for a change that
+// an item shows, and costs every window a redraw of its bar. The Settings window has no bar, and a bar set on it would be a new one. macOS and Linux bind and
+// draw an item's accelerator when it is set.
 func refreshWindows(app *application.App, menu *application.Menu, dropped []string) {
 	if runtime.GOOS != windows {
 		return

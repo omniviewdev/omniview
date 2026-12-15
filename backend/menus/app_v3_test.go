@@ -319,8 +319,8 @@ func TestARebindShowsOnTheItemsTheMenuHas(t *testing.T) {
 			before := itemsOf(menu)
 			unchanged := rowsOf(submenu)
 
-			dropped, ok := follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
-			require.True(t, ok)
+			result := follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
+			require.False(t, result.rebuild)
 			after := itemsOf(menu)
 			require.Len(t, after, len(before))
 			for i := range before {
@@ -330,23 +330,27 @@ func TestARebindShowsOnTheItemsTheMenuHas(t *testing.T) {
 			rows := rowsOf(submenu)
 			switch goos {
 			case "darwin":
+				assert.True(t, result.changed)
 				assert.Equal(t, menuRow{Label: "Toggle Panel", Accelerator: rendered("Cmd+Shift+Y")}, rows[1])
-				assert.Equal(t, []string{rendered("Cmd+J")}, dropped)
+				assert.Equal(t, []string{rendered("Cmd+J")}, result.dropped)
 			case "windows":
+				assert.True(t, result.changed)
 				assert.Equal(t, menuRow{Label: "Toggle Panel\tCtrl+Shift+Y"}, rows[1])
-				assert.Empty(t, dropped)
+				assert.Empty(t, result.dropped)
 			default:
+				assert.False(t, result.changed)
 				assert.Equal(t, unchanged, rows)
-				assert.Empty(t, dropped)
+				assert.Empty(t, result.dropped)
 			}
 			assert.Equal(t, unchanged[0], rows[0], "an item the keymap did not change is left as it was")
 
 			// The same bindings again change nothing, and the defaults come back on the same items.
-			dropped, ok = follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
-			require.True(t, ok)
-			assert.Empty(t, dropped)
-			_, ok = follow.update(keymap.New(nil))
-			require.True(t, ok)
+			result = follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
+			assert.False(t, result.rebuild)
+			assert.False(t, result.changed)
+			assert.Empty(t, result.dropped)
+			result = follow.update(keymap.New(nil))
+			require.False(t, result.rebuild)
 			assert.Equal(t, unchanged, rowsOf(submenu))
 			for i, item := range itemsOf(menu) {
 				assert.Same(t, before[i], item)
@@ -356,29 +360,73 @@ func TestARebindShowsOnTheItemsTheMenuHas(t *testing.T) {
 }
 
 // A chord a person takes off a command leaves its item with none. macOS cannot take a key equivalent off an item that is on screen in Wails 3.1.0 (it hands AppKit a NULL
-// string, which raises), so there the update says it changed nothing and the menu is made again; elsewhere the item loses it in place.
+// string, which raises), so there the update changes nothing and says to build the menu again; elsewhere the item loses it in place.
 func TestAClearedChordLeavesTheItemWithNone(t *testing.T) {
 	var none *string
-	follow := newFollower(keymap.New(nil))
-	menu := application.NewMenu()
-	addSettings(menu, follow, runtime.GOOS, func() {})
-	settings := menu.ItemAt(0)
-	held := rendered("CmdOrCtrl+,")
-	require.Equal(t, held, settings.GetAccelerator())
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			follow := newFollower(keymap.New(nil))
+			menu := application.NewMenu()
+			addSettings(menu, follow, goos, func() {})
+			settings := menu.ItemAt(0)
+			held := rendered("CmdOrCtrl+,")
+			require.Equal(t, held, settings.GetAccelerator())
 
-	dropped, ok := follow.update(keymap.New(keymap.Bound{"host.settings.open": none}))
-	if runtime.GOOS == darwin {
-		assert.False(t, ok)
-		assert.Equal(t, held, settings.GetAccelerator())
-		return
+			result := follow.update(keymap.New(keymap.Bound{"host.settings.open": none}))
+			if goos == darwin {
+				assert.True(t, result.rebuild)
+				assert.False(t, result.changed)
+				assert.Equal(t, held, settings.GetAccelerator())
+				return
+			}
+
+			require.False(t, result.rebuild)
+			assert.True(t, result.changed)
+			assert.Equal(t, []string{held}, result.dropped)
+			assert.Empty(t, settings.GetAccelerator())
+			result = follow.update(keymap.New(nil))
+			require.False(t, result.rebuild)
+			assert.Equal(t, held, settings.GetAccelerator())
+		})
 	}
+}
 
-	require.True(t, ok)
-	assert.Equal(t, []string{held}, dropped)
-	assert.Empty(t, settings.GetAccelerator())
-	_, ok = follow.update(keymap.New(nil))
-	require.True(t, ok)
-	assert.Equal(t, held, settings.GetAccelerator())
+// The windows' menus are drawn again only for a change they show: a commit that wrote the chord of an action a person accepted, or a chord for a command the menu has no item for, or the chord
+// an item already shows, changes no item.
+func TestAnUpdateSaysWhetherAnyItemShowsSomethingElse(t *testing.T) {
+	custom, same := "Mod+Shift+Y", "Mod+J"
+	var none *string
+	accepted := keymap.ParseBound(`{"version":1,"revision":4,"bindings":[{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"}]}`)
+	require.Empty(t, accepted)
+	for _, tc := range []struct {
+		name    string
+		goos    string
+		bound   keymap.Bound
+		changed bool
+	}{
+		{"the chord of an accepted action, which the menu has no item for", "darwin", accepted, false},
+		{"a chord for a command the menu has no item for", "darwin", keymap.Bound{"host.region.next": &custom}, false},
+		{"the chord an item already shows", "darwin", keymap.Bound{"host.panel.toggle": &same}, false},
+		{"a chord the page owns where the menu shows none", "linux", keymap.Bound{"host.panel.toggle": &custom}, false},
+		{"another accelerator", "darwin", keymap.Bound{"host.panel.toggle": &custom}, true},
+		{"another chord drawn as text", "windows", keymap.Bound{"host.panel.toggle": &custom}, true},
+		{"a chord drawn as text, taken off", "windows", keymap.Bound{"host.panel.toggle": none}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			follow := newFollower(keymap.New(nil))
+			menu := application.NewMenu()
+			addCommands(menu, viewCommands(), &recordedEvents{}, tc.goos, follow)
+			before := rowsOf(menu)
+
+			result := follow.update(keymap.New(tc.bound))
+			assert.False(t, result.rebuild)
+			assert.Equal(t, tc.changed, result.changed)
+			if !tc.changed {
+				assert.Empty(t, result.dropped)
+				assert.Equal(t, before, rowsOf(menu))
+			}
+		})
+	}
 }
 
 // A chord the menu cannot express is bound by the page alone: the item binds nothing and is not refused by Wails.

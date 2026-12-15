@@ -135,12 +135,13 @@ function createRouter(scope: Window): Register {
         return;
       }
 
+      const inWidget = withinChordTarget(target, WIDGET);
       if (phase === 'window-bubble') {
         if (event.key === 'Escape') {
           if (!routes.has('slots-escape')) {
             return;
           }
-        } else if (!routes.has('actions') || event.repeat || target !== focusOf(doc) || withinChordTarget(target, WIDGET)) {
+        } else if (!routes.has('actions') || event.repeat || target !== focusOf(doc) || inWidget) {
           // A widget that moved the focus during this press must not invoke an
           // action on the newly focused target.
           return;
@@ -155,9 +156,9 @@ function createRouter(scope: Window): Register {
       const platform = platformOf(scope.navigator);
       const nativeWindow = isNativeWindow(scope);
       const context = { target, platform, nativeWindow, keymap };
-      // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): a capture route leaves them what a person bound that is not a host chord (^D is the
-      // terminal's, whatever Toggle Panel was given). The terminal's own clear is the one route that is for them.
-      const widgetKeys = capture && withinChordTarget(target, WIDGET) && !isHostChord(chordFromEvent(event, platform) ?? '');
+      // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): in every phase, a route leaves them what a person bound that is not a host chord (^D is
+      // the terminal's, and J or Alt+N is typed, whatever Next Tab was given). The terminal's own clear is the one route that is for them.
+      const widgetKeys = inWidget && !isHostChord(chordFromEvent(event, platform) ?? '');
       for (const name of ordered) {
         if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear')) {
           continue;
