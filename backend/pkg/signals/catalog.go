@@ -1,0 +1,514 @@
+package signals
+
+import (
+	"context"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+)
+
+// CatalogRequest asks what can be read for a resource, a part or a connection-wide subject.
+type CatalogRequest struct {
+	Subject signals.QuerySubject
+}
+
+// Catalog lists one choice per signal. Failures includes providers that could not describe even one signal.
+type Catalog struct {
+	Descriptors []Choice
+	Failures    []CatalogFailure
+}
+
+// Choice keeps the other applicable claims alongside the selected one, in discovery order.
+type Choice struct {
+	Selected     Claim
+	Alternatives []Claim
+}
+
+// Claim is a validated descriptor and the connection that served it. Recipes go only to the evaluator.
+// A failed refresh can describe a signal but cannot authorize a query of it.
+type Claim struct {
+	Descriptor signals.Descriptor
+	Provider   access.Key
+	Status     signals.Status
+	Message    string
+}
+
+// CatalogFailure names only a source that the caller may read. Its words come from [Table].
+type CatalogFailure struct {
+	Provider access.Key
+	Class    Class
+	Message  string
+}
+
+// Catalog joins each authorized provider's Describe and resolves the claims for this subject. Source
+// settings, permissions and preferences are not cached. Discovery never changes the sample selection.
+func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request CatalogRequest) (Catalog, error) {
+	ctx, end := startOp(ctx, "signals.catalog")
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{request.Subject}, 0)
+	defer end(&err)
+	if err != nil {
+		return Catalog{}, err
+	}
+	defer h.release(r)
+	if err = h.discover(r); err != nil {
+		return Catalog{}, err
+	}
+	out, err := h.catalogFor(r, request.Subject)
+	if err == nil {
+		err = h.current(r)
+	}
+	if err != nil {
+		return Catalog{}, err
+	}
+	return out, nil
+}
+
+func (h *Hub) catalogFor(r *reader, subject signals.QuerySubject) (Catalog, error) {
+	owner := ownerOf(subject)
+	var out Catalog
+	claims := make(map[string][]candidate)
+	var order []string
+	for _, key := range r.routes[owner].sources {
+		d := r.catalogs[key]
+		if d.failure != "" {
+			out.Failures = append(out.Failures, CatalogFailure{Provider: key, Class: d.failure, Message: d.failure.row().Sentence})
+		}
+		for i := range d.catalog.Descriptors {
+			desc := &d.catalog.Descriptors[i]
+			if !desc.Applies.Covers(subject.Subject) {
+				continue
+			}
+			if len(claims[desc.ID]) == 0 {
+				order = append(order, desc.ID)
+			}
+			claims[desc.ID] = append(claims[desc.ID], candidate{d, desc})
+		}
+	}
+	for _, id := range order {
+		options := claims[id]
+		best := h.choose(owner, id, options)
+		choice := Choice{Selected: options[best].claim(), Alternatives: nil}
+		for i, option := range options {
+			if i != best {
+				choice.Alternatives = append(choice.Alternatives, option.claim())
+			}
+		}
+		out.Descriptors = append(out.Descriptors, choice)
+	}
+	// Prefer is a host call too. Check after it, not before it: a grant may have changed while it ran.
+	allowed := h.permissions(r)
+	if !allowed[owner] {
+		return Catalog{}, denied()
+	}
+	out.filter(allowed)
+	return out, nil
+}
+
+func (c *Catalog) filter(allowed map[access.Key]bool) {
+	c.Failures = slices.Clip(slices.DeleteFunc(c.Failures, func(f CatalogFailure) bool { return !allowed[f.Provider] }))
+	kept := c.Descriptors[:0]
+	for _, choice := range c.Descriptors {
+		choice.Alternatives = slices.DeleteFunc(choice.Alternatives, func(a Claim) bool { return !allowed[a.Provider] })
+		if !allowed[choice.Selected.Provider] {
+			if len(choice.Alternatives) == 0 {
+				continue
+			}
+			choice.fallback()
+		}
+		choice.Alternatives = slices.Clip(choice.Alternatives)
+		kept = append(kept, choice)
+	}
+	// Do not disclose even the number of removed claims through a slice's capacity.
+	clear(c.Descriptors[len(kept):])
+	c.Descriptors = slices.Clip(kept)
+}
+
+func (c *Choice) fallback() {
+	// The preferred source is no longer a candidate. Use the normal native-first fallback.
+	best := 0
+	for i := range c.Alternatives {
+		if nativeBefore(&c.Alternatives[i].Descriptor.Source, &c.Alternatives[best].Descriptor.Source) {
+			best = i
+		}
+	}
+	c.Selected = c.Alternatives[best]
+	c.Alternatives = slices.Delete(c.Alternatives, best, best+1)
+}
+
+type candidate struct {
+	provider *description
+	desc     *signals.Descriptor
+}
+
+func (c candidate) claim() Claim {
+	desc := *c.desc
+	desc.Recipe = nil
+	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: ""}
+	if failure := c.provider.failure; failure != "" {
+		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
+	}
+	return claim
+}
+
+func (h *Hub) choose(owner access.Key, id string, options []candidate) int {
+	if len(options) == 1 {
+		return 0
+	}
+	sources := make([]signals.Source, len(options))
+	for i, option := range options {
+		sources[i] = option.desc.Source
+		// A provider may omit its own connection in frame provenance. Preferences still distinguish
+		// two configured connections of that plugin. Admission uses the unmodified source.
+		sources[i].ConnectionID = option.provider.key.Connection
+	}
+	return h.Prefer(owner, id, sources)
+}
+
+func ownerOf(subject signals.QuerySubject) access.Key {
+	return access.Key{Plugin: subject.PluginID, Connection: subject.Subject.Route.Connection}
+}
+
+func denied() *Error { return &Error{Class: ClassDenied, cause: access.ErrNotPermitted} }
+
+type routes struct {
+	sources []access.Key
+	err     error
+}
+
+// A reader stays registered through projection and the last permission check, including on a cache hit.
+// Retirement can therefore fence an answer even after the provider returned. The caller's goroutine waits;
+// there is no hub goroutine per reader.
+type reader struct {
+	ctx      context.Context
+	caller   invocation.Principal
+	routes   map[access.Key]routes
+	serving  map[access.Key]signals.Provider
+	catalogs map[access.Key]*description
+	count    int
+	pairs    []pairSlot
+	missing  int
+	points   int
+	bytes    int
+	ready    chan struct{}
+	aborted  chan struct{}
+	err      error
+}
+
+// Authorize the subjects first. Reserve their generation before asking for host settings: a concurrent
+// Retire during source resolution fences the settings just as it fences a running provider.
+func (h *Hub) authorize(ctx context.Context, caller invocation.Principal, subjects []signals.QuerySubject, count int) (*reader, error) {
+	r := new(reader)
+	r.ctx, r.caller, r.count = ctx, caller, count
+	r.routes = make(map[access.Key]routes)
+	r.serving = make(map[access.Key]signals.Provider)
+	r.catalogs = make(map[access.Key]*description)
+	r.aborted = make(chan struct{})
+	for _, subject := range subjects {
+		key := ownerOf(subject)
+		if _, seen := r.routes[key]; !seen {
+			provider, err := h.reach(ctx, caller, key)
+			r.routes[key] = routes{sources: []access.Key{key}, err: err}
+			if err == nil {
+				if invalid := checkKey(key); invalid != nil {
+					return nil, invalid
+				}
+				r.serving[key] = provider
+				r.catalogs[key] = nil
+			}
+		}
+		if r.routes[key].err == nil && resourcev2.ValidateSubject(subject.Subject) != nil {
+			return nil, NewError(ClassInvalid)
+		}
+	}
+	if len(r.serving) == 0 {
+		return nil, r.routes[ownerOf(subjects[0])].err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if h.closed.Load() {
+		return nil, NewError(ClassUnavailable)
+	}
+	if len(r.serving) > CatalogEntries || len(h.readers) >= MaxInterests || count > MaxRequestedPairs-h.requested {
+		return nil, NewError(ClassTooLarge)
+	}
+	h.readers[r] = true
+	h.requested += count
+	return r, nil
+}
+
+func (h *Hub) discover(r *reader) error {
+	if h.sources != nil {
+		for owner, route := range r.routes {
+			if route.err == nil {
+				if err := h.resolve(r, owner, route); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := h.joinCatalogs(r); err != nil {
+		return err
+	}
+	return r.waitCatalogs()
+}
+
+// A refused additional source is invisible, including to the key limit. Its existence, failure and
+// descriptors never enter this reader's result. Only the provider returned by reach may serve the key.
+func (h *Hub) resolve(r *reader, owner access.Key, route routes) error {
+	for _, key := range h.sources(owner) {
+		if slices.Contains(route.sources, key) {
+			continue
+		}
+		if r.serving[key] == nil {
+			provider, err := h.reach(r.ctx, r.caller, key)
+			if err != nil {
+				continue
+			}
+			if invalid := checkKey(key); invalid != nil {
+				return invalid
+			}
+			if len(r.serving) == CatalogEntries {
+				return NewError(ClassTooLarge)
+			}
+			r.serving[key] = provider
+		}
+		route.sources = append(route.sources, key)
+	}
+	r.routes[owner] = route
+	return nil
+}
+
+func checkKey(key access.Key) error {
+	if len(key.Plugin) > signals.MaxIDBytes || len(key.Connection) > signals.MaxIDBytes {
+		return NewError(ClassTooLarge)
+	}
+	request := signals.DescribeRequest{Connection: key.Connection}
+	if key.Plugin == "" || !utf8.ValidString(key.Plugin) || request.Validate() != nil {
+		return NewError(ClassInvalid)
+	}
+	return nil
+}
+
+func (h *Hub) permissions(r *reader) map[access.Key]bool {
+	allowed := make(map[access.Key]bool, len(r.catalogs))
+	for key := range r.catalogs {
+		allowed[key] = h.policy.Permits(r.caller, key)
+	}
+	return allowed
+}
+
+// description is a queued, running or completed Describe. A successful result lives until expires;
+// a failure is visible only to its current readers. Only a validated catalog can supply query descriptors.
+type description struct {
+	key      access.Key
+	provider signals.Provider
+	queued   time.Time
+	order    uint64
+	job      *job
+	refs     int
+	done     chan struct{}
+	expires  time.Time
+	catalog  signals.Catalog
+	bySignal map[string][]*signals.Descriptor
+	failure  Class
+}
+
+func (h *Hub) joinCatalogs(r *reader) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	if r.err != nil {
+		return r.err
+	}
+	now := time.Now()
+	needed := 0
+	for key := range r.serving {
+		r.catalogs[key] = nil
+		if h.catalogs[key] == nil {
+			needed++
+		}
+	}
+	if len(h.catalogs)+needed > CatalogEntries {
+		h.pruneCatalogsLocked(now, r)
+		if len(h.catalogs)+needed > CatalogEntries {
+			return NewError(ClassTooLarge)
+		}
+	}
+	for key := range r.catalogs {
+		d := h.catalogs[key]
+		if d == nil || (!d.expires.IsZero() && !now.Before(d.expires)) {
+			fresh := new(description)
+			fresh.key, fresh.queued, fresh.done = key, now, make(chan struct{})
+			fresh.order, fresh.provider = h.sequenceLocked(), r.serving[key]
+			if d != nil {
+				fresh.catalog = d.catalog
+			}
+			d = fresh
+			h.catalogs[key] = d
+		}
+		d.refs++
+		r.catalogs[key] = d
+	}
+	h.scheduleLocked()
+	return nil
+}
+
+func (h *Hub) pruneCatalogsLocked(now time.Time, r *reader) {
+	for key, d := range h.catalogs {
+		_, needed := r.catalogs[key]
+		if !needed && d.refs == 0 && !now.Before(d.expires) {
+			h.cache.invalidate(key)
+			delete(h.catalogs, key)
+		}
+	}
+}
+
+func (r *reader) waitCatalogs() error {
+	for _, d := range r.catalogs {
+		select {
+		case <-r.ctx.Done():
+			return r.ctx.Err()
+		case <-r.aborted:
+			return r.err
+		case <-d.done:
+			if d.failure == ClassTooLarge {
+				return NewError(ClassTooLarge)
+			}
+		}
+	}
+	return r.ctx.Err()
+}
+
+// The SDK's size is the cache charge. Check each descriptor explicitly before it can ever reach Ask.
+// Neither a source plugin nor an explicit connection may disagree with the provider the host asked.
+func validateCatalog(key access.Key, catalog signals.Catalog) Class {
+	if len(catalog.Descriptors) > signals.MaxDescriptors || catalog.Size() > CatalogEntryBytes {
+		return ClassTooLarge
+	}
+	for i := range catalog.Descriptors {
+		d := &catalog.Descriptors[i]
+		if d.Validate() != nil || d.Source.PluginID != key.Plugin || (d.Source.ConnectionID != "" && d.Source.ConnectionID != key.Connection) {
+			return ClassInvalid
+		}
+	}
+	if catalog.Validate() != nil {
+		return ClassInvalid
+	}
+	return ""
+}
+
+func (d *description) describe(ctx context.Context, provider signals.Provider) (signals.Catalog, Class) {
+	catalog, err := provider.Describe(ctx, signals.DescribeRequest{Connection: d.key.Connection})
+	if failure := validateCatalog(d.key, catalog); failure != "" {
+		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
+	}
+	catalog.Descriptors = slices.Clone(catalog.Descriptors)
+	for i := range catalog.Descriptors {
+		desc := &catalog.Descriptors[i]
+		desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
+		if desc.Recipe != nil {
+			recipe := cloneRecipe(*desc.Recipe)
+			desc.Recipe = &recipe
+		}
+	}
+	if err != nil {
+		return catalog, ProviderClassOf(err)
+	}
+	return catalog, ""
+}
+
+func cloneRecipe(recipe signals.Recipe) signals.Recipe {
+	recipe.Params = slices.Clone(recipe.Params)
+	return recipe
+}
+
+func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure Class) {
+	if h.catalogs[d.key] != d {
+		return
+	}
+	if failure == "" {
+		if catalog.Epoch != d.catalog.Epoch {
+			h.invalidateLocked(d.key, d)
+		}
+		d.catalog = catalog
+		d.expires = time.Now().Add(CatalogTTL)
+	} else {
+		// On a failed refresh retain only enough information to report a status. Never query from it.
+		if len(catalog.Descriptors) != 0 {
+			d.catalog = catalog
+		}
+		d.failure = failure
+		d.expires = time.Now()
+	}
+	// Use the immutable catalog storage directly. A broad query must not scan the entire catalog
+	// again for every one of its subject/signal pairs.
+	d.bySignal = make(map[string][]*signals.Descriptor, len(d.catalog.Descriptors))
+	for i := range d.catalog.Descriptors {
+		desc := &d.catalog.Descriptors[i]
+		d.bySignal[desc.ID] = append(d.bySignal[desc.ID], desc)
+	}
+	d.job, d.provider = nil, nil
+	close(d.done)
+}
+
+func (h *Hub) current(r *reader) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	return r.err
+}
+
+func (h *Hub) release(r *reader) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.detachLocked(r)
+	h.scheduleLocked()
+}
+
+func (h *Hub) abortLocked(r *reader, err error) {
+	if !h.readers[r] {
+		return
+	}
+	r.err = err
+	close(r.aborted)
+	h.detachLocked(r)
+}
+
+func (h *Hub) detachLocked(r *reader) {
+	if !h.readers[r] {
+		return
+	}
+	delete(h.readers, r)
+	h.requested -= r.count
+	for key, d := range r.catalogs {
+		if d == nil {
+			continue // Still resolving sources.
+		}
+		d.refs--
+		if d.refs != 0 || h.catalogs[key] != d || !d.expires.IsZero() {
+			continue
+		}
+		if d.job != nil {
+			d.job.retire()
+		}
+		delete(h.catalogs, key)
+	}
+	for i := range r.pairs {
+		if p := r.pairs[i].pending; p != nil {
+			h.dropLocked(r, p)
+		}
+	}
+}

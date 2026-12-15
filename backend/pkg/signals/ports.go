@@ -15,8 +15,8 @@ type Providers interface {
 	Provider(plugin string) (signals.Provider, bool)
 }
 
-// Policy says whether the rules let a caller read the signals of a connection. [access.Policy] implements it. The hub asks it once for each connection of each call, before
-// it looks at a cache, a queue or a provider, and it holds no rule of its own: what a kind of caller may read is the rules of package access, and nothing else.
+// Policy says whether the rules let a caller read the signals of a connection. [access.Policy] implements it.
+// The hub asks before a cache, queue or provider and again on delivery. It holds no rule of its own.
 type Policy interface {
 	Permits(caller invocation.Principal, key access.Key) bool
 }
