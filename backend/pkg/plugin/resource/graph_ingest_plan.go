@@ -102,6 +102,9 @@ type ingestPlan struct {
 	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
 	// does not make the type start again.
 	names map[string]string
+	// connectionKeys are the keys that identify what the connection reaches, as its plugin declares them in the catalog the plan was made from, each written as its kind
+	// writes it. They are no part of what is recorded of the connection's types: the host environment records them with the connection (see [hostgraph.Connection]).
+	connectionKeys []graphhistory.Key
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {

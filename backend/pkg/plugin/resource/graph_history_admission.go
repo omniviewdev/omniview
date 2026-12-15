@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -10,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -279,7 +281,21 @@ func (s *GraphHistoryAdmission) checkReference(
 	if route.Connection == "" {
 		return resourcev2.NewError("INVALID_REQUEST", "connection route is required")
 	}
+	if pluginID == access.HostPlugin {
+		return validateHostReference(route, reference)
+	}
 	return s.validateReference(admitted, pluginID, route, reference)
+}
+
+// validateHostReference checks a reference to what the host records of itself: the host's own address, under the host's own route. It asks no plugin and no catalog: no
+// plugin serves it, and what a caller may read of it is the reach's to say, which only the host and a window pass.
+func validateHostReference(route resourcev2.AccessRoute, reference resourcev2.ResourceReference) error {
+	address := reference.Address
+	if route.Connection != access.HostConnection || address.Provider != access.HostPlugin || address.Authority != access.HostAuthority ||
+		!strings.HasPrefix(address.Type, hostgraph.Prefix) {
+		return resourcev2.NewError("INVALID_REQUEST", "The reference is not one of what the host records of itself.")
+	}
+	return nil
 }
 
 // admitLocation is what the hub asks to admit a resource of an answer again: the same admission a resource of a call gets, for the kind of caller the hub was asked for.

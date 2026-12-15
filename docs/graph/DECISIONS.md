@@ -143,6 +143,33 @@ Tested by the sentences `statement: the language names no environment`, `stateme
 what is wrong and where`, each with the mutations that break it (`mutStatementReadsEnvironment`, `mutStatementRowNamesEnvironment`, `mutStatementAmbiguityIgnored`, `mutRefusalNoPlace` and the others of the table of the
 kit); in the hub by `TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
 
+## The host environment and its writers
+
+The host records what it knows of itself in one environment of its own, `omniview`, through one writer for each type (`backend/pkg/hostgraph`). The first writer records
+the connections. Decided here, in the order a reader meets them:
+
+- **Identity.** One strong, exclusive fingerprint, `{omniview, host}`: the history names the environment once and recognises it in every run. It is given the size cap of
+  every environment before anything is written into it, and it follows the history switch, the clearing of a history and the requests of the history to list again as
+  every other environment does.
+- **One pattern for every writer.** A writer is a name (the type of its populations, under `omniview/`), a sensitivity and a source that lists its members. The host
+  records each listing as a complete snapshot, closes what the listing leaves out, resets what it wrote when it stops, and holds a sensitive writer to identity, keys and
+  relationships (no label, no attribute). `omniview/credential`, `omniview/issuer` and `omniview/finding` copy it; the package doc says how.
+- **A population for each plugin.** A connection is named `<plugin>/<connection id>` in the scope `plugin=<plugin>`, with the plugin and the name a person sees as labels.
+  Each plugin is listed as a population of its own, and only once the host knows the plugin's list (it listed, or the host told its windows). A host that has just started,
+  and a plugin that has not listed yet, are therefore no claim that a connection is gone; a plugin that stops is reset as stopped and what was recorded of it stays as it
+  was last seen. One list for every plugin would close every connection at every start.
+- **Only the connections the person records.** The switch of a connection decides whether anything of it is recorded: its name and what it reaches included.
+- **Keys from the catalog.** The keys that identify what a connection reaches are the `ConnectionKeys` of the catalog its plugin sends, written as their kinds write them
+  (SDK v0.46.0, `link.Validate`), and held by the connection as identity keys. They come from the plan the connection was last decided from, so they exist while it is
+  connected. A declaration the SDK refuses names no key and is logged by class; the connection is recorded all the same.
+- **The reach.** The host's own source is named `omniview` and `host` and read by the host and by windows only: the rule row is `readsHost` in `backend/pkg/access/rules.go`.
+  A plugin, an agent and an automation never read it, and a target that names it is `NotPermitted` for them. The person's switch of a connection does not apply to it and the
+  bound on connections does not count it. A call that names no target reads it last, and is told of it only when it reads something. Its types carry the authority `host`,
+  which an address needs and no connection assigns.
+- **Not done here.** No person-facing choice clears this environment yet: the list of histories a person clears is by connection, and the writers stop and record again when
+  an environment is cleared (`stopRecordingIn`, `Gate.Clearing`). No stub is made for a caller that may not read a connection node: the join is the hub's, in PR 7. No edge
+  is written between host nodes: credentials and issuers are the links plan's L6.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

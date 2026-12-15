@@ -13,7 +13,12 @@ import (
 // Reach says what the caller may read of the connections the targets name, read in the order given. A target names a
 // plugin as its Provider and a connection, and may narrow the connection to one resource type with ResourceType; its
 // other fields are ignored. A call that names no target reads every connection the caller may read, in the order of
-// plugin and connection.
+// plugin and connection, and then what the host records of itself when the caller's kind reads it.
+//
+// A target may name the host's own source, with [HostPlugin] and [HostConnection], as it names a connection: the host and a window read it, and the rules of every other
+// kind refuse it as they refuse a connection, listed as [NotPermitted]. It is asked of [HostSource] and not of the sources, and the person's switch of the recording of a
+// connection and the bound on connections do not apply to it. It is local, and waits on no plugin: it has no deadline of its own and no backoff, and the context of the call
+// alone bounds it.
 //
 // A target that the caller's rules refuse is listed as [NotPermitted] and the host is not asked about it. Any other is
 // asked of the host, and listed with why it reads nothing when it reads nothing: [NotConnected], [NotObserved] or
@@ -51,10 +56,16 @@ func (p *Policy) ExpandedWatch(ctx context.Context, request *invocation.Request)
 	return p.expanded(ctx, permit, request)
 }
 
-// expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped.
+// expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped. A caller whose kind reads what the host records of itself
+// reads that last, when the host has a source of it: the boundary admits connections of plugins, and the host's own source is no connection, so the rule of the kind alone decides it.
 func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request) (Reach, error) {
 	keys := p.sources.Connected()
-	w := newWalk(p, len(keys))
+	own := permit.host && p.host != nil
+	expected := len(keys)
+	if own {
+		expected++
+	}
+	w := newWalk(p, expected)
 	for _, key := range keys {
 		if !permit.permits(key) {
 			continue
@@ -68,6 +79,9 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 		}
 		w.list(key, true)
 	}
+	if own {
+		w.list(HostKey(), true)
+	}
 	return w.reach(ctx, nil)
 }
 
@@ -75,11 +89,13 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 type walk struct {
 	policy  *Policy
 	retryAt time.Time
-	// expected counts only permitted connections. Others must not shorten an observation's deadline.
+	// expected counts only permitted connections, the host's own source not among them. Others must not shorten an observation's deadline.
 	expected    int
 	connections []Connection
 	readers     []reader
-	allow       []graphhistory.Population
+	// connected counts the readers that are connections: the host's own source is none, and the bound on connections does not count it.
+	connected int
+	allow     []graphhistory.Population
 	// environments holds the environments that the readers so far observe in. A population can repeat only in an
 	// environment that two connections share, so a connection whose environments are not in it adds all it holds. It is
 	// nil for a call that looks at one connection.
@@ -90,7 +106,7 @@ type walk struct {
 
 func newWalk(policy *Policy, expected int) walk {
 	w := walk{
-		policy: policy, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
+		policy: policy, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, connected: 0, allow: nil,
 		environments: nil, capped: false,
 	}
 	if expected > 1 {
@@ -103,7 +119,9 @@ func (w *walk) list(key Key, permitted bool) {
 	reason := NotPermitted
 	if permitted {
 		reason = Reads
-		w.expected++
+		if key != HostKey() {
+			w.expected++
+		}
 	}
 	w.connections = append(w.connections, Connection{Key: key, Reason: reason, Unobserved: nil})
 }
@@ -122,16 +140,36 @@ func (w *walk) reach(ctx context.Context, targets []invocation.Target) (Reach, e
 			return Reach{}, err
 		}
 	}
+	if len(targets) == 0 {
+		w.dropSilentHost()
+	}
 	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt}, nil
+}
+
+// dropSilentHost leaves the host's own source out of a call that names no target when it reads nothing of it: the call asked for no source by name, so a host that has nothing
+// listed of itself yet, and one that cannot be read just now, are not told, and a window that reads every connection it may is told of none that it did not ask about. A cut by a
+// bound is told.
+func (w *walk) dropSilentHost() {
+	last := len(w.connections) - 1
+	if last < 0 || w.connections[last].Key != HostKey() {
+		return
+	}
+	switch w.connections[last].Reason {
+	case NotConnected, NotObserved, NeverRecorded:
+		w.connections = w.connections[:last]
+	case Reads, NotPermitted, Capped, Unlisted:
+	}
 }
 
 // read asks the host what a connection observes, and adds what it reads, narrowed to one type when only names one.
 func (w *walk) read(ctx context.Context, c *Connection, only string) error {
-	if recording := w.policy.recording; recording != nil && !recording(c.Plugin, c.Connection) {
+	own := c.Key == HostKey()
+	if recording := w.policy.recording; !own && recording != nil && !recording(c.Plugin, c.Connection) {
 		c.Reason = NotObserved
 		return nil
 	}
-	if w.capped {
+	// The host's own source is no connection: a call that passed the bound on connections still reads it, if its populations fit the bound of the union.
+	if w.capped && !own {
 		c.Reason = Capped
 		return nil
 	}
@@ -162,8 +200,12 @@ type observationRetry struct {
 }
 
 // observe gives each catalog its own deadline. A source change can invalidate a whole reach, but
-// cannot take another worker for the same unresponsive connection while it is backing off.
+// cannot take another worker for the same unresponsive connection while it is backing off. The host's own source is no catalog of a
+// plugin: it is local, it waits on nothing a plugin does, and so it has neither a deadline of its own nor a backoff, and the context of the call alone bounds it.
 func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
+	if key == HostKey() {
+		return w.observeHost(ctx)
+	}
 	p := w.policy
 	p.mu.Lock()
 	retry := p.slow[key]
@@ -200,6 +242,15 @@ func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
 		p.mu.Unlock()
 	}
 	return observation, err
+}
+
+// observeHost asks what the host records of itself. The host that has no source of its own is not connected.
+func (w *walk) observeHost(ctx context.Context) (Observation, error) {
+	if w.policy.host == nil {
+		var none Observation
+		return none, ErrNotConnected
+	}
+	return w.policy.host.ObserveHost(ctx)
 }
 
 func (w *walk) retry(at time.Time) {
@@ -273,13 +324,17 @@ func chosen(observation Observation, only string) ([]Observed, Reason) {
 
 // admit adds a connection that reads. It reports false, and adds nothing, when the connection would pass a bound.
 func (w *walk) admit(key Key, provider string, types []Observed) bool {
-	if len(w.readers) == MaxConnections || !w.union(types) {
+	own := key == HostKey()
+	if (!own && w.connected == MaxConnections) || !w.union(types) {
 		return false
 	}
 	if w.readers == nil {
-		w.readers = make([]reader, 0, min(w.expected, MaxConnections))
+		w.readers = make([]reader, 0, min(w.expected, MaxConnections+1))
 	}
 	w.readers = append(w.readers, reader{key: key, provider: provider, types: types})
+	if !own {
+		w.connected++
+	}
 	w.remember(types)
 	return true
 }

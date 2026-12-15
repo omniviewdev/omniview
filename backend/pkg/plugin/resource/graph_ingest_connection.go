@@ -70,7 +70,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -249,6 +249,12 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	plan := planIngest(catalog, declared, maxGraphIngestTypes)
 	plan.refuse(refused)
 	plan.refuse(refusedLinks)
+	// A connection whose declarations the SDK refuses has no key: it is recorded with the host's connections all the same, and what it reaches is not told.
+	keys, keysErr := connectionKeysOf(pluginID, catalog)
+	if keysErr != nil {
+		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
+	}
+	plan.connectionKeys = keys
 	return plan, nil
 }
 
@@ -336,6 +342,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	wasOutdated := c.outdated
 	c.revision, c.outdated = plan.revision, false
 	c.plan, c.handles = plan, environments
+	defer c.ingest.hostChanged()
 	held := make(map[string]*ingestSource, len(c.sources))
 	for typ, source := range c.sources {
 		held[typ] = source
@@ -430,9 +437,10 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	}
 	c.mu.Lock()
 	clear(c.sources)
-	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, nil
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil}, nil
 	c.mu.Unlock()
 	c.ingest.stateChangedOf(c.key)
+	c.ingest.hostChanged()
 }
 
 // sameAs reports whether the source follows the type as the plan describes it now.

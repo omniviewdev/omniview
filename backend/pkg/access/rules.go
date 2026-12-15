@@ -37,6 +37,19 @@ func extentOf(kind invocation.Kind) extent {
 	return readsNothing
 }
 
+// readsHost says whether a kind of caller reads what the host records of itself: the populations of the host environment, which no plugin
+// serves. The host and the person at a window of the host read them; a plugin, an agent and an automation never do, whatever connections they
+// read. The switch names every kind, as extentOf does, so that a kind added to the invocation package without a case here reads none of it.
+func readsHost(kind invocation.Kind) bool {
+	switch kind {
+	case invocation.KindHost, invocation.KindWindow:
+		return true
+	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent, invocation.KindAutomation:
+		return false
+	}
+	return false
+}
+
 // rule says which connections one caller may read: the extent of its kind, and the facts of the caller that the extent
 // needs.
 type rule struct {
@@ -46,22 +59,28 @@ type rule struct {
 	// grant is the connection that the grant of an automation names.
 	grant  Key
 	agents AgentPolicy
+	// host says that the caller reads what the host records of itself (see [readsHost]).
+	host bool
 }
 
 // ruleOf returns the rule of a caller, and [ErrDenied] for a kind that reads nothing, which an agent does while there is no policy for agents.
 func ruleOf(caller invocation.Principal, agents AgentPolicy) (rule, error) {
-	reach := extentOf(caller.Kind())
+	kind := caller.Kind()
+	reach := extentOf(kind)
 	if reach == readsNothing || (reach == readsAllowed && agents == nil) {
 		var none rule
 		return none, ErrDenied
 	}
 	_, plugin, connection := caller.Grant()
-	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, agents: agents}, nil
+	return rule{extent: reach, plugin: caller.Plugin(), grant: Key{Plugin: plugin, Connection: connection}, agents: agents, host: readsHost(kind)}, nil
 }
 
-// permits says whether the rule lets its caller read a connection. It is asked before the host is, so it says the same
-// of a connection that exists and of one that does not.
+// permits says whether the rule lets its caller read a connection, or the host's own source when the key is [HostKey]. It is asked before the host is, so it says
+// the same of a connection that exists and of one that does not.
 func (r rule) permits(key Key) bool {
+	if key == HostKey() {
+		return r.host
+	}
 	switch r.extent {
 	case readsEvery:
 		return true

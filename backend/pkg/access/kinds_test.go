@@ -143,20 +143,22 @@ func permitted(permit rule) []Key {
 
 // Every kind that the invocation package exports has one explicit answer here. A kind that is added there fails this test
 // until it has a row, and the row says what it reads: nothing is the answer of a kind that has no rule, and it is never a
-// default that a new kind falls into by being absent.
+// default that a new kind falls into by being absent. The row says too whether the kind reads what the host records of itself.
 func TestEveryCallerKindHasARow(t *testing.T) {
 	agents := allowOnly{{"p1", "a"}: true, {"p2", "c"}: true}
 	everything := probes()
 	rows := map[invocation.Kind]struct {
 		denied bool
 		reads  []Key
+		// host says that the kind reads the host's own source.
+		host bool
 	}{
-		invocation.KindHost:       {denied: false, reads: everything},
-		invocation.KindWindow:     {denied: false, reads: everything},
-		invocation.KindPluginUI:   {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}},
-		invocation.KindPlugin:     {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}},
-		invocation.KindAgent:      {denied: false, reads: []Key{{"p1", "a"}, {"p2", "c"}}},
-		invocation.KindAutomation: {denied: false, reads: []Key{{"p1", "a"}}},
+		invocation.KindHost:       {denied: false, reads: everything, host: true},
+		invocation.KindWindow:     {denied: false, reads: everything, host: true},
+		invocation.KindPluginUI:   {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}, host: false},
+		invocation.KindPlugin:     {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}, host: false},
+		invocation.KindAgent:      {denied: false, reads: []Key{{"p1", "a"}, {"p2", "c"}}, host: false},
+		invocation.KindAutomation: {denied: false, reads: []Key{{"p1", "a"}}, host: false},
 	}
 	declared := kindsOf(t)
 	for _, kind := range declared {
@@ -169,6 +171,7 @@ func TestEveryCallerKindHasARow(t *testing.T) {
 		}
 		require.NoError(t, err, "kind %q", kind)
 		require.Equal(t, row.reads, permitted(permit), "kind %q", kind)
+		require.Equal(t, row.host, permit.permits(HostKey()), "kind %q", kind)
 	}
 	for kind := range rows {
 		require.Contains(t, declared, kind, "the row of %q is for a kind the invocation package does not export", kind)

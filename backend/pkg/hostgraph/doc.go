@@ -1,0 +1,44 @@
+// Package hostgraph records what the host knows of itself in the graph history: a few populations of its own, in one environment of its own, each type written by one
+// writer. A connection is the first: a node of the host environment with its plugin, its name and the keys that identify what it reaches, so that a connection and the
+// cluster or the account it reaches can be told to be one thing seen twice.
+//
+// # The host environment
+//
+// The environment is [EnvironmentSpec]: one fingerprint, strong and exclusive, that is the host's and no plugin's, so the history names it once and recognises it again in
+// every run. The host asks for it when the history first starts, keeps the handle the history gave, and asks again when the history says it has forgotten it. It is given
+// the size cap of every environment before anything is written into it, and what the host records into it follows the history as every other environment does: the history
+// switch of the person turns it on and off, a history that is being cleared is not written to, and a history that was cleared is recorded again from the start.
+//
+// # The pattern of a writer
+//
+// A type of the host environment has exactly one writer, and a writer is a [Writer]: a name, which is the type of its populations ("omniview/connection"); what it may
+// record of a member ([Sensitivity]); and a source of its members, which lists them. What it lists is what the host sees now, one [Listing] for each scope of the type that it
+// can vouch for, and the host records each as the ingest records the listing of a plugin's type: a snapshot that is complete, so that the history closes the members the
+// listing leaves out. A scope the writer does not list is not claimed to be empty: what was recorded of it stays as it was last seen, and the history says it is no longer
+// observed. A writer lists again from the start whenever [Host.Wake] says that what it lists may have changed. It keeps no state to say what changed: it says what is.
+//
+// A writer is registered with [New], with the sink the ingest records into and the [Gate] the host stands the writers on, and the host does the rest for it:
+//
+//   - nothing is written, and the history is not asked for anything, while the history is off;
+//   - the environment is named once, given its size cap, and named again when the history says it has forgotten it;
+//   - a member that the history cannot hold, or that a listing names twice, is left out and counted, and never fails the others;
+//   - a writer of a sensitive type ([Sensitive]) records the identity, the keys and the relationships of its members and no label and no attribute, whatever it lists;
+//   - a population is not written to while the history of its environment is being cleared ([Host.Stop], [Gate.Clearing]), and is listed again when something wakes the host
+//     after the clearing;
+//   - what the history asks to be listed again ([Host.Relist], [Host.Forget]) is listed again, and what fails is tried again after a wait ([RetryAfter]), never by a timer
+//     that lists what nothing changed;
+//   - what the host wrote is closed as stopped when it stops, so that the history never claims a member was seen when nobody looked.
+//
+// # How a later writer copies it
+//
+// The connection writer ([NewConnectionWriter]) is the first. The writers that follow copy it, each in its own file and with its own source of members:
+//
+//   - omniview/credential: the credentials the host holds, named <plugin>/<credential id>, [Sensitive]: names, types and relationships only, never a value a credential
+//     is made of;
+//   - omniview/issuer: what issues a credential, named <plugin>/<issuer>, [Sensitive];
+//   - omniview/finding: the problems that checks find, one node for each, whose transitions are its versions.
+//
+// To add one, give it a name under [Prefix], say its sensitivity, write the function that lists its members, hand it to [New] with the others and call [Host.Wake] from every
+// place that changes what it lists. A writer reads from the host's own state and never from a plugin; a member never holds a credential, a secret, a token or a value that a
+// person typed as one; and every type has one writer, so that the frames of a population are queued in one order.
+package hostgraph

@@ -507,12 +507,16 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	if features.Has(resource.FeatureConnections) {
 		if conns, loadErr := c.LoadConnections(invocation.HostContext(watchCtx), pluginID); loadErr != nil {
 			logger.Errorw(watchCtx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
-		} else if len(conns) > 0 {
-			c.emitConnectionSync(pluginID)
-			if autoConnect {
-				// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
-				// what decides to start one again is its signature.
-				c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
+		} else {
+			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
+			c.graphIngest.Load().connectionsListed(pluginID)
+			if len(conns) > 0 {
+				c.emitConnectionSync(pluginID)
+				if autoConnect {
+					// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
+					// what decides to start one again is its signature.
+					c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
+				}
 			}
 		}
 	}

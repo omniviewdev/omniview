@@ -25,6 +25,13 @@
 //
 // A connection the person does not record ([WithRecording]) is listed as [NotObserved] and the host is not asked about it, whether the call names it or expands to it.
 //
+// # The host's own source
+//
+// The host records a few populations of its own, in the host environment, and no plugin serves them. They are one more source of a call, named [HostKey], and a rule
+// of its own says who reads it: the host and a window do; a plugin, an agent and an automation never do, whichever connections they read, and a target that names it is listed
+// for them as [NotPermitted], as a connection the rules refuse is. A call that names no target reads it last, for the kinds that may. It is asked of [HostSource] and not of
+// [Sources], the person's switch of the recording of a connection does not apply to it, and it is not counted in the bound on connections.
+//
 // # Bounds
 //
 // One call reads at most [MaxConnections] connections and [graphhistory.MaxAllow] populations. The first connection
