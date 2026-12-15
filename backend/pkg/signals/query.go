@@ -45,14 +45,18 @@ func (h *Hub) Query(ctx context.Context, caller invocation.Principal, request Qu
 	return answer, err
 }
 
-func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
+func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, request QueryRequest) (*reader, error) {
 	if len(request.Subjects) > signals.MaxSubjects || len(request.Signals) > signals.MaxSignals {
-		return Answer{}, NewError(ClassTooLarge)
+		return nil, NewError(ClassTooLarge)
 	}
 	if len(request.Subjects) == 0 || len(request.Signals) == 0 {
-		return Answer{}, NewError(ClassInvalid)
+		return nil, NewError(ClassInvalid)
 	}
-	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	return h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+}
+
+func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
+	r, err := h.openQuery(ctx, caller, request)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -70,7 +74,7 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 	if err = h.collect(r, h.plan(r, request, subjects)); err != nil {
 		return Answer{}, err
 	}
-	answer, err := h.project(r, request)
+	answer, err := h.project(r, request, ReadFrames)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -120,6 +124,7 @@ type readWindow struct {
 	current signals.CurrentRead
 	span    signals.Window
 	rows    signals.RowsRead
+	keep    int // Reader retention, independent of the provider's page limit.
 }
 
 func windowOf(w signals.ReadWindow) readWindow {
@@ -287,28 +292,9 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, id subjectKey,
 }
 
 func (h *Hub) collect(r *reader, pairs []pairSlot) error {
-	h.mu.Lock()
-	if r.err != nil || r.ctx.Err() != nil {
-		h.mu.Unlock()
-		return h.current(r)
+	if err := h.enqueue(r, pairs); err != nil || r.ready == nil {
+		return err
 	}
-	r.pairs = pairs
-	now := time.Now()
-	for i := range r.pairs {
-		if err := h.collectPairLocked(r, i, now); err != nil {
-			h.abortLocked(r, err)
-			h.scheduleLocked()
-			h.mu.Unlock()
-			return err
-		}
-	}
-	if r.missing == 0 {
-		h.mu.Unlock()
-		return nil
-	}
-	r.ready = make(chan struct{})
-	h.scheduleLocked()
-	h.mu.Unlock()
 	select {
 	case <-r.ctx.Done():
 		return r.ctx.Err()
@@ -317,6 +303,32 @@ func (h *Hub) collect(r *reader, pairs []pairSlot) error {
 	case <-r.ready:
 		return h.current(r)
 	}
+}
+
+// A poller yields its worker while the same query queue that serves one-shot reads does the I/O.
+func (h *Hub) enqueue(r *reader, pairs []pairSlot) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r.err != nil {
+		return r.err
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	r.pairs = pairs
+	now := time.Now()
+	for i := range r.pairs {
+		if err := h.collectPairLocked(r, i, now); err != nil {
+			h.abortLocked(r, err)
+			h.scheduleLocked()
+			return err
+		}
+	}
+	if r.missing != 0 {
+		r.ready = make(chan struct{})
+		h.scheduleLocked()
+	}
+	return nil
 }
 
 func (h *Hub) collectPairLocked(r *reader, index int, now time.Time) error {
@@ -420,7 +432,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 }
 
-func (h *Hub) project(r *reader, q QueryRequest) (Answer, error) {
+func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) {
 	allowed := h.permissions(r)
 	var out Answer
 	var packed numericGroups
@@ -442,9 +454,12 @@ func (h *Hub) project(r *reader, q QueryRequest) (Answer, error) {
 			switch {
 			case frame.Meta.Status != signals.StatusOK:
 				out.NoData = append(out.NoData, NoData{Frame: len(out.Frames), Subject: subject, Signal: signal})
-				out.Frames = append(out.Frames, *frame)
+				out.Frames = append(out.Frames, cloneFrame(frame))
 			case frame.Meta.Kind == signals.KindNumeric:
 				packed.add(frame)
+			case mode == ReadSummary:
+				// summaryOf borrows the columns and copies only metadata that leaves the hub.
+				out.Frames = append(out.Frames, *frame)
 			default:
 				out.Frames = append(out.Frames, cloneFrame(frame))
 			}

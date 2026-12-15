@@ -71,6 +71,7 @@ func (h *Hub) scheduleLocked() {
 			next = earlier(next, j.deadline)
 		}
 	}
+	next = h.schedulePollsLocked(next)
 	if next.Equal(h.wakeAt) {
 		return
 	}
@@ -453,7 +454,10 @@ func (j *job) read() (map[pairKey]*pairResult, Class) {
 	if err == nil && len(j.pairs) > 1 && request.Window.Range != nil && len(admitted.Refused) != 0 {
 		return nil, ClassInvalid
 	}
-	return j.split(admitted, failure, response.NextCursor != ""), failure
+	if failure != "" || len(admitted.Refused) != 0 {
+		response.NextCursor = ""
+	}
+	return j.split(admitted, failure, response.NextCursor), failure
 }
 
 func overLimit(admitted Admitted) bool {

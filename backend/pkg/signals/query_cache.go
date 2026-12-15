@@ -17,6 +17,7 @@ type pairResult struct {
 	points   int
 	refused  bool
 	explicit bool
+	next     string // Provider text stays inside the hub. Only Read can seal it.
 }
 
 func (r *pairResult) add(frame signals.Frame) {
@@ -169,8 +170,11 @@ func (c *pairCache) evict(now time.Time) {
 
 // split handles only Admit's output. A provider-wide status has no fields identifying a particular
 // pair: it can explain missing answers, but it can never replace an admitted value for another pair.
-func (j *job) split(admitted Admitted, failure Class, more bool) map[pairKey]*pairResult {
+func (j *job) split(admitted Admitted, failure Class, next string) map[pairKey]*pairResult {
 	base := j.pairs[0].key
+	if base.window.keep != 0 {
+		return splitPage(base, admitted, next, failure)
+	}
 	results := make(map[pairKey]*pairResult, len(j.pairs))
 	var missing *pairResult
 	for i := range admitted.Frames {
@@ -178,6 +182,7 @@ func (j *job) split(admitted Admitted, failure Class, more bool) map[pairKey]*pa
 		if frame.Meta.Status != signals.StatusOK {
 			if missing == nil {
 				missing = noDataResult(base.window.kind, frame.Meta.Status, frame.Meta.Message)
+				missing.frames[0].Meta.Truncated = signals.Cut(frame.Meta.Truncated.Causes...)
 				missing.refused = len(admitted.Refused) != 0
 				missing.explicit = true
 			}
@@ -187,7 +192,7 @@ func (j *job) split(admitted Admitted, failure Class, more bool) map[pairKey]*pa
 			splitNumeric(results, base, frame)
 			continue
 		}
-		addFrame(results, base, frame, more)
+		addFrame(results, base, frame, next != "")
 	}
 	// A refused series might belong to a pair that also received good series. Those good frames
 	// can answer their original request, but are not proof of complete coverage.

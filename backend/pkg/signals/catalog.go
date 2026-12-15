@@ -279,8 +279,9 @@ func (u usage) full(count int) bool {
 
 type share struct {
 	usage
-	key  principalKey
-	turn uint64
+	key      principalKey
+	turn     uint64
+	pollTurn uint64
 }
 
 func (h *Hub) reserve(r *reader, key access.Key) error {
@@ -334,6 +335,7 @@ func (h *Hub) admitShareLocked(r *reader) bool {
 	if s == nil {
 		s = new(share)
 		s.key, s.turn = key, h.sequenceLocked()
+		s.pollTurn = s.turn
 		h.shares[key] = s
 	}
 	s.readers++
@@ -343,6 +345,13 @@ func (h *Hub) admitShareLocked(r *reader) bool {
 }
 
 func (h *Hub) discover(r *reader) error {
+	if err := h.startDiscovery(r); err != nil {
+		return err
+	}
+	return r.waitCatalogs()
+}
+
+func (h *Hub) startDiscovery(r *reader) error {
 	if h.sources != nil {
 		for owner, route := range r.routes {
 			if route.err == nil {
@@ -352,10 +361,7 @@ func (h *Hub) discover(r *reader) error {
 			}
 		}
 	}
-	if err := h.joinCatalogs(r); err != nil {
-		return err
-	}
-	return r.waitCatalogs()
+	return h.joinCatalogs(r)
 }
 
 // A refused additional source is invisible, including to the key limit. Its existence, failure and
@@ -415,6 +421,9 @@ type description struct {
 	catalog  signals.Catalog
 	bySignal map[string][]*signals.Descriptor
 	failure  Class
+
+	// Stable across refreshes of the same epoch, never reused after retirement or eviction.
+	generation uint64
 }
 
 func (h *Hub) joinCatalogs(r *reader) error {
@@ -442,8 +451,9 @@ func (h *Hub) joinCatalogs(r *reader) error {
 			fresh := new(description)
 			fresh.key, fresh.queued, fresh.done = key, now, make(chan struct{})
 			fresh.order, fresh.provider = h.sequenceLocked(), r.serving[key]
+			fresh.generation = fresh.order
 			if d != nil {
-				fresh.catalog = d.catalog
+				fresh.catalog, fresh.generation = d.catalog, d.generation
 			}
 			d = fresh
 			h.catalogs[key] = d
@@ -542,6 +552,7 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 	}
 	if failure == "" {
 		if catalog.Epoch != d.catalog.Epoch {
+			d.generation = d.order
 			h.invalidateLocked(d.key, d)
 		}
 		d.catalog = catalog
@@ -597,6 +608,11 @@ func (h *Hub) detachLocked(r *reader) {
 		return
 	}
 	delete(h.readers, r)
+	if p := h.pollers[r]; p != nil {
+		delete(h.pollers, r)
+		p.interest.r = nil
+		p.cancel()
+	}
 	h.requested -= r.count
 	s := r.share
 	s.readers--
@@ -608,6 +624,15 @@ func (h *Hub) detachLocked(r *reader) {
 	if s.readers == 0 {
 		delete(h.shares, s.key)
 	}
+	h.leaveCatalogsLocked(r)
+	for i := range r.pairs {
+		for p := range r.pairs[i].demands {
+			h.dropLocked(r, p)
+		}
+	}
+}
+
+func (h *Hub) leaveCatalogsLocked(r *reader) {
 	for key, d := range r.catalogs {
 		if d == nil {
 			continue // Still resolving sources.
@@ -620,10 +645,5 @@ func (h *Hub) detachLocked(r *reader) {
 			d.job.retire()
 		}
 		delete(h.catalogs, key)
-	}
-	for i := range r.pairs {
-		for p := range r.pairs[i].demands {
-			h.dropLocked(r, p)
-		}
 	}
 }
