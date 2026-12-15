@@ -409,13 +409,16 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	if result == nil {
 		result = failureResult(p.key.window.kind, failure)
 	}
-	keep := false
+	// A shared pair belongs to the ordinary class if any live ordinary reader needs it.
+	// Neither the principal that seeded the job nor the order of the waiters decides this.
+	keep, background := false, true
 	for r, index := range p.waiters {
 		if err := r.ctx.Err(); err != nil {
 			h.abortLocked(r, err)
 			continue
 		}
 		keep = true
+		background = background && r.share.key.background()
 		done, err := h.receiveLocked(r, index, p, result, failure)
 		if err != nil {
 			h.abortLocked(r, err)
@@ -428,7 +431,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 	clear(p.waiters)
 	if keep && failure == "" {
-		h.cache.store(p, result, p.job.received)
+		h.cache.store(p, result, p.job.received, background)
 	}
 }
 

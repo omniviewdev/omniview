@@ -36,8 +36,8 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 | promql decode, 10,000 points | Grafana builtin's decoder: median 7.03 ms, 703 ns/point, 54 MB/s, 63,330 allocs (spread 44%). The Kubernetes plugin's own Prometheus decoder (a second one) is in the read-only plugin repository and was not benchmarked. | `internal/builtinplugins/grafana` `BenchmarkPrometheusDecode`, `BenchmarkPrometheusRange` |
 | Window JSON, 10,000-point on-grid series | Today's finite window as JSON on a regular grid: **578.6 KiB** (59.25 B/point), encoded in 1.73 ms (spread 64%). The parse into columns is a browser row and was **not measured** (see "Browser rows"). **S1's frame, beside it:** **188.5 KiB** (19.30 B/point) for the same dataset, encoded in 384 µs (spread 9%) with no allocation; **58.2 KiB** (5.96 B/point) for a 3-decimal dataset (315 µs). The 17-digit values alone are 19.2 B each as shortest text, so the full-precision size is the values' own. | `backend/pkg/plugin/metric` `BenchmarkFiniteWindowJSON/grid`; SDK `pkg/signals` `BenchmarkFrameWindowJSON` |
 | Window JSON, 10,000-point irregular series | **616.5 KiB** (63.13 B/point), encoded in 2.52 ms (spread 38%). **S1's frame, beside it:** **276.3 KiB** (28.29 B/point) for the same dataset, encoded in 525 µs (spread 16%); **146.0 KiB** (14.95 B/point) for a 3-decimal dataset (400 µs). | `BenchmarkFiniteWindowJSON/irregular`; SDK `BenchmarkFrameWindowJSON` |
-| Hub query, cache hit | S0's coordinator: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). [S3](#hub-s3): 17.36 µs and 1.654 ms per query; p95 39.79 µs and 1.899 ms. The window round trip through the desktop adapter is **not measured**. | `BenchmarkFiniteQuery/targets=N/cache-hit`, `BenchmarkHubQuery/subjects=N/cache-hit` |
-| Hub overhead on an uncached query | S0's coordinator, zero-latency fake provider, request to answer: 51.7 ms for 1 target, 90.3 ms for 256 targets. Above the 25 ms coalescing window: 26.7 ms and 65.3 ms. [S3](#hub-s3) above the same window: 1.189 ms and 3.707 ms. | `BenchmarkFiniteQuery/targets=N/uncached`, `BenchmarkHubQuery/subjects=N/uncached` |
+| Hub query, cache hit | S0's coordinator: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). [S3](#hub-s3): 12.30 µs and 2.211 ms per query; p95 20.00 µs and 3.175 ms. The window round trip through the desktop adapter is **not measured**. | `BenchmarkFiniteQuery/targets=N/cache-hit`, `BenchmarkHubQuery/subjects=N/cache-hit` |
+| Hub overhead on an uncached query | S0's coordinator, zero-latency fake provider, request to answer: 51.7 ms for 1 target, 90.3 ms for 256 targets. Above the 25 ms coalescing window: 26.7 ms and 65.3 ms. [S3](#hub-s3) above the same window: 1.095 ms and 3.973 ms. | `BenchmarkFiniteQuery/targets=N/uncached`, `BenchmarkHubQuery/subjects=N/uncached` |
 | Coalescing and provider starts | Both readers: 25 ms coalescing window, 512 interests, 4 jobs, 4 MiB per response, 8 MiB cache, one provider start per 250 ms, 30 s cache lifetime. S0 counted 64 jobs' worth of pairs; S3 counts individual pairs (decision 47). | `backend/pkg/plugin/metric/finite_coordinator.go`, `backend/pkg/signals/limits.go` |
 | k8s native metrics | **Not measured**: the Kubernetes plugin is a separate repository (read-only here) and has no benchmark for it. | n/a |
 | Logs, every path | The comparison suite below, every row built; logs v2 recorded on each. One line every 500 ms (2 lines/s): p95 **123 ms**, p50 86 ms, p99 191 ms (n=1). | "The logs comparison suite" |
@@ -335,9 +335,9 @@ What the rows show about the frame:
 
 ### Hub (S3)
 
-Local approximation, 2-CPU container on Apple arm64, 2026-12-15. Host `4c9f187` with the cache and benchmarks of
-`roadmap/s3-stress-docs`, plugin-sdk v0.46.1. Same image, CPU, memory and lock as "How the numbers were taken"
-(Go 1.27.4 linux/arm64). Host load averages at the start of the query and cache run: 27.32, 15.15, 15.11.
+Local approximation, 2-CPU container on Apple arm64, 2026-12-15. Host `73b330e84` with the class-aware LRU
+and byte charges below, plugin-sdk v0.46.1. Same image, CPU, memory and lock as "How the numbers were taken"
+(Go 1.27.4 linux/arm64). Host load averages at the start of the run: 15.74, 11.44, 13.33.
 These are medians of five, with spread (max − min) / median. They describe this run, not a CI gate.
 
 `BenchmarkHubQuery` in `github.com/omniviewdev/omniview/backend/pkg/signals` uses
@@ -350,38 +350,47 @@ previous job's 250 ms start interval cannot affect the measurement. The overhead
 
 | row | time/query (spread) | p95 (spread) | above 25 ms (spread) | B/query | allocs/query |
 |-----|---------------------|--------------|----------------------|---------|-------------|
-| HubQuery/subjects=1/cache-hit | 17.36 µs (50%) | 39.79 µs (53%) | — | 20,144 | 107 |
-| HubQuery/subjects=256/cache-hit | 1.654 ms (3%) | 1.899 ms (7%) | — | 2,369,960 | 12,153 |
-| HubQuery/subjects=1/uncached | 26.189 ms (2%) | 28.214 ms (13%) | 1.189 ms (37%) | 28,540 | 169 |
-| HubQuery/subjects=256/uncached | 28.707 ms (5%) | 31.414 ms (48%) | 3.707 ms (41%) | 3,488,408 | 16,593 |
+| HubQuery/subjects=1/cache-hit | 12.30 µs (35%) | 20.00 µs (63%) | — | 20,144 | 107 |
+| HubQuery/subjects=256/cache-hit | 2.211 ms (54%) | 3.175 ms (95%) | — | 2,369,960 | 12,153 |
+| HubQuery/subjects=1/uncached | 26.095 ms (2%) | 27.300 ms (12%) | 1.095 ms (44%) | 28,504 | 168 |
+| HubQuery/subjects=256/uncached | 28.973 ms (6%) | 30.439 ms (25%) | 3.973 ms (42%) | 3,470,324 | 16,591 |
 
 One subject meets both targets: p95 at most 1 ms on a hit, at most 2 ms above coalescing on a miss. At 256 subjects
-the hit **misses by 0.899 ms** and the uncached overhead **misses by 1.707 ms**. The uncached p95 has only 18 to 22
+the hit **misses by 2.175 ms** and the uncached overhead **misses by 1.973 ms**. The uncached p95 has only 19 to 22
 queries per run. S0 measured time per query, not a p95, and built the provider's answer during the call.
 
 `BenchmarkHubPollTick` measured **0 timers and 0 added goroutines** before registration in all five runs, meeting
 the idle target. It then registered 512 observations: 256 in one window and 256 across 50 agent sessions, asking
 for CPU on the same 256 subjects. From the first initial delivery to the last delivery of the next tick, less the
-15 s interval, the median was **83.88 ms** (45.67–110.22 ms, 77% spread), including coalescing. This is elapsed
-time, not CPU time. The recurring tick allocated 5,000,520 B in 27,259 allocations. Host load averages at the
-start of this run: 18.83, 22.13, 18.68. The plan sets no latency target for this tick.
+15 s interval, the median was **68.83 ms** (43.37–90.75 ms, 69% spread), including coalescing. This is elapsed
+time, not CPU time. The recurring tick allocated 4,999,528 B in 27,263 allocations. The plan sets no latency
+target for this tick.
 
 The separate load test fills all 512 interests with 492 one-shot readers and 20 pollers. The tests use a
 `testing/synctest` clock, including for the check that `Close` leaves no work or wake-up behind. The poll and
 cache benchmarks use real time and `-benchtime=1x` (see [Hand-run rows](#hand-run-rows)).
 
 `BenchmarkHubCacheCapacity` fills the cache with pages of 256 subjects × 8 current signals until the first eviction.
-Short IDs are decimal numbers. Wide IDs prefix them with 512 ASCII bytes. The SDK's `Frame.Size` counts frame data,
-not Go headers or indexes. The heap column is the decrease in `HeapAlloc` across `Close`, after a GC on each side,
-with the hub and provider's call log still reachable. It includes the one catalog released with the samples.
+Short IDs are decimal numbers. Wide IDs prefix them with 512 ASCII bytes. The heap column is the decrease in
+`HeapAlloc` across `Close`, after a GC on each side, with the hub and provider's call log still reachable. It
+includes the one catalog released with the samples.
 
-| row | retained pairs | frame bytes | heap released (spread) |
-|-----|----------------|-------------|------------------------|
-| HubCacheCapacity/pairs | 16,384 | 2,724,224 | 50,040,896 B (under 0.01%) |
-| HubCacheCapacity/bytes | 7,054 | 8,387,590 | 26,013,232 B (0.07%) |
+| row | retained pairs | charged bytes | heap released (spread) |
+|-----|----------------|---------------|------------------------|
+| HubCacheCapacity/short-id | 2,514 | 8,386,704 | 7,664,096 B (under 0.01%) |
+| HubCacheCapacity/wide-id | 1,722 | 8,388,162 | 6,306,464 B (0.29%) |
 
-Both stay within the 16,384-pair and 8 MiB frame limits. The counts and frame bytes were identical in all five runs.
-**8 MiB is not a heap limit**: the two workloads released 47.72 MiB and 24.81 MiB of heap, respectively.
+Charging only `Frame.Size` previously let these workloads hold 47.72 and 24.81 MiB of heap. The cache now
+charges key text, frame data and **3 KiB per retained frame**. The first frame covers the pair and its indexes
+as well as headers and small columns. The same allowance applies to each additional labelled series. At up
+to three heap bytes per variable byte, the worst-case estimate is **3 × 8 MiB = 24 MiB**, not a bound on
+allocator or process memory. These runs released **7.31 and 6.01 MiB**. All five runs agreed on counts and charges.
+
+**Bytes bind first**, even before counting the key and frame data: at most 2,730 one-frame pairs fit,
+below the 16,384-pair ceiling. Agent sessions and automation grants together may fill at most half of both
+limits (4 MiB, 8,192 pairs; at most 1,365 one-frame pairs). Their inserts can evict only background entries.
+A stress test changes the instant of two 8,192-pair agent reads and checks a window's 512 pairs stay warm.
+Hits refresh recency, not the 30 s lifetime or the time through which a range can answer.
 
 ### Grafana
 

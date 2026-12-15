@@ -29,6 +29,7 @@
 // At a deadline the caller keeps the frames already available and gets a failed status for the rest. Canceling a reader stops only work no other reader needs.
 //
 // The cache counts pairs, not provider calls. Each key names both connections, the source, the catalog epoch, the subject, the signal and the requested window.
+// A hit refreshes recency, not expiry. Agent sessions and automation grants together can fill at most half the cache and cannot evict a window's samples.
 // When the descriptor allows range reuse, the hub reads just the holes on the same grid, repeating their touching boundaries. A cached range can cover at most the
 // part of the grid already reached when the host received it. A change of catalog epoch or [Hub.Retire] on either connection fences late replies.
 //

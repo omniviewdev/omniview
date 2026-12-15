@@ -10,7 +10,7 @@ import (
 )
 
 // Cache entries own exactly one pair. Even a single row must not retain a coalesced provider frame's
-// other subjects, including abandoned demand. The charge is the SDK Size of the retained frames.
+// other subjects, including abandoned demand. Response limits count only the SDK Size of the frames.
 type pairResult struct {
 	frames   []signals.Frame
 	bytes    int
@@ -46,36 +46,79 @@ type cachedPair struct {
 	expires    time.Time
 	reusable   bool
 	promotable bool
+	background bool
+	charge     int
+	used       uint64
 
 	older, newer           *cachedPair
 	olderRange, newerRange *cachedPair
 }
 
-// Evict in insertion order without scanning the cache for each new row. Series also have a
-// newest-first chain per exact identity except the window, shared by both kinds of range reuse.
-// Only the cache holds these links. A reader keeps the immutable result, not the rest of the cache.
+// All callers look up the same pairs. Separate LRU lists let a background insert evict only
+// background entries, without scanning the cache. The series index stays in receipt order:
+// a hit cannot make old evidence win, extend its lifetime or change its class.
 type pairCache struct {
-	pairs          map[pairKey]*cachedPair
-	ranges         map[pairKey]*cachedPair
-	oldest, newest *cachedPair
-	firstExpiry    time.Time
-	bytes          int
+	pairs       map[pairKey]*cachedPair
+	ranges      map[pairKey]*cachedPair
+	ordinary    cacheLRU
+	background  cacheLRU
+	firstExpiry time.Time
+	sequence    uint64
 }
 
-func (c *pairCache) remove(key pairKey) {
-	e := c.pairs[key]
-	c.bytes -= e.result.bytes
-	delete(c.pairs, key)
+type cacheLRU struct {
+	oldest, newest *cachedPair
+	entries, bytes int
+}
+
+func (c *pairCache) class(background bool) *cacheLRU {
+	if background {
+		return &c.background
+	}
+	return &c.ordinary
+}
+
+func (c *pairCache) bytes() int { return c.ordinary.bytes + c.background.bytes }
+
+func (q *cacheLRU) unlink(e *cachedPair) {
 	if e.older == nil {
-		c.oldest = e.newer
+		q.oldest = e.newer
 	} else {
 		e.older.newer = e.newer
 	}
 	if e.newer == nil {
-		c.newest = e.older
+		q.newest = e.older
 	} else {
 		e.newer.older = e.older
 	}
+}
+
+func (c *pairCache) touch(e *cachedPair) {
+	c.sequence++
+	e.used = c.sequence
+	q := c.class(e.background)
+	if q.newest == e {
+		return
+	}
+	if e.newer != nil {
+		q.unlink(e)
+	}
+	e.older, e.newer = q.newest, nil
+	if q.newest == nil {
+		q.oldest = e
+	} else {
+		q.newest.newer = e
+	}
+	q.newest = e
+}
+
+func (c *pairCache) remove(key pairKey) {
+	e := c.pairs[key]
+	q := c.class(e.background)
+	q.unlink(e)
+	q.entries--
+	q.bytes -= e.charge
+	delete(c.pairs, key)
 	if key.window.kind != signals.KindSeries {
 		return
 	}
@@ -93,9 +136,8 @@ func (c *pairCache) remove(key pairKey) {
 }
 
 func (c *pairCache) clear() {
-	c.pairs, c.ranges = nil, nil
-	c.oldest, c.newest = nil, nil
-	c.firstExpiry, c.bytes = time.Time{}, 0
+	var empty pairCache
+	*c = empty
 }
 
 func (c *pairCache) invalidate(key access.Key) {
@@ -110,6 +152,7 @@ func (c *pairCache) lookup(p *demand, now time.Time) *pairResult {
 	entry, found := c.pairs[p.key]
 	if found {
 		if entry.valid(p, now) {
+			c.touch(entry)
 			return entry.result
 		}
 		c.remove(p.key)
@@ -126,7 +169,17 @@ func (e *cachedPair) valid(p *demand, now time.Time) bool {
 	return now.Before(e.expires) && (frame.Meta.Status != signals.StatusOK || frame.Fields[valueField].Unit == p.desc.Unit)
 }
 
-func (c *pairCache) store(p *demand, result *pairResult, now time.Time) {
+// Charge the key even when its text also occurs in a frame. An explicit absence has no
+// subject table, and a pair with several labelled series owns a full set of columns for each.
+func (key *pairKey) textBytes() int {
+	s, id := &key.source, &key.subject
+	return len(key.owner.Plugin) + len(key.owner.Connection) + len(key.provider.Plugin) + len(key.provider.Connection) +
+		len(s.PluginID) + len(s.ConnectionID) + len(s.ProviderID) + len(s.DatasourceUID) + len(s.DatasourceKind) +
+		len(id.plugin) + len(id.connection) + len(id.address) + len(id.incarnation) + len(id.partKind) + len(id.partName) +
+		len(key.epoch) + len(key.signal)
+}
+
+func (c *pairCache) store(p *demand, result *pairResult, now time.Time, background bool) {
 	key := p.key
 	frame := &result.frames[0]
 	if key.window.rows.Limit != 0 || result.refused {
@@ -146,27 +199,18 @@ func (c *pairCache) store(p *demand, result *pairResult, now time.Time) {
 			return
 		}
 	}
-	if result.bytes > CacheBytes {
+	charge := result.bytes + key.textBytes() + len(result.frames)*cacheFrameBytes
+	if !c.makeRoom(p, now, charge, background) {
 		return
-	}
-	if c.pairs == nil {
-		c.pairs = make(map[pairKey]*cachedPair)
-	} else if c.pairs[key] != nil {
-		c.remove(key)
-	}
-	if len(c.pairs) >= CacheEntries || c.bytes+result.bytes > CacheBytes {
-		c.makeRoom(now, result.bytes)
 	}
 	e := new(cachedPair)
 	e.key, e.result, e.received, e.expires = key, result, now.UnixMicro(), until
-	e.older = c.newest
-	if c.newest == nil {
-		c.oldest = e
-	} else {
-		c.newest.newer = e
-	}
-	c.newest, c.pairs[key] = e, e
-	c.bytes += result.bytes
+	e.background, e.charge = background, charge
+	q := c.class(background)
+	q.entries++
+	q.bytes += charge
+	c.pairs[key] = e
+	c.touch(e)
 	c.firstExpiry = earlier(c.firstExpiry, until)
 	if key.window.kind == signals.KindSeries {
 		e.reusable, e.promotable = p.reusable(), p.desc.RangeToCurrent
@@ -208,22 +252,54 @@ func currentExpiry(p *demand, frame *signals.Frame, until time.Time) time.Time {
 	return earlier(until, time.UnixMicro(observed.Times[0]).Add(p.key.window.current.MaxSampleAge))
 }
 
+func (c *pairCache) makeRoom(p *demand, now time.Time, size int, background bool) bool {
+	if size > CacheBytes || (background && size > backgroundCacheBytes) {
+		return false
+	}
+	if c.pairs == nil {
+		c.pairs = make(map[pairKey]*cachedPair)
+	} else if old := c.pairs[p.key]; old != nil {
+		if background && !old.background && old.valid(p, now) {
+			return false // A fresh tail read cannot take ownership of a window's still-live range.
+		}
+		c.remove(p.key)
+	}
+	if !c.full(size, background) {
+		return true
+	}
+	if !now.Before(c.firstExpiry) {
+		c.expire(now)
+	}
+	// If even an empty background list would not suffice, keep it and skip this insertion.
+	if background && (c.ordinary.entries >= CacheEntries || c.ordinary.bytes+size > CacheBytes) {
+		return false
+	}
+	for c.full(size, background) {
+		victim := c.background.oldest
+		if ordinary := c.ordinary.oldest; !background && (victim == nil || (ordinary != nil && ordinary.used < victim.used)) {
+			victim = ordinary
+		}
+		c.remove(victim.key)
+	}
+	return true
+}
+
 // MaxSampleAge can expire a newer row before an older one. Sweep only under pressure and
 // only when something could have expired. No timer, and at most one sweep for a whole job.
-func (c *pairCache) makeRoom(now time.Time, size int) {
-	if !now.Before(c.firstExpiry) {
-		c.firstExpiry = time.Time{}
-		for key, entry := range c.pairs {
-			if !now.Before(entry.expires) {
-				c.remove(key)
-			} else {
-				c.firstExpiry = earlier(c.firstExpiry, entry.expires)
-			}
+func (c *pairCache) expire(now time.Time) {
+	c.firstExpiry = time.Time{}
+	for key, entry := range c.pairs {
+		if !now.Before(entry.expires) {
+			c.remove(key)
+		} else {
+			c.firstExpiry = earlier(c.firstExpiry, entry.expires)
 		}
 	}
-	for len(c.pairs) >= CacheEntries || c.bytes+size > CacheBytes {
-		c.remove(c.oldest.key)
-	}
+}
+
+func (c *pairCache) full(size int, background bool) bool {
+	return len(c.pairs) >= CacheEntries || c.bytes()+size > CacheBytes ||
+		(background && (c.background.entries >= backgroundCacheEntries || c.background.bytes+size > backgroundCacheBytes))
 }
 
 // split handles only Admit's output. A provider-wide status has no fields identifying a particular

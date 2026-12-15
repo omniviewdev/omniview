@@ -373,9 +373,9 @@ func numericPage(first int, prefix string, ids []string) hub.QueryRequest {
 	return q
 }
 
-func TestHubCachePairLimitEvictsOnlyTheOldest(t *testing.T) {
+func TestHubWindowPairShareAndCachePressure(t *testing.T) {
 	if testing.Short() {
-		t.Skip("slow: fill one principal's entire 16,384-pair share and insert one more pair")
+		t.Skip("slow: fill one principal's entire 16,384-pair share and overflow the cache")
 	}
 	synctest.Test(t, func(t *testing.T) {
 		ids := make([]string, signals.MaxSignals)
@@ -399,23 +399,54 @@ func TestHubCachePairLimitEvictsOnlyTheOldest(t *testing.T) {
 			require.NoError(t, reply.err)
 			require.Empty(t, reply.answer.NoData)
 		}
-		require.Equal(t, hub.MaxPrincipalPairs, h.Diagnostics().CacheEntries)
-		q := current("0", ids[:2]...)
-		q.Subjects = pods("0", "1")
-		mustQuery(t, h, q)
-		require.Len(t, f.Queries(), hub.MaxPrincipalPairs/pageSize)
-		outside := current("outside", ids[0])
-		outside.Window.Current.MaxSampleAge = time.Second
-		mustQuery(t, h, outside)
-		require.Equal(t, hub.MaxPrincipalPairs, h.Diagnostics().CacheEntries)
-		advance(time.Second)
-		// Refilling the evicted pair must reclaim the now-expired newcomer, not the next live pair.
-		mustQuery(t, h, q)
-		mustQuery(t, h, q)
-		calls := f.Queries()
-		require.Len(t, calls, hub.MaxPrincipalPairs/pageSize+2)
-		last := calls[len(calls)-1]
-		require.Equal(t, pods("0"), last.Subjects)
-		require.Equal(t, ids[:1], last.Signals)
+		d := h.Diagnostics()
+		require.Less(t, d.CacheEntries, hub.CacheEntries, "the byte budget binds before the pair cap")
+		require.LessOrEqual(t, d.CacheBytes, hub.CacheBytes)
+		last := strconv.Itoa(len(reads)*signals.MaxSubjects - 1)
+		mustQuery(t, h, current(last, ids[0]))
+		require.Len(t, f.Queries(), len(reads))
+		mustQuery(t, h, current("0", ids[0]))
+		require.Len(t, f.Queries(), len(reads)+1)
+		require.Equal(t, pods("0"), f.Queries()[len(reads)].Subjects)
+	})
+}
+
+func TestHubMovingAgentReadsKeepAWindowWarm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: read 8,192 new pairs twice while a window holds its viewport")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ids := make([]string, signals.MaxSignals)
+		for i := range ids {
+			ids[i] = "id" + strconv.Itoa(i)
+		}
+		f := hubtest.NewFake()
+		f.SetCatalog(catalogOf(hubtest.Alpha, ids...))
+		f.OnQuery(echo)
+		h := configured(t, hub.Config{
+			Providers: hubtest.Providers{hubtest.Alpha: f},
+			Policy:    hubtest.Policy(nil, route(hubtest.Alpha, connection)),
+		})
+		view := numericPage(0, "", ids[:2])
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		answer, err := h.Query(t.Context(), window, view)
+		require.NoError(t, err)
+		require.Empty(t, answer.NoData)
+		before := h.Diagnostics()
+		page := numericPage(0, "", ids)
+		agent := invocation.ForAgent("moving").Principal()
+		for i := range 2 {
+			page.Window.Current.At--
+			got, readErr := h.Query(t.Context(), agent, page)
+			require.NoError(t, readErr)
+			require.Empty(t, got.NoData)
+			d := h.Diagnostics()
+			require.LessOrEqual(t, d.CacheBytes, before.CacheBytes+hub.CacheBytes/2)
+			require.LessOrEqual(t, d.CacheEntries, before.CacheEntries+hub.CacheEntries/2)
+			hit, hitErr := h.Query(t.Context(), window, view)
+			require.NoError(t, hitErr)
+			require.Equal(t, answer, hit)
+			require.Len(t, f.Queries(), i+2, "no viewport refetch")
+		}
 	})
 }

@@ -186,13 +186,19 @@ func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, 
 		}
 		// Even identical wire bounds need a tail fetch if the cached read ended in the future.
 		if len(covered) == 0 && e.key == p.key && reached.To == domain.to {
+			c.touch(e)
 			return nil, e.result, nil
 		}
 		x, overlaps := overlap(w, reached)
 		if !overlaps || !e.reusable || !e.result.completeSeries() {
 			continue
 		}
-		for _, gap := range covered.gaps(x, w.Step) {
+		gaps := covered.gaps(x, w.Step)
+		if len(gaps) == 0 {
+			continue
+		}
+		c.touch(e)
+		for _, gap := range gaps {
 			pieces = append(pieces, piece{gap, e.result})
 		}
 		covered = covered.add(x, w.Step)

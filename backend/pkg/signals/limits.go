@@ -30,12 +30,19 @@ const (
 
 	// CacheTTL keeps finiteCacheTTL for completed reads.
 	CacheTTL = 30 * time.Second
-	// CacheEntries counts individual pairs. Each of the coordinator's 64 entries held a whole job's
-	// map of pairs; 64 individual pairs cannot even hold one 256-subject view. Allow one ordinary
-	// principal's full share (16,384 pairs) to stay warm, subject to the same 8 MiB across all callers.
+	// CacheEntries counts pairs, not the coordinator's 64 whole job maps. Its ceiling is one
+	// ordinary principal's share, but the byte limit now binds first: at most 2,730 pairs.
 	CacheEntries = MaxPrincipalPairs
-	// CacheBytes keeps the coordinator's 8 MiB eviction budget, charging each frame's Size.
-	CacheBytes = 8 << 20
+	// CacheBytes charges each key's text, frame data and 3 KiB per retained frame for the pair,
+	// indexes, headers and small columns. With up to three heap bytes per variable byte the
+	// worst-case estimate is 24 MiB, not an allocator guarantee. The short and wide ID runs
+	// released 7.31 and 6.01 MiB of heap respectively. See docs/signals/budgets.md.
+	CacheBytes      = 8 << 20
+	cacheFrameBytes = 3 << 10
+
+	// All agent sessions and automation grants together may use at most half of either limit.
+	backgroundCacheEntries = CacheEntries / 2
+	backgroundCacheBytes   = CacheBytes / 2
 
 	// CatalogTTL keeps the lifetime in finite_catalog.go for a provider's catalog of one connection.
 	CatalogTTL = 30 * time.Second

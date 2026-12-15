@@ -88,6 +88,7 @@ func New(config Config) (*Hub, error) {
 
 // Diagnostics is a sample of live scheduler and cache state. QueuedJobs counts pending
 // descriptions and demands before batching. NextWake is zero when no timer is armed.
+// CacheBytes includes key text and the allowance for retained frame and index storage.
 type Diagnostics struct {
 	Interests, RequestedPairs int
 	QueuedJobs, RunningJobs   int
@@ -105,7 +106,7 @@ func (h *Hub) Diagnostics() Diagnostics {
 	d.Interests, d.RequestedPairs = len(h.readers), h.requested
 	d.Pollers, d.PollWorkers, d.NextWake = len(h.pollers), h.workers, h.wakeAt
 	d.RunningJobs = len(h.jobs)
-	d.CacheEntries, d.CacheBytes = len(h.cache.pairs), h.cache.bytes
+	d.CacheEntries, d.CacheBytes = len(h.cache.pairs), h.cache.bytes()
 	for _, desc := range h.catalogs {
 		if !desc.expires.IsZero() {
 			d.CatalogEntries++

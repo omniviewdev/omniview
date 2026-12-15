@@ -153,12 +153,12 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-// BenchmarkHubCacheCapacity reports both the SDK charge and the live heap released by closing
+// BenchmarkHubCacheCapacity compares the cache charge with the live heap released by closing
 // the full hub. Retain the provider and its request log on both sides of the sample. Hand run
-// with -benchtime=1x; the short IDs reach the pair count first, the wide ones the byte cap.
+// with -benchtime=1x, once for short IDs and once for wide IDs.
 func BenchmarkHubCacheCapacity(b *testing.B) {
-	b.Run("pairs", func(b *testing.B) { benchCache(b, "") })
-	b.Run("bytes", func(b *testing.B) { benchCache(b, strings.Repeat("x", 512)) })
+	b.Run("short-id", func(b *testing.B) { benchCache(b, "") })
+	b.Run("wide-id", func(b *testing.B) { benchCache(b, strings.Repeat("x", 512)) })
 }
 
 func benchCache(b *testing.B, prefix string) {
@@ -194,6 +194,6 @@ func benchCache(b *testing.B, prefix string) {
 		freed += int64(full.HeapAlloc) - int64(empty.HeapAlloc)
 	}
 	b.ReportMetric(float64(pairs)/float64(b.N), "pairs")
-	b.ReportMetric(float64(bytes)/float64(b.N), "frame-B")
+	b.ReportMetric(float64(bytes)/float64(b.N), "charged-B")
 	b.ReportMetric(float64(freed)/float64(b.N), "heap-B")
 }

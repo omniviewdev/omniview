@@ -13,7 +13,7 @@ func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
 	read := p.key.window.current
 	at := min(read.At, now.UnixMicro())
 	base := p.key.withoutWindow()
-	var best *signals.Frame
+	var best *cachedPair
 	var found bool
 	var latest int64
 	for entry := c.ranges[base]; entry != nil; entry = entry.olderRange {
@@ -26,17 +26,22 @@ func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
 		}
 		latest, found, best = evaluation, true, nil
 		if value {
-			best = &entry.result.frames[0]
+			best = entry
 		}
 	}
-	if best == nil || best.Meta.ObservedAt == nil {
+	if best == nil || best.result.frames[0].Meta.ObservedAt == nil {
 		return nil
 	}
-	observed := *best.Meta.ObservedAt
+	frame := &best.result.frames[0]
+	observed := *frame.Meta.ObservedAt
 	if observed == 0 || observed > latest || observed < read.At-read.MaxSampleAge.Microseconds() {
 		return nil
 	}
-	return currentSample(best, observed)
+	sample := currentSample(frame, observed)
+	if sample != nil {
+		c.touch(best)
+	}
+	return sample
 }
 
 // A numeric row cannot identify which of multiple labelled series it represents. An ambiguous
