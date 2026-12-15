@@ -264,7 +264,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		policyOptions = append(policyOptions, access.WithAgents(options.agents))
 	}
 	policy := access.New(historySources(), policyOptions...)
-	hub := graphquery.New(graphquery.Config{
+	hub, _ := graphquery.New(graphquery.Config{
 		Reader: backend, Policy: policy, Admit: admission.admitLocation, Gate: graphQueryGate{settings: settings, ingest: nil},
 		Depth: settings.NeighbourhoodDepth, Report: graphQueryReporter{log: admission.log},
 	})

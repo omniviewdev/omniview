@@ -12,16 +12,20 @@ import (
 
 // NewGraphHub returns the hub that reads the history for the host, over the admission its services share: what the caller may read is what the policy says of the
 // connections the ingest observes, every resource of an answer is admitted again as a resource of a call is, and the history is open to a call when the person has it
-// on and records the connection and no clearing of it is under way.
+// on and records the connection and no clearing of it is under way. The host's inputs of the hub's registry of watches, which the hub returns with it, are not wired yet: nothing of
+// the host holds a watch until they are.
 func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy) *graphquery.Hub {
-	return graphquery.New(graphquery.Config{
+	hub, _ := graphquery.New(graphquery.Config{
 		Reader: reader,
 		Policy: policy,
 		Admit:  admission.admitLocation,
 		Gate:   graphQueryGate{settings: admission.settings, ingest: admission.ingest},
 		Depth:  admission.settings.NeighbourhoodDepth,
 		Report: graphQueryReporter{log: admission.log},
+		Clock:  nil,
+		Nudge:  nil,
 	})
+	return hub
 }
 
 // graphQueryGate is what the host says of the history to the hub: the person's switches, and the clearings of histories that its record holds.

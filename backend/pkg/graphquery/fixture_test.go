@@ -113,6 +113,9 @@ type scriptedGate struct {
 	disabled bool
 	cleared  graphhistory.Instant
 	clearing bool
+	// onClearedIn runs once, at the next time the hub asks when what it reads was cleared, outside the lock of the gate: a test uses it to make something happen at a moment of a
+	// call that no other call of the hub marks.
+	onClearedIn func()
 }
 
 func (g *scriptedGate) Active() bool {
@@ -129,8 +132,13 @@ func (g *scriptedGate) Enabled(string, string) bool {
 
 func (g *scriptedGate) ClearedIn([]graphhistory.Environment) graphhistory.Instant {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.cleared
+	hook, cleared := g.onClearedIn, g.cleared
+	g.onClearedIn = nil
+	g.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return cleared
 }
 
 func (g *scriptedGate) ClearingIn(graphhistory.Environment) bool {
@@ -255,7 +263,7 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	ref.Advance(time.Second)
 	listing(t, ref, graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}, upsertOf("", "node-9", "1", ""))
 	f.reader = &countingReader{Reader: ref}
-	f.hub = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
+	f.hub, _ = New(Config{Reader: f.reader, Policy: access.New(f), Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f
 }
 

@@ -1,0 +1,675 @@
+package graphquery
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"hash"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The calls that take a watch and read it, and the translation of the feeds of the seam into the hub's own terms. A watch reads two feeds in one window: the changes of the
+// resources of its populations, or of the neighbourhood of its root, and the action runs that touched resources of its populations. Both settle at one instant and are told by one
+// cursor. Every read is made for the principal that took the watch, in the reach of that moment, as every read of the hub is; the registry holds no answer and no reach for a read.
+
+// connectionRoute is the route of the host that names a connection.
+func connectionRoute(connection string) resourcev2.AccessRoute {
+	return resourcev2.AccessRoute{Connection: connection}
+}
+
+// Watch takes a watch for a caller, and answers its token and where it begins. It is granted whatever the history is just now: off, being cleared, or observing nothing of what the
+// watch follows, which a watch is told when it starts to; what it refuses is a caller whose rules refuse a connection it names (a watch is never held beside a connection its
+// caller may not read, or told anything of one), a caller that reads no graph, a retired owner, a request that is not valid, and, for a caller that holds as many watches as its
+// kind may and has no older page load to let go of, or when the registry holds as many as it may, the limit. It reads the history only to learn where the watch begins, once the
+// registry holds the watch, so that a caller that is refused costs it no read and a commit that comes meanwhile is told to the watch, and reads nothing of a history that is off.
+// Taking a watch takes no slot of any pool: it keeps an interest in memory, bounded, and writes nothing.
+//
+// A caller that gives no cursor is told what changes after the moment the watch was taken. One that gives the cursor of a watch that ended, or of another watch of the same changes,
+// is told what changed after it, and at once. How a caller is told that something changed is Notify: the host sends its window a nudge, and a caller that reads with Next and a
+// wait needs none.
+func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request WatchRequest, detail Detail) (Watch, error) {
+	if err := h.admits(ctx, principal); err != nil {
+		return Watch{}, err
+	}
+	if err := request.validate(); err != nil {
+		return Watch{}, err
+	}
+	n := newWatchFor{principal: principal, request: &request, detail: detail, reach: access.Reach{}, base: 0, gen: 0, start: "", cleared: "", resumed: false}
+	if state := request.State; state != nil && state.Connection != "" {
+		if err := h.permitted(ctx, principal, access.Key{Plugin: state.PluginID, Connection: state.Connection}); err != nil {
+			return Watch{}, err
+		}
+	}
+	var c *call
+	if changes := request.Changes; changes != nil {
+		var err error
+		if c, err = h.beginWatch(ctx, principal, changes, &n); err != nil {
+			return Watch{}, err
+		}
+	}
+	w, err := h.watches.add(&n)
+	if err != nil {
+		return Watch{}, err
+	}
+	cursor, err := h.startOf(ctx, c, w, &n)
+	if err != nil {
+		return Watch{}, err
+	}
+	return Watch{Token: w.token, Cursor: cursor}, nil
+}
+
+// startOf says where a watch of changes begins, and answers the cursor it is given. A caller that gave a cursor continues it; one that gave none is told what changes after the
+// moment the history stands at now, which is asked after the watch is held. A history that is off, a reach that holds nothing and a history that cannot answer give the watch no
+// start, and no cursor: it is told that something changed when it can be.
+func (h *Hub) startOf(ctx context.Context, c *call, w *watch, n *newWatchFor) (string, error) {
+	allow := n.reach.Allow()
+	switch {
+	case c == nil:
+		return "", nil
+	case n.resumed:
+		return n.request.Cursor, nil
+	case len(allow) == 0 || !h.gate.Active():
+		return "", nil
+	}
+	start, err := h.settledFor(ctx, allow)
+	if err != nil {
+		h.watches.abandon(w)
+		return "", c.words(ctx, err)
+	}
+	h.watches.started(w, start)
+	if start == "" {
+		return "", nil
+	}
+	return c.cursorAfter(start, n.base), nil
+}
+
+// permitted refuses a caller whose rules refuse the connection, and reads nothing of the history to say it.
+func (h *Hub) permitted(ctx context.Context, principal invocation.Principal, key access.Key) error {
+	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, nil)
+	c.extra = []invocation.Target{{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}}
+	reach, err := c.readsOf(ctx)
+	if err != nil {
+		return err
+	}
+	if connections := reach.Connections(); len(connections) == 1 && connections[0].Reason == access.NotPermitted {
+		return c.refusal(ctx, access.NotPermitted)
+	}
+	return nil
+}
+
+// watchCall starts a call for the delta of a watch of changes, bound to the caller and to the changes it follows.
+func (h *Hub) watchCall(principal invocation.Principal, changes *WatchChanges, targets []invocation.Target) *call {
+	c := h.begin(OperationWatch, principal, Target{PluginID: "", Route: connectionRoute(""), Reference: nil}, []Option{WithTargets(targets...)})
+	c.bindWatch(changes)
+	return c
+}
+
+// beginWatch works out what a watch of changes begins with, with no read of the history: the position of the cursor it continues, the reach of the caller, which must refuse none of
+// the connections the watch names, and what the history says of the clearing of what it reads. It returns the call, which seals the cursor the watch is given.
+func (h *Hub) beginWatch(ctx context.Context, principal invocation.Principal, changes *WatchChanges, n *newWatchFor) (*call, error) {
+	c := h.watchCall(principal, changes, changes.targets())
+	if cursor := n.request.Cursor; cursor != "" {
+		position, err := c.openPosition(cursor)
+		if err != nil {
+			return nil, err
+		}
+		n.start, n.base, n.resumed = position.after, position.reach, true
+	}
+	n.gen = h.watches.reachGen.Load()
+	reach, err := c.readsOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(reach.Connections(), func(connection access.Connection) bool { return connection.Reason == access.NotPermitted }) {
+		// A watch is held for what its caller may read and for nothing else, so that nothing that happens to a connection that it may not is ever told to it: it is refused as a
+		// read of the connection is.
+		return nil, c.refusal(ctx, access.NotPermitted)
+	}
+	c.reach, n.reach = reach, reach
+	if !n.resumed {
+		n.base = h.watches.signatureOf(reach.Allow())
+	}
+	if allow := reach.Allow(); len(allow) > 0 {
+		n.cleared = h.gate.ClearedIn(environmentsWhere(allow, everyPopulation))
+	}
+	return c, nil
+}
+
+func everyPopulation(graphhistory.Population) bool { return true }
+
+// settledFor asks the history where it stands for what the caller may read: the Settled of the first entry of the feed of one of its populations, with a page of one. The
+// answer says of the whole of the list what the history can say, and the entry is dropped. A history that cannot answer is no failure of a watch, which begins at no cursor and is told
+// that something changed when it can: only the end of the call is one.
+func (h *Hub) settledFor(ctx context.Context, allow []graphhistory.Population) (graphhistory.Instant, error) {
+	out, err := h.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
+		Populations: allow[:1], From: "", To: "", Limit: 1, Cursor: "", Allow: allow,
+	})
+	if err != nil {
+		if ended := ctx.Err(); ended != nil {
+			return "", ended
+		}
+		return "", nil
+	}
+	return graphhistory.Instant(settledOf(out.Settled)), nil
+}
+
+// Next reads what changed in what a watch follows after a cursor, and what its state said since it was last read, for the principal that took the watch and in the reach of this
+// moment. A cursor is the one the watch was given, or the one the last delta gave; an empty one reads from where the watch was taken. It returns the first delta, and one that is
+// empty after wait, which is at most MaxWatchWait and zero for a read that never waits: every call that waits is woken by what marks the watch, and by nothing else but the end of
+// the watch, which it is told, and the end of its wait, when it reads once more. At most MaxWatchWaiters calls wait for one watch; one more is refused. A token that names no watch,
+// and one that another caller holds, are refused alike.
+func (h *Hub) Next(ctx context.Context, principal invocation.Principal, token, cursor string, wait time.Duration) (Delta, error) {
+	if err := h.admits(ctx, principal); err != nil {
+		return Delta{}, err
+	}
+	if wait < 0 || wait > MaxWatchWait {
+		return Delta{}, Invalid("A wait is at most " + MaxWatchWait.String() + ".")
+	}
+	if len(cursor) > MaxWatchCursorBytes || !utf8.ValidString(cursor) {
+		return Delta{}, refusedCursor()
+	}
+	w, err := h.watches.find(principal, token)
+	if err != nil {
+		return Delta{}, err
+	}
+	if wait == 0 {
+		delta, _, readErr := h.read(ctx, w, cursor)
+		return delta, readErr
+	}
+	return h.await(ctx, w, cursor, wait)
+}
+
+// join counts a call of Next among the waiters of a watch before it reads, so that what is marked after the read is told to it. A watch that is gone refuses it, and so does one that
+// has as many waiters as it may.
+func (r *registry) join(w *watch) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case !w.live:
+		return unknownWatch()
+	case w.waiters >= MaxWatchWaiters:
+		return watchLimit()
+	}
+	w.waiters++
+	return nil
+}
+
+// leave takes a call of Next out of the waiters of a watch.
+func (r *registry) leave(w *watch) {
+	r.mu.Lock()
+	w.waiters--
+	r.mu.Unlock()
+}
+
+// listen is the channel that the next wake of the watch closes: every waiter holds it, and all are woken. A call takes it before it reads, so that a wake that comes after the read,
+// and before the call waits, is not lost.
+func (r *registry) listen(w *watch) <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if w.wake == nil {
+		w.wake = make(chan struct{})
+	}
+	return w.wake
+}
+
+// await reads a watch, and when there is nothing to tell waits for the registry to say that there is, for as long as wait. The call is counted among the watch's waiters before it
+// reads. The wait begins when the first read finds nothing: a call that is told at once arms no timer, and a timer that is armed says that the call has read and is about to wait.
+// When the wait is over the call reads once more, so that a change that came as it ended is told, and a watch that ended is said to have, and never answered as quiet.
+func (h *Hub) await(ctx context.Context, w *watch, cursor string, wait time.Duration) (Delta, error) {
+	r := h.watches
+	if err := r.join(w); err != nil {
+		return Delta{}, err
+	}
+	defer r.leave(w)
+	var expired chan struct{}
+	var timer Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	over := false
+	for {
+		wake := r.listen(w)
+		delta, quiet, err := h.read(ctx, w, cursor)
+		if err != nil || !quiet || over {
+			return delta, err
+		}
+		if timer == nil {
+			elapsed := make(chan struct{})
+			expired, timer = elapsed, r.clock.AfterFunc(wait, func() { close(elapsed) })
+		}
+		select {
+		case <-wake:
+		case <-expired:
+			over = true
+		case <-ctx.Done():
+			return Delta{}, h.Words(ctx, OperationWatch, ctx.Err())
+		}
+	}
+}
+
+// emptyCoverage says nothing of how far to trust an answer that was not read.
+func emptyCoverage() Coverage {
+	return Coverage{Partial: false, Unobserved: []Population{}, UnobservedTotal: 0, HistoryStart: "", BeforeHistoryStart: false, Skipped: []Skipped{}}
+}
+
+// emptyDelta is a delta that tells nothing, and goes on from a cursor.
+func emptyDelta(cursor string) Delta {
+	return Delta{
+		Cursor: cursor, More: false, Settled: "", Coverage: emptyCoverage(), Truncation: Truncation{Truncated: false, Causes: []Cause{}},
+		Nodes: []NodeChange{}, Edges: []EdgeChange{}, Keys: []KeyChange{}, Runs: []RunChange{}, Reset: nil, State: StateFlags{Recording: false, Record: false},
+	}
+}
+
+// emptyCoverageOf says nothing of how far to trust an answer that was not read, and names the connections the reach did not read.
+func emptyCoverageOf(c *call) Coverage {
+	coverage := emptyCoverage()
+	coverage.Skipped = c.skipped()
+	return coverage
+}
+
+// watchRead is what a read holds of a watch while it is made: what the registry kept for the watch, and what the read found.
+type watchRead struct {
+	state   flags
+	events  resets
+	cleared graphhistory.Instant
+	health  health
+}
+
+// read makes one read of a watch and says whether it told nothing.
+func (h *Hub) read(ctx context.Context, w *watch, cursor string) (Delta, bool, error) {
+	r := h.watches
+	r.mu.Lock()
+	if !w.live {
+		r.mu.Unlock()
+		return Delta{}, false, unknownWatch()
+	}
+	held := watchRead{state: w.unread, events: w.resets, cleared: w.cleared, health: w.health}
+	r.mu.Unlock()
+	delta := emptyDelta(cursor)
+	next := held
+	if w.entry != nil {
+		var err error
+		if next, err = h.deltaOf(ctx, w, cursor, held, &delta); err != nil {
+			return Delta{}, false, err
+		}
+	}
+	r.mu.Lock()
+	w.unread &^= held.state
+	w.resets &^= held.events
+	w.cleared, w.health = next.cleared, next.health
+	r.mu.Unlock()
+	delta.State = stateOf(held.state)
+	return delta, delta.quiet(), nil
+}
+
+// deltaOf reads the changes part of a watch: the reach of the caller now, whether the history is there, and, when nothing says the watcher must read again, the window after the
+// cursor. It answers what the watch holds of the reach and the history after the read, which the read commits when it ends well.
+func (h *Hub) deltaOf(ctx context.Context, w *watch, cursor string, held watchRead, out *Delta) (watchRead, error) {
+	entry := w.entry
+	c := h.watchCall(w.principal, &entry.changes, entry.targets)
+	position, err := c.positionOf(w, cursor)
+	if err != nil {
+		return held, err
+	}
+	if c.reach, err = c.readsOf(ctx); err != nil {
+		return held, err
+	}
+	allow := c.reach.Allow()
+	environments := environmentsWhere(allow, everyPopulation)
+	next := held
+	causes := held.events
+	// What the cursor stands for was read under the reach it was made under: a reach that is another says that the watcher must read again. From here the position is that of the
+	// reach of this moment, so that every cursor made from it says so.
+	if reach := h.watches.signatureOf(allow); reach != position.reach {
+		causes |= ResetReach.bit()
+		position.reach = reach
+	}
+	unavailable, err := h.unavailable(ctx, c)
+	if err != nil {
+		return held, err
+	}
+	next.health = 0
+	switch {
+	case unavailable:
+		next.health = healthUnavailable
+		if held.health&healthUnavailable == 0 {
+			// The history went away. That it is back is told by the first read that it answers (see takeNodes), and not before.
+			causes |= ResetUnavailable.bit()
+		}
+	case slices.ContainsFunc(environments, h.gate.ClearingIn):
+		next.health = healthClearing
+		if held.health&healthClearing == 0 {
+			causes |= ResetCleared.bit()
+		}
+	}
+	if next.cleared = h.gate.ClearedIn(environments); next.cleared != held.cleared {
+		causes |= ResetCleared.bit()
+	}
+	switch {
+	case causes != 0:
+		return next, h.resetOf(ctx, c, causes, &position, cursor, !unavailable, out)
+	case unavailable || len(allow) == 0:
+		// Nothing says that the watcher must read again, and nothing can be read: the cursor stays where it is.
+		out.Coverage = emptyCoverageOf(c)
+		return next, nil
+	}
+	return next, h.windowOf(ctx, c, entry, &position, held.health, &next, cursor, out)
+}
+
+// positionOf is the position a cursor gives: the one the watch begins at, under the reach it was taken under, when the caller gives none.
+func (c *call) positionOf(w *watch, cursor string) (watchPosition, error) {
+	if cursor == "" {
+		return positionAfter(w.start, w.base), nil
+	}
+	return c.openPosition(cursor)
+}
+
+// unavailable says that the history cannot be read just now: it is off, closed, or failed. What else it says is the host's words.
+func (h *Hub) unavailable(ctx context.Context, c *call) (bool, error) {
+	_, err := h.available(ctx, Target{PluginID: "", Route: connectionRoute(""), Reference: nil})
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
+		return true, nil
+	}
+	return false, c.words(ctx, err)
+}
+
+// resetOf tells the watcher to read again what it follows, with the cause, and the connections that it reads now. The cursor goes on from where the history stands for the reach of
+// this moment, which the watcher keeps: what it reads of what it follows is its own, and what commits after it is told by the delta that follows. A history that cannot be asked, or a
+// reach that holds nothing, leaves the window where it began, under the reach of this moment: the reset is told once, and the watcher reads again when it can.
+func (h *Hub) resetOf(ctx context.Context, c *call, causes resets, position *watchPosition, cursor string, readable bool, out *Delta) error {
+	*out = emptyDelta(cursor)
+	out.Reset = &Reset{Cause: causes.causeOf(), Connections: c.readingConnections()}
+	out.Coverage = emptyCoverageOf(c)
+	allow := c.reach.Allow()
+	if !readable || len(allow) == 0 {
+		out.Cursor = c.cursorAt("", position)
+		return nil
+	}
+	settled, err := h.settledFor(ctx, allow)
+	if err != nil {
+		return c.words(ctx, err)
+	}
+	out.Cursor = c.cursorAt(settled, position)
+	out.Settled = Instant(settled)
+	return nil
+}
+
+// cursorAfter is the cursor of a window that begins after an instant, under the reach that has the signature.
+func (c *call) cursorAfter(after graphhistory.Instant, reach uint64) string {
+	position := positionAfter(after, reach)
+	return c.sealPosition(&position)
+}
+
+// cursorAt is the cursor of a window that begins after the instant the history settled at, under the reach of the position, and, when the history says no instant, after where the
+// window of the position began: that window is read again.
+func (c *call) cursorAt(settled graphhistory.Instant, from *watchPosition) string {
+	return c.cursorAfter(cmp.Or(settled, from.after), from.reach)
+}
+
+// readingConnections lists the connections of the reach that read, in the caller's terms.
+func (c *call) readingConnections() []WatchedConnection {
+	connections := c.reach.Connections()
+	reading := make([]WatchedConnection, 0, len(connections))
+	for i := range connections {
+		if connections[i].Reason == access.Reads {
+			reading = append(reading, WatchedConnection{Plugin: connections[i].Plugin, Connection: connections[i].Connection})
+		}
+	}
+	return reading
+}
+
+// windowOf reads one page of the window after the position: the changes of the populations, or of the neighbourhood, and the runs that touched the populations, which end where the
+// changes end so that one cursor serves both. A window that reaches before the start of the history, which the history says, is no delta but a reset: it would be incomplete.
+func (h *Hub) windowOf(
+	ctx context.Context, c *call, entry *entry, position *watchPosition, held health, next *watchRead, cursor string, out *Delta,
+) error {
+	win := windowRead{c: c, entry: entry, position: position, held: held, next: next, cursor: cursor, out: out}
+	if position.nodes.state != feedDone {
+		if stop, err := h.takeNodes(ctx, &win); err != nil || stop {
+			return err
+		}
+	}
+	if entry.changes.Root == nil && position.runs.state != feedDone {
+		if stop, err := h.takeRuns(ctx, &win); err != nil || stop {
+			return err
+		}
+	}
+	out.More = position.nodes.state == feedMore || position.runs.state == feedMore
+	switch {
+	case out.More:
+		out.Cursor = c.sealPosition(position)
+	case position.end != "":
+		out.Cursor = c.cursorAt(position.end, position)
+	}
+	if out.Settled == "" {
+		out.Settled = Instant(position.end)
+	}
+	return nil
+}
+
+// windowRead is the read of one window of a watch: the call, where the window stands, what the watch held of the health of the history, and what the read says.
+type windowRead struct {
+	c        *call
+	entry    *entry
+	position *watchPosition
+	held     health
+	next     *watchRead
+	cursor   string
+	out      *Delta
+}
+
+// takeNodes reads one page of the feed of changes and puts it in the delta. A window that reaches before the start of the history, which the history says, is no delta but a reset:
+// what it says would be incomplete. It says that the window ends here: for a reset, and for a history that cannot be read (see failedWindow).
+func (h *Hub) takeNodes(ctx context.Context, win *windowRead) (bool, error) {
+	page, read, err := h.readNodes(ctx, win.c, win.entry, win.position)
+	if err != nil {
+		return true, h.failedWindow(ctx, win, err)
+	}
+	win.position.nodes = feedPosition{state: feedDone, cursor: ""}
+	if !read {
+		return false, nil
+	}
+	switch {
+	case win.held&healthUnavailable != 0:
+		// The history answers again: what the watcher last saw of it is stale.
+		win.resetAt(ResetUnavailable, page.Settled)
+		return true, nil
+	case page.Coverage.BeforeHistoryStart:
+		win.resetAt(ResetExpired, page.Settled)
+		return true, nil
+	}
+	root := win.entry.changes.Root
+	return false, h.takePage(ctx, win.c, &page, root != nil && root.Links, win.position, win.out)
+}
+
+// resetAt tells the watcher to read again, with the cause, and goes on from the instant a read that was made says its answer is complete up to.
+func (win *windowRead) resetAt(cause ResetCause, settled graphhistory.Instant) {
+	*win.out = emptyDelta(win.cursor)
+	win.out.Reset = &Reset{Cause: cause, Connections: win.c.readingConnections()}
+	win.out.Coverage = emptyCoverageOf(win.c)
+	win.out.Cursor, win.out.Settled = win.c.cursorAt(graphhistory.Instant(settledOf(settled)), win.position), settledOf(settled)
+}
+
+// readNodes reads one page of the feed of the changes of a watch: those of its populations, or those around its root. It says that nothing was read for a root that the reach does
+// not name, which is followed once it does.
+func (h *Hub) readNodes(ctx context.Context, c *call, entry *entry, position *watchPosition) (graphhistory.ChangesResult, bool, error) {
+	allow := c.reach.Allow()
+	cursor := ""
+	if position.nodes.state == feedMore {
+		cursor = position.nodes.cursor
+	}
+	if root := entry.changes.Root; root != nil {
+		ref, why := c.reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference)
+		if why != access.Reads {
+			var none graphhistory.ChangesResult
+			return none, false, nil
+		}
+		out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
+			Root: ref, Up: root.Up, Down: root.Down, Relationships: root.Relationships, Links: root.Links,
+			From: position.after, To: "", Limit: 0, Cursor: cursor, Allow: allow,
+		})
+		return out, true, err
+	}
+	out, err := h.reader.PopulationChanges(ctx, graphhistory.PopulationChangesQuery{
+		Populations: allow, From: position.after, To: "", Limit: 0, Cursor: cursor, Allow: allow,
+	})
+	return out, true, err
+}
+
+// takePage puts a page of the feed of changes in the delta, and keeps where the feed stands: the window ends at the Settled of its first page, so that a change that commits late is
+// in the window that follows.
+func (h *Hub) takePage(ctx context.Context, c *call, page *graphhistory.ChangesResult, keyed bool, position *watchPosition, out *Delta) error {
+	if err := checkBounds(len(page.Nodes)+len(page.Links)+len(page.Keys), MaxChangeEntries, page.Coverage, c.reach.Allow()); err != nil {
+		return err
+	}
+	nodes, err := c.nodeChangesOf(ctx, page.Nodes)
+	if err != nil {
+		return err
+	}
+	edges, err := c.edgeChangesOf(ctx, page.Links, keyed)
+	if err != nil {
+		return err
+	}
+	keys, err := c.keyChangesOf(ctx, page.Keys)
+	if err != nil {
+		return err
+	}
+	coverage, err := c.coverageOf(page.Coverage)
+	if err != nil {
+		return err
+	}
+	out.Nodes, out.Edges, out.Keys, out.Coverage, out.Truncation = nodes, edges, keys, coverage, truncationOf(page.Truncation)
+	out.Settled = settledOf(page.Settled)
+	if position.end == "" {
+		position.end = graphhistory.Instant(out.Settled)
+	}
+	if page.Next != "" {
+		position.nodes = feedPosition{state: feedMore, cursor: page.Next}
+	}
+	return nil
+}
+
+// takeRuns reads one page of the runs that touched the populations of the watch, in the window of the changes, and puts it in the delta. A window that is empty holds none. It says that
+// the window ends here, for a history that cannot be read.
+func (h *Hub) takeRuns(ctx context.Context, win *windowRead) (bool, error) {
+	position, out := win.position, win.out
+	from, _ := position.after.Micros()
+	to, _ := position.end.Micros()
+	if to != 0 && to <= from {
+		position.runs = feedPosition{state: feedDone, cursor: ""}
+		return false, nil
+	}
+	cursor := ""
+	if position.runs.state == feedMore {
+		cursor = position.runs.cursor
+	}
+	allow := win.c.reach.Allow()
+	query := graphhistory.PopulationActionRunsQuery{Populations: allow, From: position.after, To: position.end, Limit: 0, Cursor: cursor, Allow: allow}
+	page, err := h.reader.PopulationActionRuns(ctx, query)
+	if err != nil {
+		return true, h.failedWindow(ctx, win, err)
+	}
+	if err = page.Validate(query); err != nil {
+		return false, resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+	}
+	runs, err := win.c.runChangesOf(ctx, &page, win.entry.detail, &out.Truncation)
+	if err != nil {
+		return false, err
+	}
+	out.Runs = runs
+	position.runs = feedPosition{state: feedDone, cursor: ""}
+	if page.Next != "" {
+		position.runs = feedPosition{state: feedMore, cursor: page.Next}
+	}
+	return false, nil
+}
+
+// failedWindow turns what a feed answered with that is no page into what a watch tells: a history that cannot be read is told when it begins to be one, and not again while it lasts.
+// The delta it leaves holds no page: what the window read of the feed before is dropped with it.
+func (h *Hub) failedWindow(ctx context.Context, win *windowRead, err error) error {
+	switch {
+	case errors.Is(err, graphhistory.ErrNotFound):
+		win.next.health |= healthClearing
+		if win.held&healthClearing == 0 {
+			return h.resetOf(ctx, win.c, ResetCleared.bit(), win.position, win.cursor, false, win.out)
+		}
+	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
+		win.next.health |= healthUnavailable
+		if win.held&healthUnavailable == 0 {
+			return h.resetOf(ctx, win.c, ResetUnavailable.bit(), win.position, win.cursor, false, win.out)
+		}
+	default:
+		return win.c.words(ctx, err)
+	}
+	*win.out = emptyDelta(win.cursor)
+	win.out.Coverage = emptyCoverageOf(win.c)
+	return nil
+}
+
+// keyChangesOf names the resources that gained or lost keys in the caller's terms. It tells the kind of the key and the relationship, and never the value.
+func (c *call) keyChangesOf(ctx context.Context, in []graphhistory.KeyChange) ([]KeyChange, error) {
+	keys := make([]KeyChange, 0, len(in))
+	for i := range in {
+		change := &in[i]
+		resource, err := c.resourceOf(ctx, change.Ref, "")
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, KeyChange{
+			Kind: ChangeKind(change.Kind), At: Instant(change.At), AtGap: Instant(change.AtGap), Resource: resource, KeyKind: change.Key.Kind, Relationship: change.Key.Relationship,
+		})
+	}
+	return keys, nil
+}
+
+// runChangesOf names the resources that the runs of a page touched in the caller's terms, and decides what the caller is told of each run: the whole of it for a person at a window of the
+// host, and for every other caller a name of the hub's in place of the identifier of the run, no session label and no parameter hash. A run that touched more resources than a delta lists
+// says so in the truncation.
+func (c *call) runChangesOf(ctx context.Context, page *graphhistory.PopulationActionRunsResult, detail Detail, truncation *Truncation) ([]RunChange, error) {
+	var names hash.Hash
+	if detail != DetailFull {
+		names = c.hub.rows.mac()
+	}
+	runs := make([]RunChange, 0, len(page.Runs))
+	for i := range page.Runs {
+		run := &page.Runs[i]
+		change := RunChange{
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Started: Instant(run.Started), Finished: Instant(run.Finished),
+			Outcome: run.Outcome, Incomplete: run.Incomplete, Links: make([]RunLink, 0, min(len(run.Links), MaxWatchRunLinks)),
+		}
+		if detail == DetailFull {
+			change.RunID, change.SessionLabel, change.ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+		} else {
+			change.RunID = rowKeyOf(names, run.RunID)
+		}
+		for j := range run.Links {
+			if j == MaxWatchRunLinks {
+				truncation.Truncated = true
+				if !slices.Contains(truncation.Causes, CauseRows) {
+					truncation.Causes = append(truncation.Causes, CauseRows)
+				}
+				break
+			}
+			link := &run.Links[j]
+			resource, err := c.resourceOf(ctx, link.Node, link.Incarnation)
+			if err != nil {
+				return nil, err
+			}
+			change.Links = append(change.Links, RunLink{Resource: resource, Role: link.Role, Disposition: link.Disposition})
+		}
+		runs = append(runs, change)
+	}
+	return runs, nil
+}

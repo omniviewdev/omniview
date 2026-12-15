@@ -105,6 +105,15 @@ func storedLink(link *graphhistory.Link) (Sense, error) {
 	return sense, nil
 }
 
+// keyedLink checks the sense of a link that keys made, for a read that follows them: what the history returns as one that no rule made is its fault.
+func keyedLink(link *graphhistory.Link) (Sense, error) {
+	sense, valid := edgeSense(link.Sense)
+	if !valid || link.Via == nil {
+		return "", resourcev2.NewError("INTERNAL", "Graph history returned an edge that keys did not make.")
+	}
+	return sense, nil
+}
+
 func versionsOf(in []graphhistory.Version) []Version {
 	versions := make([]Version, len(in))
 	for i := range in {

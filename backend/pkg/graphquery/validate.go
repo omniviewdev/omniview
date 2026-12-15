@@ -24,6 +24,7 @@ const (
 	OperationCoverage      = "graphquery.Coverage"
 	OperationStatement     = "graphquery.Statement"
 	OperationCatalog       = "graphquery.Catalog"
+	OperationWatch         = "graphquery.Watch"
 )
 
 // TargetKind is what a call must name.
