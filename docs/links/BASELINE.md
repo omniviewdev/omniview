@@ -67,7 +67,7 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 
 ## Ingest CPU without keys
 
-`BenchmarkGraphIngest` in `backend/pkg/plugin/resource/graph_ingest_bench_test.go` times what the ingest does with each member of a listing: `upsertOf`, the edges that the declarations of the type read from the body (`edgesOf`, called by `attach`), and `digestOf`. It runs 3,200 members in the shapes of the estate: 2,400 pods, 100 nodes, 400 service accounts, 200 Ingresses and 100 Services, with their labels, facts and references. A pod's body is about 2.6 KiB. The decoding of a body and the write to the history are not timed. Each iteration is one pass over all members.
+`BenchmarkGraphIngest` in `backend/pkg/plugin/resource/graph_ingest_bench_test.go` times what the ingest does with each member of a listing: `upsertOf`, the edges that the declarations of the type read from the body (`graphextract.Reader.Read`, called by `attach`), and `digestOf`. It runs 3,200 members in the shapes of the estate: 2,400 pods, 100 nodes, 400 service accounts, 200 Ingresses and 100 Services, with their labels, facts and references. A pod's body is about 2.6 KiB. The decoding of a body and the write to the history are not timed. Each iteration is one pass over all members.
 
 | Leaf | ns/op (one pass) | ns/member | B/op | allocs/op |
 | --- | --- | --- | --- | --- |

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -211,7 +212,7 @@ func TestBoundPublicationFreezesAndRetiresSnapshots(t *testing.T) {
 	g.SetNoDeclarations(source.PluginID, source.Route, source.Reference.Address.Type)
 	oldDecl := old.declarations[0]
 	oldDecl.TargetScope = append([]resource.ScopeEntry{{Dimension: "account", Value: "a"}}, oldDecl.TargetScope...)
-	idx.extractFieldPath(nodeFromEntry(source), source, json.RawMessage(`{"link":"late"}`), oldDecl, old.bindings.Targets[0], old)
+	idx.addNamed(nodeFromEntry(source), source, graphextract.Read(oldDecl, json.RawMessage(`{"link":"late"}`)), oldDecl, old.bindings.Targets[0], old)
 	if len(g.EdgesFrom(source.EntryKey())) != 0 {
 		t.Fatal("retired extraction republished an edge")
 	}
@@ -272,7 +273,7 @@ func TestRetiredExtractionCannotPublishIncompleteCoverage(t *testing.T) {
 	}
 	// Resume old extraction after replacement. Invalid IDs must not poison
 	// the current snapshot's whole-result coverage.
-	idx.extractFieldPath(nodeFromEntry(source), source, json.RawMessage(`{"link":123}`), old.declarations[0], old.bindings.Targets[0], old)
+	idx.addNamed(nodeFromEntry(source), source, graphextract.Read(old.declarations[0], json.RawMessage(`{"link":123}`)), old.declarations[0], old.bindings.Targets[0], old)
 	g.unresolvedNode(nodeFromEntry(source), "retired missing scope", old)
 	g.unresolvedNode(nodeFromEntry(source), "retired missing source binding", nil)
 	if err := g.CheckComplete(source.PluginID, source.Route); err != nil {

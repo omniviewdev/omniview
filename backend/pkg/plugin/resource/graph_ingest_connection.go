@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -46,6 +47,10 @@ type ingestConnection struct {
 	// retired holds, for each type, the origins of declarations that were dropped since it was last recorded, so that the
 	// edges of those declarations close.
 	retired map[string][]string
+	// index answers the selectors of the connection's types: it holds the labels of the members that selectors select, and the
+	// selectors, and it says which holders to record again when what they select changed. The sources of the types feed it,
+	// each its own type, and it has a lock of its own, which is a leaf.
+	index *graphextract.Index
 	// plan and handles are what the connection decided last: the types it records, why it records no other, and the
 	// environment the history named for each. They say what a read may reach and what Info tells a window.
 	plan    ingestPlan
@@ -64,7 +69,27 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	return &ingestConnection{
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
-		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+		index: graphextract.NewIndex(),
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+	}
+}
+
+// dispatch tells the sources of the holders that the index marked that what they select changed: each records those members again.
+// It never waits, and it takes no lock but the leaf locks of the connection and of the sources.
+func (c *ingestConnection) dispatch() {
+	holders := c.index.Drain()
+	for start := 0; start < len(holders); {
+		end := start
+		for end < len(holders) && holders[end].Type == holders[start].Type {
+			end++
+		}
+		c.mu.Lock()
+		source := c.sources[holders[start].Type]
+		c.mu.Unlock()
+		if source != nil {
+			source.revisit(holders[start:end])
+		}
+		start = end
 	}
 }
 
@@ -218,7 +243,13 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	if currentErr := c.currentGeneration(work, pluginID, generation); currentErr != nil {
 		return none, currentErr
 	}
-	return planIngest(catalog, declared, maxGraphIngestTypes), nil
+	declared, refused := graphextract.Admit(pluginID, declared)
+	var refusedLinks []resourcev2.RelationshipType
+	catalog.Types, refusedLinks = graphextract.AdmitLinks(pluginID, catalog.Types)
+	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+	plan.refuse(refused)
+	plan.refuse(refusedLinks)
+	return plan, nil
 }
 
 // ingestEnvironment is one environment of a connection: the fingerprints its types declare, and the handle the sink

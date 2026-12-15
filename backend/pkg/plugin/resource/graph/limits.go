@@ -1,6 +1,9 @@
 package graph
 
-import resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
 
 const maxProjectionMetadataBytes = 128 << 20
 
@@ -40,18 +43,8 @@ func edgeMemory(edge GraphEdge) int {
 	return 1024 + 2*(len(edge.Source.Key())+len(edge.Target.Key())+len(edge.Type)+len(edge.Label))
 }
 
-func selectorMemory(key, declaration string, selector labelSelector) int {
-	size := 1024 + len(key) + len(declaration)
-	for name, value := range selector.matchLabels {
-		size += 128 + len(name) + len(value)
-	}
-	for _, expression := range selector.expressions {
-		size += 128 + len(expression.key) + len(expression.operator)
-		for _, value := range expression.values {
-			size += 32 + len(value)
-		}
-	}
-	return size
+func selectorMemory(key, declaration string, selector graphextract.Selector) int {
+	return 1024 + len(key) + len(declaration) + selector.Bytes()
 }
 
 func (g *RelationshipGraph) deleteSelectorsLocked(key string) {

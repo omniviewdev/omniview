@@ -365,3 +365,29 @@ computed for itself, its locator and the assumption that a read has one connecti
   connection is not connected.", and reads every connection the caller may read now. `TestEveryCallIsAdmittedAsAWindowOnlyAndReachesNothingForAnyOtherKind` holds every other kind to a refusal
   that takes no slot and asks the host and the history nothing. `TestIngestReachNamesTheTypes...`, `TestIngestReachLeavesOutATypeTheBoundaryRefuses` and
   `TestIngestReachSaysWhyAConnectionHasNoHistory` tested a function that is gone; `backend/pkg/access/reach_test.go` and the table hold the same words.
+
+## One graph: the extractor and the ingest (G5)
+
+- `backend/pkg/graphextract` is the one place that reads a declaration from the body of a resource (`Read`, `TargetScope`), matches a selector (`Selector`), keeps the labels that selectors
+  are answered from (`Index`) and makes the edges of a member (`Reader.Read`). The three extractors are gone: `graph.Indexer` binds what `graphextract.Read` returns to the live graph
+  (`bindEdges`, `addNamed` and `addSelected` replace `extractEdges`, `extractFieldPath` and `extractLabelSelector`), the demand graph asks the SDK's `ExtractorMethod.Valid` where it
+  compared three strings, and the ingest reads its declarations through a `graphextract.Rule`. `graph/selector.go` is `graphextract.Selector`; `ingestHolderIsObject` is the SDK's
+  `RelationshipDescriptor.HeldBySource`; `edgeLabel` is `graphextract.Label`.
+- The ingest records the edges of a selector (`labelSelector` and `labelSelectorObject`). The resource that selects holds them, as the resource that uses holds a `uses` edge, up to the 256 edges
+  one resource holds. A change of the labels of a candidate records the selectors that it alters again: the index lists each selector under one of its pairs, so a change finds the
+  selectors that name a label the candidate has or had, and the few that name none, and no other. The source of the selector's type records those resources again, whether or not they
+  changed. A selector does not claim its origin until the index holds every candidate of the scope it selects in (the type was listed whole, or the scope was): a history that holds edges
+  of the selector keeps them until then, and is not told that the selector selects nothing.
+- The ingest records the derived links of a member of a type it records, to a type it records in the same environment, as edges held by the member that carries them, in the direction the
+  link states (`owns` and `member_of` links are `EdgeIncoming`: the carrier is the owned resource, or the group). A link adds no type to the plan. The origin of the edges of a relation of links is
+  `link:<relation>`, and the relations a type declares in `ResourceType.Links` are claimed with its other origins. A link that repeats an edge a declaration makes is recorded once, as the
+  declaration's edge. A resource that holds more than 256 edges in all keeps the first 256 by origin, then by the scope and the name of the target, and the pass says so in one warning:
+  "graph history cut the edges of resources that hold more than it records".
+- The origin of a declaration that is a selector includes its method; the origin of every declaration that reads a field path is what it was, so no edge that is recorded closes at the upgrade.
+- A relation of a plugin's own (`<plugin>.<name>`) is admitted only when its prefix is the plugin's ID, and every declaration of it names one direction (`graphextract.Admit`, for what a plugin
+  declares, and `graphextract.AdmitLinks`, for the relations a type declares for its links). One that is not is left out of the ingest (and a declaration of it, of the live graph), and
+  `Recording.UnrecordedRelationships` names it, as it names a relationship the host records no edge of. It also names a relation that only types the ingest does not record declare for their
+  links, and no longer names a relationship that is declared by a selector.
+- Tests: `TestIngestPlanLeavesSelectorsOutAndSaysSo` and the selector row of `TestIngestSaysWhatItRecordsOfAConnection` pinned that a selector is not recorded, which is no longer true. The
+  tests of the matcher and of the extractor of `graph/graph_indexer_test.go` stay with the live graph, which they test; the ones of `graph/selector_test.go` and of `edgeLabel` are
+  `graphextract`'s (`selector_test.go`, `read_test.go`).

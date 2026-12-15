@@ -387,6 +387,8 @@ type ingestProvider struct {
 	// "phase" and no tracking for it, as a plugin built on an SDK that predates the declarations does.
 	facts   map[string][]resourcev2.FactField
 	history map[string]*resourcev2.HistoryPolicy
+	// links are the relations the plugin declares for the derived links of each type: none for a type with no entry.
+	links map[string][]string
 	// refuse, when set, is asked before a session is opened: an error it returns is what the plugin answers the host, as it
 	// does for a credential that cannot read what a session lists.
 	refuse func(resourcev2.SourceOpenRequest) error
@@ -428,6 +430,13 @@ func (p *ingestProvider) declare(typ string, facts []resourcev2.FactField, histo
 	p.mu.Unlock()
 }
 
+// declareLinks sets the relations the plugin declares for the derived links of a type.
+func (p *ingestProvider) declareLinks(typ string, relations ...string) {
+	p.mu.Lock()
+	p.links[typ] = relations
+	p.mu.Unlock()
+}
+
 // ingestRig is an ingest over a controller whose plugin lists pods and nodes: a pod runs on a node.
 type ingestRig struct {
 	ctrl     *controller
@@ -458,6 +467,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 			if facts, declared := rig.provider.facts[descriptor.Type]; declared {
 				descriptor.Facts, descriptor.History = facts, rig.provider.history[descriptor.Type]
 			}
+			descriptor.Links = rig.provider.links[descriptor.Type]
 			descriptor.Capabilities = append(slicesClone(descriptor.Capabilities), resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		pods.IdentityDimensions, pods.QueryDimensions = ingestDimensions(dimensions), ingestDimensions(dimensions)
@@ -478,7 +488,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 	}
 	rig.provider = &ingestProvider{
 		scriptedSourceProvider: &scriptedSourceProvider{mockProvider: base, opens: make(chan scriptedSourceOpen, 16)}, mu: sync.Mutex{}, revision: "", declarations: nil,
-		facts: make(map[string][]resourcev2.FactField), history: make(map[string]*resourcev2.HistoryPolicy),
+		facts: make(map[string][]resourcev2.FactField), history: make(map[string]*resourcev2.HistoryPolicy), links: make(map[string][]string),
 	}
 	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
 		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},

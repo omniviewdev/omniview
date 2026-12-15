@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -585,7 +586,7 @@ func ingestDigestOf(t *testing.T, typ ingestType, profile boundsProfile, claimed
 	t.Helper()
 	upsert, _, changing, ok := typ.upsertOf(profile.member(t))
 	require.True(t, ok)
-	typ.attach(&upsert, "env-1", []byte(profile.body), claimed)
+	typ.attach(&upsert, "env-1", graphextract.Member{Body: []byte(profile.body)}, nil, claimed)
 	return digestOf(&upsert, changing)
 }
 

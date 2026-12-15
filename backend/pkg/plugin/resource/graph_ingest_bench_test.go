@@ -5,14 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // BenchmarkGraphIngest times what the ingest of a connection does with each member of a listing, which is the CPU that it spends without keys:
 // the projection of a member into the upsert the history takes (upsertOf), the edges that the declarations of its type read from its body
-// (edgesOf, which attach calls), and the digest that says whether a version is new (digestOf). It is the baseline that BenchmarkIngestWithKeys
+// (graphextract.Reader.Read, which attach calls), and the digest that says whether a version is new (digestOf). It is the baseline that BenchmarkIngestWithKeys
 // of graph G5b compares with: the same members, the same declarations, and the budget is at most 5% more.
 //
 // The members are those of the estate-eks-small fixture's shapes at the size of a small cluster: pods (the bulk), nodes, service accounts,
@@ -45,7 +48,7 @@ func benchEdges(b *testing.B, set *ingestBenchSet) {
 	b.ReportAllocs()
 	for range b.N {
 		for i := range set.members {
-			if len(set.types[set.kinds[i]].edgesOf(set.environment, set.bodies[i])) < set.minEdges[i] {
+			if len(set.types[set.kinds[i]].reader.Read(set.environment, set.member(i), nil, maxGraphIngestEdges).Edges) < set.minEdges[i] {
 				b.Fatal("a member of the benchmark lost an edge")
 			}
 		}
@@ -62,7 +65,7 @@ func benchProject(b *testing.B, set *ingestBenchSet) {
 			if !ok {
 				b.Fatal("a member of the benchmark cannot be named")
 			}
-			typ.attach(&upsert, set.environment, set.bodies[i], set.claimed[set.kinds[i]])
+			typ.attach(&upsert, set.environment, set.member(i), nil, set.claimed[set.kinds[i]])
 			held.digest = digestOf(&upsert, changing)
 		}
 	}
@@ -84,6 +87,11 @@ type ingestBenchSet struct {
 	members     []sourceMember
 	bodies      [][]byte
 	minEdges    []int
+}
+
+// member is the i-th member of the listing, as the extractor reads it.
+func (set *ingestBenchSet) member(i int) graphextract.Member {
+	return graphextract.Member{Body: set.bodies[i]}
 }
 
 const (
@@ -220,4 +228,119 @@ func benchIngress(namespace, name string) string {
 func benchService(namespace, name string) string {
 	return `{"metadata":{"name":"` + name + `","namespace":"` + namespace + `","uid":"5e6f7081-92a3-b4c5-d6e7-f80910213243","labels":{"app":"web"}},` +
 		`"spec":{"type":"ClusterIP","clusterIP":"10.100.12.34","selector":{"app":"web"},"ports":[{"name":"http","port":8080,"protocol":"TCP","targetPort":8080}]},"status":{"loadBalancer":{}}}`
+}
+
+// BenchmarkGraphIngestSelectors times what the ingest does for the selectors of one namespace that holds 500 services and 5,000 pods: the
+// edges of one service (the pods that carry its label, which the index finds without reading every pod), and what one change of the labels
+// of a pod costs, which is to find the services whose selection it alters and to record each of them again. "distinct" is a namespace
+// where each service selects the 10 pods labelled for it, so a pod that is relabelled moves between two of them; "shared" is the worst
+// case, where every service selects by one label and a change of it alters all 500 selections.
+func BenchmarkGraphIngestSelectors(b *testing.B) {
+	for name, shared := range map[string]bool{"distinct": false, "shared": true} {
+		set := newSelectorBenchSet(b, shared)
+		b.Run("service/"+name, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				for i := range set.bodies {
+					set.record(b, i)
+				}
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(set.bodies)), "ns/member")
+		})
+		b.Run("relabel/"+name, func(b *testing.B) {
+			b.ReportAllocs()
+			recorded := 0
+			for i := range b.N {
+				set.index.Put(set.movers[i%2])
+				holders := set.index.Drain()
+				for _, holder := range holders {
+					set.record(b, set.positions[holder.Key])
+				}
+				recorded = len(holders)
+			}
+			b.ReportMetric(float64(recorded), "services")
+		})
+	}
+}
+
+// selectorBenchSet is the namespace of the selector benchmark: the type that holds the selectors, the index of the pods, and the body of each service.
+type selectorBenchSet struct {
+	typ         *ingestType
+	index       *graphextract.Index
+	environment graphhistory.Environment
+	bodies      [][]byte
+	positions   map[string]int
+	movers      [2]graphextract.Candidate
+	claimed     []string
+}
+
+const (
+	selectorBenchServices   = 500
+	selectorBenchPods       = 5000
+	selectorBenchNamespace  = "namespace=shop"
+	selectorBenchPerService = selectorBenchPods / selectorBenchServices
+	// selectorBenchTarget is the service whose pods are relabelled.
+	selectorBenchTarget = 7
+)
+
+func newSelectorBenchSet(b *testing.B, shared bool) *selectorBenchSet {
+	b.Helper()
+	selects := ingestDeclared(resourcev2.RelSelects, "widgets", resourcev2.EdgeOutgoing,
+		&resourcev2.RelationshipExtractor{Method: resourcev2.MethodLabelSelector, FieldPath: "spec.selector", LabelSelector: nil})
+	selects.ScopeExtractors = []resourcev2.ScopeExtractor{{Dimension: "namespace", FieldPath: "metadata.namespace"}}
+	plan := planIngest(
+		resourcev2.Catalog{Revision: "bench", Types: []resourcev2.ResourceType{ingestTestType("gizmos", "namespace"), ingestTestType("widgets", "namespace")}},
+		map[string][]resourcev2.RelationshipDescriptor{"gizmos": {selects}}, maxGraphIngestTypes)
+	set := &selectorBenchSet{index: graphextract.NewIndex(), environment: "bench-environment", positions: make(map[string]int), claimed: nil}
+	for i := range plan.types {
+		if plan.types[i].typ == "gizmos" {
+			set.typ = &plan.types[i]
+		}
+	}
+	require.NotNil(b, set.typ)
+	set.claimed = set.typ.origins()
+	for i := range selectorBenchPods {
+		set.index.Put(graphextract.Candidate{Type: "widgets", Scope: selectorBenchNamespace, Name: fmt.Sprintf("widget-%04d", i), Labels: map[string]string{
+			"app": fmt.Sprintf("app-%03d", i%selectorBenchServices), "tier": selectorBenchTier(i), "pod-template-hash": fmt.Sprintf("%010d", i/selectorBenchPerService),
+		}})
+	}
+	set.index.Cover("widgets", graphextract.Coverage{All: true, Scopes: nil})
+	for i := range selectorBenchServices {
+		selector := fmt.Sprintf(`{"app":"app-%03d"}`, i)
+		if shared {
+			selector = `{"tier":"front"}`
+		}
+		set.bodies = append(set.bodies, []byte(`{"metadata":{"namespace":"shop"},"spec":{"selector":`+selector+`}}`))
+		set.positions[fmt.Sprintf("gizmo-%03d", i)] = i
+		set.record(b, i)
+	}
+	set.index.Drain()
+	for i, labels := range [2]map[string]string{
+		{"app": "app-007", "tier": "front", "pod-template-hash": "0000000007"},
+		{"app": "app-008", "tier": "back", "pod-template-hash": "0000000007"},
+	} {
+		set.movers[i] = graphextract.Candidate{Type: "widgets", Scope: selectorBenchNamespace, Name: "widget-0007", Labels: labels}
+	}
+	return set
+}
+
+// selectorBenchTier is "front" for the 10 pods that carry the label of the first service and "back" for the others, so that the label every
+// service selects by in the worst case selects 10 pods, as the label of each service in the other does.
+func selectorBenchTier(pod int) string {
+	if pod%selectorBenchServices == selectorBenchTarget {
+		return "front"
+	}
+	return "back"
+}
+
+// record projects the i-th service as the source does: its edges from its body and the index, and the digest that says whether a version is new.
+func (set *selectorBenchSet) record(b *testing.B, i int) {
+	b.Helper()
+	upsert := graphhistory.Upsert{Name: fmt.Sprintf("gizmo-%03d", i), Scope: selectorBenchNamespace}
+	member := graphextract.Member{Holder: graphextract.Holder{Type: "gizmos", Key: upsert.Name}, Body: set.bodies[i]}
+	set.typ.attach(&upsert, set.environment, member, set.index, set.claimed)
+	if len(upsert.Edges) == 0 {
+		b.Fatal("a service of the benchmark selects no pod")
+	}
+	digestOf(&upsert, nil)
 }

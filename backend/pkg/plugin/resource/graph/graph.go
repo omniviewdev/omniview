@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -56,7 +57,7 @@ type selectorEntry struct {
 	decl     resource.RelationshipDescriptor
 	binding  TargetBinding
 	snapshot *boundSet
-	selector labelSelector
+	selector graphextract.Selector
 	memory   int
 }
 
@@ -332,7 +333,7 @@ func (g *RelationshipGraph) ClearDeclarationsForPlugin(pluginID string) {
 
 // setSelector caches a label selector the node declared, replacing any
 // earlier one for the same declaration.
-func (g *RelationshipGraph) setSelector(node GraphNode, decl resource.RelationshipDescriptor, sel labelSelector, binding TargetBinding, snapshot *boundSet) {
+func (g *RelationshipGraph) setSelector(node GraphNode, decl resource.RelationshipDescriptor, sel graphextract.Selector, binding TargetBinding, snapshot *boundSet) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if snapshot != nil && !g.currentSnapshot(node, snapshot) {

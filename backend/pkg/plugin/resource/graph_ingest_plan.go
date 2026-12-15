@@ -2,12 +2,10 @@ package resource
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"maps"
 	"slices"
-	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -25,8 +23,6 @@ const (
 	// maxGraphIngestUnits is the most scopes of a type that is written as a finite list of them. A type with more is
 	// recorded scope by scope, as its members name them.
 	maxGraphIngestUnits = 64
-	// graphIngestOriginHashBytes is how many bytes of the hash of a declaration its origin keeps.
-	graphIngestOriginHashBytes = 6
 )
 
 // ingestScopeMode says how the members of a type fall into the populations the history keeps.
@@ -49,17 +45,6 @@ type ingestScopes struct {
 	keys []string
 }
 
-// ingestDeclaration is one relationship declaration the ingest records the edges of.
-type ingestDeclaration struct {
-	descriptor resourcev2.RelationshipDescriptor
-	// origin identifies the declaration, so that dropping it closes exactly its edges.
-	origin string
-	// inverse says that the relationship reads from the target to the declaring resource.
-	inverse bool
-	// targetIdentity is the sorted identity dimensions of the target type.
-	targetIdentity []string
-}
-
 // ingestType is one type of a catalog the ingest records, with everything its session needs.
 type ingestType struct {
 	typ string
@@ -78,18 +63,26 @@ type ingestType struct {
 	// plugin derived.
 	facts []ingestFact
 	// details is what Info says of the labels and the facts the host records of the type.
-	details      GraphHistoryDetails
-	declarations []ingestDeclaration
+	details GraphHistoryDetails
+	// reader reads the edges of the members of the type: the recorded declarations of the type, and the derived links its
+	// members carry.
+	reader graphextract.Reader
+	// selector says that the type holds a selector that the ingest records: its members select the members of another type,
+	// or of this one, by their labels. candidate says that a recorded selector of the plan selects members of this type, so
+	// that the source of the type keeps their labels in the index of the connection.
+	selector  bool
+	candidate bool
 }
 
-// origins returns the origins of the declarations of the type, sorted.
+// origins returns the origins of the edges the type may hold, sorted: those of its declarations and of its links.
 func (t *ingestType) origins() []string {
-	origins := make([]string, 0, len(t.declarations))
-	for _, declaration := range t.declarations {
-		origins = append(origins, declaration.origin)
-	}
-	slices.Sort(origins)
-	return slices.Compact(origins)
+	return t.reader.Origins()
+}
+
+// indexed says that the source of the type has a part in the selector index of the connection: it keeps what it selects with,
+// or what is selected.
+func (t *ingestType) indexed() bool {
+	return t.selector || t.candidate
 }
 
 // ingestSkip is a type of the catalog that is not recorded, and why.
@@ -108,33 +101,6 @@ type ingestPlan struct {
 	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
 	// does not make the type start again.
 	names map[string]string
-}
-
-// ingestHolderIsObject says which end of a relationship holds its edge. The origin of a relationship holds it, as the
-// resource whose body refers to the other; "owns" is the exception, because it is the owned resource that names its
-// owner and the owner that lists nothing.
-func ingestHolderIsObject(relationship resourcev2.RelationshipType) bool {
-	return relationship == resourcev2.RelOwns
-}
-
-// ingestReference reports whether a declaration reads a reference from the body of the declaring resource: a field
-// path that names the targets. A selector, and a declaration that leaves resolution to the plugin, are not references.
-func ingestReference(declaration resourcev2.RelationshipDescriptor) bool {
-	extractor := declaration.Extractor
-	return extractor != nil && extractor.Method == "fieldPath" && extractor.FieldPath != ""
-}
-
-// ingestOrigin identifies a declaration by what it reads and where it points.
-func ingestOrigin(declaration resourcev2.RelationshipDescriptor) string {
-	parts := []string{string(declaration.Type), declaration.TargetType, string(declaration.Direction), declaration.Extractor.FieldPath}
-	for _, entry := range declaration.TargetScope {
-		parts = append(parts, entry.Dimension+"="+entry.Value)
-	}
-	for _, extractor := range declaration.ScopeExtractors {
-		parts = append(parts, extractor.Dimension+":"+extractor.FieldPath)
-	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-	return string(declaration.Type) + ":" + hex.EncodeToString(sum[:graphIngestOriginHashBytes])
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
@@ -237,8 +203,9 @@ func ingestUpdatesCapability(descriptor resourcev2.ResourceType) (resourcev2.Cap
 
 // planIngest decides which types of the catalog are recorded and which relationships of them. A type is recorded when it
 // holds the reference of a recorded relationship, or is the type such a reference points at: facts alone select nothing,
-// because a plugin may declare facts on every type it has, and every type that is recorded is a session held open for
-// as long as the connection is. declared holds the declarations of each type of the catalog.
+// and neither do the links a type may carry, because a plugin may declare facts and links on every type it has, and every
+// type that is recorded is a session held open for as long as the connection is. A link is recorded for a type the plan
+// records, to a type it records, and adds no type to it. declared holds the declarations of each type of the catalog.
 func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor, limit int) ingestPlan {
 	byType := make(map[string]resourcev2.ResourceType, len(catalog.Types))
 	for _, descriptor := range catalog.Types {
@@ -262,12 +229,6 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	var plan ingestPlan
 	plan.revision = catalog.Revision
-	for relationship := range seen {
-		if !recorded[relationship] {
-			plan.unrecorded = append(plan.unrecorded, relationship)
-		}
-	}
-	slices.Sort(plan.unrecorded)
 	kept := make(map[string]bool)
 	slices.Sort(declarers)
 	plan.admit(byType, declarers, limit, kept)
@@ -282,10 +243,20 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	slices.Sort(targets)
 	plan.admit(byType, targets, limit, kept)
-	for i := range plan.types {
-		plan.types[i].declarations = ingestDeclarationsOf(plan.types[i].typ, declared, byType, kept)
-	}
 	slices.SortFunc(plan.types, func(a, b ingestType) int { return cmp.Compare(a.typ, b.typ) })
+	plan.read(declared, byType, kept)
+	for _, descriptor := range catalog.Types {
+		for _, link := range descriptor.Links {
+			seen[link] = true
+			recorded[link] = recorded[link] || kept[descriptor.Type]
+		}
+	}
+	for relationship := range seen {
+		if !recorded[relationship] {
+			plan.unrecorded = append(plan.unrecorded, relationship)
+		}
+	}
+	slices.Sort(plan.unrecorded)
 	plan.names = make(map[string]string, len(plan.types))
 	for _, t := range plan.types {
 		plan.names[t.typ] = byType[t.typ].DisplayName
@@ -310,19 +281,56 @@ func (p *ingestPlan) admit(byType map[string]resourcev2.ResourceType, tokens []s
 	}
 }
 
-// ingestRecordable reports whether the edges of a declaration are recorded: it reads a reference, the type it declares
-// on holds the edge, and it points at a type of the catalog. Two types that both name an environment must name the same
-// one: an edge never leaves the environment of its resource.
+// refuse lists the relationships that the host refused of the plugin's declarations (see [graphextract.Admit]) among those the
+// plan records no edge of.
+func (p *ingestPlan) refuse(refused []resourcev2.RelationshipType) {
+	if len(refused) == 0 {
+		return
+	}
+	for _, relationship := range refused {
+		p.unrecorded = append(p.unrecorded, string(relationship))
+	}
+	slices.Sort(p.unrecorded)
+	p.unrecorded = slices.Compact(p.unrecorded)
+}
+
+// read gives each recorded type what reads the edges of its members: its recorded declarations, which point at recorded types,
+// and the links it may carry, which are recorded to the types it shares an environment with. It marks the types that selectors of
+// the plan select the members of, which keep their labels for them.
+func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType, kept map[string]bool) {
+	selected := make(map[string]bool)
+	for i := range p.types {
+		t := &p.types[i]
+		t.reader.Rules = ingestRulesOf(t.typ, declared, byType, kept)
+		for j := range t.reader.Rules {
+			if t.reader.Rules[j].Selecting() {
+				t.selector = true
+				selected[t.reader.Rules[j].Target] = true
+			}
+		}
+	}
+	for i := range p.types {
+		t := &p.types[i]
+		t.candidate = selected[t.typ]
+		t.reader.Links = ingestLinksOf(byType[t.typ], p.types, byType)
+	}
+}
+
+// ingestSameEnvironment reports whether an edge may run between two types: two types that both name an environment must name
+// the same one, because an edge never leaves the environment of its resource.
+func ingestSameEnvironment(a, b resourcev2.ResourceType) bool {
+	named := resourcev2.HasStrongEnvironment(a.Environment) && resourcev2.HasStrongEnvironment(b.Environment)
+	return !named || resourcev2.SameEnvironment(a.Environment, b.Environment)
+}
+
+// ingestRecordable reports whether the edges of a declaration are recorded: the extractor reads it, the type it declares on
+// holds the edge (see [graphextract.Records]), and it points at a type of the catalog in the same environment.
 func ingestRecordable(descriptor resourcev2.ResourceType, declaration resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType) bool {
-	if !ingestReference(declaration) || (declaration.Direction == resourcev2.EdgeIncoming) != ingestHolderIsObject(declaration.Type) {
+	if !graphextract.Records(declaration) {
 		return false
 	}
 	target, found := byType[declaration.TargetType]
-	if !found {
-		return false
-	}
-	named := resourcev2.HasStrongEnvironment(descriptor.Environment) && resourcev2.HasStrongEnvironment(target.Environment)
-	return !named || resourcev2.SameEnvironment(descriptor.Environment, target.Environment)
+	return found && ingestSameEnvironment(descriptor, target)
 }
 
 // ingestTypeOf describes a type the ingest records, or says why it does not.
@@ -343,15 +351,17 @@ func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryT
 		return none, GraphHistoryTypeUnsupportedScope
 	}
 	return ingestType{
-		typ:          descriptor.Type,
-		target:       resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation},
-		environment:  slices.Clone(descriptor.Environment),
-		scopes:       scopes,
-		identity:     ingestDimensionNames(descriptor.IdentityDimensions),
-		history:      ingestPolicyOf(descriptor.History),
-		facts:        ingestFactsOf(descriptor),
-		details:      ingestDetailsOf(descriptor),
-		declarations: nil,
+		typ:         descriptor.Type,
+		target:      resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation},
+		environment: slices.Clone(descriptor.Environment),
+		scopes:      scopes,
+		identity:    ingestDimensionNames(descriptor.IdentityDimensions),
+		history:     ingestPolicyOf(descriptor.History),
+		facts:       ingestFactsOf(descriptor),
+		details:     ingestDetailsOf(descriptor),
+		reader:      graphextract.Reader{Rules: nil, Links: graphextract.Links{Relations: nil, Targets: nil}},
+		selector:    false,
+		candidate:   false,
 	}, ""
 }
 
@@ -461,20 +471,35 @@ func ingestFingerprints(pluginID string, identities []resourcev2.EnvironmentIden
 	return kept[:min(len(kept), graphhistory.MaxFingerprints)]
 }
 
-// ingestDeclarationsOf lists the declarations of a type that are recorded, to the types that are recorded.
-func ingestDeclarationsOf(typ string, declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType, kept map[string]bool) []ingestDeclaration {
-	var list []ingestDeclaration
+// ingestRulesOf lists the declarations of a type that are recorded, to the types that are recorded, as the rules its edges are
+// read by, sorted by origin.
+func ingestRulesOf(typ string, declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType, kept map[string]bool) []graphextract.Rule {
+	var rules []graphextract.Rule
 	for _, declaration := range declared[typ] {
 		if !ingestRecordable(byType[typ], declaration, byType) || !kept[declaration.TargetType] {
 			continue
 		}
-		list = append(list, ingestDeclaration{
-			descriptor:     declaration,
-			origin:         ingestOrigin(declaration),
-			inverse:        declaration.Direction == resourcev2.EdgeIncoming,
-			targetIdentity: ingestDimensionNames(byType[declaration.TargetType].IdentityDimensions),
-		})
+		rules = append(rules, graphextract.NewRule(declaration, ingestDimensionNames(byType[declaration.TargetType].IdentityDimensions)))
 	}
-	slices.SortFunc(list, func(a, b ingestDeclaration) int { return cmp.Compare(a.origin, b.origin) })
-	return list
+	slices.SortFunc(rules, func(a, b graphextract.Rule) int { return cmp.Compare(a.Origin, b.Origin) })
+	return rules
+}
+
+// ingestLinksOf says which derived links the members of a type are recorded for: the relations the type declares for its links,
+// and the types they may point at, which are the types of the plan in the environment of the type. A type that declares no
+// relation records none.
+func ingestLinksOf(descriptor resourcev2.ResourceType, kept []ingestType, byType map[string]resourcev2.ResourceType) graphextract.Links {
+	none := graphextract.Links{Relations: nil, Targets: nil}
+	if len(descriptor.Links) == 0 {
+		return none
+	}
+	relations := slices.Clone(descriptor.Links)
+	slices.Sort(relations)
+	targets := make(map[string][]string, len(kept))
+	for i := range kept {
+		if ingestSameEnvironment(descriptor, byType[kept[i].typ]) {
+			targets[kept[i].typ] = kept[i].identity
+		}
+	}
+	return graphextract.Links{Relations: slices.Compact(relations), Targets: targets}
 }

@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// Indexer binds what graphextract reads from the data of a resource to the live graph: the declarations are read there, and
+// what this adds is the admission of the routes and targets the edges are bound to.
 type Indexer struct {
 	graph *RelationshipGraph
 	store registry.Store
@@ -21,7 +22,7 @@ func NewGraphIndexer(graph *RelationshipGraph, store registry.Store) *Indexer {
 
 func (gi *Indexer) OnAdd(entry registry.ResourceEntry, raw json.RawMessage) {
 	gi.graph.RemoveDerivedEdges(entry.EntryKey())
-	gi.extractEdges(entry, raw)
+	gi.bindEdges(entry, raw)
 	gi.CheckLabelSelectorsForEntry(entry)
 }
 
@@ -30,7 +31,7 @@ func (gi *Indexer) OnAdd(entry registry.ResourceEntry, raw json.RawMessage) {
 // Node, a Pod's ownership edge from an updated ReplicaSet) are left alone.
 func (gi *Indexer) OnUpdate(old, updated registry.ResourceEntry, raw json.RawMessage) {
 	gi.graph.RemoveDerivedEdges(old.EntryKey())
-	gi.extractEdges(updated, raw)
+	gi.bindEdges(updated, raw)
 	gi.CheckLabelSelectorsForEntry(updated)
 }
 
@@ -69,131 +70,114 @@ func scopeMatches(scope, target []resource.ScopeEntry) bool {
 	return true
 }
 
-func (gi *Indexer) extractEdges(entry registry.ResourceEntry, raw json.RawMessage) {
+// bindEdges binds the declarations of the entry's type to the live graph: each is read from the data of the resource, and its
+// edges are added to the nodes its target binding admits.
+func (gi *Indexer) bindEdges(entry registry.ResourceEntry, raw json.RawMessage) {
+	snapshot, admitted := gi.admitSource(entry)
+	if !admitted {
+		return
+	}
+	sourceNode := nodeFromEntry(entry)
+	for _, decl := range snapshot.declarations {
+		gi.bindDeclaration(sourceNode, entry, raw, decl, snapshot)
+	}
+}
+
+// admitSource returns the declaration snapshot that the edges of an entry are bound by, and false when there are none to bind: the type
+// has no declarations, or the entry is outside what they admit.
+func (gi *Indexer) admitSource(entry registry.ResourceEntry) (*boundSet, bool) {
 	snapshot, bound := gi.graph.boundSnapshot(entry.PluginID, entry.Route, entry.Reference.Address.Type)
 	// A nil witness means a complete current catalog excludes this Type.
 	if snapshot == nil {
-		return
+		return nil, false
 	}
 	if bound && snapshot.noRules {
-		return
+		return nil, false
 	}
 	if !bound {
 		gi.graph.unresolvedNode(nodeFromEntry(entry), "source declaration binding unavailable", snapshot)
-		return
+		return nil, false
 	}
 	// A captured observation outside the admitted source belongs to retired
 	// or unbound input, not to this declaration snapshot's coverage.
 	if !bindingMatches(snapshot.bindings.Source, nodeFromEntry(entry)) {
-		return
+		return nil, false
 	}
 	if !exactScope(snapshot.bindings.Source, entry.Reference.Address.Scope) {
 		gi.graph.unresolvedNode(nodeFromEntry(entry), "source identity dimensions do not match admitted declarations", snapshot)
+		return nil, false
+	}
+	return snapshot, true
+}
+
+// bindDeclaration reads one declaration from the data of the entry, and adds its edges to the nodes the binding of its target admits.
+func (gi *Indexer) bindDeclaration(sourceNode GraphNode, entry registry.ResourceEntry, raw json.RawMessage, decl resource.RelationshipDescriptor, snapshot *boundSet) {
+	reading := graphextract.Read(decl, raw)
+	// Optional absent relationship fields are known absence, not failed mapping.
+	if reading.Absent {
 		return
 	}
-	decls, bindings := snapshot.declarations, snapshot.bindings
-
-	sourceNode := nodeFromEntry(entry)
-
-	for _, decl := range decls {
-		if decl.Extractor == nil {
-			continue
-		}
-		// Optional absent relationship fields are known absence, not failed mapping.
-		field := gjson.GetBytes(raw, decl.Extractor.FieldPath)
-		if !field.Exists() || (decl.Extractor.Method == resource.MethodFieldPath && field.Type == gjson.String && field.String() == "") {
-			continue
-		}
-		if decl.Extractor.Method == resource.MethodFieldPath && field.IsArray() && len(field.Array()) == 0 {
-			continue
-		}
-		if decl.Extractor.Method == resource.MethodLabelSelector && field.IsObject() && len(field.Map()) == 0 {
-			continue
-		}
-		var targetBinding TargetBinding
-		found := false
-		for _, candidate := range bindings.Targets {
-			if candidate.Target.Type == decl.TargetType {
-				if found {
-					found = false
-					break
-				}
-				targetBinding, found = candidate, true
-			}
-		}
-		if !found || targetBinding.Target.Provider == "" || targetBinding.Target.Authority == "" || targetBinding.Target.Route.Connection == "" {
-			gi.graph.unresolvedNode(sourceNode, "target declaration binding unavailable or ambiguous", snapshot)
-			continue
-		}
-		scope := append([]resource.ScopeEntry(nil), decl.TargetScope...)
-		seen := make(map[string]bool, len(scope)+len(decl.ScopeExtractors))
-		valid := true
-		for _, item := range scope {
-			if seen[item.Dimension] {
-				valid = false
-				break
-			}
-			seen[item.Dimension] = true
-		}
-		for _, extractor := range decl.ScopeExtractors {
-			value := gjson.GetBytes(raw, extractor.FieldPath)
-			if seen[extractor.Dimension] || !value.Exists() || value.Type != gjson.String {
-				valid = false
-				break
-			}
-			seen[extractor.Dimension] = true
-			scope = append(scope, resource.ScopeEntry{Dimension: extractor.Dimension, Value: strings.Clone(value.String())})
-		}
-		if !valid || !exactScope(targetBinding, scope) || !queryScopeMatches(targetBinding.Target.Scope, scope) {
-			gi.graph.unresolvedNode(sourceNode, "target identity scope mapping incomplete", snapshot)
-			continue
-		}
-		decl.TargetScope = scope
-		switch decl.Extractor.Method {
-		case resource.MethodFieldPath:
-			gi.extractFieldPath(sourceNode, entry, raw, decl, targetBinding, snapshot)
-		case resource.MethodLabelSelector, resource.MethodLabelSelectorObject:
-			gi.extractLabelSelector(sourceNode, entry, raw, decl, targetBinding, snapshot)
-		}
+	targetBinding, found := uniqueTarget(snapshot.bindings.Targets, decl.TargetType)
+	if !found || targetBinding.Target.Provider == "" || targetBinding.Target.Authority == "" || targetBinding.Target.Route.Connection == "" {
+		gi.graph.unresolvedNode(sourceNode, "target declaration binding unavailable or ambiguous", snapshot)
+		return
+	}
+	scope, valid := declaredScope(decl, raw)
+	if !valid || !exactScope(targetBinding, scope) || !queryScopeMatches(targetBinding.Target.Scope, scope) {
+		gi.graph.unresolvedNode(sourceNode, "target identity scope mapping incomplete", snapshot)
+		return
+	}
+	decl.TargetScope = scope
+	if decl.Extractor.Method == resource.MethodFieldPath {
+		gi.addNamed(sourceNode, entry, reading, decl, targetBinding, snapshot)
+	} else {
+		gi.addSelected(sourceNode, entry, reading, decl, targetBinding, snapshot)
 	}
 }
 
-func (gi *Indexer) extractFieldPath(
+// uniqueTarget returns the binding of a target type, and false when the type has none or more than one.
+func uniqueTarget(targets []TargetBinding, typ string) (TargetBinding, bool) {
+	var binding, none TargetBinding
+	found := false
+	for _, candidate := range targets {
+		if candidate.Target.Type != typ {
+			continue
+		}
+		if found {
+			return none, false
+		}
+		binding, found = candidate, true
+	}
+	return binding, found
+}
+
+// declaredScope is the scope of the targets of a declaration read from the data of its source, with a copy of every value:
+// the graph keeps what it is given, and the data it was read from is not its to keep.
+func declaredScope(decl resource.RelationshipDescriptor, raw []byte) ([]resource.ScopeEntry, bool) {
+	read, ok := graphextract.TargetScope(decl, raw)
+	if !ok {
+		return nil, false
+	}
+	scope := make([]resource.ScopeEntry, len(read))
+	for i, entry := range read {
+		scope[i] = resource.ScopeEntry{Dimension: entry.Dimension, Value: strings.Clone(entry.Value)}
+	}
+	return scope, true
+}
+
+// addNamed adds the edges of a field path: one to each target the data names.
+func (gi *Indexer) addNamed(
 	source GraphNode,
 	entry registry.ResourceEntry,
-	raw json.RawMessage,
+	reading graphextract.Reading,
 	decl resource.RelationshipDescriptor,
 	binding TargetBinding,
 	snapshot *boundSet,
 ) {
-	path := decl.Extractor.FieldPath
-	if path == "" {
-		return
-	}
-
-	result := gjson.GetBytes(raw, path)
-	if !result.Exists() || (result.Type == gjson.String && result.String() == "") {
-		return
-	}
-
-	var targetIDs []string
-	if result.IsArray() {
-		result.ForEach(func(_, value gjson.Result) bool {
-			if value.Type != gjson.String {
-				gi.graph.unresolvedNode(source, "target ID must be a native string", snapshot)
-			} else if v := value.String(); v != "" {
-				targetIDs = append(targetIDs, v)
-			}
-			return true
-		})
-	} else if result.Type == gjson.String {
-		targetIDs = []string{result.String()}
-	} else {
+	for range reading.NotText {
 		gi.graph.unresolvedNode(source, "target ID must be a native string", snapshot)
-		return
 	}
-
-	for _, targetID := range targetIDs {
+	for _, targetID := range reading.Names {
 		address := resource.ResourceAddress{
 			Provider: binding.Target.Provider, Authority: binding.Target.Authority,
 			Type: binding.Target.Type, Scope: decl.TargetScope, ID: strings.Clone(targetID),
@@ -232,10 +216,12 @@ func (gi *Indexer) extractFieldPath(
 	}
 }
 
-func (gi *Indexer) extractLabelSelector(
+// addSelected adds the edges of a selector: one to each resource of the target type that the selector selects, and keeps the
+// selector, so that resources that appear later are matched against it.
+func (gi *Indexer) addSelected(
 	source GraphNode,
 	entry registry.ResourceEntry,
-	raw json.RawMessage,
+	reading graphextract.Reading,
 	decl resource.RelationshipDescriptor,
 	binding TargetBinding,
 	snapshot *boundSet,
@@ -244,39 +230,20 @@ func (gi *Indexer) extractLabelSelector(
 		gi.graph.unresolvedNode(source, "selector registry unavailable", snapshot)
 		return
 	}
-
-	selectorPath := decl.Extractor.FieldPath
-	if selectorPath == "" {
+	if reading.Invalid {
+		gi.graph.unresolvedNode(source, "invalid label selector object", snapshot)
 		return
 	}
-
-	result := gjson.GetBytes(raw, selectorPath)
-	if !result.Exists() {
+	if !reading.Selecting {
 		return
 	}
-
-	var selector labelSelector
-	if decl.Extractor.Method == resource.MethodLabelSelectorObject {
-		sel, ok := parseLabelSelectorObject(result)
-		if !ok {
-			gi.graph.unresolvedNode(source, "invalid label selector object", snapshot)
-			return
-		}
-		selector = sel
-	} else {
-		// A plain label map selects nothing when empty (a Service without
-		// a selector).
-		selector = parseLabelMap(result)
-		if selector.isEmpty() {
-			return
-		}
-	}
+	selector := reading.Selector
 
 	gi.graph.setSelector(source, decl, selector, binding, snapshot)
 
-	gi.store.VisitByResourceKey(entry.PluginID, binding.Target.Route.Connection, binding.Target.Type, selector.matchLabels, func(match registry.ResourceEntry) bool {
+	gi.store.VisitByResourceKey(entry.PluginID, binding.Target.Route.Connection, binding.Target.Type, selector.Pairs(), func(match registry.ResourceEntry) bool {
 		candidate := nodeFromEntry(match)
-		if !bindingMatches(binding, candidate) || !scopeMatches(decl.TargetScope, match.Reference.Address.Scope) || !selector.matches(match.Labels) {
+		if !bindingMatches(binding, candidate) || !scopeMatches(decl.TargetScope, match.Reference.Address.Scope) || !selector.Matches(graphextract.LabelMap(match.Labels)) {
 			return true
 		}
 		edge := GraphEdge{Source: source, Target: candidate, Type: decl.Type, Label: decl.Label}
@@ -301,7 +268,7 @@ func (gi *Indexer) CheckLabelSelectorsForEntry(entry registry.ResourceEntry) {
 	for _, cached := range gi.graph.selectorSnapshot(entryNode) {
 		selectorNode := cached.node
 
-		if !cached.selector.matches(entry.Labels) {
+		if !cached.selector.Matches(graphextract.LabelMap(entry.Labels)) {
 			continue
 		}
 
