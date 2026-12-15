@@ -248,8 +248,9 @@ func TestRedactingWriterPassesItsWriterErrorThrough(t *testing.T) {
 // stderr arrives, and a Write is not a line. A newline made up for the end of such a
 // chunk would end a line that is still being written, and the next chunk would begin
 // another. Each line keeps the ending it had, and the last one, which has none, keeps
-// none, whether it changes or not and whether a line before it did.
-func TestRedactLinesKeepsTheEndingOfEachLine(t *testing.T) {
+// none, whether it changes or not and whether a line before it did. The rule is
+// devdiag.RedactLines, which has its own tests; this is the writer that applies it.
+func TestRedactingWriterKeepsTheEndingOfEachLine(t *testing.T) {
 	for name, tc := range map[string]struct{ in, want string }{
 		"an earlier line and the last one change": {
 			"a password=x\nb password=y", "a password=[REDACTED]\nb password=[REDACTED]",
@@ -270,9 +271,6 @@ func TestRedactLinesKeepsTheEndingOfEachLine(t *testing.T) {
 		"a last line that is empty after an ending": {"a password=x\n", "a password=[REDACTED]\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := string(redactLines([]byte(tc.in))); got != tc.want {
-				t.Errorf("redactLines(%q) = %q, want %q", tc.in, got, tc.want)
-			}
 			var out bytes.Buffer
 			if _, err := RedactingWriter(&out).Write([]byte(tc.in)); err != nil || out.String() != tc.want {
 				t.Errorf("RedactingWriter wrote %q (%v), want %q", out.String(), err, tc.want)

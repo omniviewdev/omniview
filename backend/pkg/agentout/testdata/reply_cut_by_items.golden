@@ -1,0 +1,4 @@
+<omniview-data source="kubernetes" kind="resources">
+[{"name":"row-000000","size":1},{"name":"row-000001","size":1}]
+{"truncated":true,"omitted":3,"budget":{"responseBytes":32768,"itemLimit":2}}
+</omniview-data>

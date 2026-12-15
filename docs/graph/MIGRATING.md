@@ -3,6 +3,24 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Redactor
+
+### One redactor for logs and for agents (G1)
+
+The rule of the plugin log redactor, to redact a text one line at a time, is `devdiag.RedactLines`. It was `redactLines` in `backend/pkg/plugin/pluginlog`, which
+could not be called from anywhere else, and the package it sits in imports OpenTelemetry. The plugin log and the new agent output package now call the one function.
+
+| Before                                                   | Now                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `pluginlog.redactLines(p []byte) []byte` (unexported)    | `devdiag.RedactLines(text)`, for a `string` or a `[]byte`, of that kind  |
+| `pluginlog.Stream.Write`, `pluginlog.RedactingWriter`    | call `devdiag.RedactLines`; their output is the same                     |
+| none                                                     | `agentout.Redact(text string) string`, which calls `devdiag.RedactLines` |
+
+A text of more than one line goes through `RedactLines`, never through `devdiag.Redact` as a whole: a pattern would reach across a newline and take the first word of
+the next line for the value of a key at the end of this one. Text for an agent goes through `agentout.Redact` before it is sized with `agentout.Fit` and wrapped with
+`agentout.Quote`, so that a cut never leaves part of a credential without the shape that identifies it. `RedactLines` returns its text itself, uncopied, when no line
+changes.
+
 ## Caller rules
 
 ### `Origin` is `Kind` (G1)

@@ -385,7 +385,7 @@ type Stream struct {
 // hclog output may contain multiple lines per Write call, so we split
 // on newlines and process each independently.
 func (s *Stream) Write(p []byte) (int, error) {
-	clean := redactLines(p)
+	clean := devdiag.RedactLines(p)
 
 	// Always persist to file.
 	n, err := s.file.Write(clean)
@@ -440,7 +440,7 @@ func RedactingWriter(w io.Writer) io.Writer {
 type redactingWriter struct{ w io.Writer }
 
 func (r redactingWriter) Write(p []byte) (int, error) {
-	n, err := r.w.Write(redactLines(p))
+	n, err := r.w.Write(devdiag.RedactLines(p))
 	return reportedCount(p, n, err), err
 }
 
@@ -453,34 +453,6 @@ func reportedCount(p []byte, written int, err error) int {
 		return len(p)
 	}
 	return min(written, len(p))
-}
-
-// redactLines returns p with each of its lines redacted by devdiag.Redact, one at a
-// time: a pattern that reached across a newline would take the first word of the
-// next line for the value of a key at the end of this one, and that line would stop
-// being a log line. It returns p itself, uncopied, when no line changes.
-func redactLines(p []byte) []byte {
-	var out []byte // set at the first line that changes
-	for rest := p; len(rest) > 0; {
-		line, tail, newline := bytes.Cut(rest, []byte{'\n'})
-		text := string(line)
-		redacted := devdiag.Redact(text)
-		if out == nil && redacted != text {
-			out = make([]byte, 0, len(p)+len(redacted)-len(text))
-			out = append(out, p[:len(p)-len(rest)]...)
-		}
-		if out != nil {
-			out = append(out, redacted...)
-			if newline {
-				out = append(out, '\n')
-			}
-		}
-		rest = tail
-	}
-	if out == nil {
-		return p
-	}
-	return out
 }
 
 // hclog output format (default): "2024-01-15T10:30:00.000Z [DEBUG] plugin-name: message here"

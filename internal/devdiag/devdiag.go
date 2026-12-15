@@ -80,6 +80,50 @@ func Redact(text string) string {
 	return redactPatterns(text)
 }
 
+// RedactLines returns text with each of its lines redacted by Redact, one at a time. Use
+// it for text that holds more than one line, which is what log output and the text of
+// an agent's reply are: a pattern that reached across a newline would take the first
+// word of the next line for the value of a key at the end of this one, and that line
+// would stop being a line of its own.
+//
+// Every line keeps the ending it had, and the last one, which has none when the text does
+// not end in a newline, keeps none: text can be a chunk that ends in the middle of a line.
+// It returns text itself, uncopied, when no line changes. The text can be a string or a
+// byte slice, and the result is of the same kind.
+func RedactLines[T ~string | ~[]byte](text T) T {
+	var out []byte // set at the first line that changes
+	for start := 0; start < len(text); {
+		end := lineEnd(text, start)
+		next := min(end+1, len(text))
+		line := string(text[start:end])
+		clean := Redact(line)
+		if out == nil && clean != line {
+			out = make([]byte, 0, len(text)+len(clean)-len(line))
+			out = append(out, text[:start]...)
+		}
+		if out != nil {
+			out = append(out, clean...)
+			out = append(out, text[end:next]...) // the ending: a newline, or nothing
+		}
+		start = next
+	}
+	if out == nil {
+		return text
+	}
+	return T(out)
+}
+
+// lineEnd returns where the line of text that begins at start ends: the index of its
+// newline, or len(text) for a last line that has none.
+func lineEnd[T ~string | ~[]byte](text T, start int) int {
+	for i := start; i < len(text); i++ {
+		if text[i] == '\n' {
+			return i
+		}
+	}
+	return len(text)
+}
+
 // redactPatterns applies every pattern, in this order, to text.
 func redactPatterns(text string) string {
 	text = urlUserinfo.ReplaceAllString(text, "${1}"+redacted+"@")
