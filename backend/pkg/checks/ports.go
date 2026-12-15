@@ -4,7 +4,117 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
+
+// Ports are the seams through which the engine meets the host: where the objects come from, what the person set, the
+// time, who hears of a finding and what may be kept of the evidence. Every port takes a context. The engine passes the
+// context it was given, and for background work the one it was created with, so an adapter can read from it who the
+// work runs as. The engine never names that type.
+type Ports struct {
+	// Inputs gives the objects of the connections the engine watches.
+	Inputs Inputs
+	// Settings gives what the person set for the checks and the suppressions of each connection.
+	Settings Settings
+	// Clock is the one reading of time.
+	Clock Clock
+	// Sink hears of every transition of a finding and of every quarantine. It may be nil.
+	Sink FindingSink
+	// Redactor answers for what of an evidence value may be kept.
+	Redactor Redactor
+}
+
+// Connection is a connection that the engine watches.
+type Connection struct {
+	// ID is the id of the connection. It is the Connection of every Subject observed through it.
+	ID string
+	// Provider is the provider of the connection: the Provider of its subjects, which the Target of a check names.
+	Provider string
+}
+
+// Inputs is where the objects come from. The adapter holds the objects, their facts and their bodies, and lends them to
+// the engine: the engine reads what it is lent while the call that lent it runs and keeps none of it. It keeps, for
+// each object, a digest of its key, its Version and a digest of its BodyRevision, and nothing else.
+type Inputs interface {
+	// Observe starts feeding sink with the objects of the connection whose type matches one of types, and returns the
+	// function that stops it. A type is an exact type, "<prefix>/*" or "*", the grammar of the Target of a check. It
+	// is called again with another set of types when the checks that are on change, and the engine stops the earlier
+	// observation once the new one has started, so an adapter may keep what the two share. The adapter feeds the sink
+	// first with a Snapshot of each type, then with what changes. After stop returns the adapter calls the sink no
+	// more.
+	Observe(ctx context.Context, connection Connection, types []string, sink InputSink) (stop func(), err error)
+	// Subjects calls visit with the objects of one type of the connection as they are now, in batches that it picks, and
+	// stops when visit returns false. A batch, and what its subjects refer to, is the adapter's and must not change
+	// until visit returns. The engine asks when it judges the objects again for a reason that is not a change of the
+	// objects: a check that turned on, a parameter that changed, the clock of a check, a revision of the schema.
+	Subjects(ctx context.Context, connection Connection, typ string, visit func(batch []Subject) bool) error
+	// Schema returns the CEL declarations of the body of a type of the connection: nil for a type that has no schema,
+	// whose body is read as dyn, and an error for a type whose schema is not available, whose bodies the checks that
+	// read them judge as unknown (unavailable). The engine asks once for a type, and again after the sink says the
+	// schema changed.
+	Schema(ctx context.Context, connection Connection, typ string) (*celtypes.Environment, error)
+}
+
+// InputSink is what an adapter feeds the engine with, for one observation of one connection.
+//
+// Every method that is given objects blocks until the engine has judged them and recorded what it found. The objects, and
+// what they refer to, are the adapter's and stay valid until the method returns, so the engine never keeps one. The
+// engine reads their facts and bodies while a method runs, so a caller must not hold a lock that a read of an object
+// takes. The methods apply in the order they return: an adapter delivers the events of one type of one connection one
+// after another, and the engine does not reorder them. Methods for different types may run at the same time.
+type InputSink interface {
+	// Upsert reports objects of a type that are new or whose facts or body changed. An object that is not changed is
+	// not judged again.
+	Upsert(typ string, subjects []Subject)
+	// Remove reports that the objects of a type with these keys are gone, which resolves their findings.
+	Remove(typ string, keys []string)
+	// Snapshot reports every object of a type there is, as one list. Whatever the engine had of the type and the list
+	// does not name is gone, and its findings resolve. A Snapshot is the only way the engine learns that a population is
+	// complete: never call it with a part of one.
+	Snapshot(typ string, subjects []Subject)
+	// Reset reports that the source of a type lost its place and will list the type again: until the next Snapshot the
+	// findings of the type are not confirmed, and are marked stale.
+	Reset(typ string)
+	// Schema reports that the schema of the body of a type changed. The engine asks Inputs.Schema again.
+	Schema(typ string)
+}
+
+// CheckInfo is what the settings need to know of a check to answer for it.
+type CheckInfo struct {
+	// ID is the id of the check.
+	ID string
+	// Maturity is its maturity: stable checks are on by default, incubating ones off, sandbox ones only in developer mode.
+	Maturity check.Maturity
+}
+
+// CheckSettings is what the settings say of one check on one connection.
+type CheckSettings struct {
+	// Enabled says the check runs on the connection.
+	Enabled bool
+	// Params are the values a person gave the parameters of the check, as JSON by name. The ones not named keep their
+	// defaults.
+	Params map[string]json.RawMessage
+	// Severity is the severity a person gave the check on this connection. It is empty to keep the one the check
+	// declares.
+	Severity severity.Severity
+}
+
+// Settings gives what a person set. The engine reads it when a connection starts, when a pack loads, and when the
+// settings say they changed. It never writes it.
+type Settings interface {
+	// Check returns the settings of a check on a connection. The answer holds the defaults of the host for a check that
+	// no person has set. An error leaves the engine with what it had, and with no run of the check if it had none.
+	Check(ctx context.Context, connection string, info CheckInfo) (CheckSettings, error)
+	// Suppressions returns the suppressions of a connection. An error leaves the engine with the ones it had.
+	Suppressions(ctx context.Context, connection string) ([]Suppression, error)
+	// Watch calls changed with the id of a connection whose settings changed, or with the empty text when the settings of
+	// every connection did, and returns the function that stops it. changed returns at once: it does not read the
+	// settings, and an adapter may call it while it holds a lock.
+	Watch(ctx context.Context, changed func(connection string)) (stop func(), err error)
+}
 
 // ErrWithheld is what a Redactor returns for a value that the engine may not
 // keep at all.

@@ -53,6 +53,8 @@ type compiled struct {
 	template []templatePart
 	// reads holds every fact that any expression reads, ordered by name.
 	reads []factSpec
+	// anchors are the tests of facts that the predicate of a check that judges the subject whole cannot pass without.
+	anchors []anchor
 
 	mu       sync.Mutex
 	programs map[string]programEntry

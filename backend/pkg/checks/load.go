@@ -3,6 +3,7 @@ package checks
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,9 @@ func newLibrary() *library {
 // replaces with them what the plugin had loaded. A check that cannot be loaded is
 // reported and left out, and never stops the others of its pack. The id of a check
 // is unique across plugins: a check whose id another plugin has loaded is refused.
+// A check that is the same as the one the plugin had loaded is that one, with the
+// programs it has compiled, so that a plugin that loads its pack again changes
+// nothing.
 func (l *library) load(plugin string, packs []check.Pack) []LoadError {
 	var errs []LoadError
 	var loaded []*compiled
@@ -83,16 +87,28 @@ func (l *library) load(plugin string, packs []check.Pack) []LoadError {
 	slices.SortFunc(loaded, func(a, b *compiled) int { return strings.Compare(a.data.ID, b.data.ID) })
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	previous := l.byPlugin[plugin]
 	kept := loaded[:0]
 	for _, one := range loaded {
 		if holder := l.holder(one.data.ID, plugin); holder != "" {
 			errs = append(errs, LoadError{Check: one.data.ID, Field: "id", Message: "the plugin " + holder + " has loaded a check with this id"})
 			continue
 		}
-		kept = append(kept, one)
+		kept = append(kept, same(previous, one))
 	}
 	l.byPlugin[plugin] = kept
 	return errs
+}
+
+// same returns the check of previous, which is ordered by id, that has the same id and the same data as one, or one.
+func same(previous []*compiled, one *compiled) *compiled {
+	at, found := slices.BinarySearchFunc(previous, one.data.ID, func(c *compiled, id string) int {
+		return strings.Compare(c.data.ID, id)
+	})
+	if found && reflect.DeepEqual(previous[at].data, one.data) {
+		return previous[at]
+	}
+	return one
 }
 
 // holder is the plugin, other than plugin, that has loaded a check with the id,
@@ -128,7 +144,7 @@ func (l *library) checks() []*compiled {
 func admit(plugin string, data check.Check) (*compiled, []LoadError) {
 	c := &compiled{
 		data: cloneCheck(data), owner: "", major: 0, step: 0, needsBody: false, params: nil,
-		evidence: nil, template: nil, reads: nil, mu: sync.Mutex{}, programs: nil,
+		evidence: nil, template: nil, reads: nil, anchors: nil, mu: sync.Mutex{}, programs: nil,
 	}
 	var errs []LoadError
 	c.admitIdentity(plugin, &errs)
@@ -142,6 +158,7 @@ func admit(plugin string, data check.Check) (*compiled, []LoadError) {
 	errs = append(errs, paramErrs...)
 	if len(errs) == 0 {
 		c.readSet(&errs)
+		c.admitAnchors()
 	}
 	if len(errs) == 0 {
 		_, errs = c.programFor(nil)
@@ -289,6 +306,21 @@ func (c *compiled) admitEvidence(errs *[]LoadError) {
 		c.failf(errs, "message", "%s", problem)
 	}
 	c.template = template
+}
+
+// admitAnchors finds the tests of facts that the predicate of a check that judges the subject whole cannot pass without. The
+// predicate has parsed: readSet did it.
+func (c *compiled) admitAnchors() {
+	if c.data.Each != nil {
+		return
+	}
+	parser, err := celprofile.Parser()
+	if err != nil {
+		return
+	}
+	if ast, issues := parser.Parse(c.data.When); issues.Err() == nil {
+		c.anchors = anchorsOf(ast)
+	}
 }
 
 // readSet finds the facts the check reads, from the syntax of its expressions

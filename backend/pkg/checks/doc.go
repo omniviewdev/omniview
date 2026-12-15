@@ -7,9 +7,9 @@
 //
 // # What the package holds so far
 //
-// Two parts that meet in Subject and Evaluation: the first evaluates one
-// subject, and the second keeps what the evaluations decided. The engine (index,
-// scheduler, workers, quarantine) comes on top of both.
+// Three parts that meet in Subject and Evaluation: the first evaluates one
+// subject, the second keeps what the evaluations decided, and the engine, the
+// third, decides what to evaluate and when, and under which budgets.
 //
 // The first part loads, compiles and evaluates:
 //
@@ -40,6 +40,34 @@
 //   - A Clock is the one reading of time: the store, the passes and the
 //     deadlines of the engine read it, and nothing else in the package calls the
 //     wall clock.
+//
+// The third part is the Engine, which takes the objects from an Inputs adapter
+// and the settings from a Settings port, and runs the first two:
+//
+//   - The adapter feeds it events through an InputSink: objects that changed,
+//     objects that are gone, a whole population, a population whose source lost its
+//     place. The engine judges the objects on the goroutine that feeds it, and each
+//     call returns when the engine has recorded what it found, so what the adapter
+//     lent is never kept and events apply in the order they are delivered.
+//   - Work goes in turns. A scheduler holds Options.Workers workers, and a turn is
+//     at most Options.Turn evaluations, after which the worker goes to whoever
+//     waits: events before background work, and round robin across connections
+//     within each. A connection with 50,000 objects to judge does not starve one
+//     with ten.
+//   - The engine keeps, for each object, a digest of its key, the version of its
+//     facts and a digest of its body revision. Nothing else: no fact, no body. A
+//     change judges an object with the checks that read what changed, and an object
+//     that did not change is not judged.
+//   - A pass is one scan of one type on one connection: the first list, a list that
+//     follows a relist, and the scans that a check turned on, a changed parameter, a
+//     new schema revision or a step of the clock ask for. It has a budget, and a check
+//     that spends it skips the rest of the pass.
+//   - A check that breaks a budget three times in ten minutes, or that holds more
+//     than MaxOpenFindings findings on a connection, is quarantined for that
+//     connection until Reenable.
+//   - Nothing runs while nothing changes. The only timers are one for the end of
+//     the next suppression and one for the next step of a check that reads the
+//     clock, folded into one, armed on the injected clock.
 //
 // # Findings
 //
@@ -78,6 +106,27 @@
 //     element is the part of the finding.
 //   - now is the clock, rounded down to the step in Check.Clock. It is there only
 //     for a check that sets Clock.
+//
+// # The engine
+//
+// A subject, the connection it was observed through and the checks that target its
+// type are all the engine needs to judge it. Which checks judge it again after a
+// change is a matter of what the check reads: a check that reads facts when the
+// facts changed (the version of the subject), a check that needs the body when the
+// body revision did, and a check that reads neither only when the subject is new.
+// A check that begins with a test of one fact against texts, or of its presence,
+// is decided without CEL for a subject that fails the test: the facts prefilter.
+//
+// When a source relists, the findings of its type are stale until the list that
+// follows. That list judges the objects that changed and the objects whose finding
+// it confirms, and no other, and resolves what it no longer names: a part of a list
+// never resolves anything.
+//
+// A pass is budgeted in CEL cost units, never in time, so that whether a check is
+// stopped does not depend on the machine. A check may spend PassBudget units for
+// each subject of a pass on average. An evaluation that the limit of one evaluation
+// stops, a list of Each that is too long and a pass that ends over its budget are
+// breaches, and a stop that took the budget with it is one.
 //
 // # Absent means unknown
 //

@@ -73,6 +73,11 @@ func (b *binding) evaluate(ctx context.Context, p *program, r request, dst []Eva
 		return append(dst, b.unknown(p, fail)), 0, nil
 	}
 	if p.data.Each == nil {
+		if len(p.anchors) > 0 && b.excluded(p.anchors) {
+			b.prefiltered++
+			cleared := check.Result{Outcome: check.OutcomeClear, Reason: "", Detail: "", Message: "", Evidence: nil, Cost: 0}
+			return append(dst, Evaluation{Check: p.data.ID, Part: nil, Result: cleared}), 0, nil
+		}
 		return append(dst, Evaluation{Check: p.data.ID, Part: nil, Result: b.judge(ctx, p)}), b.meter.spent, nil
 	}
 	return b.judgeEach(ctx, p, r.fired, dst)
