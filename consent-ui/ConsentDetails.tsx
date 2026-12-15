@@ -200,6 +200,40 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}
+        {request.subject && <>
+          <dt>Subject</dt>
+          <dd><bdi>{visibleText(request.subject.name)}</bdi></dd>
+          {request.subject.kind && <>
+            <dt>Subject type</dt>
+            <dd><bdi>{visibleText(request.subject.kind)}</bdi></dd>
+          </>}
+          {request.subject.meta && <>
+            <dt>Subject connection</dt>
+            <dd><bdi>{visibleText(request.subject.meta)}</bdi></dd>
+          </>}
+        </>}
+        {request.origin && <>
+          <dt>Origin</dt>
+          <dd>{request.origin.kind === 'rollback' ? 'Rollback' : 'Fix'}</dd>
+          <dt>Check</dt>
+          <dd><bdi>{visibleText(request.origin.checkID)}</bdi></dd>
+          {request.origin.checkVersion && <>
+            <dt>Check version</dt>
+            <dd><bdi>{visibleText(request.origin.checkVersion)}</bdi></dd>
+          </>}
+          <dt>Finding</dt>
+          <dd><bdi>{visibleText(request.origin.findingID)}</bdi></dd>
+          <dt>Fix</dt>
+          <dd><bdi>{visibleText(request.origin.fixID)}</bdi></dd>
+          {request.origin.ofRun && <>
+            <dt>Rolls back run</dt>
+            <dd><bdi>{visibleText(request.origin.ofRun)}</bdi></dd>
+          </>}
+          {request.origin.evidenceHash && <>
+            <dt>Evidence hash</dt>
+            <dd><bdi>{visibleText(request.origin.evidenceHash)}</bdi></dd>
+          </>}
+        </>}
       </dl>
       <h2>{details ? 'Access route and action' : 'Target'}</h2>
       <pre dir="ltr" data-ov-selectable="" aria-label="Target">{visibleText(JSON.stringify(request.target, null, 2), true)}</pre>

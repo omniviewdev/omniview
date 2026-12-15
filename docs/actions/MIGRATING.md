@@ -240,6 +240,8 @@ Native callers can use `activity.Service.PreImageOf` for the redacted paths and 
 
 `access.Confirmation` adds optional `subject`, `origin` and `context` members. Native delete callers now pass the admitted type's display name to `ConfirmDelete` or `NativeDeletePlan.DisplayName`. The name is display text, not a source of target identity or permission.
 
+The next shell's consent window reads these members strictly: a member of the wrong type, one it does not know, or changes with no preview time make the question unreadable, and nothing can be approved. It draws the subject above the message, asks for the subject's name (or the command's verb for a batch) to be typed before a destructive request can be approved, and shows a fix's context in a section called **Why**. The window the stable build ships (`ui/consent`) draws none of this: it ignores `context` and shows `subject` and `origin` only as rows in its details. A declined delete shows no error in the resource list, as a cancelled one never did.
+
 ## Offer actions in the next shell
 
 Replace a duplicate TypeScript command only when the host catalog offers the operation on the intended surface. Use the admitted Go descriptor for the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation.

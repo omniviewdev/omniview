@@ -12,17 +12,68 @@ const requestFields = [
   'id', 'title', 'message', 'effect', 'sessionID', 'credentialID', 'mcpName',
   'pluginName', 'connectionName', 'argumentsJSON', 'incarnation',
 ] as const;
+// The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
+const subjectFields = ['name', 'kind', 'meta'] as const;
+const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt'] as const;
+const evidenceFields = ['label', 'value'] as const;
+const changeFields = ['path', 'op', 'before', 'after'] as const;
+const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
 type Target = Readonly<Record<typeof targetFields[number], string>> & {
   readonly Scope: Readonly<Record<string, string>> | null;
 };
+type JsonObject = Readonly<Record<string, unknown>>;
+
+/** What the host says the question is about, for display. Only `target` carries authority. */
+export type Subject = Readonly<Record<typeof subjectFields[number], string>>;
+
+/** The finding behind a fix or a rollback, by the ids of the check that found it. A rollback names the run it undoes. */
+export type Origin = {
+  readonly kind: 'fix' | 'rollback';
+  readonly checkID: string;
+  readonly checkVersion: string;
+  readonly findingID: string;
+  readonly fixID: string;
+  readonly evidenceHash?: string;
+  readonly ofRun?: string;
+};
+
+export type EvidenceRow = Readonly<Record<typeof evidenceFields[number], string>>;
+
+/** One change of a preview. A value is the JSON text of what it was or will be, and is absent where the op has none or the host withheld it. */
+export type Change = {
+  readonly path: string;
+  readonly op: typeof changeOps[number];
+  readonly before?: string;
+  readonly after?: string;
+};
+
+/** Why a fix or a rollback runs. The text is from the check and the changes are from the host's own preview. */
+export type RunContext = {
+  readonly checkID: string;
+  readonly checkTitle?: string;
+  readonly message?: string;
+  readonly verification?: string;
+  readonly evidence?: readonly EvidenceRow[];
+  readonly changes?: readonly Change[];
+  /** How many changes the preview found beyond the ones listed. */
+  readonly omittedChanges?: number;
+  /** When the preview was taken, in milliseconds since the epoch. Absent: no preview was taken. */
+  readonly previewedAt?: number;
+};
+
 type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
   readonly kind: 'window' | 'agent';
   readonly providerDeclared: boolean;
   /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
   readonly label?: string;
   readonly target: Target;
+  /** Only the host's own questions have one: the relay's and the settings' do not. */
+  readonly subject?: Subject;
+  readonly origin?: Origin;
+  readonly context?: RunContext;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -53,6 +104,103 @@ function isTarget(target: unknown): target is Target {
     && (scope === null || (typeof scope === 'object' && !Array.isArray(scope) && Object.values(scope).every(item => typeof item === 'string')));
 }
 
+const isJsonObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isOptionalText = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string';
+// The members of an object and no others: a member the page does not know is one it would not show.
+const hasOnly = (value: JsonObject, fields: readonly string[]) => Object.keys(value).every(key => fields.includes(key));
+
+// The host writes an instant as RFC 3339 with up to nine digits of fraction. Dates take three, and every engine reads those the same way.
+const instant = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
+function readInstant(text: string): number | undefined {
+  const parts = instant.exec(text);
+  const at = parts === null ? Number.NaN : Date.parse(`${parts[1]}.${(parts[2] ?? '').padEnd(3, '0').slice(0, 3)}${parts[3]}`);
+  return Number.isNaN(at) ? undefined : at;
+}
+
+function decodeSubject(value: unknown): Subject | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, subjectFields)) {
+    return undefined;
+  }
+
+  const { name, kind, meta } = value;
+  return isText(name) && name !== '' && isText(kind) && isText(meta) ? { name, kind, meta } : undefined;
+}
+
+function decodeOrigin(value: unknown): Origin | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, originFields)) {
+    return undefined;
+  }
+
+  const { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } = value;
+  return (kind === 'fix' || kind === 'rollback') && isText(checkID) && isText(checkVersion) && isText(findingID) && isText(fixID)
+    && isOptionalText(evidenceHash) && isOptionalText(ofRun)
+    ? { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } : undefined;
+}
+
+function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const rows: EvidenceRow[] = [];
+  for (const row of value as unknown[]) {
+    if (!isJsonObject(row) || !hasOnly(row, evidenceFields) || !isText(row.label) || !isText(row.value)) {
+      return undefined;
+    }
+
+    rows.push({ label: row.label, value: row.value });
+  }
+
+  return rows;
+}
+
+function decodeChanges(value: unknown): readonly Change[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const changes: Change[] = [];
+  for (const change of value as unknown[]) {
+    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
+      return undefined;
+    }
+
+    const { path, op, before, after } = change;
+    if (op !== 'add' && op !== 'replace' && op !== 'remove') {
+      return undefined;
+    }
+
+    changes.push({ path, op, before, after });
+  }
+
+  return changes;
+}
+
+function decodeContext(value: unknown): RunContext | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, contextFields)) {
+    return undefined;
+  }
+
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges } = value;
+  const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
+  const listed = changes === undefined ? undefined : decodeChanges(changes);
+  const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
+  if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
+    || (omittedChanges !== undefined && (typeof omittedChanges !== 'number' || !Number.isSafeInteger(omittedChanges) || omittedChanges < 0))
+    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
+    || (value.previewedAt !== undefined && previewedAt === undefined)) {
+    return undefined;
+  }
+
+  // The host takes the changes from its own preview. Without a preview there are none, and a question that lists some is not one the mark "No preview" could stand beside.
+  if (previewedAt === undefined && ((listed?.length ?? 0) > 0 || (omittedChanges ?? 0) > 0)) {
+    return undefined;
+  }
+
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt };
+}
+
 function decodePrompt(value: unknown): Prompt | undefined {
   if (typeof value !== 'object' || value === null || !('challenge' in value)
     || typeof value.challenge !== 'string' || !value.challenge || !('request' in value)
@@ -71,7 +219,16 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const request = data as BaseConfirmation;
+  // A member that is there and wrong is not a question the page can show; one that is there and right is drawn from a copy of what was read, never from the object the host sent.
+  const subject = data.subject === undefined ? undefined : decodeSubject(data.subject);
+  const origin = data.origin === undefined ? undefined : decodeOrigin(data.origin);
+  const context = data.context === undefined ? undefined : decodeContext(data.context);
+  if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
+    || (data.context !== undefined && context === undefined)) {
+    return undefined;
+  }
+
+  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context };
   const { challenge } = value;
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
     return { challenge, request: { ...request, stage } };

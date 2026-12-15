@@ -270,7 +270,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
               origin.refresh();
             }
 
-            if (error.code !== 'CANCELLED') {
+            // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
+            if (error.code !== 'CANCELLED' && error.code !== 'DECLINED') {
               refuse(error.detail, error.requestId);
             }
           }

@@ -749,6 +749,924 @@ describe('next consent window', () => {
   });
 });
 
+// A page as the tree it is made of, one element to a line, so that two pages are equal when their trees are. A generated id is named by the order in which
+// it comes, and ids that refer to each other keep referring to each other; a hashed class name is its local name. A glyph is the kit's own drawing, and
+// not the page's.
+const referring: Readonly<Record<string, true>> = { id: true, 'aria-labelledby': true, 'aria-describedby': true, 'aria-controls': true, for: true };
+function outline(root: Element) {
+  const named = new Map<string, string>();
+  const name = (token: string) => {
+    if (!named.has(token)) {
+      named.set(token, `id-${String(named.size + 1)}`);
+    }
+
+    return named.get(token)!;
+  };
+
+  const value = (attribute: string, text: string) => {
+    if (Object.hasOwn(referring, attribute)) {
+      return text.split(' ').map(name).join(' ');
+    }
+
+    return attribute === 'class' ? text.split(' ').map(token => token.replace(/_[\w-]{6}$/, '')).join(' ') : text;
+  };
+
+  const lines: string[] = [];
+  const walk = (element: Element, depth: number) => {
+    const attributes = [...element.attributes].sort((a, b) => a.name.localeCompare(b.name))
+      .map(attribute => `${attribute.name}=${JSON.stringify(value(attribute.name, attribute.value))}`);
+    lines.push(`${'  '.repeat(depth)}${[element.localName, ...attributes].join(' ')}`);
+    if (element.localName === 'svg') {
+      return;
+    }
+
+    for (const child of element.childNodes) {
+      if (child instanceof Element) {
+        walk(child, depth + 1);
+      } else {
+        lines.push(`${'  '.repeat(depth + 1)}${JSON.stringify(child.textContent)}`);
+      }
+    }
+  };
+
+  walk(root, 0);
+  return lines.join('\n');
+}
+
+// What a question that has none of the members a fix run adds (a subject, an origin, a context) looked like on main, before the page had a place for
+// them. Each tree below was written from that page, not from this one, and none is to change with it.
+describe('a question with none of the new members', () => {
+  const person = {
+    ...request, kind: 'window', sessionID: 'human-window', effect: 'write', label: 'Restart Pods',
+    title: 'Restart Deployment grafana?', message: 'The pods of this deployment restart one by one.',
+  } satisfies ActionConfirmProps['request'];
+
+  it('draws the page of a person as it did, with the details closed', async () => {
+    privateChannel(Response.json({ request: person, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(outline(await findPrompt())).toMatchInlineSnapshot(`
+      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
+        header class="_header"
+          div class="_title" id="id-2"
+            h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
+              bdi
+                "Restart Deployment grafana?"
+          div class="_message" id="id-1"
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "The pods of this deployment restart one by one."
+        div class="_scroll"
+          div class="Disclosure-module_root" data-ov-part="disclosure"
+            div class="Disclosure-module_bar" data-ov-part="bar"
+              h3 class="Disclosure-module_heading" data-ov-part="heading"
+                button aria-expanded="false" class="Disclosure-module_trigger" id="id-3" type="button"
+                  svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 16 16"
+                  span class="Disclosure-module_title"
+                    "Details"
+        footer class="_footer"
+          div class="FormActions-module_root" data-ov-part="actions" role="group"
+            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+              "Cancel"
+            button class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods""
+    `);
+  });
+
+  it('draws the page and the details of an agent as they were', async () => {
+    privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(outline(await findDialog())).toMatchInlineSnapshot(`
+      "div aria-describedby="id-1" aria-labelledby="id-2" class="_root" role="alertdialog"
+        header class="_header"
+          div class="_title" id="id-2"
+            h1 class="Text-module_root" data-ov-tone="default" data-ov-variant="heading"
+              bdi
+                "Detail <img src=x onerror=globalThis.injected=true>"
+          div class="_message" id="id-1"
+            p class="Text-module_root" data-ov-tone="default" data-ov-variant="body"
+              bdi
+                "This is only a preliminary request to start the connection."
+            p class="Text-module_root" data-ov-tone="muted" data-ov-variant="caption"
+              "Requested by an external agent."
+        div class="_scroll" tabindex="0"
+          div class="Disclosure-module_root" data-ov-open="true" data-ov-part="disclosure"
+            div class="Disclosure-module_bar" data-ov-part="bar"
+              h3 class="Disclosure-module_heading" data-ov-part="heading"
+                button aria-controls="id-3" aria-expanded="true" class="Disclosure-module_trigger" id="id-4" type="button"
+                  svg aria-hidden="true" class="Icon-module_root" data-ov-glyph="chevron-right" data-ov-size="16" viewBox="0 0 16 16"
+                  span class="Disclosure-module_title"
+                    "Details"
+            div aria-labelledby="id-4" class="Disclosure-module_body" data-ov-part="body" id="id-3" role="region"
+              div class="_details"
+                dl
+                  dt
+                    "Approval stage"
+                  dd
+                    strong
+                      "Exact action"
+                    br
+                    "Allows the requested action on the target shown below."
+                  dt
+                    "Action ID"
+                  dd
+                    bdi
+                      "remove"
+                  dt
+                    "Request ID"
+                  dd
+                    bdi
+                      "host-request-id"
+                  dt
+                    "Actor"
+                  dd
+                    "External agent"
+                  dt
+                    "Session"
+                  dd
+                    bdi
+                      "host-agent-session"
+                  dt
+                    "Effect"
+                  dd
+                    "Provider-declared hint (unverified): "
+                    bdi
+                      "destructive"
+                  dt
+                    "Credential"
+                  dd
+                    bdi
+                      "host-credential"
+                    " (authenticates access, not a person or client name)"
+                  dt
+                    "Tool ID"
+                  dd
+                    bdi
+                      "remove_object"
+                  dt
+                    "Incarnation"
+                  dd
+                    bdi
+                      "object-incarnation"
+                h2
+                  "Target"
+                pre aria-label="Target" data-ov-selectable="" dir="ltr"
+                  "{\\n  \\"Provider\\": \\"sample-plugin\\",\\n  \\"Connection\\": \\"connection-42\\",\\n  \\"ResourceType\\": \\"objects/v1\\",\\n  \\"Object\\": \\"<img src=x onerror=globalThis.injected=true>\\",\\n  \\"Action\\": \\"remove\\",\\n  \\"Scope\\": {\\n    \\"scope\\": \\"test-scope\\"\\n  }\\n}"
+                h2
+                  "Parameters"
+                pre aria-label="Parameters" data-ov-selectable="" dir="ltr"
+                  "{\\n  \\"integer\\": 9007199254740993,\\n  \\"decimal\\": 0.123456789012345678900,\\n  \\"negativeZero\\": -0,\\n  \\"text\\": \\"<img src=x onerror=globalThis.injected=true>\\"\\n}"
+                p
+                  "⟦U+…⟧ shows a character by its code point."
+                section aria-label="Request details (may include provider text)"
+                  h2
+                    "Request details (may include provider text)"
+                  p
+                    bdi
+                      "Detail <img src=x onerror=globalThis.injected=true>"
+                  p
+                    bdi
+                      "This is only a preliminary request to start the connection."
+                  dl
+                    dt
+                      "Provider name"
+                    dd
+                      bdi
+                        "Sample plugin"
+                    dt
+                      "Connection name"
+                    dd
+                      bdi
+                        "Sample connection"
+        footer class="_footer"
+          div class="FormActions-module_root" data-ov-part="actions" role="group"
+            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+              "Cancel"
+            button class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow""
+    `);
+  });
+
+  it('draws the dialog of an agent in the current window as it was', async () => {
+    privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    expect(outline(await findLegacyDialog())).toMatchInlineSnapshot(`
+      "dialog aria-describedby="id-1" aria-labelledby="id-2" class="_dialog" open=""
+        h1 class="_title" id="id-2"
+          "Allow action request?"
+        section aria-label="Request details" class="_details" tabindex="0"
+          p id="id-1"
+            "Approval applies only to this request. Canceling or closing the window denies it."
+          dl
+            dt
+              "Approval stage"
+            dd
+              strong
+                "Exact action"
+              br
+              "Allows the requested action on the target shown below."
+            dt
+              "Action ID"
+            dd
+              bdi
+                "remove"
+            dt
+              "Request ID"
+            dd
+              bdi
+                "host-request-id"
+            dt
+              "Actor"
+            dd
+              "External agent"
+            dt
+              "Session"
+            dd
+              bdi
+                "host-agent-session"
+            dt
+              "Effect"
+            dd
+              "Provider-declared hint (unverified): "
+              bdi
+                "destructive"
+            dt
+              "Credential"
+            dd
+              bdi
+                "host-credential"
+              " (authenticates access, not a person or client name)"
+            dt
+              "Tool ID"
+            dd
+              bdi
+                "remove_object"
+            dt
+              "Incarnation"
+            dd
+              bdi
+                "object-incarnation"
+          h2
+            "Target"
+          pre aria-label="Target" data-ov-selectable="" dir="ltr"
+            "{\\n  \\"Provider\\": \\"sample-plugin\\",\\n  \\"Connection\\": \\"connection-42\\",\\n  \\"ResourceType\\": \\"objects/v1\\",\\n  \\"Object\\": \\"<img src=x onerror=globalThis.injected=true>\\",\\n  \\"Action\\": \\"remove\\",\\n  \\"Scope\\": {\\n    \\"scope\\": \\"test-scope\\"\\n  }\\n}"
+          h2
+            "Parameters"
+          pre aria-label="Parameters" data-ov-selectable="" dir="ltr"
+            "{\\n  \\"integer\\": 9007199254740993,\\n  \\"decimal\\": 0.123456789012345678900,\\n  \\"negativeZero\\": -0,\\n  \\"text\\": \\"<img src=x onerror=globalThis.injected=true>\\"\\n}"
+          p
+            "⟦U+…⟧ shows a character by its code point."
+          section aria-label="Request details (may include provider text)"
+            h2
+              "Request details (may include provider text)"
+            p
+              bdi
+                "Detail <img src=x onerror=globalThis.injected=true>"
+            p
+              bdi
+                "This is only a preliminary request to start the connection."
+            dl
+              dt
+                "Provider name"
+              dd
+                bdi
+                  "Sample plugin"
+              dt
+                "Connection name"
+              dd
+                bdi
+                  "Sample connection"
+        footer class="_actions"
+          button class="_Root_kqq5i_1" data-ov-color="neutral" data-ov-size="md" data-ov-variant="outline" tabindex="0" type="button"
+            "Deny"
+          button class="_Root_kqq5i_1" data-ov-color="danger" data-ov-size="md" data-ov-variant="solid" tabindex="0" type="button"
+            "Allow""
+    `);
+  });
+});
+
+// A fix as the host asks for it, as Go encodes access.Confirmation: the members that name the subject, the origin and the context. The host's own questions have them; the relay's and the settings' do not.
+const fixRun = {
+  ...request,
+  kind: 'window',
+  sessionID: 'human-window',
+  effect: 'write',
+  label: 'Scale up',
+  title: 'Scale Deployment grafana?',
+  message: 'The Deployment gets 5 replicas.',
+  mcpName: '',
+  credentialID: '',
+  incarnation: 'incarnation-1',
+  target: { Provider: 'sample-plugin', Connection: 'connection-42', ResourceType: 'apps/Deployment', Object: 'grafana', Action: 'scale', Scope: { namespace: 'monitoring' } },
+  subject: { name: 'grafana', kind: 'Deployment', meta: 'Production (connection-42)' },
+  origin: { kind: 'fix', checkID: 'fixture-check', checkVersion: '1.2.0', findingID: 'finding-1', fixID: 'scale-up', evidenceHash: '9f2c0d' },
+  context: {
+    checkID: 'fixture-check',
+    checkTitle: 'Replicas below the minimum',
+    message: 'The Deployment runs 3 of the 5 replicas it needs.',
+    evidence: [{ label: 'Replicas', value: '3' }, { label: 'Minimum', value: '5' }],
+    verification: 'The check runs again when the rollout is done.',
+    changes: [
+      { path: '/spec/replicas', op: 'replace', before: '3', after: '5' },
+      { path: '/metadata/annotations/note', op: 'add', after: '"scaled"' },
+      { path: '/spec/paused', op: 'remove', before: 'true' },
+    ],
+    omittedChanges: 2,
+    previewedAt: '2026-12-15T13:00:05.123456789Z',
+  },
+};
+
+// The same question without what a fix adds: a person's own destructive request that names its subject.
+const removal = {
+  ...fixRun, effect: 'destructive', label: 'Delete', title: 'Delete Deployment grafana?', message: 'Deleting it cannot be undone.', origin: undefined, context: undefined,
+};
+
+async function showWire(wire: Record<string, unknown>) {
+  const fetch = privateChannel(Response.json({ request: wire, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  return { fetch, prompt: within(await findPrompt()) };
+}
+
+const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe('the next window for a question that names its subject', () => {
+  it('names what is acted on in the header, ahead of the message and of the commands', async () => {
+    const { prompt } = await showWire(removal);
+    const subject = prompt.getByRole('group', { name: 'Subject' });
+    expect(subject.closest('header')).not.toBeNull();
+    expect(within(subject).getByText('grafana')).toBeVisible();
+    expect(within(subject).getByText('Deployment · Production (connection-42)')).toBeVisible();
+    expect(follows(prompt.getByRole('heading', { level: 1 }), subject)).toBe(true);
+    expect(follows(subject, prompt.getByText('Deleting it cannot be undone.'))).toBe(true);
+    expect(follows(subject, prompt.getByRole('button', { name: 'Delete' }))).toBe(true);
+  });
+
+  it('says who asks with a mark, in the place of the sentence an agent had', async () => {
+    const { prompt } = await showWire(removal);
+    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('IDE window')).toBeVisible();
+    cleanup();
+
+    const agent = await showWire({ ...removal, kind: 'agent' });
+    expect(within(agent.prompt.getByRole('group', { name: 'Subject' })).getByText('External agent')).toBeVisible();
+    expect(agent.prompt.queryByText('Requested by an external agent.')).toBeNull();
+  });
+
+  it('names a batch by its count and keeps one target by its name', async () => {
+    const wire = {
+      ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
+      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const { prompt } = await showWire(wire);
+    expect(within(prompt.getByRole('group', { name: 'Subject' })).getByText('2 resources of Widget')).toBeVisible();
+  });
+
+  it('draws a subject with no kind and no connection as its name alone', async () => {
+    const { prompt } = await showWire({ ...removal, subject: { name: 'grafana', kind: '', meta: '' } });
+    const subject = within(prompt.getByRole('group', { name: 'Subject' }));
+    expect(subject.getByText('grafana')).toBeVisible();
+    expect(subject.queryByText('·', { exact: false })).toBeNull();
+  });
+
+  it('puts the subject and the origin in the details, whole', async () => {
+    const { prompt } = await showWire(fixRun);
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    const details = within(prompt.getByRole('region', { name: 'Details' }));
+    const row = (name: string) => details.getByText(name, { selector: 'dt' }).nextElementSibling;
+    expect(row('Subject')).toHaveTextContent('grafana');
+    expect(row('Subject type')).toHaveTextContent('Deployment');
+    expect(row('Subject connection')).toHaveTextContent('Production (connection-42)');
+    expect(row('Origin')).toHaveTextContent('Fix');
+    expect(row('Check')).toHaveTextContent('fixture-check');
+    expect(row('Check version')).toHaveTextContent('1.2.0');
+    expect(row('Finding')).toHaveTextContent('finding-1');
+    expect(row('Fix')).toHaveTextContent('scale-up');
+    expect(row('Evidence hash')).toHaveTextContent('9f2c0d');
+    expect(details.queryByText('Rolls back run')).toBeNull();
+  });
+
+  it('names the run that a rollback undoes', async () => {
+    const { prompt } = await showWire({ ...fixRun, origin: { ...fixRun.origin, kind: 'rollback', ofRun: 'run-9', evidenceHash: undefined, checkVersion: '' } });
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    const details = within(prompt.getByRole('region', { name: 'Details' }));
+    expect(details.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Rollback');
+    expect(details.getByText('Rolls back run', { selector: 'dt' }).nextElementSibling).toHaveTextContent('run-9');
+    expect(details.queryByText('Check version')).toBeNull();
+    expect(details.queryByText('Evidence hash')).toBeNull();
+  });
+
+  it('gives the current window the same rows, and no why block', async () => {
+    privateChannel(Response.json({ request: fixRun, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    expect(dialog.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Fix');
+    expect(dialog.getByText('Subject', { selector: 'dt' }).nextElementSibling).toHaveTextContent('grafana');
+    expect(dialog.queryByText('Why')).toBeNull();
+  });
+});
+
+describe('the next window for a destructive request that names its subject', () => {
+  async function typing(wire: Record<string, unknown> = removal) {
+    const shown = await showWire(wire);
+    const user = userEvent.setup();
+    return { ...shown, user, field: shown.prompt.getByRole('textbox'), allow: shown.prompt.getByRole('button', { name: 'Delete' }) };
+  }
+
+  it('keeps the command off until the name is typed, and says why', async () => {
+    const { prompt, field, allow, user, fetch } = await typing();
+    expect(field).toHaveAccessibleName('Type grafana to confirm');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(allow).toHaveAccessibleDescription('Type grafana to enable Delete');
+    expect(prompt.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled');
+
+    for (const miss of ['', 'grafan', 'Grafana', 'grafanaa', 'grafana-2', 'xgrafana', 'gra fana']) {
+      await user.clear(field);
+      if (miss !== '') {
+        await user.type(field, miss);
+      }
+
+      await user.click(allow);
+      expect(allow).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    // A command that was pressed with the name wrong has sent nothing.
+    expect(exchange(fetch)).toHaveLength(1);
+    await user.clear(field);
+    await user.type(field, 'grafana');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('takes the name with spaces around it, as the kit’s own confirmation does', async () => {
+    const { field, allow, user } = await typing();
+    await user.type(field, '  grafana ');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('starts on the field, and Enter in it never approves, even with the name typed', async () => {
+    const { prompt, field, allow, user, fetch } = await typing();
+    await focused(field);
+    await user.keyboard('{Enter}');
+    await user.keyboard('grafana');
+    expect(field).toHaveValue('grafana');
+    await user.keyboard('{Enter}');
+    expect(exchange(fetch)).toHaveLength(1);
+
+    // The command is pressed by the person, on the command: Tab to it.
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    await user.tab();
+    expect(prompt.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(allow).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('does nothing when the command is pressed from the keyboard before the name is typed', async () => {
+    const { prompt, allow, user, fetch } = await typing();
+    await focused(prompt.getByRole('textbox'));
+    await user.tab();
+    await user.tab();
+    expect(allow).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(exchange(fetch)).toHaveLength(1);
+  });
+
+  it('denies on Escape from the field, with the name typed or not', async () => {
+    for (const typed of ['', 'grafana']) {
+      const { field, user, fetch } = await typing();
+      if (typed !== '') {
+        await user.type(field, typed);
+      }
+
+      await user.keyboard('{Escape}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('denies from Cancel without any name', async () => {
+    const { prompt, user, fetch } = await typing();
+    await user.click(prompt.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  it('asks for the verb of a batch, in lower case, and not for a name', async () => {
+    const wire = {
+      ...nativeDelete, label: 'Delete', title: 'Delete resources', message: 'Deleting these resources cannot be undone.',
+      subject: { name: '2 resources of Widget', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]),
+    };
+    const { field, allow, user, fetch } = await typing(wire);
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    for (const miss of ['Delete', 'delet', '2 resources of Widget']) {
+      await user.clear(field);
+      await user.type(field, miss);
+      expect(allow).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    await user.clear(field);
+    await user.type(field, 'delete');
+    await user.click(allow);
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('asks for the name of a single deletion', async () => {
+    const wire = {
+      ...singleNativeDelete, label: 'Delete', title: 'Delete resource', message: 'Deleting this resource cannot be undone.',
+      subject: { name: 'object-1', kind: 'Widget', meta: 'connection-42' },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    };
+    const { field } = await typing(wire);
+    expect(field).toHaveAccessibleName('Type object-1 to confirm');
+  });
+
+  it('asks for the verb of the command when the name is too long to be read whole', async () => {
+    const name = `${'n'.repeat(99)}x${'y'.repeat(10)}`;
+    const { prompt, field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name } });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+    expect(prompt.getByText('…10 more characters')).toBeVisible();
+    await user.type(field, name);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(field);
+    await user.type(field, 'delete');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks for the verb of the command when the name is blank', async () => {
+    const { field } = await typing({ ...removal, subject: { ...removal.subject, name: '   ' } });
+    expect(field).toHaveAccessibleName('Type delete to confirm');
+  });
+
+  it('asks for the name as it is drawn, so that what a person reads is what they type', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'a\u202Eb' } });
+    expect(field).toHaveAccessibleName('Type a⟦U+202E⟧b to confirm');
+    await user.type(field, 'a\u202Eb');
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    await user.clear(field);
+    await user.type(field, 'a⟦U+202E⟧b');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('takes a name typed in another normal form of the same text', async () => {
+    const { field, allow, user } = await typing({ ...removal, subject: { ...removal.subject, name: 'cafe\u0301' } });
+    await user.type(field, 'caf\u00E9');
+    expect(allow).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks for nothing when the request is not destructive', async () => {
+    const { prompt } = await showWire(fixRun);
+    expect(prompt.queryByRole('textbox')).toBeNull();
+    expect(prompt.getByRole('button', { name: 'Scale up' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks for nothing when the host names no subject, as it always has not', async () => {
+    const { prompt } = await showWire({ ...removal, subject: undefined });
+    expect(prompt.queryByRole('textbox')).toBeNull();
+    await focused(prompt.getByRole('button', { name: 'Cancel' }));
+    expect(prompt.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+  });
+});
+
+describe('the next window for a fix that says why', () => {
+  it('names the check, quotes its sentences and lists its evidence in a section of its own', async () => {
+    const { prompt } = await showWire(fixRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 2, name: 'Why' })).toBeVisible();
+    const row = (name: string) => why.getByText(name, { selector: 'dt' }).nextElementSibling as HTMLElement;
+    expect(row('Check')).toHaveTextContent('Replicas below the minimum');
+    expect(row('Check')).toHaveTextContent('fixture-check');
+    expect(within(row('Finding')).getByText('The Deployment runs 3 of the 5 replicas it needs.').closest('blockquote')).not.toBeNull();
+    expect(within(row('Verification')).getByText('The check runs again when the rollout is done.').closest('blockquote')).not.toBeNull();
+    expect(within(row('Check')).getByText('Replicas below the minimum').closest('blockquote')).not.toBeNull();
+    expect(why.getByText('Replicas', { selector: 'dt bdi' }).closest('dd, dt')?.nextElementSibling).toHaveTextContent('3');
+    expect(why.getByText('Minimum', { selector: 'dt bdi' }).closest('dd, dt')?.nextElementSibling).toHaveTextContent('5');
+    // The section is a place in the scroller, ahead of the details, and the details stay closed.
+    expect(follows(why.getByRole('heading', { level: 2 }), prompt.getByRole('button', { name: 'Details' }))).toBe(true);
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.queryByText('Approval stage')).toBeNull();
+  });
+
+  it('lists each change by its op, its path and its two values, and counts those it was not shown', async () => {
+    const { prompt } = await showWire(fixRun);
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByRole('heading', { level: 3, name: 'Changes (5)' })).toBeVisible();
+    const [replace, add, remove] = within(why.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(replace).toHaveTextContent('Replace/spec/replicasBefore3After5');
+    expect(add).toHaveTextContent('Add/metadata/annotations/noteAfter"scaled"');
+    expect(remove).toHaveTextContent('Remove/spec/pausedBeforetrue');
+    expect(within(add).queryByText('Before')).toBeNull();
+    expect(within(remove).queryByText('After')).toBeNull();
+    expect(why.getByText('+2 more not shown')).toBeVisible();
+  });
+
+  it('marks the changes as previewed, with the time of the preview in the viewer’s own clock', async () => {
+    for (const [zone, clock] of [['Europe/Paris', '14:00:05'], ['America/New_York', '08:00:05']]) {
+      vi.stubEnv('TZ', zone);
+      const { prompt } = await showWire(fixRun);
+      const mark = prompt.getByText('Previewed');
+      expect(mark).toHaveAttribute('data-ov-role', 'info');
+      expect(prompt.queryByText('No preview')).toBeNull();
+      const time = prompt.getByText(clock);
+      expect(time.tagName).toBe('TIME');
+      expect(time).toHaveAttribute('datetime', '2026-12-15T13:00:05.123Z');
+      cleanup();
+    }
+  });
+
+  it('marks a fix that was not previewed, and lists no change', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes: undefined, omittedChanges: undefined, previewedAt: undefined } });
+    const mark = prompt.getByText('No preview');
+    expect(mark).toHaveAttribute('data-ov-role', 'attention');
+    expect(prompt.getByRole('heading', { level: 3, name: 'Changes' })).toBeVisible();
+    expect(prompt.queryByText('Previewed')).toBeNull();
+    expect(prompt.queryByRole('list', { name: 'Changes' })).toBeNull();
+    expect(prompt.queryByRole('time')).toBeNull();
+  });
+
+  it('marks a preview that found nothing to change as previewed, which is not the same as none', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes: undefined, omittedChanges: undefined } });
+    expect(prompt.getByText('Previewed')).toHaveAttribute('data-ov-role', 'info');
+    expect(prompt.getByRole('heading', { level: 3, name: 'Changes (0)' })).toBeVisible();
+    expect(prompt.queryByRole('list', { name: 'Changes' })).toBeNull();
+    expect(prompt.queryByText('No preview')).toBeNull();
+  });
+
+  it('shows a value the host withheld as missing, and not as empty', async () => {
+    const changes = [{ path: '/data/token', op: 'replace' }, { path: '/data/key', op: 'remove' }, { path: '/data/new', op: 'add' }];
+    const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, changes, omittedChanges: undefined } });
+    const items = within(prompt.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
+    expect(within(items[0]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(2);
+    expect(within(items[1]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
+    expect(within(items[2]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
+  });
+
+  it('draws only what the context holds', async () => {
+    const { prompt } = await showWire({ ...fixRun, context: { checkID: 'fixture-check' } });
+    const why = within(prompt.getByRole('region', { name: 'Why' }));
+    expect(why.getByText('Check', { selector: 'dt' }).nextElementSibling).toHaveTextContent('fixture-check');
+    for (const absent of ['Finding', 'Evidence', 'Verification']) {
+      expect(why.queryByText(absent, { selector: 'dt' })).toBeNull();
+    }
+
+    expect(why.getByText('No preview')).toBeVisible();
+  });
+
+  it('keeps a scroller that holds the section reachable from the keyboard, with the details closed', async () => {
+    const { prompt } = await showWire(fixRun);
+    expect(prompt.getByRole('region', { name: 'Why' }).parentElement).toHaveAttribute('tabindex', '0');
+  });
+
+  it('starts on Cancel, so that Enter is the safe answer, whatever the command', async () => {
+    for (const overrides of [{}, { kind: 'agent' }]) {
+      const { prompt, fetch } = await showWire({ ...fixRun, ...overrides });
+      await focused(prompt.getByRole('button', { name: 'Cancel' }));
+      await userEvent.setup().keyboard('{Enter}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('starts a destructive fix on the field for its name, and not on a command', async () => {
+    const { prompt } = await showWire({ ...fixRun, effect: 'destructive', label: 'Delete' });
+    const field = prompt.getByRole('textbox', { name: 'Type grafana to confirm' });
+    await focused(field);
+    expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps the person’s own write, which is no fix, on the command', async () => {
+    const { prompt } = await showWire({ ...fixRun, origin: undefined, context: undefined });
+    await focused(prompt.getByRole('button', { name: 'Scale up' }));
+  });
+
+  it('reports the height of everything the scroller holds, from the section to the details', async () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function clientHeight(this: Element) {
+      if (this.getAttribute('role') === 'alertdialog') {
+        return 300;
+      }
+
+      return this.getAttribute('class')?.includes('_scroll') === true ? 140 : 0;
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+      const [top, bottom] = this.getAttribute('aria-label') === 'Why' ? [0, 100] : this.getAttribute('data-ov-part') === 'disclosure' ? [112, 152] : [0, 0];
+      return { height: bottom - top, width: 460, x: 0, y: top, top, left: 0, right: 460, bottom, toJSON: () => ({}) };
+    });
+    const fetch = privateChannel(Response.json({ request: fixRun, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    await waitFor(() => {
+      // 300 - 140 + (152 - 0): the page, less the scroller's slack, plus what it holds.
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 312)]);
+    });
+  });
+});
+
+describe('the next window for text from a check, a plugin or a cluster', () => {
+  // A string that holds what has to be escaped: a bidirectional override and a zero width character, the opening marker of the page's own escape, and markup. `drawn` is what it comes out as.
+  // The long one is for the texts that scroll, and the short one for the ones that are cut where they are long.
+  const text = (name: string) => ({
+    raw: `${name}\u202E\u200B⟦U+202E⟧ <img src=x onerror=globalThis.injected=true> <a href="javascript:globalThis.injected=true">link</a> аdmin`,
+    drawn: `${name}⟦U+202E⟧⟦U+200B⟧⟦U+27E6⟧U+202E⟧ <img src=x onerror=globalThis.injected=true> <a href="javascript:globalThis.injected=true">link</a> аdmin`,
+  });
+  const short = (name: string) => ({ raw: `${name}\u202E\u200B⟦U+202E⟧ аdmin`, drawn: `${name}⟦U+202E⟧⟦U+200B⟧⟦U+27E6⟧U+202E⟧ аdmin` });
+  const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+  // Every text node and every attribute the document holds. A line feed is the one control a pre block is allowed to keep.
+  function hiddenIn(root: Node) {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const content = node.textContent ?? '';
+      if (hiddenCharacters.test(content.replaceAll('\n', ''))) {
+        found.push(content);
+      }
+    }
+
+    for (const element of (root as Element).querySelectorAll('*')) {
+      for (const { name, value } of element.attributes) {
+        if (hiddenCharacters.test(value.replaceAll('\n', ''))) {
+          found.push(`${name}=${value}`);
+        }
+      }
+    }
+
+    return found;
+  }
+
+  const strings = {
+    title: text('title '), message: text('message '), name: short('name '), kind: short('kind '), meta: short('meta '),
+    checkTitle: text('checkTitle '), finding: text('finding '), label: text('label '), value: text('value '), verification: text('verification '),
+    path: text('/path '), before: text('before '), after: text('after '), checkID: text('checkID '), fix: text('fix '),
+  };
+  const hostile = {
+    ...fixRun,
+    effect: 'destructive',
+    label: 'Delete',
+    title: strings.title.raw,
+    message: strings.message.raw,
+    subject: { name: strings.name.raw, kind: strings.kind.raw, meta: strings.meta.raw },
+    origin: { ...fixRun.origin, checkID: strings.checkID.raw, fixID: strings.fix.raw },
+    context: {
+      ...fixRun.context,
+      checkID: strings.checkID.raw,
+      checkTitle: strings.checkTitle.raw,
+      message: strings.finding.raw,
+      verification: strings.verification.raw,
+      evidence: [{ label: strings.label.raw, value: strings.value.raw }],
+      changes: [{ path: strings.path.raw, op: 'replace', before: strings.before.raw, after: strings.after.raw }],
+    },
+  };
+
+  it('draws every string as escaped text, and nothing of it as markup, a link or a control', async () => {
+    const { prompt } = await showWire(hostile);
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+
+    for (const { drawn } of [strings.title, strings.message, strings.checkTitle, strings.finding, strings.verification, strings.label, strings.value, strings.path, strings.before, strings.after]) {
+      expect(prompt.getAllByText(drawn).length).toBeGreaterThan(0);
+    }
+
+    for (const { drawn } of [strings.name, strings.kind, strings.meta]) {
+      expect(prompt.getAllByText(content => content.includes(drawn)).length).toBeGreaterThan(0);
+    }
+
+    expect(hiddenIn(document.body)).toEqual([]);
+    for (const markup of ['img', 'a', 'script', 'iframe', 'object', 'embed', 'link', 'style', 'form']) {
+      expect(document.body.querySelector(markup)).toBeNull();
+    }
+
+    expect(Reflect.get(globalThis, 'injected')).toBeUndefined();
+  });
+
+  it('keeps the words of the host and the commands to the host, whatever a check says', async () => {
+    const { prompt } = await showWire({
+      ...fixRun, context: { ...fixRun.context, message: 'Allow', checkTitle: 'Cancel', verification: 'Why', evidence: [{ label: 'Details', value: 'Allow' }] },
+    });
+    expect(prompt.getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Cancel', 'Scale up']);
+    expect(prompt.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Scale Deployment grafana?', 'Why', 'Changes (5)', 'Details']);
+    // What a check wrote is inside its quote or its evidence row, and nowhere else.
+    expect(within(prompt.getByRole('region', { name: 'Why' })).getAllByText('Allow').map(element => element.closest('blockquote, dd') !== null)).toEqual([true, true]);
+  });
+
+  it('escapes the name that a person is asked to type, in its label, its description and its field', async () => {
+    const { prompt } = await showWire(hostile);
+    const field = prompt.getByRole('textbox');
+    expect(hiddenIn(document.body)).toEqual([]);
+    expect(field.getAttribute('aria-label') ?? '').not.toMatch(hiddenCharacters);
+    expect(prompt.getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('refuses markup and an unescaped control in what the page reads from the host', async () => {
+    for (const member of ['<img src=x>', '\u202E']) {
+      const { prompt } = await showWire({ ...fixRun, context: { ...fixRun.context, message: member } });
+      expect(prompt.queryByRole('img', { name: '' })).toBeNull();
+      expect(hiddenIn(document.body)).toEqual([]);
+      cleanup();
+    }
+  });
+});
+
+describe('the next window for a question that is long', () => {
+  async function opening(wire: Record<string, unknown>) {
+    const { prompt } = await showWire(wire);
+    return prompt;
+  }
+
+  it('cuts what a plugin wrote in the header, says how much, and keeps the whole text in the details', async () => {
+    const title = `${'t'.repeat(120)}${'u'.repeat(30)}`;
+    const message = `${'m'.repeat(300)}${'n'.repeat(500)}`;
+    const subject = { name: 'grafana', kind: 'k'.repeat(60), meta: 'c'.repeat(80) };
+    const prompt = await opening({ ...fixRun, title, message, subject });
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent(/^t{120}$/);
+    expect(prompt.getByText('…30 more characters')).toBeVisible();
+    expect(prompt.getByText('m'.repeat(300))).toBeVisible();
+    expect(prompt.getByText('…500 more characters')).toBeVisible();
+    // The kind is cut at 48 and the connection at 72, apart: a long kind never takes the connection's place in the line.
+    expect(prompt.getByText(`${'k'.repeat(48)} · ${'c'.repeat(72)}`)).toBeVisible();
+    expect(prompt.getByText('…20 more characters')).toBeVisible();
+
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getAllByText(title).length).toBeGreaterThan(0);
+    expect(prompt.getAllByText(message).length).toBeGreaterThan(0);
+    expect(prompt.getByText('Subject type', { selector: 'dt' }).nextElementSibling).toHaveTextContent('k'.repeat(60));
+    expect(prompt.getByText('Subject connection', { selector: 'dt' }).nextElementSibling).toHaveTextContent('c'.repeat(80));
+  });
+
+  it('never cuts in the middle of a pair', async () => {
+    const prompt = await opening({ ...fixRun, title: `${'t'.repeat(119)}😀${'u'.repeat(5)}` });
+    const heading = prompt.getByRole('heading', { level: 1 });
+    // A cut at 120 would leave the first half of the pair: the pair stays out, and is counted as the two units it is.
+    expect(heading).toHaveTextContent(/^t{119}$/);
+    expect(prompt.getByText('…7 more characters')).toBeVisible();
+    expect(heading.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+    expect(heading.textContent).not.toContain('⟦');
+  });
+
+  it('draws a question that names no subject, an origin or a context in full, as it always was', async () => {
+    const message = 'm'.repeat(1200);
+    privateChannel(Response.json({ request: { ...request, kind: 'window', effect: 'write', title: 't'.repeat(300), message }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const prompt = within(await findPrompt());
+    expect(prompt.getByText(message)).toBeVisible();
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('t'.repeat(300));
+    expect(document.querySelector('[data-cut]')).toBeNull();
+  });
+});
+
+it.each([
+  { problem: 'a subject that is not an object', overrides: { subject: 'grafana' } },
+  { problem: 'a subject that is null', overrides: { subject: null } },
+  { problem: 'a subject that is a list', overrides: { subject: ['grafana', 'Deployment', ''] } },
+  { problem: 'a subject without a name', overrides: { subject: { name: '', kind: 'Deployment', meta: '' } } },
+  { problem: 'a subject without a kind', overrides: { subject: { name: 'grafana', meta: '' } } },
+  { problem: 'a subject with a member of another type', overrides: { subject: { name: 'grafana', kind: 7, meta: '' } } },
+  { problem: 'a subject with a member the page does not know', overrides: { subject: { name: 'grafana', kind: 'Deployment', meta: '', href: 'https://example.test' } } },
+  { problem: 'an origin of a kind the page does not know', overrides: { origin: { ...fixRun.origin, kind: 'automation' } } },
+  { problem: 'an origin without its check', overrides: { origin: { kind: 'fix', checkVersion: '', findingID: 'f', fixID: 'x' } } },
+  { problem: 'an origin with a hash of another type', overrides: { origin: { ...fixRun.origin, evidenceHash: 1 } } },
+  { problem: 'an origin with a member the page does not know', overrides: { origin: { ...fixRun.origin, grant: 'g' } } },
+  { problem: 'a context without its check', overrides: { context: { message: 'm' } } },
+  { problem: 'a context with a title of another type', overrides: { context: { ...fixRun.context, checkTitle: 3 } } },
+  { problem: 'a context with a member the page does not know', overrides: { context: { ...fixRun.context, risk: 'low' } } },
+  { problem: 'evidence that is not a list', overrides: { context: { ...fixRun.context, evidence: 'Replicas' } } },
+  { problem: 'an evidence row of another type', overrides: { context: { ...fixRun.context, evidence: [{ label: 'Replicas', value: 3 }] } } },
+  { problem: 'an evidence row with a member the page does not know', overrides: { context: { ...fixRun.context, evidence: [{ label: 'a', value: 'b', link: 'c' }] } } },
+  { problem: 'changes that are not a list', overrides: { context: { ...fixRun.context, changes: {} } } },
+  { problem: 'a change with an op the page does not know', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'move', before: '1' }] } } },
+  { problem: 'a change with a value of another type', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'replace', before: 1, after: '2' }] } } },
+  { problem: 'a change without a path', overrides: { context: { ...fixRun.context, changes: [{ op: 'add', after: '1' }] } } },
+  { problem: 'a change with a member the page does not know', overrides: { context: { ...fixRun.context, changes: [{ path: '/a', op: 'add', after: '1', note: 'n' }] } } },
+  { problem: 'a negative count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: -1 } } },
+  { problem: 'a fraction for a count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: 1.5 } } },
+  { problem: 'a text for a count of omitted changes', overrides: { context: { ...fixRun.context, omittedChanges: '2' } } },
+  { problem: 'a preview time that is not an instant', overrides: { context: { ...fixRun.context, previewedAt: 'yesterday' } } },
+  { problem: 'a preview time that is a number', overrides: { context: { ...fixRun.context, previewedAt: 1765803605123 } } },
+  { problem: 'a preview time that is not a date', overrides: { context: { ...fixRun.context, previewedAt: '2026-13-45T25:61:61Z' } } },
+  { problem: 'changes that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined } } },
+  { problem: 'omitted changes that no preview made', overrides: { context: { ...fixRun.context, changes: undefined, previewedAt: undefined } } },
+])('offers no approval for a question with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Scale up' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+it('reads an instant with any number of digits of fraction, and an offset', async () => {
+  for (const [at, clock] of [['2026-12-15T13:00:05Z', '13:00:05'], ['2026-12-15T13:00:05.1Z', '13:00:05'], ['2026-12-15T15:00:05.999999999+02:00', '13:00:05']]) {
+    vi.stubEnv('TZ', 'UTC');
+    privateChannel(Response.json({ request: { ...fixRun, context: { ...fixRun.context, previewedAt: at } }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(within(await findPrompt()).getByText(clock)).toBeVisible();
+    cleanup();
+  }
+});
+
 // What the page sends the host about its window, in order.
 const sizeCall = (url: string, height?: number) => [url, {
   method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',

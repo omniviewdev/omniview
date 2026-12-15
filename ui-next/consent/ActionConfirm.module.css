@@ -113,4 +113,130 @@
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }
+
+  /* What the question is about, in the anatomy of the kit's confirmation: the name leads, the kind and the connection follow in a muted line, and who asks stands at the end of the row. */
+  .subject {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .identity {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Who asks is never what a long name leaves room for: the mark keeps its whole width. */
+  .asks {
+    flex: 0 0 auto;
+  }
+
+  /* Why the change is made and what it will change: a section of the scroller, ahead of the details. Its texts are a check's and a plugin's, so they wrap wherever they must. */
+  .why {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    margin-block-end: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-8);
+    overflow-wrap: anywhere;
+  }
+
+  .facts,
+  .evidence,
+  .values {
+    display: grid;
+    grid-template-columns: fit-content(30%) minmax(0, 1fr);
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    margin: 0;
+  }
+
+  .facts > dt {
+    font-weight: 600;
+  }
+
+  .evidence > dt,
+  .values > dt {
+    color: var(--ov-fg-muted);
+  }
+
+  .facts dd,
+  .evidence dd,
+  .values dd {
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  /* Quoted data, as the kit draws a quotation: on the inline fill, behind a rule. A check's sentence is never mistaken for the page's own. */
+  .quote {
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border-inline-start: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .quote + * {
+    margin-block-start: var(--ov-spacing-4);
+  }
+
+  .changes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .changesHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+  }
+
+  .preview {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+  }
+
+  .changeList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .change {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-inline-size: 0;
+  }
+
+  .target {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .path,
+  .values dd {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  /* The field that holds the phrase to type, above the commands. */
+  .typed {
+    margin-block-end: var(--ov-spacing-8);
+    overflow-wrap: anywhere;
+  }
 }

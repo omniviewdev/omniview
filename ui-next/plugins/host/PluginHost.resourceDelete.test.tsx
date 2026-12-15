@@ -606,6 +606,26 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
+  it('reports nothing and refreshes nothing when the person declines in the confirmation window, as for a cancellation', async () => {
+    const native = pendingDelete(true);
+    const { user, refresh } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await act(async () => {
+      native.fail({
+        type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED',
+        detail: 'The request was not approved.', notDispatched: true,
+      });
+    });
+
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(screen.queryByText('Deletion outcome unverified')).not.toBeInTheDocument();
+    expect(screen.queryByText('The request was not approved.')).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(selected('alpha')).toBeChecked();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
   it('does not refresh a departed page after a late native refusal', async () => {
     const native = pendingDelete(true);
     const { user, refresh, open } = scenario(route('widget', { name: 'alpha' }));
