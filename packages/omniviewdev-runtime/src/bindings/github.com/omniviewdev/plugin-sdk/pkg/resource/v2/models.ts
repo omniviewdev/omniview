@@ -889,6 +889,28 @@ export enum Feature {
      * It does not guarantee that a provider reports evidence for any given action.
      */
     FeatureActionReceipts = "actionReceipts",
+
+    /**
+     * FeatureActionPreview is stated by a plugin whose SDK answers a dry run: a request
+     * with dry_run set goes to the provider's PreviewAction, never to its Action, and is
+     * answered with a Preview. A host that reads previews announces it with every call,
+     * and a plugin states it only to a host that announced it, so a host that predates it,
+     * which refuses a trait it does not know and does not start the plugin, is never told.
+     * A host sends dry_run, and offers a preview, only to a plugin that states it, and only
+     * for an action whose descriptor declares preview dryRun: the trait says the plugin can
+     * answer a dry run, and the descriptor says which actions it answers for.
+     */
+    FeatureActionPreview = "actionPreview",
+
+    /**
+     * FeatureLinkKeys is announced by a host that reads key declarations:
+     * ResourceType.Keys, Catalog.KeyKinds, Catalog.ConnectionKeys and
+     * HistoryPolicy.RecordListings. A plugin sends them only on calls that announce
+     * it, so a host that predates them never receives a field its strict admission
+     * would refuse. A host built on an SDK that has them announces it with every
+     * call, and a plugin built on one that does not ignores the announcement.
+     */
+    FeatureLinkKeys = "linkKeys",
 };
 
 /**
