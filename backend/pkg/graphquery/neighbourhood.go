@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -13,6 +14,11 @@ import (
 // resource of the answer is admitted again for the caller before it is returned. A resource of a type, or of a scope, that the connection does not observe is not
 // returned, and nor is a relationship that reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
 // observe is answered as a resource of a type that was never recorded.
+//
+// A connection that the history holds nothing of (recording is off for it, nothing of it was recorded, or this build has no history) is walked live, as the connection shows it
+// now, when the host has a way to: every edge of such an answer says so (see [OriginLive]). Without one, and for an instant, it is answered as every other read of such a
+// connection is, that nothing is recorded for it. A type of the connection that can hold the relationships asked for into the resource and is not read is named in the coverage of
+// the answer, whichever way it was read.
 func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal, request NeighbourhoodRequest, opts ...Option) (Neighbourhood, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Neighbourhood{}, err
@@ -20,7 +26,11 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if err := validateNeighbourhood(request); err != nil {
 		return Neighbourhood{}, err
 	}
-	c, err := h.open(ctx, OperationNeighbourhood, principal, request.Target, opts)
+	c, err := h.openFor(ctx, OperationNeighbourhood, principal, request.Target, opts)
+	var none noRecordError
+	if errors.As(err, &none) {
+		return h.liveNeighbourhood(ctx, c, request)
+	}
 	if err != nil {
 		return Neighbourhood{}, err
 	}
@@ -41,7 +51,14 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if len(out.Nodes) > 0 && out.Nodes[0].Ref != root {
 		return Neighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history did not answer with the resource first.")
 	}
-	return c.neighbourhoodOf(ctx, out)
+	answer, err := c.neighbourhoodOf(ctx, out)
+	if err != nil {
+		return Neighbourhood{}, err
+	}
+	if unread := c.unreadOf(request); len(unread) > 0 {
+		answer.Coverage.Unread, answer.Coverage.Partial = unread, true
+	}
+	return answer, nil
 }
 
 func validateNeighbourhood(request NeighbourhoodRequest) error {

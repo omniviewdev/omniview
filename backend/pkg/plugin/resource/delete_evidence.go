@@ -176,24 +176,27 @@ func (p *deletePreview) publicText(text string) string {
 	return ""
 }
 
+// readDeleteRelationships lists what the host's own graph says the resource owns, which a deletion of it takes with it: the members whose owner references name it, read
+// from the connection as it is now. The plugin is not asked: what it resolves is its own word, and the host can say what it reads. A graph that cannot vouch for the list
+// (the plugin refused to list a type that holds such references, or a bound cut the read) says so with the mark of a list that could not be shown, never with a short list.
 func (c *controller) readDeleteRelationships(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, record resourcev2.Record, preview *deletePreview) {
-	request := resourcev2.GetRequest{Route: source.route, Reference: record.Reference, Representation: record.Representation.ID}
-	relationships, err := c.ResolveRelationships(ctx, source.plugin, request)
+	live := c.live.Load()
+	if live == nil {
+		preview.limited = true
+		return
+	}
+	owned, complete, err := live.Owned(ctx, source.plugin, source.route, record.Reference, deleteEvidenceItems)
 	if err != nil {
 		// Relationship discovery is optional and does not authorize deletion.
 		preview.limited = preview.limited || optionalDeleteReadError(err) != nil
 		return
 	}
-	for _, relationship := range relationships {
-		if relationship.Descriptor.Type != resourcev2.RelOwns || relationship.Descriptor.Direction != resourcev2.EdgeOutgoing {
-			continue
-		}
-		for _, target := range relationship.Targets {
-			if target.Route == source.route && !c.addDeleteDependent(ctx, source, catalog, preview, target.Reference, "") {
-				return
-			}
+	for _, reference := range owned {
+		if !c.addDeleteDependent(ctx, source, catalog, preview, reference, "") {
+			return
 		}
 	}
+	preview.limited = preview.limited || !complete
 }
 
 func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, preview *deletePreview, reference resourcev2.ResourceReference, uid string) bool {

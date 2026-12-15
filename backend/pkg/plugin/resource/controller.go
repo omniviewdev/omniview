@@ -223,6 +223,8 @@ type controller struct {
 	finite          finiteState
 	inventory       inventorySubscriptions
 	estateInventory atomic.Pointer[EstateInventory]
+	// live is the walk of the live graph, which the review of a deletion asks what a resource owns. NewGraphLive sets it.
+	live atomic.Pointer[GraphLive]
 
 	searchObservations observedSearchStore
 

@@ -192,6 +192,8 @@ type fixture struct {
 	reachErr  error
 	// outside is the type that the caller may not read, when the fixture has one.
 	outside string
+	// unobserved are the types of the plan of the connection that it does not observe now, which Observe says with their reasons.
+	unobserved []access.Unobserved
 }
 
 func podRef(env graphhistory.Environment, name string) graphhistory.Ref {
@@ -305,7 +307,7 @@ func (f *fixture) Observe(_ context.Context, plugin, connection string) (access.
 		}
 		types = append(types, access.Observed{Type: population.Type, Authority: "authority:c1", Environment: population.Environment, Scopes: []string{population.Scope}})
 	}
-	return access.Observation{Provider: "kubernetes", Types: types, Unobserved: nil}, nil
+	return access.Observation{Provider: "kubernetes", Types: types, Unobserved: f.unobserved}, nil
 }
 
 // reachOfTypes is what a window reads of the connection c1 of the plugin kubernetes, which observes the types in the environment, each in every scope.

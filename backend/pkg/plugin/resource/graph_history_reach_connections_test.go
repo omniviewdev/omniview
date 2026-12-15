@@ -61,7 +61,7 @@ func newReachRigAs(
 	admission := NewGraphHistoryAdmission(validate, realm, ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
 	policy := access.New(rig.ingest)
 	return &reachRig{
-		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy), policy), admin: adminOver(admission, history, nil),
+		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy, nil), policy), admin: adminOver(admission, history, nil),
 		sessions: make(map[string]scriptedSourceOpen),
 	}
 }
@@ -216,15 +216,11 @@ func TestGraphHistoryAConnectionThatCannotListAnythingReadsNothingOfWhatAnotherR
 		"the full connection may read the populations that its own sources listed")
 	asked := rig.history.readCount()
 
-	// The restricted connection observes nothing: every read of it is answered as of a type that was never recorded, and none
+	// The restricted connection observes nothing: the history holds nothing of it, so every read of it is told that no history is recorded for the connection, by name, and none
 	// reaches the history.
 	for _, name := range slices.Sorted(maps.Keys(rig.reads(reachRestricted))) {
 		t.Run("restricted "+name, func(t *testing.T) {
-			code := "NOT_FOUND"
-			if name == "history" || name == "neighbourhood" || name == "changes" {
-				code = "UNAVAILABLE" // a kind of the plan that the connection does not observe: to be asked again
-			}
-			assert.Equal(t, code, codeOf(t, rig.reads(reachRestricted)[name]()))
+			assert.Equal(t, "UNAVAILABLE", codeOf(t, rig.reads(reachRestricted)[name]()))
 		})
 	}
 	assert.Equal(t, asked, rig.history.readCount(), "a read that reaches nothing is never asked of the history")
@@ -483,7 +479,7 @@ func TestOlderDetailsOfATypeAConnectionDoesNotObserveAreForTheHostWindowAndNotFo
 func TestGraphHistoryAKindThatIsNotBeingReadJustNowIsAnsweredToAskAgainAndAKindOfNoPlanAsNeverRecorded(t *testing.T) {
 	rig := newReachRig(t, resourcev2.QueryScope{})
 	rig.ingest.connectionReady("p1", reachFull)
-	_, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
+	nodes, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
 	ctx := context.Background()
 	read := func(target graphquery.Target) error {
 		_, err := rig.service.History(ctx, graphquery.HistoryRequest{Target: target})
@@ -495,7 +491,9 @@ func TestGraphHistoryAKindThatIsNotBeingReadJustNowIsAnsweredToAskAgainAndAKindO
 		})
 	}, 10*time.Second, time.Millisecond)
 
-	// The pods are in the plan of the connection and its session has not listed them yet: they cannot be read just now.
+	// The nodes are listed, so the connection is recorded. The pods are in its plan and their session has not listed them yet: they cannot be read just now.
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	rig.observes(t, reachFull, "nodes")
 	assert.Equal(t, "UNAVAILABLE", codeOf(t, read(reachPod(reachFull, "pod-1"))), "a page may ask again, and is not told that nothing was recorded")
 	secret := reachPod(reachFull, "key")
 	secret.Reference.Address.Type = "secrets"

@@ -1,0 +1,162 @@
+package resource
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The bounds and the ownership of what a live walk reads are held here, as they were held of the walk of the live graph that this one replaces: what it acquires is what the
+// walk needs and no more, what it retains is charged to the limits of the live graph, and what it holds is released when it ends or is cancelled.
+
+func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
+	ctrl, events := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = demandFieldRelationships
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	view := sourceTestOpen(t, ctrl, target)
+	defer func() { _ = ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID) }()
+	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	record := sourceTestRecord(target.Target, "pod", "")
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
+	})
+	require.True(t, ctrl.graphRetained.reserve(maxGraphAggregateRetainedBytes))
+
+	edges, err := liveRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+
+	require.Error(t, err)
+	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
+	require.Empty(t, edges)
+	ctrl.graphRetained.release(maxGraphAggregateRetainedBytes)
+	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(target.Target, "next", ""))}}}}})
+	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
+}
+
+func TestGraphLiveNeighbourhoodPreservesCompleteNative20KCorpusAndBoundsTheAnswer(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = demandFieldRelationships
+	registerMockPlugin(ctrl, "p1", provider)
+	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
+	root := sourceTestRecord(peer.Target, "worker", "").Reference
+	type outcome struct {
+		answer graphquery.LiveNeighbourhood
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		answer, err := NewGraphLive(ctrl, nil).Neighbourhood(testInvocationContext(), graphquery.LiveRequest{
+			Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: peer.Target.Route, Reference: &root}, Up: 1, Down: 0,
+			MaxNodes: graphquery.MaxNeighbourhoodNodes,
+		})
+		done <- outcome{answer, err}
+	}()
+	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	require.Equal(t, "native::Pod", open.request.Target.Type)
+	for start := 0; start < 20000; start += 16 {
+		observations := make([]resourcev2.SourceObservation, 0, 16)
+		for id := start; id < start+16; id++ {
+			record := demandRecord(t, open.request.Target, fmt.Sprintf("pod-%05d", id), "worker")
+			observations = append(observations, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)})
+		}
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
+	}
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+
+	select {
+	case result := <-done:
+		require.NoError(t, result.err)
+		require.Len(t, result.answer.Nodes, graphquery.MaxNeighbourhoodNodes, "the root and the first of its holders: no more than a neighbourhood holds")
+		require.Len(t, result.answer.Edges, graphquery.MaxNeighbourhoodNodes-1)
+		require.True(t, result.answer.Truncation.Truncated)
+		require.Equal(t, []graphquery.Cause{graphquery.CauseNodes, graphquery.CauseFanOut}, result.answer.Truncation.Causes, "the root has more holders than a walk follows, and more than a neighbourhood holds")
+		for _, edge := range result.answer.Edges {
+			require.Equal(t, root.Address, result.answer.Nodes[edge.Target].Resource.Reference.Address)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("complete native 20k graph query did not settle")
+	}
+	require.Empty(t, provider.opens, "field relationships must not acquire target inventory")
+	select {
+	case <-open.stream.closed:
+	case <-time.After(time.Second):
+		t.Fatal("the walk retained native work")
+	}
+}
+
+func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = demandFieldRelationships
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := demandRecord(t, target.Target, "pod", "peer")
+	live := NewGraphLive(ctrl, nil)
+	root := graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
+	first, cancel := context.WithCancel(invocation.NewScope(invocation.KindWindow).Context(context.Background()))
+	second := invocation.NewScope(invocation.KindWindow).Context(context.Background())
+	canceled := demandRelated(first, live, root, "outgoing")
+	kept := demandRelated(second, live, root, "outgoing")
+	opens := [2]scriptedSourceOpen{sourceNextOpen(t, provider.scriptedSourceProvider), sourceNextOpen(t, provider.scriptedSourceProvider)}
+
+	cancel()
+	select {
+	case result := <-canceled:
+		require.Error(t, result.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the walk of the owner that went did not return")
+	}
+	var gone int
+	select {
+	case <-opens[0].stream.closed:
+		gone = 0
+	case <-opens[1].stream.closed:
+		gone = 1
+	case <-time.After(5 * time.Second):
+		t.Fatal("the walk of the owner that went kept its source")
+	}
+	remaining := opens[1-gone]
+	select {
+	case <-remaining.stream.closed:
+		t.Fatal("one owner going stopped the source of the other")
+	default:
+	}
+	demandSnapshot(remaining, record)
+	require.Len(t, demandRelatedDone(t, kept), 1)
+	select {
+	case <-remaining.stream.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the walk that ended kept its source")
+	}
+}
+
+func TestGraphLiveSaysWhichTypesThePluginRefusedToListAndWalksWhatItCan(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
+	provider.GetRelationshipsFunc = ownedByName
+	registerMockPlugin(ctrl, "p1", provider)
+	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
+	root := sourceTestRecord(peer.Target, "holder", "").Reference
+
+	answer, err := NewGraphLive(ctrl, nil).Neighbourhood(testInvocationContext(), graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: peer.Target.Route, Reference: &root}, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	})
+
+	require.NoError(t, err, "a type that the plugin refuses fails nothing: the walk goes on and says what it could not read")
+	require.Len(t, answer.Nodes, 1)
+	require.Empty(t, answer.Edges)
+	require.Equal(t, []graphquery.Unread{{Connection: "conn-1", Type: "native::Pod", Reason: graphquery.UnreadRefused}}, answer.Unread)
+}

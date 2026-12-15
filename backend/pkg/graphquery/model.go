@@ -182,6 +182,28 @@ type Coverage struct {
 	BeforeHistoryStart bool `json:"beforeHistoryStart"`
 	// Skipped lists the connections the read reached for and did not read, each with why: it is empty when every connection was read. It is never null.
 	Skipped []Skipped `json:"skipped"`
+	// Unread lists the types that can hold the relationships a neighbourhood asked for into its resource and that the connection is not reading, each with why: what such a
+	// type holds of the resource is missing from the answer, and nothing else in it says so. It is left out when there is none.
+	Unread []Unread `json:"unread,omitempty"`
+}
+
+// UnreadReason says why a type that can hold a relationship is not read: the word a window chooses its sentence from. They are the reasons of the connection's plan.
+type UnreadReason string
+
+// The reasons a type is not read. They are declared together, in one block of one file.
+const (
+	// UnreadPending means the type is not read yet, or not just now: ask again.
+	UnreadPending UnreadReason = "pending"
+	// UnreadRefused means the plugin refused to list the type for the connection: asking again does not help.
+	UnreadRefused UnreadReason = "refused"
+)
+
+// Unread is a type of a connection that can hold a relationship into the resource of a neighbourhood and is not read, and why. It names no scope: a type that is not read
+// is not read in any.
+type Unread struct {
+	Connection string       `json:"connection"`
+	Type       string       `json:"type"`
+	Reason     UnreadReason `json:"reason"`
 }
 
 // Page is what every answer that pages or says how far to trust it carries: the cursor of the next page, how far to trust the answer, which bound cut it and
@@ -337,6 +359,8 @@ const (
 	OriginStored Origin = "stored"
 	// OriginKeys means keys made the edge: Via says which rule joined which kind of key.
 	OriginKeys Origin = "keys"
+	// OriginLive means a walk of the connection read the edge as it is now: the history holds nothing of the connection, so the edge is not one it recorded.
+	OriginLive Origin = "live"
 )
 
 // Via says what joined the two ends of an edge that keys made. Only the deltas of a watch of a neighbourhood that follows links return an edge of that origin yet, and they

@@ -31,6 +31,7 @@ const (
 	parityNotConnected       = "UNAVAILABLE: The connection is not connected."
 	parityNotReadNow         = "UNAVAILABLE: The history of this kind is not being read just now."
 	parityNeverRecorded      = "NOT_FOUND: No history is recorded for this connection."
+	parityNotRecorded        = "UNAVAILABLE: No history is recorded for connection "
 	parityNothingFound       = "NOT_FOUND: No history was found for this request."
 	parityBindingFails       = "RESET_REQUIRED: Reference authority is not current for this route."
 	parityRefusedKind        = "FORBIDDEN"
@@ -219,10 +220,8 @@ func paritySituations() map[string]paritySituation {
 				rig.stopped(t, reachRestricted)
 				return rig, reachRestricted, nil
 			},
-			expected: everyRead(parityNeverRecorded, map[string]string{
-				parityHistory: parityNotReadNow, parityNeighbourhood: parityNotReadNow, parityChanges: parityNotReadNow, parityHistoryOfANode: parityNotReadNow,
-				parityActionRuns: parityNotReadNow,
-			}),
+			// The history holds nothing of it: every read of it is told so, with the connection named, whatever kind it is about.
+			expected: everyRead(parityNotRecorded+reachRestricted+".", map[string]string{parityHistoryOfASecret: parityNotRecorded + reachRestricted + "."}),
 		},
 		"a connection that lists the pods and not the nodes": {
 			build: func(t *testing.T, realm invocation.ContextScope) (*reachRig, string, []resourcev2.ScopeEntry) {

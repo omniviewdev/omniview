@@ -29,7 +29,7 @@ func TestGraphHistoryAConnectionWhoseCatalogChangedReadsNothingUntilItIsPlannedA
 
 	require.True(t, held.revisionChanged(revision+"-newer"), "a session read a catalog of another revision")
 	_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
-	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "the plan is outdated, and no new one has taken its place: the sources observe nothing")
+	assert.Equal(t, "UNAVAILABLE", codeOf(t, err), "the plan is outdated, and no new one has taken its place: the sources observe nothing, and no history is recorded for the connection")
 
 	rig.ingest.SettingsChanged()
 	require.Eventually(t, func() bool {
