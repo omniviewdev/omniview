@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,8 +76,9 @@ func newStateRigWith(t testing.TB, clock ingestClock) *stateRig {
 		return nil
 	}))
 	rig.policy = access.New(rig.ingest)
-	rig.hub = newGraphHub(history, rig.admissionOf(invocation.NewScope(invocation.KindHost)), rig.policy, rig.registry)
+	rig.hub = newGraphHub(history, rig.admissionOf(invocation.NewScope(invocation.KindHost)), rig.policy, rig.registry, nil)
 	rig.state = rig.ingest.watchFeed().state
+	rig.state.counted()
 	// The first commit of an environment says more than a commit does (see TestGraphWatchStateTheFirstCommitOfAnEnvironmentSaysThatInfoChanged): the tests that are about commits
 	// begin with env-1 written to, as a host that has run a while is.
 	rig.state.written["env-1"] = struct{}{}
@@ -223,11 +225,7 @@ func (r *stateRig) pass() {
 // the registry applies together with, or after, everything the feed told it before, and the first nudge of a watch goes at once.
 func (r *stateRig) flush() {
 	r.t.Helper()
-	for range 2 {
-		turns := r.state.turns.Load()
-		r.state.wakeUp()
-		r.eventually(func() bool { return r.state.turns.Load() > turns })
-	}
+	r.state.barrier(r.t)
 	r.flushes++
 	name := fmt.Sprintf("flush-%d", r.flushes)
 	watched := r.follow(r.a, name, false)
@@ -247,7 +245,7 @@ func followEveryConnection(t testing.TB, ingest *GraphIngest, settings GraphHist
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	admission := NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), settings, ingest, logging.NewNop())
 	policy := access.New(ingest)
-	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil), policy)
+	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil, nil), policy)
 	_, err := service.Watch(context.Background(), GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "", Connection: ""}, Load: "load", Replaces: "", Cursor: ""})
 	require.NoError(t, err)
 	return ingest.watchFeed().state
@@ -563,5 +561,32 @@ func TestGraphWatchStateAWatchNamesAConnectionAndALoad(t *testing.T) {
 		} else {
 			assert.Error(t, err, name)
 		}
+	}
+}
+
+// turnClock counts the times the pump of the feed reads the time, which it does once at the start of each turn, so that a test can tell that a turn began after it woke the pump.
+type turnClock struct {
+	ingestClock
+	turns atomic.Uint64
+}
+
+func (c *turnClock) Now() time.Time {
+	c.turns.Add(1)
+	return c.ingestClock.Now()
+}
+
+// counted puts a clock that counts the turns of the pump in the place of the feed's own. It is called before the pump starts, which is with the first state watch.
+func (s *graphWatchState) counted() { s.clock = &turnClock{ingestClock: s.clock} }
+
+// barrier returns when every poke that was made before it has been compared and told to the registry: the pump is woken twice, and each time the test waits for a turn that began after the wake;
+// the second turn begins only when the first, which began after the pokes, has ended.
+func (s *graphWatchState) barrier(t testing.TB) {
+	t.Helper()
+	counter, counting := s.clock.(*turnClock)
+	require.True(t, counting, "the feed's clock counts turns")
+	for range 2 {
+		turns := counter.turns.Load()
+		s.wakeUp()
+		require.Eventually(t, func() bool { return counter.turns.Load() > turns }, 10*time.Second, time.Millisecond)
 	}
 }

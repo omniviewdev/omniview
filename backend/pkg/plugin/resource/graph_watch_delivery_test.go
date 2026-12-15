@@ -100,11 +100,7 @@ func deliveryRows() []deliveryRow {
 func (r *watchHostRig) settle(t *testing.T) {
 	t.Helper()
 	feed := r.ingest.watchFeed()
-	for range 2 {
-		turns := feed.state.turns.Load()
-		feed.state.wakeUp()
-		require.Eventually(t, func() bool { return feed.state.turns.Load() > turns }, 10*time.Second, time.Millisecond)
-	}
+	feed.state.barrier(t)
 	r.flushes++
 	name := "flush-" + string(rune('a'+r.flushes))
 	watched, err := r.a.service.Watch(r.a.ctx, GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "p1", Connection: name}, Load: name, Replaces: "", Cursor: ""})
@@ -145,6 +141,7 @@ func TestGraphWatchNoWindowIsToldMoreThanTheOldSignalToldIt(t *testing.T) {
 	rig := newWatchHostRig(t)
 	// The environments were written to before: only the row about the first commit says otherwise.
 	state := rig.ingest.watchFeed().state
+	state.counted()
 	state.mu.Lock()
 	state.written[rig.busy], state.written[rig.quiet] = struct{}{}, struct{}{}
 	state.mu.Unlock()

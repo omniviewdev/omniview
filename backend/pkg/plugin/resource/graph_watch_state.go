@@ -98,10 +98,8 @@ type graphWatchState struct {
 	dirtyAll atomic.Bool
 	// epoch changes when what Info says of every connection changes at once: the history's promptness, its failure, its start.
 	epoch atomic.Uint64
-	// passes counts the comparisons of the state of the host that the pump made: the cost of the feed when something pokes it often. turns counts the times the pump looked at what it had to
-	// compare, whether or not it found anything.
+	// passes counts the comparisons of the state of the host that the pump made: the cost of the feed when something pokes it often.
 	passes atomic.Uint64
-	turns  atomic.Uint64
 
 	mu    sync.Mutex
 	conns map[ingestConnectionKey]*stateConn
@@ -115,7 +113,7 @@ type graphWatchState struct {
 func newGraphWatchState(g *GraphIngest, upkeep *graphquery.Upkeep, clock ingestClock) *graphWatchState {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &graphWatchState{
-		g: g, upkeep: upkeep, clock: clock, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, dirtyAll: atomic.Bool{}, epoch: atomic.Uint64{}, passes: atomic.Uint64{}, turns: atomic.Uint64{},
+		g: g, upkeep: upkeep, clock: clock, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, dirtyAll: atomic.Bool{}, epoch: atomic.Uint64{}, passes: atomic.Uint64{},
 		mu: sync.Mutex{}, conns: make(map[ingestConnectionKey]*stateConn), started: false, written: make(map[graphhistory.Environment]struct{}),
 	}
 }
@@ -357,7 +355,6 @@ func (s *graphWatchState) run() {
 		if at := now.Add(wait); wait > 0 && (due == nil || at.Before(deadline)) {
 			due, deadline = s.clock.After(wait), at
 		}
-		s.turns.Add(1)
 		select {
 		case <-s.ctx.Done():
 			return
