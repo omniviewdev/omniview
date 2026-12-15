@@ -519,6 +519,7 @@ export type GraphActionRun = {
 export type GraphActionRunsResult = {
     readonly runs: GraphActionRun[];
     readonly next: string;
+    readonly skipped: readonly GraphHistorySkipped[];
 };
 
 // @public
@@ -547,6 +548,7 @@ export type GraphHistoryCoverage = {
     readonly unobservedTotal: number;
     readonly historyStart: GraphHistoryInstant;
     readonly beforeHistoryStart: boolean;
+    readonly skipped: readonly GraphHistorySkipped[];
 };
 
 // @public (undocumented)
@@ -2148,6 +2150,10 @@ export type VisualStyle = {
 
 // @public
 export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+// Warnings were encountered during analysis:
+//
+// dist/ui-v2/resource/v2/graph-history.d.ts:279:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 
