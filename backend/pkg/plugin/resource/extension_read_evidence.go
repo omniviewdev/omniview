@@ -8,7 +8,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -190,7 +189,7 @@ func (e *relatedEvidence) citation(ref resourcev2.ResourceReference) (*evidenceF
 		ref.Address.Authority != f.target.Authority || !inRelatedScope(ref, f.target) || resourcev2.ValidateAddress(ref.Address, f.descriptor.IdentityDimensions) != nil {
 		return nil, "", false
 	}
-	key, err := registry.CanonicalAddressKey(ref.Address)
+	key, err := resourcev2.AddressKey(ref.Address)
 	return f, key, err == nil
 }
 

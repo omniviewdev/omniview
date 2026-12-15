@@ -67,6 +67,24 @@ Nothing stored holds a kind, so nothing in an install needs to change or is rese
   life of the process.
 - Activity records are not touched: they hold the actor kinds `you` and `agent`. The relay's audit events carry no kind.
 
+## Resource identity (G1)
+
+### The address key is the SDK's (G1)
+
+`registry.CanonicalAddressKey` is `resourcev2.AddressKey` (`github.com/omniviewdev/plugin-sdk/pkg/resource/v2`, since v0.44.0). The function is the same one moved, byte for
+byte: the key is the JSON array `["omniview.address.v1", provider, authority, type, [[dimension, value], ...], id]` with the scope sorted by dimension, no HTML escaping and
+no trailing newline, and an invalid address has no key. The SDK keeps the golden file of its bytes (`pkg/resource/v2/testdata/address_key.json`) and the constant
+`resourcev2.AddressKeyVersion` (`"omniview.address.v1"`), and the host no longer keeps either. A caller calls `resourcev2.AddressKey(address)`.
+
+| Before                                          | Now                                                          |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `registry.CanonicalAddressKey(address)`         | `resourcev2.AddressKey(address)`                             |
+| `"omniview.address.v1"` written out in the host | `resourcev2.AddressKeyVersion`                               |
+| none                                            | `resourcev2.Part` and `resourcev2.Subject` (SDK, v0.44.0)    |
+
+Nothing stored changes, since the bytes are the same: a key that a store wrote before is the key it computes now, and no history, pin, selection, layout or action run needs a
+migration or a reset. The host pins plugin SDK v0.44.0, and `devsdk.FloorVersion` is `v0.44.0` with it, so a development workspace admits plugins from v0.44.0 on.
+
 ## The graph history seam, version 2 (G3)
 
 This lists what changed in `backend/pkg/graphhistory` (the seam) and `backend/pkg/graphhistory/graphhistorytest` (the kit and its reference), for

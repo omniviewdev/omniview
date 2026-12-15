@@ -16,7 +16,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -375,7 +374,7 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 		{Record: resourcev2.CompactSourceRecord(sourceTestRecord(owners.request.Target, "web", "d1"))},
 	}}})
 	sourceSend(owners.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	key, err := registry.CanonicalAddressKey(pod.Record.Reference.Address)
+	key, err := resourcev2.AddressKey(pod.Record.Reference.Address)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		style := engine.Visual(derived.ResourceKeyPrefix + key)

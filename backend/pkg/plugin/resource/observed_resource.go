@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -110,7 +109,7 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 	}
 	principal, _ := invocation.FromContext(ctx)
 	owner := principal.Principal().Owner()
-	key, err := registry.CanonicalAddressKey(reference.Address)
+	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -8,7 +8,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -208,7 +207,7 @@ type graphOutputAdmission struct {
 }
 
 func (a *graphOutputAdmission) node(node graph.GraphNode) error {
-	key, err := registry.CanonicalAddressKey(node.Reference.Address)
+	key, err := resourcev2.AddressKey(node.Reference.Address)
 	if err != nil {
 		return err
 	}

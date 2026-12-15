@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -147,7 +146,7 @@ func NewFactSet(derived *resourcev2.DerivedFacts, authorities LinkAuthorities) (
 			if bound := linkAuthority(authorities, &link.Target.Address); bound != link.Target.Address.Authority {
 				target.Authority = bound
 			}
-			key, err := registry.CanonicalAddressKey(target)
+			key, err := resourcev2.AddressKey(target)
 			if err != nil {
 				return nil, err
 			}

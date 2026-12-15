@@ -9,7 +9,6 @@ import (
 	"unsafe"
 
 	"github.com/google/uuid"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -66,7 +65,7 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	return &sourceView{session: s, ctrl: s.coordinator.ctrl, transientLedger: &s.viewTransientLedger, id: id, owner: owner, targetID: targetID, wake: make(chan struct{}, 1)}
 }
 func sourceReferenceKey(ref resourcev2.ResourceReference) (string, error) {
-	return registry.CanonicalAddressKey(ref.Address)
+	return resourcev2.AddressKey(ref.Address)
 }
 func (v *sourceView) signal() {
 	select {

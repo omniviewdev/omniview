@@ -11,7 +11,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -399,7 +398,7 @@ func (s *GraphHistoryService) resourceOf(ctx context.Context, call *graphHistory
 	if _, err := s.admitReference(ctx, call.operation, location.PluginID, location.Route, location.Reference); err != nil {
 		return GraphHistoryResource{}, err
 	}
-	addressKey, err := registry.CanonicalAddressKey(location.Reference.Address)
+	addressKey, err := resourcev2.AddressKey(location.Reference.Address)
 	if err != nil {
 		return GraphHistoryResource{}, err
 	}

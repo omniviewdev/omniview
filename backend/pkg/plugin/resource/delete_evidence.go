@@ -8,7 +8,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -206,7 +205,7 @@ func (c *controller) addDeleteDependent(ctx context.Context, source actionCatalo
 	if reference.Incarnation == nil && uid != "" {
 		reference.Incarnation = new(uid)
 	}
-	key, err := registry.CanonicalAddressKey(reference.Address)
+	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil || reference.Incarnation == nil {
 		preview.limited = true
 		return true

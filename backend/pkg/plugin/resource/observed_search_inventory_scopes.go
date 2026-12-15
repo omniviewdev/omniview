@@ -143,7 +143,7 @@ func decodeInventoryAddress(identity string) (resourcev2.ResourceAddress, bool) 
 	var version string
 	var pairs [][2]string
 	tuple := [6]any{&version, &address.Provider, &address.Authority, &address.Type, &pairs, &address.ID}
-	if err := json.Unmarshal([]byte(identity), &tuple); err != nil || version != "omniview.address.v1" {
+	if err := json.Unmarshal([]byte(identity), &tuple); err != nil || version != resourcev2.AddressKeyVersion {
 		var empty resourcev2.ResourceAddress
 		return empty, false
 	}

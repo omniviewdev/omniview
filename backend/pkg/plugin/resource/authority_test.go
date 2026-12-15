@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -160,29 +159,6 @@ func TestAuthorityRejectsMalformedHintsAndRoutesWithoutMutation(t *testing.T) {
 	require.Error(t, err)
 	_, err = resolver.ObserveCatalog("p", string([]byte{0xff}), valid)
 	require.Error(t, err)
-}
-
-func TestAuthorityCanonicalAddressOpaqueTuple(t *testing.T) {
-	address := resourcev2.ResourceAddress{Provider: "p/雪", Authority: "a/b", Type: "group/type", ID: "opaque/id<>&\u2028\u2029\"\\\n", Scope: []resourcev2.ScopeEntry{{Dimension: "雪", Value: "x/y"}, {Dimension: "a", Value: "é"}}}
-	key, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Equal(t, `["omniview.address.v1","p/雪","a/b","group/type",[["a","é"],["雪","x/y"]],"opaque/id<>&\u2028\u2029\"\\\n"]`, key)
-	require.Equal(t, "雪", address.Scope[0].Dimension)
-	address.Scope[0], address.Scope[1] = address.Scope[1], address.Scope[0]
-	reordered, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Equal(t, key, reordered)
-	address.ID = strings.ReplaceAll(address.ID, "/", "//")
-	different, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.NotEqual(t, key, different)
-	address.Scope = append(address.Scope, address.Scope[0])
-	_, err = registry.CanonicalAddressKey(address)
-	require.Error(t, err)
-	address.Scope = nil
-	empty, err := registry.CanonicalAddressKey(address)
-	require.NoError(t, err)
-	require.Contains(t, empty, `,[],`)
 }
 
 func TestAuthorityStoreRejectsUntrustedDiskState(t *testing.T) {
