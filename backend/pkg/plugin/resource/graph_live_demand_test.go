@@ -117,7 +117,7 @@ func TestGraphLiveWalkSharesThePersonsSessionWithAnotherWindowsViewAndLeavingKee
 	demandSnapshot(open, record)
 	require.NoError(t, ctrl.SyncSourceView(bctx, "p1", view.ViewID))
 
-	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	require.Len(t, demandRelatedDone(t, done), 1)
 	require.Empty(t, provider.opens, "the walk of one window reads the session of the person: no second upstream opens")
 	ctrl.sources.mu.Lock()
