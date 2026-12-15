@@ -47,6 +47,19 @@ Rename-Item -LiteralPath $exe -NewName (Split-Path -Leaf $aside)
 Move-Item -LiteralPath (Join-Path $staging 'Omniview.exe') -Destination $exe
 if ((Hash $exe) -ne $expected -or -not (Test-Path -LiteralPath $aside)) { Fail 'the updater-style swap did not take place' }
 
+# An uninstall while Omniview.exe is in use must leave everything in place. _?= runs the
+# uninstaller in place instead of from a %TEMP% copy, so -Wait and ExitCode are its own.
+$lock = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+try {
+  $run = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$dir" -Wait -PassThru
+} finally {
+  $lock.Dispose()
+}
+if ($run.ExitCode -ne 67) { Fail "the uninstaller exited with $($run.ExitCode) while Omniview.exe was in use, expected 67" }
+foreach ($path in $exe, $aside, $uninstaller, $key, $shortcut) {
+  if (-not (Test-Path -LiteralPath $path)) { Fail "$path was removed by an uninstall that should have stopped" }
+}
+
 $run = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
 if ($run.ExitCode -ne 0) { Fail "the uninstaller exited with $($run.ExitCode)" }
 # The uninstaller copies itself to %TEMP% and returns at once; wait for the copy's work.
