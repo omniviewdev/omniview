@@ -8,6 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -21,7 +22,7 @@ const (
 )
 
 // Actor is the host's attribution for an action. The session label is display
-// text only; activity views do not expose the full MCP session identifier.
+// text only; activity views do not expose the full session or grant ID.
 type Actor struct {
 	Kind         string `json:"kind"`
 	SessionLabel string `json:"sessionLabel,omitempty"`
@@ -31,6 +32,7 @@ type Actor struct {
 type Record struct {
 	sdk.Record
 	Actor           *Actor                       `json:"actor,omitempty"`
+	Origin          *access.Origin               `json:"origin,omitempty"`
 	RetryRootID     string                       `json:"retryRootId,omitempty"`
 	Attempt         uint32                       `json:"attempt,omitempty"`
 	RetryEligible   bool                         `json:"retryEligible,omitempty"`

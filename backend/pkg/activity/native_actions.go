@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -34,17 +35,17 @@ func (m *storedNativeAction) isBatch() bool {
 
 // BeginUserActionAttempt admits an independently tracked native user action.
 // retryOf is empty for a first attempt, or names the last retryable attempt.
-func (s *Service) BeginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, retryOf string) (sdk.Record, error) {
-	return s.beginUserActionAttempt(owner, spec, pin, nil, retryOf)
+func (s *Service) BeginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, retryOf string, origin *access.Origin) (sdk.Record, error) {
+	return s.beginUserActionAttempt(owner, spec, pin, nil, retryOf, origin)
 }
 
 // BeginUserTypeActionAttempt pins the query target without inventing a resource
 // reference or storing the action's input.
-func (s *Service) BeginUserTypeActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target resourcev2.TypeActionTarget, retryOf string) (sdk.Record, error) {
-	return s.beginUserActionAttempt(owner, spec, pin, &target, retryOf)
+func (s *Service) BeginUserTypeActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target resourcev2.TypeActionTarget, retryOf string, origin *access.Origin) (sdk.Record, error) {
+	return s.beginUserActionAttempt(owner, spec, pin, &target, retryOf, origin)
 }
 
-func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target *resourcev2.TypeActionTarget, retryOf string) (sdk.Record, error) {
+func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target *resourcev2.TypeActionTarget, retryOf string, origin *access.Origin) (sdk.Record, error) {
 	if !strings.HasPrefix(owner, "native:") || spec.ParentID != "" {
 		return sdk.Record{}, errors.New("action attempt requires a native owner and no parent")
 	}
@@ -76,7 +77,7 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 		}
 	}
 	current := storedRecord{
-		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""},
+		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""}, Origin: cloneOrigin(origin),
 		NativeAction: &storedNativeAction{
 			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		},
@@ -249,7 +250,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 	actor := &storedActor{Kind: actorYou, SessionID: ""}
 	staged := make([]storedRecord, count)
 	staged[0] = storedRecord{
-		Record: root, Owner: owner, Actor: actor,
+		Record: root, Owner: owner, Actor: actor, Origin: nil,
 		NativeAction: &storedNativeAction{
 			RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: len(children), BatchChild: false, BatchSkipped: false,
 		},
@@ -269,7 +270,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
 		}
 		r.ParentID = root.ID
-		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, NativeAction: childMetadata}
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: nil, NativeAction: childMetadata}
 	}
 	var pending [maxActionBatchChildren + 1]*storedRecord
 	for i := range staged {

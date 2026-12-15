@@ -256,6 +256,18 @@ type HistoryResult struct {
 	Versions []Version `json:"versions"`
 }
 
+// ActionOrigin identifies the finding behind a fix or rollback. Only the full view includes
+// EvidenceHash. OfRun names the earlier run in the same view as the rollback.
+type ActionOrigin struct {
+	Kind         string `json:"kind"`
+	CheckID      string `json:"checkID"`
+	CheckVersion string `json:"checkVersion"`
+	FindingID    string `json:"findingID"`
+	FixID        string `json:"fixID"`
+	EvidenceHash string `json:"evidenceHash,omitempty"`
+	OfRun        string `json:"ofRun,omitempty"`
+}
+
 // ActionRun describes a run only in relation to the requested incarnation.
 type ActionRun struct {
 	// RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
@@ -263,17 +275,18 @@ type ActionRun struct {
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
-	// SessionLabel is the short label of the agent session that made the run, and empty for a person. It is empty for a caller that is not an authenticated
+	// SessionLabel is the short label of the agent session or automation grant, and empty for a person. It is empty for a caller that is not an authenticated
 	// window of the host.
 	SessionLabel string `json:"sessionLabel"`
 	// ParamsHash is a keyed digest of the parameters of the run. It is empty for a caller that is not an authenticated window of the host.
-	ParamsHash  string  `json:"paramsHash"`
-	Started     Instant `json:"started"`
-	Finished    Instant `json:"finished"`
-	Outcome     string  `json:"outcome"`
-	Role        string  `json:"role"`
-	Disposition string  `json:"disposition"`
-	Incomplete  bool    `json:"incomplete"`
+	ParamsHash  string        `json:"paramsHash"`
+	Origin      *ActionOrigin `json:"origin,omitempty"`
+	Started     Instant       `json:"started"`
+	Finished    Instant       `json:"finished"`
+	Outcome     string        `json:"outcome"`
+	Role        string        `json:"role"`
+	Disposition string        `json:"disposition"`
+	Incomplete  bool          `json:"incomplete"`
 }
 
 // ActionRunsResult is a page of action runs at the requested incarnation, newest first.

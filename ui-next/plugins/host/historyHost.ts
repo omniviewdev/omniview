@@ -96,12 +96,15 @@ const COVERAGE = ['units', 'type', 'from', 'to'] as const;
 const FIND = ['scope', 'prefix', 'at', 'limit', 'cursor', 'includeRemoved'] as const;
 
 /**
- * The runs of actions a plugin's page is given: the same runs, without who made them or with what. The window of the host is told the label of the agent session that made a run and the digest of its parameters, for a person at
- * the window; a plugin's page is told neither, so the handle keeps the members of a run that the contract names and says no session. A member the host adds to a run later is not passed on until the contract names it.
+ * A plugin page sees the reason for a run, but no session or grant label, hashes, or ID of a
+ * different run. Select fields explicitly so later additions stay private by default.
  */
 function untold(answer: GraphActionRunsResult): GraphActionRunsResult {
   return {
-    runs: answer.runs.map(({ runID, actionID, actorKind, started, finished, outcome, role, disposition, incomplete }) => ({ runID, actionID, actorKind, sessionLabel: '', started, finished, outcome, role, disposition, incomplete })),
+    runs: answer.runs.map(({ runID, actionID, actorKind, origin, started, finished, outcome, role, disposition, incomplete }) => ({
+      runID, actionID, actorKind, sessionLabel: '', started, finished, outcome, role, disposition, incomplete,
+      ...(origin === undefined ? {} : { origin: pick(origin, ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID']) }),
+    })),
     next: answer.next,
     skipped: answer.skipped,
   };

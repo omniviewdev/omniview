@@ -439,6 +439,9 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if !ok || !request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "Batch confirmation requires an admitted native window.")
 	}
+	if originOf(ctx) != nil {
+		return nil, nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch cannot have a run origin.")
+	}
 	target := request.Target()
 	if confirmation.Target.Provider != target.Provider || confirmation.Target.Connection != target.Connection ||
 		confirmation.Target.ResourceType != target.ResourceType {

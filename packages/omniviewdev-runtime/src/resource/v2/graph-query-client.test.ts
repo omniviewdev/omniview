@@ -105,7 +105,7 @@ describe('what a window is sent', () => {
     const runs = golden('actionRuns.json');
     readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'));
     for (const run of runs.runs as unknown[]) {
-      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), [], ['paramsHash']);
+      readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), keysOf<GraphActionRun>('origin'), ['paramsHash']);
     }
   });
 

@@ -45,6 +45,10 @@ func agentRecording(ctx context.Context) Recording {
 // Begin takes host-bound confirmation metadata, not tool inputs. Reads are
 // quiet. A known non-read group can reuse its row at the exact dispatch gate.
 func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ context.Context, _ *AgentRun, retErr error) {
+	origin := originOf(ctx)
+	if err := validateRunOrigin(origin, sdkaction.Effect(req.Effect)); err != nil {
+		return ctx, nil, err
+	}
 	if req.Effect == string(sdkaction.EffectRead) {
 		return ctx, nil, nil
 	}
@@ -61,7 +65,7 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		owner = nativeActionOwnerPrefix + "agent"
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
-	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.Target.Action, req.MCPName), req.SessionID)
+	started, err := r.service.BeginAgentTask(owner, source, agentOperationTitle(req.Target.Action, req.MCPName), req.SessionID, origin)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -74,6 +78,7 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		ownedRecording:   newOwnedRecording(r.service, owner, started),
 		history:          r.history,
 		sessionLabel:     label,
+		origin:           origin,
 		traceStageFilter: r.traceStageFilter,
 		finished:         false,
 		finishErr:        nil,
@@ -115,6 +120,7 @@ type AgentRun struct {
 	ownedRecording
 	history          *keyedRunHistory
 	sessionLabel     string
+	origin           *access.Origin
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
@@ -140,6 +146,7 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 	defer endActionStage(span, nil)
 	var evidence RunStart
 	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
+	evidence.Origin = r.origin
 	observer := history.bind(ctx, started, evidence)
 	if span != nil {
 		span.SetAttributes(attribute.Bool("graph_bound", observer != nil))

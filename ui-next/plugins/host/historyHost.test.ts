@@ -378,6 +378,19 @@ describe('a read of a resource', () => {
     });
   });
 
+  it('shows a rollback to the page without its grant, evidence hash or the other run ID', async () => {
+    const window = made();
+    const read = must(window.handle()).actionRuns?.({ reference: { ...reference(), incarnation: 'uid' } });
+    await flush();
+    const reason = { kind: 'rollback', checkID: 'fixture-check', checkVersion: '1', findingID: 'issue', fixID: 'repair' };
+    const origin = { ...reason, evidenceHash: 'b'.repeat(64), ofRun: 'prior', extra: 'private' };
+    const row = { runID: 'r2', actionID: 'undo', actorKind: 'automation', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false };
+    const answer = { runs: [{ ...row, sessionLabel: 'grant-00', origin }], next: '', skipped: [] };
+    window.asked[0]?.answer.resolve(answer as never);
+    expect(await read).toStrictEqual({ runs: [{ ...row, sessionLabel: '', origin: reason }], next: '', skipped: [] });
+    expect(answer.runs[0]?.origin.ofRun).toBe('prior');
+  });
+
   it('makes no call when the signal is aborted already, and listens to a signal no longer once the call has answered', async () => {
     const window = made();
     const handle = must(window.handle());

@@ -8,6 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -70,19 +71,23 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, err
 	}
 	caller, ok := invocation.FromContext(ctx)
-	user := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindWindow
-	automation := ok && caller.OwnedBy(ctx) && caller.Principal().Kind() == invocation.KindAutomation
+	owned := ok && caller.OwnedBy(ctx)
+	user := owned && caller.Principal().Kind() == invocation.KindWindow
+	automation := owned && caller.Principal().Kind() == invocation.KindAutomation
+	origin := originOf(ctx)
 	retryOf := retryAction(ctx)
+	var grantID string
 	var started sdkactivity.Record
 	var err error
 	switch {
 	case retryOf != "" && !user:
 		return nil, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
 	case user:
-		started, err = r.beginUserAttempt(owner, spec, &input, retryOf)
+		started, err = r.beginUserAttempt(owner, spec, &input, retryOf, origin)
 	case automation:
 		// The runs of a grant leave the last of the plugin's active tasks to the person, and are refused with the limit class, not as a failure of the provider.
-		started, err = r.service.BeginAutomationTask(owner, spec)
+		grantID, _, _ = caller.Principal().Grant()
+		started, err = r.service.BeginAutomationTask(owner, spec, grantID, origin)
 		if errors.Is(err, hostactivity.ErrLimit) {
 			err = tooManyActions()
 		}
@@ -97,26 +102,30 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic = diagnostic
-	if user && r.history != nil {
-		var retryRoot string
-		if retryOf != "" {
-			retryRoot = r.service.OwnedActionRetryRoot(owner, started.ID)
-		}
+	if (user || automation) && r.history != nil {
 		var evidence RunStart
-		evidence.PluginID, evidence.ActorKind, evidence.RetryOf, evidence.Request = plugin, runActorPerson, retryRoot, input
+		evidence.PluginID, evidence.Request, evidence.Origin = plugin, input, origin
+		if automation {
+			evidence.ActorKind, evidence.SessionLabel = runActorAutomation, grantID[:8]
+		} else {
+			evidence.ActorKind = runActorPerson
+			if retryOf != "" {
+				evidence.RetryOf = r.service.OwnedActionRetryRoot(owner, started.ID)
+			}
+		}
 		recording.observer = r.history.bind(recordCtx, started, evidence)
 	}
 	return recording, nil
 }
 
-func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, input *resourcev2.ActionRequest, retryOf string) (sdkactivity.Record, error) {
+func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, input *resourcev2.ActionRequest, retryOf string, origin *access.Origin) (sdkactivity.Record, error) {
 	descriptor := input.ExpectedDescriptor
 	if descriptor == nil {
 		if retryOf != "" {
 			return sdkactivity.Record{}, hostactivity.ErrActionRetryUnavailable
 		}
 		// A host-owned operation such as a raw mutation has no advertised action.
-		return r.service.BeginUserActionTask(owner, spec)
+		return r.service.BeginUserActionTask(owner, spec, origin)
 	}
 	if descriptor.ID != input.Action || descriptor.Scope != input.Scope() {
 		return sdkactivity.Record{}, actionProtocolError("The admitted action does not match its recording.")
@@ -130,10 +139,10 @@ func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, i
 		Effect: descriptor.Effect, Scope: string(descriptor.Scope), Digest: digest,
 	}
 	if input.TypeTarget != nil {
-		return r.service.BeginUserTypeActionAttempt(owner, spec, pin, *input.TypeTarget, retryOf)
+		return r.service.BeginUserTypeActionAttempt(owner, spec, pin, *input.TypeTarget, retryOf, origin)
 	}
 	spec.Source.Resource = recordedInstance(spec.Source.PluginID, input)
-	return r.service.BeginUserActionAttempt(owner, spec, pin, retryOf)
+	return r.service.BeginUserActionAttempt(owner, spec, pin, retryOf, origin)
 }
 
 func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (_ Recording, _ []Recording, retErr error) {

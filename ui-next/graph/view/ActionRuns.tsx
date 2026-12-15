@@ -18,7 +18,7 @@ function rowOf(run: GraphActionRun, say: Say): ListRow {
     title: <Text selectable data-ov-prose="data">{run.actionID}</Text>,
     detail: (
       <span className={styles.actionFacts}>
-        <span>{run.actorKind === 'agent' ? words.agent(run.sessionLabel) : words.person}</span>
+        <span>{run.actorKind === 'person' ? words.person : words[run.actorKind](run.sessionLabel)}</span>
         <span>{words.finished(say.moment(run.finished))}</span>
         <Chip size="small" tone={uncertain ? 'warning' : 'neutral'}>{relation}</Chip>
         {run.incomplete ? <Chip size="small" tone="warning">{words.incomplete}</Chip> : null}

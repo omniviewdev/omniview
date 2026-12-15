@@ -1,3 +1,4 @@
+import type { ActionOrigin } from '../../action/types';
 import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 
 // What the host's graph history answers: how the resources of a connection, and the relationships between them, changed
@@ -302,9 +303,11 @@ export type GraphActionRun = {
   /** Names the run as a row of a list: the identifier of the host's record of it for an authenticated window of the host, and for every other caller a keyed digest of that, the same for the same run in every read. Never a key to look the run up by. */
   readonly runID: string;
   readonly actionID: string;
-  readonly actorKind: 'person' | 'agent';
-  /** An eight-character agent session label, or empty for a person. */
+  readonly actorKind: 'person' | 'agent' | 'automation';
+  /** An eight-character session or grant label, empty for a person or in a trimmed view. */
   readonly sessionLabel: string;
+  /** Only the full view includes the evidence hash. A plugin page receives neither hash nor prior run ID. */
+  readonly origin?: ActionOrigin & { readonly evidenceHash?: string };
   readonly started: GraphHistoryInstant;
   readonly finished: GraphHistoryInstant;
   readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'denied' | 'unknown' | 'skipped';

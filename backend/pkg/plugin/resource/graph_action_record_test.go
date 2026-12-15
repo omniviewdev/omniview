@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -116,6 +117,7 @@ func TestGraphActionRunKeepsAcceptedReceiptsAcrossRetirement(t *testing.T) {
 	assert.True(t, run.Incomplete)
 	assert.Equal(t, "agent", run.ActorKind)
 	assert.Equal(t, "a1b2c3d4", run.SessionLabel)
+	assert.Nil(t, run.Origin)
 	assert.Equal(t, graphhistory.InstantOf(start.Started), run.Started)
 	assert.Equal(t, graphhistory.InstantOf(start.Started.Add(time.Hour)), run.Admitted)
 	assert.Equal(t, "first", run.RetryOf)
@@ -241,6 +243,9 @@ func TestGraphActionRunRecordsCallerCancellationWithCurrentNativeProof(t *testin
 	runs, _ := rig.sink.actions()
 	require.Len(t, runs, 1)
 	assert.Equal(t, "cancelled", runs[0].Outcome)
+	assert.Equal(t, "person", runs[0].ActorKind)
+	assert.Empty(t, runs[0].SessionLabel)
+	assert.Nil(t, runs[0].Origin)
 	assert.False(t, runs[0].Incomplete, "cancellation alone does not prove missing receipts")
 	require.Len(t, runs[0].Links, 1)
 	assert.Equal(t, "worker-uid", runs[0].Links[0].Incarnation)
@@ -449,7 +454,15 @@ func TestGraphActionRunBoundsReceiptCountAndEscapedBytes(t *testing.T) {
 func TestGraphActionRunBuiltToTheByteBoundFitsOnceTheSinkHasStampedIt(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	node, _ := actionGraphSources(t, rig)
-	observer := rig.ingest.BindActionRun(t.Context(), actionGraphStart(rig, node.request.Target, "to-the-bound"))
+	start := actionGraphStart(rig, node.request.Target, "to-the-bound")
+	start.ActorKind, start.SessionLabel = "automation", "grant-00"
+	origin := access.Origin{
+		Kind: "fix", CheckID: "fixture-check", CheckVersion: "1", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("a", 64),
+	}
+	start.Origin = new(origin)
+	observer := rig.ingest.BindActionRun(t.Context(), start)
+	start.Origin.CheckID = "changed after admission"
 	require.NotNil(t, observer)
 	built, ok := observer.(*graphActionRun)
 	require.True(t, ok)
@@ -507,6 +520,9 @@ func TestGraphActionRunBuiltToTheByteBoundFitsOnceTheSinkHasStampedIt(t *testing
 	runs, _ := rig.sink.actions()
 	require.Len(t, runs, 1, "a sink that stamps the run keeps a run that was built to the bound")
 	stamped := runs[0]
+	assert.Equal(t, "automation", stamped.ActorKind)
+	assert.Equal(t, "grant-00", stamped.SessionLabel)
+	assert.Equal(t, new(graphhistory.ActionOrigin(origin)), stamped.Origin)
 	stamped.Recorded = "9223372036854775807"
 	require.NoError(t, stamped.Validate())
 	assert.LessOrEqual(t, stamped.EncodedBytes(), graphhistory.MaxActionRunBytes)

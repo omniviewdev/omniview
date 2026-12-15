@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -438,6 +440,63 @@ func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
 	assert.NotEqual(t, full.Runs[0].RunID, trimmed.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which says which session made it")
 	trimmed.Runs[0].RunID, trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].RunID, full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
 	assert.Equal(t, full, trimmed, "the same runs, and nothing else differs")
+}
+
+func TestRunOriginHasTheSameMembersAtEveryBoundary(t *testing.T) {
+	members := func(typ reflect.Type) []string {
+		fields := make([]string, typ.NumField())
+		for i := range fields {
+			fields[i] = typ.Field(i).Name
+		}
+		return fields
+	}
+	want := members(reflect.TypeFor[access.Origin]())
+	require.Equal(t, want, members(reflect.TypeFor[graphhistory.ActionOrigin]()))
+	require.Equal(t, want, members(reflect.TypeFor[ActionOrigin]()))
+}
+
+func TestRunOriginOnTheJournalAndBothViewsOfARollback(t *testing.T) {
+	f := newFixture(t, false)
+	request := HistoryRequest{Target: f.pod("web-0")}
+	link := graphhistory.ActionLink{Node: podRef(f.env, "web-0"), Incarnation: *request.Target.Reference.Incarnation, Role: graphhistory.ActionRoleTarget}
+	query := graphhistory.ActionRunsQuery{Node: link.Node, Incarnation: link.Incarnation, Allow: f.allow}
+	origin := graphhistory.ActionOrigin{
+		Kind: "rollback", CheckID: "fixture-check", CheckVersion: "1", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("b", 64), OfRun: "run-1",
+	}
+	stamp := f.ref.Clock()
+	require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
+		Environment: f.env, RunID: "rollback-1", PluginID: request.Target.PluginID, ActionID: "undo",
+		DescriptorDigest: strings.Repeat("c", 64), ParamsHash: strings.Repeat("d", 64),
+		ActorKind: "automation", SessionLabel: "grant-00", Origin: &origin, Outcome: "succeeded",
+		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{link},
+	}))
+	journal, err := f.ref.ActionRuns(f.ctx, query)
+	require.NoError(t, err)
+	require.Len(t, journal.Runs, 2)
+	require.Equal(t, &origin, journal.Runs[0].Origin)
+	require.Nil(t, journal.Runs[1].Origin)
+
+	trimmed, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailTrimmed)
+	require.NoError(t, err)
+	require.Len(t, trimmed.Runs, 2)
+	require.Equal(t, "automation", trimmed.Runs[0].ActorKind)
+	require.Empty(t, trimmed.Runs[0].SessionLabel)
+	want := ActionOrigin(origin)
+	want.EvidenceHash, want.OfRun = "", trimmed.Runs[1].RunID
+	require.Equal(t, &want, trimmed.Runs[0].Origin)
+	wire, err := json.Marshal(trimmed)
+	require.NoError(t, err)
+	for _, private := range []string{"evidenceHash", origin.EvidenceHash, origin.OfRun, "grant-00"} {
+		require.NotContains(t, string(wire), private)
+	}
+
+	full, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+	require.NoError(t, err)
+	require.Len(t, full.Runs, 2)
+	require.Equal(t, "grant-00", full.Runs[0].SessionLabel)
+	require.Equal(t, new(ActionOrigin(origin)), full.Runs[0].Origin)
+	require.Nil(t, full.Runs[1].Origin)
 }
 
 func TestActionRunsAreRefusedWhileTheHistoryIsBeingCleared(t *testing.T) {

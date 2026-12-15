@@ -21,6 +21,17 @@ export type SchemaType = SchemaProperty['type'];
 export type ActionScope = 'instance' | 'type' | 'connection' | 'plugin';
 export type ActionEffect = 'read' | 'write' | 'destructive' | 'open-ui';
 export type ActionCancellation = 'stop' | 'detach';
+
+/** The host's reason for a run, never a request parameter. Only a rollback can name the run it undoes. */
+export interface ActionOrigin {
+  readonly kind: 'fix' | 'rollback';
+  readonly checkID: string;
+  readonly checkVersion: string;
+  readonly findingID: string;
+  readonly fixID: string;
+  readonly ofRun?: string;
+}
+
 export interface ActionConfirmation {
   title: string;
   message?: string;

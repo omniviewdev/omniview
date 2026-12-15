@@ -158,6 +158,9 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 	}
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
 	if err == nil {
+		err = validateRunOrigin(originOf(ctx), plan.Request.ExpectedDescriptor.Effect)
+	}
+	if err == nil {
 		err = requireFiniteWrite(ctx, plan.Request.ExpectedDescriptor)
 	}
 	if err != nil {

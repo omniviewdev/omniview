@@ -25,6 +25,7 @@ const (
 	mutDropsPastBound
 	mutObservationNotNamed
 	mutActionSkipDenied
+	mutActionLosesOrigin
 	mutActionLeakyLinks
 	mutActionForgetOnReconnect
 	mutActionPageTiesReverse

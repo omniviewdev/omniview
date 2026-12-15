@@ -16,7 +16,7 @@ type Detail int
 
 // The details of an action run.
 const (
-	// DetailTrimmed lists the same runs with an empty session label and an empty parameter hash, and with the identifier of each run replaced by a name of the hub's:
+	// DetailTrimmed omits the session label and parameter and evidence hashes, and replaces each run identifier with a name of the hub's:
 	// a keyed digest of it, which is the same for the same run in every read of the process and which nothing else of the host shows. The identifier of a run is the
 	// identifier of the record the host keeps of it in its activity list, which says who made the run: a caller that is shown the one must not be able to join it to the other.
 	DetailTrimmed Detail = iota
@@ -129,7 +129,7 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 			}
 		}
 		runs[i] = ActionRun{
-			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "",
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "", Origin: projectOrigin(run.Origin, names),
 			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete,
 		}
 		if detail == DetailFull {
@@ -143,4 +143,19 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 		return ActionRunsResult{}, err
 	}
 	return ActionRunsResult{Runs: runs, Next: next, Skipped: c.skipped()}, nil
+}
+
+func projectOrigin(origin *graphhistory.ActionOrigin, names hash.Hash) *ActionOrigin {
+	if origin == nil {
+		return nil
+	}
+	out := ActionOrigin(*origin)
+	if names != nil {
+		out.EvidenceHash = ""
+		// OfRun is an activity ID too. Use the same key as the earlier row, never its raw ID.
+		if out.OfRun != "" {
+			out.OfRun = rowKeyOf(names, out.OfRun)
+		}
+	}
+	return &out
 }

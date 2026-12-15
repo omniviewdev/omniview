@@ -10,10 +10,37 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+type originKey struct{}
+
+// WithOrigin attaches the host's reason for running a fix or rollback. It is not an action
+// argument: neither a plugin nor a window can supply an origin through the wire lanes.
+func WithOrigin(ctx context.Context, origin access.Origin) context.Context {
+	return context.WithValue(ctx, originKey{}, &origin)
+}
+
+func originOf(ctx context.Context) *access.Origin {
+	origin, _ := ctx.Value(originKey{}).(*access.Origin)
+	return origin
+}
+
+func validateRunOrigin(origin *access.Origin, effect sdkaction.Effect) error {
+	if origin == nil {
+		return nil
+	}
+	if effect == sdkaction.EffectRead || effect == sdkaction.EffectOpenUI {
+		return resourcev2.NewError("INVALID_REQUEST", "Only an action that changes its target can have a run origin.")
+	}
+	if err := origin.Validate(); err != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Invalid action run origin.")
+	}
+	return nil
+}
 
 // RunHistory optionally binds an admitted action to history before dispatch.
 // BindActionRun is synchronous; nil means the run is outside recorded history.
@@ -75,6 +102,7 @@ type RunStart struct {
 	PluginID         string
 	ActorKind        string
 	SessionLabel     string
+	Origin           *access.Origin
 	RetryOf          string
 	ParentID         string
 	DescriptorDigest string
@@ -88,8 +116,9 @@ type RunStart struct {
 }
 
 const (
-	runActorPerson = "person"
-	runActorAgent  = "agent"
+	runActorPerson     = "person"
+	runActorAgent      = "agent"
+	runActorAutomation = "automation"
 
 	runOutcomeSkipped sdkaction.Outcome = "skipped" // Host-only: no dispatch was attempted.
 )

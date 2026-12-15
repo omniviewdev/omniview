@@ -5,8 +5,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -134,6 +137,234 @@ func TestRunHistoryHashesOnlyClosedSafeParameters(t *testing.T) {
 	require.Equal(t, expectedHMAC("{}"), hasher.paramsHash(nil, input))
 }
 
+func fixtureOrigin() access.Origin {
+	return access.Origin{
+		Kind: "fix", CheckID: "fixture-check", CheckVersion: "1.0", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("a", 64),
+	}
+}
+
+// The original window and agent paths must still hand the same evidence to
+// the journal. Batch, retry and host delete have their own lineage tests below.
+func TestRunOriginUnchangedJournalByLane(t *testing.T) {
+	for _, tc := range []struct {
+		lane      string
+		streaming bool
+	}{
+		{"unary", false}, {"tracked", false}, {"staged", false}, {"agent", false},
+		{"stream", true}, {"adopted stream", true}, {"tracked stream", true}, {"staged stream", true},
+	} {
+		t.Run(tc.lane, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fixture := newRegistryFixture(t, 1, 1)
+				descriptor := &fixture.list[0]
+				descriptor.Effect, descriptor.Streaming = sdkaction.EffectWrite, tc.streaming
+				wantDigest, err := sdkaction.DescriptorDigest(*descriptor)
+				require.NoError(t, err)
+				hub, dispatch, ctx := newPipelineGuardHub(t, fixture, allowEverything())
+				service := usePipelineGuardRecorder(t, hub)
+				history := newTestRunHistory()
+				keyed := keyRunHistory(history)
+				hub.SetRecorder(NewRecorder(service, nil, keyed))
+				request := pipelineGuardRequest(fixture)
+				actor, label := "person", ""
+				const plugin = pipelineGuardPlugin
+				switch tc.lane {
+				case "unary":
+					_, err = hub.Action(ctx, plugin, request)
+				case "tracked", "tracked stream":
+					_, err = hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
+						PluginID: plugin, Request: request, Presentation: sdkactivity.Presentation{Title: "Repair"},
+					})
+				case "staged", "staged stream":
+					var start func()
+					_, start, err = hub.PrepareActivityAction(ctx, plugin, request, func(ActionSnapshot) {})
+					if start != nil {
+						start()
+					}
+				case "stream":
+					_, err = hub.StreamAction(ctx, plugin, request)
+				case "adopted stream":
+					_, err = hub.AdoptStreamAction(ctx, plugin, request, func(ActionSnapshot) {})
+				case "agent":
+					actor, label = "agent", "11111111"
+					ctx = invocation.NewScope(invocation.KindAgent).Context(t.Context())
+					var run *AgentRun
+					ctx, run, err = NewAgentRecorder(service, keyed).Begin(ctx, access.Confirmation{
+						PluginID: plugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
+					})
+					require.NoError(t, err)
+					request.ExpectedDescriptor = descriptor
+					run.BindEvidence(ctx, plugin, request)
+					_, err = hub.Action(ctx, plugin, request)
+					require.NoError(t, run.Finish(sdkaction.OutcomeSucceeded))
+				}
+				require.NoError(t, err)
+				synctest.Wait()
+				require.EqualValues(t, 1, dispatch.dispatches.Load())
+				rows := service.Snapshot().Records
+				require.Len(t, rows, 1)
+				require.Nil(t, rows[0].Origin)
+				created, parseErr := time.Parse(time.RFC3339Nano, rows[0].CreatedAt)
+				require.NoError(t, parseErr)
+				require.Len(t, history.starts, 1)
+				start := <-history.starts
+				start.RevokedOutcome = nil // A callback, not a journal member.
+				request.ExpectedDescriptor = descriptor
+				request.Input = resourcev2.Value{}
+				require.Equal(t, RunStart{
+					RunID: rows[0].ID, PluginID: plugin, ActorKind: actor, SessionLabel: label,
+					DescriptorDigest: wantDigest, ParamsHash: keyed.params().empty, Started: created, Request: request,
+				}, start)
+				require.Len(t, history.ends, 1)
+				require.Equal(t, testFinishedRun{rows[0].ID, sdkaction.OutcomeSucceeded}, <-history.ends)
+			})
+		})
+	}
+}
+
+func TestRunOriginOnActivityAndHistory(t *testing.T) {
+	fix := fixtureOrigin()
+	rollback := fix
+	rollback.Kind, rollback.OfRun = "rollback", "original-run"
+	for _, tc := range []struct {
+		name, actor, activityActor, label string
+		origin                            *access.Origin
+		denied                            bool
+	}{
+		{"window", "person", "you", "", nil, false},
+		{"window fix", "person", "you", "", &fix, false},
+		{"window rollback", "person", "you", "", &rollback, false},
+		{"grant", "automation", "automation", "grant-00", nil, false},
+		{"grant fix", "automation", "automation", "grant-00", &fix, false},
+		{"denied grant", "automation", "automation", "grant-00", &fix, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := &countedApprover{approved: !tc.denied}
+			rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(grant))
+			history := newTestRunHistory()
+			rig.hub.SetRecorder(NewRecorder(rig.service, nil, history))
+			ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
+			if tc.actor == "automation" {
+				ctx = automationCaller(t)
+			}
+			if tc.origin != nil {
+				ctx = WithOrigin(ctx, *tc.origin)
+			}
+			_, err := rig.hub.Action(ctx, pipelineGuardPlugin, rig.request)
+			outcome := sdkaction.OutcomeSucceeded
+			if tc.denied {
+				requirePipelineCode(t, err, "DECLINED")
+				outcome = sdkaction.OutcomeDenied
+				require.Zero(t, rig.provider.dispatches.Load())
+			} else {
+				require.NoError(t, err)
+				require.EqualValues(t, 1, rig.provider.dispatches.Load())
+			}
+			rows := rig.service.Snapshot().Records
+			require.Len(t, rows, 1)
+			require.Equal(t, &hostactivity.Actor{Kind: tc.activityActor}, rows[0].Actor)
+			require.Equal(t, string(outcome), rows[0].Task.State)
+			require.Len(t, history.starts, 1)
+			start := <-history.starts
+			require.Equal(t, rows[0].ID, start.RunID)
+			require.Equal(t, tc.actor, start.ActorKind)
+			require.Equal(t, tc.label, start.SessionLabel)
+			require.Equal(t, tc.origin, start.Origin)
+			require.Empty(t, start.Request.Input)
+			require.Len(t, history.ends, 1)
+			require.Equal(t, testFinishedRun{start.RunID, outcome}, <-history.ends)
+			if tc.origin == nil {
+				require.Nil(t, rows[0].Origin)
+				return
+			}
+			view := *tc.origin
+			view.EvidenceHash = ""
+			require.Equal(t, &view, rows[0].Origin)
+			wire, marshalErr := json.Marshal(rows[0])
+			require.NoError(t, marshalErr)
+			require.NotContains(t, string(wire), "evidenceHash")
+			require.NotContains(t, string(wire), automationGrantID)
+		})
+	}
+}
+
+func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	descriptor := &fixture.list[0]
+	descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectWrite
+	request := recorderInstanceRequest(fixture, "object", new("agent-uid"))
+	request.ExpectedDescriptor = descriptor
+	history := newTestRunHistory()
+	service := newRecorderTestService(t)
+	recorder := NewAgentRecorder(service, history)
+	origin := fixtureOrigin()
+	ctx := WithOrigin(t.Context(), origin)
+	question := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectRead)}
+	_, _, err := recorder.Begin(ctx, question)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	require.Empty(t, service.Snapshot().Records)
+	question.Effect = string(sdkaction.EffectWrite)
+	_, run, err := recorder.Begin(ctx, question)
+	require.NoError(t, err)
+	run.BindEvidence(t.Context(), pipelineGuardPlugin, request)
+	require.NoError(t, run.Finish(sdkaction.OutcomeSucceeded))
+	require.Len(t, history.starts, 1)
+	start := <-history.starts
+	require.Equal(t, &origin, start.Origin)
+	require.Equal(t, "agent", start.ActorKind)
+	require.Equal(t, agentTestSession[:8], start.SessionLabel)
+	rows := service.Snapshot().Records
+	require.Len(t, rows, 1)
+	require.Equal(t, start.RunID, rows[0].ID)
+	origin.EvidenceHash = ""
+	require.Equal(t, &origin, rows[0].Origin)
+}
+
+func TestRunOriginRefusedBeforeQuestionRecordOrDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		effect  sdkaction.Effect
+		invalid bool
+		message string
+	}{
+		{"read", sdkaction.EffectRead, false, "Only an action that changes its target can have a run origin."},
+		{"invalid fix", sdkaction.EffectWrite, true, "Invalid action run origin."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newAutomationRig(t, func(d *sdkaction.Descriptor) {
+				d.Effect = tc.effect
+				if tc.invalid {
+					d.Confirmation = &sdkaction.Confirmation{Title: "Confirm", Message: "Check it.", Label: "Go"}
+				}
+			}, allowEverything())
+			origin := fixtureOrigin()
+			if tc.invalid {
+				origin.CheckID = "bad\nid"
+			}
+			ctx := WithOrigin(invocation.NewScope(invocation.KindWindow).Context(t.Context()), origin)
+			_, err := rig.hub.Action(ctx, pipelineGuardPlugin, rig.request)
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			var reason *resourcev2.ResourceOperationError
+			require.ErrorAs(t, err, &reason)
+			require.Equal(t, tc.message, reason.Message)
+			rig.requireNothingRan(t, nil, tc.name)
+		})
+	}
+	t.Run("bulk", func(t *testing.T) {
+		f := newBulkTestFixture(t, 2, false, nil)
+		approver := &countedApprover{approved: true}
+		f.hub.SetBroker(NewBroker(approver))
+		_, err := f.hub.RunBulk(WithOrigin(f.ctx, fixtureOrigin()), pipelineGuardPlugin, f.input)
+		requirePipelineCode(t, err, "INVALID_REQUEST")
+		var reason *resourcev2.ResourceOperationError
+		require.ErrorAs(t, err, &reason)
+		require.Equal(t, "A batch cannot have a run origin.", reason.Message)
+		require.Zero(t, approver.asked.Load())
+		require.Empty(t, f.activity.Snapshot().Records)
+	})
+}
+
 func TestRunHistoryNativeBindsAndFinishesOnce(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	descriptor := &fixture.list[0]
@@ -166,6 +397,7 @@ func TestRunHistoryNativeBindsAndFinishesOnce(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, row.ID, start.RunID)
 			require.Equal(t, row.Action.Digest, start.DescriptorDigest)
+			require.Nil(t, start.Origin)
 			require.Equal(t, created, start.Started)
 			require.Equal(t, "person", start.ActorKind)
 			require.Empty(t, start.SessionLabel)
@@ -214,6 +446,9 @@ func TestRunHistoryBatchLinksOnlyChildrenAndPreservesSkipped(t *testing.T) {
 	require.NoError(t, err)
 	for i, request := range requests {
 		start := receiveConsentTest(t, history.starts)
+		require.Nil(t, start.Origin)
+		require.Equal(t, "person", start.ActorKind)
+		require.Empty(t, start.SessionLabel)
 		require.Equal(t, parent.ID(), start.ParentID)
 		require.Equal(t, children[i].ID(), start.RunID)
 		require.Equal(t, request.Reference, start.Request.Reference)
@@ -255,6 +490,9 @@ func TestRunHistoryRetryLinksFirstAttemptWithoutReplay(t *testing.T) {
 		retry, retryErr := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: previous.RunID})
 		requirePipelineCode(t, retryErr, "DECLINED")
 		start := receiveConsentTest(t, history.starts)
+		require.Nil(t, start.Origin)
+		require.Equal(t, "person", start.ActorKind)
+		require.Empty(t, start.SessionLabel)
 		require.Equal(t, retry.ID, start.RunID)
 		require.NotEqual(t, previous.RunID, start.RunID)
 		require.Equal(t, root.RunID, start.RetryOf)
@@ -296,6 +534,9 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 		require.Nil(t, attempt)
 		require.Equal(t, 1, receiveConsentTest(t, startsAtConsent))
 		start := receiveConsentTest(t, history.starts)
+		require.Nil(t, start.Origin)
+		require.Equal(t, "person", start.ActorKind)
+		require.Empty(t, start.SessionLabel)
 		require.Equal(t, DeleteActionID, start.Request.Action)
 		require.Equal(t, native.Reference, start.Request.Reference)
 		require.Equal(t, native.Route, start.Request.Route)
@@ -518,6 +759,8 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 	require.Equal(t, run.ID(), start.RunID)
 	require.Equal(t, "agent", start.ActorKind)
 	require.Equal(t, "11111111", start.SessionLabel)
+	require.Nil(t, start.Origin)
+	require.Nil(t, service.Snapshot().Records[0].Origin)
 	require.Equal(t, request.Reference, start.Request.Reference)
 	require.Empty(t, start.Request.Input)
 	require.Equal(t, recorder.history.params().paramsHash(descriptor.ParamsSchema, request.Input), start.ParamsHash, "hash the exact arguments, not the group consent")

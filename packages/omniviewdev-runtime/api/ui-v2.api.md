@@ -108,6 +108,22 @@ export interface ActionDescriptor {
 // @public (undocumented)
 export type ActionEffect = 'read' | 'write' | 'destructive' | 'open-ui';
 
+// @public
+export interface ActionOrigin {
+    // (undocumented)
+    readonly checkID: string;
+    // (undocumented)
+    readonly checkVersion: string;
+    // (undocumented)
+    readonly findingID: string;
+    // (undocumented)
+    readonly fixID: string;
+    // (undocumented)
+    readonly kind: 'fix' | 'rollback';
+    // (undocumented)
+    readonly ofRun?: string;
+}
+
 // @public (undocumented)
 export interface ActionPresentation {
     // (undocumented)
@@ -505,8 +521,11 @@ export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
 export type GraphActionRun = {
     readonly runID: string;
     readonly actionID: string;
-    readonly actorKind: 'person' | 'agent';
+    readonly actorKind: 'person' | 'agent' | 'automation';
     readonly sessionLabel: string;
+    readonly origin?: ActionOrigin & {
+        readonly evidenceHash?: string;
+    };
     readonly started: GraphHistoryInstant;
     readonly finished: GraphHistoryInstant;
     readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'denied' | 'unknown' | 'skipped';
@@ -2153,7 +2172,7 @@ export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'p
 
 // Warnings were encountered during analysis:
 //
-// dist/ui-v2/resource/v2/graph-history.d.ts:293:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:298:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

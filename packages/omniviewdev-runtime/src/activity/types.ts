@@ -1,4 +1,4 @@
-import type { ActionCancellation, ActionEffect, ActionOutcome, ActionScope } from '../action/types';
+import type { ActionCancellation, ActionEffect, ActionOrigin, ActionOutcome, ActionScope } from '../action/types';
 import type { AccessRoute, ActionRequest, ResourceReference, TypeActionTarget, Value } from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
@@ -42,10 +42,11 @@ export type ActivitySource = {
 };
 export type TaskState = 'starting' | 'running' | 'paused' | ActionOutcome;
 
-/** Attribution supplied by the host, never by activity producers. The session label of an agent is told to a window of the host's own and is absent for any other window. */
+/** Attribution supplied by the host, never by activity producers. Only the host's own window receives a session or grant label. */
 export type ActivityActor =
   | { readonly kind: 'you' }
-  | { readonly kind: 'agent'; readonly sessionLabel?: string | undefined };
+  | { readonly kind: 'agent'; readonly sessionLabel?: string | undefined }
+  | { readonly kind: 'automation'; readonly sessionLabel?: string | undefined };
 
 export interface ActionPin {
   id: string;
@@ -68,6 +69,7 @@ export type ActivityRecord = {
   parentId?: string;
   presentation: ActivityPresentation;
   readonly actor?: ActivityActor;
+  readonly origin?: ActionOrigin;
   action?: ActionPin;
   readonly retryRootId?: string;
   readonly attempt?: number;

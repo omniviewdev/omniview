@@ -104,6 +104,7 @@ func Sentences() []Sentence {
 		{"promptness: no frame is lost whatever the level, and a change of level loses none", sentencePromptnessLosesNothing},
 		{"promptness: live commits without a flush", sentenceLiveCommitsWithoutAFlush},
 		{"action runs: a denied attempt is committed once without a flush", sentenceActionAttempt},
+		{"action runs: a run keeps its origin and an invalid origin is refused", sentenceActionOrigin},
 		{"action runs: only the exact authorized identity and incarnation are returned", sentenceActionIsolation},
 		{"action runs: evidence is kept across reconnects", sentenceActionReconnect},
 		{"action runs: pages are ordered by finish time and ID", sentenceActionPages},

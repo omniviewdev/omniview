@@ -69,6 +69,101 @@ func TestActionRunValidation(t *testing.T) {
 	}
 }
 
+func fixOrigin() graphhistory.ActionOrigin {
+	return graphhistory.ActionOrigin{
+		Kind: "fix", CheckID: "fixture-check", CheckVersion: "1.0", FindingID: "finding-1", FixID: "repair",
+		EvidenceHash: strings.Repeat("a", 64),
+	}
+}
+
+func TestRunOriginValidationAndFootprint(t *testing.T) {
+	run := sampleActionRun()
+	run.ActorKind, run.SessionLabel = "automation", "grant-00"
+	run.Origin = new(fixOrigin())
+	for _, label := range []string{"", "short", "grant-000", "grant.00", "grant-\x00x"} {
+		bad := run
+		bad.SessionLabel = label
+		require.ErrorIs(t, bad.Validate(), graphhistory.ErrInvalid)
+	}
+	for name, change := range map[string]func(*graphhistory.ActionOrigin){
+		"kind":             func(o *graphhistory.ActionOrigin) { o.Kind = "preview" },
+		"missing check":    func(o *graphhistory.ActionOrigin) { o.CheckID = "" },
+		"missing version":  func(o *graphhistory.ActionOrigin) { o.CheckVersion = "" },
+		"missing finding":  func(o *graphhistory.ActionOrigin) { o.FindingID = "" },
+		"missing fix":      func(o *graphhistory.ActionOrigin) { o.FixID = "" },
+		"check bytes":      func(o *graphhistory.ActionOrigin) { o.CheckID = strings.Repeat("é", 65) },
+		"version bytes":    func(o *graphhistory.ActionOrigin) { o.CheckVersion = strings.Repeat("x", 33) },
+		"finding bytes":    func(o *graphhistory.ActionOrigin) { o.FindingID = strings.Repeat("x", 129) },
+		"fix bytes":        func(o *graphhistory.ActionOrigin) { o.FixID = strings.Repeat("x", 129) },
+		"invalid UTF-8":    func(o *graphhistory.ActionOrigin) { o.FindingID = "\xff" },
+		"control":          func(o *graphhistory.ActionOrigin) { o.CheckVersion = "v1\n" },
+		"nonascii control": func(o *graphhistory.ActionOrigin) { o.FixID = "a\u0085b" },
+		"short hash":       func(o *graphhistory.ActionOrigin) { o.EvidenceHash = o.EvidenceHash[:63] },
+		"long hash":        func(o *graphhistory.ActionOrigin) { o.EvidenceHash += "f" },
+		"non-hex hash":     func(o *graphhistory.ActionOrigin) { o.EvidenceHash = strings.Repeat("g", 64) },
+		"fix with run":     func(o *graphhistory.ActionOrigin) { o.OfRun = "prior" },
+		"missing run":      func(o *graphhistory.ActionOrigin) { o.Kind = "rollback" },
+		"run bytes":        func(o *graphhistory.ActionOrigin) { o.Kind, o.OfRun = "rollback", strings.Repeat("x", 65) },
+		"run control":      func(o *graphhistory.ActionOrigin) { o.Kind, o.OfRun = "rollback", "run\x7f" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := run
+			bad.Origin = new(*run.Origin)
+			change(bad.Origin)
+			require.ErrorIs(t, bad.Validate(), graphhistory.ErrInvalid)
+		})
+	}
+	run.Origin.CheckID = strings.Repeat("é", 64)
+	run.Origin.CheckVersion = strings.Repeat(`"`, 32)
+	run.Origin.FindingID = strings.Repeat("<", 128)
+	run.Origin.FixID = strings.Repeat(`\`, 128)
+	for _, kind := range []string{"fix", "rollback"} {
+		if kind == "rollback" {
+			run.Origin.Kind, run.Origin.OfRun = kind, strings.Repeat("&", 64)
+		}
+		require.NoError(t, run.Validate())
+		wire, err := json.Marshal(run)
+		require.NoError(t, err)
+		require.Equal(t, len(wire), run.EncodedBytes(), kind)
+		tooBig := run
+		tooBig.ActionID += strings.Repeat("x", graphhistory.MaxActionRunBytes-len(wire)+1)
+		require.ErrorIs(t, tooBig.Validate(), graphhistory.ErrInvalid, kind)
+		tooBig.Origin = nil
+		require.NoError(t, tooBig.Validate(), kind)
+	}
+}
+
+// A single target, with fixed timestamps and digests. The no-origin bytes are the journal
+// encoding before the optional member was added, not an encoding made with the current type.
+func TestRunOriginJournalRows(t *testing.T) {
+	const prefix = `{"environment":"fixture","runId":"run-1","pluginId":"fixture-plugin","actionId":"repair","descriptorDigest":"`
+	const suffix = `","outcome":"succeeded","retryOf":"","parentId":"","started":"10","finished":"11","recorded":"12","incomplete":false,"links":[{"node":{"environment":"fixture","type":"objects","scope":"","name":"item"},"incarnation":"uid","role":"target","disposition":""}]}`
+	for _, tc := range []struct{ actor, label string }{{"person", ""}, {"agent", "0123abcd"}, {"automation", "grant-00"}} {
+		t.Run(tc.actor, func(t *testing.T) {
+			run := graphhistory.ActionRun{
+				Environment: "fixture", RunID: "run-1", PluginID: "fixture-plugin", ActionID: "repair",
+				DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64),
+				ActorKind: tc.actor, SessionLabel: tc.label, Started: "10", Finished: "11", Recorded: "12", Outcome: "succeeded",
+				Links: []graphhistory.ActionLink{{Node: graphhistory.Ref{Environment: "fixture", Type: "objects", Name: "item"}, Incarnation: "uid", Role: "target"}},
+			}
+			require.NoError(t, run.Validate())
+			plain, err := json.Marshal(run)
+			require.NoError(t, err)
+			want := prefix + run.DescriptorDigest + `","paramsHash":"` + run.ParamsHash + `","actorKind":"` + tc.actor + `","sessionLabel":"` + tc.label + suffix
+			require.Equal(t, want, string(plain))
+			run.Origin = new(fixOrigin())
+			require.NoError(t, run.Validate())
+			withOrigin, err := json.Marshal(run)
+			require.NoError(t, err)
+			require.Equal(t, len(withOrigin), run.EncodedBytes())
+			var restored graphhistory.ActionRun
+			require.NoError(t, json.Unmarshal(withOrigin, &restored))
+			require.Equal(t, run, restored)
+			t.Logf("%s: %d bytes plain, %d bytes with fix origin", tc.actor, len(plain), len(withOrigin))
+		})
+	}
+}
+
 func TestActionRunActionIDUsesRecordBudget(t *testing.T) {
 	run := sampleActionRun()
 	run.ActionID = strings.Repeat("a", graphhistory.MaxNameBytes+1) + "\x00\n\U0001f680"

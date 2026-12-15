@@ -40,7 +40,7 @@ func TestAutomationTasksNeverTakeTheLastOfAProducersTasks(t *testing.T) {
 	const owner = "native:alpha"
 	var first string
 	for range maxActiveTasksPerProducer - automationTaskHeadroom {
-		record, err := service.BeginAutomationTask(owner, taskSpec("fix"))
+		record, err := service.BeginAutomationTask(owner, taskSpec("fix"), "grant-0001", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,14 +48,14 @@ func TestAutomationTasksNeverTakeTheLastOfAProducersTasks(t *testing.T) {
 			first = record.ID
 		}
 	}
-	if _, err := service.BeginAutomationTask(owner, taskSpec("one more")); !errors.Is(err, ErrLimit) {
+	if _, err := service.BeginAutomationTask(owner, taskSpec("one more"), "grant-0001", nil); !errors.Is(err, ErrLimit) {
 		t.Fatalf("an automation took the headroom of the producer: %v", err)
 	}
-	if _, err := service.BeginAutomationTask("native:beta", taskSpec("fix")); err != nil {
+	if _, err := service.BeginAutomationTask("native:beta", taskSpec("fix"), "grant-0002", nil); err != nil {
 		t.Fatal("the headroom of one producer refused another's automation", err)
 	}
 	for range automationTaskHeadroom {
-		if _, err := service.BeginUserActionTask(owner, taskSpec("work")); err != nil {
+		if _, err := service.BeginUserActionTask(owner, taskSpec("work"), nil); err != nil {
 			t.Fatal("a person's task did not begin in the headroom", err)
 		}
 	}
@@ -65,7 +65,7 @@ func TestAutomationTasksNeverTakeTheLastOfAProducersTasks(t *testing.T) {
 	if _, err := service.FinishOwnedTask(owner, sdk.FinishTaskRequest{ID: first, State: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.BeginAutomationTask(owner, taskSpec("fix")); !errors.Is(err, ErrLimit) {
+	if _, err := service.BeginAutomationTask(owner, taskSpec("fix"), "grant-0001", nil); !errors.Is(err, ErrLimit) {
 		t.Fatalf("an automation took a place inside the headroom when a task ended: %v", err)
 	}
 }

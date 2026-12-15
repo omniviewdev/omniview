@@ -27,14 +27,15 @@ export type ActivityView = {
 // These fields are native view metadata, not part of the SDK record some
 // activities return as their immediate receipt. Once observed they remain
 // true for this ID (skip and supersession only ever change from absent to set).
+const attribution = ['actor', 'origin'] as const;
 const hostFields = [
-  'actor', 'retryRootId', 'attempt', 'retrySuperseded', 'typeTarget',
+  ...attribution, 'retryRootId', 'attempt', 'retrySuperseded', 'typeTarget',
   'batchSize', 'batchChild', 'batchSkipped',
 ] as const;
 
-function fillHostFields(record: ActivityRecord, view: ActivityRecord): ActivityRecord {
+function fillHostFields(record: ActivityRecord, view: ActivityRecord, fields: readonly (typeof hostFields)[number][] = hostFields): ActivityRecord {
   let next = record;
-  for (const field of hostFields) {
+  for (const field of fields) {
     const value = view[field];
     if (record[field] !== undefined || value === undefined) continue;
     if (next === record) next = { ...record };
@@ -43,13 +44,12 @@ function fillHostFields(record: ActivityRecord, view: ActivityRecord): ActivityR
   return next;
 }
 
-// The host tells a window of its own the label of an agent session in a snapshot and in the reply to the window's own call, and in no change: a change is sent to every window
-// and socket, and the label is what links a session to what it did. A label that was seen for a record is true of it for good, as the native fields above are, whichever frame
-// carried it and whichever frame came last.
+// Session and grant labels are immutable for the run. Only a reply to a host window includes
+// one; a change is sent to every window and socket and must not erase a label already seen.
 function keepSessionLabel(record: ActivityRecord, ...seen: (ActivityRecord | undefined)[]): ActivityRecord {
-  if (record.actor?.kind !== 'agent' || record.actor.sessionLabel !== undefined) return record;
+  if (!record.actor || record.actor.kind === 'you' || record.actor.sessionLabel !== undefined) return record;
   for (const view of seen) {
-    if (view?.actor?.kind === 'agent' && view.actor.sessionLabel !== undefined) {
+    if (view?.actor?.kind === record.actor.kind && view.actor.sessionLabel !== undefined) {
       return { ...record, actor: { ...record.actor, sessionLabel: view.actor.sessionLabel } };
     }
   }
@@ -179,12 +179,11 @@ export class ActivityStore {
       if (current && record.revision <= current.revision) {
         if (frame !== 'receipt' && record.revision === current.revision) {
           next = mergeSameRevisionView(current, record);
-        } else if (current.actor === undefined && record.actor !== undefined) {
-          next = { ...current, actor: record.actor };
+        } else {
+          next = fillHostFields(current, record, attribution);
         }
       } else {
-        next = frame === 'receipt' && current ? fillHostFields(record, current) : record;
-        if (next.actor === undefined && current?.actor !== undefined) next = { ...next, actor: current.actor };
+        next = current ? fillHostFields(record, current, frame === 'receipt' ? hostFields : attribution) : record;
       }
       next = keepSessionLabel(next, current, record);
     }
