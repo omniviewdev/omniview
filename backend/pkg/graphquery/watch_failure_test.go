@@ -61,7 +61,7 @@ func TestWatchAnErrorOfTheHistoryThatIsNoCauseOfAResetIsTheHostsWordsAndNeverThe
 	watched := rig.watchConnection(window, ctx, "a")
 	rig.reader.fail(errors.New("open /Users/someone/history.db: permission denied"))
 
-	_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, 0)
+	_, err := rig.hub.Next(ctx, window, watched.Token, watched.Cursor, 0, DetailTrimmed)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "someone", "no text of the history reaches a window")
 	assert.NotContains(t, err.Error(), "history.db")
@@ -146,11 +146,11 @@ func TestWatchACursorIsBoundToTheKindOfCallerAndTheChangesItContinues(t *testing
 	otherChanges := rig.watchRoot(window, ctx, rig.rootOf("web-0", false))
 	require.NotEmpty(t, watched.Cursor)
 
-	_, err := rig.hub.Next(ctx, window, otherChanges.Token, watched.Cursor, 0)
+	_, err := rig.hub.Next(ctx, window, otherChanges.Token, watched.Cursor, 0, DetailTrimmed)
 	require.Error(t, err, "the cursor of changes continues no other changes")
 	plugin, pluginCtx := rig.principal("plugin", rigPlugin)
 	mine := rig.watchConnection(plugin, pluginCtx, "a")
-	_, err = rig.hub.Next(pluginCtx, plugin, mine.Token, watched.Cursor, 0)
+	_, err = rig.hub.Next(pluginCtx, plugin, mine.Token, watched.Cursor, 0, DetailTrimmed)
 	require.Error(t, err, "nor is it good for a caller of another kind")
 
 	again, err := rig.hub.Watch(ctx, window, WatchRequest{

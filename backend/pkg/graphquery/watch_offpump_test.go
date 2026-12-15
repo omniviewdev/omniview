@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -37,6 +38,194 @@ func (r *watchRig) turnWithoutWaiting(release func()) {
 	r.log.flush()
 }
 
+// holdObservation blocks the first answer after the host has taken its snapshot. Later calls see the current sources.
+func (r *watchRig) holdObservation() (<-chan struct{}, func()) {
+	taken, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	r.t.Cleanup(resume)
+	r.sources.observed = func(access.Key) {
+		r.sources.mu.Lock()
+		first := r.sources.observed != nil
+		r.sources.observed = nil
+		r.sources.mu.Unlock()
+		if first {
+			close(taken)
+			<-release
+		}
+	}
+	return taken, resume
+}
+
+func TestWatchSuspendsLostPopulation(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	registry := rig.hub.watches
+	waiting := make(chan outcome, 1)
+	rig.awaiting(window, ctx, watched, waiting)
+	rig.clock.waitArmed(1)
+	wake := registry.listen(registry.tokens[watched.Token])
+
+	rig.sources.remove(access.Key{Plugin: rigPlugin, Connection: rigConnection})
+	taken, resume := rig.holdObservation()
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(ctx)
+	<-taken
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	registry.step(ctx)
+	assert.Empty(t, rig.log.of(watched.Token), "the previous index must not announce a commit")
+	select {
+	case <-wake:
+		t.Error("the commit woke a reader while the reach was unknown")
+	default:
+	}
+	resume()
+	registry.workers.Wait()
+	rig.step()
+	require.Len(t, rig.log.of(watched.Token), 1)
+	result := <-waiting
+	require.NoError(t, result.err)
+	require.NotNil(t, result.delta.Reset)
+	assert.Equal(t, ResetReach, result.delta.Reset.Cause)
+	assert.Empty(t, result.delta.Reset.Connections)
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	rig.advance(WatchInterval)
+	assert.Len(t, rig.log.of(watched.Token), 1, "no further news of the lost population")
+}
+
+func TestWatchRefreshReplaysOnlyRetainedMarks(t *testing.T) {
+	for _, kept := range []bool{true, false} {
+		t.Run(fmt.Sprintf("kept=%t", kept), func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			window, ctx := rig.window()
+			watched := rig.watchConnection(window, ctx, "load")
+			registry := rig.hub.watches
+			taken, resume := rig.holdObservation()
+			rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods"))
+			rig.hub.ReachChanged(rigPlugin, rigConnection)
+			registry.step(ctx)
+			<-taken
+			gap := rig.next(window, ctx, watched, watched.Cursor)
+			require.NotNil(t, gap.Reset)
+			require.Equal(t, ResetReach, gap.Reset.Cause)
+			population := rig.nodes()
+			if kept {
+				population = rig.pods()
+			}
+			rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{population}})
+			registry.step(ctx)
+			assert.Empty(t, rig.log.of(watched.Token))
+			resume()
+			registry.workers.Wait()
+			rig.step()
+			if kept {
+				assert.Len(t, rig.log.of(watched.Token), 1, "a commit the new reach still includes must not be lost")
+			} else {
+				assert.Empty(t, rig.log.of(watched.Token), "the caller already read the narrower reach")
+			}
+		})
+	}
+}
+
+func TestWatchTimeoutStaysSuspended(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+	registry := rig.hub.watches
+	rig.sources.stall(key, true)
+	taken, resume := rig.holdObservation()
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(ctx)
+	<-taken
+	resume()
+	rig.clock.Advance(pumpReadTimeout)
+	registry.workers.Wait()
+	rig.sources.stall(key, false)
+	rig.sources.remove(key)
+	registry.step(ctx)
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	registry.step(ctx)
+	assert.Empty(t, rig.log.of(watched.Token), "a deadline cannot restore the old reach")
+	require.Equal(t, 1, rig.clock.armed(), "the pump must retry without waiting for another change")
+	rig.advance(WatchInterval)
+	require.Len(t, rig.log.of(watched.Token), 1)
+	delta := rig.next(window, ctx, watched, watched.Cursor)
+	require.NotNil(t, delta.Reset)
+	assert.Equal(t, ResetReach, delta.Reset.Cause)
+	assert.Zero(t, rig.clock.armed(), "a successful refresh does not poll")
+}
+
+func TestWatchDiscardsSupersededReach(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	registry := rig.hub.watches
+	taken, resume := rig.holdObservation()
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "nodes"))
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(ctx)
+	<-taken
+	rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods", "nodes"))
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	resume()
+	registry.workers.Wait()
+	rig.step()
+	rig.advance(WatchInterval)
+	assert.Empty(t, rig.log.of(watched.Token), "even a single worker must discard a stale answer")
+}
+
+func TestWatchRestoresLastReadReach(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			window, ctx := rig.window()
+			watched := rig.watchConnection(window, ctx, "load")
+			other := rig.watchConnection(window, ctx, "load")
+			registry := rig.hub.watches
+			slow := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+			for i := range MaxReachWorkers {
+				_, err := rig.hub.Watch(ctx, window, WatchRequest{
+					Changes: &WatchChanges{Connections: []WatchConnection{{PluginID: slow.Plugin, Connection: slow.Connection, Types: []string{fmt.Sprintf("type-%d", i)}}}},
+					Load:    "slow",
+				}, DetailTrimmed)
+				require.NoError(t, err)
+			}
+			rig.sources.stall(slow, true)
+			rig.hub.ReachChanged(slow.Plugin, slow.Connection)
+			registry.step(ctx)
+			rig.clock.waitArmed(MaxReachWorkers)
+
+			// The plan is out of date. A page can read in the gap even without its own nudge, e.g. on a bare broadcast.
+			rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env))
+			rig.hub.ReachChanged(rigPlugin, rigConnection)
+			if commit {
+				rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+			}
+			registry.step(ctx)
+			before := len(rig.log.of(watched.Token))
+			gap := rig.next(window, ctx, watched, watched.Cursor)
+			require.NotNil(t, gap.Reset)
+			require.Equal(t, ResetReach, gap.Reset.Cause)
+			require.Empty(t, gap.Reset.Connections)
+
+			rig.sources.set(accesstest.Observing(rigPlugin, rigConnection, rig.env, "pods", "nodes"))
+			rig.hub.ReachChanged(rigPlugin, rigConnection)
+			rig.clock.Advance(pumpReadTimeout)
+			registry.workers.Wait()
+			rig.sources.stall(slow, false)
+			rig.step()
+			assert.Len(t, rig.log.of(watched.Token), before+1, "the entry is unchanged, but the cursor is not")
+			if !commit {
+				assert.Empty(t, rig.log.of(other.Token), "a watch with the current cursor has nothing to learn")
+			}
+			back := rig.next(window, ctx, watched, gap.Cursor)
+			require.NotNil(t, back.Reset)
+			assert.Equal(t, []WatchedConnection{{Plugin: rigPlugin, Connection: rigConnection}}, back.Reset.Connections)
+		})
+	}
+}
+
 func TestWatchAReachThatTheHostIsSlowToAnswerHoldsUpNoNudgeOfAnotherWatch(t *testing.T) {
 	rig := newWatchRig(t, true)
 	rig.listPods("web-0")
@@ -68,7 +257,7 @@ func TestWatchAReachThatTheHostIsSlowToAnswerHoldsUpNoNudgeOfAnotherWatch(t *tes
 	assert.Equal(t, 1, rig.hub.watches.reaching, "and the reach of the other is being computed, off the pump")
 	rig.hub.watches.mu.Unlock()
 
-	// The host gives up on the answer at the deadline, and the reach stays what it was.
+	// The host gives up on the answer at the deadline, and the watch stays suspended.
 	rig.clock.waitArmed(1)
 	rig.clock.Advance(pumpReadTimeout)
 	rig.hub.watches.workers.Wait()
@@ -218,10 +407,10 @@ func TestWatchTwoAutomationsOfDifferentGrantsShareNoEntryAndNoCursorAndEachReads
 	assert.Equal(t, reads(first.Token), reads(third.Token))
 	registry.mu.Unlock()
 
-	_, err = rig.hub.Next(twoCtx, two, second.Token, first.Cursor, 0)
+	_, err = rig.hub.Next(twoCtx, two, second.Token, first.Cursor, 0, DetailTrimmed)
 	require.Error(t, err, "a cursor of one grant is refused for another")
 	assert.Equal(t, "INVALID_REQUEST", resourcev2Code(err))
-	_, err = rig.hub.Next(againCtx, again, third.Token, first.Cursor, 0)
+	_, err = rig.hub.Next(againCtx, again, third.Token, first.Cursor, 0, DetailTrimmed)
 	require.NoError(t, err, "and continues for a grant of the same connection")
 }
 

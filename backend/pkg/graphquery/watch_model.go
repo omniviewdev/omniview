@@ -359,8 +359,30 @@ func (r *WatchRequest) validate() error {
 	return nil
 }
 
+// CheckTargetLimit bounds the work of admitting a watch before visiting its targets or any of their types.
+func (c *WatchChanges) CheckTargetLimit() error {
+	left := MaxWatchTargets
+	if c.Root != nil {
+		left--
+	}
+	if len(c.Connections) <= left {
+		for i := range c.Connections {
+			left -= max(1, len(c.Connections[i].Types))
+			if left < 0 {
+				break
+			}
+		}
+		if left >= 0 {
+			return nil
+		}
+	}
+	return Invalid("A watch names at most " + strconv.Itoa(MaxWatchTargets) + " connections, and types of a connection.")
+}
+
 func (c *WatchChanges) validate() error {
-	targets := len(c.Connections)
+	if err := c.CheckTargetLimit(); err != nil {
+		return err
+	}
 	for i := range c.Connections {
 		connection := &c.Connections[i]
 		if connection.PluginID == "" || connection.Connection == "" {
@@ -374,7 +396,6 @@ func (c *WatchChanges) validate() error {
 				return Invalid("A resource type is valid text.")
 			}
 		}
-		targets += max(0, len(connection.Types)-1)
 	}
 	if root := c.Root; root != nil {
 		if err := ValidateTarget(root.Target, TargetResource); err != nil {
@@ -383,10 +404,6 @@ func (c *WatchChanges) validate() error {
 		if err := validateWalk(root.Up, root.Down, root.Relationships); err != nil {
 			return err
 		}
-		targets++
-	}
-	if targets > MaxWatchTargets {
-		return Invalid("A watch names at most " + strconv.Itoa(MaxWatchTargets) + " connections, and types of a connection.")
 	}
 	return nil
 }

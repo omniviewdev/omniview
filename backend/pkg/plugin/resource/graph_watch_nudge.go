@@ -3,6 +3,7 @@ package resource
 import (
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -29,10 +30,16 @@ type graphWatchWindows struct {
 	// retired are the owners that were let go of, newest last, bounded as the hub's own list of them is: a call of theirs that was still running when they were retired is given no
 	// window to be told through, as the hub gives it no watch.
 	retired []string
+	// All browser pages receive the same event. One timer merges all their nudges, including those from different owners.
+	clock   graphquery.Clock
+	timer   graphquery.Timer
+	pending map[string]struct{}
 }
 
-func newGraphWatchWindows() *graphWatchWindows {
-	return &graphWatchWindows{mu: sync.Mutex{}, windows: make(map[string]application.Window), retired: nil}
+func newGraphWatchWindows(clock graphquery.Clock) *graphWatchWindows {
+	return &graphWatchWindows{
+		mu: sync.Mutex{}, windows: make(map[string]application.Window), retired: nil, clock: clock, timer: nil, pending: make(map[string]struct{}),
+	}
 }
 
 // remember notes the window that an owner took a watch from, which the nudges of its watches are told to. An owner that was retired is not given one.
@@ -42,7 +49,7 @@ func (w *graphWatchWindows) remember(principal invocation.Principal, window appl
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if owner := principal.Owner(); !slices.Contains(w.retired, owner) {
+	if owner := principal.Owner(); w.windows != nil && !slices.Contains(w.retired, owner) {
 		w.windows[owner] = window
 	}
 }
@@ -52,6 +59,7 @@ func (w *graphWatchWindows) forget(owner string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.windows, owner)
+	delete(w.pending, owner)
 	if !slices.Contains(w.retired, owner) {
 		w.retired = append(w.retired, owner)
 		if over := len(w.retired) - graphquery.MaxRetiredOwners; over > 0 {
@@ -64,15 +72,48 @@ func (w *graphWatchWindows) forget(owner string) {
 func (w *graphWatchWindows) tell(owner string, nudge graphquery.Nudge) {
 	w.mu.Lock()
 	window := w.windows[owner]
+	if isBrowserPage(window) {
+		w.pending[owner] = struct{}{}
+		if w.timer == nil {
+			if w.clock == nil {
+				w.timer = time.AfterFunc(graphquery.WatchInterval, w.broadcast)
+			} else {
+				w.timer = w.clock.AfterFunc(graphquery.WatchInterval, w.broadcast)
+			}
+		}
+		w.mu.Unlock()
+		return
+	}
 	w.mu.Unlock()
-	switch {
-	case window == nil:
-	case isBrowserPage(window):
-		// Wails' server mode has no window to address: an event reaches every page. It carries nothing of the watch, so that no page learns of another's token or flags.
-		window.EmitEvent(EventGraphWatchChanged, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""})
-	default:
+	if window != nil {
 		window.DispatchWailsEvent(&application.CustomEvent{Name: EventGraphWatchChanged, Data: nudge, Sender: ""})
 	}
+}
+
+// broadcast sends one bare event through any still-live page in the batch. No timer runs between batches.
+func (w *graphWatchWindows) broadcast() {
+	w.mu.Lock()
+	var page application.Window
+	for owner := range w.pending {
+		page = w.windows[owner]
+		break
+	}
+	clear(w.pending)
+	w.timer = nil
+	w.mu.Unlock()
+	if page != nil {
+		page.EmitEvent(EventGraphWatchChanged, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""})
+	}
+}
+
+func (w *graphWatchWindows) close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.windows, w.pending = nil, nil
 }
 
 // isBrowserPage says that a window is the page of a browser: the window that Wails makes for each connection of a page's events socket names it by a client.

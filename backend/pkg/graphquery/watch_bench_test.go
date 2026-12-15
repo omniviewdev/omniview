@@ -152,7 +152,7 @@ func BenchmarkWatchCommitToNext(b *testing.B) {
 		rig.clock.Advance(WatchInterval)
 		done := make(chan Delta, 1)
 		go func(from string) {
-			delta, err := rig.hub.Next(ctx, caller, watched.Token, from, MaxWatchWait)
+			delta, err := rig.hub.Next(ctx, caller, watched.Token, from, MaxWatchWait, DetailTrimmed)
 			if err != nil {
 				b.Error(err)
 			}

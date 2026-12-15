@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -353,7 +354,164 @@ func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatch
 	assert.Empty(t, rig.b.window.nudges(), "a window that follows nothing is told nothing of any of it")
 }
 
+func TestGraphWatchOneBroadcastPerInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchHostRig(t)
+		pages := []*watchCaller{rig.page(3, "one"), rig.page(4, "two"), rig.page(5, "three")}
+		for _, page := range pages {
+			_, err := page.service.Watch(page.ctx, watchOf("busy", "load"))
+			require.NoError(t, err)
+		}
+		broadcasts := func() []graphquery.Nudge {
+			synctest.Wait()
+			var all []graphquery.Nudge
+			for _, page := range pages {
+				all = append(all, page.window.emittedNudges()...)
+			}
+			return all
+		}
+		commit := func() {
+			rig.ingest.watchCommitted(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{{Environment: rig.busy, Type: "pods"}}})
+			synctest.Wait()
+		}
+		commit()
+		rig.clock.advance(graphquery.WatchInterval)
+		assert.Equal(t, []graphquery.Nudge{{}}, broadcasts(), "three pages share one bare event")
+		commit()
+		rig.clock.advance(graphquery.WatchInterval - time.Nanosecond)
+		assert.Len(t, broadcasts(), 1)
+		rig.clock.advance(time.Nanosecond)
+		assert.Equal(t, []graphquery.Nudge{{}, {}}, broadcasts(), "a later change is not lost")
+	})
+}
+
+func TestGraphWatchBoundsBeforeTargetAdmission(t *testing.T) {
+	connections := make([]graphquery.WatchConnection, graphquery.MaxWatchTargets+1)
+	for i := range connections {
+		connections[i] = graphquery.WatchConnection{PluginID: "p1", Connection: "denied"}
+	}
+	request := GraphWatchRequest{Changes: graphquery.WatchChanges{Connections: connections}, Load: "load"}
+	ctx := t.Context()
+	outsider := newHistoryFixture(t, fixtureOptions{realm: invocation.NewScope(invocation.KindHost)})
+	_, err := outsider.service.Watch(ctx, request)
+	require.Equal(t, "FORBIDDEN", codeOf(t, err), "authenticate the caller before checking the list")
+	window := newHistoryFixture(t, fixtureOptions{deny: func(target invocation.Target) bool { return target.Connection != "" }})
+	check := func() {
+		t.Helper()
+		_, err = window.service.Watch(ctx, request)
+		assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+		for _, target := range *window.admitted {
+			assert.Empty(t, target.Connection, "a request over the bound must not visit even its first connection")
+		}
+	}
+	check()
+	request.Changes.Connections = connections[:1]
+	request.Changes.Connections[0].Types = make([]string, graphquery.MaxWatchTargets+1)
+	check()
+}
+
+func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
+	rig := newWatchHostRig(t)
+	windows, open := newActionTestWindows(t.Context(), t, nil)
+	ctx := open(1)
+	fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
+	full := NewGraphQueryService(fixture.admission, rig.hub, fixture.service.policy)
+	trimmed := NewGraphQueryService(fixture.admission, rig.hub, rig.policy)
+	watched, err := full.Watch(ctx, watchOf("busy", "load"))
+	require.NoError(t, err)
+	limited, err := trimmed.Watch(ctx, watchOf("busy", "load"))
+	require.NoError(t, err)
+
+	rig.history.Advance(time.Second)
+	run := historyActionRun("uid-busy")
+	run.Environment, run.PluginID = rig.busy, "p1"
+	run.Started, run.Finished = rig.history.Clock(), rig.history.Clock()
+	run.Links[0].Node = graphhistory.Ref{Environment: rig.busy, Type: "pods", Name: "pod-busy"}
+	require.NoError(t, rig.history.RecordActionRun(ctx, run))
+	read := func(service *GraphQueryService, w graphquery.Watch) graphquery.RunChange {
+		t.Helper()
+		delta, readErr := service.WatchNext(ctx, w.Token, w.Cursor)
+		require.NoError(t, readErr)
+		require.Len(t, delta.Runs, 1)
+		return delta.Runs[0]
+	}
+	assert.Equal(t, run.SessionLabel, read(full, watched).SessionLabel)
+	for _, short := range []graphquery.RunChange{read(trimmed, watched), read(full, limited)} {
+		assert.Empty(t, short.SessionLabel)
+		assert.Empty(t, short.ParamsHash)
+		assert.NotEqual(t, run.RunID, short.RunID)
+	}
+}
+
+func TestGraphWatchEveryFiltersBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchHostRig(t)
+		all := GraphWatchRequest{Load: "all"}
+		_, err := rig.a.service.Watch(rig.a.ctx, all)
+		require.NoError(t, err)
+		watched, err := rig.b.service.Watch(rig.b.ctx, all)
+		require.NoError(t, err)
+		rig.changePod(t, "busy", rig.busy)
+		synctest.Wait()
+		assert.Len(t, rig.a.window.nudges(), 1)
+		assert.Empty(t, rig.b.window.nudges(), "the two windows have different boundary permissions")
+		delta, err := rig.b.service.WatchNext(rig.b.ctx, watched.Token, watched.Cursor)
+		require.NoError(t, err, "the denied row must never reach translation")
+		assert.Empty(t, delta.Nodes)
+		assert.Equal(t, []graphquery.Skipped{{Plugin: "p1", Connection: "busy", Reason: graphquery.SkipNotPermitted}}, delta.Coverage.Skipped)
+
+		rig.ingest.watchReachChanged(ingestConnectionKey{pluginID: "p1", connection: "busy"})
+		synctest.Wait()
+		rig.clock.advance(graphquery.WatchInterval)
+		rig.changePod(t, "busy", rig.busy)
+		synctest.Wait()
+		assert.Empty(t, rig.b.window.nudges(), "a refresh cannot put the denied connection back in the index")
+		rig.changePod(t, "quiet", rig.quiet)
+		synctest.Wait()
+		require.Len(t, rig.b.window.nudges(), 1)
+		delta, err = rig.b.service.WatchNext(rig.b.ctx, watched.Token, delta.Cursor)
+		require.NoError(t, err)
+		require.Len(t, delta.Nodes, 1)
+		assert.Equal(t, "pod-quiet", delta.Nodes[0].Resource.Reference.Address.ID)
+	})
+}
+
+func TestGraphWatchChargesCallPlaces(t *testing.T) {
+	for _, guest := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			windows, open := newActionTestWindows(t.Context(), t, nil)
+			ctx := open(1)
+			fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
+			_, scope, err := windows.AdmitCaller(ctx)
+			require.NoError(t, err)
+			occupied, limit := scope.Principal(), access.CallLimit(invocation.KindWindow)
+			if guest {
+				fixture = newHistoryFixture(t, fixtureOptions{})
+				occupied, limit = invocation.NewScope(invocation.KindWindow).Principal(), access.GuestPool
+			}
+			service := fixture.service
+			request := GraphWatchRequest{Load: "load"}
+			held, err := service.Watch(ctx, request)
+			require.NoError(t, err)
+			for range limit {
+				release, takeErr := service.calls.Take(ctx, occupied, service.noWait)
+				require.NoError(t, takeErr)
+				defer release()
+			}
+			_, err = service.Watch(ctx, request)
+			if assert.Error(t, err, "a registration must not bypass the caller or guest limit (guest=%t)", guest) {
+				assert.Equal(t, "RESOURCE_LIMIT", codeOf(t, err))
+			}
+			require.NoError(t, service.Unwatch(ctx, held.Token), "releasing an interest does not read")
+		})
+	}
+}
+
 func TestGraphWatchAPageOfABrowserIsToldByANudgeThatCarriesNothingAndReadsWhatItHolds(t *testing.T) {
+	synctest.Test(t, testGraphWatchPage)
+}
+
+func testGraphWatchPage(t *testing.T) {
 	rig := newWatchHostRig(t)
 	page := rig.page(3, "page-1")
 	watched, err := page.service.Watch(page.ctx, watchOf("busy", "load-p"))
@@ -361,7 +519,8 @@ func TestGraphWatchAPageOfABrowserIsToldByANudgeThatCarriesNothingAndReadsWhatIt
 	require.NotEmpty(t, watched.Token)
 
 	rig.changePod(t, "busy", rig.busy)
-	require.Eventually(t, func() bool { return len(page.window.emittedNudges()) >= 1 }, 30*time.Second, time.Millisecond, "the page is told")
+	synctest.Wait()
+	rig.clock.advance(graphquery.WatchInterval)
 	emitted := page.window.emittedNudges()
 	require.Len(t, emitted, 1, "one commit, one nudge")
 	assert.Equal(t, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""}, emitted[0], "what Wails sends to every page carries no token and no flag")
@@ -442,17 +601,16 @@ func TestGraphWatchTheWindowsOfTheHostAreTheOnlyCallersOfTheCalls(t *testing.T) 
 	}
 }
 
-func TestGraphWatchTakingAndLettingGoOfAWatchWaitForNoSlotAndAWatchIsGrantedBeforeAConnectionObservesAnything(t *testing.T) {
+func TestGraphWatchBeforeObservationAndUnwatchWithoutASlot(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
+	ctx := context.Background()
+	watched, err := fixture.service.Watch(ctx, watchOf("not-connected", "load-a"))
+	require.NoError(t, err, "the connection is not even open, and the watch is told when it starts to observe")
+	require.NotEmpty(t, watched.Token)
+	assert.Empty(t, fixture.service.slots, "registration gives its slot back")
 	for range cap(fixture.service.slots) {
 		fixture.service.slots <- struct{}{}
 	}
-	ctx := context.Background()
-
-	watched, err := fixture.service.Watch(ctx, watchOf("not-connected", "load-a"))
-	require.NoError(t, err, "every slot is held by a read, and a window can still ask to be told; the connection is not even open, and the watch is told when it starts to observe")
-	require.NotEmpty(t, watched.Token)
-	assert.Len(t, fixture.service.slots, cap(fixture.service.slots), "the call took no slot and gave none back")
 	require.NoError(t, fixture.service.Unwatch(ctx, watched.Token), "and it can let go of what it asked")
 	assert.Len(t, fixture.service.slots, cap(fixture.service.slots))
 
@@ -518,7 +676,8 @@ func TestGraphWatchAWindowThatIsRetiredLosesItsWatchesAndTakesNoMoreAndNothingIs
 func TestGraphWatchTheNudgeIsToldToTheWindowThatHoldsTheWatchAndCarriesNothingButFlagsAndAToken(t *testing.T) {
 	native := &watchWindow{Window: nil, id: 1, mu: sync.Mutex{}, told: nil, named: nil, emitted: nil}
 	page := &watchPage{watchWindow: &watchWindow{Window: nil, id: 2, mu: sync.Mutex{}, told: nil, named: nil, emitted: nil}, client: "page-1"}
-	windows := newGraphWatchWindows()
+	clock := &watchClock{now: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)}
+	windows := newGraphWatchWindows(clock)
 	nativeScope, pageScope := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 	windows.remember(nativeScope.Principal(), native)
 	windows.remember(pageScope.Principal(), page)
@@ -527,6 +686,7 @@ func TestGraphWatchTheNudgeIsToldToTheWindowThatHoldsTheWatchAndCarriesNothingBu
 	windows.tell(nativeScope.Principal().Owner(), nudge)
 	windows.tell(pageScope.Principal().Owner(), nudge)
 	windows.tell("an owner that took no watch", nudge)
+	clock.advance(graphquery.WatchInterval)
 	assert.Equal(t, []graphquery.Nudge{nudge}, native.nudges(), "a native window is told through its own, with the token and the flags and the end of its watch")
 	assert.Empty(t, native.emitted, "and what reaches every page is not what it is told")
 	assert.Empty(t, page.nudges(), "a page is not told through the window that Wails would dispatch to")

@@ -67,6 +67,7 @@ func (g *GraphIngest) retireWatches(owner string) {
 // closeWatches ends the registry: its watches are let go of and nothing is told afterwards.
 func (g *GraphIngest) closeWatches() {
 	if feed := g.watchFeed(); feed != nil {
+		feed.windows.close()
 		feed.upkeep.Close()
 	}
 }

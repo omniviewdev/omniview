@@ -35,16 +35,18 @@ func (r *registry) run(ctx context.Context) {
 
 // reachWork is an entry whose reach is computed again, with what the computation needs of it.
 type reachWork struct {
-	e         *entry
-	principal invocation.Principal
-	targets   []invocation.Target
+	e          *entry
+	principal  invocation.Principal
+	generation uint64
 }
 
 // reachDone is a reach that was computed again, and waits for a turn of the pump to apply it.
 type reachDone struct {
-	e         *entry
-	reach     access.Reach
-	signature uint64
+	e          *entry
+	generation uint64
+	reach      access.Reach
+	signature  uint64
+	failed     bool
 }
 
 // peekWork is an entry that is produced by a read of the history: a watch of a neighbourhood nudges only if the neighbourhood changed.
@@ -82,8 +84,8 @@ func (r *registry) step(ctx context.Context) {
 	}
 
 	r.mu.Lock()
-	r.applyReachedLocked()
-	reaches := r.takeReachesLocked()
+	r.applyReachedLocked(now)
+	reaches, retry := r.takeReachesLocked(now)
 	marks, groups := r.takeStateLocked()
 	r.mu.Unlock()
 
@@ -108,7 +110,7 @@ func (r *registry) step(ctx context.Context) {
 	wait := r.dueWatchesLocked(now)
 	r.mu.Unlock()
 
-	r.arm(now, sooner(wait, waiting))
+	r.arm(now, sooner(retry, sooner(wait, waiting)))
 	if carried {
 		// The entries that this turn left unread are read by the next, at once: they are due, and nothing else would wake the pump for them.
 		r.signal()
@@ -126,10 +128,14 @@ func (r *registry) bounded(ctx context.Context) (context.Context, func()) {
 }
 
 // reachOf computes the reach of a principal for the targets, within the bound of a call of the pump.
-func (r *registry) reachOf(ctx context.Context, principal invocation.Principal, targets []invocation.Target) (access.Reach, error) {
+func (r *registry) reachOf(ctx context.Context, work reachWork) (access.Reach, error) {
 	ctx, release := r.bounded(ctx)
 	defer release()
-	return r.hub.policy.Reach(ctx, principal, targets)
+	reach, err := r.hub.watchReach(ctx, work.principal, work.e.targets, work.e.admission)
+	if ended := ctx.Err(); ended != nil {
+		return access.Reach{}, ended
+	}
+	return reach, err
 }
 
 // sooner is the earlier of two times, and the one that is set when the other is not.
@@ -165,9 +171,10 @@ func (r *registry) arm(now, due time.Time) {
 // takeReachesLocked takes the entries whose reach is computed again, as many as there are free workers (MaxReachWorkers). An entry that a worker computes now stays on the list: it is
 // computed once more when that computation is done, however many times the host said meanwhile that it changed, and the entries that wait for a worker wait in the order they were made
 // dirty. A registry that is closed computes none.
-func (r *registry) takeReachesLocked() []reachWork {
+func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
+	var retry time.Time
 	if r.closed {
-		return nil
+		return nil, retry
 	}
 	var work []reachWork
 	kept := r.dirty[:0]
@@ -175,17 +182,20 @@ func (r *registry) takeReachesLocked() []reachWork {
 		switch {
 		case !e.live:
 			e.dirty = false
+		case now.Before(e.retryAt):
+			kept = append(kept, e)
+			retry = sooner(retry, e.retryAt)
 		case e.computing || r.reaching >= MaxReachWorkers:
 			kept = append(kept, e)
 		default:
-			e.dirty, e.computing = false, true
+			e.dirty, e.computing, e.retryAt = false, true, time.Time{}
 			r.reaching++
-			work = append(work, reachWork{e: e, principal: e.principal, targets: e.targets})
+			work = append(work, reachWork{e: e, principal: e.principal, generation: e.generation})
 		}
 	}
 	clear(r.dirty[len(kept):])
 	r.dirty = kept
-	return work
+	return work, retry
 }
 
 // takeStateLocked takes what the host said of the state of the connections since the last turn, and, when a watch follows the state of every connection, one principal of each
@@ -212,29 +222,21 @@ func (r *registry) computeReaches(work []reachWork) {
 	}
 }
 
-// computeReach computes the reach of an entry again, for the principal of one of its watches, and hands it to the pump to apply. A kind of caller that reads nothing, which is what the
-// policy refuses, follows nothing: its reach is none. A computation that does not end in time, or does not end, leaves the entry the reach that it has: it is computed again the next
-// time the host says that something changed, and nothing polls for it. The pump is woken whatever came of it: an entry that was made dirty meanwhile, or that waits for a worker, is
-// taken by the turn that follows.
+// computeReach hands even failures back to the pump. The entry stays suspended until a current answer is applied.
 func (r *registry) computeReach(work reachWork) {
 	defer r.workers.Done()
-	reach, err := r.reachOf(r.ctx, work.principal, work.targets)
-	computed := false
-	switch {
-	case r.ctx.Err() != nil:
-	case errors.Is(err, access.ErrDenied):
-		reach, computed = access.Reach{}, true
-	case err == nil:
-		computed = true
+	reach, err := r.reachOf(r.ctx, work)
+	if errors.Is(err, access.ErrDenied) {
+		// The rules say the caller reads nothing. This is a definitive answer, not a transient failure.
+		reach, err = access.Reach{}, nil
 	}
-	done := reachDone{e: work.e, reach: reach, signature: 0}
-	if computed {
+	done := reachDone{e: work.e, generation: work.generation, reach: reach, signature: 0, failed: err != nil}
+	if !done.failed {
 		done.signature = r.signatureOf(reach.Allow())
 	}
 	r.mu.Lock()
-	work.e.computing = false
 	r.reaching--
-	if computed && !r.closed {
+	if !r.closed {
 		r.reached = append(r.reached, done)
 	}
 	r.mu.Unlock()
@@ -257,16 +259,85 @@ func (r *registry) permitted(marks map[access.Key]flags, groups map[reachKey]inv
 	return permitted
 }
 
-// applyReachedLocked holds the entries by the reaches that the workers computed since the last turn. An entry whose reach is another is told to its watches: their next read says that
-// the reach changed. A reach that is the same costs no re-index and no nudge.
-func (r *registry) applyReachedLocked() {
+const reachRetryFactor = 2
+
+// applyReachedLocked only resumes an entry on a current, successful answer. A newer invalidation has
+// already queued another computation. Failures share the pump's timer and back off up to one read timeout.
+func (r *registry) applyReachedLocked(now time.Time) {
 	for i := range r.reached {
-		if e := r.reached[i].e; e.live && r.reindexLocked(e, r.reached[i].reach, r.reached[i].signature) {
-			r.touchLocked(e)
+		done := &r.reached[i]
+		e := done.e
+		e.computing = false
+		if !e.live || done.generation != e.generation {
+			continue
+		}
+		if done.failed {
+			e.backoff = min(pumpReadTimeout, max(WatchInterval, reachRetryFactor*e.backoff))
+			e.retryAt, e.dirty = now.Add(e.backoff), true
+			r.dirty = append(r.dirty, e)
+			continue
+		}
+		e.applied, e.backoff = done.generation, 0
+		changed := r.reindexLocked(e, done.reach, done.signature)
+		if e.deferred != nil {
+			r.replayLocked(e, changed)
+		}
+		for _, w := range e.watches {
+			if w.lastReach != done.signature && w.interested() {
+				w.nudge |= flagData
+				r.queueLocked(w)
+			}
 		}
 	}
 	clear(r.reached)
 	r.reached = r.reached[:0]
+}
+
+// replayLocked intersects the old index's marks with the new reach. A page may already have read that
+// narrower reach: it needs commits to retained populations, but must hear nothing of the populations it lost.
+func (r *registry) replayLocked(e *entry, changed bool) {
+	marks := e.deferred
+	e.deferred = nil
+	var reset resets
+	marked := false
+	if !changed {
+		for _, bits := range marks {
+			reset |= bits
+		}
+		r.markLocked(e, reset)
+		return
+	}
+	// An empty scope on either side matches every scope. An environment-only mark covers every type.
+	take := func(p graphhistory.Population) {
+		if bits, ok := marks[p]; ok {
+			marked = true
+			reset |= bits
+		}
+	}
+	allow := e.reach.Allow()
+	for _, p := range allow {
+		p.Scope = ""
+		take(p)
+		p.Type = ""
+		take(p)
+	}
+	var set graphhistory.AllowSet
+	laid := false
+	for p, bits := range marks {
+		if p.Scope == "" {
+			continue
+		}
+		if !laid {
+			set, laid = graphhistory.NewAllowSet(allow), true
+		}
+		if set.Within(p.Environment, graphhistory.Unit{Type: p.Type, Scope: p.Scope}) {
+			marked = true
+			reset |= bits
+		}
+	}
+	if marked {
+		r.markLocked(e, reset)
+	}
 }
 
 // applyStateLocked puts what the host said of the state of the connections on the watches that follow them.
@@ -317,6 +388,10 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 	for _, e := range r.marked {
 		if !e.live {
 			e.marked = false
+			continue
+		}
+		if e.suspended() {
+			kept = append(kept, e)
 			continue
 		}
 		if due := e.last.Add(WatchInterval); !e.last.IsZero() && now.Before(due) {
@@ -438,6 +513,10 @@ func (r *registry) applyPeeksLocked(done []peekDone) {
 		if !e.live || e.signature != done[i].work.signature {
 			continue
 		}
+		if e.suspended() {
+			r.markLocked(e, 0)
+			continue
+		}
 		if done[i].failed {
 			if !e.failing {
 				e.failing = true
@@ -467,6 +546,14 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 			w.queued = false
 			continue
 		}
+		bits := w.nudge
+		if w.entry != nil && w.entry.suspended() {
+			bits &^= flagData
+			if bits == 0 {
+				kept = append(kept, w)
+				continue
+			}
+		}
 		if due := w.last.Add(WatchInterval); !w.last.IsZero() && now.Before(due) {
 			kept = append(kept, w)
 			waiting = sooner(waiting, due)
@@ -474,10 +561,14 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		}
 		if w.notify {
 			r.tellLocked(w.owner, Nudge{
-				Token: w.token, Data: w.nudge&flagData != 0, Recording: w.nudge&flagRecording != 0, Record: w.nudge&flagRecord != 0, Ended: "",
+				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
 			})
 		}
-		w.nudge, w.queued, w.last = 0, false, now
+		w.nudge &^= bits
+		w.queued, w.last = w.nudge != 0, now
+		if w.queued {
+			kept = append(kept, w)
+		}
 		r.wakeLocked(w)
 	}
 	clear(r.pending[len(kept):])

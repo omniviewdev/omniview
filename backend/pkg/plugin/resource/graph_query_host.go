@@ -21,7 +21,7 @@ func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 
 // newGraphHub is NewGraphHub over the clock the registry of watches reads and waits on: a test steps one, and the system's is used when it is nil.
 func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy, clock graphquery.Clock) *graphquery.Hub {
-	windows := newGraphWatchWindows()
+	windows := newGraphWatchWindows(clock)
 	hub, upkeep := graphquery.New(graphquery.Config{
 		Reader: reader,
 		Policy: policy,

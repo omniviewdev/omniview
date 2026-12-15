@@ -39,48 +39,45 @@ type GraphWatchRequest struct {
 // It is granted before a connection observes anything, and while the history is off: the watch is told when there is something to read. Every connection and the resource it names are
 // admitted as for a read of the history, so that a window that may not read one cannot ask to be told of it. A watch is of one window and ends when its window's scope is retired,
 // when it is let go of, or when the page load that took it is replaced; a window holds a bounded number of them (see [graphquery.MaxWatchesWindow]), and the earliest of its other page
-// loads' are let go to make room, each told by an event of its own. It takes no slot: it keeps an interest in memory and writes nothing, and a window that cannot ask to be told has no
-// other way to learn that the history changed. An interest is no read, so no reach says who may take one: only a window of the host does.
+// loads' are let go to make room, each told by an event of its own. Computing the reach and reading the initial cursor take a place and a slot as other reads do.
 func (s *GraphQueryService) Watch(ctx context.Context, request GraphWatchRequest) (graphquery.Watch, error) {
-	targets := watchedTargets(&request.Changes)
 	var watched graphquery.Watch
-	err := s.serveFree(ctx, graphquery.OperationWatch, targets[0], func(ctx context.Context, call *graphHistoryCall) error {
+	empty := graphquery.Target{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}
+	err := s.serveFree(ctx, graphquery.OperationWatch, empty, func(ctx context.Context, call *graphHistoryCall) error {
 		if request.Load == "" {
 			return resourcev2.NewError("INVALID_REQUEST", "A watch names the page load that takes it.")
 		}
-		for _, target := range targets[1:] {
+		if err := request.Changes.CheckTargetLimit(); err != nil {
+			return err
+		}
+		if root := request.Changes.Root; root != nil {
+			if _, err := s.admitTarget(ctx, call.operation, root.Target, nil); err != nil {
+				return err
+			}
+		}
+		for i := range request.Changes.Connections {
+			connection := &request.Changes.Connections[i]
+			target := graphquery.Target{PluginID: connection.PluginID, Route: resourcev2.AccessRoute{Connection: connection.Connection}, Reference: nil}
 			if _, err := s.admitTarget(ctx, call.operation, target, nil); err != nil {
 				return err
 			}
 		}
+		release, err := s.takeSlot(ctx, principalOf(ctx), s.readTimeout)
+		if err != nil {
+			return err
+		}
+		defer release()
 		// The window is known before the watch is held: a watch that continues one that ended is told at once, and the nudge must find the window it is told to.
 		if feed := s.ingest.watchFeed(); feed != nil {
 			window, _ := ctx.Value(application.WindowKey).(application.Window)
 			feed.windows.remember(principalOf(ctx), window)
 		}
-		var err error
 		watched, err = s.hub.Watch(ctx, principalOf(ctx), graphquery.WatchRequest{
 			Changes: &request.Changes, State: nil, Notify: true, Load: request.Load, Replaces: request.Replaces, Cursor: request.Cursor,
 		}, s.actionDetail(ctx))
 		return err
 	})
 	return watched, err
-}
-
-// watchedTargets lists what a watch names, for the boundary to admit: the resource of its root first, as a read of one admits it, then each connection. A watch that names nothing
-// follows every connection the window may read, and is admitted as a call that names none is.
-func watchedTargets(changes *graphquery.WatchChanges) []graphquery.Target {
-	targets := make([]graphquery.Target, 0, len(changes.Connections)+1)
-	if root := changes.Root; root != nil {
-		targets = append(targets, root.Target)
-	}
-	for i := range changes.Connections {
-		targets = append(targets, graphquery.Target{PluginID: changes.Connections[i].PluginID, Route: resourcev2.AccessRoute{Connection: changes.Connections[i].Connection}, Reference: nil})
-	}
-	if len(targets) == 0 {
-		targets = append(targets, graphquery.Target{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil})
-	}
-	return targets
 }
 
 // WatchNext reads what changed in what a watch follows after a cursor: the cursor the watch was given by [GraphQueryService.Watch], or the one the last delta gave, and an empty one
@@ -92,7 +89,7 @@ func (s *GraphQueryService) WatchNext(ctx context.Context, token, cursor string)
 	err := s.read(ctx, operationWatchNext, graphquery.Target{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, graphquery.TargetOptional, s.readTimeout,
 		func(ctx context.Context, principal invocation.Principal) error {
 			var err error
-			delta, err = s.hub.Next(ctx, principal, token, cursor, 0)
+			delta, err = s.hub.Next(ctx, principal, token, cursor, 0, s.actionDetail(ctx))
 			return err
 		})
 	return delta, err

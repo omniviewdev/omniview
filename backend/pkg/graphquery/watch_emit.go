@@ -89,6 +89,16 @@ func (r *registry) send(owner string, box *outbox) {
 		if n.Ended != "" {
 			box.ended--
 		}
+		// The owner may have been blocked on another nudge when the entry was suspended.
+		if w := r.tokens[token]; n.Data && w != nil && w.entry.suspended() {
+			w.nudge |= flagData
+			r.queueLocked(w)
+			n.Data = false
+			if !n.Recording && !n.Record {
+				r.mu.Unlock()
+				continue
+			}
+		}
 		r.mu.Unlock()
 		r.nudge(owner, n)
 	}

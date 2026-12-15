@@ -155,8 +155,7 @@ export function Unwatch(token: string): $CancellablePromise<void> {
  * It is granted before a connection observes anything, and while the history is off: the watch is told when there is something to read. Every connection and the resource it names are
  * admitted as for a read of the history, so that a window that may not read one cannot ask to be told of it. A watch is of one window and ends when its window's scope is retired,
  * when it is let go of, or when the page load that took it is replaced; a window holds a bounded number of them (see [graphquery.MaxWatchesWindow]), and the earliest of its other page
- * loads' are let go to make room, each told by an event of its own. It takes no slot: it keeps an interest in memory and writes nothing, and a window that cannot ask to be told has no
- * other way to learn that the history changed. An interest is no read, so no reach says who may take one: only a window of the host does.
+ * loads' are let go to make room, each told by an event of its own. Computing the reach and reading the initial cursor take a place and a slot as other reads do.
  */
 export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<graphquery$0.Watch> {
     return $Call.ByID(866198823, request).then(($result: any) => {

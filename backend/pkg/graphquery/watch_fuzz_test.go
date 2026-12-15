@@ -200,7 +200,7 @@ func (run *interleaving) wait(a byte) {
 	run.waiting.Add(1)
 	go func() {
 		defer run.waiting.Done()
-		_, err := run.rig.hub.Next(caller.ctx, caller.principal, held.token, held.cursor, MaxWatchWait)
+		_, err := run.rig.hub.Next(caller.ctx, caller.principal, held.token, held.cursor, MaxWatchWait, DetailTrimmed)
 		run.answeredMu.Lock()
 		run.answered = append(run.answered, err)
 		run.answeredMu.Unlock()
@@ -230,7 +230,7 @@ func (run *interleaving) read(a, b byte) {
 	i := int(a) % len(run.watches)
 	held := run.watches[i]
 	caller := run.callers[held.caller]
-	delta, err := run.rig.hub.Next(caller.ctx, caller.principal, held.token, held.cursor, 0)
+	delta, err := run.rig.hub.Next(caller.ctx, caller.principal, held.token, held.cursor, 0, Detail(b%2))
 	require.True(run.t, refusal(err), "a read is answered or refused for a reason of the registry: %v", err)
 	if err == nil {
 		if b%3 != 0 {
@@ -348,7 +348,7 @@ func watchLoop(rig *watchRig, source *rand.Rand) {
 			}
 		case 2:
 			if len(held) > 0 {
-				_, _ = rig.hub.Next(ctx, window, held[source.IntN(len(held))].Token, "", 0)
+				_, _ = rig.hub.Next(ctx, window, held[source.IntN(len(held))].Token, "", 0, DetailTrimmed)
 			}
 		default:
 			if len(held) > 0 {
@@ -390,7 +390,7 @@ func waitLoop(rig *watchRig, source *rand.Rand, stop <-chan struct{}, shared *Wa
 	}
 	cursor := watched.Cursor
 	for range 100 {
-		delta, err := rig.hub.Next(ctx, caller.principal, watched.Token, cursor, time.Duration(1+source.IntN(5))*100*time.Millisecond)
+		delta, err := rig.hub.Next(ctx, caller.principal, watched.Token, cursor, time.Duration(1+source.IntN(5))*100*time.Millisecond, DetailTrimmed)
 		if err != nil {
 			return
 		}

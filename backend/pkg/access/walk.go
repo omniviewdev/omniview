@@ -31,7 +31,7 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 		return none, err
 	}
 	if len(targets) == 0 {
-		return p.expanded(ctx, permit)
+		return p.expanded(ctx, permit, nil)
 	}
 	w := newWalk(p.sources, p.recording, len(targets))
 	for _, target := range targets {
@@ -47,13 +47,29 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	return w.reach(), nil
 }
 
-// expanded reads every connection the host has open that the rule lets its caller read: a connection it refuses is left
-// out, not listed, so that the caller learns of none it did not name and may not read.
-func (p *Policy) expanded(ctx context.Context, permit rule) (Reach, error) {
+// ExpandedWatch computes the reach of an admitted watch of every connection, repeating the boundary's admission
+// for each connection before asking the host what it observes.
+func (p *Policy) ExpandedWatch(ctx context.Context, request *invocation.Request) (Reach, error) {
+	permit, err := ruleOf(request.Principal(), p.agents)
+	if err != nil {
+		return Reach{}, err
+	}
+	return p.expanded(ctx, permit, request)
+}
+
+// expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped.
+func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request) (Reach, error) {
 	keys := p.sources.Connected()
 	w := newWalk(p.sources, p.recording, len(keys))
 	for _, key := range keys {
 		if !permit.permits(key) {
+			continue
+		}
+		if request != nil && !request.PermitsConnection(ctx, key.Plugin, key.Connection) {
+			if err := ctx.Err(); err != nil {
+				return Reach{}, err
+			}
+			w.list(key, NotPermitted)
 			continue
 		}
 		if err := w.read(ctx, key, ""); err != nil {

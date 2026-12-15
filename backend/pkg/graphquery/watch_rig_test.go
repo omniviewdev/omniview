@@ -211,6 +211,8 @@ type scriptedSources struct {
 	mu          sync.Mutex
 	connections map[access.Key]accesstest.Connection
 	stalled     map[access.Key]bool
+	// observed runs after the host has taken its snapshot, before it answers the call.
+	observed func(access.Key)
 }
 
 func newScriptedSources() *scriptedSources {
@@ -269,8 +271,11 @@ func (s *scriptedSources) Observe(ctx context.Context, plugin, connection string
 	key := access.Key{Plugin: plugin, Connection: connection}
 	s.mu.Lock()
 	held, open := s.connections[key]
-	stalled := s.stalled[key]
+	stalled, observed := s.stalled[key], s.observed
 	s.mu.Unlock()
+	if observed != nil {
+		observed(key)
+	}
 	if stalled {
 		<-ctx.Done()
 		return access.Observation{}, ctx.Err()
@@ -496,7 +501,8 @@ func (r *watchRig) step() {
 		registry.step(context.Background())
 		registry.workers.Wait()
 		registry.mu.Lock()
-		again := len(registry.reached) > 0 || len(registry.dirty) > 0
+		// Every worker returns an answer, including on failure. A dirty entry alone may be waiting for its retry time.
+		again := len(registry.reached) > 0
 		registry.mu.Unlock()
 		if !again {
 			break
@@ -553,7 +559,7 @@ func (r *watchRig) watchConnection(principal invocation.Principal, ctx context.C
 //nolint:revive // The principal and the context of a caller go together, as every test names them.
 func (r *watchRig) next(principal invocation.Principal, ctx context.Context, watched Watch, cursor string) Delta {
 	r.t.Helper()
-	delta, err := r.hub.Next(ctx, principal, watched.Token, cursor, 0)
+	delta, err := r.hub.Next(ctx, principal, watched.Token, cursor, 0, DetailFull)
 	require.NoError(r.t, err)
 	return delta
 }
