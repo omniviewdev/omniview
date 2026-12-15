@@ -70,6 +70,33 @@ func TestTheReferencePassesEverySentence(t *testing.T) {
 	Run(t, referenceHarness(mutNone))
 }
 
+// The reference refuses the word env as a name, at its first place and before any other fault of the statement that stands after it, and reads it where it is not the word: a
+// type in backticks, and the beginning of a longer name. It does not read past a character that the language does not read, so a statement that holds one before the word is
+// refused for the first fault of its shape.
+func TestTheReferenceRefusesTheWordEnvWhereverItStandsAsANameAndNowhereElse(t *testing.T) {
+	k := start(t, referenceHarness(mutNone))
+	allow := k.statementWorld()
+	for name, test := range map[string]struct {
+		text    string
+		refused string
+	}{
+		"a fault of the shape that stands before it":             {"CREATE (w:widgets {env: 'x'})", "env"},
+		"a procedure that the reference does not read":           {"CALL graph.catalog({facet: 'populations', env: 'x'})", "env"},
+		"a property that is tested":                              {"MATCH (w:widgets) WHERE w.env", "env"},
+		"a character that the language does not read, before it": {"MATCH (w:widgets) WHERE w.name = 'x' AND w.env = 'y'", "WHERE"},
+		"the name of a type in backticks":                        {"MATCH (w:`env`) RETURN w.name", ""},
+		"the beginning of a longer name":                         {"MATCH (envs:widgets) RETURN envs.name", ""},
+	} {
+		result, err := k.statement(allow, test.text, 0)
+		if test.refused == "" {
+			require.NoError(t, err, name)
+			assert.NotEmpty(t, result.Envelope, name)
+			continue
+		}
+		wantRefusal(t, name, test.text, err, test.refused, placeIs)
+	}
+}
+
 // mutationCase is a way of breaking the reference, and the sentence that must notice.
 type mutationCase struct {
 	name     string
@@ -136,7 +163,18 @@ func mutationCases() []mutationCase {
 		{"a statement that writes", mutStatementWrites, "statement: text that writes"},
 		{"a statement that writes and is then refused", mutStatementWritesThenRefuses, "statement: text that writes"},
 		{"a statement that filters on a property that it does not read and returns every resource", mutStatementIgnoresUnknownProps, "statement: text that writes"},
-		{"a statement of an instant before the history starts that names no environment", mutStatementStartNeedsEnv, "statement: an instant before the history starts"},
+		{"a statement of an instant before the history starts that is answered", mutStatementBeforeStartIsAnswered, "statement: an instant before the history starts"},
+		{"a statement that reads env as a property and as a key", mutStatementReadsEnvironment, "statement: the language names no environment"},
+		{"a node that names a resource that two environments hold, which is read and not refused", mutStatementAmbiguityIgnored, "statement: a node that a pattern names is one resource"},
+		{"a node that is ambiguous for an environment that the list leaves out", mutStatementAmbiguityOutsideTheList, "statement: a node that a pattern names is one resource"},
+		{"a plan that reads the history and is refused for what it holds", mutStatementExplainReads, "statement: a node that a pattern names is one resource"},
+		{"a cell of a row that holds the handle of an environment", mutStatementRowNamesEnvironment, "statement: no column, cell, line of a plan or notice"},
+		{"a line of a plan that holds the handle of an environment", mutStatementPlanNamesEnvironment, "statement: no column, cell, line of a plan or notice"},
+		{"a notice that holds the handle of an environment", mutStatementNoticeNamesEnvironment, "statement: no column, cell, line of a plan or notice"},
+		{"a refusal that names no code", mutRefusalNoCode, "statement: a refusal says what is wrong and where"},
+		{"a refusal that names no place", mutRefusalNoPlace, "statement: a refusal says what is wrong and where"},
+		{"a refusal that names no end", mutRefusalNoEnd, "statement: a refusal says what is wrong and where"},
+		{"a refusal that ends before it begins", mutRefusalEndBeforeStart, "statement: a refusal says what is wrong and where"},
 		{"a count that is taken of the rows that the bounds left", mutStatementBoundsBeforeCount, "statement: the answer"},
 		{"a limit of none that is accepted", mutStatementBoundsBeforeCount, "statement: text that writes"},
 		{"coverage that shows no gap", mutCoverageNoGaps, "coverage: a population says"},

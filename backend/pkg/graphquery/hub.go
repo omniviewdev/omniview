@@ -125,7 +125,7 @@ type call struct {
 	// bound is what the cursors of the read are bound to, set by a read that pages when it opens the cursor it was sent.
 	bound binding
 	// horizons and usage are what the history told of its environments when the call began (see [graphhistory.Info]): an environment that holds nothing yet has a usage and no
-	// horizon, and one that is being cleared has neither. A statement holds its rows to the handles of them, with those of the environments the reach names: no handle of one is shown.
+	// horizon, and one that is being cleared has neither. A statement holds its rows to the handles of them, with those of the environments the reach names: a row that holds one fails the call.
 	horizons []graphhistory.Horizon
 	usage    []graphhistory.EnvironmentUsage
 	// maxRows is what the request of a statement bounds the rows to, as it was written: zero is the default.
@@ -470,17 +470,6 @@ func (c *call) connectionOf(ref graphhistory.Ref) (string, error) {
 		return "", err
 	}
 	return entry.connection, nil
-}
-
-// populationOfEnvironment names a population of an environment that the caller may read, to ask the reach for the connection that observes the environment. A reach that lists
-// none of it is asked about the environment alone.
-func (c *call) populationOfEnvironment(environment graphhistory.Environment) graphhistory.Ref {
-	for _, population := range c.reach.Allow() {
-		if population.Environment == environment {
-			return graphhistory.Ref{Environment: environment, Type: population.Type, Scope: population.Scope, Name: ""}
-		}
-	}
-	return graphhistory.Ref{Environment: environment, Type: "", Scope: "", Name: ""}
 }
 
 // settledOf is the instant a history says its answer is complete up to, when it is one: an instant that is not in the form of an instant is the history's fault

@@ -2,8 +2,6 @@ package graphquery
 
 import (
 	"context"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -13,11 +11,12 @@ import (
 
 // Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the envelope of the history, which the hub holds to the bounds
 // of the request and to the rules of the seam, and checks against the allow list for every resource and population it names, and then names in the caller's terms:
-// every reference to a resource or a population says its connection, and no environment handle is passed on, in a reference or in a cell of a row. It is for the host's own
-// Graph page: a plugin's views use the typed reads.
+// every reference to a resource or a population says its connection, and no environment handle is passed on: the language names none, so a cell of a row that is one fails the
+// call. It is for the host's own Graph page: a plugin's views use the typed reads. The statement reads the environments of the connection that the request names, and of
+// every connection the caller may read when it names none: it never selects one itself.
 //
-// A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor can show what is wrong beside the text,
-// whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
+// A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, with its code and its place, so that an editor can show what is wrong beside
+// the text, whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
 func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err
@@ -82,37 +81,16 @@ func (c *call) boundStatement(out graphhistory.StatementResult) error {
 }
 
 // diagnosticOf returns the diagnostic an error carries when it may be shown, and false when it carries none or none that may. What the history says of a
-// statement reaches a window only through here: its message must be text the host admits to a person, and its position must lie in the statement that was
-// sent. It is not a proof that the message holds no data: that is the rule of [graphhistory.Diagnostic].
+// statement reaches a window only through here: its message must be text the host admits to a person, its code must be a token, and its place must lie in the statement
+// that was sent, from its beginning to its end. It is not a proof that the message holds no data: that is the rule of [graphhistory.Diagnostic].
 func diagnosticOf(text string, err error) (Diagnostic, bool) {
 	diagnostic, carried := graphhistory.DiagnosticOf(err)
 	if !carried {
-		return Diagnostic{Message: "", Line: 0, Column: 0}, false
+		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
 	message, admitted := apperror.PublicText(diagnostic.Message, graphhistory.MaxDiagnosticRunes)
-	if !admitted || !positionIn(text, diagnostic.Line, diagnostic.Column) {
-		return Diagnostic{Message: "", Line: 0, Column: 0}, false
+	if !admitted || !graphhistory.ValidDiagnosticCode(diagnostic.Code) || !diagnostic.PlaceIn(text) {
+		return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 	}
-	return Diagnostic{Message: message, Line: diagnostic.Line, Column: diagnostic.Column}, true
-}
-
-// positionIn reports whether a line and a column, counted from one and zero for unknown, name a place in the text: a line it has, and a column from its first
-// character to just past its last. A column needs a line.
-func positionIn(text string, line, column int) bool {
-	if line < 0 || column < 0 || (line == 0 && column != 0) {
-		return false
-	}
-	if line == 0 {
-		return true
-	}
-	rest := text
-	for range line - 1 {
-		_, after, found := strings.Cut(rest, "\n")
-		if !found {
-			return false
-		}
-		rest = after
-	}
-	current, _, _ := strings.Cut(rest, "\n")
-	return column == 0 || column <= utf8.RuneCountInString(current)+1
+	return Diagnostic{Message: message, Code: diagnostic.Code, Line: diagnostic.Line, Column: diagnostic.Column, EndLine: diagnostic.EndLine, EndColumn: diagnostic.EndColumn}, true
 }

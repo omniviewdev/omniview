@@ -74,7 +74,8 @@ type statementEnvelope struct {
 		Edges []statementEdge `json:"edges"`
 	} `json:"graph"`
 	Meta struct {
-		Unobserved []statementRef `json:"unobserved"`
+		Unobserved []statementRef    `json:"unobserved"`
+		Notices    []json.RawMessage `json:"notices"`
 	} `json:"meta"`
 }
 
@@ -133,6 +134,8 @@ type statementVia struct {
 //     reads (see [EnvelopeObject.MisspellsMember]) in another case than this package writes it, by any folding of case, such as
 //     "Graph", "VALID_TO" or an "edges" with a long s: the host decodes a name without regard to case and the window reads it
 //     exactly, and what one checked would not be what the other draws.
+//   - The meta holds no notice: "notices" is absent, null or empty. The words of an implementation may name what it read, and the
+//     language names no environment for a window to be told of.
 //
 // The text of an error says which rule was broken and nothing of what the envelope holds.
 func (r StatementResult) Validate() error {
@@ -179,6 +182,9 @@ func (r StatementResult) parse() (*statementEnvelope, error) {
 }
 
 func (e *statementEnvelope) validate() error {
+	if len(e.Meta.Notices) != 0 {
+		return answerBroken("the meta holds a notice, and it holds none")
+	}
 	if err := e.validateGraph(); err != nil {
 		return err
 	}

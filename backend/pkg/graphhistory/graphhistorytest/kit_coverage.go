@@ -169,7 +169,7 @@ func sentenceCoverageOfAScope(t T, harness Harness) {
 			t.Errorf("a %s whose list holds one scope of a population that is not observed says %+v, and not that it is partial for that scope alone", read, coverage)
 		}
 	}
-	statement, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name", 0)
+	statement, err := k.statement(allow, "MATCH (w:widgets) RETURN w.name", 0)
 	k.must("Statement", err)
 	if meta := k.read(statement).Meta; !meta.Partial || meta.UnobservedTotal != 1 || len(meta.Unobserved) != 1 || meta.Unobserved[0]["scope"] != inside.Scope {
 		t.Errorf("a statement whose list holds one scope of a population that is not observed says %+v, and not that it is partial for that scope alone", meta)
@@ -237,7 +237,7 @@ func sentenceSettledEveryReadKeepsOn(t T, harness Harness) {
 			return catalog.Settled
 		},
 		"Statement": func() graphhistory.Instant {
-			result, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name", 0)
+			result, err := k.statement(allow, "MATCH (w:widgets) RETURN w.name", 0)
 			k.must("Statement", err)
 			return result.Settled
 		},

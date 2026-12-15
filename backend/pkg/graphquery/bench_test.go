@@ -398,7 +398,7 @@ func (e *estate) benchWide(b *testing.B) {
 	b.Run("Neighbourhood", func(b *testing.B) { wide.hood(b, "now/depth=2", "", 2, 2) })
 	b.Run("Find", func(b *testing.B) { wide.find(b, "live", false) })
 	b.Run("Statement", func(b *testing.B) {
-		wide.statement(b, "relationships", "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+		wide.statement(b, "relationships", "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
 	})
 }
 
@@ -498,21 +498,20 @@ func (e *estate) benchChanges(b *testing.B) {
 }
 
 func (e *estate) benchStatement(b *testing.B) {
-	e.statement(b, "names", "MATCH (p:pods {env: $env}) RETURN p.name ORDER BY p.name")
-	e.statement(b, "relationships", "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+	e.statement(b, "names", "MATCH (p:pods) RETURN p.name ORDER BY p.name")
+	e.statement(b, "relationships", "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
 }
 
 // statement runs a statement of the dataset, from the seam and through the hub.
 func (e *estate) statement(b *testing.B, name, text string) {
-	params := []byte(`{"env":"` + string(e.env) + `"}`)
 	b.Run(name, func(b *testing.B) {
 		both(b, func() {
-			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
+			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
 			if err != nil || len(result.Envelope) == 0 {
 				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
 			}
 		}, func() {
-			result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: params, At: "", Explain: false, MaxRows: 0})
+			result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: nil, At: "", Explain: false, MaxRows: 0})
 			if err != nil || len(result.Envelope) == 0 {
 				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
 			}

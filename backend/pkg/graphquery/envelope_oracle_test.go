@@ -379,18 +379,16 @@ func translationEnvelopes(t testing.TB) [][]byte {
 	reference.Advance(1_000_000)
 	require.NoError(t, reference.Update(population("pods", namespaced), []graphhistory.Upsert{upsert(namespaced, "web-1", edge(ref("nodes", "", "node-2"), "runs_on", graphhistory.SenseForward))}, nil))
 	allow := []graphhistory.Population{population("nodes", ""), population("pods", namespaced), population("replicasets", "")}
-	params, err := json.Marshal(map[string]string{"env": string(environment)})
-	require.NoError(t, err)
 	var envelopes [][]byte
 	for _, text := range []string{
-		"MATCH (p:pods {env: $env}) RETURN p.name ORDER BY p.name",
-		"MATCH (p:pods {env: $env})-[r]->(n) RETURN p.name, r, n.name ORDER BY p.name",
-		"MATCH (p:pods {env: $env, name: 'web-1'}) RETURN p",
-		"MATCH (p:pods {env: $env, name: 'absent'}) RETURN count(*)",
-		"MATCH (r:replicasets {env: $env}) RETURN r.name",
-		"EXPLAIN MATCH (p:pods {env: $env}) RETURN p.name",
+		"MATCH (p:pods) RETURN p.name ORDER BY p.name",
+		"MATCH (p:pods)-[r]->(n) RETURN p.name, r, n.name ORDER BY p.name",
+		"MATCH (p:pods {name: 'web-1'}) RETURN p",
+		"MATCH (p:pods {name: 'absent'}) RETURN count(*)",
+		"MATCH (r:replicasets) RETURN r.name",
+		"EXPLAIN MATCH (p:pods) RETURN p.name",
 	} {
-		result, statementErr := reference.Statement(ctx, graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow})
+		result, statementErr := reference.Statement(ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow})
 		require.NoError(t, statementErr, text)
 		envelopes = append(envelopes, result.Envelope)
 	}
@@ -435,10 +433,10 @@ func translationWords() []string {
 		`{"a":tru}`, `{"a":"\x"}`, `{"a":"\u12"}`, `{"a":[1,2,]}`, `{"a":1.5e}`, "\ufeff{}",
 	}
 	for _, inside := range []string{`"graph"`, `"meta"`, `"rows"`, `"columns"`, `"nodes"`, `"edges"`, `"ref"`, `"src_ref"`, `"unobserved"`} {
-		// A cell of the rows that holds the handle of an environment the call reads says its connection, which the translation that was replaced never did: the rows of these
-		// words name the other environment, whose handle the call knows nothing of.
+		// A column or a cell of the rows that holds the handle of an environment the call reads fails the call, which the translation that was replaced never did: the columns and the
+		// rows of these words name the other environment, whose handle the call knows nothing of.
 		named := ref
-		if inside == `"rows"` {
+		if inside == `"rows"` || inside == `"columns"` {
 			named = other
 		}
 		for _, value := range []string{`null`, `0`, `-1.5e3`, `"s"`, `true`, `[]`, `{}`, `[{}]`, `[null]`, `[0]`, `{"a":1}`, `[` + named + `]`, named} {

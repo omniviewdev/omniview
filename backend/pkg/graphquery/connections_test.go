@@ -625,3 +625,33 @@ func TestAnswersOfTwoConnectionsAreTheSameWithAndWithoutWhatTheyMayNotRead(t *te
 		assert.JSONEq(t, answer, with[name], name)
 	}
 }
+
+// A statement names no environment, so the connections of the call are what select one. A node that a statement names by its type, its scope and its name is one resource: two clusters
+// that hold it make a call that reaches both ambiguous, which the history refuses with the place of the node, and a call that names one connection reads the one of its cluster. A node that is
+// named in part names no resource, and matches it in every cluster the call reaches.
+func TestAStatementThatNamesAResourceTwoClustersHoldIsAmbiguousUntilTheCallNamesOneConnection(t *testing.T) {
+	c := newClusters(t)
+	require.NoError(t, c.ref.Update(graphhistory.Population{Environment: c.west, Type: "pods", Scope: ""}, []graphhistory.Upsert{upsertOf(namespaceDefault, "web-0", "1", "uid-west-web-0")}, nil))
+	c.open()
+	named := "MATCH (p:pods {scope: '" + namespaceDefault + "', name: 'web-0'}) RETURN p.name"
+
+	ambiguous, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: named})
+
+	require.NoError(t, err)
+	require.NotNil(t, ambiguous.Diagnostic, "a node that two clusters hold does not say which one it means")
+	assert.Equal(t, "AMBIGUOUS_ENDPOINT", ambiguous.Diagnostic.Code)
+	assert.Positive(t, ambiguous.Diagnostic.Column)
+	assert.Positive(t, ambiguous.Diagnostic.EndColumn)
+	assert.Nil(t, ambiguous.Envelope)
+	for _, connection := range []string{"e1", "w1"} {
+		one, oneErr := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: clusterTarget(connection), Text: named})
+
+		require.NoError(t, oneErr, connection)
+		require.Nil(t, one.Diagnostic, connection)
+		assert.Len(t, rowsOf(t, one), 1, "the pod of the cluster that the connection %s observes", connection)
+	}
+	partly, err := c.hub.Statement(c.ctx, c.caller, StatementRequest{Target: Target{}, Text: "MATCH (p:pods {name: 'web-0'}) RETURN p.name"})
+	require.NoError(t, err)
+	require.Nil(t, partly.Diagnostic)
+	assert.Len(t, rowsOf(t, partly), 2, "a node that is named in part matches it in both clusters")
+}

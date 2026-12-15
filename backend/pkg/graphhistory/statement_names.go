@@ -20,7 +20,7 @@ const (
 	EnvelopeColumn
 	// EnvelopeGraph is the graph: its nodes and its edges.
 	EnvelopeGraph
-	// EnvelopeMeta is the meta: the populations that the answer says were not observed.
+	// EnvelopeMeta is the meta: the populations that the answer says were not observed, and its notices, which are none.
 	EnvelopeMeta
 	// EnvelopeNode is a node of the graph.
 	EnvelopeNode
@@ -40,7 +40,7 @@ var readNames = [...][]string{
 	EnvelopeRoot:   {"version", "columns", "rows", "graph", "meta"},
 	EnvelopeColumn: {"name", "type"},
 	EnvelopeGraph:  {"nodes", "edges"},
-	EnvelopeMeta:   {"unobserved"},
+	EnvelopeMeta:   {"unobserved", "notices"},
 	EnvelopeNode:   {"ref", "labels", "withheld_labels", "valid_from", "valid_to", "valid_from_gap", "valid_to_gap"},
 	EnvelopeEdge:   {"label", "inverse", "sense", "via", "src_ref", "dst_ref", "valid_from", "valid_to", "valid_from_gap", "valid_to_gap"},
 	EnvelopeRef:    {"env", "kind", "scope", "name"},

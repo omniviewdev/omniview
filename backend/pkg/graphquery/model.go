@@ -531,7 +531,8 @@ type CoverageResult struct {
 
 // StatementRequest asks for one read-only statement to be run over what the caller may read.
 type StatementRequest struct {
-	// Target is the connection to read, or every connection the caller can reach when it names none.
+	// Target is the connection to read, or every connection the caller can reach when it names none. It is the one way a window selects an environment: the language names none,
+	// and a statement that names a resource that two connections observe, with different environments, is refused as ambiguous until the call names one of them.
 	Target Target `json:"target"`
 	// Text is the statement, at most MaxStatementBytes.
 	Text string `json:"text"`
@@ -548,9 +549,15 @@ type StatementRequest struct {
 // Diagnostic says what is wrong with a statement that was refused, and where. It describes the statement the caller wrote and holds nothing else.
 type Diagnostic struct {
 	Message string `json:"message"`
-	// Line and Column count from one, and are zero when not known.
+	// Code names the kind of fault in a stable token of at most 32 characters, A to Z and the underscore. It is the language's own word and is never translated. Empty when the
+	// history names none.
+	Code string `json:"code"`
+	// Line and Column count from one, and say where the place of the fault begins. They are zero when not known.
 	Line   int `json:"line"`
 	Column int `json:"column"`
+	// EndLine and EndColumn say where the place ends, in the same terms: just past its last character. They are zero when not known, and then the place is its beginning alone.
+	EndLine   int `json:"endLine"`
+	EndColumn int `json:"endColumn"`
 }
 
 // StatementEnvelopeVersion is the version of the envelope a window reads. It is the history's own version, 1, with one change of name: every reference to a

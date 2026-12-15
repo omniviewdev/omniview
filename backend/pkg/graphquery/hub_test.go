@@ -252,29 +252,34 @@ func requireNoHandle(t *testing.T, shown map[string]string, handles []string) {
 	}
 }
 
-// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window is shown: the hub shows none. The handle of the environment
-// of the call says its connection, and the handle of another environment of the history says nothing, and the statement is answered all the same.
-func TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement(t *testing.T) {
-	f := newFixture(t, false)
-	f.hub.reader = &liar{Reader: f.reader, statement: statementOf(f, func(document map[string]any) {
-		rows, _ := document["rows"].([]any)
-		require.NotEmpty(t, rows, "the statement returns a row to put the handles in")
-		row, _ := rows[0].([]any)
-		require.GreaterOrEqual(t, len(row), 2)
-		row[0], row[1] = string(f.env), string(f.other)
-	})}
+// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window would be shown: the hub shows none. The language names no
+// environment, so a history that keeps to the seam returns no handle in a row, and one that does has leaked it: the call fails as an answer that cannot be shown, whichever environment
+// of the history the handle is of, and what the window is told holds neither.
+func TestAStatementWhoseRowHoldsTheHandleOfAnEnvironmentFailsTheCall(t *testing.T) {
+	for name, handleOf := range map[string]func(*fixture) graphhistory.Environment{
+		"the environment of the call":        func(f *fixture) graphhistory.Environment { return f.env },
+		"another environment of the history": func(f *fixture) graphhistory.Environment { return f.other },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, false)
+			handle := handleOf(f)
+			f.hub.reader = &liar{Reader: f.reader, statement: statementOf(f, func(document map[string]any) {
+				rows, _ := document["rows"].([]any)
+				require.NotEmpty(t, rows, "the statement returns a row to put the handle in")
+				row, _ := rows[0].([]any)
+				require.GreaterOrEqual(t, len(row), 1)
+				row[0] = string(handle)
+			})}
 
-	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+			result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 
-	require.NoError(t, err, "a handle in a row is answered, and never refused")
-	requireNoHandle(t, map[string]string{"the answer to a statement": string(result.Envelope)}, []string{string(f.env), string(f.other)})
-	var envelope struct {
-		Rows [][]json.RawMessage `json:"rows"`
+			require.Error(t, err, "a handle in a row is a history that leaked it, and is never answered")
+			assert.Equal(t, "INTERNAL", codeOf(err))
+			assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
+			assert.Nil(t, result.Envelope)
+			requireNoHandle(t, map[string]string{"the words of the refusal": err.Error()}, []string{string(f.env), string(f.other)})
+		})
 	}
-	require.NoError(t, json.Unmarshal(result.Envelope, &envelope))
-	require.NotEmpty(t, envelope.Rows)
-	require.GreaterOrEqual(t, len(envelope.Rows[0]), 2)
-	assert.Equal(t, []string{`"c1"`, `""`}, []string{string(envelope.Rows[0][0]), string(envelope.Rows[0][1])}, "the connection for the handle of the call's environment, and nothing for the other")
 }
 
 func TestTheStatementEnvelopeNamesConnectionsAndIsVersionTwo(t *testing.T) {

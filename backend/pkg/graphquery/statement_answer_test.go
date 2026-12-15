@@ -33,6 +33,8 @@ type scriptedAnswer struct {
 	result       graphhistory.StatementResult
 	environments []graphhistory.Environment
 	capped       []graphhistory.Environment
+	// refused is what the history answers a statement with instead of a result, when it is set.
+	refused error
 }
 
 func (s scriptedAnswer) Info(context.Context) (graphhistory.Info, error) {
@@ -48,7 +50,7 @@ func (s scriptedAnswer) Info(context.Context) (graphhistory.Info, error) {
 }
 
 func (s scriptedAnswer) Statement(context.Context, graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
-	return s.result, nil
+	return s.result, s.refused
 }
 
 type openGate struct{}
@@ -120,7 +122,7 @@ func (s answerSources) Observe(_ context.Context, plugin, connection string) (ac
 // the result.
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
-	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil}}
+	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil, refused: nil}}
 	rig.hub = New(Config{
 		Reader: rig.history, Policy: access.New(answerSources{rig: rig}), Admit: func(context.Context, string, access.Location) error { return nil },
 		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
@@ -147,7 +149,7 @@ func (r *answerRig) statement(maxRows int) (StatementResult, error) {
 func scriptedStatementOf(rows string, cost int) graphhistory.StatementResult {
 	return graphhistory.StatementResult{
 		EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Cost: graphhistory.StatementCost{Rows: cost}, Settled: "1",
-		Envelope: json.RawMessage(`{"version":1,"columns":[{"name":"n.env","type":"any"}],"rows":` + rows + `,"graph":{"nodes":[],"edges":[]},"meta":{"unobserved":[]}}`),
+		Envelope: json.RawMessage(`{"version":1,"columns":[{"name":"n.name","type":"any"}],"rows":` + rows + `,"graph":{"nodes":[],"edges":[]},"meta":{"unobserved":[]}}`),
 	}
 }
 
@@ -160,126 +162,156 @@ func rowsOf(t *testing.T, result StatementResult) []any {
 	return envelope.Rows
 }
 
-func TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnection(t *testing.T) {
+// The name of a column is held to the same guard as a cell: no column of a history that keeps to the seam is named for an environment.
+func TestAColumnThatIsNamedForTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall(t *testing.T) {
 	handle := string(answerOwn)
+	result := scriptedStatementOf("[]", 0)
+	result.Envelope = json.RawMessage(`{"version":1,"columns":[{"name":"` + handle + `","type":"any"}],"rows":[],"graph":{"nodes":[],"edges":[]},"meta":{"unobserved":[]}}`)
+	rig := newAnswerRig(t, result, answerOwn)
+
+	answered, err := rig.statement(0)
+
+	require.Error(t, err)
+	assert.Equal(t, "INTERNAL", resourcev2.ErrorCode(err))
+	assert.NotContains(t, err.Error(), handle)
+	assert.Nil(t, answered.Envelope)
+	assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke a rule")
+}
+
+// A statement that the history refuses, and can say why, is answered with the code of the fault and its place, from its beginning to its end, when each is what the seam says it is: a
+// code that is a token, and a place that lies in the text that was sent, whose end is not before its beginning. A diagnostic that fails any of them is none, and the call is the host's own
+// words for an invalid request. A history that names no code and no end is answered with neither.
+func TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays(t *testing.T) {
+	const text = "MATCH (n) RETURN n"
+	refusal := func(code string, line, column, endLine, endColumn int) graphhistory.Diagnostic {
+		return graphhistory.Diagnostic{Message: "RETURN needs a pattern that names its variable.", Code: code, Line: line, Column: column, EndLine: endLine, EndColumn: endColumn}
+	}
+	answered := func(code string, line, column, endLine, endColumn int) *Diagnostic {
+		return &Diagnostic{Message: "RETURN needs a pattern that names its variable.", Code: code, Line: line, Column: column, EndLine: endLine, EndColumn: endColumn}
+	}
 	for name, test := range map[string]struct {
-		cell, want string
-		// kept says that the text of the cell is none of the handle, though it holds it or is like it, so that it is shown as it is.
-		kept bool
+		refused graphhistory.Diagnostic
+		want    *Diagnostic
 	}{
-		"a text":                      {`{"string":"` + handle + `"}`, `{"string":"c1"}`, false},
-		"a bare string":               {`"` + handle + `"`, `"c1"`, false},
-		"a text written with escapes": {`{"string":"env\u002dref\u002d1"}`, `{"string":"c1"}`, false},
-		"a list of cells":             {`{"list":[{"string":"` + handle + `"},{"string":"web"}]}`, `{"list":[{"string":"c1"},{"string":"web"}]}`, false},
-		"a map of cells":              {`{"map":{"k":{"string":"` + handle + `"}}}`, `{"map":{"k":{"string":"c1"}}}`, false},
-		"the key of a map":            {`{"map":{"` + handle + `":{"int":1}}}`, `{"map":{"c1":{"int":1}}}`, false},
-		"a document":                  {`{"json":{"a":[["` + handle + `"],{"b":"` + handle + `"}]}}`, `{"json":{"a":[["c1"],{"b":"c1"}]}}`, false},
-		"a text that begins like it":  {`{"string":"` + handle + `0"}`, `{"string":"` + handle + `0"}`, true},
-		"a text that holds it":        {`{"string":"a ` + handle + ` b"}`, `{"string":"a ` + handle + ` b"}`, true},
-		"a text of its length":        {`{"string":"env-ref-9"}`, `{"string":"env-ref-9"}`, true},
-		"a number":                    {`{"int":1}`, `{"int":1}`, false},
+		"a code and a place from its beginning to its end": {refusal("UNKNOWN_VARIABLE", 1, 11, 1, 17), answered("UNKNOWN_VARIABLE", 1, 11, 1, 17)},
+		"a place to the end of the text":                   {refusal("SYNTAX", 1, 18, 1, 19), answered("SYNTAX", 1, 18, 1, 19)},
+		"a code and a beginning, and no end":               {refusal("SYNTAX", 1, 11, 0, 0), answered("SYNTAX", 1, 11, 0, 0)},
+		"no code and no place":                             {refusal("", 0, 0, 0, 0), answered("", 0, 0, 0, 0)},
+		"a code that is not a token":                       {refusal("unknown-variable", 1, 11, 1, 17), nil},
+		"a code that is too long":                          {refusal(strings.Repeat("A", graphhistory.MaxDiagnosticCode+1), 1, 11, 1, 17), nil},
+		"an end before its beginning":                      {refusal("SYNTAX", 1, 11, 1, 10), nil},
+		"an end column and no end line":                    {refusal("SYNTAX", 1, 11, 0, 1), nil},
+		"an end past the end of the text":                  {refusal("SYNTAX", 1, 11, 1, 20), nil},
+		"an end on a line that the text does not have":     {refusal("SYNTAX", 1, 11, 2, 1), nil},
+		"an end with no beginning":                         {refusal("SYNTAX", 0, 0, 1, 5), nil},
+		"a beginning past the end of the text":             {refusal("SYNTAX", 1, 20, 0, 0), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := newAnswerRig(t, scriptedStatementOf(`[[`+test.cell+`],[`+test.cell+`]]`, 2), answerOwn)
+			rig := newAnswerRig(t, graphhistory.StatementResult{}, answerOwn)
+			rig.history.refused = graphhistory.RefuseStatement(test.refused)
 
-			result, err := rig.statement(0)
+			result, err := rig.hub.Statement(rig.ctx, rig.principal, StatementRequest{
+				Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: text,
+			})
 
-			require.NoError(t, err)
-			want := `[[` + test.want + `],[` + test.want + `]]`
-			var expected []any
-			require.NoError(t, json.Unmarshal([]byte(want), &expected))
-			assert.Equal(t, expected, rowsOf(t, result))
-			if !test.kept {
-				assert.NotContains(t, string(result.Envelope), handle, "a window is shown no handle")
+			if test.want == nil {
+				require.Error(t, err)
+				assert.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "a diagnostic that is not what the seam says is no diagnostic")
+				assert.Nil(t, result.Diagnostic)
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, test.want, result.Diagnostic)
+			assert.Zero(t, result.EnvelopeVersion)
+			assert.Nil(t, result.Envelope)
 		})
 	}
 }
 
-// A cell that holds the handle of an environment that a connection of the call observes says that connection, as the handle of the environment of the connection the call is
-// about does: every environment the caller reads is named in its terms, whichever connection the call reaches it through.
-func TestARowThatHoldsAnEnvironmentOfAnotherConnectionOfTheCallSaysThatConnection(t *testing.T) {
-	rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+string(answerOwn)+`"}],[{"string":"`+string(answerOther)+`"}]]`, 2), answerOwn, answerOther)
-	rig.reached = []graphhistory.Environment{answerOther}
-
-	result, err := rig.statement(0)
+// A window reads the place of a fault by these names.
+func TestTheDiagnosticOfARefusalIsWrittenWithItsCodeAndItsEnd(t *testing.T) {
+	encoded, err := json.Marshal(Diagnostic{Message: "m", Code: "UNKNOWN_VARIABLE", Line: 1, Column: 11, EndLine: 1, EndColumn: 17})
 
 	require.NoError(t, err)
-	assert.Equal(t, []any{[]any{map[string]any{"string": "c1"}}, []any{map[string]any{"string": "c2"}}}, rowsOf(t, result))
-	assert.NotContains(t, string(result.Envelope), string(answerOther), "a window is shown no handle")
+	assert.JSONEq(t, `{"message":"m","code":"UNKNOWN_VARIABLE","line":1,"column":11,"endLine":1,"endColumn":17}`, string(encoded))
 }
 
-// A cell that holds the handle of another environment that the hub knows is answered with the empty text, and the call is answered: a refusal would tell a window that wrote a
-// handle into its statement, as a literal, that the handle was one. The hub knows an environment from the horizons the history tells of, and from the usage it tells of an
-// environment that holds nothing yet.
-func TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText(t *testing.T) {
-	handle := string(answerOther)
-	knowings := map[string]func(rig *answerRig){
-		"a horizon":              func(rig *answerRig) { rig.history.environments = []graphhistory.Environment{answerOwn, answerOther} },
-		"a usage and no horizon": func(rig *answerRig) { rig.history.capped = []graphhistory.Environment{answerOther} },
-		"a usage while the call's own is cleared": func(rig *answerRig) {
+// A cell of a row that is the handle of an environment the hub knows fails the call. The language names no environment and builds none, so no row of a history that keeps to the
+// seam holds one, and a history that returns one has leaked it: the call is answered as an answer that cannot be shown, the host is told that the history broke a rule, and the
+// words of the refusal hold nothing of the answer. The hub knows the environments of its reach, whichever connection of the call observes them, and the ones the history tells of with
+// a horizon or with a usage.
+func TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall(t *testing.T) {
+	knowings := map[string]struct {
+		handle graphhistory.Environment
+		know   func(rig *answerRig)
+	}{
+		"the environment of the call, from its reach": {answerOwn, func(*answerRig) {}},
+		"an environment of another connection of the call, from its reach": {answerOther, func(rig *answerRig) {
+			rig.reached = []graphhistory.Environment{answerOther}
+		}},
+		"another environment, from a horizon": {answerOther, func(rig *answerRig) {
+			rig.history.environments = []graphhistory.Environment{answerOwn, answerOther}
+		}},
+		"another environment, from a usage and no horizon": {answerOther, func(rig *answerRig) { rig.history.capped = []graphhistory.Environment{answerOther} }},
+		"another environment, from a usage while the call's own is cleared": {answerOther, func(rig *answerRig) {
 			rig.history.environments, rig.history.capped = nil, []graphhistory.Environment{answerOther}
-		},
+		}},
 	}
-	for name, test := range map[string]struct{ cell, want string }{
-		"a text":        {`{"string":"` + handle + `"}`, `{"string":""}`},
-		"a bare string": {`"` + handle + `"`, `""`},
-		"an escape":     {`{"string":"env\u002dref\u002d2"}`, `{"string":""}`},
-		"in a list":     {`{"list":[{"string":"` + handle + `"},{"string":"web"}]}`, `{"list":[{"string":""},{"string":"web"}]}`},
-		"a key":         {`{"map":{"` + handle + `":{"int":1}}}`, `{"map":{"":{"int":1}}}`},
-		"a document":    {`{"json":{"a":"` + handle + `"}}`, `{"json":{"a":""}}`},
-	} {
-		for knowing, know := range knowings {
-			t.Run(name+", known by "+knowing, func(t *testing.T) {
-				rig := newAnswerRig(t, scriptedStatementOf(`[[`+test.cell+`]]`, 1), answerOwn)
-				know(rig)
+	shapes := map[string]string{
+		"a text":           `{"string":"HANDLE"}`,
+		"a bare string":    `"HANDLE"`,
+		"a list of cells":  `{"list":[{"string":"HANDLE"},{"string":"web"}]}`,
+		"a map of cells":   `{"map":{"k":{"string":"HANDLE"}}}`,
+		"the key of a map": `{"map":{"HANDLE":{"int":1}}}`,
+		"a document":       `{"json":{"a":[["HANDLE"],{"b":"HANDLE"}]}}`,
+		// ESCAPED is the handle written with the escape of each of its hyphens, which is the text it is.
+		"a text written with escapes": `{"string":"ESCAPED"}`,
+	}
+	for knowing, test := range knowings {
+		for shape, cell := range shapes {
+			t.Run(knowing+", in "+shape, func(t *testing.T) {
+				handle := string(test.handle)
+				written := strings.NewReplacer("HANDLE", handle, "ESCAPED", strings.ReplaceAll(handle, "-", `\u002d`)).Replace(cell)
+				rig := newAnswerRig(t, scriptedStatementOf(`[[`+written+`],[`+written+`]]`, 2), answerOwn)
+				test.know(rig)
 
 				result, err := rig.statement(0)
 
-				require.NoError(t, err, "a handle in a row is answered, and never refused")
-				var expected []any
-				require.NoError(t, json.Unmarshal([]byte(`[[`+test.want+`]]`), &expected))
-				assert.Equal(t, expected, rowsOf(t, result))
-				assert.NotContains(t, string(result.Envelope), handle, "a window is shown no handle")
-				assert.Empty(t, rig.broken.rules, "a handle in a row is no rule that the history broke")
+				require.Error(t, err)
+				assert.Equal(t, "INTERNAL", resourcev2.ErrorCode(err))
+				assert.Contains(t, err.Error(), "Graph history returned an answer that cannot be shown.")
+				assert.NotContains(t, err.Error(), handle, "the words of the refusal hold nothing of the answer")
+				assert.Nil(t, result.Envelope)
+				assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke a rule")
 			})
 		}
 	}
-	t.Run("both handles in one cell", func(t *testing.T) {
-		rig := newAnswerRig(t, scriptedStatementOf(`[[{"list":[{"string":"`+string(answerOwn)+`"},{"string":"`+handle+`"}]}]]`, 1))
-		rig.history.environments = []graphhistory.Environment{answerOther}
-
-		result, err := rig.statement(0)
-
-		require.NoError(t, err)
-		assert.JSONEq(t, `[[{"list":[{"string":"c1"},{"string":""}]}]]`, mustMarshal(t, rowsOf(t, result)))
-	})
-	t.Run("an environment that none of these says is none that the hub can know", func(t *testing.T) {
-		rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+handle+`"}]]`, 1), answerOwn)
-
-		result, err := rig.statement(0)
-
-		require.NoError(t, err)
-		assert.Equal(t, []any{[]any{map[string]any{"string": handle}}}, rowsOf(t, result))
-	})
 }
 
-func mustMarshal(t *testing.T, value any) string {
-	t.Helper()
-	encoded, err := json.Marshal(value)
-	require.NoError(t, err)
-	return string(encoded)
-}
+// A cell that is no handle of an environment the hub knows is shown as it is: a text that begins like one, holds one or is of the length of one is a text, and so is a handle of an
+// environment that the hub has no way to know, such as one that a window wrote into its statement as a literal. The guard keeps what the hub knows, and says nothing of the rest.
+func TestARowThatHoldsNoHandleOfAnEnvironmentTheHubKnowsIsAnsweredAsItIs(t *testing.T) {
+	handle := string(answerOwn)
+	for name, cell := range map[string]string{
+		"a text that begins like one":          `{"string":"` + handle + `0"}`,
+		"a text that holds one":                `{"string":"a ` + handle + ` b"}`,
+		"a text of the length of one":          `{"string":"env-ref-9"}`,
+		"the handle of an unknown environment": `{"string":"` + string(answerOther) + `"}`,
+		"a number":                             `{"int":1}`,
+		"a list that holds none":               `{"list":[{"string":"web"},null]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newAnswerRig(t, scriptedStatementOf(`[[`+cell+`],[`+cell+`]]`, 2), answerOwn)
 
-// The environment of the call is known to the hub from its reach, whatever the history tells of it: an environment that a clearing has taken the horizon of is still the one a cell
-// that holds its handle says the connection for.
-func TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnectionWhateverTheHistoryTellsOfIt(t *testing.T) {
-	rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+string(answerOwn)+`"}]]`, 1))
+			result, err := rig.statement(0)
 
-	result, err := rig.statement(0)
-
-	require.NoError(t, err)
-	assert.Equal(t, []any{[]any{map[string]any{"string": "c1"}}}, rowsOf(t, result))
+			require.NoError(t, err)
+			var expected []any
+			require.NoError(t, json.Unmarshal([]byte(`[[`+cell+`],[`+cell+`]]`), &expected))
+			assert.Equal(t, expected, rowsOf(t, result))
+			assert.Empty(t, rig.broken.rules, "a text is no rule that the history broke")
+		})
+	}
 }
 
 // The names of the members of an envelope are exact. The host decodes the envelope with encoding/json, which matches a name to a field without regard to case, and a window reads a
@@ -517,9 +549,7 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 		require.NoError(t, reference.EndSnapshot(population, true))
 	}
 	allow := []graphhistory.Population{{Environment: environment, Type: "deployments", Scope: ""}, {Environment: environment, Type: "replicasets", Scope: ""}}
-	params, err := json.Marshal(map[string]string{"env": string(environment)})
-	require.NoError(t, err)
-	const text = "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
+	const text = "MATCH (s:replicasets)-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name"
 	info, err := reference.Info(ctx)
 	require.NoError(t, err)
 	hub := New(Config{
@@ -530,8 +560,8 @@ func TestAStatementAllocatesALittleMoreThanTheReadOfTheHistory(t *testing.T) {
 	scope := invocation.NewScope(invocation.KindWindow)
 	call, err := invocation.NewBoundary(nil).Admit(scope.Context(ctx), OperationStatement, invocation.Target{Provider: "kubernetes", Connection: "c1"})
 	require.NoError(t, err)
-	request := StatementRequest{Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: text, Params: params}
-	query := graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow}
+	request := StatementRequest{Target: Target{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}, Reference: nil}, Text: text, Params: nil}
+	query := graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow}
 	answered, err := hub.Statement(call, scope.Principal(), request)
 	require.NoError(t, err)
 	require.NotEmpty(t, answered.Envelope)

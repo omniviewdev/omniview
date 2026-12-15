@@ -157,7 +157,7 @@ func everyMember() string {
 		`"nodes":[{"ref":` + ref + `,"labels":{"app":"web"},"withheld_labels":["secret"],` + instants + `}],` +
 		`"edges":[{"label":"owns","inverse":false,"sense":"forward","via":{"kind":"k","value":"v","rule":"r","strength":"strong"},` +
 		`"src_ref":` + ref + `,"dst_ref":` + ref + `,` + instants + `}]},` +
-		`"meta":{"unobserved":[{"env":"environment-1","kind":"pods","scope":"namespace=shop","name":""}]}}`
+		`"meta":{"unobserved":[{"env":"environment-1","kind":"pods","scope":"namespace=shop","name":""}],"notices":[]}}`
 }
 
 // Every name that the host reads is held exact where it is read, whichever object it stands in: the answer that holds them all is refused when any one of them is spelt in another

@@ -108,7 +108,7 @@ const (
 	mutHistoryCountsExpiredGaps
 	mutScopedAllowLosesWideGap
 	mutStatementIgnoresUnknownProps
-	mutStatementStartNeedsEnv
+	mutStatementBeforeStartIsAnswered
 	mutStatementCoverageOfNodesOnly
 	mutStatementCoverageOfRowsOnly
 	mutStatementStartOfHiddenEnvironment
@@ -127,6 +127,20 @@ const (
 	mutExpireKeepsGraph
 	mutClearKeepsGraph
 	mutClearReadsDuringPass
+
+	// The mutations of the language of a statement: it has no environment, a node that names a resource is one, a plan reads nothing, no answer shows a handle, and a refusal says
+	// what is wrong and where.
+	mutStatementReadsEnvironment
+	mutStatementAmbiguityIgnored
+	mutStatementAmbiguityOutsideTheList
+	mutStatementExplainReads
+	mutStatementRowNamesEnvironment
+	mutStatementPlanNamesEnvironment
+	mutStatementNoticeNamesEnvironment
+	mutRefusalNoCode
+	mutRefusalNoPlace
+	mutRefusalNoEnd
+	mutRefusalEndBeforeStart
 
 	// The mutations of the keys that resources carry: the complete set that an upsert gives, and what ends a key.
 	mutKeysOnlyGrow

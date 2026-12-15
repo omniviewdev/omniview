@@ -1,6 +1,10 @@
 package graphhistory
 
-import "errors"
+import (
+	"errors"
+	"strings"
+	"unicode/utf8"
+)
 
 // The errors an implementation returns. Callers compare them with [errors.Is]. The host never shows the text of an
 // error to a person: it classifies the error, so an implementation may put what it likes in the text, and the host
@@ -67,17 +71,81 @@ func ReasonOf(err error) (Reason, bool) {
 // that was read), no file path and no name of the implementation's own, such as a table, a function or a version of its
 // layout. A fault that cannot be said that way is not given a diagnostic.
 //
+// A diagnostic says where the fault is: the place of the word, the name or the node that is wrong, from its beginning
+// to its end, so that an editor underlines it and not the rest of the line. An implementation that can name a fault
+// names its place.
+//
 // The host holds what it can check to the shape: it keeps the message only when its own filter for text shown to a
-// person admits it (which refuses a credential and a path into a home directory), cut to MaxDiagnosticRunes, and the
-// position only when it lies in the statement. A diagnostic that fails either is treated as none, and the call is the
-// fixed words for an invalid request, as for any error that carries no diagnostic.
+// person admits it (which refuses a credential and a path into a home directory), cut to MaxDiagnosticRunes, the code
+// only when it is a token (see [ValidDiagnosticCode]), and the place only when it lies in the statement (see
+// [Diagnostic.PlaceIn]). A diagnostic that fails any of them is treated as none, and the call is the fixed words for an
+// invalid request, as for any error that carries no diagnostic.
 type Diagnostic struct {
 	// Message is one sentence that says what is wrong, at most MaxDiagnosticRunes characters.
 	Message string `json:"message"`
-	// Line and Column say where, counted from one: the line of the statement text, and the character of that line,
-	// as Unicode code points. Zero means not known. A column needs a line.
+	// Code names the kind of fault in a token that is stable from one version of the implementation to the next, so that an
+	// editor may offer a fix for it: at most MaxDiagnosticCode characters, each of them A to Z or an underscore. It is the
+	// implementation's own vocabulary and opaque to the host, which keeps it and never reads it. Empty means that the
+	// implementation names none.
+	Code string `json:"code"`
+	// Line and Column say where the place begins, counted from one: the line of the statement text, and the character of that
+	// line, as Unicode code points. Zero means not known. A column needs a line.
 	Line   int `json:"line"`
 	Column int `json:"column"`
+	// EndLine and EndColumn say where the place ends, in the same terms: the position just past its last character, so that
+	// the word "env" that begins at column 5 of line 1 ends at column 8 of line 1. Zero means not known, and then the place
+	// is its beginning alone. The end needs a beginning, and is not before it.
+	EndLine   int `json:"endLine"`
+	EndColumn int `json:"endColumn"`
+}
+
+// ValidDiagnosticCode reports whether a code is the empty one, which names no kind of fault, or a token of at most
+// [MaxDiagnosticCode] characters, each of them A to Z or an underscore.
+func ValidDiagnosticCode(code string) bool {
+	if len(code) > MaxDiagnosticCode {
+		return false
+	}
+	for i := range len(code) {
+		if c := code[i]; (c < 'A' || c > 'Z') && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// PlaceIn reports whether the place of the diagnostic lies in the text of the statement it was made for: the beginning is
+// a line that the text has and a column from its first character to just past its last, a column needs a line, the end
+// needs a beginning and lies in the text as the beginning does, and the end is not before the beginning. A diagnostic that
+// names no place lies in every text.
+func (d Diagnostic) PlaceIn(text string) bool {
+	if !positionIn(text, d.Line, d.Column) || !positionIn(text, d.EndLine, d.EndColumn) {
+		return false
+	}
+	if d.EndLine == 0 && d.EndColumn == 0 {
+		return true
+	}
+	return d.Line > 0 && (d.EndLine > d.Line || d.EndLine == d.Line && d.EndColumn >= d.Column)
+}
+
+// positionIn reports whether a line and a column, counted from one and zero for unknown, name a place in the text: a line it
+// has, and a column from its first character to just past its last. A column needs a line.
+func positionIn(text string, line, column int) bool {
+	if line < 0 || column < 0 || (line == 0 && column != 0) {
+		return false
+	}
+	if line == 0 {
+		return true
+	}
+	rest := text
+	for range line - 1 {
+		_, after, found := strings.Cut(rest, "\n")
+		if !found {
+			return false
+		}
+		rest = after
+	}
+	current, _, _ := strings.Cut(rest, "\n")
+	return column == 0 || column <= utf8.RuneCountInString(current)+1
 }
 
 // StatementError is the error behind [ErrInvalid] that carries a [Diagnostic]. An implementation returns one, from
@@ -103,5 +171,5 @@ func DiagnosticOf(err error) (Diagnostic, bool) {
 	if errors.As(err, &refused) {
 		return refused.Diagnostic, true
 	}
-	return Diagnostic{Message: "", Line: 0, Column: 0}, false
+	return Diagnostic{Message: "", Code: "", Line: 0, Column: 0, EndLine: 0, EndColumn: 0}, false
 }
