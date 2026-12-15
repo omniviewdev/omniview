@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isNativeWindow } from './native';
+import { isFramelessWindow, isNativeWindow } from './native';
 
 const handler = { postMessage: () => undefined };
 
@@ -42,5 +42,14 @@ describe('isNativeWindow', () => {
 
   it('reads the real window by default, which is a browser under jsdom', () => {
     expect(isNativeWindow()).toBe(false);
+  });
+});
+
+describe('isFramelessWindow', () => {
+  it('is true only in the Windows web view, whose window is frameless', () => {
+    expect(isFramelessWindow({ chrome: { webview: handler } })).toBe(true);
+    expect(isFramelessWindow({ webkit: { messageHandlers: { external: handler } } })).toBe(false);
+    expect(isFramelessWindow({ chrome: { runtime: {}, loadTimes: () => ({}) } })).toBe(false);
+    expect(isFramelessWindow()).toBe(false);
   });
 });
