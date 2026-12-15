@@ -13,6 +13,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// WaitForTimers joins the engine's timer goroutines, which Flush deliberately leaves running.
+func (e *Engine) WaitForTimers() { e.timers.Wait() }
+
 // A plugin that loads its pack again gets the checks it had, with the programs they compiled, and only a check that changed is new.
 func TestLoadKeepsACheckThatDidNotChange(t *testing.T) {
 	lib := newLibrary()
