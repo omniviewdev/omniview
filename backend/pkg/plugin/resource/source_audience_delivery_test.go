@@ -419,8 +419,9 @@ func rowIDs(t *testing.T, events *recordingEmitter, topic string) []string {
 // caller then opens the view of the same target, so that it meets a session that has no reader; the linger lets it join the session of its audience and read what the session holds,
 // where it opened a session of its own before, and no caller reads the rows of a session that its principal is not admitted to. "events of its views told to": which windows are told
 // the events of the caller's view, with a window of its own for the caller and for the holder; before, every event of a view went to a topic that every listener of the event bus
-// hears. The "before" of these two columns is what main held at the commit this change is built on (c87910bfd), read from its code and from what its own tests asserted (a session
-// closed with its last reader, source_audience_test.go; a view's events were emitted to the topic of the view): it was not run, and the cells hold only the "after".
+// hears. The "before" of these two columns was observed: the cells were run against the code of main at the commit this change is built on (c87910bfd), with this harness but for the
+// windows (main has none: the events of a view were emitted on the host's emitter, under the topic of the view). Every cell but the automation's, which main refused too, gave the
+// "before" written here: the session closed with its last reader, and the events of a view went to the host's emitter, which every listener of the event bus hears.
 //
 // The table is the policy model of the access package: the rows of the UI and the backend of a plugin, and of an automation, are cells that production never reaches,
 // because it admits none of those kinds to a view. TestDeliveryTableUnderTheShapeOfTheRelay runs the table under the shape production gives the authorizer: those rows are

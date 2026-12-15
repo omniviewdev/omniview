@@ -163,6 +163,9 @@ func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, re
 func (s *ServiceWrapper) SyncSourceView(ctx context.Context, pluginID, viewID string) error {
 	return s.Ctrl.SyncSourceView(s.realmContext(ctx), pluginID, viewID)
 }
+func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context) (HostSourceViewBatch, error) {
+	return s.Ctrl.PullSourceViewEvents(s.realmContext(ctx))
+}
 func (s *ServiceWrapper) RefreshSourceView(ctx context.Context, pluginID, viewID string) error {
 	return s.Ctrl.RefreshSourceView(s.realmContext(ctx), pluginID, viewID)
 }

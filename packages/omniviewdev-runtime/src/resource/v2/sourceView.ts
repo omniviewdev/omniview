@@ -3,7 +3,7 @@ import { Events } from '@wailsio/runtime';
 import { parseAppError } from '../../errors/parseAppError';
 import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
-import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
+import { CloseSourceView, OpenSourceView, PullSourceViewEvents, RefreshSourceView, SyncSourceView } from './client';
 import { CollectionRootSource } from './extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
@@ -57,29 +57,58 @@ type SyncReason = 'initial' | 'sequence_gap' | 'reset_required' | 'binding_chang
 type NativeSourceViewEvent = HostSourceViewEvent & { viewSyncFailed?: true };
 
 /**
- * The one topic the window hears its views on. The host tells the window the events of every view it holds, as a batch and in the order the views made them, at most once in
- * 100 ms, and tells no other window: the views are told apart here, by the id they were opened with, and nothing here waits between one delivery and the next.
+ * The one topic the window hears its views on. The host tells a native window the events of every view it holds, as a batch and in the order the views made them, at most once in
+ * 100 ms, and tells no other window: the views are told apart here, by the id they were opened with, and nothing here waits between one delivery and the next. A page of a browser
+ * cannot be told alone, so the host sends it the topic with no events, to say that some are held, and the page reads its own (`pullViews`).
  */
 const SOURCE_VIEWS_TOPIC = 'resource/source-views';
 
 /** The views of this window that listen, by id. */
 const viewListeners = new Map<string, (event: NativeSourceViewEvent) => void>();
 let stopListening: (() => void) | undefined;
+let pulling = false;
+let pullAgain = false;
+
+/** Tells each view its own events of a batch. A view that fails to take an event of its own does not keep the others of its batch from theirs. */
+function tellViews(events: readonly HostSourceViewEvent[]) {
+  for (const event of events) {
+    try {
+      viewListeners.get(event.viewId)?.(event as NativeSourceViewEvent);
+    } catch (error) {
+      queueMicrotask(() => { throw error; });
+    }
+  }
+}
 
 /**
- * Makes the view hear its own events. The window listens for the topic once: from the first view that listens until the last that stops. A view that fails to take an event of its own does
- * not keep the others of its batch from theirs.
+ * Asks the host for the events it holds for this page, until it holds none. One pull runs at a time: a notice that comes while it runs makes it ask once more when it is done, so that
+ * the events that came after the last answer are not left.
  */
+async function pullViews() {
+  if (pulling) {
+    pullAgain = true;
+    return;
+  }
+  pulling = true;
+  try {
+    do {
+      pullAgain = false;
+      for (let batch = await PullSourceViewEvents(); batch.events?.length; batch = await PullSourceViewEvents()) tellViews(batch.events);
+    } while (pullAgain);
+  } catch (error) {
+    queueMicrotask(() => { throw error; });
+  } finally {
+    pulling = false;
+  }
+}
+
+/** Makes the view hear its own events. The window listens for the topic once: from the first view that listens until the last that stops. */
 function listenToView(viewId: string, listener: (event: NativeSourceViewEvent) => void): () => void {
   viewListeners.set(viewId, listener);
   stopListening ??= Events.On(SOURCE_VIEWS_TOPIC, ({ data }) => {
-    for (const event of (data as HostSourceViewBatch).events) {
-      try {
-        viewListeners.get(event.viewId)?.(event as NativeSourceViewEvent);
-      } catch (error) {
-        queueMicrotask(() => { throw error; });
-      }
-    }
+    const events = (data as HostSourceViewBatch | null)?.events;
+    if (events) tellViews(events);
+    else void pullViews();
   });
   return () => {
     if (viewListeners.get(viewId) === listener) viewListeners.delete(viewId);

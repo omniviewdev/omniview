@@ -1,9 +1,12 @@
 package resource
 
 import (
+	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -306,9 +309,197 @@ func TestAPageWithNoSocketIsToldNothingAndItsViewsAreBuiltAgainWhenItIsReachedAg
 	require.Equal(t, []string{"page"}, d.resyncs())
 
 	d.add("page", viewEventOf("view", "reset", "3"), 10, count)
-	require.Equal(t, [][]string{{"view/reset/3"}}, page.told(), "a page that was built again is told what its views make, through the one way a page is told")
+	require.Equal(t, [][]string{nil}, page.told(), "a page that was built again is sent no data, only that there is something held for it")
 	require.Equal(t, []string{EventSourceViews}, page.named)
+	require.Equal(t, 2, given, "what is held for the page still holds the charge of its event")
+	require.Equal(t, []string{"view/reset/3"}, eventsOf(d.pull("page")))
+	require.Equal(t, 3, given, "and gives it back when the page has asked for it")
 	require.Equal(t, []string{"page"}, d.resyncs(), "once")
+}
+
+func eventsOf(events []HostSourceViewEvent) []string {
+	told := make([]string, len(events))
+	for i, event := range events {
+		told[i] = event.ViewID + "/" + event.Kind + "/" + event.Sequence
+	}
+	return told
+}
+
+// slowWindow is a native window whose first batch is slow to leave: it holds the batch until the test lets it go, and notes how many batches were being told at once.
+type slowWindow struct {
+	*deliveredWindow
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	now     int
+	most    int
+}
+
+func (w *slowWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.mu.Lock()
+	w.now++
+	w.most = max(w.most, w.now)
+	w.mu.Unlock()
+	w.once.Do(func() {
+		close(w.entered)
+		<-w.release
+	})
+	w.deliveredWindow.DispatchWailsEvent(event)
+	w.mu.Lock()
+	w.now--
+	w.mu.Unlock()
+}
+
+func TestABatchThatIsSlowToLeaveIsNotOvertakenByTheNextAndEachViewKeepsItsOrder(t *testing.T) {
+	d := newDeliveryUnderTest()
+	window := &slowWindow{deliveredWindow: newDeliveredWindow(), entered: make(chan struct{}), release: make(chan struct{}), once: sync.Once{}, mu: sync.Mutex{}, now: 0, most: 0}
+	d.windows.reach("window", window)
+
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		d.add("window", viewEventOf("view-a", "changes", "1"), 10, noCharge)
+	}()
+	<-window.entered
+	d.add("window", viewEventOf("view-b", "changes", "1"), 10, noCharge)
+	d.add("window", viewEventOf("view-a", "changes", "2"), 10, noCharge)
+
+	// The interval is over while the first batch is still being told: the second is due, and must wait for the first.
+	second := make(chan struct{})
+	go func() {
+		defer close(second)
+		d.clock.advance(d.interval)
+	}()
+	for d.timers() != 0 {
+		runtime.Gosched()
+	}
+	close(window.release)
+	<-first
+	<-second
+
+	require.Equal(t, [][]string{{"view-a/changes/1"}, {"view-b/changes/1", "view-a/changes/2"}}, window.told(), "the batches are told in the order they were taken, and each view's events in the order it made them")
+	require.Equal(t, 1, window.most, "no batch was told while another was still being told")
+}
+
+func TestAViewThatWouldTakeAWindowPastItsBoundWaitsUntilWhatIsHeldIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryUnderTest()
+		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+		d.windows.reach("page", page)
+		given := atomic.Int32{}
+		count := func() { given.Add(1) }
+
+		d.add("page", viewEventOf("view", "snapshot", "1"), sourceBatchBytes, count)
+		d.add("page", viewEventOf("view", "snapshot", "2"), sourceBatchBytes, count)
+		var added atomic.Bool
+		go func() {
+			d.add("page", viewEventOf("view", "snapshot", "3"), sourceBatchBytes, count)
+			added.Store(true)
+		}()
+		synctest.Wait()
+		require.False(t, added.Load(), "the window holds as much as it may: a view that would take it past that waits, and what its own queue holds meanwhile is bounded there")
+		require.Zero(t, given.Load())
+
+		require.Equal(t, []string{"view/snapshot/1"}, eventsOf(d.pull("page")), "the page asks for what is held for it")
+		synctest.Wait()
+		require.True(t, added.Load(), "and the view that waited goes on")
+		require.Equal(t, int32(1), given.Load())
+
+		d.clock.advance(d.interval)
+		require.Equal(t, []string{"view/snapshot/2"}, eventsOf(d.pull("page")), "in the order the view made them, a batch at a time")
+		d.clock.advance(d.interval)
+		require.Equal(t, []string{"view/snapshot/3"}, eventsOf(d.pull("page")))
+		require.Equal(t, int32(3), given.Load())
+		require.Empty(t, d.pull("page"), "a page that asks when nothing is held is given nothing")
+	})
+}
+
+func TestAPageIsSentNoDataAndReadsItsOwnEventsByAskingForThem(t *testing.T) {
+	d := newDeliveryUnderTest()
+	first, second := &deliveredPage{deliveredWindow: newDeliveredWindow()}, &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("owner-1", first)
+	d.windows.reach("owner-2", second)
+
+	d.add("owner-1", viewEventOf("view-1", "snapshot", "1"), 10, noCharge)
+	d.add("owner-2", viewEventOf("view-2", "snapshot", "1"), 10, noCharge)
+	d.add("owner-1", viewEventOf("view-1", "snapshotEnd", "2"), 10, noCharge)
+	for _, page := range []*deliveredPage{first, second} {
+		for _, batch := range page.told() {
+			require.Empty(t, batch, "what is emitted for a page reaches every page and every audit session, so it carries no event")
+		}
+	}
+
+	require.Equal(t, []string{"view-1/snapshot/1"}, eventsOf(d.pull("owner-1")), "the page of an owner is given the events of its owner")
+	d.clock.advance(d.interval)
+	require.Equal(t, []string{"view-1/snapshotEnd/2"}, eventsOf(d.pull("owner-1")))
+	require.Equal(t, []string{"view-2/snapshot/1"}, eventsOf(d.pull("owner-2")), "and no page is given another's")
+	require.Empty(t, d.pull("owner-1"))
+	require.Empty(t, d.pull("an owner that holds nothing"))
+}
+
+func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *testing.T) {
+	d := newDeliveryUnderTest()
+	first, second := &deliveredPage{deliveredWindow: newDeliveredWindow()}, &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("owner-1", first)
+	d.windows.reach("owner-2", second)
+	notices := func() int { return len(first.told()) + len(second.told()) }
+
+	d.add("owner-1", viewEventOf("view-1", "changes", "1"), 10, noCharge)
+	require.Equal(t, 1, notices(), "a page that has nothing yet is told at once")
+	d.add("owner-2", viewEventOf("view-2", "changes", "1"), 10, noCharge)
+	d.add("owner-2", viewEventOf("view-2", "changes", "2"), 10, noCharge)
+	require.Equal(t, 1, notices(), "what is held for another page, within the interval, is told with the next notice: a page hears what any page is sent")
+	require.Equal(t, 2, d.timers(), "one for the notice, and one for the batch of the window that waits for its own interval")
+	d.clock.advance(d.interval)
+	require.Equal(t, 2, notices(), "one bare event, for every page that has something held")
+	d.clock.advance(d.interval)
+	require.Equal(t, 3, notices(), "and the batch that waited is held now, and its page is told")
+	require.Zero(t, d.timers(), "nothing waits when nothing is held")
+	d.clock.advance(10 * d.interval)
+	require.Equal(t, 3, notices())
+}
+
+func TestAPageIsGivenTheEventsOfItsOwnerAndOfNoOtherAndTheHostIsAskedAsItsOwnPrincipal(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	windows := newDeliveryWindows()
+	ctrl.sources.delivery.setWindows(windows)
+	a, b := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	windows.reach(b.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	ctrl.sources.delivery.add(a.Principal().Owner(), viewEventOf("view-a", "snapshot", "1"), 10, noCharge)
+	ctrl.sources.delivery.add(b.Principal().Owner(), viewEventOf("view-b", "snapshot", "1"), 10, noCharge)
+
+	got, err := ctrl.PullSourceViewEvents(a.Context(t.Context()))
+	require.NoError(t, err)
+	require.Equal(t, []string{"view-a/snapshot/1"}, eventsOf(got.Events))
+	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()))
+	require.NoError(t, err)
+	require.Empty(t, got.Events)
+	got, err = ctrl.PullSourceViewEvents(testInvocationContext())
+	require.NoError(t, err)
+	require.Empty(t, got.Events, "the host holds no events of a window")
+	got, err = ctrl.PullSourceViewEvents(b.Context(t.Context()))
+	require.NoError(t, err)
+	require.Equal(t, []string{"view-b/snapshot/1"}, eventsOf(got.Events))
+}
+
+// A page that cannot be reached holds nothing: what was held for it is let go, since it is built again when it can be reached, and its views are not left charged for events it will
+// not ask for.
+func TestWhatIsHeldForAPageThatCannotBeReachedIsLetGo(t *testing.T) {
+	d := newDeliveryUnderTest()
+	page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("page", page)
+	given := 0
+	d.add("page", viewEventOf("view", "changes", "1"), 10, func() { given++ })
+	require.Zero(t, given)
+
+	d.windows.fail("page", invocation.ErrBrowserWindowPending)
+	d.clock.advance(d.interval)
+	d.add("page", viewEventOf("view", "changes", "2"), 10, func() { given++ })
+	d.clock.advance(d.interval)
+	require.Equal(t, 2, given, "what was held, and what could not be told, gave back what they held")
+	require.Empty(t, d.pull("page"))
 }
 
 func TestAnEventOfAWindowThatWasRetiredIsLetGoAndItsDeliveryWithIt(t *testing.T) {

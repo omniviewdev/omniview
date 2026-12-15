@@ -76,8 +76,11 @@ export interface HostSourceViewEvent {
   status?: HostSourceStatus;
   reset?: HostSourceViewReset;
 }
-/** What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. */
-export interface HostSourceViewBatch { events: HostSourceViewEvent[] }
+/**
+ * What the host tells a window of its views, on the one topic of the window: the events that its views made since it was last told, in the order they were made. A page of a browser is
+ * sent the topic with no events, which says that events are held for it; it asks for them with `PullSourceViewEvents`, which answers with no events when none is held.
+ */
+export interface HostSourceViewBatch { events?: HostSourceViewEvent[] }
 export interface HostSourceStates { route: AccessRoute; types: Record<string, HostSourceStatus> }
 export interface HostSourceStateEvent { pluginID: string; route: AccessRoute; type: string; status: HostSourceStatus }
 /** Native client readiness, not network health. UNKNOWN is not disconnected. */

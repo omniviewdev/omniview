@@ -48,6 +48,7 @@ import type {
   HostRecord,
   HostSourcePage,
   HostSourceStates,
+  HostSourceViewBatch,
   HostSourceViewOpened,
   HostSourceViewRequest,
   ResolvedResourceReference,
@@ -292,6 +293,8 @@ export const OpenSourceView = (pluginID: string, request: HostSourceViewRequest)
   invoke<HostSourceViewOpened>('OpenSourceView', pluginID, request);
 export const SyncSourceView = (pluginID: string, viewID: string) =>
   invoke<void>('SyncSourceView', pluginID, viewID);
+export const PullSourceViewEvents = () =>
+  invoke<HostSourceViewBatch>('PullSourceViewEvents');
 export const RefreshSourceView = (pluginID: string, viewID: string) =>
   invoke<void>('RefreshSourceView', pluginID, viewID);
 export const CloseSourceView = (pluginID: string, viewID: string) =>

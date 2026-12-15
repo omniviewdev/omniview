@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord, HostSourceViewBatch, HostSourceViewEvent, HostSourceViewRequest } from './host';
 
 const mocks = vi.hoisted(() => ({
-  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
+  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), pull: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
   onReconnect: vi.fn(), offReconnect: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on } }));
 vi.mock('./client', () => ({
-  OpenSourceView: mocks.open, SyncSourceView: mocks.sync,
+  OpenSourceView: mocks.open, SyncSourceView: mocks.sync, PullSourceViewEvents: mocks.pull,
   RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
 }));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
@@ -725,12 +725,68 @@ describe('source views', () => {
         { viewId: 'first', viewGeneration: 'a', sequence: '3', kind: 'changes', upserts: [record('f2')] },
         { viewId: 'second', viewGeneration: 'b', sequence: '2', kind: 'snapshotEnd', status },
       ]);
+      expect(mocks.pull).not.toHaveBeenCalled();
       expect([...first.getSnapshot().records.keys()]).toEqual(['f1', 'f2']);
       expect([...second.getSnapshot().records.keys()]).toEqual(['s1']);
       expect(first.getSnapshot().event).toEqual({ kind: 'changes', revision: 2 });
       expect(second.getSnapshot().event).toEqual({ kind: 'snapshotEnd', revision: 1 });
       first.close();
       second.close();
+    });
+
+    it('asks the host for the events held for a page when the topic comes with none, until it holds none, and tells each to its own view', async () => {
+      useTimers();
+      const first = await open('first');
+      const second = await open('second');
+      mocks.pull
+        .mockResolvedValueOnce({ events: [
+          { viewId: 'first', viewGeneration: 'a', sequence: '1', kind: 'snapshot', records: [record('f1')] },
+          { viewId: 'second', viewGeneration: 'b', sequence: '1', kind: 'snapshot', records: [record('s1')] },
+        ] })
+        .mockResolvedValueOnce({ events: [
+          { viewId: 'first', viewGeneration: 'a', sequence: '2', kind: 'snapshotEnd', status },
+          { viewId: 'second', viewGeneration: 'b', sequence: '2', kind: 'snapshotEnd', status },
+        ] })
+        .mockResolvedValueOnce({});
+      emit({ data: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.pull).toHaveBeenCalledTimes(3);
+      expect([...first.getSnapshot().records.keys()]).toEqual(['f1']);
+      expect([...second.getSnapshot().records.keys()]).toEqual(['s1']);
+      first.close();
+      second.close();
+    });
+
+    it('asks once more when a notice comes while it is asking, so that no event is left, and never asks twice at once', async () => {
+      useTimers();
+      const view = await open('first');
+      const answer = Promise.withResolvers<HostSourceViewBatch>();
+      mocks.pull.mockReturnValueOnce(answer.promise).mockResolvedValue({});
+      emit({ data: {} });
+      emit({ data: {} });
+      emit({ data: {} });
+      expect(mocks.pull).toHaveBeenCalledTimes(1);
+      answer.resolve({});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.pull).toHaveBeenCalledTimes(2);
+      view.close();
+    });
+
+    it('does not hide a failure to ask, and asks again at the next notice', async () => {
+      useTimers();
+      const view = await open('first');
+      const failure = new Error('the host could not be asked');
+      const rethrown = vi.fn();
+      vi.stubGlobal('queueMicrotask', rethrown);
+      mocks.pull.mockRejectedValueOnce(failure).mockResolvedValueOnce({});
+      emit({ data: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rethrown).toHaveBeenCalledOnce();
+      expect(rethrown.mock.calls[0][0]).toThrow(failure);
+      emit({ data: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.pull).toHaveBeenCalledTimes(2);
+      view.close();
     });
 
     it('does not let a view that fails on an event keep the others of its batch from theirs, and does not hide the failure', async () => {
