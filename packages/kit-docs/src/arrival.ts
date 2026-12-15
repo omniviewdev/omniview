@@ -1,15 +1,16 @@
-import { useLayoutEffect } from 'react';
+import { useEffectEvent, useLayoutEffect } from 'react';
 import { bringIntoView } from './bringIntoView';
 import { takeFocusRequest, useLocation } from './router';
 
 /** A page that was just opened starts at its top (or at its anchor), and takes the focus when a link brought the reader to it. */
 export function useArrival() {
   const { hash } = useLocation();
-  useLayoutEffect(() => {
+  const arrive = useEffectEvent(() => {
     if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
     if (takeFocusRequest()) document.getElementById('page-title')?.focus({ preventScroll: true });
-    // Once, as the page opens: a later change of the hash is the page's own business.
-  }, []);
+  });
+  // Once, as the page opens: a later change of the hash is the page's own business.
+  useLayoutEffect(() => arrive(), []);
 }
 
 /**

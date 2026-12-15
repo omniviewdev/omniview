@@ -109,12 +109,8 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
   const searching = terms.length > 0;
   const placements = useMemo(() => indexNav(nav), [nav]);
   const activeCategory = part ? placements.get(part)?.categoryId : undefined;
-  let total = 0;
-  let matchCount = 0;
   const sections = nav.sections.map((section) => {
     const pages = section.pages.filter((page) => !searching || terms.every((term) => searchKey(page.label).includes(term)));
-    total += section.pages.length;
-    matchCount += pages.length;
     return { ...section, pages, categories: section.categories.map((category) => {
       const visible = category.parts.filter(({ hidden }) => !hidden);
       const categoryKey = searchKey(category.label);
@@ -122,11 +118,11 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
         const nameKey = searchKey(entry.label) + searchKey(entry.part);
         return terms.every((term) => nameKey.includes(term) || categoryKey.includes(term));
       });
-      total += visible.length;
-      matchCount += matches.length;
       return { ...category, visible, matches };
     }).filter(({ visible, matches }) => searching ? matches.length > 0 : visible.length > 0) };
   }).filter(({ pages, categories }) => pages.length > 0 || categories.length > 0);
+  const total = nav.sections.reduce((sum, { pages, categories }) => sum + pages.length + categories.reduce((inner, { parts }) => inner + parts.filter(({ hidden }) => !hidden).length, 0), 0);
+  const matchCount = sections.reduce((sum, { pages, categories }) => sum + pages.length + categories.reduce((inner, { matches }) => inner + matches.length, 0), 0);
   const expanded = (id: string) => searching || open.has(id);
 
   // The current component's category opens when the component changes; every other category keeps its state.

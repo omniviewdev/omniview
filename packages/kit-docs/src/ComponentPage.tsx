@@ -62,6 +62,7 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
   const appearance = useAppearance();
   const { hash } = useLocation();
   const target = readAnchor(hash);
+  const opensProp = target?.kind === 'prop';
   const [overrides, setOverrides] = useState<TokenValues>({});
   const [resolved, setResolved] = useState<TokenValues>({});
 
@@ -81,10 +82,10 @@ export function ComponentPage({ part, revision, loaded, placements, directory, o
 
   // What an address names is brought into view once the page has it. A prop has its own table to open first: `PropsReference` brings it.
   useLayoutEffect(() => {
-    if (!file || target?.kind === 'prop') return;
+    if (!file || opensProp) return;
     const element = document.getElementById(decodeURIComponent(hash.slice(1)));
     return element ? bringIntoView(element, 'start') : undefined;
-  }, [file, hash]);
+  }, [file, hash, opensProp]);
 
   const toc = useMemo((): TocItem[] => !file ? [] : [
     ...(others.length > 0 ? [{ id: 'examples', label: 'Examples', children: others.map(({ name }) => ({ id: anchors.example(name), label: displayName(name) })) }] : []),

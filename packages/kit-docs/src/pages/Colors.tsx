@@ -29,7 +29,7 @@ function Matrix({ file }: { file: TokensFile }) {
     .filter(({ roles }) => roles.length > 0), [file, needle]);
   const total = groups.reduce((sum, { roles }) => sum + roles.length, 0);
   // The name is the first cell of a row, and the themes follow it.
-  const grid = useRovingGrid<HTMLTableElement>(total, file.themes.length + 1);
+  const { root, onKeyDown, cell } = useRovingGrid<HTMLTableElement>(total, file.themes.length + 1);
   let row = -1;
 
   return (
@@ -40,7 +40,7 @@ function Matrix({ file }: { file: TokensFile }) {
       </div>
       {total === 0 && <p className="inline-status" role="status">No colour roles match “{query.trim()}”.</p>}
       <div className="matrix-scroll" role="region" aria-label="Colour roles by theme" tabIndex={-1}>
-        <table className="color-matrix" role="grid" aria-label="Colour roles in each theme" ref={grid.root} onKeyDown={grid.onKeyDown}>
+        <table className="color-matrix" role="grid" aria-label="Colour roles in each theme" ref={root} onKeyDown={onKeyDown}>
           <thead>
             <tr role="row">
               <th scope="col" className="role-head">Role</th>
@@ -66,7 +66,7 @@ function Matrix({ file }: { file: TokensFile }) {
                 return (
                   <tr key={token.name} role="row">
                     <th scope="row" role="rowheader">
-                      <button type="button" className="copy-name" {...grid.cell(at, 0)} onClick={() => copy(`var(${token.name})`)} title={`Copy var(${token.name})`}>
+                      <button type="button" className="copy-name" {...cell(at, 0)} onClick={() => copy(`var(${token.name})`)} title={`Copy var(${token.name})`}>
                         <code>{token.name}</code>
                       </button>
                     </th>
@@ -78,7 +78,7 @@ function Matrix({ file }: { file: TokensFile }) {
                             type="button"
                             className="color-cell"
                             data-ov-theme={id}
-                            {...grid.cell(at, column + 1)}
+                            {...cell(at, column + 1)}
                             aria-label={`${token.name} in ${name}: ${hex}`}
                             onClick={() => copy(copyAs === 'hex' ? hex : `var(${token.name})`)}
                           >

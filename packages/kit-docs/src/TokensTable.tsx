@@ -63,6 +63,7 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
   const [open, setOpen] = useState<ReadonlySet<TokenName>>(new Set());
   const [copied, setCopied] = useState(false);
   const editor = useRef<HTMLDivElement>(null);
+  const [linked, setLinked] = useState(target);
 
   const edits = rows.flatMap(({ name }) => overrides[name] === undefined ? [] : [`  ${name}: ${overrides[name]};`]);
   const css = `[data-kit-preview] {\n${edits.join('\n')}\n}\n`;
@@ -70,9 +71,10 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
   const shown = needle ? rows.filter(({ name, uses }) => `${name} ${uses.map(({ property, selector }) => `${property} ${selector}`).join(' ')}`.toLowerCase().includes(needle)) : rows;
 
   // A link to a token shows all the tokens, so that its row is there.
-  useEffect(() => {
+  if (linked !== target) {
+    setLinked(target);
     if (target !== undefined) setQuery('');
-  }, [target]);
+  }
 
   useEffect(() => {
     if (editing) editor.current?.querySelector('input')?.focus();

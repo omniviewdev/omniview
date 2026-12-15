@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  DENSITIES, Icon, IconButton, KeyHint, Popover, RovingGroup, SegmentedControl, TEXT_SIZES, THEMES, menuTrigger, useMenu,
-  type Density, type MenuItem, type TextSize,
+  DENSITIES, Icon, IconButton, KeyHint, Popover, RovingGroup, SegmentedControl, TEXT_SIZES, THEMES,
+  type Density, type TextSize,
 } from '@omniviewdev/kit';
 import { setAppearance, useAppearance } from './appearance';
 import { PageLink } from './PageLink';
@@ -30,8 +30,6 @@ export type SiteLinks = {
 };
 
 // The addresses in `SiteLinks` are absolute (a path from the host's root, or a URL), so they mean the same on every page.
-const openInTab = (href: string) => window.open(href, '_blank', 'noopener');
-
 /** The sections of the site as links. A link to a page of this app changes the page without a reload. */
 export function PrimaryNav({ links, className }: { links: readonly SiteLink[]; className: string }) {
   return (
@@ -46,22 +44,6 @@ export function PrimaryNav({ links, className }: { links: readonly SiteLink[]; c
 function VersionChip({ revision, version, links }: { revision: string; version: string; links: SiteLinks }) {
   const [copied, setCopied] = useState(false);
   const short = revision.slice(0, 7);
-  const items = useMemo((): readonly MenuItem[] => [
-    {
-      kind: 'action', id: 'copy', label: 'Copy revision', icon: 'copy', metadata: short,
-      onSelect: () => navigator.clipboard.writeText(revision).then(() => setCopied(true), () => undefined),
-    },
-    { kind: 'action', id: 'source', label: 'Browse source at revision', icon: 'external-link', onSelect: () => openInTab(links.source) },
-    { kind: 'separator', id: 'files' },
-    { kind: 'action', id: 'api', label: 'API report', icon: 'file-code', onSelect: () => openInTab(links.api) },
-    { kind: 'action', id: 'llms', label: 'llms.txt', icon: 'file-text', onSelect: () => openInTab(links.llms) },
-    {
-      kind: 'action', id: 'markdown', label: 'Markdown of this page', icon: 'file-text',
-      disabled: links.markdown ? undefined : 'Open a component to read its Markdown.',
-      onSelect: () => links.markdown && openInTab(links.markdown),
-    },
-  ], [links, revision, short]);
-  const menu = useMenu(items);
 
   useEffect(() => {
     if (!copied) return;
@@ -69,11 +51,28 @@ function VersionChip({ revision, version, links }: { revision: string; version: 
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  // The files are links, so that a middle click or a ⌘ click opens one in a tab of its own, as it does on any link.
   return (
-    <button type="button" className="version-chip" aria-label={`Version ${version}, revision ${short}`} {...menuTrigger(menu)}>
-      {copied ? <><Icon name="check" size={12} /> Copied revision</> : <>v{version} · {short}</>}
-      <Icon name="chevron-down" size={12} />
-    </button>
+    <span className="version-chip">
+      <Popover
+        label="Version"
+        description={`${version}, revision ${short}`}
+        face={<>{copied ? <><Icon name="check" size={12} /> Copied revision</> : <>v{version} · {short}</>}<Icon name="chevron-down" size={12} /></>}
+        width="narrow"
+      >
+        <div className="version-panel">
+          <button type="button" onClick={() => navigator.clipboard.writeText(revision).then(() => setCopied(true), () => undefined)}>
+            <Icon name="copy" /><span>Copy revision</span><code>{short}</code>
+          </button>
+          <a href={links.source} target="_blank" rel="noopener"><Icon name="external-link" /><span>Browse source at revision</span></a>
+          <a href={links.api} target="_blank" rel="noopener"><Icon name="file-code" /><span>API report</span></a>
+          <a href={links.llms} target="_blank" rel="noopener"><Icon name="file-text" /><span>llms.txt</span></a>
+          {links.markdown
+            ? <a href={links.markdown} target="_blank" rel="noopener"><Icon name="file-text" /><span>Markdown of this page</span></a>
+            : <span className="version-panel-note">Open a component to read its Markdown.</span>}
+        </div>
+      </Popover>
+    </span>
   );
 }
 

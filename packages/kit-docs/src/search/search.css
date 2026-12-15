@@ -84,6 +84,7 @@ html:has(.search-dialog[open]) { overflow: hidden; }
   padding: 3px 14px;
   color: var(--ov-fg);
   cursor: pointer;
+  text-decoration: none;
 }
 .search-row[data-active] { background: var(--ov-selection-active); }
 .search-row-lead { display: grid; flex: 0 0 18px; place-items: center; color: var(--ov-icon); }

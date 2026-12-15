@@ -14,25 +14,31 @@
 .brand { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; font-size: var(--ov-fs-16); font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
 .brand svg, .brand strong { color: var(--ov-accent); }
 .brand:focus-visible, .header-link:focus-visible, .primary-nav a:focus-visible, .site-sections a:focus-visible,
-.version-chip:focus-visible, .search-button:focus-visible, .resource-links a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 2px; }
+.search-button:focus-visible, .resource-links a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 2px; }
 
-.version-chip {
-  display: inline-flex;
-  flex: 0 0 auto;
+.version-chip { display: inline-flex; flex: 0 0 auto; font-family: var(--ov-font-code); font-size: var(--ov-fs-12); white-space: nowrap; }
+
+.version-panel { display: grid; gap: 2px; padding: 6px; font-family: var(--ov-font-ui); font-size: var(--ov-fs-13); }
+.version-panel > a, .version-panel > button {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding-inline: 8px 6px;
-  border: 1px solid var(--ov-border-popup);
+  gap: 10px;
+  height: 28px;
+  padding-inline: 6px;
+  border: 0;
   border-radius: var(--ov-radius-control);
   background: none;
-  color: var(--ov-fg-muted);
-  font-family: var(--ov-font-code);
-  font-size: var(--ov-fs-12);
+  color: var(--ov-fg);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
   cursor: pointer;
-  white-space: nowrap;
 }
-.version-chip:hover, .version-chip[aria-expanded='true'] { background: var(--ov-hover-row); color: var(--ov-fg); }
+.version-panel > a > span, .version-panel > button > span { flex: 1 1 auto; }
+.version-panel > button > code { color: var(--ov-fg-muted); font-family: var(--ov-font-code); font-size: var(--ov-fs-12); }
+.version-panel > a:hover, .version-panel > button:hover { background: var(--ov-hover-row); }
+.version-panel > a:focus-visible, .version-panel > button:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
+.version-panel-note { padding: 4px 6px; color: var(--ov-fg-muted); }
 
 .primary-nav, .site-sections { display: flex; gap: 2px; }
 .primary-nav { margin-inline-start: 4px; }

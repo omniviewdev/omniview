@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Icon, KeyHint, isIconName, type IconName } from '@omniviewdev/kit';
 import { Glyph } from '../Glyph';
 import type { PartPlacement } from '../LibraryFinder';
@@ -44,6 +44,8 @@ function tokenReading(name: string) {
 
 type RowProps = {
   entry: Entry;
+  /** The address of a hit, which makes its row a link: a ⌘ or Ctrl click and a middle click open it in a tab, as on any link. */
+  href: string | undefined;
   id: string;
   active: boolean;
   terms: readonly string[];
@@ -53,7 +55,7 @@ type RowProps = {
   onAuxClick: (event: MouseEvent) => void;
 };
 
-function SearchRow({ entry, id, active, terms, placements, onPointerMove, onClick, onAuxClick }: RowProps) {
+function SearchRow({ entry, href, id, active, terms, placements, onPointerMove, onClick, onAuxClick }: RowProps) {
   let lead: ReactNode;
   let name: ReactNode;
   let sub: ReactNode;
@@ -113,25 +115,29 @@ function SearchRow({ entry, id, active, terms, placements, onPointerMove, onClic
     lead = <Icon name="search" />;
     name = <>Did you mean <strong>{entry.text}</strong>?</>;
   }
-  return (
-    <div
-      id={id}
-      role="option"
-      aria-selected={active}
-      className="search-row"
-      data-active={active ? '' : undefined}
-      data-kind={entry.type === 'hit' ? entry.hit.k : entry.type}
-      onPointerMove={onPointerMove}
-      onClick={onClick}
-      onAuxClick={onAuxClick}
-    >
+  const content = (
+    <>
       <span className="search-row-lead" aria-hidden="true">{lead}</span>
       <span className="search-row-name">{kind && <span className="sr-only">{kind} </span>}{name}</span>
       {sub !== undefined && sub !== '' && <span className="search-row-sub">{sub}</span>}
       {detail !== undefined && detail !== '' && <span className="search-row-detail">{detail}</span>}
       <kbd className="search-row-enter" aria-hidden="true">↵</kbd>
-    </div>
+    </>
   );
+  const shared = {
+    id,
+    role: 'option',
+    'aria-selected': active,
+    className: 'search-row',
+    'data-active': active ? '' : undefined,
+    'data-kind': entry.type === 'hit' ? entry.hit.k : entry.type,
+    onPointerMove,
+    onClick,
+    onAuxClick,
+  };
+  return href === undefined
+    ? <div {...shared}>{content}</div>
+    : <a {...shared} href={href} target="_blank" rel="noopener" tabIndex={-1} draggable={false}>{content}</a>;
 }
 
 type Props = {
@@ -182,7 +188,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   const input = useRef<HTMLInputElement>(null);
   const pointer = useRef({ x: -1, y: -1 });
   const listId = useId();
-  const recents = useMemo(readRecents, []);
+  const [recents] = useState(readRecents);
 
   useEffect(() => loadSearch(revision, 'core'), [revision]);
   const wantsApi = query.trim() !== '' || chip === 'api' || chip === 'guides';
@@ -227,12 +233,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   }, [outcome, recents, scoped, shards, query]);
 
   const entries = sections.flatMap((section) => section.entries);
-  let offset = 0;
-  const starts = sections.map((section) => {
-    const start = offset;
-    offset += section.entries.length;
-    return start;
-  });
+  const starts = sections.map((_, index) => sections.slice(0, index).reduce((sum, { entries: before }) => sum + before.length, 0));
   const current = Math.min(active, Math.max(entries.length - 1, 0));
   const rowId = (index: number) => `${listId}-${index}`;
   const message = failed.includes('core')
@@ -240,12 +241,13 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
     : outcome?.total === 0 ? (outcome.pending || !shards.core ? 'Loading the index…' : `No results for “${query.trim()}”.`) : undefined;
   const status = message ?? (outcome ? `${outcome.total} ${outcome.total === 1 ? 'result' : 'results'}` : '');
 
-  useLayoutEffect(() => {
+  const reveal = useEffectEvent(() => {
     const row = document.getElementById(rowId(current));
     if (!row) return;
     // The first row of a group brings its heading along.
     (starts.includes(current) ? row.parentElement?.firstElementChild ?? row : row).scrollIntoView({ block: 'nearest' });
-  }, [current, entries.length]);
+  });
+  useLayoutEffect(() => reveal(), [current, entries.length]);
 
   function choose(scope: ScopeId) {
     setChip(scope);
@@ -254,7 +256,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
     input.current?.focus();
   }
 
-  function open(hit: Stored, mode: 'same' | 'tab' | 'copy') {
+  function open(hit: Stored, mode: 'same' | 'copy') {
     const href = hrefOf(hit);
     const absolute = siteURL(href).href;
     if (mode === 'copy') {
@@ -266,10 +268,6 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
       return;
     }
     rememberRecent(hit);
-    if (mode === 'tab') {
-      window.open(absolute, '_blank', 'noopener');
-      return;
-    }
     onClose();
     onGo(href);
   }
@@ -277,7 +275,12 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
   function activate(index: number, mode: 'same' | 'tab' | 'copy') {
     const entry = entries[index];
     if (!entry) return;
-    if (entry.type === 'hit') open(entry.hit, mode);
+    if (entry.type === 'hit') {
+      // The row is a link: a click with the new-tab key lets the browser open it, as for a pointer.
+      if (mode === 'tab') {
+        document.getElementById(rowId(index))?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: isApple, ctrlKey: !isApple }));
+      } else open(entry.hit, mode);
+    }
     else if (entry.type === 'scope') choose(entry.scope);
     else {
       setQuery(entry.text);
@@ -375,6 +378,7 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
                 <SearchRow
                   key={key}
                   entry={entry}
+                  href={entry.type === 'hit' ? siteURL(hrefOf(entry.hit)).href : undefined}
                   id={rowId(at)}
                   active={at === current}
                   terms={terms}
@@ -385,9 +389,16 @@ function SearchBody({ revision, placements, onGo, onClose }: Omit<Props, 'open'>
                     pointer.current = { x: event.clientX, y: event.clientY };
                     setActive(at);
                   }}
-                  onClick={(event) => activate(at, event.metaKey || event.ctrlKey ? 'tab' : event.altKey ? 'copy' : 'same')}
+                  onClick={(event) => {
+                    // The new-tab click is the browser's, as is the middle one: the link opens, and the row only remembers it.
+                    if (entry.type === 'hit' && (event.metaKey || event.ctrlKey)) rememberRecent(entry.hit);
+                    else {
+                      event.preventDefault();
+                      activate(at, event.altKey ? 'copy' : 'same');
+                    }
+                  }}
                   onAuxClick={(event) => {
-                    if (event.button === 1) activate(at, 'tab');
+                    if (event.button === 1 && entry.type === 'hit') rememberRecent(entry.hit);
                   }}
                 />
               );

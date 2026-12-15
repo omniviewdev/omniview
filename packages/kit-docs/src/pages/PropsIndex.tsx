@@ -45,6 +45,9 @@ function namedColumns(): ReadonlyArray<DataTableColumn<Named>> {
   ];
 }
 
+const FLAT_COLUMNS = flatColumns();
+const NAMED_COLUMNS = namedColumns();
+
 function Index({ file, slugs, labels }: { file: PropsFile; slugs: ReadonlyMap<string, string>; labels: ReadonlyMap<string, string> }) {
   const [query, setQuery] = useState('');
   const [grouped, setGrouped] = useState(false);
@@ -52,10 +55,10 @@ function Index({ file, slugs, labels }: { file: PropsFile; slugs: ReadonlyMap<st
   const [groupSort, setGroupSort] = useState<DataTableSort | undefined>({ column: 'count', direction: 'descending' });
 
   const rows = useMemo(() => file.rows.map((row, index): Row => ({ ...row, key: String(index), label: labels.get(row.part) ?? row.part, slug: slugs.get(row.part) ?? row.part })), [file, slugs, labels]);
-  const needle = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const needle = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
   const matching = useMemo(
     () => (needle.length === 0 ? rows : rows.filter((row) => needle.every((term) => `${row.name} ${row.label} ${row.variant} ${row.type}`.toLowerCase().includes(term)))),
-    [rows, query],
+    [rows, needle],
   );
   const named = useMemo(() => {
     const byName = new Map<string, Named>();
@@ -69,8 +72,6 @@ function Index({ file, slugs, labels }: { file: PropsFile; slugs: ReadonlyMap<st
     }
     return [...byName.values()];
   }, [matching]);
-  const flat = useMemo(flatColumns, []);
-  const byName = useMemo(namedColumns, []);
   const names = new Set(file.rows.map(({ name }) => name)).size;
 
   return (
@@ -87,7 +88,7 @@ function Index({ file, slugs, labels }: { file: PropsFile; slugs: ReadonlyMap<st
           label="Prop names"
           rows={named}
           getRowKey={getRowKey}
-          columns={byName}
+          columns={NAMED_COLUMNS}
           sort={groupSort}
           onSortChange={setGroupSort}
           rowsAreImmutable
@@ -103,7 +104,7 @@ function Index({ file, slugs, labels }: { file: PropsFile; slugs: ReadonlyMap<st
           label="Props"
           rows={matching}
           getRowKey={getRowKey}
-          columns={flat}
+          columns={FLAT_COLUMNS}
           sort={sort}
           onSortChange={setSort}
           rowsAreImmutable

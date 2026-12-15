@@ -53,17 +53,20 @@ export function PropsReference({ groups, target, hash }: Props) {
   const [requiredOnly, setRequiredOnly] = useState(false);
   const home = target === undefined ? -1 : variants.findIndex(({ rows }) => rows.some(({ name }) => name === target));
   const [active, setActive] = useState(Math.max(home, 0));
+  const [arrived, setArrived] = useState(`${home}|${hash}`);
   const tabsId = useId();
   const brought = useRef('');
   const settle = useRef<(() => void) | undefined>(undefined);
 
   // A link to a prop opens the variant it is in, and shows all of it.
-  useEffect(() => {
-    if (home < 0) return;
-    setActive(home);
-    setQuery('');
-    setRequiredOnly(false);
-  }, [home, hash]);
+  if (arrived !== `${home}|${hash}`) {
+    setArrived(`${home}|${hash}`);
+    if (home >= 0) {
+      setActive(home);
+      setQuery('');
+      setRequiredOnly(false);
+    }
+  }
 
   const variant = variants[Math.min(active, variants.length - 1)];
   const needle = query.trim().toLowerCase();

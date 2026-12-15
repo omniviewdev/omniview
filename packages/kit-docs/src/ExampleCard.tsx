@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button, Icon, TabPanel, Tabs, type TokenName } from '@omniviewdev/kit';
 import type { SourceFile } from '../scripts/exampleSources';
 import type { PartExample } from '../scripts/partFile';
@@ -60,9 +60,8 @@ export function ExampleCard({ part, example, hero = false, appearance, overrides
   const tabsId = useId();
   const codeId = useId();
 
-  useEffect(() => {
-    if (built) setSeen(true);
-  }, [built]);
+  // The files are fetched the first time the card is near, and kept.
+  if (built && !seen) setSeen(true);
 
   const source = useJSON<{ files: SourceFile[] }>(seen ? siteURL(example.source).href : undefined);
   const files = source && 'data' in source ? source.data.files : undefined;

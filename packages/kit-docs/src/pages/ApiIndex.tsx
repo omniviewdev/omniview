@@ -86,9 +86,9 @@ function Index({ file, slugs, labels }: { file: ApiFile; slugs: ReadonlyMap<stri
   const rows = useMemo(() => file.exports.map((entry): Row => ({
     ...entry, key: entry.name, label: entry.part ? labels.get(entry.part) ?? entry.part : entry.owner, to: destination(entry, slugs),
   })), [file, slugs, labels]);
-  const needle = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const needle = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
   const active = FILTERS.find(({ id }) => id === filter) ?? FILTERS[0]!;
-  const shown = useMemo(() => rows.filter((row) => active.matches(row) && needle.every((term) => `${row.name} ${row.label} ${row.kind}`.toLowerCase().includes(term))), [rows, active, query]);
+  const shown = useMemo(() => rows.filter((row) => active.matches(row) && needle.every((term) => `${row.name} ${row.label} ${row.kind}`.toLowerCase().includes(term))), [rows, active, needle]);
   const hooks = rows.filter(({ kind }) => kind === 'hook');
   const providers = rows.filter(({ provider }) => provider);
 

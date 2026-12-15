@@ -68,9 +68,9 @@ function Browser({ file }: { file: IconsFile }) {
   }
   useAnchor(true);
 
-  const terms = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const terms = useMemo(() => query.toLowerCase().match(/[a-z0-9]+/g) ?? [], [query]);
   const shown = useMemo(() => file.icons.filter((glyph) => (source === 'all' || glyph.source === source)
-    && (terms.length === 0 || terms.every((term) => words(glyph).includes(term)))), [file, source, query]);
+    && (terms.length === 0 || terms.every((term) => words(glyph).includes(term)))), [file, source, terms]);
   const glyph = file.icons.find(({ name }) => name === selected);
   const color = PAINTS.find(({ value }) => value === paint)?.color;
   const sourceOptions = [{ value: 'all', label: 'All' }, ...file.sources.map(({ id, count }) => ({ value: id, label: `${id} ${count}` }))];
