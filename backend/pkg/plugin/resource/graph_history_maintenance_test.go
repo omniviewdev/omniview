@@ -27,12 +27,13 @@ type maintenanceSettings struct {
 	maxSize       int64
 }
 
-func (s maintenanceSettings) Active() bool                        { return true }
-func (s maintenanceSettings) Enabled(string, string) bool         { return true }
-func (s maintenanceSettings) NeighbourhoodDepth() int             { return 2 }
-func (s maintenanceSettings) RetentionDays() int                  { return s.retentionDays }
-func (s maintenanceSettings) MaxSizeBytes() int64                 { return s.maxSize }
-func (s maintenanceSettings) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
+func (s maintenanceSettings) Active() bool                         { return true }
+func (s maintenanceSettings) Enabled(string, string) bool          { return true }
+func (s maintenanceSettings) NeighbourhoodDepth() int              { return 2 }
+func (s maintenanceSettings) RetentionDays() int                   { return s.retentionDays }
+func (s maintenanceSettings) MaxSizeBytes() int64                  { return s.maxSize }
+func (s maintenanceSettings) Promptness() graphhistory.Promptness  { return graphhistory.PromptnessLive }
+func (s maintenanceSettings) Recording() func(string, string) bool { return s.Enabled }
 
 // maintenanceClock is a clock that tells the time the test set, and waits until the test says so.
 type maintenanceClock struct {

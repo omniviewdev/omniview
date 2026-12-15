@@ -131,6 +131,15 @@ func sorted(values ...string) []string {
 
 func scope(plugin, connection string) string { return hostgraph.ConnectionScope(plugin, connection) }
 
+// manyOf is a plugin that lists n connections, "c000" and on.
+func manyOf(plugin string, n int) hostgraph.PluginConnections {
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("c%03d", i)
+	}
+	return pluginOf(plugin, ids...)
+}
+
 func pluginOf(name string, ids ...string) hostgraph.PluginConnections {
 	listed := make([]hostgraph.Connection, len(ids))
 	for i, id := range ids {
@@ -193,9 +202,10 @@ func TestConnectionWriterRecordsAConnectionThatIsAddedAndEndsOneThePluginNoLonge
 	r.host.WakeTopic("acme")
 	events := r.waitEvents(t, 3)
 	r.settle()
-	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, []string{events[1].population.Scope + " acme/east"}, "the population that ends is east's")
-	assert.Equal(t, call{kind: "end", population: events[1].population, complete: true}, events[1], "a complete listing of nothing closes its node")
-	assert.Equal(t, call{kind: "reset", population: events[1].population, reason: graphhistory.ResetStopped}, events[2], "and nobody observes the population any more")
+	assert.Equal(t, []string{scope("acme", "east") + " acme/east"}, []string{events[0].population.Scope + " acme/east"}, "the population that ends is east's, and it is first")
+	assert.Equal(t, call{kind: "end", population: events[0].population, complete: true}, events[0], "a complete listing of nothing closes its node")
+	assert.Equal(t, call{kind: "reset", population: events[0].population, reason: graphhistory.ResetStopped}, events[1], "and nobody observes the population any more")
+	assert.Equal(t, scope("acme", "west"), events[2].population.Scope, "what stays is listed after what ends: a connection is withdrawn before another is published")
 	assert.Equal(t, []string{scope("acme", "west") + " acme/west"}, r.live(t), "the node of a connection that ended is no longer live")
 	assert.Equal(t, []string{"acme/east"}, r.removed(t), "and the history says it existed and was closed")
 	assert.Equal(t, []string{scope("acme", "west")}, r.scopes())
@@ -234,7 +244,7 @@ func TestConnectionWriterDoesNotVouchForAPluginTheSourceDoesNotName(t *testing.T
 
 	assert.Equal(t, call{
 		kind: "reset", population: graphhistory.Population{Environment: r.host.Environment(), Type: hostgraph.ConnectionType, Scope: scope("acme", "east")}, reason: graphhistory.ResetStopped,
-	}, events[1], "the writer does not vouch for the plugin: the host stops observing it and writes nothing of what it holds")
+	}, events[0], "the writer does not vouch for the plugin: the host stops observing it and writes nothing of what it holds")
 	assert.Equal(t, []string{scope("widgets", "east")}, r.scopes(), "what the host records of a plugin that does not run is read by nobody")
 	assert.Equal(t, sorted(scope("acme", "east")+" acme/east", scope("widgets", "east")+" widgets/east"), sorted(r.live(t)...), "and stays as it was last seen: no node was closed")
 	assert.Empty(t, r.removed(t))
@@ -273,16 +283,9 @@ func TestConnectionWriterEndsEveryConnectionOfAPluginThatIsGoneForGood(t *testin
 
 func TestConnectionWriterBoundsWhatItRecordsAndCountsWhatItLeavesOut(t *testing.T) {
 	r := newConnectionRig(t)
-	many := func(plugin string, n int) hostgraph.PluginConnections {
-		ids := make([]string, n)
-		for i := range ids {
-			ids[i] = fmt.Sprintf("c%03d", i)
-		}
-		return pluginOf(plugin, ids...)
-	}
-	first := many("a", hostgraph.MaxPerPlugin+5)
+	first := manyOf("a", hostgraph.MaxPerPlugin+5)
 	first.Total = hostgraph.MaxPerPlugin + 5
-	r.source.set(first, many("b", hostgraph.MaxPerPlugin), many("c", 10))
+	r.source.set(first, manyOf("b", hostgraph.MaxPerPlugin), manyOf("c", 10))
 	r.start(t)
 	r.waitEvents(t, hostgraph.MaxRecorded)
 	r.settle()
@@ -296,6 +299,95 @@ func TestConnectionWriterBoundsWhatItRecordsAndCountsWhatItLeavesOut(t *testing.
 		assert.True(t, ends[i].complete, "and each listing is complete: what a bound cuts is never claimed to be nothing")
 	}
 	assert.Equal(t, hostgraph.Marks{OverCap: 5 + 10, Withheld: 0, Invalid: 0}, r.host.Marks(), "what was left out is counted, and never named")
+}
+
+// Who is inside the bound is decided by the plugin and the connection, as a person reads them, and never by who was heard first: the plugin that lists last takes the place the
+// plugin after it loses, and what a plugin frees goes to the one that was cut. What is left out is counted as it stands.
+func TestConnectionWriterDecidesWhoIsInsideTheBoundByPluginAndConnectionAndRefillsWhatIsFreed(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(manyOf("b", hostgraph.MaxPerPlugin), manyOf("c", hostgraph.MaxPerPlugin))
+	r.start(t)
+	r.waitEvents(t, hostgraph.MaxRecorded)
+	r.settle()
+	require.Len(t, r.scopes(), hostgraph.MaxRecorded)
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 0, Invalid: 0}, r.host.Marks())
+
+	// A plugin that comes first in order lists last: it is inside, and the last connection of the plugin after the ones before it is not.
+	r.source.set(manyOf("a", 1), manyOf("b", hostgraph.MaxPerPlugin), manyOf("c", hostgraph.MaxPerPlugin))
+	r.host.WakeTopic("a")
+	events := r.waitEvents(t, 3)
+	r.settle()
+	displaced := scope("c", fmt.Sprintf("c%03d", hostgraph.MaxPerPlugin-1))
+	assert.Equal(t, call{kind: "end", population: events[0].population, complete: true}, events[0])
+	assert.Equal(t, displaced, events[0].population.Scope, "the connection that falls outside the bound is closed first")
+	assert.Equal(t, call{kind: "reset", population: events[0].population, reason: graphhistory.ResetStopped}, events[1])
+	assert.Equal(t, call{kind: "end", population: events[2].population, complete: true}, events[2])
+	assert.Equal(t, scope("a", "c000"), events[2].population.Scope, "and the one that takes its place is listed after it")
+	assert.Len(t, r.scopes(), hostgraph.MaxRecorded)
+	assert.NotContains(t, r.scopes(), displaced)
+	displacedNode := r.read(t, graphhistory.FindQuery{IncludeRemoved: true, Name: "c/c127"})
+	require.Len(t, displacedNode, 1)
+	assert.True(t, displacedNode[0].Removed, "the history says that the node of the connection that fell outside was closed")
+	assert.Equal(t, hostgraph.Marks{OverCap: 1, Withheld: 0, Invalid: 0}, r.host.Marks(), "what is left out is counted: the one connection")
+
+	// The same connections are inside whatever the order the plugins were heard in.
+	fresh := newConnectionRig(t)
+	fresh.source.set(manyOf("a", 1), manyOf("b", hostgraph.MaxPerPlugin), manyOf("c", hostgraph.MaxPerPlugin))
+	fresh.start(t)
+	fresh.waitEvents(t, hostgraph.MaxRecorded)
+	fresh.settle()
+	assert.Equal(t, fresh.scopes(), r.scopes())
+
+	// A plugin that lists none frees its place, and the plugin that was cut is given it, though the topic was not that plugin's.
+	r.source.set(manyOf("a", 0), manyOf("b", hostgraph.MaxPerPlugin), manyOf("c", hostgraph.MaxPerPlugin))
+	r.host.WakeTopic("a")
+	events = r.waitEvents(t, 3)
+	r.settle()
+	assert.Equal(t, scope("a", "c000"), events[0].population.Scope, "the connection the plugin no longer lists is closed first")
+	assert.Equal(t, displaced, events[2].population.Scope, "and the freed place is given to the connection that was cut")
+	freedNode := r.read(t, graphhistory.FindQuery{IncludeRemoved: true, Name: "a/c000"})
+	require.Len(t, freedNode, 1)
+	assert.True(t, freedNode[0].Removed, "the connection the plugin no longer lists is closed")
+	recorded := r.read(t, graphhistory.FindQuery{IncludeRemoved: true, Name: "c/c127"})
+	require.Len(t, recorded, 1)
+	assert.False(t, recorded[0].Removed, "and the connection that was cut is recorded again")
+	assert.Len(t, r.scopes(), hostgraph.MaxRecorded)
+	assert.Contains(t, r.scopes(), displaced)
+	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 0, Invalid: 0}, r.host.Marks(), "and nothing is left out any more")
+}
+
+// A listing that the history refuses while the host closes what a plugin that was uninstalled held is not lost: the host owes the history that closing until it has taken it.
+func TestConnectionWriterKeepsTheClosingOfAPluginUntilTheHistoryHasTakenIt(t *testing.T) {
+	r := newConnectionRig(t)
+	r.source.set(pluginOf("acme", "east", "west"), pluginOf("widgets", "east"))
+	r.start(t)
+	r.waitEvents(t, 3)
+	r.settle()
+	var once sync.Once
+	r.sink.fail = func(kind string) error {
+		var err error
+		if kind == "begin" {
+			once.Do(func() { err = graphhistory.ErrRelist })
+		}
+		return err
+	}
+
+	gone := pluginOf("acme")
+	gone.Removed = true
+	r.source.set(gone, pluginOf("widgets", "east"))
+	r.host.WakeTopic("acme")
+	for _, lost := range r.waitEvents(t, 3) {
+		assert.Equal(t, call{kind: "reset", population: lost.population, reason: graphhistory.ResetContinuityLost}, lost, "the host says it lost its place")
+	}
+	r.gate.waitStarted(t)
+	assert.Len(t, r.live(t), 3, "nothing was closed yet: the history refused the first closing")
+
+	r.gate.fire()
+	r.waitEvents(t, 5)
+	r.settle()
+
+	assert.Equal(t, []string{scope("widgets", "east") + " widgets/east"}, r.live(t), "the closing that was refused is tried again: no node of the plugin stays live")
+	assert.ElementsMatch(t, []string{"acme/east", "acme/west"}, r.removed(t))
 }
 
 func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *testing.T) {

@@ -78,6 +78,9 @@ type Host struct {
 	// has written nothing, or that reset what it wrote, lists the whole.
 	pendingAll bool
 	pending    map[string]struct{}
+	// closing holds, for each writer, the scopes it ended and that the history has not taken the closing of yet. A writer forgets a scope when it ends it, so the host owes
+	// the history the closing until it has it: it survives a pass that failed, a reset and an environment that was forgotten, which empty what the host observes and no more.
+	closing []map[string]struct{}
 }
 
 // New returns the host of the writers, recording into sink. It refuses writers that cannot be written together: a name that is not "omniview/" and a word, no
@@ -89,7 +92,7 @@ func New(sink graphhistory.Sink, gate Gate, log logging.Logger, writers ...Write
 	return &Host{
 		sink: sink, gate: gate, log: log, writers: slices.Clone(writers),
 		poke: make(chan struct{}, 1), stops: make(chan stopRequest), finished: make(chan struct{}),
-		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}),
+		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}), closing: make([]map[string]struct{}, len(writers)),
 	}, nil
 }
 
@@ -273,12 +276,31 @@ func (h *Host) reconcile(ctx context.Context) <-chan time.Time {
 		h.reset(graphhistory.ResetStopped)
 		return nil
 	}
+	if err = h.pass(ctx, environment); err != nil {
+		// What was queued of the listing that failed is an open listing, and what the host observes of the populations is not known now.
+		h.reset(graphhistory.ResetContinuityLost)
+		return h.retry(ctx, "graph history could not take what the host records of itself", err)
+	}
+	return nil
+}
+
+// pass closes what the host owes the history, and then asks each writer for each topic that is waiting. What was owed is closed first, so that a scope that a writer lists
+// again, as when the plugin of its connections came back, is a new listing of the scope and not one the closing comes after.
+func (h *Host) pass(ctx context.Context, environment graphhistory.Environment) error {
+	for i, w := range h.writers {
+		h.mu.Lock()
+		owed := slices.Sorted(maps.Keys(h.closing[i]))
+		h.mu.Unlock()
+		for _, scope := range owed {
+			if err := h.end(i, graphhistory.Population{Environment: environment, Type: w.Name(), Scope: scope}); err != nil {
+				return err
+			}
+		}
+	}
 	for _, topic := range h.takePending() {
 		for i, w := range h.writers {
-			if err = h.list(ctx, i, environment, w, topic); err != nil {
-				// What was queued of the listing that failed is an open listing, and what the host observes of the populations is not known now.
-				h.reset(graphhistory.ResetContinuityLost)
-				return h.retry(ctx, "graph history could not take what the host records of itself", err)
+			if err := h.list(ctx, i, environment, w, topic); err != nil {
+				return err
 			}
 		}
 	}
@@ -311,43 +333,71 @@ func (h *Host) name(ctx context.Context) (graphhistory.Environment, error) {
 	return handle, nil
 }
 
-// list records what a writer says of a topic: each [Listed] scope as a complete listing of its population, in which the members it names are the population and the history
-// closes the ones it does not, each [Ended] scope as a listing of nothing and then as an observation that stopped, and each [Unvouched] scope as an observation that stopped.
+// list records what a writer says of a topic: each [Ended] scope as a listing of nothing and then as an observation that stopped, each [Unvouched] scope as an observation
+// that stopped, and then each [Listed] scope as a complete listing of its population, in which the members it names are the population and the history closes the ones it
+// does not. What ends is withdrawn before anything is published, whatever order the writer names the scopes in, so that a scope is never observed together with the one that
+// replaces it, and a bound the writer keeps is never exceeded for a moment.
 func (h *Host) list(ctx context.Context, index int, environment graphhistory.Environment, w Writer, topic string) error {
 	listings, err := w.Lists(ctx, topic)
 	if err != nil {
 		return err
 	}
-	seen := make(map[string]struct{}, len(listings))
-	left := make(map[string]int, len(listings))
-	for _, listing := range listings {
-		ready, leftOut, valid := prepare(w.Sensitivity(), listing)
-		if _, twice := seen[listing.Scope]; valid && twice {
-			// A scope that a call names twice is one listing: the second is left out and counted.
-			leftOut, valid = leftOut+max(1, len(listing.Members)), false
-		}
-		seen[listing.Scope] = struct{}{}
-		left[ready.Scope] += leftOut
-		if !valid {
-			continue
-		}
-		population := graphhistory.Population{Environment: environment, Type: w.Name(), Scope: ready.Scope}
-		switch ready.Fate {
-		case Listed:
-			err = h.write(index, population, ready.Members)
-		case Ended:
-			err = h.end(index, population)
-		case Unvouched:
-			h.unvouch(index, population)
-		}
-		if err != nil {
-			return err
+	ready, left := accepted(w.Sensitivity(), listings)
+	// The closings are owed before any frame is queued, so that a pass that fails part of the way loses none of them.
+	h.owe(index, ready)
+	for _, withdrawn := range []bool{true, false} {
+		for _, listing := range ready {
+			population := graphhistory.Population{Environment: environment, Type: w.Name(), Scope: listing.Scope}
+			switch {
+			case listing.Fate == Ended && withdrawn:
+				err = h.end(index, population)
+			case listing.Fate == Unvouched && withdrawn:
+				h.unvouch(index, population)
+			case listing.Fate == Listed && !withdrawn:
+				err = h.write(index, population, listing.Members)
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 	for _, scope := range slices.Sorted(maps.Keys(left)) {
 		h.noteInvalid(ctx, index, w.Name(), scope, left[scope])
 	}
 	return nil
+}
+
+// accepted holds what a writer listed to what the history takes: the listings it can hold, in the order they were given, and for each scope how many members were left out.
+// A scope that a call lists twice is one listing: the second is left out and counted. A scope that is ended and listed in one call is both, in that order.
+func accepted(sensitivity Sensitivity, listings []Listing) ([]Listing, map[string]int) {
+	ready := make([]Listing, 0, len(listings))
+	left := make(map[string]int, len(listings))
+	listed := make(map[string]struct{}, len(listings))
+	for _, listing := range listings {
+		prepared, leftOut, valid := prepare(sensitivity, listing)
+		if _, twice := listed[listing.Scope]; valid && prepared.Fate == Listed && twice {
+			leftOut, valid = leftOut+max(1, len(listing.Members)), false
+		}
+		if valid && prepared.Fate == Listed {
+			listed[listing.Scope] = struct{}{}
+		}
+		left[prepared.Scope] += leftOut
+		if valid {
+			ready = append(ready, prepared)
+		}
+	}
+	return ready, left
+}
+
+// owe says that the host owes the history the closing of each scope the listings end.
+func (h *Host) owe(index int, listings []Listing) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, listing := range listings {
+		if listing.Fate == Ended {
+			add(&h.closing[index], listing.Scope)
+		}
+	}
 }
 
 // write queues one listing: a snapshot of the population in parts of a bounded size, which is complete.
@@ -379,11 +429,15 @@ func add(set *map[string]struct{}, scope string) {
 	(*set)[scope] = struct{}{}
 }
 
-// end closes every member the history holds of a population, with a complete listing of nothing, and stops observing it.
+// end closes every member the history holds of a population, with a complete listing of nothing, and stops observing it. The host owes the history no more closing of it once
+// the history has taken the listing.
 func (h *Host) end(index int, population graphhistory.Population) error {
 	if err := h.write(index, population, nil); err != nil {
 		return err
 	}
+	h.mu.Lock()
+	delete(h.closing[index], population.Scope)
+	h.mu.Unlock()
 	h.forget(index, population.Scope)
 	h.resetPopulation(population, graphhistory.ResetStopped)
 	return nil

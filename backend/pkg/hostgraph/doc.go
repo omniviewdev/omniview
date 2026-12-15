@@ -19,14 +19,16 @@
 //   - [Listed]: the members are all there is. The host records them as the ingest records the listing of a plugin's type, a snapshot that is complete, so that the history
 //     closes the members the listing leaves out, and observes the scope.
 //   - [Ended]: the scope is over. The host records a complete listing of nothing, which closes every member, and stops observing the scope. What the history recorded of it
-//     stays as history and ages out with the rest, and nobody reads it: no population is observed for it.
+//     stays as history and ages out with the rest, and nobody reads it: no population is observed for it. The host owes the history the closing until it has taken it, so
+//     that a writer forgets the scope as soon as it says so, and a refused listing, a reset or a forgotten environment loses nothing.
 //   - [Unvouched]: the writer cannot say what the scope holds, as when the plugin that serves it is not running. The host writes nothing and stops observing the scope, and
 //     the members stay as they were last seen, which is no claim about what happens meanwhile.
 //
 // A writer lists again from the start whenever [Host.Wake] says that what it lists may have changed, and for one part of what it lists when [Host.WakeTopic] names it, in the
 // words of the writer: the connection writer's topic is a plugin, so that a change of one plugin's connections lists that plugin's scopes and no other. It keeps no state to
-// say what changed: it says what is. A writer that bounds what it lists says the bound, leaves out what is beyond it and counts it ([Marks], [Marked]): a bound is never a
-// truncated listing recorded as complete.
+// say what changed: it says what is, and the scopes it names are written in an order that withdraws what ends before it publishes what replaces it, whatever order it names
+// them in. A writer that bounds what it lists says the bound, leaves out what is beyond it and counts it ([Marks], [Marked]): a bound is never a truncated listing recorded as
+// complete, and which members are inside it never depends on which was heard first.
 //
 // A writer is registered with [New], with the sink the ingest records into and the [Gate] the host stands the writers on, and the host does the rest for it:
 //
@@ -44,8 +46,9 @@
 //
 // A population is read only when the host observes it ([Host.Observed]), and the connection writer makes each connection a population, so that the reach of a call is decided
 // for each connection and not for each plugin: the access policy asks the host which populations it observes, and the host's glue leaves out the scope of a connection that the
-// person does not record. The switch of a connection ends the reading of its node, its name and its keys at once; what was recorded stays as history, as the history of a
-// connection's own resources does, until the writer ends it and retention ages it out.
+// person does not record, by one reading of the person's switches for the call. The switch of a connection ends the reading of its node, its name and its keys at once; what
+// was recorded stays as history, as the history of a connection's own resources does, until the writer ends it and retention ages it out. A call is as old as its reach, as it is
+// for a connection's own history.
 //
 // # How a later writer copies it
 //

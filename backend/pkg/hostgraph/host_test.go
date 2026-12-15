@@ -699,6 +699,40 @@ func TestHostWriterTriesAgainAfterAWaitWhatTheHistoryRefusedAndNeverTakesAFailed
 	assert.Equal(t, []string{"one"}, r.names(t, scopeOf("acme")), "and nothing that was recorded is closed")
 }
 
+// A scope that a writer ends is withdrawn before the scopes it lists in its place are published, whatever order it names them in: the host never says that it observes both, so
+// that what a bound allows is never exceeded, not for a moment.
+func TestHostWithdrawsWhatAWriterEndsBeforeItPublishesWhatItListsInItsPlace(t *testing.T) {
+	r := newRig(t, hostgraph.Recorded)
+	r.writer.set(hostgraph.Listing{Scope: scopeOf("old"), Members: []graphhistory.Upsert{gadget("one")}})
+	r.start(t)
+	r.sink.next(t)
+	r.settle()
+
+	r.writer.set(
+		hostgraph.Listing{Scope: scopeOf("new"), Members: []graphhistory.Upsert{gadget("two")}, Fate: hostgraph.Listed},
+		hostgraph.Listing{Scope: scopeOf("old"), Members: nil, Fate: hostgraph.Ended},
+	)
+	r.host.Wake()
+	for range 3 {
+		r.sink.next(t)
+	}
+	r.settle()
+
+	var order []string
+	r.sink.mu.Lock()
+	for _, told := range r.sink.calls {
+		if told.kind == "reset" || told.kind == "begin" {
+			order = append(order, told.kind+" "+told.population.Scope)
+		}
+	}
+	r.sink.mu.Unlock()
+	withdrawn, published := slices.Index(order, "reset "+scopeOf("old")), slices.Index(order, "begin "+scopeOf("new"))
+	require.GreaterOrEqual(t, withdrawn, 0)
+	require.GreaterOrEqual(t, published, 0)
+	assert.Less(t, withdrawn, published, "the scope that ended is no longer observed when the scope that replaces it is first written")
+	assert.Equal(t, []string{"two"}, r.names(t, scopeOf("new")))
+}
+
 func listedPopulation(r *rig) graphhistory.Population {
 	return graphhistory.Population{Environment: r.host.Environment(), Type: "omniview/gadget", Scope: scopeOf("acme")}
 }

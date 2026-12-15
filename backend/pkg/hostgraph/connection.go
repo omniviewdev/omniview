@@ -31,7 +31,7 @@ const (
 // The bounds on what the writer lists. A connection beyond either is not recorded: it has no node, no population and no key in the history, and [Marks.OverCap] counts it.
 // Each connection is a population, and a read holds at most [graphhistory.MaxAllow] of them, so the host records a few hundred and no more.
 const (
-	// MaxPerPlugin is the most connections the host records of one plugin: the first ones the person records, in the order the plugin lists them.
+	// MaxPerPlugin is the most connections the host records of one plugin.
 	MaxPerPlugin = 128
 	// MaxRecorded is the most connections the host records in all.
 	MaxRecorded = 256
@@ -70,39 +70,66 @@ type PluginConnections struct {
 	Plugin string
 	// Total is how many connections the host records of the plugin: the ones the person records, which may be more than Connections holds.
 	Total int
-	// Connections are the connections the host records of the plugin, at most the limit the writer asked for, in the order the plugin lists them.
+	// Connections are the connections the host records of the plugin, at most the limit the writer asked for: the first by identifier, whatever order the plugin lists them
+	// in, so that which of them are inside a bound never depends on when the plugin listed.
 	Connections []Connection
-	// Removed says that the plugin is gone for good, as when it was uninstalled: its connections are closed. A plugin that is only stopped is not among the plugins the source
-	// returns, and what was recorded of its connections stays as it was last seen.
+	// Removed says that the plugin is gone for good, as when it was uninstalled: the writer closes every connection it listed of the plugin before this call, those the
+	// plugin lists again too. A plugin that came back before the writer was told is returned a second time, as one that is listed, and its connections are then new. A plugin
+	// that is only stopped is not among the plugins the source returns, and what was recorded of its connections stays as it was last seen.
 	Removed bool
 }
 
-// Source says what the host knows of the connections of its plugins: those whose list it knows, or the one the topic names (a plugin) when the topic is not empty, each with at
-// most limit of its recorded connections. A plugin whose list the host does not know is not among them.
+// Source says what the host knows of the connections of its plugins: those whose list it knows, or the one the topic names (a plugin) when the topic is not empty, each with
+// at most limit of its recorded connections, the first by identifier. A plugin whose list the host does not know is not among them.
 type Source func(topic string, limit int) []PluginConnections
+
+// entry is a connection the writer may list: its scope, its node, and how many keys the source left out of it.
+type entry struct {
+	scope    string
+	member   graphhistory.Upsert
+	withheld int
+}
+
+// heard is what the writer holds of a plugin whose list the host knows: the connections it may list, the first by identifier, and how many the person records in all.
+type heard struct {
+	total   int
+	entries []entry
+}
+
+// pick is a connection that is inside the bounds, and the plugin it belongs to.
+type pick struct {
+	plugin string
+	entry  entry
+}
 
 // ConnectionWriter is the writer of the connections of the host: one node for each connection, named "<plugin>/<connection id>", in a population of its own whose scope names the
 // plugin and the connection, with the plugin and the name a person sees as labels and the keys that identify what it reaches as keys it holds. Its topic is the plugin, so that a
 // change of one plugin's list is listed for that plugin and no other.
 //
-// A connection that the person records is listed, and the first [MaxPerPlugin] of a plugin and [MaxRecorded] in all are: the others have no node. A connection that the plugin
-// no longer lists, or that the person no longer records, is ended, as are all the connections of a plugin that was uninstalled. A plugin that is not running is not vouched for:
-// what was recorded of its connections stays as it was last seen, and is read by nobody until the plugin lists again.
+// Which connections are inside the bounds ([MaxPerPlugin] of a plugin, [MaxRecorded] in all) is decided from what the writer holds of every plugin that runs, in the order of
+// the plugin and then of the connection, and never by who listed first: a plugin that lists later takes the places of the connections after it, and a plugin that lists fewer
+// gives its places to the connections that were cut, whatever the topic of the call. A connection that is outside, that the plugin no longer lists or that the person no longer
+// records is ended, as are all the connections of a plugin that was uninstalled. A plugin that is not running is not vouched for: what was recorded of its connections stays as
+// it was last seen, and is read by nobody until the plugin lists again.
 type ConnectionWriter struct {
 	source Source
 
 	// mu guards the fields below and nothing else.
 	mu sync.Mutex
+	// plugins holds what the writer heard of each plugin that runs and whose list the host knows.
+	plugins map[string]heard
 	// listed holds the plugin of each scope the writer listed and has not ended.
 	listed map[string]string
-	// over holds, for each plugin, how many of its recorded connections have no node, and withheld, for each scope, how many keys the source left out.
-	over     map[string]int
+	// withheld holds, for each scope listed, how many keys the source left out of it, and over how many recorded connections are outside the bounds.
 	withheld map[string]int
+	over     int
 }
 
 // NewConnectionWriter returns the writer of the connections of the host over a source.
 func NewConnectionWriter(source Source) *ConnectionWriter {
-	return &ConnectionWriter{source: source, mu: sync.Mutex{}, listed: make(map[string]string), over: make(map[string]int), withheld: make(map[string]int)}
+	return &ConnectionWriter{
+		source: source, mu: sync.Mutex{}, plugins: make(map[string]heard), listed: make(map[string]string), withheld: make(map[string]int), over: 0,
+	}
 }
 
 // Name is the type of the connections.
@@ -111,79 +138,110 @@ func (*ConnectionWriter) Name() string { return ConnectionType }
 // Sensitivity is recorded: a connection holds a plugin, a name a person gave it and the keys of what it reaches. It never holds a credential.
 func (*ConnectionWriter) Sensitivity() Sensitivity { return Recorded }
 
-// Lists says what the host sees of the connections of the plugins the topic names.
+// Lists says what the host sees of the connections of the plugins the topic names, and of the other plugins what the bounds change: the connections that fall outside them are
+// ended, and the ones that come inside are listed. What ends comes first.
 func (w *ConnectionWriter) Lists(_ context.Context, topic string) ([]Listing, error) {
 	// The source reaches into the host, so it is asked before the lock of the writer is taken, and never under it.
-	plugins := w.source(topic, MaxPerPlugin)
-	slices.SortFunc(plugins, func(a, b PluginConnections) int { return cmp.Compare(a.Plugin, b.Plugin) })
-	called := make(map[string]struct{}, len(plugins))
-	for _, plugin := range plugins {
-		called[plugin.Plugin] = struct{}{}
-	}
+	named := w.source(topic, MaxPerPlugin)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	gone := w.learn(topic, named)
+	chosen := w.choose()
+	var ended, unvouched, listed []Listing
+	for _, scope := range slices.Sorted(maps.Keys(w.listed)) {
+		plugin := w.listed[scope]
+		_, running := w.plugins[plugin]
+		_, inside := chosen[scope]
+		_, removed := gone[plugin]
+		switch {
+		case removed, running && !inside:
+			ended = append(ended, Listing{Scope: scope, Members: nil, Fate: Ended})
+		case !running && (topic == "" || topic == plugin):
+			// A plugin that is not running is not vouched for: nothing is said of what it holds.
+			unvouched = append(unvouched, Listing{Scope: scope, Members: nil, Fate: Unvouched})
+		}
+	}
+	for _, scope := range slices.Sorted(maps.Keys(chosen)) {
+		each := chosen[scope]
+		_, was := w.listed[scope]
+		_, removed := gone[each.plugin]
+		if topic == "" || topic == each.plugin || !was || removed {
+			listed = append(listed, Listing{Scope: scope, Members: []graphhistory.Upsert{each.entry.member}, Fate: Listed})
+		}
+	}
+	for _, listing := range ended {
+		delete(w.listed, listing.Scope)
+		delete(w.withheld, listing.Scope)
+	}
+	for _, listing := range listed {
+		each := chosen[listing.Scope]
+		w.listed[listing.Scope], w.withheld[listing.Scope] = each.plugin, each.entry.withheld
+	}
+	return slices.Concat(ended, unvouched, listed), nil
+}
+
+// learn takes in what the source said of the plugins the topic names, and returns the plugins it said are gone for good. A plugin the source did not name is not running, or
+// its list is not known: the writer holds nothing of it any more.
+func (w *ConnectionWriter) learn(topic string, named []PluginConnections) map[string]struct{} {
+	if topic == "" {
+		clear(w.plugins)
+	} else {
+		delete(w.plugins, topic)
+	}
+	gone := make(map[string]struct{})
+	for _, plugin := range named {
+		switch {
+		case plugin.Plugin == "":
+		case plugin.Removed:
+			gone[plugin.Plugin] = struct{}{}
+		default:
+			w.plugins[plugin.Plugin] = heard{total: max(plugin.Total, len(plugin.Connections)), entries: entriesOf(plugin)}
+		}
+	}
+	return gone
+}
+
+// choose decides which connections are inside the bounds, from what the writer holds of the plugins that run, in the order of the plugin and then of the connection, and counts
+// the recorded connections that are outside.
+func (w *ConnectionWriter) choose() map[string]pick {
+	chosen := make(map[string]pick)
 	room := MaxRecorded
-	for _, plugin := range w.listed {
-		if _, named := called[plugin]; !named {
-			room--
+	w.over = 0
+	for _, plugin := range slices.Sorted(maps.Keys(w.plugins)) {
+		held := w.plugins[plugin]
+		take := max(0, min(len(held.entries), MaxPerPlugin, room))
+		for _, each := range held.entries[:take] {
+			chosen[each.scope] = pick{plugin: plugin, entry: each}
 		}
+		room -= take
+		w.over += max(0, held.total-take)
 	}
-	var listings []Listing
-	for _, plugin := range plugins {
-		if plugin.Plugin == "" {
-			continue
-		}
-		if plugin.Removed {
-			listings = w.end(listings, plugin.Plugin, nil)
-			delete(w.over, plugin.Plugin)
-			continue
-		}
-		kept := make(map[string]struct{}, len(plugin.Connections))
-		budget := max(0, min(MaxPerPlugin, room))
-		for _, connection := range plugin.Connections {
-			scope := ConnectionScope(plugin.Plugin, connection.ID)
-			member, ok := memberOf(plugin.Plugin, connection)
-			if _, twice := kept[scope]; !ok || twice || len(kept) == budget {
-				continue
-			}
-			kept[scope] = struct{}{}
-			w.listed[scope], w.withheld[scope] = plugin.Plugin, connection.Withheld
-			listings = append(listings, Listing{Scope: scope, Members: []graphhistory.Upsert{member}, Fate: Listed})
-		}
-		room -= len(kept)
-		w.over[plugin.Plugin] = max(0, plugin.Total-len(kept))
-		listings = w.end(listings, plugin.Plugin, kept)
-	}
-	// A plugin that the call did not name, and that the topic asks about, is not running: nothing is said of what it holds.
-	for _, scope := range slices.Sorted(maps.Keys(w.listed)) {
-		if _, named := called[w.listed[scope]]; !named && (topic == "" || topic == w.listed[scope]) {
-			listings = append(listings, Listing{Scope: scope, Members: nil, Fate: Unvouched})
-		}
-	}
-	return listings, nil
+	return chosen
 }
 
-// end ends the scopes of a plugin that the writer listed and that kept does not hold, and forgets them.
-func (w *ConnectionWriter) end(listings []Listing, plugin string, kept map[string]struct{}) []Listing {
-	for _, scope := range slices.Sorted(maps.Keys(w.listed)) {
-		if _, stays := kept[scope]; w.listed[scope] != plugin || stays {
+// entriesOf returns the connections of a plugin that the history can hold, the first by identifier: a connection with no identifier is none, and one that is named twice is
+// one.
+func entriesOf(plugin PluginConnections) []entry {
+	entries := make([]entry, 0, len(plugin.Connections))
+	named := make(map[string]struct{}, len(plugin.Connections))
+	for _, connection := range plugin.Connections {
+		member, ok := memberOf(plugin.Plugin, connection)
+		scope := ConnectionScope(plugin.Plugin, connection.ID)
+		if _, twice := named[scope]; !ok || twice {
 			continue
 		}
-		listings = append(listings, Listing{Scope: scope, Members: nil, Fate: Ended})
-		delete(w.listed, scope)
-		delete(w.withheld, scope)
+		named[scope] = struct{}{}
+		entries = append(entries, entry{scope: scope, member: member, withheld: connection.Withheld})
 	}
-	return listings
+	slices.SortFunc(entries, func(a, b entry) int { return cmp.Compare(a.member.Name, b.member.Name) })
+	return entries
 }
 
-// Marks counts the connections the writer left out for its bounds, and the keys it was told were withheld.
+// Marks counts the connections the writer left out for its bounds, as they stand, and the keys it was told were withheld.
 func (w *ConnectionWriter) Marks() Marks {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var marks Marks
-	for _, count := range w.over {
-		marks.OverCap += count
-	}
+	marks := Marks{OverCap: w.over, Withheld: 0, Invalid: 0}
 	for _, count := range w.withheld {
 		marks.Withheld += count
 	}

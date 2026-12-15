@@ -197,12 +197,13 @@ type historySettings struct {
 	inactive bool
 }
 
-func (s *historySettings) Active() bool                        { return !s.inactive }
-func (s *historySettings) Enabled(string, string) bool         { return s.enabled }
-func (s *historySettings) NeighbourhoodDepth() int             { return s.depth }
-func (s *historySettings) RetentionDays() int                  { return 30 }
-func (s *historySettings) MaxSizeBytes() int64                 { return 1 << 30 }
-func (s *historySettings) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
+func (s *historySettings) Active() bool                         { return !s.inactive }
+func (s *historySettings) Enabled(string, string) bool          { return s.enabled }
+func (s *historySettings) NeighbourhoodDepth() int              { return s.depth }
+func (s *historySettings) RetentionDays() int                   { return 30 }
+func (s *historySettings) MaxSizeBytes() int64                  { return 1 << 30 }
+func (s *historySettings) Promptness() graphhistory.Promptness  { return graphhistory.PromptnessLive }
+func (s *historySettings) Recording() func(string, string) bool { return s.Enabled }
 
 // historyFixture is the service under test, with what it was given.
 type historyFixture struct {

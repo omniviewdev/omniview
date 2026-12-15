@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -33,6 +34,9 @@ type hostSettings struct {
 	mu       sync.Mutex
 	active   bool
 	recorded map[string]bool
+	// snapshots counts how many times the switches were read once for a caller that asks about many connections, and asked how many times a switch was asked of the settings
+	// by itself, which reads them each time.
+	snapshots, asked int
 }
 
 func (s *hostSettings) set(active bool, recorded ...string) {
@@ -53,7 +57,24 @@ func (s *hostSettings) Active() bool {
 func (s *hostSettings) Enabled(pluginID, connection string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.asked++
 	return s.recorded[pluginID+"/"+connection]
+}
+
+// Recording reads the switches once: what it returns answers from that reading and asks the settings nothing.
+func (s *hostSettings) Recording() func(string, string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.snapshots++
+	taken := maps.Clone(s.recorded)
+	return func(pluginID, connection string) bool { return taken[pluginID+"/"+connection] }
+}
+
+// reads says how many readings of the switches were taken, and how many switches were asked of the settings one by one.
+func (s *hostSettings) reads() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshots, s.asked
 }
 
 func (s *hostSettings) NeighbourhoodDepth() int { return 2 }
@@ -506,25 +527,101 @@ func TestIngestPlansTheKeysThatTheCatalogOfAConnectionDeclares(t *testing.T) {
 	assert.Empty(t, none, "a connection that is not connected has none")
 }
 
-func TestHostConnectionsAreTheFirstOnesThePersonRecordsInThePluginsOrderAndTheCountOfThemAll(t *testing.T) {
+func TestHostConnectionsAreTheFirstByIdentifierThePersonRecordsWhateverOrderThePluginListsThemInAndTheCountOfThemAll(t *testing.T) {
 	rig := newHostRig(t)
 	rig.settings.set(true, "p1/a", "p1/c", "p1/d", "p1/e")
 	var listed []types.Connection
-	for _, id := range []string{"a", "b", "c", "d", "e"} {
+	for _, id := range []string{"e", "d", "c", "b", "a"} {
 		listed = append(listed, types.Connection{ID: id, Name: "Connection " + id})
 	}
 	rig.connections("p1", listed...)
 	rig.ingest.connectionsListed("p1")
+	rig.waitEvents(t, 4)
+	rig.settle()
+	snapshots, asked := rig.settings.reads()
 
 	plugins := rig.ingest.hostConnections("", 2)
 
 	require.Len(t, plugins, 1)
 	assert.Equal(t, 4, plugins[0].Total, "all the connections the person records are counted")
 	require.Len(t, plugins[0].Connections, 2, "and no more than the limit of them are built")
-	assert.Equal(t, []string{"a", "c"}, []string{plugins[0].Connections[0].ID, plugins[0].Connections[1].ID}, "the first ones the person records, in the order the plugin lists them")
+	assert.Equal(t, []string{"a", "c"}, []string{plugins[0].Connections[0].ID, plugins[0].Connections[1].ID},
+		"the first by identifier, so that which connections are inside a bound never depends on the order a plugin lists them in")
 	assert.Equal(t, "Connection a", plugins[0].Connections[0].Name)
+	readings, asking := rig.settings.reads()
+	assert.Equal(t, snapshots+1, readings, "the switches of the person are read once for the call, and not once for each connection of the plugin")
+	assert.Equal(t, asked, asking, "and no switch is asked of the settings by itself")
 	assert.Empty(t, rig.ingest.hostConnections("p2", 2), "a topic names one plugin, and a plugin whose list is not known is not among them")
 	assert.Len(t, rig.ingest.hostConnections("p1", 2), 1)
+}
+
+func TestHostObservationReadsTheSwitchesOnceForAllTheConnectionsItObserves(t *testing.T) {
+	rig := newHostRig(t)
+	rig.settings.set(true, "p1/a", "p1/b", "p2/c")
+	rig.connections("p1", types.Connection{ID: "a", Name: "Alpha"}, types.Connection{ID: "b", Name: "Beta"})
+	rig.connections("p2", types.Connection{ID: "c", Name: "Gamma"})
+	rig.ingest.connectionsListed("p1")
+	rig.ingest.connectionsListed("p2")
+	rig.waitEvents(t, 3)
+	rig.settle()
+	snapshots, asked := rig.settings.reads()
+
+	observation, err := rig.ingest.ObserveHost(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, observation.Types, 1)
+	assert.Len(t, observation.Types[0].Scopes, 3, "the three connections are read")
+	readings, asking := rig.settings.reads()
+	assert.Equal(t, snapshots+1, readings, "the switches are read once for a call, and not once for each population the host observes")
+	assert.Equal(t, asked, asking)
+}
+
+// A plugin that is installed again and lists before the writer asked is told gone for good first, and listed after: what it held before is closed, and what it lists now is new.
+func TestHostConnectionsKeepTheRemovalOfAPluginThatComesBackBeforeTheWriterAsks(t *testing.T) {
+	rig := buildHostRig(t, true)
+	rig.settings.set(true, "p1/a", "p1/b", "p1/c")
+	rig.connections("p1", types.Connection{ID: "a", Name: "Alpha"}, types.Connection{ID: "b", Name: "Beta"})
+	rig.ingest.connectionsListed("p1")
+	rig.ingest.connectionsRemoved("p1")
+	rig.connections("p1", types.Connection{ID: "b", Name: "Beta"}, types.Connection{ID: "c", Name: "Gamma"})
+	rig.ingest.connectionsListed("p1")
+
+	plugins := rig.ingest.hostConnections("p1", 10)
+
+	require.Len(t, plugins, 2)
+	assert.Equal(t, hostgraph.PluginConnections{Plugin: "p1", Total: 0, Connections: nil, Removed: true}, plugins[0], "the plugin is told gone, though it listed again meanwhile")
+	assert.False(t, plugins[1].Removed)
+	assert.Equal(t, 2, plugins[1].Total, "and then listed as it is now")
+	again := rig.ingest.hostConnections("p1", 10)
+	require.Len(t, again, 1, "it is told once: from then on the host owes the history the closing")
+	assert.False(t, again[0].Removed)
+}
+
+func TestHostEnvironmentClosesWhatAPluginHeldWhenItIsInstalledAgainBeforeTheWritersListAndRecordsWhatItListsNow(t *testing.T) {
+	rig := newHostRig(t)
+	rig.settings.set(true, "p1/a")
+	rig.connections("p1", types.Connection{ID: "a", Name: "Alpha"})
+	rig.ctrl.emitConnectionSync("p1")
+	rig.waitEvents(t, 1)
+	rig.settle()
+	require.Equal(t, []string{"p1/a"}, rig.nodes(t))
+
+	// The history refuses the next listing, so that the writers wait to try again while the plugin is uninstalled and installed again.
+	rig.sink.mu.Lock()
+	rig.sink.beginErr = graphhistory.ErrRelist
+	rig.sink.mu.Unlock()
+	rig.ingest.SettingsChanged()
+	assert.Equal(t, "reset", rig.waitEvents(t, 1)[0].kind)
+	receive(t, rig.clock.retries, "wait before it tries again")
+	_ = rig.ctrl.OnPluginUninstalled("p1")
+	rig.ctrl.emitConnectionSync("p1")
+
+	rig.clock.fire()
+	events := rig.waitEvents(t, 3)
+	rig.settle()
+
+	assert.Equal(t, []string{"end", "reset", "end"}, []string{events[0].kind, events[1].kind, events[2].kind}, "what the plugin held is closed, and then what it lists now is recorded")
+	assert.Equal(t, []string{"p1/a"}, rig.nodes(t))
 }
 
 func TestHostWriterStopsRecordingIntoAnEnvironmentThatIsBeingClearedAndRecordsAgainWhenItHasBeen(t *testing.T) {

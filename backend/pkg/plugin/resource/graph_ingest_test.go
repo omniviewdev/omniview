@@ -322,6 +322,8 @@ func (s *ingestSettings) MaxSizeBytes() int64 {
 	return 1 << 30
 }
 
+func (s *ingestSettings) Recording() func(string, string) bool { return s.Enabled }
+
 // Promptness is the level the test chose, live until it chooses.
 func (s *ingestSettings) Promptness() graphhistory.Promptness {
 	if level, chosen := s.level.Load().(graphhistory.Promptness); chosen {

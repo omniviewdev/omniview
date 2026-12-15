@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -83,7 +84,6 @@ func (g *GraphIngest) connectionsListed(pluginID string) {
 	}
 	g.connectionListsMu.Lock()
 	g.connectionLists[pluginID] = struct{}{}
-	delete(g.removedPlugins, pluginID)
 	g.connectionListsMu.Unlock()
 	g.hostChangedFor(pluginID)
 }
@@ -98,7 +98,8 @@ func (g *GraphIngest) connectionsForgotten(pluginID string) {
 }
 
 // connectionsRemoved says that a plugin is gone for good, as when it was uninstalled or renamed: its connections no longer exist, and the host environment closes their nodes,
-// which a plugin that only stops does not. It is told until the plugin lists again.
+// which a plugin that only stops does not. It is held until the writer takes it, and a plugin that comes back and lists before that does not cancel it: what the plugin held
+// before is closed, and what it lists now is new.
 func (g *GraphIngest) connectionsRemoved(pluginID string) {
 	if g == nil {
 		return
@@ -111,9 +112,10 @@ func (g *GraphIngest) connectionsRemoved(pluginID string) {
 }
 
 // hostConnections says what the host knows of the connections of its plugins, for the host environment: for each plugin that runs and whose connections it knows, the
-// connections that the person records, at most limit of them, in the order the plugin lists them and with the count of all; and for each plugin that is gone for good, that it
-// is. A connection that the person does not record leaves no trace in the history, its name and what it reaches included. The name is the one a person sees, and the keys are
-// what the connection's plugin declared of what it reaches when the connection was last planned, which is while it is connected. A topic names the one plugin to ask about.
+// connections that the person records, at most limit of them, the first by identifier, and the count of all; and for each plugin that is gone for good, that it is, before the
+// plugin is listed when it is back. A connection that the person does not record leaves no trace in the history, its name and what it reaches included. The name is the one a
+// person sees, and the keys are what the connection's plugin declared of what it reaches when the connection was last planned, which is while it is connected. A topic names the
+// one plugin to ask about. The person's switches are read once for the call, and a plugin gone for good is told once: the writer holds it until the history has it.
 func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.PluginConnections {
 	if g.ctrl == nil {
 		return nil
@@ -123,18 +125,20 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 	for _, pluginID := range gone {
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: 0, Connections: nil, Removed: true})
 	}
+	recording := g.settings.Recording()
 	for _, pluginID := range known {
 		// A plugin that is not running is not vouched for, whatever list the host still holds of it.
 		if _, err := g.ctrl.getProvider(pluginID); err != nil {
 			continue
 		}
-		total, recorded := g.recordedConnections(pluginID, limit)
+		total, recorded := g.recordedConnections(pluginID, limit, recording)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
 	return listed
 }
 
-// connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty.
+// connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty. The
+// plugins that are gone for good are taken: the writer is told of each once, and the host owes the history their closing from then on.
 func (g *GraphIngest) connectionPlugins(topic string) ([]string, []string) {
 	g.connectionListsMu.Lock()
 	defer g.connectionListsMu.Unlock()
@@ -147,27 +151,39 @@ func (g *GraphIngest) connectionPlugins(topic string) ([]string, []string) {
 	for pluginID := range g.removedPlugins {
 		if topic == "" || topic == pluginID {
 			gone = append(gone, pluginID)
+			delete(g.removedPlugins, pluginID)
 		}
 	}
 	return known, gone
 }
 
-// recordedConnections returns how many connections of a plugin the person records, and the first limit of them: it counts the rest and builds nothing for them, so that a
-// plugin with a great many connections costs no more than the bound.
-func (g *GraphIngest) recordedConnections(pluginID string, limit int) (int, []hostgraph.Connection) {
+// recordedConnections returns how many connections of a plugin the person records according to the switches, and the first limit of them by identifier, whatever order the
+// plugin lists them in: it counts the rest and builds nothing for them, so that a plugin with a great many connections costs no more than the bound.
+func (g *GraphIngest) recordedConnections(pluginID string, limit int, recording func(pluginID, connection string) bool) (int, []hostgraph.Connection) {
 	connections := g.ctrl.getConnections(pluginID)
-	var recorded []hostgraph.Connection
+	// chosen holds the positions of the first limit recorded connections by identifier, in that order.
+	chosen := make([]int, 0, min(limit, len(connections)))
 	total := 0
 	for i := range connections {
 		id := connections[i].ID
-		if id == "" || !g.settings.Enabled(pluginID, id) {
+		if id == "" || !recording(pluginID, id) {
 			continue
 		}
 		total++
-		if len(recorded) < limit {
-			keys, withheld := g.identityOf(pluginID, id)
-			recorded = append(recorded, hostgraph.Connection{ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: keys, Withheld: withheld})
+		at, _ := slices.BinarySearchFunc(chosen, id, func(held int, id string) int { return cmp.Compare(connections[held].ID, id) })
+		if at >= limit {
+			continue
 		}
+		if len(chosen) == limit {
+			chosen = chosen[:limit-1]
+		}
+		chosen = slices.Insert(chosen, at, i)
+	}
+	recorded := make([]hostgraph.Connection, 0, len(chosen))
+	for _, i := range chosen {
+		id := connections[i].ID
+		keys, withheld := g.identityOf(pluginID, id)
+		recorded = append(recorded, hostgraph.Connection{ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: keys, Withheld: withheld})
 	}
 	return total, recorded
 }
@@ -239,8 +255,8 @@ func (g *GraphIngest) HostMarks() hostgraph.Marks {
 
 // ObserveHost says what the history reads of the host's own populations now: the types the writers have listed, in the environment the history named for the host, and the
 // scopes of each they listed that a caller may read now. The host reads a connection's node only while the person records the connection, and that is asked here, at each
-// call: a switch that is turned off ends the reading at once, whatever the host has listed or not yet, and what the history holds of the node is read by nobody. A host with no
-// writers, a history that is off and one that is being cleared read nothing of them.
+// call, of one reading of the switches for all the scopes: a switch that is turned off ends the reading at once, whatever the host has listed or not yet, and what the history
+// holds of the node is read by nobody. A host with no writers, a history that is off and one that is being cleared read nothing of them.
 func (g *GraphIngest) ObserveHost(context.Context) (access.Observation, error) {
 	var none access.Observation
 	if g == nil {
@@ -255,8 +271,9 @@ func (g *GraphIngest) ObserveHost(context.Context) (access.Observation, error) {
 		return access.Observation{Provider: access.HostPlugin, Types: nil, Unobserved: nil}, nil
 	}
 	types := make([]access.Observed, 0, len(observed))
+	recording := g.settings.Recording()
 	for _, each := range observed {
-		scopes := slices.DeleteFunc(each.Scopes, func(scope string) bool { return !g.hostReadable(each.Type, scope) })
+		scopes := slices.DeleteFunc(each.Scopes, func(scope string) bool { return !hostReadable(recording, each.Type, scope) })
 		if len(scopes) > 0 {
 			types = append(types, access.Observed{Type: each.Type, Authority: access.HostAuthority, Environment: environment, Scopes: scopes})
 		}
@@ -264,11 +281,12 @@ func (g *GraphIngest) ObserveHost(context.Context) (access.Observation, error) {
 	return access.Observation{Provider: access.HostPlugin, Types: types, Unobserved: nil}, nil
 }
 
-// hostReadable says whether a caller may read a population of the host environment now. The node of a connection is read while the person records the connection.
-func (g *GraphIngest) hostReadable(typ, scope string) bool {
+// hostReadable says whether a caller may read a population of the host environment, by the switches of the person as they were read. The node of a connection is read while
+// the person records the connection.
+func hostReadable(recording func(pluginID, connection string) bool, typ, scope string) bool {
 	if typ != hostgraph.ConnectionType {
 		return true
 	}
 	plugin, connection, ok := hostgraph.ConnectionOf(scope)
-	return ok && g.settings.Enabled(plugin, connection)
+	return ok && recording(plugin, connection)
 }

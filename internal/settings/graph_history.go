@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -271,12 +270,28 @@ func GraphHistoryActive(provider settings.Provider) bool {
 // the ones in the list of chosen connections in "chosen". A mode or a list that cannot be read, and a connection that no
 // plugin can have, turn nothing on.
 func GraphHistoryEnabled(provider settings.Provider, plugin, connection string) bool {
-	if !GraphHistoryActive(provider) || !validGraphHistoryName(plugin) || !validGraphHistoryName(connection) {
-		return false
+	return ReadGraphHistorySwitches(provider).Enabled(plugin, connection)
+}
+
+// GraphHistorySwitches are the person's switches of recording as they were when [ReadGraphHistorySwitches] read them: whether the history is on, the mode, and the connections
+// that the list of the mode names, indexed. They answer for any number of connections without reading the settings again, are as old as the reading, and are never kept: a
+// caller that needs the switches as they are then reads them again.
+type GraphHistorySwitches struct {
+	on     bool
+	chosen bool
+	listed map[GraphHistoryConnection]struct{}
+}
+
+// ReadGraphHistorySwitches reads the switches of recording once: the first switch, the mode and the list that the mode uses, which is at most the size of a setting. A mode or
+// a list that cannot be read turns nothing on.
+func ReadGraphHistorySwitches(provider settings.Provider) GraphHistorySwitches {
+	var off GraphHistorySwitches
+	if !GraphHistoryActive(provider) {
+		return off
 	}
 	mode, err := provider.GetString(graphHistoryRecordID)
 	if err != nil || !GraphHistoryRecord(mode).valid() {
-		return false
+		return off
 	}
 	chosen := GraphHistoryRecord(mode) == GraphHistoryRecordChosen
 	listID := graphHistoryExcludedID
@@ -285,13 +300,26 @@ func GraphHistoryEnabled(provider settings.Provider, plugin, connection string) 
 	}
 	text, err := provider.GetString(listID)
 	if err != nil {
-		return false
+		return off
 	}
 	entries, err := ParseGraphHistoryConnections(text)
 	if err != nil {
+		return off
+	}
+	listed := make(map[GraphHistoryConnection]struct{}, len(entries))
+	for _, entry := range entries {
+		listed[entry] = struct{}{}
+	}
+	return GraphHistorySwitches{on: true, chosen: chosen, listed: listed}
+}
+
+// Enabled reports whether recording is on for a connection of a plugin by the switches as they were read: see [GraphHistoryEnabled].
+func (s GraphHistorySwitches) Enabled(plugin, connection string) bool {
+	if !s.on || !validGraphHistoryName(plugin) || !validGraphHistoryName(connection) {
 		return false
 	}
-	return slices.Contains(entries, GraphHistoryConnection{Plugin: plugin, Connection: connection}) == chosen
+	_, listed := s.listed[GraphHistoryConnection{Plugin: plugin, Connection: connection}]
+	return listed == s.chosen
 }
 
 // GraphHistoryReader reads the graph history settings the host acts on, from the provider that holds them.
@@ -312,6 +340,12 @@ func (r GraphHistoryReader) Active() bool {
 // Enabled reports whether recording is on for a connection of a plugin.
 func (r GraphHistoryReader) Enabled(plugin, connection string) bool {
 	return GraphHistoryEnabled(r.provider, plugin, connection)
+}
+
+// Recording reads the switches of recording once, and returns what answers for any number of connections from that reading, so that a caller that asks about many reads the
+// settings once and not for each of them.
+func (r GraphHistoryReader) Recording() func(plugin, connection string) bool {
+	return ReadGraphHistorySwitches(r.provider).Enabled
 }
 
 // NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with. A value that cannot be read,

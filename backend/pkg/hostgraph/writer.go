@@ -30,7 +30,8 @@ const (
 	// the listing leaves out, and observes the scope. It is the zero value.
 	Listed Fate = iota
 	// Ended says that the scope is over: the host records an empty complete snapshot, so that the history closes every member it holds of the scope, and stops observing
-	// the scope. What the history recorded stays as history, and ages out with it.
+	// the scope. What the history recorded stays as history, and ages out with it. The host owes the history the closing until it has taken it, so that a writer may forget the
+	// scope as soon as it says so.
 	Ended
 	// Unvouched says that the writer cannot say what the scope holds now, as when its source is not running: the host writes nothing and stops observing the scope, and the
 	// members stay as they were last seen. The history claims nothing of what happens meanwhile.
