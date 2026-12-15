@@ -348,7 +348,8 @@ func (c *call) nameOf(ctx context.Context, ref graphhistory.Ref) (Resource, erro
 	if keyErr != nil {
 		return Resource{}, keyErr
 	}
-	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: location.Reference, Part: nil}, AddressKey: key}, nil
+	reference := location.Reference
+	return Resource{PluginID: location.PluginID, Subject: resourcev2.Subject{Route: location.Route, Reference: &reference, Part: nil}, AddressKey: key}, nil
 }
 
 // connectionEntry is the connection of the caller that observes the resources of one type of one environment, as the reach names it once for a call.

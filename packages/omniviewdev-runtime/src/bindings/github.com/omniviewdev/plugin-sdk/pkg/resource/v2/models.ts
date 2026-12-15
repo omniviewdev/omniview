@@ -1087,8 +1087,9 @@ export enum Operation {
 /**
  * Part names one part of a resource that has no address of its own, such as a
  * container of a pod or a condition of a node. Kind and Name are opaque text:
- * the SDK never splits, normalizes, case-folds or validates them, and the
- * plugin that owns the resource decides what they mean.
+ * the SDK never splits, normalizes or case-folds them, and the plugin that owns
+ * the resource decides what they mean. The one rule the SDK holds them to is
+ * the one of ValidateSubject: not empty, valid UTF-8 and at most MaxPartTextBytes.
  */
 export class Part {
     "kind": string;
