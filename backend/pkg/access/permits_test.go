@@ -19,15 +19,16 @@ func TestPermitsAgreesWithTheReachOfEveryKindOfCallerAndAsksTheHostNothing(t *te
 	sources := &counting{Sources: estate(), observed: 0}
 	policies := map[string]*access.Policy{
 		"no policy for agents": access.New(sources),
-		"agents":               access.New(sources, access.WithAgents(accesstest.NewAgents(key("p1", "a"), key("p2", "c")))),
+		"agents":               withAgents(sources),
 	}
 	var absent invocation.Principal
 	callers := map[string]invocation.Principal{
 		"host": host(), "window": window(), "plugin-ui of p1": pluginUI("p1"), "plugin of p2": plugin("p2"), "plugin with no name": plugin(""), "agent": agent(), "no caller": absent,
-		"automation of p1 a": invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal(),
+		"plugin of p1":       plugin("p1"),
+		"automation of p1 a": automation("p1", "a"),
 		"automation of p3 d": invocation.ForAutomation(invocation.NewGrantHandle("grant-0002", "p3", "d")).Principal(),
 	}
-	probes := []access.Key{key("p1", "a"), key("p1", "b"), key("p2", "c"), key("p1", "idle"), key("p3", "d"), key("", "")}
+	probes := []access.Key{key("p1", "a"), key("p1", "b"), key("p2", "c"), key("p1", "idle"), key("p1", "not-open"), key("p3", "d"), key("", "")}
 	for policyName, policy := range policies {
 		for callerName, caller := range callers {
 			for _, probe := range probes {
@@ -47,18 +48,33 @@ func TestPermitsAgreesWithTheReachOfEveryKindOfCallerAndAsksTheHostNothing(t *te
 }
 
 func TestPermitsReadsTheRuleOfTheKindAndNothingTheCallerSays(t *testing.T) {
-	policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(key("p1", "a"))))
+	// Neither Connected nor Observe is available: the rules alone must answer every probe.
+	policy := access.New(nil, access.WithAgents(accesstest.NewAgents(key("p1", "a"))))
 	assert.True(t, policy.Permits(host(), key("p9", "never-opened")), "the host and a window read any connection, open or not")
 	assert.True(t, policy.Permits(window(), key("p2", "c")))
 	assert.True(t, policy.Permits(plugin("p1"), key("p1", "b")), "a plugin reads the connections of its own plugin")
 	assert.False(t, policy.Permits(plugin("p1"), key("p2", "c")), "and no other plugin's")
+	assert.True(t, policy.Permits(plugin("p2"), key("p2", "c")))
+	assert.False(t, policy.Permits(plugin("p2"), key("p1", "a")))
+	assert.True(t, policy.Permits(pluginUI("p1"), key("p1", "a")))
 	assert.False(t, policy.Permits(pluginUI("p1"), key("p2", "c")))
 	assert.False(t, policy.Permits(plugin(""), key("", "")), "a plugin that names none reads none, not those of the plugin that has no name")
 	assert.True(t, policy.Permits(agent(), key("p1", "a")), "an agent reads what the policy for agents allows")
 	assert.False(t, policy.Permits(agent(), key("p1", "b")))
-	assert.False(t, access.New(estate()).Permits(agent(), key("p1", "a")), "and nothing while the host gave it no policy")
-	granted := invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal()
+	withoutAgents := access.New(nil)
+	assert.False(t, withoutAgents.Permits(agent(), key("p1", "a")), "and nothing while the host gave it no policy")
+	assert.True(t, withoutAgents.Permits(host(), key("p1", "a")))
+	var zero invocation.Principal
+	assert.False(t, policy.Permits(zero, key("p1", "a")), "a caller without a rule reads nothing")
+	granted := automation("p1", "a")
 	assert.True(t, policy.Permits(granted, key("p1", "a")), "an automation reads the one connection of its grant")
 	assert.False(t, policy.Permits(granted, key("p1", "b")), "and no other, though its plugin has it")
 	assert.False(t, policy.Permits(granted, key("p2", "c")))
+}
+
+func TestPermitsSaysTheSameOfAConnectionThatExistsAndOneThatDoesNot(t *testing.T) {
+	policy := withAgents(estate())
+	caller := pluginUI("p2")
+	require.False(t, policy.Permits(caller, key("p1", "a")))
+	require.False(t, policy.Permits(caller, key("p1", "not-open")))
 }

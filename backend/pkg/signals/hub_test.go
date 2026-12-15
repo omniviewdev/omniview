@@ -1,0 +1,155 @@
+package signals_test
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
+	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+)
+
+func key(plugin, connection string) access.Key {
+	return access.Key{Plugin: plugin, Connection: connection}
+}
+
+func newHub(t *testing.T, providers hubtest.Providers, policy hub.Policy) *hub.Hub {
+	t.Helper()
+	h, err := hub.New(hub.Config{Providers: providers, Policy: policy, Preferences: nil})
+	require.NoError(t, err)
+	return h
+}
+
+func TestNewRefusesAMissingPort(t *testing.T) {
+	policy := hubtest.Policy(nil)
+	_, err := hub.New(hub.Config{Providers: nil, Policy: policy, Preferences: nil})
+	require.Error(t, err)
+	_, err = hub.New(hub.Config{Providers: hubtest.Providers{}, Policy: nil, Preferences: nil})
+	require.Error(t, err)
+}
+
+func TestReachReturnsTheProviderForACallerThatMayReadTheConnection(t *testing.T) {
+	fake := hubtest.NewFake()
+	open := []access.Key{key(hubtest.Alpha, "a1")}
+	h := newHub(t, hubtest.Providers{hubtest.Alpha: fake}, hubtest.Policy(open, open...))
+
+	for _, caller := range []invocation.Principal{
+		invocation.NewScope(invocation.KindHost).Principal(),
+		invocation.ForPlugin(hubtest.Alpha).Principal(),
+		invocation.ForAgent("session-1").Principal(),
+	} {
+		provider, err := h.Reach(t.Context(), caller, open[0])
+		require.NoError(t, err)
+		require.Same(t, fake, provider)
+	}
+}
+
+// A caller that may not read the connection must learn nothing of it: the answer is the same for a connection that is open with a provider, one that is open without one, and
+// one that does not exist, and the rules answer before the providers are asked.
+func TestReachAnswersTheRulesBeforeAnythingTheHostKnows(t *testing.T) {
+	open := []access.Key{key(hubtest.Alpha, "a1"), key(hubtest.Beta, "b1")}
+	asked := &askedProviders{inner: hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}}
+	h := mustNew(t, hub.Config{Providers: asked, Policy: hubtest.Policy(open), Preferences: nil})
+	caller := invocation.ForPlugin(hubtest.Alpha).Principal() // Reads alpha only.
+
+	var answers []error
+	for _, refused := range []access.Key{key(hubtest.Beta, "b1"), key(hubtest.Beta, "not-open"), key("gamma", "g1")} {
+		_, err := h.Reach(t.Context(), caller, refused)
+		answers = append(answers, err)
+	}
+
+	for _, err := range answers {
+		require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+		require.ErrorIs(t, err, access.ErrNotPermitted)
+		require.Equal(t, answers[0].Error(), err.Error())
+	}
+	require.Zero(t, asked.calls.Load(), "the providers are asked only for a connection the rules allow")
+}
+
+func TestReachDeniesAnAgentThatHasNoPolicyAndAKindWithNoRule(t *testing.T) {
+	fake := hubtest.NewFake()
+	open := []access.Key{key(hubtest.Alpha, "a1")}
+	h := newHub(t, hubtest.Providers{hubtest.Alpha: fake}, hubtest.Policy(open)) // The agents' policy reads nothing.
+
+	agent := invocation.ForAgent("session-1").Principal()
+	_, err := h.Reach(t.Context(), agent, open[0])
+	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+
+	var zero invocation.Principal
+	_, err = h.Reach(t.Context(), zero, open[0])
+	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+}
+
+func TestReachSaysUnavailableForAConnectionThatMayBeReadAndHasNoProvider(t *testing.T) {
+	open := []access.Key{key(hubtest.Alpha, "a1")}
+	h := newHub(t, hubtest.Providers{}, hubtest.Policy(open))
+	host := invocation.NewScope(invocation.KindHost).Principal()
+
+	_, err := h.Reach(t.Context(), host, open[0])
+
+	require.ErrorIs(t, err, hub.NewError(hub.ClassUnavailable, ""))
+}
+
+func TestReachAfterCloseIsUnavailableButStillDeniedForACallerThatMayNotRead(t *testing.T) {
+	open := []access.Key{key(hubtest.Alpha, "a1")}
+	h := newHub(t, hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}, hubtest.Policy(open))
+	h.Close()
+	h.Close()
+
+	_, err := h.Reach(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), open[0])
+	require.ErrorIs(t, err, hub.NewError(hub.ClassUnavailable, ""))
+
+	_, err = h.Reach(t.Context(), invocation.ForPlugin(hubtest.Beta).Principal(), open[0])
+	require.ErrorIs(t, err, hub.NewError(hub.ClassDenied, ""))
+}
+
+func TestPreferTakesThePreferencesChoiceAndFallsBackToNativeFirst(t *testing.T) {
+	native := hubtest.Source(hubtest.Beta)
+	remote := signals.Source{PluginID: hubtest.Alpha, ConnectionID: "", ProviderID: hubtest.Alpha, DatasourceUID: "d1", DatasourceKind: "k", Native: false}
+	candidates := []signals.Source{remote, native}
+	policy := hubtest.Policy(nil)
+
+	byDefault := newHub(t, hubtest.Providers{}, policy)
+	require.Equal(t, 1, byDefault.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates), "a native source comes first, though its plugin id is later")
+
+	chosen := mustNew(t, hub.Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(0)})
+	require.Equal(t, 0, chosen.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates))
+
+	outOfRange := mustNew(t, hub.Config{Providers: hubtest.Providers{}, Policy: policy, Preferences: fixedChoice(7)})
+	require.Equal(t, 1, outOfRange.Prefer(key(hubtest.Alpha, "a1"), "cpu", candidates))
+}
+
+func TestNativeFirstOrdersByPluginThenDatasource(t *testing.T) {
+	source := func(plugin, datasource string, native bool) signals.Source {
+		return signals.Source{PluginID: plugin, ConnectionID: "", ProviderID: plugin, DatasourceUID: datasource, DatasourceKind: "k", Native: native}
+	}
+	candidates := []signals.Source{source("beta", "d2", false), source("beta", "d1", false), source("alpha", "d9", false)}
+	require.Equal(t, 2, hub.NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates))
+	require.Equal(t, 1, hub.NativeFirst{}.Prefer(key("x", "y"), "cpu", candidates[:2]))
+}
+
+func mustNew(t *testing.T, config hub.Config) *hub.Hub {
+	t.Helper()
+	h, err := hub.New(config)
+	require.NoError(t, err)
+	return h
+}
+
+// askedProviders counts the questions put to the providers.
+type askedProviders struct {
+	inner hubtest.Providers
+	calls atomic.Int64
+}
+
+func (a *askedProviders) Provider(plugin string) (signals.Provider, bool) {
+	a.calls.Add(1)
+	return a.inner.Provider(plugin)
+}
+
+type fixedChoice int
+
+func (f fixedChoice) Prefer(access.Key, string, []signals.Source) int { return int(f) }
