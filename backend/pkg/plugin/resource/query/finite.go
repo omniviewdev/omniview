@@ -3,31 +3,23 @@ package query
 import (
 	"context"
 	"errors"
-	"regexp/syntax"
 
 	"cel.dev/cel-go/cel"
-	celast "cel.dev/cel-go/common/ast"
-	"cel.dev/cel-go/common/overloads"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/interpreter"
 
+	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
-	maxPredicateNodes     = 4096
-	maxPredicateCost      = 100000
-	maxPredicateMemory    = 65536
-	maxRegexPatternBytes  = 256
-	maxRegexPatternWork   = 512
-	maxPredicateRegexWork = 4096
-	maxFiniteRows         = 16384
-	maxFiniteOrderTerms   = 8
-	maxFiniteFields       = 64
-	maxProjectedValues    = 4096
+	maxFiniteRows       = 16384
+	maxFiniteOrderTerms = 8
+	maxFiniteFields     = 64
+	maxProjectedValues  = 4096
 )
 
 func unsupported(message string) error { return resourcev2.NewError("UNSUPPORTED", message) }
@@ -92,7 +84,7 @@ func (p *FinitePlan) compilePredicate(ctx context.Context, spec QuerySpec, schem
 	if err != nil {
 		return err
 	}
-	base, err := predicateParser()
+	base, err := celprofile.Parser()
 	if err != nil {
 		return err
 	}
@@ -141,7 +133,7 @@ func (p *FinitePlan) bindingOptions(ctx context.Context, options []cel.EnvOption
 }
 
 func (p *FinitePlan) planProgram(ctx context.Context, env *cel.Env, ast *cel.Ast) error {
-	if err := admitFiniteAST(ast, p.bindings); err != nil {
+	if err := celprofile.Admit(ast, p.shadows); err != nil {
 		return err
 	}
 	checked, issues := env.Check(ast)
@@ -154,13 +146,10 @@ func (p *FinitePlan) planProgram(ctx context.Context, env *cel.Env, ast *cel.Ast
 	if checked.OutputType() != cel.BoolType && checked.OutputType() != cel.DynType {
 		return invalid("predicate must have a Boolean result")
 	}
-	if err := admitFiniteRegex(checked); err != nil {
+	if err := celprofile.AdmitRegex(checked); err != nil {
 		return err
 	}
-	program, programErr := env.Program(checked,
-		cel.EvalOptions(cel.OptOptimize, cel.OptTrackCost), cel.CostLimit(maxPredicateCost),
-		cel.MemoryLimit(maxPredicateMemory), cel.InterruptCheckFrequency(1),
-	)
+	program, programErr := env.Program(checked, celprofile.ProgramOptions()...)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return contextError(ctxErr)
 	}
@@ -196,106 +185,11 @@ func bindingCELType(t BindingType) *cel.Type {
 	}
 }
 
-func admitFiniteAST(ast *cel.Ast, bindings map[string]ref.Val) error {
-	if celast.ExceedsDepth(ast.NativeRep(), maxPredicateDepth) {
-		return limit("predicate AST exceeds depth limit")
-	}
-	gate := predicateGate{bindings: bindings, nodes: 0, shadowed: false}
-	celast.PreOrderVisit(ast.NativeRep().Expr(), &gate)
-	if gate.nodes > maxPredicateNodes {
-		return limit("predicate AST exceeds node limit")
-	}
-	if gate.shadowed {
-		return invalid("CEL macro element shadows a reserved name or binding")
-	}
-	return nil
-}
-
-type predicateGate struct {
-	bindings map[string]ref.Val
-	nodes    int
-	shadowed bool
-}
-
-func (g *predicateGate) VisitExpr(expr celast.Expr) {
-	g.nodes++
-	if expr.Kind() == celast.ComprehensionKind {
-		name := expr.AsComprehension().IterVar()
-		_, bound := g.bindings[name]
-		g.shadowed = g.shadowed || bound || reservedName(name)
-	}
-}
-
-func (g *predicateGate) VisitEntryExpr(celast.EntryExpr) { g.nodes++ }
-
-// Check only native matches calls in the checked standard environment. The
-// regex planner expands repetitions before CEL's evaluation budgets apply.
-func admitFiniteRegex(ast *cel.Ast) error {
-	remaining := maxPredicateRegexWork
-	var admissionErr error
-	celast.PreOrderVisit(ast.NativeRep().Expr(), celast.NewExprVisitor(func(expr celast.Expr) {
-		if admissionErr != nil || expr.Kind() != celast.CallKind {
-			return
-		}
-		call := expr.AsCall()
-		if call.FunctionName() != overloads.Matches {
-			return
-		}
-		args := call.Args()
-		pattern := args[len(args)-1] // last argument of both standard overloads
-		if pattern.Kind() != celast.LiteralKind {
-			admissionErr = unsupported("finite CEL matches requires a literal regex pattern")
-			return
-		}
-		text, ok := pattern.AsLiteral().(types.String)
-		if !ok {
-			admissionErr = invalid("regex pattern must be a string")
-			return
-		}
-		if len(text) > maxRegexPatternBytes {
-			admissionErr = limit("regex pattern exceeds byte limit")
-			return
-		}
-		re, err := syntax.Parse(string(text), syntax.Perl)
-		if err != nil {
-			admissionErr = invalid("invalid regex pattern")
-			return
-		}
-		// Fail and match instructions are independent of the parsed pattern.
-		const terminalInstructions = 2
-		work := terminalInstructions + regexPlanWork(re, min(maxRegexPatternWork, remaining)-terminalInstructions)
-		if work > maxRegexPatternWork || work > remaining {
-			admissionErr = limit("predicate regex exceeds planning limit")
-			return
-		}
-		remaining -= work
-	}))
-	return admissionErr
-}
-
-// Conservatively bound RE2 program instructions and rune tables without
-// simplifying or compiling the tree. Captures need two instructions; alternate
-// branches and bounded repeats can introduce splits in addition to child work.
-func regexPlanWork(re *syntax.Regexp, remaining int) int {
-	const instructionsPerNode = 2
-	work := instructionsPerNode + len(re.Rune) + len(re.Sub)
-	if work > remaining {
-		return remaining + 1
-	}
-	for _, child := range re.Sub {
-		work += regexPlanWork(child, remaining-work)
-		if work > remaining {
-			return remaining + 1
-		}
-	}
-	if re.Op == syntax.OpRepeat {
-		copies := re.Max
-		if copies < 0 {
-			copies = re.Min + 1
-		}
-		work *= max(1, copies)
-	}
-	return work
+// shadows says which names a CEL macro element variable may not take: a name
+// CEL or the query language reserves, and every bound parameter.
+func (p *FinitePlan) shadows(name string) bool {
+	_, bound := p.bindings[name]
+	return bound || reservedName(name)
 }
 
 type finiteActivation struct {
@@ -332,7 +226,7 @@ func (w *FiniteWindow) match(ctx context.Context, body resourcev2.Value) (bool, 
 		return false, limit("native CEL evaluation exceeds work limit")
 	}
 	if cost := details.ActualCost(); cost != nil {
-		if *cost > maxPredicateCost-w.cost {
+		if *cost > celprofile.MaxCost-w.cost {
 			return false, limit("finite query exceeds cumulative CEL cost limit")
 		}
 		w.cost += *cost
