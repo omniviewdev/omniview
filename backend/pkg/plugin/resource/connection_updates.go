@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -78,7 +79,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 				continue
 			}
 			owner, _ := invocation.FromContext(admitted)
-			key := recoveringSourceKey(pluginID, owner.Principal().Owner(), target)
+			key := recoveringSourceKey(pluginID, access.AudienceOf(owner.Principal()), target)
 			if _, exists := wanted[key]; !exists && len(wanted) >= maxSourceViews {
 				return resourcev2.NewError("RESOURCE_LIMIT", "Connection source policy interest limit reached.")
 			}

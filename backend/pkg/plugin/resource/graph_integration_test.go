@@ -271,10 +271,9 @@ func TestIntegrationDemandTwoOwnersReleaseIndependently(t *testing.T) {
 		t.Cleanup(func() { _ = service.closeObservation(owners[index], opened[index].ObservationID) })
 		require.NoError(t, service.syncObservation(owners[i], opened[i].ObservationID))
 	}
-	opens := []scriptedSourceOpen{sourceNextOpen(t, provider.scriptedSourceProvider), sourceNextOpen(t, provider.scriptedSourceProvider)}
-	for _, open := range opens {
-		demandSnapshot(open, record)
-	}
+	// The two windows are one audience: one upstream serves both observations.
+	open := sourceNextOpen(t, provider.scriptedSourceProvider)
+	demandSnapshot(open, record)
 	for _, updates := range snapshots {
 		for {
 			select {
@@ -290,29 +289,26 @@ func TestIntegrationDemandTwoOwnersReleaseIndependently(t *testing.T) {
 	ready:
 	}
 	require.NoError(t, service.closeObservation(owners[0], opened[0].ObservationID))
-	var remaining *scriptedSourceStream
-	closed := 0
-	for _, open := range opens {
-		select {
-		case <-open.stream.closed:
-			closed++
-		default:
-			remaining = open.stream
-		}
+	select {
+	case <-open.stream.closed:
+		t.Fatal("the first owner's release closed the upstream the other owner still reads")
+	default:
 	}
-	require.Equal(t, 1, closed)
-	require.NotNil(t, remaining)
 	updated := demandRecord(t, target.Target, "pod", "updated-peer")
-	sourceSend(remaining, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
-	for {
+	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
+	for ready := false; !ready; {
 		select {
 		case snapshot := <-snapshots[1]:
-			if snapshot.State == "ready" && len(snapshot.Edges) == 1 && snapshot.Edges[0].Target.Reference.Address.ID == "updated-peer" {
-				return
-			}
+			ready = snapshot.State == "ready" && len(snapshot.Edges) == 1 && snapshot.Edges[0].Target.Reference.Address.ID == "updated-peer"
 		case <-time.After(5 * time.Second):
 			t.Fatal("remaining graph owner lost live population")
 		}
+	}
+	require.NoError(t, service.closeObservation(owners[1], opened[1].ObservationID))
+	select {
+	case <-open.stream.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the last owner's release did not close the upstream")
 	}
 }
 

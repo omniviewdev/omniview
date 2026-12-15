@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -34,6 +35,8 @@ const (
 	sourceViewChunkRecords     = 256
 	sourceReopenWindow         = 60 * time.Second
 	sourceCloseJoinTimeout     = 5 * time.Second
+	// sourceOpenOperation is what a session is admitted for under its own principal: the operation of opening the source, which every reader of it was admitted for.
+	sourceOpenOperation = "resource.OpenSourceView"
 )
 
 var sourceReopenBackoff = []time.Duration{time.Second, 5 * time.Second, 15 * time.Second}
@@ -211,7 +214,9 @@ func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
 	}
 }
 
-func sourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode string) string {
+// sourceKey is what two interests must share to share a session: the plugin, the audience of the caller, the target and the mode. It holds no owner: every window of
+// one audience reads the same session, and an interest of another audience never reads it.
+func sourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string) string {
 	scope := append(resourcev2.QueryScope(nil), target.Scope...)
 	for i := range scope {
 		if scope[i].Values != nil {
@@ -222,7 +227,7 @@ func sourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode string
 	}
 	sort.Slice(scope, func(i, j int) bool { return scope[i].Dimension < scope[j].Dimension })
 	target.Scope = scope
-	b, err := json.Marshal([]any{pluginID, owner, target, mode, resourcev2.SourceAcquisitionEnumerate})
+	b, err := json.Marshal([]any{pluginID, audience.String(), target, mode, resourcev2.SourceAcquisitionEnumerate})
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -259,11 +264,11 @@ type sourceBinding struct {
 	Epoch           sourceEpochSnapshot
 }
 
-func boundSourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode string, binding sourceBinding) string {
+func boundSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget, mode string, binding sourceBinding) string {
 	// Native identity and the selected body format form a stable lookup key.
 	// SDK comparison below admits the exact operation/scope contract; unrelated
 	// capabilities, defaults, presentation and catalog revisions are not keys.
-	b, err := json.Marshal([]any{sourceKey(pluginID, owner, target, mode), binding.Representation, binding.Epoch})
+	b, err := json.Marshal([]any{sourceKey(pluginID, audience, target, mode), binding.Representation, binding.Epoch})
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -278,27 +283,28 @@ func boundSourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode s
 }
 
 // Recovery resolves provider, authority, and update mode again for the same route and type.
-func recoveringSourceKey(pluginID, owner string, target resourcev2.ReadTarget) string {
+func recoveringSourceKey(pluginID string, audience access.Audience, target resourcev2.ReadTarget) string {
 	target.Provider = ""
 	target.Authority = ""
-	return sourceKey(pluginID, owner, target, "")
+	return sourceKey(pluginID, audience, target, "")
 }
 
-func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, string, error) {
+//nolint:funlen,gocognit // prepare admits a source under every check of the route's catalog, in the order those checks depend on.
+func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
 	c := sc.ctrl
 	if updates != "none" && updates != "ifSupported" && updates != "required" {
-		return nil, nil, nil, nil, "", "", resourcev2.NewError("INVALID_REQUEST", "Invalid updates mode.")
+		return nil, nil, nil, nil, "", resourcev2.NewError("INVALID_REQUEST", "Invalid updates mode.")
 	}
 	if err := resourcev2.ValidateEnumerateRequest(resourcev2.EnumerateRequest{Target: target}); err != nil {
-		return nil, nil, nil, nil, "", "", err
+		return nil, nil, nil, nil, "", err
 	}
 	provider, generation, opctx, cleanup, err := c.operationGeneration(context.WithoutCancel(ctx), pluginID, target.Route)
 	if err != nil {
-		return nil, nil, nil, nil, "", "", err
+		return nil, nil, nil, nil, "", err
 	}
-	fail := func(err error) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, string, error) {
+	fail := func(err error) (resourcev2.SourceStreamOpener, *pluginState, context.Context, context.CancelFunc, string, error) {
 		cleanup()
-		return nil, nil, nil, nil, "", "", err
+		return nil, nil, nil, nil, "", err
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
@@ -360,14 +366,29 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	}
 	opctx = context.WithValue(opctx, observationKey{}, nil)
 	opctx = context.WithValue(opctx, sourceBindingKey{}, binding)
-	req, _ := invocation.FromContext(ctx)
-	return opener, generation, opctx, cleanup, mode, req.Principal().Owner(), nil
+	return opener, generation, opctx, cleanup, mode, nil
+}
+
+// sessionContext makes the context a new session runs under, from the context of the call that opens it: the principal of the session's own in place of the
+// opener's, admitted for the operation of opening the source as every reader is. The session ends with its last reader, and not with the window of the first: the
+// calls of the session (its open, its refresh, its reopen after a backoff) carry no principal that a window's close ends. It makes the context under no lock.
+func (sc *sourceCoordinator) sessionContext(opctx context.Context, opener invocation.Principal, audience access.Audience, pluginID string, target resourcev2.ReadTarget) (context.Context, invocation.Principal, error) {
+	scope := sessionScope(opener, audience)
+	ctx, err := sc.ctrl.admit(scope.Context(opctx), sourceOpenOperation, readTarget(pluginID, target))
+	if err != nil {
+		return nil, invocation.Principal{}, err
+	}
+	return ctx, scope.Principal(), nil
 }
 
 func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (_ *sourceInterest, retErr error) {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) {
 		return nil, resourcev2.NewError("FORBIDDEN", "Source interests require an admitted original principal.")
+	}
+	audience, err := sessionAudience(request.Principal())
+	if err != nil {
+		return nil, err
 	}
 	target.Scope = append(resourcev2.QueryScope(nil), target.Scope...)
 	for i := range target.Scope {
@@ -376,7 +397,8 @@ func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, targe
 			target.Scope[i].Values = &copy
 		}
 	}
-	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), ctx: ctx, operation: request.Operation(), target: target}
+	//nolint:exhaustruct // An interest starts with no session, open, with no admission and no read: the zero value of each.
+	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), window: request.Principal().Kind() == invocation.KindWindow, ctx: ctx, operation: request.Operation(), target: target}
 	sc.mu.Lock()
 	if sc.interests == nil {
 		sc.interests = make(map[string]*sourceInterest)
@@ -397,15 +419,21 @@ func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, targe
 			sc.releaseInterest(interest)
 		}
 	}()
-	opener, generation, opctx, cancel, mode, owner, err := sc.prepare(ctx, pluginID, target, updates)
+	opener, generation, opctx, cancel, mode, err := sc.prepare(ctx, pluginID, target, updates)
 	if err != nil {
 		return nil, err
 	}
-	key := boundSourceKey(pluginID, owner, target, mode, opctx.Value(sourceBindingKey{}).(sourceBinding))
+	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
+	key := boundSourceKey(pluginID, audience, target, mode, binding)
 	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
+	// The context and the principal of a session this call opens, when there is none to join.
+	var (
+		sessionCtx       context.Context
+		sessionPrincipal invocation.Principal
+	)
 retry:
 	sc.mu.Lock()
-	_, retired = sc.retiredOwners[owner]
+	_, retired = sc.retiredOwners[interest.owner]
 	if err := ctx.Err(); err != nil || retired || interest.closed {
 		sc.mu.Unlock()
 		cancel()
@@ -450,7 +478,7 @@ retry:
 			cancel()
 			return nil, resourcev2.NewError("CANCELLED", "Source interest cancelled.")
 		}
-		interest.session = existing
+		sc.attachInterestLocked(interest, existing)
 		interest.readAdmission = captureCatalogAdmission(opctx, generation)
 		sc.mu.Unlock()
 		existing.mu.Unlock()
@@ -459,21 +487,31 @@ retry:
 	}
 	// A retired session still owns its logical source until recovery rekeys it.
 	// Its provider and authority can change during that recovery.
-	binding := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	logicalKey := recoveringSourceKey(pluginID, owner, target)
+	logicalKey := recoveringSourceKey(pluginID, audience, target)
 	for _, existing := range sc.sessions {
 		oldBinding, ok := existing.ctx.Value(sourceBindingKey{}).(sourceBinding)
 		if ok && existing.pluginGeneration == generation && oldBinding.Epoch.Epoch < binding.Epoch.Epoch &&
-			recoveringSourceKey(existing.pluginID, existing.owner, existing.target) == logicalKey {
+			recoveringSourceKey(existing.pluginID, existing.audience, existing.target) == logicalKey {
 			err := sourceRecoveryError(existing.ctx, binding.Epoch.Epoch)
 			sc.mu.Unlock()
 			cancel()
 			return nil, err
 		}
 	}
-	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
-	s.visuals, s.links = sc.ctrl.newVisualHolder(owner), links
-	interest.session = s
+	if sessionCtx == nil {
+		// There is no session to join, so this call opens one, under a principal of its own. The principal is admitted under no lock, and every check above is made again.
+		sc.mu.Unlock()
+		var sessionErr error
+		if sessionCtx, sessionPrincipal, sessionErr = sc.sessionContext(opctx, request.Principal(), audience, pluginID, target); sessionErr != nil {
+			cancel()
+			return nil, sessionErr
+		}
+		goto retry
+	}
+	//nolint:exhaustruct // A session starts with the zero value of everything it has not read, held or opened yet.
+	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, audience: audience, principal: sessionPrincipal, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: sessionCtx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
+	s.visuals, s.links = sc.ctrl.newVisualHolder(), links
+	sc.attachInterestLocked(interest, s)
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
 	s.status = HostSourceStatus{State: "opening", Mode: mode}
 	s.updateCount()
@@ -485,22 +523,19 @@ retry:
 
 type sourceInterest struct {
 	id, owner, operation string
-	ctx                  context.Context
-	target               resourcev2.ReadTarget
-	session              *sourceSession
-	closed               bool
-	readAdmission        catalogAdmission // Fixed at acquisition.
-	read                 *sourceInterestRead
+	// window says that the owner of the interest is a window.
+	window        bool
+	ctx           context.Context
+	target        resourcev2.ReadTarget
+	session       *sourceSession
+	closed        bool
+	readAdmission catalogAdmission // Fixed at acquisition.
+	read          *sourceInterestRead
 }
 
-// Caller holds sc.mu. A pending open is an interest before provider I/O.
+// Caller holds sc.mu. A pending open is an interest before provider I/O: it is not among the owners of a session until it reads one.
 func (sc *sourceCoordinator) hasInterestsLocked(s *sourceSession) bool {
-	for _, interest := range sc.interests {
-		if !interest.closed && interest.session == s {
-			return true
-		}
-	}
-	return false
+	return len(s.ownerSet()) != 0
 }
 
 func (sc *sourceCoordinator) releaseInterest(interest *sourceInterest) {
@@ -519,6 +554,7 @@ func (sc *sourceCoordinator) releaseInterests(interests []*sourceInterest) {
 
 // Detach the last owner and its lookup entry under one coordinator fence.
 // Teardown never keeps a failed, unowned session available to an explicit open.
+// A session that another owner still reads stays: an owner leaves the set of owners, and the session closes only with the last.
 func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sourceSession {
 	if len(interests) == 0 {
 		return nil
@@ -530,8 +566,7 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 		if interest == nil || interest.closed {
 			continue
 		}
-		interest.closed = true
-		delete(sc.interests, interest.id)
+		sc.closeInterestLocked(interest)
 		if s := interest.session; s != nil {
 			candidates[s] = struct{}{}
 			closedReads = append(closedReads, interest)
@@ -542,8 +577,10 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 			delete(sc.connectionInterests, key)
 		}
 	}
-	for _, interest := range sc.interests {
-		delete(candidates, interest.session)
+	for s := range candidates {
+		if sc.hasInterestsLocked(s) {
+			delete(candidates, s)
+		}
 	}
 	var closing []*sourceSession
 	for s := range candidates {
@@ -595,10 +632,9 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 			s.discardStagingLocked()
 			s.endReadEpochLocked(readErr)
 			delete(sc.sessions, s.key)
-			for id, interest := range sc.interests {
+			for _, interest := range sc.interests {
 				if interest.session == s && interest.read == nil {
-					interest.closed = true
-					delete(sc.interests, id)
+					sc.closeInterestLocked(interest)
 				}
 			}
 			for key, interest := range sc.connectionInterests {
@@ -648,6 +684,13 @@ func (sc *sourceCoordinator) closeSessions(sessions []*sourceSession) {
 }
 
 func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
+	sc.releaseInterest(sc.unlinkView(s, v))
+}
+
+// unlinkView takes a view out of the coordinator and out of its session, closes it, and returns the interest that held it, which the caller releases. The owner of
+// the view reads the session on through its other interests, and the owners that read the session through other views are not touched: the session keeps what it
+// keeps for the owner's search only while the owner has a view.
+func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *sourceInterest {
 	s.mu.Lock()
 	sc.mu.Lock()
 	delete(sc.views, v.id)
@@ -656,12 +699,30 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	interest := sc.viewInterests[v.id]
 	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
-	if len(s.views) == 0 {
-		s.closeSearchSourceLocked()
+	if !s.hasViewOfLocked(v.owner) {
+		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
 	v.close()
-	sc.releaseInterest(interest)
+	return interest
+}
+
+// retireReaders ends the interests of readers that may not read a session any more, closes the views they held, and returns the sessions that no interest is left in.
+// The others keep reading: a reader that lost its access leaves a session that other owners of the audience read on, and a session closes only with its last owner.
+// The caller closes the sessions it is given without joining them: the call may be the session's own.
+func (sc *sourceCoordinator) retireReaders(interests []*sourceInterest) []*sourceSession {
+	sc.mu.Lock()
+	var views []*sourceView
+	for id, held := range sc.viewInterests {
+		if v := sc.views[id]; v != nil && slices.Contains(interests, held) {
+			views = append(views, v)
+		}
+	}
+	sc.mu.Unlock()
+	for _, v := range views {
+		sc.unlinkView(v.session, v)
+	}
+	return sc.detachInterests(interests)
 }
 
 // RetireSourceOwner is native-only. The caller supplies the host-issued window
@@ -678,22 +739,19 @@ func (c *controller) RetireSourceOwner(owner string) {
 	}
 	sc.retiredOwners[owner] = struct{}{}
 	c.searchObservations.dropActor(owner)
+	// The owner leaves every session it read. A session that other owners read on stays open for them; one that no owner reads is closed.
+	left := make(map[*sourceSession][]*sourceInterest)
 	for _, interest := range sc.interests {
 		if interest.owner == owner {
-			interest.closed = true
-			delete(sc.interests, interest.id)
+			sc.closeInterestLocked(interest)
+			if interest.session != nil {
+				left[interest.session] = append(left[interest.session], interest)
+			}
 		}
 	}
 	for key, interest := range sc.connectionInterests {
 		if interest.owner == owner {
 			delete(sc.connectionInterests, key)
-		}
-	}
-	var closing []*sourceSession
-	for key, s := range sc.sessions {
-		if s.owner == owner {
-			delete(sc.sessions, key)
-			closing = append(closing, s)
 		}
 	}
 	for id, v := range sc.views {
@@ -702,7 +760,28 @@ func (c *controller) RetireSourceOwner(owner string) {
 			delete(sc.viewInterests, id)
 		}
 	}
+	var closing []*sourceSession
+	staying := make(map[*sourceSession][]*sourceInterest)
+	for s, interests := range left {
+		switch {
+		case sc.sessions[s.key] != s:
+		case sc.hasInterestsLocked(s):
+			staying[s] = interests
+		default:
+			delete(sc.sessions, s.key)
+			closing = append(closing, s)
+		}
+	}
 	sc.mu.Unlock()
+	// What a session that stays keeps for the owner goes with the owner: the reads it held, its views, its search actor and its route in the derived store.
+	for s, interests := range staying {
+		s.mu.Lock()
+		for _, interest := range interests {
+			s.endReadInterestLocked(interest, errSourceReadClosed)
+		}
+		s.forgetOwnerLocked(owner)
+		s.mu.Unlock()
+	}
 	c.estateInventory.Load().retireOwner(owner)
 	c.scopeWatches.retireOwner(owner)
 	c.graphIngest.Load().retireInterests(owner)
@@ -760,16 +839,21 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	mode := s.mode
 	s.views[id] = v
 	s.visualViewsLocked()
-	searchAttached := false
-	if searchAllowed && s.searchOwner == nil {
+	// Each window that reads the session keeps a search store of its own: a window that joins a session another reads is given the rows the session holds.
+	var attached *observedSearchActor
+	if searchAllowed && s.searchActors[owner] == nil {
 		principal, _ := invocation.FromContext(ctx)
-		s.searchOwner = c.searchObservations.attach(principal.Principal())
-		searchAttached = s.searchOwner != nil
+		if attached = c.searchObservations.attach(principal.Principal()); attached != nil {
+			if s.searchActors == nil {
+				s.searchActors = make(map[string]*observedSearchActor)
+			}
+			s.searchActors[owner] = attached
+		}
 	}
 	sc.mu.Unlock()
-	if searchAttached && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
+	if attached != nil && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
-		s.publishSearchSnapshotLocked(s.ctx, true, false)
+		s.publishSearchSnapshotLocked(s.ctx, true, false, attached)
 		c.pluginsMu.RUnlock()
 	}
 	s.mu.Unlock()

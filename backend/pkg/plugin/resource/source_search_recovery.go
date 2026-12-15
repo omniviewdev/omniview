@@ -42,7 +42,7 @@ func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *cata
 func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.searchOwner == nil || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.readBindingRetired ||
+	if s.closed || len(s.searchActors) == 0 || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.readBindingRetired ||
 		s.searchCatalog == refresh.stamp || captureCatalogAdmission(s.ctx, s.pluginGeneration) != refresh.admission {
 		return
 	}

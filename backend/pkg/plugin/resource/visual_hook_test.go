@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -399,8 +400,8 @@ func TestVisualDemandRefreshUsesReboundSnapshot(t *testing.T) {
 			return catalog, nil
 		})
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
-			if operation == demandOperation && target.ResourceType == visualReleaseType && p != owner.Principal() {
-				return errors.New("release demand requires the view's principal")
+			if operation == demandOperation && target.ResourceType == visualReleaseType && access.AudienceOf(p) != access.AudienceOf(owner.Principal()) {
+				return errors.New("release demand requires the view's audience")
 			}
 			return nil
 		}))

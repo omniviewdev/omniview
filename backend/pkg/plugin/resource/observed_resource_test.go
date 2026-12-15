@@ -39,11 +39,14 @@ func observedProjectionFixture(t *testing.T) (*controller, *scriptedSourceProvid
 	})
 	admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget("p1", target.Target))
 	require.NoError(t, err)
-	_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "ifSupported")
 	require.NoError(t, err)
+	opener, _ := invocation.FromContext(admitted)
+	owner := opener.Principal().Owner()
 	require.NotEmpty(t, owner, "source setup must retain the admitted observation owner")
 	t.Cleanup(cancel)
-	session := &sourceSession{coordinator: ctrl.sources, key: "observed", pluginID: "p1", owner: owner, target: target.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode, generation: "observed-generation", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{}}
+	session := &sourceSession{coordinator: ctrl.sources, key: "observed", pluginID: "p1", target: target.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode, generation: "observed-generation", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{}}
+	session.addOwnerLocked(owner, false)
 	ctrl.sources.sessions[session.key] = session
 	record := sourceTestRecord(target.Target, "pod", "uid-pod")
 	record.Representation = ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
@@ -304,11 +307,12 @@ func TestObservedProjectionFollowsSchemaRefsWithoutLosingPrivacyAnnotations(t *t
 func addObservedProjectionSource(t *testing.T, ctrl *controller, first *sourceSession, key string, record resourcev2.Record) *sourceSession {
 	t.Helper()
 	second := &sourceSession{
-		coordinator: ctrl.sources, key: key, pluginID: first.pluginID, owner: first.owner,
+		coordinator: ctrl.sources, key: key, pluginID: first.pluginID,
 		target: first.target, pluginGeneration: first.pluginGeneration, ctx: first.ctx,
 		mode: first.mode, generation: key,
 		members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{},
 	}
+	second.owners.Store(first.owners.Load())
 	ctrl.sources.sessions[second.key] = second
 	t.Cleanup(func() {
 		for _, member := range second.members {

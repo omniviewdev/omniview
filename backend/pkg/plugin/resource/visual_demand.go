@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -34,10 +35,10 @@ const visualDemandRetry = 5 * time.Second
 
 const demandOperation = "resource.OpenSourceView"
 
-// demandKey names one demanded source: a type read for one principal on one
+// demandKey names one demanded source: a type read for one audience on one
 // route, in one scope (the canonical JSON of the scope).
 type demandKey struct {
-	owner      string
+	audience   access.Audience
 	plugin     string
 	connection string
 	typ        string
@@ -235,7 +236,7 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 type demandSubject struct {
 	closed   bool
 	base     context.Context // nil once closed
-	owner    string
+	audience access.Audience
 	plugin   string
 	route    resourcev2.AccessRoute
 	provider string
@@ -248,7 +249,7 @@ type demandSubject struct {
 func demandSubjectOf(s *sourceSession) demandSubject {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	subject := demandSubject{closed: s.closed, base: nil, owner: s.owner, plugin: s.pluginID, route: s.target.Route,
+	subject := demandSubject{closed: s.closed, base: nil, audience: s.audience, plugin: s.pluginID, route: s.target.Route,
 		provider: s.target.Provider, own: s.target.Type, scope: s.target.Scope, linked: make([]string, 0, len(s.visualLinks)), release: false}
 	for typ := range s.visualLinks {
 		subject.linked = append(subject.linked, typ)
@@ -281,7 +282,7 @@ func (vd *visualDemand) desired(subject demandSubject) (map[demandKey]resourcev2
 			continue
 		}
 		encoded, _ := json.Marshal(demanded) // strings and string slices only
-		desired[demandKey{owner: subject.owner, plugin: subject.plugin, connection: subject.route.Connection, typ: descriptor.Type, scope: string(encoded)}] = demanded
+		desired[demandKey{audience: subject.audience, plugin: subject.plugin, connection: subject.route.Connection, typ: descriptor.Type, scope: string(encoded)}] = demanded
 	}
 	return desired, nil
 }

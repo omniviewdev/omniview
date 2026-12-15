@@ -7,13 +7,16 @@ import (
 	"maps"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -33,37 +36,44 @@ const (
 )
 
 type sourceSession struct {
-	coordinator          *sourceCoordinator
-	key, pluginID, owner string
-	target               resourcev2.ReadTarget
-	mode                 string
-	opener               resourcev2.SourceStreamOpener
-	pluginGeneration     *pluginState
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	mu                   sync.Mutex
-	closed               bool
-	views                map[string]*sourceView
-	members              map[string]sourceMember
-	stale                map[string]sourceMember // Never used for publication or reference authority.
-	memberPeak           int
-	stalePeak            int
-	provenance           *sourceMemberProvenance // Latest committed source coverage, even with zero members.
-	hasSnapshot          bool
-	memberRevision       uint64
-	graphRevision        uint64
-	readEpoch            string
-	readers              map[*sourceInterest]struct{}
-	readCurrentStale     bool
-	readFailureCode      string
-	readBindingRetired   bool
-	readObservedAt       time.Time
-	readLastRefreshAt    time.Time
-	memberBytes          int
-	memberLedger         sourceMemberLedger
-	transientLedger      sourceTransientLedger
-	admission            *sourceMemberAdmission
-	admissionContext     context.Context
+	coordinator   *sourceCoordinator
+	key, pluginID string
+	// audience is whom the session is shared with: the key of the session holds it, and every owner that reads the session is of it.
+	audience access.Audience
+	// principal is the principal the session runs under: its own, issued when the first reader opened the session, with no window. ctx carries it, so that no call
+	// of the session runs as a reader, whose principal ends when its window does. A reader's principal is checked at its own attach and nowhere else.
+	principal invocation.Principal
+	// owners is the set of owners that read the session, with the interests each holds (source_owners.go). It changes under the coordinator's lock.
+	owners             atomic.Pointer[sourceOwners]
+	target             resourcev2.ReadTarget
+	mode               string
+	opener             resourcev2.SourceStreamOpener
+	pluginGeneration   *pluginState
+	ctx                context.Context
+	cancel             context.CancelFunc
+	mu                 sync.Mutex
+	closed             bool
+	views              map[string]*sourceView
+	members            map[string]sourceMember
+	stale              map[string]sourceMember // Never used for publication or reference authority.
+	memberPeak         int
+	stalePeak          int
+	provenance         *sourceMemberProvenance // Latest committed source coverage, even with zero members.
+	hasSnapshot        bool
+	memberRevision     uint64
+	graphRevision      uint64
+	readEpoch          string
+	readers            map[*sourceInterest]struct{}
+	readCurrentStale   bool
+	readFailureCode    string
+	readBindingRetired bool
+	readObservedAt     time.Time
+	readLastRefreshAt  time.Time
+	memberBytes        int
+	memberLedger       sourceMemberLedger
+	transientLedger    sourceTransientLedger
+	admission          *sourceMemberAdmission
+	admissionContext   context.Context
 	// Source receipt, legacy production and all session views each have a
 	// 256 MiB scratch pool (768 MiB combined per session), independent of
 	// retained/staging budgets and SDK in-flight wire limits.
@@ -87,8 +97,9 @@ type sourceSession struct {
 	visualLinks        map[string]int
 	visualLinksChanged bool
 	visualDemandSeen   bool
-	// Search retains only admitted names and exact references, not source rows.
-	searchOwner      *observedSearchActor
+	// Search retains only admitted names and exact references, not source rows. Each window that reads the session has a store of its own, an actor, and the
+	// session publishes what it observes to each of them, by owner.
+	searchActors     map[string]*observedSearchActor
 	searchCatalog    observedSearchCatalog
 	searchKindName   string
 	searchSensitive  bool

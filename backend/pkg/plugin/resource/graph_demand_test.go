@@ -377,8 +377,9 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
-	owned := sourceNextOpen(t, provider.scriptedSourceProvider)
+	// The host and its window are one audience: the view reads the session that connection policy opened, and no second source opens.
 	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
 	ownedInterest := ctrl.sources.viewInterests[view.ViewID]
 	ctrl.sources.mu.Unlock()
 	require.NotNil(t, ownedInterest)
@@ -391,11 +392,12 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 	require.Len(t, ctrl.sources.interests, 2)
 	ctrl.sources.mu.Unlock()
 	ctrl.RetireSourceOwner(window.Principal().Owner())
-	select {
-	case <-owned.stream.closed:
-	case <-time.After(time.Second):
-		t.Fatal("window retirement retained its source")
-	}
+	// The window's interests and views go with it. The session stays: the host's policy interest still reads it.
+	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
+	require.Len(t, ctrl.sources.interests, 1)
+	require.NotContains(t, ctrl.sources.viewInterests, view.ViewID)
+	ctrl.sources.mu.Unlock()
 	select {
 	case <-native.stream.closed:
 		t.Fatal("window retirement stopped native connection policy")

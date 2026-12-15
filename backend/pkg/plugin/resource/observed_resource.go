@@ -388,7 +388,7 @@ func decodeObservedBody(session *sourceSession, member sourceMember) (resourcev2
 
 func observedSessionCurrent(session *sourceSession, pluginID, owner string, route resourcev2.AccessRoute, generation *pluginState, catalog resourcev2.Catalog) bool {
 	binding, ok := session.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	if !ok || session.pluginID != pluginID || session.owner != owner || session.pluginGeneration != generation ||
+	if !ok || session.pluginID != pluginID || !session.hasOwner(owner) || session.pluginGeneration != generation ||
 		session.target.Route != route || session.closed || session.ctx.Err() != nil || !session.hasSnapshot ||
 		(session.status.State != "following" && session.status.State != "finished") {
 		return false

@@ -89,10 +89,14 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 			continue
 		}
 		// A grant for the former authority or scope cannot silently acquire the
-		// replacement. Every original operation must admit the actual target.
-		_, err = sc.ctrl.admit(context.WithoutCancel(interest.ctx), interest.operation, readTarget(s.pluginID, target))
+		// replacement. Every original operation must admit the actual target. A
+		// reader that its own principal refuses leaves the session alone: its
+		// interest is retired with its views, and the other readers keep reading.
+		if _, admitErr := sc.ctrl.admit(context.WithoutCancel(interest.ctx), interest.operation, readTarget(s.pluginID, target)); admitErr != nil {
+			retired = append(retired, interest)
+		}
 	}
-	for _, retiredSession := range sc.detachInterests(retired) {
+	for _, retiredSession := range sc.retireReaders(retired) {
 		retiredSession.closeWithoutJoin()
 	}
 	updates := "none"
@@ -103,9 +107,9 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	var nextGeneration *pluginState
 	var nextCtx context.Context
 	var cancel context.CancelFunc
-	var nextMode, owner string
+	var nextMode string
 	if err == nil {
-		opener, nextGeneration, nextCtx, cancel, nextMode, owner, err = sc.prepare(ctx, s.pluginID, target, updates)
+		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates)
 	}
 	s.mu.Lock()
 	sc.mu.Lock()
@@ -121,7 +125,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		return
 	}
 	if err == nil {
-		key := boundSourceKey(s.pluginID, owner, target, nextMode, nextCtx.Value(sourceBindingKey{}).(sourceBinding))
+		nextBinding, _ := nextCtx.Value(sourceBindingKey{}).(sourceBinding)
+		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding)
 		if existing := sc.sessions[key]; existing != nil && existing != s {
 			err = resourcev2.NewError("RESET_REQUIRED", "A source session already exists for the new binding.")
 		} else {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -237,14 +238,16 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 		resolved := admittedReadTarget(t, ctrl, plugin, connection, resourceKey)
 		admitted, err := ctrl.admit(testInvocationContext(), "resource.OpenSourceView", readTarget(plugin, resolved.Target))
 		require.NoError(t, err)
-		_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
+		_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
 		require.NoError(t, err)
 		t.Cleanup(cancel)
+		reader, _ := invocation.FromContext(admitted)
 		session := &sourceSession{
-			coordinator: ctrl.sources, key: plugin + "/" + connection, pluginID: plugin, owner: owner,
+			coordinator: ctrl.sources, key: plugin + "/" + connection, pluginID: plugin,
 			target: resolved.Target, pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
 			generation: "retirement-proof", members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{},
 		}
+		session.addOwnerLocked(reader.Principal().Owner(), false)
 		ctrl.sources.mu.Lock()
 		ctrl.sources.sessions[session.key] = session
 		ctrl.sources.mu.Unlock()

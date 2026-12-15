@@ -63,14 +63,15 @@ const (
 	routeWatchers              // only the watchers
 )
 
-// Owners visits the owners of the sessions with open views that hold the entity.
+// Owners visits the owners of the sessions with open views that hold the entity: every owner that reads a session that holds it, for a session that several windows
+// share. An owner that two of the sessions have views for is visited once for each.
 func (c *Change) Owners(visit func(owner string)) {
 	if c.route == routeWatchers {
 		return
 	}
 	for _, holder := range c.holders {
-		if holder.views > 0 {
-			visit(holder.owner)
+		for _, owner := range holder.owners {
+			visit(owner)
 		}
 	}
 }
@@ -240,22 +241,24 @@ func (e *Engine) unlockAndWake() {
 	}
 }
 
-// Holder is one source session's membership in the store. Its owner is the
-// window (or agent) principal the session reads for.
+// Holder is one source session's membership in the store. A session is shared by
+// every window of one audience, so the holder routes changes to a set of owners:
+// the owners that have views open on the session.
 type Holder struct {
 	engine *Engine
-	owner  string
-	views  int
+	owners []string
 }
 
-// NewHolder returns the membership handle of one source session.
-func (e *Engine) NewHolder(owner string) *Holder { return &Holder{engine: e, owner: owner, views: 0} }
+// NewHolder returns the membership handle of one source session. It routes
+// changes to nobody until SetOwners names the owners that read the session.
+func (e *Engine) NewHolder() *Holder { return &Holder{engine: e, owners: nil} }
 
-// SetViews records how many views read the session; only sessions with views
-// route changes to their window.
-func (h *Holder) SetViews(views int) {
+// SetOwners records the owners that have views open on the session; only they
+// are sent its changes, and a session with no view sends them to nobody. The
+// holder keeps the slice: the caller does not change it afterwards.
+func (h *Holder) SetOwners(owners []string) {
 	h.engine.mu.Lock()
-	h.views = views
+	h.owners = owners
 	h.engine.mu.Unlock()
 }
 

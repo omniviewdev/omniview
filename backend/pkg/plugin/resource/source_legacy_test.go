@@ -477,7 +477,7 @@ func TestLegacyProducerAndReceiverHaveIndependentBoundedBudgets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, generation, ctx, cancel, mode, owner, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
+	_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, "p1", target.Target, "none")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +488,7 @@ func TestLegacyProducerAndReceiverHaveIndependentBoundedBudgets(t *testing.T) {
 	request.Binding = resourcev2.RepresentationBinding{Representation: binding.Representation}
 	request.Mode = mode
 	session := &sourceSession{
-		coordinator: ctrl.sources, pluginID: "p1", owner: owner, target: target.Target,
+		coordinator: ctrl.sources, pluginID: "p1", target: target.Target,
 		pluginGeneration: generation, ctx: ctx, cancel: cancel, mode: mode,
 		generation: request.Generation, staging: make(map[string]sourceMember),
 	}

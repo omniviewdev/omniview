@@ -2,6 +2,25 @@
 
 Each entry names what was removed, why, and what replaces it.
 
+## One source session for each audience, not for each window
+
+Removed:
+
+- The window from the key of a source session (`sourceKey`, `boundSourceKey`, `recoveringSourceKey` in `backend/pkg/plugin/resource`), and `sourceSession.owner`. There is no flag that restores a session for each window.
+- The opener's principal from the calls of a session. A session carried the principal of the window that opened it, which ends with that window.
+- Host Go: `derived.Engine.NewHolder(owner)` and `derived.Holder.SetViews(n)`, and the owner that `sourceCoordinator.prepare` returned.
+
+Why: a list that two windows read held two plugin watches, and a session that the first window opened could not outlive that window. A session is now shared by every caller of one audience, so the host holds one watch for one list however many windows read it, and closing the window that opened a session leaves the rows, visuals, search and refresh of the others.
+
+Replacement:
+
+- `access.AudienceOf(principal)`, in `backend/pkg/access`, says who shares. The host and every window are one audience (the person). The UI and the backend of one plugin are one. An agent is one for each session, and an automation one for each grant. Two callers of different audiences never share a session; a caller that names no audience, and an automation, are refused: no source view is opened for them.
+- A session keeps the set of owners that read it (`sourceSession.ownerSet()`, `hasOwner`) with the interests each holds. Retiring a window takes it out of the sets, with its views, and closes a session only when no owner is left. A reader that its own principal no longer admits when a session binds again is retired alone. Graph ingest, the connection policy and a window's list read one session.
+- A session runs under a principal of its own, issued with the session, of the audience's class and with no window. What a plugin sees as the requester of a session's calls is that class: `window` for the person (it was `host` for a session the host opened), `plugin` for a plugin, `agent` for an agent session.
+- `derived.Engine.NewHolder()` and `derived.Holder.SetOwners(owners)`: the owners that have a view open on the session. A change is routed to each of them.
+
+What a plugin or the runtime changes: nothing. A row still has a key for each window (`HostRecord.Key` holds the window), a view is the window's own and no other window can sync, refresh or close it, and every event of a view still goes to the topic of that view. The AWS and Vault plugins are pinned behind this host and need nothing.
+
 ## One cell vocabulary for lists, sections and documents
 
 Added:
