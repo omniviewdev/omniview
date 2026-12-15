@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { vitestCaches } from '../../vitest.cache.ts';
 import { FONT_URL_PLACEHOLDER, kitFonts } from './scripts/kitFonts.ts';
 import { outputDirectory } from './scripts/outputDirectory.ts';
@@ -12,6 +12,17 @@ import { editorRuntimeBoundary } from './scripts/editorAssets.ts';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const testCaches = vitestCaches(root);
 const cacheDir = process.env['OMNIVIEW_VITE_CACHE_DIRECTORY'] ?? testCaches.cacheDir;
+
+// TSX tests render components. Keep plain TS tests that use DOM APIs or renderHook here too,
+// so only these files start jsdom and load React Testing Library's cleanup hook.
+const domTests = [
+  'src/**/*.test.tsx',
+  'src/components/CodeEditor/{languages,runtime.*,suggestGlyphs}.test.ts',
+  'src/components/HoverCard/controller.test.ts',
+  'src/components/Sheet/focus.test.ts',
+  'src/table/adaptiveSortedRowModel*.test.ts',
+  'scripts/rootWrites.test.ts',
+];
 
 // LIB-28: no Markdown parser on the first screen; follow every static import of the entry.
 const lazyMarkdown: Plugin = {
@@ -74,8 +85,23 @@ export default defineConfig({
     // The examples import the kit by its public name; under test that name is the source entry.
     alias: { '@omniviewdev/kit': path.join(root, 'src/index.ts') },
     fsModuleCachePath: testCaches.fsModuleCachePath,
-    environment: 'jsdom',
-    setupFiles: ['./vitest.setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'tokens/**/*.test.ts', 'eslint/**/*.test.mjs', 'scripts/**/*.test.ts'],
+    projects: [
+      {
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['src/**/*.test.ts', 'tokens/**/*.test.ts', 'eslint/**/*.test.mjs', 'scripts/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, ...domTests],
+        },
+      },
+      {
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          setupFiles: ['./vitest.setup.ts'],
+          include: domTests,
+        },
+      },
+    ],
   },
 });
