@@ -1,0 +1,4 @@
+<omniview-data source="kubernetes" kind="resources">
+[{"name":"row-000000","size":1},{"name":"row-000001","size":1},{"name":"row-000002","size":1},{"name":"row-000003","size":1},{"name":"row-000004","size":1},{"name":"row-000005","size":1},{"name":"row-000006","size":1},{"name":"row-000007","size":1},{"name":"row-000008","size":1},{"name":"row-000009","size":1}]
+{"truncated":true,"omitted":10,"budget":{"responseBytes":400}}
+</omniview-data>
