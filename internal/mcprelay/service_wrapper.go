@@ -236,10 +236,11 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 			defaultAccess = AccessBlocked
 		}
 		return settingsConfirmation("enable", "Enable MCP relay",
-			"Clients with the relay credential can use the tools and connections permitted by your policy.",
+			"Clients with the relay credential can use the tools and connections permitted by your policy. "+next.Context.sentence(),
 			"Enable relay", globalPolicyScope(), map[string]string{
 				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
 				"connection default": defaultAccess,
+				"context sharing":    string(next.Context.Sharing), "search text": onOff(next.Context.SearchText),
 			}), nil
 	})
 	if err != nil {
@@ -304,41 +305,56 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 		if before.PluginOn(pluginID) {
 			return settingsWithoutConfirmation(nil)
 		}
-		return settingsConfirmation("plugin", "Enable plugin tools for MCP",
-			"Clients may use this plugin's tools and agent content as allowed by your relay policy.",
-			"Enable plugin tools", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{}), nil
+		// One approval lets the plugin's tools through, and its agent content too if that switch is on: the question says which.
+		content := before.agentContentOn(pluginID)
+		title, label := "Enable plugin tools for MCP", "Enable plugin tools"
+		message := "Clients may use this plugin's tools as allowed by your relay policy. Its agent content stays off."
+		if content {
+			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
+			message = "Clients may use this plugin's tools and agent content as allowed by your relay policy."
+		}
+		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
+			map[string]string{"agent content": onOff(content)}), nil
 	})
 }
 
 // SetContextSharing sets how much of what the person has open an agent may be shown. Raising the level asks in the native window;
 // lowering it applies at once.
 func (s *ServiceWrapper) SetContextSharing(ctx context.Context, level ContextSharing) error {
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		next.Context.Sharing = level
-		if !sharingWidens(before.Context.Sharing, level) {
-			return settingsWithoutConfirmation(nil)
-		}
-		return settingsConfirmation("context-sharing", "Share more of what is open with agents",
-			"Clients with the relay credential may be shown more of what you have open in Omniview.",
-			"Share more", globalPolicyScope(), map[string]string{
-				settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
-			}), nil
+	return s.updateKey(ctx, keyChange{
+		operation: "context-sharing", plugin: "",
+		value: func(c *Config) string { return string(c.Context.Sharing) },
+		edit: func(before, next *Config) (access.Confirmation, error) {
+			next.Context.Sharing = level
+			if !sharingWidens(before.Context.Sharing, level) {
+				return settingsWithoutConfirmation(nil)
+			}
+			return settingsConfirmation("context-sharing", "Share more of what is open with agents",
+				"Clients with the relay credential may be shown more of what you have open in Omniview.",
+				"Share more", globalPolicyScope(), map[string]string{
+					settingsScopeKey: "Context sharing level", settingsBeforeKey: string(before.Context.Sharing), settingsAfterKey: string(level),
+				}), nil
+		},
 	})
 }
 
 // SetContextSearchText sets whether the text typed into a search field is part of what an agent may be shown of what the person has
 // open. Turning it on asks in the native window; turning it off applies at once.
 func (s *ServiceWrapper) SetContextSearchText(ctx context.Context, include bool) error {
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		next.Context.SearchText = include
-		if !include || before.Context.SearchText {
-			return settingsWithoutConfirmation(nil)
-		}
-		return settingsConfirmation("context-search-text", "Include search text in what agents are shown",
-			"Clients with the relay credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
-			"Include search text", globalPolicyScope(), map[string]string{
-				settingsScopeKey: "Include search text", settingsBeforeKey: "off", settingsAfterKey: "on",
-			}), nil
+	return s.updateKey(ctx, keyChange{
+		operation: "context-search-text", plugin: "",
+		value: func(c *Config) string { return onOff(c.Context.SearchText) },
+		edit: func(before, next *Config) (access.Confirmation, error) {
+			next.Context.SearchText = include
+			if !include || before.Context.SearchText {
+				return settingsWithoutConfirmation(nil)
+			}
+			return settingsConfirmation("context-search-text", "Include search text in what agents are shown",
+				"Clients with the relay credential may be shown the text you type into search fields, as part of what they are shown of what you have open.",
+				"Include search text", globalPolicyScope(), map[string]string{
+					settingsScopeKey: "Include search text", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
+				}), nil
+		},
 	})
 }
 
@@ -346,19 +362,23 @@ func (s *ServiceWrapper) SetContextSearchText(ctx context.Context, include bool)
 // window; turning it off applies at once, and so does turning it on for a plugin that is off, which shows nothing until the plugin
 // is switched on (see [ServiceWrapper.SetPluginEnabled]).
 func (s *ServiceWrapper) SetAgentContent(ctx context.Context, pluginID string, enabled bool) error {
-	if pluginID == "" {
-		return errors.New("pluginID is required")
-	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		next.setAgentContent(pluginID, enabled)
-		if !contentWidens(before, next, pluginID) {
-			return settingsWithoutConfirmation(nil)
-		}
-		return settingsConfirmation("agent-content", "Show plugin content to agents",
-			"Clients may be shown what this plugin offers agents, as allowed by your relay policy.",
-			"Show plugin content", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{
-				settingsScopeKey: "Agent content of the plugin", settingsBeforeKey: "off", settingsAfterKey: "on",
-			}), nil
+	return s.updateKey(ctx, keyChange{
+		operation: "agent-content", plugin: pluginID,
+		value: func(c *Config) string { return onOff(c.agentContentOn(pluginID)) },
+		edit: func(before, next *Config) (access.Confirmation, error) {
+			if pluginID == "" {
+				return settingsWithoutConfirmation(errors.New("pluginID is required"))
+			}
+			next.setAgentContent(pluginID, enabled)
+			if !contentWidens(before, next, pluginID) {
+				return settingsWithoutConfirmation(nil)
+			}
+			return settingsConfirmation("agent-content", "Show plugin content to agents",
+				"Clients may be shown what this plugin offers agents, as allowed by your relay policy.",
+				"Show plugin content", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{
+					settingsScopeKey: "Agent content of the plugin", settingsBeforeKey: switchOff, settingsAfterKey: switchOn,
+				}), nil
+		},
 	})
 }
 

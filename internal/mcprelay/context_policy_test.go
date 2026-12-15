@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
@@ -341,20 +342,16 @@ func TestContextPolicyDefaults(t *testing.T) {
 func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T) {
 	const older = `{"enabled":true,"port":9590,"token":"older-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{}},"pluginEnabled":{"off-plugin":false},"userPresets":{},"connections":{}}`
-	var cfg Config
-	require.NoError(t, json.Unmarshal([]byte(older), &cfg))
-	require.Nil(t, cfg.AgentContent, "the keys are not in what was saved")
-	cfg.normalize()
-	require.Equal(t, ContextPolicy{Sharing: SharingPage, SearchText: false}, cfg.Context)
-	require.NotNil(t, cfg.AgentContent)
-	require.NoError(t, cfg.Validate())
-	require.True(t, cfg.contentOn(fixturePlugin))
-	require.False(t, cfg.contentOn("off-plugin"), "a plugin that was switched off before the keys still shows nothing")
-
 	store := &memoryStore{data: []byte(older)}
 	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
+	cfg := relaySettingsConfig(relay)
+	require.Equal(t, ContextPolicy{Sharing: SharingPage, SearchText: false}, cfg.Context)
+	require.NotNil(t, cfg.AgentContent)
+	require.True(t, cfg.contentOn(fixturePlugin))
+	require.False(t, cfg.contentOn("off-plugin"), "a plugin that was switched off before the keys still shows nothing")
+
 	service, ctx := testSettingsService(t, relay)
 	view := service.GetConfig()
 	require.Equal(t, SharingPage, view.ContextSharing)
@@ -393,7 +390,7 @@ func TestContextPolicyCloneKeepsWhatAFailedChangeMustNotTouch(t *testing.T) {
 	require.Equal(t, ContextPolicy{Sharing: SharingPage, SearchText: false}, cfg.Context)
 
 	var empty Config
-	require.Equal(t, SharingPage, empty.clone().Context.Sharing, "a document that never had the keys is given the defaults")
+	require.Empty(t, empty.clone().Context.Sharing, "a copy makes no level: only a document that does not have the key takes the default")
 }
 
 func TestContextPolicyWhatWidens(t *testing.T) {
@@ -449,10 +446,26 @@ func keyStateOf(r *Relay) keyState {
 // keysRelay is a relay with its settings window and no listener. The person who is asked approves.
 func keysRelay(t *testing.T) (*Relay, *ServiceWrapper, context.Context) {
 	t.Helper()
+	return keysRelayOver(t, "", nil)
+}
+
+// keysRelayOver is keysRelay over a saved document ("": none), logging to logs (nil: nowhere). If it is enabled it listens on a port that
+// the system chooses.
+func keysRelayOver(t *testing.T, saved string, logs *logtest.RecordingSink) (*Relay, *ServiceWrapper, context.Context) {
+	t.Helper()
+	store := &memoryStore{}
+	if saved != "" {
+		store.data = []byte(saved)
+	}
+	log := logging.NewNop()
+	if logs != nil {
+		log = logging.New(logging.Config{Backend: logging.NewSinkBackend(logs), Level: logging.NewLevelController(logging.LevelDebug)})
+	}
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: log, Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(withSettingsApproval(nil)),
 	})
+	relay.listenAddr = "127.0.0.1:0"
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
 	service, ctx := testSettingsService(t, relay)
@@ -510,7 +523,7 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 	pluginOffContentOff := with(func(s *keyState) { s.pluginOn, s.contentOff = false, []string{fixturePlugin} })
 	searchQuestion := &question{"context-search-text", map[string]string{"scope": "Include search text", "before": "off", "after": "on"}}
 	contentQuestion := &question{"agent-content", map[string]string{"scope": "Agent content of the plugin", "before": "off", "after": "on", "plugin": fixturePlugin}}
-	pluginQuestion := &question{"plugin", map[string]string{"plugin": fixturePlugin}}
+	pluginQuestion := &question{"plugin", map[string]string{"plugin": fixturePlugin, "agent content": "on"}}
 	cases := []struct {
 		name    string
 		prepare []step

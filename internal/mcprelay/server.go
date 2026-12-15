@@ -293,7 +293,7 @@ func (r *Relay) ServiceShutdown() error {
 // loadConfig reads the document or creates the default one. Without a
 // settings store (persistence disabled app-wide) the relay runs in memory.
 func (r *Relay) loadConfig() error {
-	var cfg Config
+	cfg := configBase() // The saved document is decoded over it: a key it does not have takes the default.
 	found := false
 	if r.store != nil {
 		var err error

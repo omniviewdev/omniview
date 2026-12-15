@@ -15,6 +15,9 @@ import (
 
 const settingsConfirmationPrefix = "relay.settings."
 
+// keyChangedMessage is the log line that records a change of one of the three keys of context_policy.go (see [ServiceWrapper.updateKey]).
+const keyChangedMessage = "mcp relay: a key of what agents are shown changed"
+
 var (
 	errSettingsNotLoaded = errors.New("mcp relay is not initialised")
 	errSettingsStale     = errors.New("mcp relay settings changed while awaiting approval; try again")
@@ -131,6 +134,61 @@ func (s *ServiceWrapper) updateSettings(ctx context.Context, change settingsChan
 		r.resync()
 	}
 	r.emit(EventConfigChanged, "")
+	return nil
+}
+
+// keyChange describes a change of one of the three keys of context_policy.go to [ServiceWrapper.updateKey].
+type keyChange struct {
+	// operation names the change in the question to the person, in the admission and in the record.
+	operation string
+	// plugin is the plugin that the change is for, and empty for one of the two global keys.
+	plugin string
+	// value says what a document holds of the key, as the record says it.
+	value func(*Config) string
+	// edit makes the change in next, and answers the question to put to the person when the change shows an agent more.
+	edit settingsChange
+}
+
+// keyApplied is what the record of a change that applied says besides its operation and the plugin.
+type keyApplied struct {
+	principal     invocation.Kind
+	asked         bool
+	before, after string
+}
+
+// updateKey is updateSettings for a change of one of the three keys of context_policy.go, which differs in two ways. Every change is
+// admitted from the native window of the person, a narrowing as well as one that asks: a narrowing asks no one, but a caller that is no
+// such window may lower a key as little as it may raise one. And a change that applies is recorded. The relay keeps no record of its
+// settings but its log, so the record is one Info line there ([keyChangedMessage]), which is not a durable one: the operation, the plugin
+// if the change is a plugin's, the kind of the principal, whether the person was asked, and the value of the key before and after, a
+// level or a switch and never what anyone typed. A change that changes nothing, and one that was refused, is not recorded.
+func (s *ServiceWrapper) updateKey(ctx context.Context, key keyChange) error {
+	var applied keyApplied
+	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		operation := settingsConfirmationPrefix + key.operation
+		var target invocation.Target
+		target.Provider, target.Action = key.plugin, operation
+		admitted, err := s.admitSettings(ctx, operation, target)
+		if err != nil {
+			return settingsWithoutConfirmation(err)
+		}
+		request, err := key.edit(before, next)
+		if err != nil {
+			return request, err
+		}
+		call, _ := invocation.FromContext(admitted)
+		applied = keyApplied{principal: call.Principal().Kind(), asked: request.MCPName != "", before: key.value(before), after: key.value(next)}
+		return request, nil
+	})
+	if err != nil || applied.before == applied.after {
+		return err
+	}
+	fields := []any{"operation", key.operation, "principalKind", string(applied.principal), "asked", applied.asked,
+		"before", applied.before, "after", applied.after}
+	if key.plugin != "" {
+		fields = append(fields, "plugin", key.plugin)
+	}
+	s.Relay.log.Infow(ctx, keyChangedMessage, fields...)
 	return nil
 }
 

@@ -35,6 +35,41 @@ type ContextPolicy struct {
 	SearchText bool `json:"searchText"`
 }
 
+// defaultContext is what a document says of the two global keys until a person changes them: the page is shared, and the text of a
+// search is not. A document that does not have the keys takes it (see [configBase]).
+func defaultContext() ContextPolicy { return ContextPolicy{Sharing: SharingPage, SearchText: false} }
+
+// sentence says what a client may be shown of what the person has open under the two keys. It is part of the question that the person
+// is asked when they switch the relay on, which is where they learn what the default shares.
+func (c ContextPolicy) sentence() string {
+	if c.Sharing == SharingOff {
+		return "Context sharing is off: they are shown nothing of what you have open."
+	}
+	shown := "the page you have open"
+	if c.Sharing == SharingSelection {
+		shown += " and what you have selected on it"
+	}
+	text := ", without the text you type into search fields."
+	if c.SearchText {
+		text = ", with the text you type into search fields."
+	}
+	return "Context sharing is set to " + string(c.Sharing) + ": they may be shown " + shown + text
+}
+
+// What a question and a record call the two states of a switch.
+const (
+	switchOn  = "on"
+	switchOff = "off"
+)
+
+// onOff says a switch as a question and a record say it.
+func onOff(on bool) string {
+	if on {
+		return switchOn
+	}
+	return switchOff
+}
+
 // sharingWidens says whether the level after shows an agent more than the one before.
 func sharingWidens(before, after ContextSharing) bool {
 	order := sharingOrder()

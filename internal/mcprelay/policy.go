@@ -79,9 +79,18 @@ func DefaultConfig(token string) Config {
 		PluginEnabled: map[string]bool{},
 		UserPresets:   map[string]UserPreset{},
 		Connections:   map[string]map[string]ConnectionPolicy{},
-		Context:       ContextPolicy{Sharing: SharingPage, SearchText: false},
+		Context:       defaultContext(),
 		AgentContent:  map[string]bool{},
 	}
+}
+
+// configBase is the Config that a saved document is decoded over. A key that the document does not have keeps the default that is
+// here, and one that it has says what it says: normalize makes no level, so an empty one is refused by Validate and is not read as the
+// default, which would show an agent what the document may have meant to keep from it.
+func configBase() Config {
+	var base Config
+	base.Context = defaultContext()
+	return base
 }
 
 // normalize replaces nil maps so that mutators never touch a nil map.
@@ -97,9 +106,6 @@ func (c *Config) normalize() {
 	}
 	if c.Connections == nil {
 		c.Connections = map[string]map[string]ConnectionPolicy{}
-	}
-	if c.Context.Sharing == "" {
-		c.Context.Sharing = SharingPage
 	}
 	if c.AgentContent == nil {
 		c.AgentContent = map[string]bool{}
