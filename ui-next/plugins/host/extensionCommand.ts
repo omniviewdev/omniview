@@ -1,3 +1,4 @@
+import { placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { confirmExtensionCommand } from '../../../packages/omniviewdev-runtime/src/action/host';
@@ -104,7 +105,7 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   const { binding, signal } = demand;
   const { declaration } = binding;
   // A command whose offer declares a question runs only for a demand the person answered it for: whatever calls this, the question cannot be skipped.
-  if (declaration.kind !== 'menu' || declaration.action.kind !== 'command' || binding.placement !== 'context-menu' || started.has(demand) ||
+  if (declaration.kind !== 'menu' || declaration.action.kind !== 'command' || !placementTakes(binding.placement, 'command') || started.has(demand) ||
       !authority.current(demand) || (declaration.action.confirm !== undefined && !confirmed.delete(demand))) {
     throw new Fenced();
   }

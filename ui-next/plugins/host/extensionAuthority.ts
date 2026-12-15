@@ -1,4 +1,4 @@
-import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer, type ExtensionPoint,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -482,7 +482,7 @@ export class ExtensionAuthority {
   hasMenuBindings(owner: string, generation: string): boolean {
     const source = this.#sources.get(owner);
     return source?.ordinaryReady === true && source.row.generation === generation && source.prepared?.points.some(({ info }) =>
-      info.declaration.placement === 'context-menu' && this.#snapshot(info.point).bindings.length !== 0) === true;
+      isPlacementOf('menu', info.declaration.placement) && this.#snapshot(info.point).bindings.length !== 0) === true;
   }
 
   /** A menu opening may ask its owner which local point it places. Watch that owner's menu points only until the opening retires. */
@@ -491,7 +491,7 @@ export class ExtensionAuthority {
     const stops: Array<() => void> = [];
     if (source?.ordinaryReady && source.row.generation === generation && source.prepared) {
       for (const { info } of source.prepared.points) {
-        if (info.declaration.placement === 'context-menu') {
+        if (isPlacementOf('menu', info.declaration.placement)) {
           stops.push(this.subscribePoint(info.point, listener));
         }
       }
@@ -689,7 +689,7 @@ export class ExtensionAuthority {
       outlet.placement === owner.point.info.declaration.placement && typeof outlet.subject === 'string' && outlet.subject !== '' &&
       typeof outlet.visit === 'object' && outlet.visit !== null &&
       (outlet.connection === undefined || (typeof outlet.connection === 'string' && outlet.connection !== '')) &&
-      (outlet.placement === 'sidebar' ? outlet.scopeKey === undefined : typeof outlet.scopeKey === 'string' && outlet.scopeKey.length > 0 && outlet.scopeKey.length <= 256);
+      (PLACEMENTS[outlet.placement].scoped ? typeof outlet.scopeKey === 'string' && outlet.scopeKey.length > 0 && outlet.scopeKey.length <= 256 : outlet.scopeKey === undefined);
     if (old && valid && old.owner === owner && old.outlet.visit === outlet.visit && old.outlet.subject === outlet.subject &&
         old.outlet.connection === outlet.connection && old.outlet.scopeKey === outlet.scopeKey) {
       old.outlet = { ...outlet };
@@ -748,7 +748,7 @@ export class ExtensionAuthority {
 
   eligible(token: ExtensionPlacement, menuScreen?: MenuScreen): readonly ExtensionBinding[] {
     const lease = this.#leases.get(token);
-    if (!lease || (menuScreen && lease.outlet.placement !== 'context-menu')) {
+    if (!lease || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
       return NO_BINDINGS;
     }
 
@@ -765,7 +765,7 @@ export class ExtensionAuthority {
     const row = this.#cache.get(token.point)?.rows.get(binding.offer);
     const menuScreen = typeof qualification === 'function' ? qualification : undefined;
     const updatedView = typeof qualification === 'function' ? undefined : qualification;
-    if (!lease || row?.binding !== binding || (menuScreen && lease.outlet.placement !== 'context-menu')) {
+    if (!lease || row?.binding !== binding || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
       return undefined;
     }
 
@@ -844,7 +844,7 @@ export class ExtensionAuthority {
     const demand = this.#demands.get(token);
     const outlet = demand?.lease.outlet;
     const declaration = demand?.row.binding.declaration;
-    if (outlet?.placement !== 'context-menu' || declaration?.kind !== 'menu' ||
+    if (outlet === undefined || !placementTakes(outlet.placement, 'command') || declaration?.kind !== 'menu' ||
         declaration.action.kind !== 'command' || !this.current(token)) {
       return undefined;
     }
@@ -862,7 +862,7 @@ export class ExtensionAuthority {
     const demand = this.#demands.get(token)!;
     const { binding } = demand.row;
     const { subject, connection, scopeKey } = demand.lease.outlet;
-    if (binding.placement !== 'detail-tab' || binding.declaration.kind !== 'view' || !binding.declaration.requestRead ||
+    if (!PLACEMENTS[binding.placement].read || binding.declaration.kind !== 'view' || !binding.declaration.requestRead ||
         !binding.read || !connection || !scopeKey) {
       return undefined;
     }

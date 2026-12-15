@@ -4,6 +4,7 @@ import {
   menuOutlet, outlet, tabOutlet, utilizationV1,
   type CommandContextV1, type CommandResultV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
+import type { PLACEMENTS, PlacementOf } from '../../src/ui/extensions/placements.js';
 
 const facts = { fields: { kind: 'string', count: 'number' }, optional: ['count'] } as const;
 const menu = definePoint('owner', 'actions', defineProtocol('owner/actions@1', { kind: 'menu', ...facts }), {
@@ -104,6 +105,12 @@ export type ContractChecks = [
   Assert<Same<OfferInput<typeof measuring.offers.node>, { readonly name?: string; readonly node?: string }>>,
   Assert<Same<OfferInput<typeof gated.offers.gatedTab>, { readonly tags?: readonly string[] }>>,
   Assert<Same<ViewProps<typeof gated.offers.gatedTool>['input'], { readonly capabilities?: readonly string[] }>>,
+];
+
+// Whether the protocol of a point may declare a read is the catalogue's to say, placement by placement (`read`): the builder takes a point whose protocol declares one at exactly the view placements that have it, whichever they are.
+type ReadPointAt<At extends PlacementOf<'view'>> = Parameters<typeof definePoint<'owner', 'where', typeof neighbors.protocol, { readonly placement: At; readonly label: 'Where' }>>[3];
+export type ReadChecks = [
+  Assert<Same<{ [At in PlacementOf<'view'>]: [ReadPointAt<At>] extends [never] ? false : true }, { [At in PlacementOf<'view'>]: (typeof PLACEMENTS)[At]['read'] }>>,
 ];
 
 export const factFeature = (input: OfferInput<Peer['usage']>): OfferResult<Peer['usage']> => ({ label: 'Used', value: String(input.used ?? 'Unavailable') });

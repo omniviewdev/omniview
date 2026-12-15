@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isPlacementOf, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -336,11 +336,11 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
   return named;
 }
 
-/** A sidebar and a ready object outlet can share code; they never share scope or props. A sidebar may be told facts, never a read. */
+/** A sidebar and a ready object outlet can share code; they never share scope or props. A surface the catalogue gives no read (the sidebar) may be told facts, never a read. */
 export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
   const { binding } = demand;
   if (binding.placement !== surface || binding.declaration.kind !== 'view' ||
-      (surface === 'sidebar' && (binding.declaration.requestRead === true || binding.read !== undefined))) {
+      (!PLACEMENTS[surface].read && (binding.declaration.requestRead === true || binding.read !== undefined))) {
     throw unavailable();
   }
 
@@ -350,8 +350,8 @@ export async function loadExtensionBody(authority: ExtensionAuthority, demand: E
 /** A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too. */
 export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, signal: AbortSignal): Promise<Feature> {
   const { declaration, placement } = demand.binding;
-  if (!(declaration.kind === 'section' && placement === 'overview-section') &&
-      !(declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placement === 'context-menu')) {
+  if (!(declaration.kind === 'section' && isPlacementOf('section', placement)) &&
+      !(declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placementTakes(placement, declaration.action.kind))) {
     throw unavailable();
   }
 

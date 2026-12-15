@@ -1,7 +1,8 @@
+import { extensionOfferRole, PLACEMENTS, type ActionKind, type ExtensionOffer, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { evaluateExtensionFeature } from './extensionFeature';
-import { EXTENSION_DEADLINE_MS } from './extensionRoleLoader';
+import { EXTENSION_DEADLINE_MS, loadExtensionFeature } from './extensionRoleLoader';
 
 const native = vi.hoisted(() => vi.fn());
 vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: { ReadExtensionAsset: native } }));
@@ -401,6 +402,88 @@ describe('what the contributor’s function did, said of its offer', () => {
       ['peer/first', 'load', 'peer › Number failed in owner › Facts: Its features module is not valid.'],
     ]);
     h.a.dispose();
+  });
+});
+
+describe('a feature at each placement of the catalogue', () => {
+  type Entry = (typeof PLACEMENTS)[Placement];
+  const entries: readonly Entry[] = Object.values(PLACEMENTS);
+  const lists = (entry: Entry, action: ActionKind) => (entry.actions as readonly string[]).includes(action);
+
+  /** What is declared at a placement and what is offered to it, in the smallest shape of the kind the placement takes: a card, an information item or a view. A kind that has no shape here fails tsc. */
+  function declaredAt(entry: Entry): { readonly point: Record<string, unknown>; readonly offer: Record<string, unknown> } {
+    const base = { protocol: `owner/${entry.placement}@1`, fields: { tag: 'string' } };
+    switch (entry.kind) {
+      case 'section': {
+        const card = { ...base, kind: 'section', schema: { label: 'string', value: 'string' } };
+
+        return { point: card, offer: { ...card, id: `card-${entry.placement}`, label: 'Card', requests: ['tag'] } };
+      }
+
+      case 'menu': {
+        const menu = { ...base, kind: 'menu' };
+
+        return { point: menu, offer: { ...menu, id: `info-${entry.placement}`, label: 'Info', requests: ['tag'], action: { kind: 'info' } } };
+      }
+
+      case 'view': {
+        const view = { ...base, kind: 'view' };
+
+        return { point: view, offer: { ...view, id: `tab-${entry.placement}`, label: 'Tab', requests: ['tag'] } };
+      }
+    }
+
+    return entry satisfies never;
+  }
+
+  // The catalogue draws cards at the placements of the section kind and lists the information item where it says so: a card or an item at a placement that takes neither is refused, and so is a view.
+  it('runs the code of a card or of an information item at each placement exactly where the catalogue draws cards there or lists the info action', async () => {
+    const declared = entries.map((entry) => ({ entry, ...declaredAt(entry) }));
+    // The module of the features exports the offers that have one, and no other.
+    const featured = declared.filter(({ offer }) => extensionOfferRole(offer as unknown as ExtensionOffer) === 'features');
+    const code = `System.register([], function (publish) { return { execute: function () {
+  const identity = {}; publish({ ${featured.map(({ offer }) => `'${String(offer.id)}': (input, signal) => __roleInvocation('${String(offer.id)}', input, signal, identity)`).join(',')} });
+} }; });`;
+    native.mockImplementation(() => response(code));
+    invoke.mockImplementation((name) => name.startsWith('info') ? { text: name } : { label: name, value: 'on' });
+    const owner: ExtensionSource = { id: 'owner', generation: 'owner-one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 1, id: 'owner', offers: [], bindings: [],
+      points: declared.map(({ entry, point }, i) => ({ ...point, id: entry.placement, label: 'Where', placement: entry.placement, contract: { package: '@unit/points', version: '1.0.0', export: `where${String(i)}` } })) }) };
+    const peer: ExtensionSource = { id: 'peer', generation: 'peer-one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id: 'peer', points: [],
+      offers: declared.map(({ offer }) => offer), bindings: declared.map(({ entry, offer }) => ({ offer: offer.id, target: `owner/${entry.placement}` })) }) };
+    const a = new ExtensionAuthority();
+    await a.replaceSources([peer, owner]);
+    for (const { entry, offer } of declared) {
+      const token = a.setPlacement({}, { owner: 'owner', point: `owner/${entry.placement}`, placement: entry.placement, visible: true, ready: true, visit: {}, connection: 'private',
+        ...(entry.scoped ? { scopeKey: 'opaque' } : {}), subject: 'object', context: { tag: 'on' } })!;
+      const [binding] = a.eligible(token);
+      expect(binding?.offer, entry.placement).toBe(`peer/${String(offer.id)}`);
+      const outcome = expect(evaluateExtensionFeature(a, a.beginDemand(token, binding)!), entry.placement);
+      await (entry.kind === 'section' || (entry.kind === 'menu' && lists(entry, 'info')) ? outcome.resolves.toBeDefined() : outcome.rejects.toThrow('Feature unavailable'));
+    }
+
+    a.dispose();
+  });
+
+  // The loader asks the same of the same offers before it reads any code. Past its gate the first thing it does is ask the authority whether the demand still stands, and this one's answer is that it was asked.
+  const WENT_ON = new Error('went on');
+  const asked = { current: () => {
+    throw WENT_ON;
+  } } as unknown as ExtensionAuthority;
+  const shapes = {
+    info: { kind: 'menu', action: { kind: 'info' } },
+    openView: { kind: 'menu', action: { kind: 'openView', point: 'owner/views', offer: 'panel' } },
+    command: { kind: 'menu', action: { kind: 'command' } },
+    action: { kind: 'menu', action: { kind: 'action', id: 'cache/restart' } },
+  } satisfies Record<ActionKind, unknown>;
+  const offers = { ...shapes, card: { kind: 'section' }, view: { kind: 'view' } };
+
+  it.each(entries)('loads the feature of an offer at $placement exactly where the catalogue draws cards there, or lists the info or the command action', async (entry) => {
+    for (const [what, declaration] of Object.entries(offers)) {
+      const demand = { binding: { placement: entry.placement, declaration }, signal: new AbortController().signal } as unknown as ExtensionDemand;
+      const outcome = expect(loadExtensionFeature(asked, demand, new AbortController().signal), `${entry.placement}: ${what}`).rejects;
+      const loads = what === 'card' ? entry.kind === 'section' : what === 'info' || what === 'command' ? lists(entry, what) : false;
+      await (loads ? outcome.toBe(WENT_ON) : outcome.toThrow('Extension unavailable'));
+    }
   });
 });
 

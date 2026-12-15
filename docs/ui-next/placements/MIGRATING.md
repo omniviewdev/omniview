@@ -60,10 +60,14 @@ A list of rows that are not resources has no `record`, so it can no longer suppl
 
 The four placements, their kinds, caps, and load policy are in `packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json`. `node scripts/gen-placements.mjs` writes `placements.ts` next to it and `backend/pkg/plugin/extplace/placements_gen.go`; `--check` fails when either is stale. Read a cap from `PLACEMENTS[placement].caps` in TypeScript, or from the `Caps` of the `Entry` that `extplace.Lookup(placement)` returns in Go.
 
+Each entry also says what its placement takes: the action kinds an offer there may carry (`actions`), whether an offer may ask for the owner's declared read (`read`), and whether an outlet there has a scope key (`scoped`). A check of what a placement takes asks the table, never the placement's name: `placementTakes(placement, 'command')` or `isPlacementOf('menu', placement)` in TypeScript, `Entry.Takes(extplace.ActionCommand)` in Go. A placement added to the JSON must give all three, or the generator refuses it.
+
 | Before | After |
 | --- | --- |
 | `SURFACE_LIMIT`, `SOURCE_LIMIT`, `EDGE_WINDOW` in `extensionAuthority.ts` | `PLACEMENTS[placement].caps.surface`, `.contributor`, `.edgeWindow` |
 | `commandMenuKind` in `extension_command.go` | `extplace.KindMenu` and `extplace.Lookup` |
+| `entry.Kind == extplace.KindMenu` in `extensionCommandPlacement` | `entry.Takes(extplace.ActionCommand)` |
+| a placement name compared by hand to say what it takes: `'context-menu'` for a command or an information item, `'sidebar'` for no read and no scope key, `'detail-tab'` for a read | `placementTakes(placement, action)`, `isPlacementOf(kind, placement)`, `PLACEMENTS[placement].read` and `.scoped` |
 | a union or list of placement names written by hand | `Placement`, `PlacementOf<kind>`, `PLACEMENTS_BY_KIND`, `isPlacementOf` from `placements.ts` |
 
 ## Tab context
