@@ -169,51 +169,34 @@ func (h *Hub) reuseLocked(r *reader, index int, p *demand, now time.Time) (bool,
 	return true, h.fetchLocked(r, index, reserved.holes(w), now)
 }
 
-type rangeMatch struct {
-	entry cachedPair
-	span  span
-	exact bool
-}
-
-func (c *pairCache) rangeMatches(p *demand, now time.Time) []rangeMatch {
-	w, base := p.key.window.span, p.key.withoutWindow()
-	var matches []rangeMatch
-	for key, entry := range c.pairs {
-		if key.window.kind != signals.KindSeries || key.withoutWindow() != base || !entry.valid(p, now) {
-			continue
-		}
-		reached, ok := reachedWindow(key.window.span, entry.received)
-		if !ok {
-			continue
-		}
-		// Even identical wire bounds need a tail fetch if the cached read ended in the future.
-		exact := key == p.key && reached.To == grid(w).to
-		if x, overlaps := overlap(w, reached); overlaps && (entry.reusable || exact) {
-			matches = append(matches, rangeMatch{entry, x, exact})
-		}
-	}
-	slices.SortFunc(matches, func(a, b rangeMatch) int { return cmp.Compare(b.entry.order, a.entry.order) })
-	return matches
-}
-
 // Visit cache entries newest first and take only the still-unsettled parts of each. In particular
 // an older exact negative or truncated answer cannot overwrite newer pointwise evidence.
 func (c *pairCache) collectRange(p *demand, now time.Time, room int) (coverage, *pairResult, error) {
 	w := p.key.window.span
 	var covered coverage
 	var pieces []piece
-	for _, m := range c.rangeMatches(p, now) {
-		if m.exact && len(covered) == 0 {
-			return nil, m.entry.result, nil
-		}
-		if !m.entry.reusable || !m.entry.result.completeSeries() {
+	domain := grid(w)
+	for e := c.ranges[p.key.withoutWindow()]; e != nil; e = e.olderRange {
+		if !e.valid(p, now) {
 			continue
 		}
-		for _, gap := range covered.gaps(m.span, w.Step) {
-			pieces = append(pieces, piece{gap, m.entry.result})
+		reached, ok := reachedWindow(e.key.window.span, e.received)
+		if !ok {
+			continue
 		}
-		covered = covered.add(m.span, w.Step)
-		if covered[0] == grid(w) {
+		// Even identical wire bounds need a tail fetch if the cached read ended in the future.
+		if len(covered) == 0 && e.key == p.key && reached.To == domain.to {
+			return nil, e.result, nil
+		}
+		x, overlaps := overlap(w, reached)
+		if !overlaps || !e.reusable || !e.result.completeSeries() {
+			continue
+		}
+		for _, gap := range covered.gaps(x, w.Step) {
+			pieces = append(pieces, piece{gap, e.result})
+		}
+		covered = covered.add(x, w.Step)
+		if covered[0] == domain {
 			break
 		}
 	}

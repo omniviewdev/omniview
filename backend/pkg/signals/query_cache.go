@@ -40,28 +40,62 @@ func noDataResult(kind signals.Kind, status signals.Status, message string) *pai
 }
 
 type cachedPair struct {
+	key        pairKey
 	result     *pairResult
 	received   int64 // Host receipt in the same microseconds as the requested grid.
 	expires    time.Time
-	order      uint64
 	reusable   bool
 	promotable bool
+
+	older, newer           *cachedPair
+	olderRange, newerRange *cachedPair
 }
 
+// Evict in insertion order without scanning the cache for each new row. Series also have a
+// newest-first chain per exact identity except the window, shared by both kinds of range reuse.
+// Only the cache holds these links. A reader keeps the immutable result, not the rest of the cache.
 type pairCache struct {
-	pairs map[pairKey]cachedPair
-	bytes int
-	order uint64
+	pairs          map[pairKey]*cachedPair
+	ranges         map[pairKey]*cachedPair
+	oldest, newest *cachedPair
+	firstExpiry    time.Time
+	bytes          int
 }
 
 func (c *pairCache) remove(key pairKey) {
-	c.bytes -= c.pairs[key].result.bytes
+	e := c.pairs[key]
+	c.bytes -= e.result.bytes
 	delete(c.pairs, key)
+	if e.older == nil {
+		c.oldest = e.newer
+	} else {
+		e.older.newer = e.newer
+	}
+	if e.newer == nil {
+		c.newest = e.older
+	} else {
+		e.newer.older = e.older
+	}
+	if key.window.kind != signals.KindSeries {
+		return
+	}
+	if e.olderRange != nil {
+		e.olderRange.newerRange = e.newerRange
+	}
+	switch {
+	case e.newerRange != nil:
+		e.newerRange.olderRange = e.olderRange
+	case e.olderRange != nil:
+		c.ranges[key.withoutWindow()] = e.olderRange
+	default:
+		delete(c.ranges, key.withoutWindow())
+	}
 }
 
 func (c *pairCache) clear() {
-	clear(c.pairs)
-	c.bytes = 0
+	c.pairs, c.ranges = nil, nil
+	c.oldest, c.newest = nil, nil
+	c.firstExpiry, c.bytes = time.Time{}, 0
 }
 
 func (c *pairCache) invalidate(key access.Key) {
@@ -87,7 +121,7 @@ func (c *pairCache) lookup(p *demand, now time.Time) *pairResult {
 }
 
 // Even a provider that failed to bump its epoch cannot substitute a value of another unit.
-func (e cachedPair) valid(p *demand, now time.Time) bool {
+func (e *cachedPair) valid(p *demand, now time.Time) bool {
 	frame := &e.result.frames[0]
 	return now.Before(e.expires) && (frame.Meta.Status != signals.StatusOK || frame.Fields[valueField].Unit == p.desc.Unit)
 }
@@ -116,19 +150,40 @@ func (c *pairCache) store(p *demand, result *pairResult, now time.Time) {
 		return
 	}
 	if c.pairs == nil {
-		c.pairs = make(map[pairKey]cachedPair)
-	} else if _, replaces := c.pairs[key]; replaces {
+		c.pairs = make(map[pairKey]*cachedPair)
+	} else if c.pairs[key] != nil {
 		c.remove(key)
 	}
-	for len(c.pairs) >= CacheEntries || c.bytes+result.bytes > CacheBytes {
-		c.evict(now)
+	if len(c.pairs) >= CacheEntries || c.bytes+result.bytes > CacheBytes {
+		c.makeRoom(now, result.bytes)
 	}
-	c.order++
-	c.pairs[key] = cachedPair{
-		result: result, received: now.UnixMicro(), expires: until, order: c.order,
-		reusable: p.reusable(), promotable: key.window.kind == signals.KindSeries && p.desc.RangeToCurrent,
+	e := new(cachedPair)
+	e.key, e.result, e.received, e.expires = key, result, now.UnixMicro(), until
+	e.older = c.newest
+	if c.newest == nil {
+		c.oldest = e
+	} else {
+		c.newest.newer = e
 	}
+	c.newest, c.pairs[key] = e, e
 	c.bytes += result.bytes
+	c.firstExpiry = earlier(c.firstExpiry, until)
+	if key.window.kind == signals.KindSeries {
+		e.reusable, e.promotable = p.reusable(), p.desc.RangeToCurrent
+		c.indexRange(e)
+	}
+}
+
+func (c *pairCache) indexRange(e *cachedPair) {
+	if c.ranges == nil {
+		c.ranges = make(map[pairKey]*cachedPair)
+	}
+	base := e.key.withoutWindow()
+	e.olderRange = c.ranges[base]
+	if e.olderRange != nil {
+		e.olderRange.newerRange = e
+	}
+	c.ranges[base] = e
 }
 
 func currentExpiry(p *demand, frame *signals.Frame, until time.Time) time.Time {
@@ -153,19 +208,22 @@ func currentExpiry(p *demand, frame *signals.Frame, until time.Time) time.Time {
 	return earlier(until, time.UnixMicro(observed.Times[0]).Add(p.key.window.current.MaxSampleAge))
 }
 
-func (c *pairCache) evict(now time.Time) {
-	var victim pairKey
-	var oldest uint64
-	for id, entry := range c.pairs {
-		if !now.Before(entry.expires) {
-			victim = id
-			break
-		}
-		if oldest == 0 || entry.order < oldest {
-			victim, oldest = id, entry.order
+// MaxSampleAge can expire a newer row before an older one. Sweep only under pressure and
+// only when something could have expired. No timer, and at most one sweep for a whole job.
+func (c *pairCache) makeRoom(now time.Time, size int) {
+	if !now.Before(c.firstExpiry) {
+		c.firstExpiry = time.Time{}
+		for key, entry := range c.pairs {
+			if !now.Before(entry.expires) {
+				c.remove(key)
+			} else {
+				c.firstExpiry = earlier(c.firstExpiry, entry.expires)
+			}
 		}
 	}
-	c.remove(victim)
+	for len(c.pairs) >= CacheEntries || c.bytes+size > CacheBytes {
+		c.remove(c.oldest.key)
+	}
 }
 
 // split handles only Admit's output. A provider-wide status has no fields identifying a particular

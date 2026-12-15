@@ -2,7 +2,8 @@
 
 The performance budgets of the telemetry frame plan ("09 Telemetry frame implementation plan", section "Performance
 budgets") are targets for the signals code. This page records what the code does **today**, so that no path gets
-slower and so that "at or better than logs v2" has a number to be compared with. It claims no budget is met or missed.
+slower and so that "at or better than logs v2" has a number to be compared with. S0 records baselines, not verdicts.
+[Hub (S3)](#hub-s3) compares the new reader with its targets beside the metric coordinator's baselines.
 
 **Every number on this page is a local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner
 class.** Where the page cannot give a number it says so and why. Nothing here was guessed.
@@ -35,9 +36,9 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 | promql decode, 10,000 points | Grafana builtin's decoder: median 7.03 ms, 703 ns/point, 54 MB/s, 63,330 allocs (spread 44%). The Kubernetes plugin's own Prometheus decoder (a second one) is in the read-only plugin repository and was not benchmarked. | `internal/builtinplugins/grafana` `BenchmarkPrometheusDecode`, `BenchmarkPrometheusRange` |
 | Window JSON, 10,000-point on-grid series | Today's finite window as JSON on a regular grid: **578.6 KiB** (59.25 B/point), encoded in 1.73 ms (spread 64%). The parse into columns is a browser row and was **not measured** (see "Browser rows"). **S1's frame, beside it:** **188.5 KiB** (19.30 B/point) for the same dataset, encoded in 384 µs (spread 9%) with no allocation; **58.2 KiB** (5.96 B/point) for a 3-decimal dataset (315 µs). The 17-digit values alone are 19.2 B each as shortest text, so the full-precision size is the values' own. | `backend/pkg/plugin/metric` `BenchmarkFiniteWindowJSON/grid`; SDK `pkg/signals` `BenchmarkFrameWindowJSON` |
 | Window JSON, 10,000-point irregular series | **616.5 KiB** (63.13 B/point), encoded in 2.52 ms (spread 38%). **S1's frame, beside it:** **276.3 KiB** (28.29 B/point) for the same dataset, encoded in 525 µs (spread 16%); **146.0 KiB** (14.95 B/point) for a 3-decimal dataset (400 µs). | `BenchmarkFiniteWindowJSON/irregular`; SDK `BenchmarkFrameWindowJSON` |
-| Hub query, cache hit | There is no hub. Today's finite coordinator on a cache hit: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). The window round trip through the desktop adapter: **not measured** (no adapter exists; the Wails round trip is a browser row). | `BenchmarkFiniteQuery/targets=N/cache-hit` |
-| Hub overhead on an uncached query | Coordinator, zero-latency fake provider, request to answer: 51.7 ms for 1 target, 90.3 ms for 256 targets. 25 ms of each is the coordinator's coalescing window, so 26.7 ms and 65.3 ms are above it. The remainder was not split between waits the coordinator chooses and work it does. | `BenchmarkFiniteQuery/targets=N/uncached` (hand-run: it sleeps) |
-| Coalescing and provider starts | Constants in `backend/pkg/plugin/metric/finite_coordinator.go`, read from the code and **not measured**: 25 ms coalescing window, 512 interests, 4 jobs, 4 MiB cache, one provider start per 250 ms, 30 s cache lifetime. The ported tests of S3 are the check. | code |
+| Hub query, cache hit | S0's coordinator: 191 µs for 1 target (spread 51%), 21.6 ms for 256 targets (spread 78%). [S3](#hub-s3): 17.36 µs and 1.654 ms per query; p95 39.79 µs and 1.899 ms. The window round trip through the desktop adapter is **not measured**. | `BenchmarkFiniteQuery/targets=N/cache-hit`, `BenchmarkHubQuery/subjects=N/cache-hit` |
+| Hub overhead on an uncached query | S0's coordinator, zero-latency fake provider, request to answer: 51.7 ms for 1 target, 90.3 ms for 256 targets. Above the 25 ms coalescing window: 26.7 ms and 65.3 ms. [S3](#hub-s3) above the same window: 1.189 ms and 3.707 ms. | `BenchmarkFiniteQuery/targets=N/uncached`, `BenchmarkHubQuery/subjects=N/uncached` |
+| Coalescing and provider starts | Both readers: 25 ms coalescing window, 512 interests, 4 jobs, 4 MiB per response, 8 MiB cache, one provider start per 250 ms, 30 s cache lifetime. S0 counted 64 jobs' worth of pairs; S3 counts individual pairs (decision 47). | `backend/pkg/plugin/metric/finite_coordinator.go`, `backend/pkg/signals/limits.go` |
 | k8s native metrics | **Not measured**: the Kubernetes plugin is a separate repository (read-only here) and has no benchmark for it. | n/a |
 | Logs, every path | The comparison suite below, every row built; logs v2 recorded on each. One line every 500 ms (2 lines/s): p95 **123 ms**, p50 86 ms, p99 191 ms (n=1). | "The logs comparison suite" |
 | Window taking in a logs payload | **Not measured**: needs a browser (Playwright trace on a 10,000-line burst). Not run in S0. | Browser rows |
@@ -332,6 +333,56 @@ What the rows show about the frame:
 | FiniteWindowJSON/grid | 1.733 ms | 64% | 6.067e+05 | 1 | 59.25 json-B/point, 578.6 json-KiB |
 | FiniteWindowJSON/irregular | 2.522 ms | 38% | 6.524e+05 | 1 | 63.13 json-B/point, 616.5 json-KiB |
 
+### Hub (S3)
+
+Local approximation, 2-CPU container on Apple arm64, 2026-12-15. Host `4c9f187` with the cache and benchmarks of
+`roadmap/s3-stress-docs`, plugin-sdk v0.46.1. Same image, CPU, memory and lock as "How the numbers were taken"
+(Go 1.27.4 linux/arm64). Host load averages at the start of the query and cache run: 27.32, 15.15, 15.11.
+These are medians of five, with spread (max − min) / median. They describe this run, not a CI gate.
+
+`BenchmarkHubQuery` in `github.com/omniviewdev/omniview/backend/pkg/signals` uses
+`-short -count=5 -benchtime=500ms -benchmem -cpu=2`. A window asks for CPU and memory on 1 or 256 subjects
+with a scope and incarnation, as in S0.
+The catalog is warm. A hit reads all 2 or 512 pairs without another provider call. A miss changes the requested
+instant. The provider returns two prebuilt numeric frames immediately. Misses are paced outside the timer so the
+previous job's 250 ms start interval cannot affect the measurement. The overhead is elapsed time per query less
+25 ms, including any timer delay, not CPU time. Each run's p95 is the nearest rank of its individual query times.
+
+| row | time/query (spread) | p95 (spread) | above 25 ms (spread) | B/query | allocs/query |
+|-----|---------------------|--------------|----------------------|---------|-------------|
+| HubQuery/subjects=1/cache-hit | 17.36 µs (50%) | 39.79 µs (53%) | — | 20,144 | 107 |
+| HubQuery/subjects=256/cache-hit | 1.654 ms (3%) | 1.899 ms (7%) | — | 2,369,960 | 12,153 |
+| HubQuery/subjects=1/uncached | 26.189 ms (2%) | 28.214 ms (13%) | 1.189 ms (37%) | 28,540 | 169 |
+| HubQuery/subjects=256/uncached | 28.707 ms (5%) | 31.414 ms (48%) | 3.707 ms (41%) | 3,488,408 | 16,593 |
+
+One subject meets both targets: p95 at most 1 ms on a hit, at most 2 ms above coalescing on a miss. At 256 subjects
+the hit **misses by 0.899 ms** and the uncached overhead **misses by 1.707 ms**. The uncached p95 has only 18 to 22
+queries per run. S0 measured time per query, not a p95, and built the provider's answer during the call.
+
+`BenchmarkHubPollTick` measured **0 timers and 0 added goroutines** before registration in all five runs, meeting
+the idle target. It then registered 512 observations: 256 in one window and 256 across 50 agent sessions, asking
+for CPU on the same 256 subjects. From the first initial delivery to the last delivery of the next tick, less the
+15 s interval, the median was **83.88 ms** (45.67–110.22 ms, 77% spread), including coalescing. This is elapsed
+time, not CPU time. The recurring tick allocated 5,000,520 B in 27,259 allocations. Host load averages at the
+start of this run: 18.83, 22.13, 18.68. The plan sets no latency target for this tick.
+
+The separate load test fills all 512 interests with 492 one-shot readers and 20 pollers. The tests use a
+`testing/synctest` clock, including for the check that `Close` leaves no work or wake-up behind. The poll and
+cache benchmarks use real time and `-benchtime=1x` (see [Hand-run rows](#hand-run-rows)).
+
+`BenchmarkHubCacheCapacity` fills the cache with pages of 256 subjects × 8 current signals until the first eviction.
+Short IDs are decimal numbers. Wide IDs prefix them with 512 ASCII bytes. The SDK's `Frame.Size` counts frame data,
+not Go headers or indexes. The heap column is the decrease in `HeapAlloc` across `Close`, after a GC on each side,
+with the hub and provider's call log still reachable. It includes the one catalog released with the samples.
+
+| row | retained pairs | frame bytes | heap released (spread) |
+|-----|----------------|-------------|------------------------|
+| HubCacheCapacity/pairs | 16,384 | 2,724,224 | 50,040,896 B (under 0.01%) |
+| HubCacheCapacity/bytes | 7,054 | 8,387,590 | 26,013,232 B (0.07%) |
+
+Both stay within the 16,384-pair and 8 MiB frame limits. The counts and frame bytes were identical in all five runs.
+**8 MiB is not a heap limit**: the two workloads released 47.72 MiB and 24.81 MiB of heap, respectively.
+
 ### Grafana
 
 | row | median | spread | B/op | allocs/op | other metrics (median) |
@@ -372,7 +423,7 @@ What the rows show about the frame:
 |-----------------------|-----|
 | Check binding read; TimeSeriesChart; events list; metrics and events window memory | The code that would be measured (binding, chart, events list, metrics view) does not exist yet. |
 | `DetectSeverity` | Does not exist (S2). Question 5 is with Joshua. |
-| Hub query rows through the desktop adapter; the hub itself | No hub or adapter exists; the coordinator rows above are today's nearest thing. |
+| Hub query through the desktop adapter | The [hub](#hub-s3) is measured in process. The adapter is not built yet. |
 | Runtime ingest, kit, hidden and background windows, window taking, table scroll, logs view, window memory in logs | Need a browser. The container image has no Playwright browsers and S0 did not install them, so none was run. See "Browser rows". |
 | Multi-source ordering, catch-up and view changes | Window and kit behaviours; not built. |
 | k8s native metrics; the Kubernetes plugin's own Prometheus decoder | Live in the Kubernetes plugin repository, outside this change. |
@@ -397,6 +448,13 @@ These need Chromium or the real Wails window, and **were not run in S0**.
 host and, with `SDK_ROOT` set to a plugin-sdk checkout, the idle, stalled-host, shared-output, churn and resume rows of
 the SDK. Run it inside a container limited with `--cpus 2` and hold the machine's benchmark lock around it. It does
 not run in CI.
+
+The hub's recurring poll and full-cache rows use `-benchtime=1x -count=5`. Run these separately from the query
+rows, under the same lock and CPU limit:
+
+```bash
+GOWORK=off GOTOOLCHAIN=local go test ./backend/pkg/signals -run '^$' -bench '^BenchmarkHub(PollTick|CacheCapacity)$' -benchtime=1x -count=5 -benchmem -cpu=2
+```
 
 ## Rows for the nightly run
 
@@ -452,6 +510,13 @@ BenchmarkFiniteQuery/targets=1/cache-hit
 BenchmarkFiniteQuery/targets=256/cache-hit
 BenchmarkFiniteWindowJSON/grid
 BenchmarkFiniteWindowJSON/irregular
+CASES
+
+bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/signals <<'CASES'
+BenchmarkHubQuery/subjects=1/cache-hit
+BenchmarkHubQuery/subjects=1/uncached
+BenchmarkHubQuery/subjects=256/cache-hit
+BenchmarkHubQuery/subjects=256/uncached
 CASES
 
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview internal/builtinplugins/grafana <<'CASES'

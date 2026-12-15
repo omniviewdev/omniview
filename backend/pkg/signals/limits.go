@@ -30,8 +30,10 @@ const (
 
 	// CacheTTL keeps finiteCacheTTL for completed reads.
 	CacheTTL = 30 * time.Second
-	// CacheEntries keeps the coordinator's eviction threshold, counting pairs rather than completed jobs.
-	CacheEntries = 64
+	// CacheEntries counts individual pairs. Each of the coordinator's 64 entries held a whole job's
+	// map of pairs; 64 individual pairs cannot even hold one 256-subject view. Allow one ordinary
+	// principal's full share (16,384 pairs) to stay warm, subject to the same 8 MiB across all callers.
+	CacheEntries = MaxPrincipalPairs
 	// CacheBytes keeps the coordinator's 8 MiB eviction budget, charging each frame's Size.
 	CacheBytes = 8 << 20
 

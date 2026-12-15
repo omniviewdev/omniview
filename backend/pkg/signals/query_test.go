@@ -525,7 +525,7 @@ func TestViewportReusesPairsWithoutExtendingExpiry(t *testing.T) {
 		page := func(offset int) hub.QueryRequest {
 			q := current("a", "cpu")
 			q.Subjects = nil
-			for i := range hub.CacheEntries / 2 {
+			for i := range signals.MaxSubjects {
 				name := strconv.Itoa(i + offset)
 				q.Subjects = append(q.Subjects, pods(name)[0])
 			}
@@ -536,12 +536,9 @@ func TestViewportReusesPairsWithoutExtendingExpiry(t *testing.T) {
 		advance(3 * time.Second)
 		require.Equal(t, one, mustQuery(t, h, page(0)))
 		require.Len(t, fake.Queries(), 2)
-		mustQuery(t, h, current("outside", "cpu"))
-		mustQuery(t, h, page(0))
-		require.Equal(t, pods("0"), fake.Queries()[3].Subjects, "oldest pair alone was evicted")
 		advance(hub.CacheTTL - 3*time.Second)
 		mustQuery(t, h, page(0))
-		require.Equal(t, page(0).Subjects[1:], fake.Queries()[4].Subjects)
+		require.Equal(t, page(0).Subjects, fake.Queries()[2].Subjects)
 	})
 }
 
@@ -821,29 +818,42 @@ func TestCacheBytesAndAssembledResponseBudget(t *testing.T) {
 		for i := range signals.MaxLabels {
 			labels = append(labels, signals.Label{Key: "k" + strconv.Itoa(i), Value: label})
 		}
+		const entries = 8
+		const charge = hub.CacheBytes / entries
 		frames := make(map[string]signals.Frame)
-		for i := range 8 {
+		for i := range entries {
 			name := strconv.Itoa(i)
 			frame := seriesOf(t, pods(name)[0], 1)
 			frame.Fields[1].Labels = labels
 			frames[name] = frame
 		}
+		// Trim one shared label so eight pairs fit exactly, including all their metadata.
+		trim := frames["0"].Size() - charge/signals.MaxSeriesPerSubject
+		labels[len(labels)-1].Value = label[:len(label)-trim]
+		extra := seriesOf(t, pods("extra")[0], 1)
 		fake.OnQuery(func(_ context.Context, request signals.QueryRequest) (signals.QueryResponse, error) {
-			frame := frames[request.Subjects[0].Subject.Reference.Address.ID]
-			return respond(slices.Repeat([]signals.Frame{frame}, signals.MaxSeriesPerSubject)...), nil
+			id := request.Subjects[0].Subject.Reference.Address.ID
+			if id == "extra" {
+				return respond(extra), nil
+			}
+			return respond(slices.Repeat([]signals.Frame{frames[id]}, signals.MaxSeriesPerSubject)...), nil
 		})
-		for i := range 8 {
+		for i := range entries {
 			q.Subjects = pods(strconv.Itoa(i))
 			mustQuery(t, h, q)
 		}
+		require.Equal(t, hub.CacheBytes, h.Diagnostics().CacheBytes)
+		q.Subjects = pods("extra")
+		mustQuery(t, h, q)
+		require.Equal(t, hub.CacheBytes-charge+extra.Size(), h.Diagnostics().CacheBytes)
 		q.Subjects = pods("0")
 		mustQuery(t, h, q)
-		require.Len(t, fake.Queries(), 9, "byte budget evicts before the entry count does")
-		q.Subjects = pods("0", "5", "6", "7")
+		require.Len(t, fake.Queries(), entries+2, "one more point evicts the oldest pair")
+		q.Subjects = pods("0", "5", "6", "7", "extra")
 		answer, err := h.Query(t.Context(), host(), q)
 		require.ErrorIs(t, err, hub.NewError(hub.ClassTooLarge))
 		require.Empty(t, answer)
-		require.Len(t, fake.Queries(), 9)
+		require.Len(t, fake.Queries(), entries+2)
 	})
 }
 

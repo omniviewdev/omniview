@@ -14,17 +14,17 @@ func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
 	at := min(read.At, now.UnixMicro())
 	base := p.key.withoutWindow()
 	var best *signals.Frame
-	var order uint64
+	var found bool
 	var latest int64
-	for key, entry := range c.pairs {
-		if !entry.promotable || key.withoutWindow() != base || !entry.valid(p, now) || !entry.result.completeSeries() {
+	for entry := c.ranges[base]; entry != nil; entry = entry.olderRange {
+		if !entry.promotable || !entry.valid(p, now) || !entry.result.completeSeries() {
 			continue
 		}
-		evaluation, value, reached := entry.terminal(key.window.span, at)
-		if !reached || (order != 0 && (evaluation < latest || (evaluation == latest && entry.order <= order))) {
-			continue
+		evaluation, value, reached := entry.terminal(entry.key.window.span, at)
+		if !reached || (found && evaluation <= latest) {
+			continue // The newest receipt for a tied evaluation came first.
 		}
-		latest, order, best = evaluation, entry.order, nil
+		latest, found, best = evaluation, true, nil
 		if value {
 			best = &entry.result.frames[0]
 		}
@@ -41,7 +41,7 @@ func (c *pairCache) promote(p *demand, now time.Time) *pairResult {
 
 // A numeric row cannot identify which of multiple labelled series it represents. An ambiguous
 // evaluation cannot supply a value, but it still supersedes an older unambiguous answer.
-func (e cachedPair) terminal(w signals.Window, at int64) (int64, bool, bool) {
+func (e *cachedPair) terminal(w signals.Window, at int64) (int64, bool, bool) {
 	window, ok := reachedWindow(w, min(e.received, at))
 	if !ok {
 		return 0, false, false
