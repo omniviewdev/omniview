@@ -120,7 +120,8 @@ export function editorAssets(): Plugin {
         return {
           code: code.replace(update, `createData = newCreateData;
             if (moduleId !== 'monaco-yaml/yaml.worker') return stopWorker();
-            return worker?.getProxy().then(proxy => proxy.setSchemas(newCreateData.schemas));
+            // Count schema refresh as activity before the next idle sweep, without waking a stopped worker.
+            if (worker) return this.getWorker().then(proxy => proxy.setSchemas(newCreateData.schemas));
         },
         get active() {
             return Boolean(worker);`),

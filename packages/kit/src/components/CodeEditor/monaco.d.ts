@@ -41,7 +41,7 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
     get(widget: editor.ICodeEditor): {
       readonly hiddenRangeModel: { readonly hiddenRanges: readonly IRange[] } | null;
       readonly foldingModel: FoldingModel | null;
-      restoreViewState(state: { collapsedRegions: ReadonlyArray<{ startLineNumber: number; endLineNumber: number }> }): void;
+      restoreViewState(state: { collapsedRegions: ReadonlyArray<{ startLineNumber: number; endLineNumber: number; source: 1 }> }): void;
       getFoldingModel(): Promise<FoldingModel | null> | null;
     } | null;
   };

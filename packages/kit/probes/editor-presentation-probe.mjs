@@ -347,7 +347,7 @@ try {
         await line(editor, /managedFields:/).click({ position: { x: 85, y: 8 } });
         await more(page, 'Fold region');
         await fold.waitFor();
-        await editor.locator('.codicon-folding-collapsed').click();
+        await editor.locator('.codicon-folding-collapsed, .codicon-folding-manual-collapsed').click();
         await line(editor, /find-me-in-the-fold/).waitFor();
         await page.evaluate(() => window.presentationProbe.refresh());
         await line(editor, /#\s+refresh\s+2/).waitFor();
@@ -413,7 +413,7 @@ try {
         };
       });
       for (const variant of regression ? [regression] : [
-        'hc-selection', 'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'late-schema', 'many', 'wrap', 'find-after-review',
+        'hc-selection', 'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'same-start', 'peer', 'late', 'late-scroll', 'diagnostic', 'late-schema', 'many', 'wrap', 'find-after-review',
       ]) {
         const target = new URL(`${fixture}?${variant}`, url);
         if (variant === 'hc-selection') target.searchParams.set('narrow', '');
@@ -466,6 +466,12 @@ try {
           assert.deepEqual(await editor.evaluate(visibleTail), anchor, 'A late fold does not reveal the offscreen caret');
           await dragThumb(page, thumb, -200);
           await editor.locator(disclosure).waitFor();
+        } else if (variant === 'same-start') {
+          await editor.locator(disclosure).waitFor();
+          await line(editor, /keep:\s+visible/).waitFor();
+          assert.equal(await line(editor, /build:\s+17/).count(), 0);
+          await editor.locator('.codicon-folding-manual-collapsed').click();
+          await line(editor, /build:\s+17/).waitFor();
         } else if (variant === 'late-schema') {
           const worker = page.workers().find((entry) => entry.url().includes('yaml.worker'));
           assert.ok(worker, 'Source starts a YAML worker before Kubernetes returns its schema');

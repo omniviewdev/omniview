@@ -165,7 +165,10 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
         !selections?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end));
       if (regions.length) {
         regions.sort((a, b) => a.startLineNumber - b.startLineNumber);
-        controller.restoreViewState({ collapsedRegions: regions });
+        // FoldSource.userDefined keeps an exact range when a delayed language provider
+        // reports a larger parent starting on the same line (e.g. a YAML list item).
+        controller.restoreViewState({ collapsedRegions: regions.map(({ startLineNumber, endLineNumber }) =>
+          ({ startLineNumber, endLineNumber, source: 1 })) });
         for (const fold of regions) {
           const region = model.getRegionAtLine(fold.startLineNumber);
           if (region?.isCollapsed && region.startLineNumber === fold.startLineNumber && region.endLineNumber === fold.endLineNumber) {

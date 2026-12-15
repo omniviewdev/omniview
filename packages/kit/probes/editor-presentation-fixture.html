@@ -38,7 +38,8 @@
         ...Array.from({ length: params.has('late-scroll') ? 100 : 0 }, (_, i) => `  scroll-marker-${i}: ${i}`),
         '',
       ];
-      const original = body.join('\n');
+      const sameStart = params.has('same-start');
+      const original = sameStart ? 'items:\n  - generated:\n      build: 17\n    keep: visible\n' : body.join('\n');
       const viewModes = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Review changes' }];
       const schema = { properties: { metadata: { properties: { managedFields: { items: {
         properties: { operation: { enum: ['Apply', 'Update'] } },
@@ -84,8 +85,8 @@
           initialFolds: wrap || toolbarPeer || value !== saved.text || ((params.has('late') || params.has('late-scroll')) && !unsafeFolds) ? undefined : [{
             id: 'managed',
             verified: !params.has('inexact') && !params.has('parent'),
-            startLineNumber: params.has('parent') ? managed + 2 : managed,
-            endLineNumber: params.has('inexact') ? last - 1 : last,
+            startLineNumber: sameStart ? 2 : params.has('parent') ? managed + 2 : managed,
+            endLineNumber: sameStart ? 3 : params.has('inexact') ? last - 1 : last,
           }],
           marks,
         };
