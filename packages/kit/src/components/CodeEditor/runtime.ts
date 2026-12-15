@@ -4,7 +4,7 @@ import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditor
 import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
-import { models, mountAppearance, sharedOptions } from './platform';
+import { initialFont, models, mountAppearance, sharedOptions } from './platform';
 import { createPresentation, type SourcePresentation } from './presentation';
 
 export { waitForStyles } from './platform';
@@ -71,7 +71,7 @@ const QUIET = { quickSuggestions: sharedOptions.quickSuggestions, acceptSuggesti
 
 /** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
 export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
-  const widget = editor.create(container, { ...sharedOptions, model: null });
+  const widget = editor.create(container, { ...sharedOptions, ...initialFont(), model: null });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
@@ -91,6 +91,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let problems: EditorProblems | undefined;
   let presentation: SourcePresentation | undefined;
   let hasAnnotations = false;
+  let automaticFolds = false;
   let edited = false;
   let openingText = '';
   let disposed = false;
@@ -343,7 +344,26 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       }
 
       const snapshot = next.presentation;
+      // Keep automatic folds distinct from selections. Leave ordinary editor views alone.
+      if (fresh || (!automaticFolds && snapshot?.initialFolds !== previous?.presentation?.initialFolds)) {
+        const automatic = snapshot?.value === next.value && snapshot.initialFolds?.some((fold) => fold.verified) === true;
+        if (automatic !== automaticFolds) {
+          automaticFolds = automatic;
+          widget.updateOptions({ foldingHighlight: !automatic });
+        }
+      }
+
       presentation?.update(snapshot, active && snapshot?.value === next.value ? lease : undefined, !edited && !composing);
+      if (!previous && active && automaticFolds) {
+        // Language setup and the verified fold run in preceding microtasks. Flush the
+        // pending view once, without forcing a redraw or advancing a hidden surface.
+        const opening = lease;
+        queueMicrotask(() => {
+          if (!disposed && active && lease === opening) {
+            widget.render();
+          }
+        });
+      }
 
       if (!previous && canFocus && next.autoFocus && active && container.getClientRects().length) {
         widget.focus();
@@ -378,6 +398,7 @@ const reviewStates = new WeakMap<EditorScope, ReviewState>();
 export function createDiff(container: HTMLElement, scope: EditorScope, onControls: ControlsListener): EditorSurface<DiffEditorProps> {
   const widget = editor.createDiffEditor(container, {
     ...sharedOptions,
+    ...initialFont(),
     folding: false,
     readOnly: true,
     domReadOnly: true,

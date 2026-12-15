@@ -68,7 +68,7 @@ export type EditorCompletion = (request: EditorCompletionRequest) => readonly Ed
  * knows no language: it registers this one, once for the window, the first time an editor is given it, and the editor never reads it again. Completion is the caller's too (`completion`), since what it offers is a view of what is in memory now.
  */
 export type EditorLanguageDefinition = {
-  /** The language's name in the editor: lower-case letters, digits and dashes, and not one of the kit's (`yaml`, `json`, `text`). One name is one language: the first definition given with a name stands. */
+  /** Window-wide ID, matching `[a-z][a-z0-9-]*`. Prefix it with your plugin name. Reserved: `yaml`, `json`, `text`, `plaintext`. The first definition wins. */
   readonly id: string;
   readonly tokenizer: EditorTokenizer;
   /** What each token the tokenizer names is drawn as. A token that is not listed is plain text. */
@@ -115,18 +115,29 @@ export type CodeEditorPresentationMark = {
   readonly localChange?: boolean | undefined;
 };
 
-/** Fold only an exact editor region. The first line stays visible. */
+/** The first line stays visible. By default the editor must confirm both boundaries. */
 export type CodeEditorInitialFold = {
+  /**
+   * Opt in only for a complete region your parser verified against `presentation.value`.
+   * On a fresh view the editor can fold it before paint without checking the language provider.
+   * Never include a sibling, a closing delimiter shared with a parent, or an ambiguous key.
+   * Omit for inferred ranges. A fold is not redaction: the entire text stays readable.
+   */
+  readonly verified?: boolean | undefined;
+  /** Unique logical region within `documentKey`. Keep this stable when the region moves. */
   readonly id: string;
+  /** One-based header line, still visible when collapsed. */
   readonly startLineNumber: number;
   readonly endLineNumber: number;
 };
 
+/** Source view only. Publish immutable snapshots; replace arrays when their contents change. */
 export type CodeEditorPresentation = {
   /** Exact document text for these coordinates. Stale presentations are not drawn. */
   readonly value: string;
   /** Stable while visiting the same document, even if a clean refresh replaces its model. */
   readonly documentKey: string;
+  /** One-based inclusive gutter ranges. Hidden lines do not project their annotations onto fold headers. */
   readonly marks?: readonly CodeEditorPresentationMark[] | undefined;
   /** One-time view defaults, not controlled folding state. Keep IDs stable across updates. */
   readonly initialFolds?: readonly CodeEditorInitialFold[] | undefined;
@@ -173,7 +184,7 @@ export type CodeEditorProps = {
   readonly onRun?: (() => void) | undefined;
   /** Selects a place in the text and gives the editor the focus, so that the caller can point at a clause it names (a control that stands for it). A new object asks again, even for the same place; the same object never does. A range past the end of the text ends at the end of it. */
   readonly select?: CodeEditorSelection | undefined;
-  /** What the caller offers at the caret, for a language it defines: a view of what is in memory now, called for each request. Without it the editor offers nothing. */
+  /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */
   readonly completion?: EditorCompletion | undefined;
   /** Wrap long lines to the width of the editor instead of scrolling sideways. It is where the editor starts, and what it goes back to when the caller changes it: the Wrap command of the toolbar still switches it, and what the person chose stands until the caller asks for the other. The text is not changed, and a line and a column stay those of the text, so a marker is under the same character wrapped or not. Default: off. */
   readonly wrap?: boolean | undefined;

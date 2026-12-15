@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sharedBuild } from './build-cache.mjs';
 import { repo } from './serve.mjs';
+import { editorPreloadDependencies } from '../scripts/editorAssets.ts';
 
 const script = fileURLToPath(import.meta.url);
 
@@ -30,6 +31,9 @@ if (process.argv[1] === script) {
       { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
       { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kit, 'styles.css') },
     ], dedupe: ['react', 'react-dom'] },
-    build: { outDir, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) } },
+    build: {
+      outDir, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: path.join(repo, fixture) },
+      modulePreload: { resolveDependencies: editorPreloadDependencies },
+    },
   });
 }

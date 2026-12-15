@@ -284,7 +284,15 @@ try {
         await page.goto(new URL(`${fixture}?closed&${variant}`, url).href);
         await page.waitForFunction(() => Boolean(window.presentationProbe));
         assert.equal(workers.length, 0, 'No workers start before Source opens');
-        assert.equal(requests.filter((asset) => asset.includes('editorRuntime')).length, 0, 'No eager editor runtime');
+        assert.equal(requests.filter((asset) => /editorCore|editorRuntime|editorStyles/.test(asset)).length, 0, 'No eager editor assets');
+        if (variant) {
+          await page.evaluate(() => Promise.all([window.presentationProbe.preload(), window.presentationProbe.preload()]));
+          assert.equal(workers.length, 0, 'Preloading must not start language services');
+          const assets = requests.filter((asset) => /editorCore|editorRuntime/.test(asset));
+          assert.equal(assets.length, 2, 'Concurrent warmups share the two editor stages');
+          assert.match(assets[0], /editorCore/, 'Warmup evaluates the core before contributions');
+          assert.equal(await page.locator('.monaco-editor').count(), 0, 'Preloading must not mount an editor');
+        }
         await page.evaluate(() => window.presentationProbe.setOpen(true));
         const editor = page.locator(source);
         const fold = editor.locator(disclosure);
@@ -295,6 +303,11 @@ try {
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await frames(page);
         const startup = await page.evaluate(() => ({ ...window.presentationProbe.status, bytes: window.presentationProbe.value.length }));
+        assert.equal(startup.expanded, false, 'The first rendered document must already be folded');
+        assert.equal(await editor.locator('.folded-background').count(), 0, 'No selection-like fold background');
+        assert.equal(await editor.evaluate((node) => node.contains(document.activeElement)), false, 'Opening a fold must not take focus');
+        assert.equal(requests.filter((asset) => asset.includes('editorCore')).length, 1, 'Only one core load');
+        assert.equal(requests.filter((asset) => asset.includes('editorRuntime')).length, 1, 'Only one runtime load');
         const editorInstance = await editor.elementHandle();
         const unmarked = await editor.evaluate(geometry);
         const requestCount = requests.length;
@@ -334,7 +347,7 @@ try {
         await line(editor, /managedFields:/).click({ position: { x: 85, y: 8 } });
         await more(page, 'Fold region');
         await fold.waitFor();
-        await editor.locator('.codicon-folding-collapsed').click();
+        await editor.locator('.codicon-folding-collapsed, .codicon-folding-manual-collapsed').click();
         await line(editor, /find-me-in-the-fold/).waitFor();
         await page.evaluate(() => window.presentationProbe.refresh());
         await line(editor, /#\s+refresh\s+2/).waitFor();
@@ -400,7 +413,7 @@ try {
         };
       });
       for (const variant of regression ? [regression] : [
-        'hc-selection', 'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
+        'hc-selection', 'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'same-start', 'peer', 'late', 'late-scroll', 'diagnostic', 'late-schema', 'many', 'wrap', 'find-after-review',
       ]) {
         const target = new URL(`${fixture}?${variant}`, url);
         if (variant === 'hc-selection') target.searchParams.set('narrow', '');
@@ -453,6 +466,24 @@ try {
           assert.deepEqual(await editor.evaluate(visibleTail), anchor, 'A late fold does not reveal the offscreen caret');
           await dragThumb(page, thumb, -200);
           await editor.locator(disclosure).waitFor();
+        } else if (variant === 'same-start') {
+          await editor.locator(disclosure).waitFor();
+          await line(editor, /keep:\s+visible/).waitFor();
+          assert.equal(await line(editor, /build:\s+17/).count(), 0);
+          await editor.locator('.codicon-folding-manual-collapsed').click();
+          await line(editor, /build:\s+17/).waitFor();
+        } else if (variant === 'late-schema') {
+          const worker = page.workers().find((entry) => entry.url().includes('yaml.worker'));
+          assert.ok(worker, 'Source starts a YAML worker before Kubernetes returns its schema');
+          const problem = page.getByRole('button', { name: 'Go to problem' });
+          for (const enabled of [true, false, true]) {
+            await page.evaluate((next) => window.presentationProbe.setSchemaEnabled(next), enabled);
+            await problem.waitFor({ state: enabled ? 'visible' : 'detached' });
+            const active = page.workers().filter((entry) => entry.url().includes('yaml.worker'));
+            assert.equal(active.length, 1);
+            assert.equal(active[0], worker, 'Schema enrichment and removal keep the same live YAML worker');
+          }
+          assert.equal(await editor.locator(disclosure).count(), 1, 'Schema changes preserve the initial fold');
         } else if (variant === 'diagnostic') {
           await editor.locator(disclosure).waitFor();
           await page.getByRole('button', { name: 'Go to problem' }).click();

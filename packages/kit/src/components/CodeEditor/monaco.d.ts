@@ -4,6 +4,26 @@ declare module 'monaco-editor/esm/vs/language/json/monaco.contribution.js' {
   import type { languages } from 'monaco-editor';
   export const jsonDefaults: typeof languages.json.jsonDefaults;
 }
+declare module 'monaco-editor/esm/vs/base/browser/pixelRatio.js' {
+  export const PixelRatio: { getInstance(target: Window): { readonly value: number } };
+}
+declare module 'monaco-editor/esm/vs/editor/common/config/editorOptions.js' {
+  import type { editor } from 'monaco-editor';
+  export const editorOptionsRegistry: Record<editor.EditorOption, {
+    readonly name: keyof editor.IEditorOptions;
+    validate(value: unknown): unknown;
+  }>;
+}
+declare module 'monaco-editor/esm/vs/editor/common/config/fontInfo.js' {
+  import type { editor } from 'monaco-editor';
+  export const BareFontInfo: {
+    createFromValidatedSettings(options: { get(id: editor.EditorOption): unknown }, pixelRatio: number, ignoreEditorZoom: boolean): editor.BareFontInfo;
+  };
+}
+declare module 'monaco-editor/esm/vs/editor/browser/config/fontMeasurements.js' {
+  import type { editor } from 'monaco-editor';
+  export const FontMeasurements: { readFontInfo(target: Window, font: editor.BareFontInfo): editor.FontInfo };
+}
 declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' {
   import type { editor, IRange } from 'monaco-editor';
   export type FoldingRegion = {
@@ -12,6 +32,7 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
     readonly isCollapsed: boolean;
   };
   export type FoldingModel = {
+    readonly regions: { readonly length: number };
     getRegionAtLine(lineNumber: number): FoldingRegion | null;
     toggleCollapseState(regions: FoldingRegion[]): void;
     getMemento(): readonly FoldingRegion[] | undefined;
@@ -19,6 +40,8 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
   export const FoldingController: {
     get(widget: editor.ICodeEditor): {
       readonly hiddenRangeModel: { readonly hiddenRanges: readonly IRange[] } | null;
+      readonly foldingModel: FoldingModel | null;
+      restoreViewState(state: { collapsedRegions: ReadonlyArray<{ startLineNumber: number; endLineNumber: number; source: 1 }> }): void;
       getFoldingModel(): Promise<FoldingModel | null> | null;
     } | null;
   };

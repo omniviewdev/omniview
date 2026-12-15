@@ -1,5 +1,9 @@
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import 'monaco-editor/esm/vs/editor/edcore.main.js';
+import { PixelRatio } from 'monaco-editor/esm/vs/base/browser/pixelRatio.js';
+import { FontMeasurements } from 'monaco-editor/esm/vs/editor/browser/config/fontMeasurements.js';
+import { editorOptionsRegistry } from 'monaco-editor/esm/vs/editor/common/config/editorOptions.js';
+import { BareFontInfo } from 'monaco-editor/esm/vs/editor/common/config/fontInfo.js';
 import './selection.css';
 import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js';
 import { jsonDefaults } from 'monaco-editor/esm/vs/language/json/monaco.contribution.js';
@@ -46,6 +50,12 @@ export async function waitForStyles() {
     });
     await stylesheet;
   }
+
+  // Prepare the theme before the first widget. Mount rechecks it in case the user
+  // changed themes between idle preload and opening the document.
+  syncAppearance();
+  // Only an explicit preload waits for metrics. A mount shares the styles, not the font load.
+  return primeFont;
 }
 
 const environment: monaco.Environment = {
@@ -82,8 +92,8 @@ jsonDefaults.setModeConfiguration({
 export const models = createModels((language, schemas) => {
   if (language === 'yaml') {
     void yaml.update({ schemas }).catch((error: unknown) => {
-      // Revalidation can be superseded by the next batched schema update, which replaces the
-      // upstream worker. A failed revalidation never grants permission to submit a document.
+      // Closing a view can cancel outstanding language requests. A failed revalidation
+      // never grants permission to submit a document.
       if (!(error instanceof Error) || error.name !== 'Canceled') {
         console.error('YAML editing assistance failed.');
       }
@@ -139,7 +149,8 @@ let observer: MutationObserver | undefined;
 let theme: string | null | undefined;
 let themeRevision: string | null | undefined;
 let textSize: string | null | undefined;
-let font: FontOptions = {};
+let font: Required<FontOptions>;
+let priming: Promise<void> | undefined;
 /** The tokens of the languages that callers defined, each with the role of its colour: the theme draws them beside the kit's own. */
 const languageRules: SyntaxRule[] = [];
 
@@ -205,14 +216,16 @@ function syncAppearance() {
     defineTheme(computed);
   }
 
-  if (textSize === nextSize) {
+  const fontFamily = read(tokenVar('--ov-font-code')) || 'monospace';
+  if (textSize === nextSize && font.fontFamily === fontFamily) {
     return;
   }
 
   textSize = nextSize;
+  priming = undefined;
   const scale = nextSize === null ? 1 : Number(nextSize) / 100;
   font = {
-    fontFamily: read(tokenVar('--ov-font-code')) || 'monospace',
+    fontFamily,
     fontSize: 13 * scale, lineHeight: Math.round(18 * scale),
     suggestFontSize: 13 * scale, suggestLineHeight: Math.round(24 * scale),
   };
@@ -221,18 +234,59 @@ function syncAppearance() {
   }
 }
 
+function primeFont(): Promise<void> | undefined {
+  if (fontUsers.size) {
+    return;
+  }
+
+  syncAppearance();
+  return priming ??= measureFont(font);
+}
+
+async function measureFont(current: Required<FontOptions>) {
+  try {
+    await document.fonts.load(`${current.fontSize}px ${current.fontFamily}`);
+  } catch {
+    // Do not cache fallback widths. The widget can still open and measure its own font.
+    return;
+  }
+
+  if (fontUsers.size || initialFont() !== current) {
+    return;
+  }
+
+  // Match Monaco 0.52.2's EditorConfiguration cache key, validating only the options it reads.
+  const options: monaco.editor.IEditorOptions = current;
+  const defaults: monaco.editor.IEditorOptions = sharedOptions;
+  const key = BareFontInfo.createFromValidatedSettings({
+    get(id) {
+      const option = editorOptionsRegistry[id];
+      return option.validate(options[option.name] ?? defaults[option.name]);
+    },
+  }, PixelRatio.getInstance(window).value, false);
+  FontMeasurements.readFontInfo(window, key);
+}
+
+// Measure the actual font on construction, not Monaco's default followed by a second layout.
+// Theme and scale may have changed since preload while there were no mounted editors.
+export function initialFont() {
+  syncAppearance();
+  return font;
+}
+
 export function mountAppearance(update: (options: FontOptions) => void) {
   if (!observer) {
-    syncAppearance();
     observer = new MutationObserver(syncAppearance);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size'] });
-    void document.fonts.ready.then(() => {
-      monaco.editor.remeasureFonts(); 
-    });
+    // Remeasure only if the first layout could have used a fallback font.
+    if (document.fonts.status === 'loading') {
+      void document.fonts.ready.then(() => {
+        monaco.editor.remeasureFonts();
+      });
+    }
   }
 
   fontUsers.add(update);
-  update(font);
   return () => {
     fontUsers.delete(update);
     if (!fontUsers.size) {

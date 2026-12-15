@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { EDITOR_CSS_NAME, EDITOR_CSS_URL, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE, editorAssets, localEditorSchemas } from './scripts/editorAssets.ts';
+import { EDITOR_CORE_FILE, EDITOR_CORE_MODULE, EDITOR_CSS_NAME, EDITOR_CSS_URL, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE, editorAssets, localEditorSchemas } from './scripts/editorAssets.ts';
 import { outputDirectory } from './scripts/outputDirectory.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -18,9 +18,12 @@ export default defineConfig({
     outDir: path.join(outputDirectory(root), EDITOR_DIRECTORY),
     emptyOutDir: true,
     lib: {
-      entry: path.join(root, 'src/components/CodeEditor/runtime.ts'),
+      entry: {
+        [EDITOR_CORE_FILE]: fileURLToPath(import.meta.resolve(EDITOR_CORE_MODULE)),
+        [EDITOR_RUNTIME_FILE]: path.join(root, 'src/components/CodeEditor/runtime.ts'),
+      },
       formats: ['es'],
-      fileName: () => EDITOR_RUNTIME_FILE,
+      fileName: (_format, entry) => entry,
       cssFileName: EDITOR_CSS_NAME,
     },
     license: { fileName: 'editor-LICENSE.md' },

@@ -11,6 +11,7 @@ import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } fr
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { vitestCaches } from './vitest.cache';
 import { themeBootAsset } from './ui-next/themeBootVite';
+import { editorPreloadDependencies } from './packages/kit/scripts/editorAssets';
 import { consentConfig } from './vite.consent';
 
 // if in ESM context
@@ -206,6 +207,7 @@ export default defineConfig({
   build: {
     // Vite resolves outDir against the root, and dist/ is not inside ui-next/.
     outDir: uiNextRoot ? path.resolve(__dirname, buildOutputDirectory) : buildOutputDirectory,
+    ...(uiNextRoot ? { modulePreload: { resolveDependencies: editorPreloadDependencies } } : {}),
     minify: 'esbuild',
     sourcemap: false,
   },

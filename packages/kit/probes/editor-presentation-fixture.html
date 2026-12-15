@@ -38,7 +38,8 @@
         ...Array.from({ length: params.has('late-scroll') ? 100 : 0 }, (_, i) => `  scroll-marker-${i}: ${i}`),
         '',
       ];
-      const original = body.join('\n');
+      const sameStart = params.has('same-start');
+      const original = sameStart ? 'items:\n  - generated:\n      build: 17\n    keep: visible\n' : body.join('\n');
       const viewModes = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Review changes' }];
       const schema = { properties: { metadata: { properties: { managedFields: { items: {
         properties: { operation: { enum: ['Apply', 'Update'] } },
@@ -49,7 +50,10 @@
       let started = performance.now();
       const status = {};
       const observer = new MutationObserver(() => {
-        if (!status.editor && document.querySelector('[data-source] .view-line')) status.editor = performance.now() - started;
+        if (!status.editor && document.querySelector('[data-source] .view-line')) {
+          status.editor = performance.now() - started;
+          status.expanded = document.querySelector('[data-source] .view-lines').textContent.includes('find-me-in-the-fold');
+        }
         if (!status.fold && document.querySelector('[data-source] .inline-folded')) status.fold = performance.now() - started;
       });
       observer.observe(root, { childList: true, subtree: true });
@@ -62,6 +66,7 @@
         const [snap, setSnap] = useState();
         const [open, setOpened] = useState(!params.has('closed'));
         const [unsafeFolds, setUnsafeFolds] = useState(false);
+        const [schemaEnabled, setSchemaEnabled] = useState(!params.has('late-schema'));
         const [layout, setLayout] = useState();
         const [peerOpen, setPeerOpen] = useState(params.has('peer'));
         const [sourceMounted, setSourceMounted] = useState(true);
@@ -79,13 +84,17 @@
           documentKey: 'visit',
           initialFolds: wrap || toolbarPeer || value !== saved.text || ((params.has('late') || params.has('late-scroll')) && !unsafeFolds) ? undefined : [{
             id: 'managed',
-            startLineNumber: params.has('parent') ? managed + 2 : managed,
-            endLineNumber: params.has('inexact') ? last - 1 : last,
+            verified: !params.has('inexact') && !params.has('parent'),
+            startLineNumber: sameStart ? 2 : params.has('parent') ? managed + 2 : managed,
+            endLineNumber: sameStart ? 3 : params.has('inexact') ? last - 1 : last,
           }],
           marks,
         };
-        const input = { uri, value, language: 'yaml', schema, onChange: setValue };
+        const input = { uri, value, language: 'yaml', schema: schemaEnabled ? schema : undefined, onChange: setValue,
+          diagnostics: params.has('late-schema') ? true : undefined };
         window.presentationProbe = {
+          preload: CodeEditor.preload,
+          setSchemaEnabled,
           setView, setMode, setSnap, setUnsafeFolds, setLayout, setPeerOpen, setSourceMounted, setSourceVisibility, status,
           reportDiagnostic() {
             setValue(original);
@@ -144,6 +153,9 @@
           const editor = await until(() => root.querySelector('[data-source] .monaco-editor'), 'the editor');
           const fold = await until(() => editor.querySelector('.view-line:has(.inline-folded)'), 'the initial fold');
           if (!fold.textContent.includes('managedFields:')) throw new Error('Wrong native fold');
+          if (status.expanded || editor.querySelector('.folded-background') || editor.contains(document.activeElement)) {
+            throw new Error('Native source opened expanded, highlighted or focused');
+          }
           await document.fonts.ready;
           const geometry = () => [editor, editor.querySelector('.editor-scrollable'), editor.querySelector('.margin')]
             .map((node) => node.getBoundingClientRect().toJSON());

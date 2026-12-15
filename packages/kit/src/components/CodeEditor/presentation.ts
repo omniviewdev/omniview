@@ -152,6 +152,39 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
   async function initialize(request: PendingFolds) {
     const controller = FoldingController.get(widget);
+    // The language provider is debounced. Seed only parser-confirmed ranges on a fresh
+    // view, before its first render. Never replay them after an early user expansion.
+    const model = controller?.foldingModel;
+    if (controller && model?.regions.length === 0 && widget.getScrollTop() === 0 &&
+      !CommonFindController.get(widget)?.getState().isRevealed) {
+      const selections = widget.getSelections();
+      const count = request.model.getLineCount();
+      const regions = request.folds.filter(({ id, verified, startLineNumber: start, endLineNumber: end }) =>
+        verified && (!initialized.has(id) || carried.has(id)) &&
+        start !== end && knownLines(start, end, count) &&
+        !selections?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end));
+      if (regions.length) {
+        regions.sort((a, b) => a.startLineNumber - b.startLineNumber);
+        // FoldSource.userDefined keeps an exact range when a delayed language provider
+        // reports a larger parent starting on the same line (e.g. a YAML list item).
+        controller.restoreViewState({ collapsedRegions: regions.map(({ startLineNumber, endLineNumber }) =>
+          ({ startLineNumber, endLineNumber, source: 1 })) });
+        for (const fold of regions) {
+          const region = model.getRegionAtLine(fold.startLineNumber);
+          if (region?.isCollapsed && region.startLineNumber === fold.startLineNumber && region.endLineNumber === fold.endLineNumber) {
+            initialized.add(fold.id);
+            carried.delete(fold.id);
+            tracked.set(fold.id, fold);
+            foldView = model;
+          }
+        }
+
+        if (request.folds.every(({ id }) => initialized.has(id) && !carried.has(id))) {
+          return;
+        }
+      }
+    }
+
     let ready = controller?.getFoldingModel();
     while (ready) {
       const folding = await ready;

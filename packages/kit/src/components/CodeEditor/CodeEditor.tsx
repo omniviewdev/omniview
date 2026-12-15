@@ -4,7 +4,7 @@ import { useVisualSource } from '../ResourceGlyph/ResourceGlyph';
 import type { CodeEditorProps } from './editorState';
 import { EditorPlaceholder } from './EditorStatus';
 import { glyphNodeOf } from './glyphNode';
-import { useEditorSurface } from './useEditorSurface';
+import { loadRuntime, useEditorSurface } from './useEditorSurface';
 import styles from './Editor.module.css';
 
 const sourceView: readonly EditorViewOption[] = [{ value: 'source', label: 'Source' }];
@@ -35,6 +35,15 @@ export const CodeEditor = /* @__PURE__ */ Object.assign(
     );
   },
   {
+    /**
+     * Warm the window's shared scripts, styles and theme without starting workers or opening a document.
+     * Call during idle time on a likely editing route, not at plugin registration. Optional; handle rejection.
+     * Opening an editor shares the same in-flight load.
+     */
+    async preload(): Promise<void> {
+      const { primeFont } = await loadRuntime();
+      await primeFont();
+    },
     /** Lets a plugin detect presentation support when the running host supplied this component. */
     supportsPresentation: true as const,
   },

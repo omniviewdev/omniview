@@ -35,10 +35,8 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
 }));
 vi.mock('./platform', () => ({
   models: { acquire: () => vendor.leases[vendor.leases.length - 1] },
-  mountAppearance: (update: (font: Record<string, unknown>) => void) => {
-    update({});
-    return () => undefined;
-  },
+  initialFont: () => ({}),
+  mountAppearance: () => () => undefined,
   sharedOptions: {},
   waitForStyles: async () => undefined,
 }));
