@@ -832,6 +832,10 @@ func estatePerfCheckOracle(ctx context.Context, t testing.TB, f *estatePerfFixtu
 }
 
 func TestHostEstateInventoryColdAuthorizedWindows(t *testing.T) {
+	synctest.Test(t, testEstatePerfColdAuthorizedWindows)
+}
+
+func testEstatePerfColdAuthorizedWindows(t *testing.T) {
 	f := newEstatePerfFixture(t, estatePerfConfig{2, 250, 32, 96})
 	f.openDisk(t, estateBenchDefault().search)
 	ctxA, ownerA, retireA := f.openWindow(t)
@@ -844,6 +848,8 @@ func TestHostEstateInventoryColdAuthorizedWindows(t *testing.T) {
 	f.owners[ownerA], f.owners[ownerB] = routeA, routeB
 	f.owners[ownerPeer] = routeA
 	var revoked atomic.Bool
+	// Let the native start callbacks finish before installing a test policy.
+	synctest.Wait()
 	f.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(owner invocation.Principal, operation string, target invocation.Target) error {
 		if target.Connection != "" && (operation == inventoryAttachOperation || operation == "resource.Enumerate") &&
 			(target.Connection != f.owners[owner] || owner == ownerA && revoked.Load()) {
