@@ -1,9 +1,11 @@
 package menus
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -131,7 +133,7 @@ func submenuRows(t *testing.T, wantLabel string, build func(*application.Menu)) 
 func viewRows(t *testing.T, reload bool) []menuRow {
 	t.Helper()
 	return submenuRows(t, "View", func(menu *application.Menu) {
-		addViewMenu(menu, &application.App{}, nil, reload, newFollower(keymap.New(nil)))
+		addViewMenu(menu, &recordedEvents{}, nil, reload, newFollower(keymap.New(nil)))
 	})
 }
 
@@ -476,4 +478,173 @@ func TestAcceleratorsAndTextAreWrittenAsTheLibraryAndTheMenuTakeThem(t *testing.
 	assert.Equal(t, "Ctrl+Alt+Right", textOf("Control+Alt+ArrowRight"))
 	assert.Equal(t, "Ctrl+Shift+Tab", textOf("Control+Shift+Tab"))
 	assert.Equal(t, "Ctrl+W", textOf("Mod+W"))
+}
+
+// boundKeys is the application's key bindings as the menu leaves them, by accelerator.
+type boundKeys map[string]func(application.Window)
+
+func (k boundKeys) Add(accelerator string, callback func(application.Window)) {
+	k[accelerator] = callback
+}
+
+func (k boundKeys) Remove(accelerator string) {
+	delete(k, accelerator)
+}
+
+// effects is what a click does, as the test sees it: an event every window hears, a call on the focused window, Settings
+// opened. A click runs on a goroutine of its own, so each effect arrives on the channel.
+type effects chan string
+
+func (e effects) Emit(name string, data ...any) bool {
+	e <- strings.TrimSpace(fmt.Sprintln(append([]any{name}, data...)...))
+	return false
+}
+
+// focusedEffects is the focused window: it reports the calls the View menu makes on it.
+type focusedEffects struct {
+	application.Window
+	effects effects
+}
+
+func (w focusedEffects) Reload()      { w.effects <- "Reload" }
+func (w focusedEffects) ForceReload() { w.effects <- "ForceReload" }
+func (w focusedEffects) EmitEvent(name string, _ ...any) bool {
+	w.effects <- "focused " + name
+	return false
+}
+
+// keyMenu builds the File menu of Windows and the development View menu with a follower made with options, which binds
+// what the items show in keys.
+func keyMenu(keys boundKeys, options AppMenuOptions, seen effects) (*application.Menu, *follower) {
+	follow := followerFor(keymap.New(nil), options, keys)
+	menu := application.NewMenu()
+	file := menu.AddSubmenu("File")
+	addSettings(file, follow, windows, func() { seen <- "Settings" })
+	addCommands(file, fileCommands(), seen, windows, follow)
+	addViewMenu(menu, seen, func() application.Window { return focusedEffects{effects: seen} }, true, follow)
+	return menu, follow
+}
+
+// keyRows reads every item of a menu and of its submenus that has an accelerator.
+func keyRows(menu *application.Menu) []menuRow {
+	var rows []menuRow
+	for _, item := range itemsOf(menu) {
+		if !item.IsSubmenu() && item.GetAccelerator() != "" {
+			rows = append(rows, menuRow{Label: item.Label(), Accelerator: item.GetAccelerator()})
+		}
+	}
+	return rows
+}
+
+// receive waits for the n effects of one press.
+func receive(t *testing.T, seen effects, n int) []string {
+	t.Helper()
+	var got []string
+	for len(got) < n {
+		select {
+		case effect := <-seen:
+			got = append(got, effect)
+		case <-time.After(time.Second):
+			t.Fatalf("got %q, want %d effects", got, n)
+		}
+	}
+	return got
+}
+
+// press runs the key binding of an accelerator and returns what it did.
+func press(t *testing.T, keys boundKeys, seen effects, accelerator string) string {
+	t.Helper()
+	callback, ok := keys[accelerator]
+	require.True(t, ok, "no key binding runs %s", accelerator)
+	callback(nil)
+	return receive(t, seen, 1)[0]
+}
+
+// requireBoundAsShown checks that the key bindings are the accelerators the menu shows, no more and no fewer.
+func requireBoundAsShown(t *testing.T, menu *application.Menu, keys boundKeys) {
+	t.Helper()
+	shown := map[string]bool{}
+	for _, row := range keyRows(menu) {
+		shown[row.Accelerator] = true
+	}
+	bound := map[string]bool{}
+	for accelerator := range keys {
+		bound[accelerator] = true
+	}
+	require.Equal(t, shown, bound)
+}
+
+// A frameless window on Windows has no menu bar, and Wails binds an item's accelerator while it builds one: every
+// accelerator the menu shows must then be an application key binding that does what a click on its item does.
+func TestMenuKeysAreBoundWhenNoWindowDrawsTheMenu(t *testing.T) {
+	// What a click does, by the label of each item that has an accelerator on some system.
+	clicks := map[string][]string{
+		"Settings…":              {"Settings"},
+		"Toggle Panel":           {EventCommand + " host.panel.toggle", EventBottomDrawerMinimize},
+		"Toggle Maximized Panel": {EventCommand + " host.panel.maximize"},
+		"New Terminal":           {EventCommand + " host.terminal.new", EventTerminalCreate},
+		"Next Tab":               {EventCommand + " host.tab.next"},
+		"Previous Tab":           {EventCommand + " host.tab.previous"},
+		"Reload":                 {"Reload"},
+		"Force Reload":           {"ForceReload"},
+		"Zoom In":                {"focused " + EventZoomIn},
+		"Zoom Out":               {"focused " + EventZoomOut},
+		"Reset Zoom":             {"focused " + EventZoomReset},
+	}
+	keys := boundKeys{}
+	seen := make(effects, 4)
+	menu, _ := keyMenu(keys, AppMenuOptions{WindowsHaveNoMenuBar: true}, seen)
+	rows := keyRows(menu)
+	require.Contains(t, rows, menuRow{Label: "Settings…", Accelerator: accel("", ",")})
+	requireBoundAsShown(t, menu, keys)
+
+	for _, row := range rows {
+		want, ok := clicks[row.Label]
+		require.True(t, ok, "%s has an accelerator the test does not know", row.Label)
+		keys[row.Accelerator](nil)
+		assert.Equal(t, want, receive(t, seen, len(want)), row.Label)
+	}
+	select {
+	case effect := <-seen:
+		t.Fatalf("a press did more than its click: %q", effect)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A person's new chord moves the key binding with it: the chord the item showed no longer runs it, the one it shows now does,
+// and two items that trade chords in one change each keep the one they took.
+func TestMenuKeysFollowTheKeymapWhenNoWindowDrawsTheMenu(t *testing.T) {
+	keys := boundKeys{}
+	seen := make(effects, 4)
+	menu, follow := keyMenu(keys, AppMenuOptions{WindowsHaveNoMenuBar: true}, seen)
+	settings, forceReload, custom := accel("", ","), accel("Shift", "F"), accel("Alt", "S")
+
+	moved := "Mod+Alt+S"
+	require.True(t, follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved})).changed)
+	assert.NotContains(t, keys, settings, "the chord Settings… gave up still opens it")
+	assert.Equal(t, "Settings", press(t, keys, seen, custom))
+	requireBoundAsShown(t, menu, keys)
+
+	traded, back := "Mod+Shift+F", "Mod+,"
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &traded, "host.window.forceReload": &back}))
+	assert.NotContains(t, keys, custom)
+	assert.Equal(t, "Settings", press(t, keys, seen, forceReload))
+	assert.Equal(t, "ForceReload", press(t, keys, seen, settings))
+	requireBoundAsShown(t, menu, keys)
+
+	follow.update(keymap.New(nil))
+	assert.Equal(t, "Settings", press(t, keys, seen, settings))
+	assert.Equal(t, "ForceReload", press(t, keys, seen, forceReload))
+	requireBoundAsShown(t, menu, keys)
+}
+
+// While the windows' bars bind the accelerators, the menu binds none itself, before or after a change of chord.
+func TestMenuKeysAreLeftToTheMenuBar(t *testing.T) {
+	keys := boundKeys{}
+	_, follow := keyMenu(keys, AppMenuOptions{}, make(effects, 4))
+	assert.Empty(t, keys, "the menu bar binds its keys")
+
+	moved := "Mod+Alt+S"
+	require.True(t, follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved})).changed)
+	assert.Empty(t, keys, "the menu bar binds its keys")
 }
