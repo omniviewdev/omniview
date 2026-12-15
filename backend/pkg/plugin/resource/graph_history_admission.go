@@ -46,8 +46,9 @@ type GraphHistoryAdmission struct {
 	statementTimeout  time.Duration
 	// slots is the pool of the calls that run at once, whoever makes them: [access.CallPool] of them. A call over it waits
 	// for a slot for at most graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work
-	// behind the history's few readers. One principal runs no more than its kind may of them ([access.CallLimit]), so that
-	// one caller that loops does not hold the pool.
+	// behind the history's few readers. One principal runs no more than its kind may of them ([access.CallLimit]), and the
+	// principals that are not the person's own run no more than [access.GuestPool] of them together, so that neither one caller
+	// that loops, nor many pages of a browser that each loop, hold the pool: the person's own windows always have the other half.
 	slots chan struct{}
 	calls *access.Calls
 	// noWait is a wait that is over, kept so that a call allocates none.
@@ -71,8 +72,14 @@ func NewGraphHistoryAdmission(
 		realm: realm, boundary: boundary, validateReference: validateReference,
 		settings: settings, ingest: ingest, clock: graphHistorySystemClock{}, log: log,
 		readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(), noWait: expiredWait(),
+		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(hostWindowsOf(realm)), noWait: expiredWait(),
 	}
+}
+
+// hostWindowsOf is what the realm says of the windows the host created itself, and nil for a realm that cannot say it: no window it admits is then the person's own.
+func hostWindowsOf(realm invocation.ContextScope) invocation.HostWindows {
+	windows, _ := realm.(invocation.HostWindows)
+	return windows
 }
 
 // graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
@@ -294,7 +301,7 @@ func requireHostWindow(ctx context.Context, realm invocation.ContextScope) error
 	if err := requireWindow(ctx); err != nil {
 		return err
 	}
-	if windows, ok := realm.(invocation.HostWindows); !ok || !windows.HostWindow(principalOf(ctx)) {
+	if windows := hostWindowsOf(realm); windows == nil || !windows.HostWindow(principalOf(ctx)) {
 		return resourcev2.NewError("FORBIDDEN", "The history is kept by the host's own windows only.")
 	}
 	return nil

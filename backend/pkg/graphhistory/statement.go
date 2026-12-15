@@ -128,8 +128,11 @@ type statementVia struct {
 //     value: a key is not both a label of a node and one of its withheld_labels.
 //   - The instants of a node and of a relationship of the graph ("valid_from", "valid_to" and the gap that each may carry:
 //     "valid_from_gap", "valid_to_gap") are canonical instants (see "What a statement answers" in the package documentation), a
-//     gap is given only for an instant that is, and it starts at or before the instant it qualifies. An object spells these four
-//     names as written here and no other way.
+//     gap is given only for an instant that is, and it starts at or before the instant it qualifies.
+//   - The names of the members are exact. An object of the envelope names no member twice, and none of the members that the host
+//     reads (see [EnvelopeObject.MisspellsMember]) in another case than this package writes it, by any folding of case, such as
+//     "Graph", "VALID_TO" or an "edges" with a long s: the host decodes a name without regard to case and the window reads it
+//     exactly, and what one checked would not be what the other draws.
 //
 // The text of an error says which rule was broken and nothing of what the envelope holds.
 func (r StatementResult) Validate() error {

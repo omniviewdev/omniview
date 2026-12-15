@@ -698,7 +698,8 @@ func main() {
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
-	// Only a window the realm saw the host create is shown the session of an agent that made an action: a page of a browser, and a session of the audit gateway, are not.
+	// Only a window the realm saw the host create is shown the session of an agent that made an action, in the snapshot it is answered with: a page of a browser, and a session of
+	// the audit gateway, are not. No event carries it: the emit below reaches every window and every socket, whichever subscription the change was built for.
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
 		app.Event.Emit(topic, change)
 	}, activity.WithHostWindows(resourceUIRealm))

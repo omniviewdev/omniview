@@ -331,7 +331,7 @@ func (s *Service) requestCancellation(id string, principal invocation.Principal,
 		state = cancel.actionState
 	}
 	if state == cancellationRequested {
-		r := s.viewRecordLocked(v, principal)
+		r := s.viewRecordLocked(v, principal, asReply)
 		s.mu.Unlock()
 		return r, nil
 	}

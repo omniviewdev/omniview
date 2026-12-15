@@ -252,7 +252,8 @@ func requireNoHandle(t *testing.T, shown map[string]string, handles []string) {
 	}
 }
 
-// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window is shown: the hub shows none, or shows no answer.
+// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window is shown: the hub shows none. The handle of the environment
+// of the call says its connection, and the handle of another environment of the history says nothing, and the statement is answered all the same.
 func TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement(t *testing.T) {
 	f := newFixture(t, false)
 	f.hub.reader = &liar{Reader: f.reader, statement: statementOf(f, func(document map[string]any) {
@@ -265,11 +266,15 @@ func TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement(t *testing.T) {
 
 	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
 
-	answer := string(result.Envelope)
-	if err != nil {
-		answer = err.Error()
+	require.NoError(t, err, "a handle in a row is answered, and never refused")
+	requireNoHandle(t, map[string]string{"the answer to a statement": string(result.Envelope)}, []string{string(f.env), string(f.other)})
+	var envelope struct {
+		Rows [][]json.RawMessage `json:"rows"`
 	}
-	requireNoHandle(t, map[string]string{"the answer to a statement": answer}, []string{string(f.env), string(f.other)})
+	require.NoError(t, json.Unmarshal(result.Envelope, &envelope))
+	require.NotEmpty(t, envelope.Rows)
+	require.GreaterOrEqual(t, len(envelope.Rows[0]), 2)
+	assert.Equal(t, []string{`"c1"`, `""`}, []string{string(envelope.Rows[0][0]), string(envelope.Rows[0][1])}, "the connection for the handle of the call's environment, and nothing for the other")
 }
 
 func TestTheStatementEnvelopeNamesConnectionsAndIsVersionTwo(t *testing.T) {

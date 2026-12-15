@@ -19,7 +19,8 @@ import (
 // The envelope of a statement is named in the caller's terms in one pass over its bytes. It replaced a translation that decoded every object of the envelope into maps of
 // raw members, changed the references and wrote the maps again. That translation is kept here as it was, so that the two are held to the same answer on every envelope these
 // tests make and on every one the fuzzing finds: what the new one writes is the bytes the old one wrote, and what it refuses is what the old one refused, with the one
-// addition that an object that names a member twice, or in two spellings, is refused by the new one wherever the old one chose between the two members at random.
+// addition that the names of the members are exact (see [graphhistory.EnvelopeObject.MisspellsMember]): the new one refuses an object that names a member twice, where the old one
+// chose between the two members at random, and an object that spells the name of a member that the host reads in another case, which the old one read as the name.
 
 // oracleEnvelope is the translation that was replaced. connection names the connection of a reference, as the call did.
 func oracleEnvelope(raw json.RawMessage, connection func(graphhistory.Ref) (string, error)) (json.RawMessage, error) {
@@ -196,35 +197,70 @@ func translationCall() (*call, func(graphhistory.Ref) (string, error)) {
 	return &call{reach: Reach{Locate: locate}}, connection
 }
 
-// hasDuplicateNames reports whether an object of the document, wherever it lies, names a member twice, or in two spellings: two names that are one without regard to case.
-func hasDuplicateNames(raw []byte) bool {
-	walk := nameWalk{decoder: json.NewDecoder(bytes.NewReader(raw)), duplicate: false}
-	walk.value()
-	return walk.duplicate
+// breaksTheNameRule reports whether an object of the document that the translation reads (the envelope, its graph and its meta, their nodes, edges and populations, and the
+// references in them) names a member twice, or names one that the host reads of the object in another case than the seam writes it.
+func breaksTheNameRule(raw []byte) bool {
+	walk := nameWalk{decoder: json.NewDecoder(bytes.NewReader(raw)), broken: false}
+	walk.value(walkObject, graphhistory.EnvelopeRoot)
+	return walk.broken
 }
 
-// nameWalk reads a document token by token, and notes an object that names a member twice.
+// nameWalk reads a document token by token, as the translation reads the objects that it reads, and notes an object that breaks the rule of the names.
 type nameWalk struct {
-	decoder   *json.Decoder
-	duplicate bool
+	decoder *json.Decoder
+	broken  bool
 }
 
-// value reads the next value, and reports whether the document went on to be read.
-func (w *nameWalk) value() bool {
+// walkKind says what the translation reads a member as.
+type walkKind uint8
+
+const (
+	// walkSkipped is a member that the translation copies, whatever it is.
+	walkSkipped walkKind = iota
+	// walkObject is an object, or null, that the translation reads the members of.
+	walkObject
+	// walkList is a list, or null, of such objects.
+	walkList
+)
+
+// walkOf says what the translation reads the member of an object of the role as, and the role of the objects it is.
+func walkOf(role graphhistory.EnvelopeObject, name string) (walkKind, graphhistory.EnvelopeObject) {
+	switch {
+	case role == graphhistory.EnvelopeRoot && name == "graph":
+		return walkObject, graphhistory.EnvelopeGraph
+	case role == graphhistory.EnvelopeRoot && name == "meta":
+		return walkObject, graphhistory.EnvelopeMeta
+	case role == graphhistory.EnvelopeGraph && name == "nodes":
+		return walkList, graphhistory.EnvelopeNode
+	case role == graphhistory.EnvelopeGraph && name == "edges":
+		return walkList, graphhistory.EnvelopeEdge
+	case role == graphhistory.EnvelopeMeta && name == "unobserved":
+		return walkList, graphhistory.EnvelopeRef
+	case role == graphhistory.EnvelopeNode && name == "ref", role == graphhistory.EnvelopeEdge && (name == "src_ref" || name == "dst_ref"):
+		return walkObject, graphhistory.EnvelopeRef
+	}
+	return walkSkipped, role
+}
+
+// value reads the next value as the kind says, and reports whether the document went on to be read.
+func (w *nameWalk) value(kind walkKind, role graphhistory.EnvelopeObject) bool {
 	token, err := w.decoder.Token()
 	if err != nil {
 		return false
 	}
-	switch token {
-	case json.Delim('{'):
-		return w.object()
-	case json.Delim('['):
-		return w.array()
+	switch {
+	case token == json.Delim('{') && kind == walkObject:
+		return w.object(role)
+	case token == json.Delim('[') && kind == walkList:
+		return w.list(role)
+	case token == json.Delim('{') || token == json.Delim('['):
+		return w.skip()
 	}
 	return true
 }
 
-func (w *nameWalk) object() bool {
+// object reads the members of an object that the translation reads, after its opening.
+func (w *nameWalk) object(role graphhistory.EnvelopeObject) bool {
 	var seen []string
 	for w.decoder.More() {
 		token, err := w.decoder.Token()
@@ -232,11 +268,12 @@ func (w *nameWalk) object() bool {
 		if err != nil {
 			return false
 		}
-		if slices.ContainsFunc(seen, func(earlier string) bool { return strings.EqualFold(earlier, name) }) {
-			w.duplicate = true
+		if slices.Contains(seen, name) || role.MisspellsMember([]byte(name)) {
+			w.broken = true
 		}
 		seen = append(seen, name)
-		if !w.value() {
+		kind, inner := walkOf(role, name)
+		if !w.value(kind, inner) {
 			return false
 		}
 	}
@@ -244,14 +281,32 @@ func (w *nameWalk) object() bool {
 	return err == nil
 }
 
-func (w *nameWalk) array() bool {
+// list reads the elements of a list of objects that the translation reads, after its opening.
+func (w *nameWalk) list(role graphhistory.EnvelopeObject) bool {
 	for w.decoder.More() {
-		if !w.value() {
+		if !w.value(walkObject, role) {
 			return false
 		}
 	}
 	_, err := w.decoder.Token()
 	return err == nil
+}
+
+// skip reads what is left of an object or a list that the translation copies, after its opening.
+func (w *nameWalk) skip() bool {
+	for depth := 1; depth > 0; {
+		token, err := w.decoder.Token()
+		if err != nil {
+			return false
+		}
+		switch token {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+	}
+	return true
 }
 
 // requireSameTranslation holds the translation of a document to what the one that was replaced made of it.
@@ -270,7 +325,7 @@ func requireSameTranslation(t testing.TB, raw []byte) {
 		return
 	}
 	if wantErr == nil {
-		require.True(t, hasDuplicateNames(raw), "the translation refused %q, which the one it replaced wrote as %q: %v", shown, want, err)
+		require.True(t, breaksTheNameRule(raw), "the translation refused %q, which the one it replaced wrote as %q: %v", shown, want, err)
 	}
 }
 

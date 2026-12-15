@@ -24,11 +24,9 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err := validatePage(request.Limit, MaxChangeEntries, request.Cursor); err != nil {
 		return Changes{}, err
 	}
-	c, err := h.open(ctx, OperationChanges, principal, request.Target)
-	if err != nil {
-		return Changes{}, err
-	}
-	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To)))
+	c, cursor, err := h.openPage(ctx, OperationChanges, principal, request.Target, request.Cursor, func(f *fields) *fields {
+		return f.target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To))
+	})
 	if err != nil {
 		return Changes{}, err
 	}

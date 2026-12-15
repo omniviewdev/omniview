@@ -26,11 +26,14 @@ const (
 //nolint:gochecknoglobals // A value computed once by the seam's own function, which the tests only read.
 var namespaceDefault = graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "default"}})
 
-// countingReader counts the reads that reach the history, so that a test can say that a call never did.
+// countingReader counts the reads that reach the history, so that a test can say that a call never did. The reads of the data and the asks of Info are counted apart: the hub
+// asks Info of every call that reaches the history, so that a test of how many reads a call makes counts the first, and a test that says a call never reached the history at all
+// counts both.
 type countingReader struct {
 	Reader
 	mu    sync.Mutex
 	reads int
+	infos int
 }
 
 func (r *countingReader) count() {
@@ -39,13 +42,24 @@ func (r *countingReader) count() {
 	r.mu.Unlock()
 }
 
+// readCount is how many reads of data the history was asked for, and none of Info.
 func (r *countingReader) readCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.reads
 }
 
+// callCount is every call that reached the history, Info included.
+func (r *countingReader) callCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads + r.infos
+}
+
 func (r *countingReader) Info(ctx context.Context) (graphhistory.Info, error) {
+	r.mu.Lock()
+	r.infos++
+	r.mu.Unlock()
 	return r.Reader.Info(ctx)
 }
 

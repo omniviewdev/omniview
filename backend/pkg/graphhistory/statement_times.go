@@ -58,15 +58,3 @@ func envelopeInstant(text string) (time.Time, bool) {
 	}
 	return at, true
 }
-
-// misspeltTimeName reports whether a name is one of the four members that hold the instants of a node or a relationship in another
-// spelling than the seam writes it, so that an object that spells one another way is found (see [exactScan.member]). None of the four has a letter that a
-// letter outside ASCII folds to (k and s have one), so that folding ASCII alone decides it.
-func misspeltTimeName(name []byte) bool {
-	for _, member := range [...]string{"valid_from", "valid_to", "valid_from_gap", "valid_to_gap"} {
-		if len(name) == len(member) && string(name) != member && foldsASCII(name, member) {
-			return true
-		}
-	}
-	return false
-}

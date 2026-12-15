@@ -20,11 +20,9 @@ func (h *Hub) History(ctx context.Context, principal invocation.Principal, reque
 	if err := validatePage(request.Limit, MaxHistoryVersions, request.Cursor); err != nil {
 		return HistoryResult{}, err
 	}
-	c, err := h.open(ctx, OperationHistory, principal, request.Target)
-	if err != nil {
-		return HistoryResult{}, err
-	}
-	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).text(string(request.From), string(request.To)))
+	c, cursor, err := h.openPage(ctx, OperationHistory, principal, request.Target, request.Cursor, func(f *fields) *fields {
+		return f.target(&request.Target).text(string(request.From), string(request.To))
+	})
 	if err != nil {
 		return HistoryResult{}, err
 	}

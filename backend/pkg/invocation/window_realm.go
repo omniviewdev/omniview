@@ -44,11 +44,11 @@ type HostWindows interface {
 	HostWindow(Principal) bool
 }
 
-// HostWindow is true for the principal of a window that this realm saw the host create and issued a scope for. It is false for every other principal: the principal of a
-// browser page or of a session of the audit gateway, of a window the realm did not see created, of a window that another realm marked, and the zero principal. It is
-// false for a realm that is nil.
+// HostWindow is true for the principal of a window that this realm saw the host create and issued a scope for, while the window is open. It is false for every other principal:
+// the principal of a browser page or of a session of the audit gateway, of a window the realm did not see created, of a window that another realm marked, of a window that has
+// closed, which a service that kept the principal may still hold, and the zero principal. It is false for a realm that is nil.
 func (r *WindowRealm) HostWindow(principal Principal) bool {
-	return r != nil && principal.kind == KindWindow && principal.window != nil && principal.window.host == r
+	return r != nil && principal.kind == KindWindow && principal.window != nil && principal.window.host == r && principal.checkWindow() == nil
 }
 
 // windowEntry is what the realm holds for one window.

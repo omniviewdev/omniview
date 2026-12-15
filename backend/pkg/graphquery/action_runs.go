@@ -30,15 +30,13 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if err := validateActionRuns(request); err != nil {
 		return ActionRunsResult{}, err
 	}
-	c, err := h.open(ctx, OperationActionRuns, principal, request.Target)
+	c, cursor, err := h.openPage(ctx, OperationActionRuns, principal, request.Target, request.Cursor, func(f *fields) *fields {
+		return f.target(&request.Target).text(string(request.From), string(request.To))
+	})
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
 	reference := *request.Target.Reference
-	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).text(string(request.From), string(request.To)))
-	if err != nil {
-		return ActionRunsResult{}, err
-	}
 	query := graphhistory.ActionRunsQuery{
 		Node: subject(c.reach.Environment, reference), Incarnation: *reference.Incarnation, Allow: c.reach.Allow,
 		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor,

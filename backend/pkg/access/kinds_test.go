@@ -189,7 +189,7 @@ func TestAPluginThatHasNoNameReadsNoConnectionAtAll(t *testing.T) {
 }
 
 func TestTheCountKeepsNothingForAPrincipalThatRunsNoCall(t *testing.T) {
-	calls := NewCalls()
+	calls := NewCalls(nil)
 	principal := invocation.ForAgent("session-1").Principal()
 	release, err := calls.Take(t.Context(), principal, nil)
 	require.NoError(t, err)

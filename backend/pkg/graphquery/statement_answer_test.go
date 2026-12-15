@@ -3,6 +3,7 @@ package graphquery
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +26,13 @@ const (
 	answerOther graphhistory.Environment = "env-ref-2"
 )
 
-// scriptedAnswer is a history that answers a statement with what it was given, and knows the environments it says it holds.
+// scriptedAnswer is a history that answers a statement with what it was given, and knows the environments it says it holds: those it tells a horizon of, and those it tells a usage of
+// and no horizon, as an environment that holds nothing yet.
 type scriptedAnswer struct {
 	Reader
 	result       graphhistory.StatementResult
 	environments []graphhistory.Environment
+	capped       []graphhistory.Environment
 }
 
 func (s scriptedAnswer) Info(context.Context) (graphhistory.Info, error) {
@@ -37,7 +40,11 @@ func (s scriptedAnswer) Info(context.Context) (graphhistory.Info, error) {
 	for i, environment := range s.environments {
 		horizons[i] = graphhistory.Horizon{Environment: environment, HistoryStart: "1"}
 	}
-	return graphhistory.Info{Available: true, Horizons: horizons}, nil
+	usage := make([]graphhistory.EnvironmentUsage, len(s.capped))
+	for i, environment := range s.capped {
+		usage[i] = graphhistory.EnvironmentUsage{Environment: environment, UsedBytes: 0, CapBytes: 1, OverCap: false}
+	}
+	return graphhistory.Info{Available: true, Horizons: horizons, Environments: usage}, nil
 }
 
 func (s scriptedAnswer) Statement(context.Context, graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
@@ -72,17 +79,25 @@ type answerRig struct {
 	principal invocation.Principal
 	broken    *brokenRules
 	located   int
+	// history is the scripted history, which a test may tell more environments of.
+	history *scriptedAnswer
+	// reached are the environments of populations that the reach lets the caller read besides the one it reads through.
+	reached []graphhistory.Environment
 }
 
 // newAnswerRig makes a hub that reaches the pods of the environment answerOwn through the connection c1, over a history that holds the environments, and answers a statement with
 // the result.
 func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environments ...graphhistory.Environment) *answerRig {
 	t.Helper()
-	rig := &answerRig{broken: &brokenRules{}}
+	rig := &answerRig{broken: &brokenRules{}, history: &scriptedAnswer{Reader: nil, result: result, environments: environments, capped: nil}}
 	allow := []graphhistory.Population{{Environment: answerOwn, Type: "pods", Scope: ""}, {Environment: answerOwn, Type: "nodes", Scope: ""}}
 	reach := func(context.Context, invocation.Principal, Target) (Reach, error) {
+		allowed := slices.Clone(allow)
+		for _, environment := range rig.reached {
+			allowed = append(allowed, graphhistory.Population{Environment: environment, Type: "pods", Scope: ""})
+		}
 		return Reach{
-			Environment: answerOwn, Allow: allow,
+			Environment: answerOwn, Allow: allowed,
 			Locate: func(ref graphhistory.Ref) (Location, bool) {
 				rig.located++
 				if ref.Environment != answerOwn {
@@ -93,7 +108,7 @@ func newAnswerRig(t testing.TB, result graphhistory.StatementResult, environment
 		}, nil
 	}
 	rig.hub = New(Config{
-		Reader: scriptedAnswer{Reader: nil, result: result, environments: environments}, Reach: reach, Admit: func(context.Context, string, Location) error { return nil },
+		Reader: rig.history, Reach: reach, Admit: func(context.Context, string, Location) error { return nil },
 		Gate: openGate{}, Depth: func() int { return 2 }, Report: rig.broken,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
@@ -163,33 +178,152 @@ func TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnection(t *test
 	}
 }
 
-func TestARowThatHoldsAnotherEnvironmentOfTheHistoryIsNoAnswer(t *testing.T) {
-	for name, cell := range map[string]string{
-		"a text":        `{"string":"` + string(answerOther) + `"}`,
-		"a bare string": `"` + string(answerOther) + `"`,
-		"an escape":     `{"string":"env\u002dref\u002d2"}`,
-		"in a list":     `{"list":[{"string":"` + string(answerOther) + `"}]}`,
-		"a key":         `{"map":{"` + string(answerOther) + `":{"int":1}}}`,
-		"a document":    `{"json":{"a":"` + string(answerOther) + `"}}`,
+// A cell that holds the handle of another environment that the hub knows is answered with the empty text, and the call is answered: a refusal would tell a window that wrote a
+// handle into its statement, as a literal, that the handle was one. The hub knows an environment from the horizons the history tells of, from the usage it tells of an environment
+// that holds nothing yet, and from the populations the reach lets the caller read.
+func TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText(t *testing.T) {
+	handle := string(answerOther)
+	knowings := map[string]func(rig *answerRig){
+		"a horizon":                           func(rig *answerRig) { rig.history.environments = []graphhistory.Environment{answerOwn, answerOther} },
+		"a usage and no horizon":              func(rig *answerRig) { rig.history.capped = []graphhistory.Environment{answerOther} },
+		"a population the reach lets it read": func(rig *answerRig) { rig.reached = []graphhistory.Environment{answerOther} },
+		"a usage while the call's own is cleared": func(rig *answerRig) {
+			rig.history.environments, rig.history.capped = nil, []graphhistory.Environment{answerOther}
+		},
+	}
+	for name, test := range map[string]struct{ cell, want string }{
+		"a text":        {`{"string":"` + handle + `"}`, `{"string":""}`},
+		"a bare string": {`"` + handle + `"`, `""`},
+		"an escape":     {`{"string":"env\u002dref\u002d2"}`, `{"string":""}`},
+		"in a list":     {`{"list":[{"string":"` + handle + `"},{"string":"web"}]}`, `{"list":[{"string":""},{"string":"web"}]}`},
+		"a key":         {`{"map":{"` + handle + `":{"int":1}}}`, `{"map":{"":{"int":1}}}`},
+		"a document":    {`{"json":{"a":"` + handle + `"}}`, `{"json":{"a":""}}`},
 	} {
-		t.Run(name, func(t *testing.T) {
-			rig := newAnswerRig(t, scriptedStatementOf(`[[`+cell+`]]`, 1), answerOwn, answerOther)
+		for knowing, know := range knowings {
+			t.Run(name+", known by "+knowing, func(t *testing.T) {
+				rig := newAnswerRig(t, scriptedStatementOf(`[[`+test.cell+`]]`, 1), answerOwn)
+				know(rig)
 
-			result, err := rig.statement(0)
+				result, err := rig.statement(0)
+
+				require.NoError(t, err, "a handle in a row is answered, and never refused")
+				var expected []any
+				require.NoError(t, json.Unmarshal([]byte(`[[`+test.want+`]]`), &expected))
+				assert.Equal(t, expected, rowsOf(t, result))
+				assert.NotContains(t, string(result.Envelope), handle, "a window is shown no handle")
+				assert.Empty(t, rig.broken.rules, "a handle in a row is no rule that the history broke")
+			})
+		}
+	}
+	t.Run("both handles in one cell", func(t *testing.T) {
+		rig := newAnswerRig(t, scriptedStatementOf(`[[{"list":[{"string":"`+string(answerOwn)+`"},{"string":"`+handle+`"}]}]]`, 1))
+		rig.history.environments = []graphhistory.Environment{answerOther}
+
+		result, err := rig.statement(0)
+
+		require.NoError(t, err)
+		assert.JSONEq(t, `[[{"list":[{"string":"c1"},{"string":""}]}]]`, mustMarshal(t, rowsOf(t, result)))
+	})
+	t.Run("an environment that none of these says is none that the hub can know", func(t *testing.T) {
+		rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+handle+`"}]]`, 1), answerOwn)
+
+		result, err := rig.statement(0)
+
+		require.NoError(t, err)
+		assert.Equal(t, []any{[]any{map[string]any{"string": handle}}}, rowsOf(t, result))
+	})
+}
+
+func mustMarshal(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+// The environment of the call is known to the hub from its reach, whatever the history tells of it: an environment that a clearing has taken the horizon of is still the one a cell
+// that holds its handle says the connection for.
+func TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnectionWhateverTheHistoryTellsOfIt(t *testing.T) {
+	rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+string(answerOwn)+`"}]]`, 1))
+
+	result, err := rig.statement(0)
+
+	require.NoError(t, err)
+	assert.Equal(t, []any{[]any{map[string]any{"string": "c1"}}}, rowsOf(t, result))
+}
+
+// The names of the members of an envelope are exact. The host decodes the envelope with encoding/json, which matches a name to a field without regard to case, and a window reads a
+// name as it is written: an object that spells the name of a member the host reads in another case, as "Graph", "GRAPH", an "edges" with a long s, "VALID_TO" or a second "KIND" in
+// a via, is read as two things, and is no answer. Each of the documents is an answer when the member is spelt as the seam spells it.
+func TestAnEnvelopeThatSpellsAMemberTheHostReadsInAnotherCaseIsNoAnswer(t *testing.T) {
+	const (
+		ref     = `{"env":"env-ref-1","kind":"pods","scope":"namespace=shop","name":"web-1"}`
+		instant = `"2026-11-17T02:14:00.000000Z"`
+		via     = `{"kind":"k","value":"v","rule":"r","strength":"strong"`
+		columns = `"columns":[]`
+		rows    = `"rows":[]`
+		graph   = `"graph":{"nodes":[],"edges":[]}`
+		meta    = `"meta":{}`
+	)
+	// whole is an envelope of the members it is given, which hold the name that a test spells in the place of MEMBER.
+	whole := func(members ...string) func(string) json.RawMessage {
+		return func(member string) json.RawMessage {
+			return json.RawMessage(strings.ReplaceAll(`{"version":1,`+strings.Join(members, ",")+`}`, "MEMBER", member))
+		}
+	}
+	graphNamed := whole(columns, rows, `"MEMBER":{"nodes":[{"ref":`+ref+`}],"edges":[]}`, meta)
+	edgesNamed := whole(columns, rows, `"graph":{"nodes":[],"MEMBER":[{"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta)
+	for _, test := range []struct {
+		name     string
+		document func(member string) json.RawMessage
+		// member is a spelling that the host reads as a name that it reads, and fine is one that it does not.
+		member, fine string
+		// translated says that the translation reads the object that holds the member, and so refuses it when nothing has checked the envelope before it.
+		translated bool
+	}{
+		{`a graph spelt "Graph"`, graphNamed, "Graph", "graph", true},
+		{`a graph spelt "GRAPH"`, graphNamed, "GRAPH", "graph", true},
+		{`the edges of a graph spelt with a long s`, edgesNamed, "edge\u017f", "edges", true},
+		{`the edges of a graph spelt with the escape of a long s`, edgesNamed, `edge\u017f`, "edges", true},
+		{`an instant of a node spelt "VALID_TO"`, whole(columns, rows, `"graph":{"nodes":[{"ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}],"edges":[]}`, meta), "VALID_TO", "valid_to", true},
+		{`an instant of an edge spelt "Valid_From_Gap"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"src_ref":`+ref+`,"dst_ref":`+ref+`,"valid_from":`+instant+`,"MEMBER":`+instant+`}]}`, meta), "Valid_From_Gap", "valid_from_gap", true},
+		{`the end of an edge spelt "SRC_REF"`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"MEMBER":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "SRC_REF", "src_ref", true},
+		{`a member of a reference spelt with the sign of the kelvin`, whole(columns, rows, `"graph":{"nodes":[{"ref":{"env":"env-ref-1","MEMBER":"pods","scope":"","name":"a"}}],"edges":[]}`, meta), "\u212aind", "kind", true},
+		{`the populations that were not observed`, whole(columns, rows, graph, `"meta":{"MEMBER":[]}`), "Unobserved", "unobserved", true},
+		{`the rows`, whole(columns, `"MEMBER":[]`, graph, meta), "ROWS", "rows", true},
+		{`the version`, whole(columns, rows, graph, meta, `"MEMBER":1`), "Version", "level", true},
+		{`a second "KIND" in a via`, whole(columns, rows, `"graph":{"nodes":[],"edges":[{"sense":"forward","via":`+via+`,"MEMBER":"x"},"src_ref":`+ref+`,"dst_ref":`+ref+`}]}`, meta), "KIND", "extra", false},
+		{`a column named in another case`, whole(`"columns":[{"name":"n","type":"node","MEMBER":"x"}]`, rows, graph, meta), "NAME", "extra", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			shown := func(member string) (*answerRig, StatementResult, error) {
+				answer := scriptedStatementOf("[]", 0)
+				answer.Envelope = test.document(member)
+				rig := newAnswerRig(t, answer, answerOwn)
+				result, err := rig.statement(0)
+				return rig, result, err
+			}
+			_, _, err := shown(test.fine)
+			require.NoError(t, err, "the answer that spells the member as the seam does is shown")
+
+			rig, result, err := shown(test.member)
 
 			require.Error(t, err)
 			assert.Equal(t, "INTERNAL", codeOf(err))
 			assert.Empty(t, result.Envelope)
-			assert.NotContains(t, err.Error(), string(answerOther))
+			assert.Len(t, rig.broken.rules, 1, "the host is told that the history broke a rule")
+			if test.translated {
+				c, _ := translationCall()
+				_, err = c.envelopeOf(test.document(test.fine))
+				require.NoError(t, err, "the translation writes the envelope that spells the member as the seam does")
+
+				_, err = c.envelopeOf(test.document(test.member))
+
+				require.Error(t, err, "the translation refuses a member it reads in another case, whatever checked the envelope before it")
+				assert.Equal(t, "INTERNAL", codeOf(err))
+			}
 		})
 	}
-	t.Run("an environment the history does not say it holds is none that the hub can know", func(t *testing.T) {
-		rig := newAnswerRig(t, scriptedStatementOf(`[[{"string":"`+string(answerOther)+`"}]]`, 1), answerOwn)
-
-		_, err := rig.statement(0)
-
-		require.NoError(t, err)
-	})
 }
 
 func TestTheRowsOfAnAnswerAreHeldToTheBoundOfTheRequestAtTheSmallestInputThatCrossesIt(t *testing.T) {

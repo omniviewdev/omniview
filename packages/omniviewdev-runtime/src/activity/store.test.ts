@@ -366,6 +366,48 @@ describe('revisioned activity read model', () => {
     expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
   });
 
+  it('keeps the label of an agent session that a snapshot gave when a change arrives without it', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({
+      revision: 1,
+      records: [{ ...record('agent-task', 1), actor: { kind: 'agent', sessionLabel: '1234abcd' } }],
+    });
+
+    store.applyChange({
+      revision: 2,
+      records: [{ ...record('agent-task', 2, 'succeeded'), actor: { kind: 'agent' } }],
+    });
+
+    expect(store.getSnapshot().records.map((item) => [item.revision, item.actor])).toEqual([
+      [2, { kind: 'agent', sessionLabel: '1234abcd' }],
+    ]);
+  });
+
+  it('takes the label of an agent session from a snapshot at the revision of a record that came without one', () => {
+    const store = new ActivityStore();
+    store.applyChange({ revision: 3, records: [{ ...record('agent-task', 3), actor: { kind: 'agent' } }] });
+    expect(store.getSnapshot().records[0]?.actor).toEqual({ kind: 'agent' });
+
+    store.applySnapshot({
+      revision: 3,
+      records: [{ ...record('agent-task', 3), actor: { kind: 'agent', sessionLabel: '1234abcd' } }],
+    });
+
+    expect(store.getSnapshot().records[0]?.actor).toEqual({ kind: 'agent', sessionLabel: '1234abcd' });
+  });
+
+  it('shows no label for a session that no frame gave one for', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({ revision: 1, records: [{ ...record('agent-task', 1), actor: { kind: 'agent' } }] });
+    store.applyChange({ revision: 2, records: [{ ...record('agent-task', 2, 'succeeded'), actor: { kind: 'agent' } }] });
+    store.applyChange({ revision: 3, records: [{ ...record('other-task', 3), actor: { kind: 'agent', sessionLabel: '1234abcd' } }] });
+
+    expect(store.getSnapshot().records.map((item) => [item.id, item.actor])).toEqual([
+      ['agent-task', { kind: 'agent' }],
+      ['other-task', { kind: 'agent', sessionLabel: '1234abcd' }],
+    ]);
+  });
+
   it('publishes one coherent view for a batch with both records and removals', () => {
     const store = new ActivityStore();
     store.applyRecord(record('removed', 1));

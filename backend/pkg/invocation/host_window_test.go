@@ -36,6 +36,23 @@ func TestOnlyAWindowTheRealmSawTheHostCreateIsAHostWindowOfThatRealm(t *testing.
 	require.False(t, (*WindowRealm)(nil).HostWindow(desktop.ScopeForWindow(created).Principal()), "no realm says nothing of a principal")
 }
 
+// The realm says a window is the host's while it is open. A service may keep the principal of a window after the window closes (the activity list keeps one for each of its
+// subscriptions), and the principal of a window that has closed is no window of the host: what a service decides by the answer is decided for a window that is there.
+func TestAHostWindowThatHasClosedIsNoHostWindowAnyMore(t *testing.T) {
+	var create func(application.Window)
+	realm := NewWindowRealm(nil, WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
+	open, closing := &realmWindow{id: 1}, &realmWindow{id: 2}
+	create(open)
+	create(closing)
+	kept, other := realm.ScopeForWindow(closing).Principal(), realm.ScopeForWindow(open).Principal()
+	require.True(t, realm.HostWindow(kept), "the window is open")
+
+	closing.onClose(nil)
+
+	require.False(t, realm.HostWindow(kept), "the principal that a service kept is the one of a window that closed")
+	require.True(t, realm.HostWindow(other), "and the window that is still open is the host's")
+}
+
 // The marker belongs to the realm that issued it: a realm that is made elsewhere with a creation hook marks windows of its own, and the principal of one of them is
 // a host window of that realm and of no other. The services of the graph ask the realm they were built with, so that it cannot be made to accept what another issued.
 func TestAHostWindowIsOneOfTheRealmThatIssuedItAndOfNoOther(t *testing.T) {

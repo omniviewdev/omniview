@@ -2,6 +2,7 @@ package activity
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -58,15 +59,19 @@ func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	user, err := s.BeginUserActionTask(owner, taskSpec("Update"))
 	require.NoError(t, err)
 
-	want := map[string]*Actor{
+	// An event is heard by every window and socket, whichever subscription it was built for: it names the kind of the actor and no session label. The replies to the host's
+	// own window (the record that a presentation control returns, a snapshot, the end of an attachment and a subscription) name the label besides.
+	events := map[string]*Actor{
 		renderer.ID: nil,
 		plugin.ID:   nil,
 		native.ID:   nil,
-		agent.ID:    {Kind: "agent", SessionLabel: "22222222"},
+		agent.ID:    {Kind: "agent", SessionLabel: ""},
 		user.ID:     {Kind: "you", SessionLabel: ""},
 	}
-	require.Len(t, emitted, len(want))
-	for id, actor := range want {
+	want := maps.Clone(events)
+	want[agent.ID] = &Actor{Kind: "agent", SessionLabel: "22222222"}
+	require.Len(t, emitted, len(events))
+	for id, actor := range events {
 		require.Contains(t, emitted, id)
 		require.Equal(t, actor, emitted[id].Actor)
 	}
@@ -94,9 +99,11 @@ func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	require.Equal(t, actorTestSession, reopened.state.Records[agent.ID].Actor.SessionID)
 }
 
-// The label of an agent session is shown to a window the host created itself, and to no other viewer: a page of a browser and a session of the audit gateway read the
-// same records, and with the label and the identifier of a run of an action they could tell which session acted on which resource. A window that another realm marked
-// is not the host's, and a viewer that no window made is shown none. The kind of the actor is shown to every viewer, in a snapshot and in a change alike.
+// The label of an agent session is shown to a window the host created itself, in what it is answered, and to no other viewer: a page of a browser and a session of the audit
+// gateway read the same records, and with the label and the identifier of a run of an action they could tell which session acted on which resource. A window that another realm
+// marked is not the host's, and a viewer that no window made is shown none. The kind of the actor is shown to every viewer, in a snapshot and in a change alike. A change is an
+// event, which the application's emit delivers to every window and every socket whichever subscription it was built for, and no event carries the label, not even the one that
+// is built for a window of the host: a window of the host reads it in a snapshot.
 func TestOnlyAHostWindowIsShownTheSessionLabelOfAnAgent(t *testing.T) {
 	s, root := testService(t)
 	realm, _, host := hostRealm(t, 1)
@@ -137,7 +144,11 @@ func TestOnlyAHostWindowIsShownTheSessionLabelOfAnAgent(t *testing.T) {
 		changed := changes[topics[name]]
 		require.Len(t, changed.Records, 1, name)
 		require.Equal(t, "agent", changed.Records[0].Actor.Kind, name)
-		require.Equal(t, viewer.label, changed.Records[0].Actor.SessionLabel, "%s: what a change shows", name)
+		require.Empty(t, changed.Records[0].Actor.SessionLabel, "%s: a change shows the label to no viewer", name)
+		wire, marshalErr := json.Marshal(changed)
+		require.NoError(t, marshalErr)
+		require.NotContains(t, string(wire), actorTestSession[:8], "%s: the session is named nowhere in what the emit delivers", name)
+		require.NotContains(t, string(wire), "sessionLabel", name)
 	}
 
 	bare, err := NewService(root, nil)

@@ -117,8 +117,10 @@ type call struct {
 	located   map[graphhistory.Ref]Resource
 	// bound is what the cursors of the read are bound to, set by a read that pages when it opens the cursor it was sent.
 	bound binding
-	// horizons are the environments the history held when the call began, which a statement holds its rows to: no handle of one is shown.
+	// horizons and usage are what the history told of its environments when the call began (see [graphhistory.Info]): an environment that holds nothing yet has a usage and no
+	// horizon, and one that is being cleared has neither. A statement holds its rows to the handles of them, with those of the environments the reach names: no handle of one is shown.
 	horizons []graphhistory.Horizon
+	usage    []graphhistory.EnvironmentUsage
 	// maxRows is what the request of a statement bounds the rows to, as it was written: zero is the default.
 	maxRows int
 	// connections are the connections of the caller that observe what the history returned, named once for each type of each environment of an answer.
@@ -141,7 +143,7 @@ func owned(ctx context.Context, principal invocation.Principal) error {
 func (h *Hub) begin(operation string, principal invocation.Principal, target Target) *call {
 	return &call{
 		hub: h, operation: operation, principal: principal, target: target, reach: Reach{Environment: "", Allow: nil, Locate: nil}, located: nil, bound: binding{},
-		horizons: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
+		horizons: nil, usage: nil, maxRows: 0, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
 }
 
@@ -173,41 +175,67 @@ func (h *Hub) Words(ctx context.Context, operation string, err error) error {
 }
 
 // available says whether the history can serve the connection of a call: the history must be on, it must be open, and recording must be on for a connection the
-// call names. Info says the same, so a window that asked first is never refused. A history that is off is not asked anything, so that its files are left alone. It returns the
-// environments the history holds.
-func (h *Hub) available(ctx context.Context, target Target) ([]graphhistory.Horizon, error) {
+// call names. Info says the same, so a window that asked first is never refused. A history that is off is not asked anything, so that its files are left alone. It returns what the
+// history said of itself.
+func (h *Hub) available(ctx context.Context, target Target) (graphhistory.Info, error) {
 	if !h.gate.Active() {
-		return nil, graphhistory.Unavailable(graphhistory.ReasonOff)
+		return graphhistory.Info{}, graphhistory.Unavailable(graphhistory.ReasonOff)
 	}
 	info, err := h.reader.Info(ctx)
 	if err != nil {
-		return nil, err
+		return graphhistory.Info{}, err
 	}
 	if !info.Available {
-		return nil, graphhistory.Unavailable(info.Reason)
+		return graphhistory.Info{}, graphhistory.Unavailable(info.Reason)
 	}
 	if target.Route.Connection != "" && !h.gate.Enabled(target.PluginID, target.Route.Connection) {
-		return nil, graphhistory.Unavailable(graphhistory.ReasonOff)
+		return graphhistory.Info{}, graphhistory.Unavailable(graphhistory.ReasonOff)
 	}
-	return info.Horizons, nil
+	return info, nil
 }
 
-// open starts a read that reaches the history: the history must be able to serve the connection, and the reach of the call is computed and checked before the
-// history is asked anything.
+// open starts a read that reaches the history and pages through nothing: the call must be the caller's, the history must be able to serve the connection, and the reach of
+// the call is computed and checked before the history is asked anything.
 func (h *Hub) open(ctx context.Context, operation string, principal invocation.Principal, target Target) (*call, error) {
 	if err := owned(ctx, principal); err != nil {
 		return nil, err
 	}
 	c := h.begin(operation, principal, target)
-	horizons, err := h.available(ctx, target)
-	if err != nil {
-		return nil, c.words(ctx, err)
-	}
-	c.horizons = horizons
-	if err = c.reachOf(ctx); err != nil {
+	if err := c.reachable(ctx); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// openPage is open for a read that pages. The cursor a window sends is opened first, right after the call is known to be the caller's and before the history is asked or
+// the reach is computed for anything: the cursor is bound to the caller, the operation and the request, none of which needs the reach, so that a cursor that was forged, or
+// that another caller, another read or another request was given, costs no read of the seam, not even its Info, and no computation of the host. It returns the call and the
+// cursor of the seam to continue from, empty for a first page. bind adds the fields of the request that the cursors of the read are bound to.
+func (h *Hub) openPage(
+	ctx context.Context, operation string, principal invocation.Principal, target Target, sealed string, bind func(*fields) *fields,
+) (*call, string, error) {
+	if err := owned(ctx, principal); err != nil {
+		return nil, "", err
+	}
+	c := h.begin(operation, principal, target)
+	cursor, err := c.continues(sealed, bind)
+	if err != nil {
+		return nil, "", err
+	}
+	if err = c.reachable(ctx); err != nil {
+		return nil, "", err
+	}
+	return c, cursor, nil
+}
+
+// reachable says that the history can serve the connection of the call and what the caller may read of it, and keeps both in the call, with the environments the history told of.
+func (c *call) reachable(ctx context.Context) error {
+	info, err := c.hub.available(ctx, c.target)
+	if err != nil {
+		return c.words(ctx, err)
+	}
+	c.horizons, c.usage = info.Horizons, info.Environments
+	return c.reachOf(ctx)
 }
 
 // reachOf computes the reach of a call, and checks the allow list it returns. A call about a resource is about one the caller may read: a resource of a type or a

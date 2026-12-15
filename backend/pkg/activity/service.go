@@ -424,7 +424,7 @@ func (s *Service) commitViewLocked(v storedRecord, principal invocation.Principa
 		return Record{}, err
 	}
 	v.Record = r
-	return s.viewRecordLocked(v, principal), nil
+	return s.viewRecordLocked(v, principal, asReply), nil
 }
 
 var errActivityRevisionExhausted = errors.New("activity revision exhausted")
@@ -505,7 +505,7 @@ func (s *Service) snapshotLocked(principal invocation.Principal) Snapshot {
 	sortActivityTimes(order)
 	out := Snapshot{Revision: s.state.Revision, Records: make([]Record, 0, len(order))}
 	for _, entry := range order {
-		out.Records = append(out.Records, s.viewRecordLocked(s.state.Records[entry.id], principal))
+		out.Records = append(out.Records, s.viewRecordLocked(s.state.Records[entry.id], principal, asReply))
 	}
 	return out
 }

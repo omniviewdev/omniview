@@ -204,7 +204,7 @@ func TestACursorIsRefusedForAnotherCallerAnotherKindAnotherReadAnotherRequestAnd
 					refusals["another read: "+other.name] = func() error { _, err := other.read(f, f.ctx, f.principal, cursor, false); return err }
 				}
 			}
-			reads := f.reader.readCount()
+			calls, computed := f.reader.callCount(), f.reaches
 
 			words := make(map[string]bool)
 			for name, refuse := range refusals {
@@ -215,7 +215,8 @@ func TestACursorIsRefusedForAnotherCallerAnotherKindAnotherReadAnotherRequestAnd
 			}
 
 			assert.Len(t, words, 1, "whether it was forged or another caller's, the words of the refusal are the same")
-			assert.Equal(t, reads, f.reader.readCount(), "and the history is never asked for what the hub did not give")
+			assert.Equal(t, calls, f.reader.callCount(), "a cursor that does not open costs no call of the history of any kind, Info included")
+			assert.Equal(t, computed, f.reaches, "and no computation of what the caller may read")
 		})
 	}
 }

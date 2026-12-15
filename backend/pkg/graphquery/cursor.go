@@ -91,10 +91,10 @@ func (k cursors) open(sealed string, bound *binding) (string, bool) {
 // refusedCursor is the answer to a cursor that does not open, whatever the reason.
 func refusedCursor() error { return Invalid("The cursor is not one this call gave.") }
 
-// continues opens the cursor of a page that continues an answer, for the request that the fields name, and binds every cursor the read gives to the same request.
-// The cursor of a first page is empty, and opens to the empty cursor.
-func (c *call) continues(sealed string, request *fields) (string, error) {
-	c.bound = request.digest()
+// continues opens the cursor of a page that continues an answer, for the caller, the operation and the request that bind names, and binds every cursor the read gives to
+// the same. The cursor of a first page is empty, and opens to the empty cursor.
+func (c *call) continues(sealed string, bind func(*fields) *fields) (string, error) {
+	c.bound = bind(c.request()).digest()
 	if sealed == "" {
 		return "", nil
 	}

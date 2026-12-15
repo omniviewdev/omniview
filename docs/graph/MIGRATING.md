@@ -254,6 +254,15 @@ There is no alias and no second reader: every caller moved.
   connection that was asked about, and no environment handle reaches a window.
 - The statement envelope is version 2: `env` is replaced by `connection` in a node's `ref`, an edge's `src_ref` and `dst_ref` and in `meta.unobserved`. There is no reader of
   version 1; a window rejects a version it does not know.
+- The names of the members of the envelope are exact. `encoding/json`, which the host decodes the envelope with, matches a name without regard to case (and by Unicode folding: a
+  long s is an s, the sign of the kelvin a k), and a window reads a name as written. An implementation of the seam writes every member that the host reads under the name this
+  package gives it, and `StatementResult.Validate` refuses an envelope whose object names a member twice, or names one that the host reads in another case (`"Graph"`, `"VALID_TO"`,
+  a second `"KIND"` in a `via`, an `"edges"` with a long s): `graphhistory.EnvelopeObject.MisspellsMember` is the one rule, and the hub's translation applies it to the objects it
+  reads. A name that the host does not read (`id`, `attrs`) may be spelt as the implementation likes, and the keys of a label stay data.
+- A cell of a row of a statement that holds the handle of the environment of the call says the connection, and one that holds the handle of any other environment that the hub knows
+  (the reach, the horizons and the usage that `Info` tells of) says the empty text, and the statement is answered: the hub never refuses a row for a handle, which would tell a window
+  that wrote a literal into its statement that it had guessed one. The hub cannot know a text that an expression builds from a handle, so the statement language must not give an
+  expression `env` as a string (`DECISIONS.md`, owned by G4).
 - A read of versions is bounded by `MaxHistoryVersions` of `backend/pkg/graphquery/limits.go`, which is 1000: the host's own bound was 500, so a read that asked for more than
   500 versions now gets up to 1000.
 - A statement over a remote window stays denied; `GraphQueryService.ActionRuns` is allowed to a remote window as the list without the session labels and the parameter
@@ -264,19 +273,25 @@ There is no alias and no second reader: every caller moved.
   session of the audit gateway and every window of a realm without that hook (the server build) never carry it. Every method of `GraphHistoryAdminService` requires it of the
   realm of the admission, and `ActionRuns` shows a session label and a parameter hash only to such a window that the transport authenticated for the call
   (`AuthenticatedWindows.CallerCurrent`). `AdmitCaller` no longer decides either. History maintenance is therefore not offered to a window of the server build.
-- The activity list shows the label of an agent session (`Actor.sessionLabel`) only to a window of that realm: `activity.NewService(root, emit, activity.WithHostWindows(realm))`.
+- The activity list shows the label of an agent session (`Actor.sessionLabel`) only to a window of that realm: `activity.NewService(root, emit, activity.WithHostWindows(realm))`,
+  and only in a reply to that window's own call (a snapshot, an attachment, a subscription, the record that a presentation control or a stop returns). No event carries it: an
+  event reaches every window and every socket whichever subscription it was built for, so the label of a session that began after a window read its snapshot shows in that window
+  once it reads the next one. `(*WindowRealm).HostWindow` says false once the window has closed, so that a principal that a service kept does not outlive its window.
   A page of a browser and a session of the audit gateway read the records without the label (the kind of the actor is still shown), and so cannot join the identifier of a run
   to the session that made it. For the same reason `GraphQueryService.ActionRuns` names a run for a caller that is not shown the whole of it by a keyed digest of its identifier
   (`ActionRun.runID`), the same for the same run in every read of the process: a row key, and no record's identifier.
 - Every cursor a window is given is the hub's own: `graphquery` seals each cursor of the seam (AES-GCM, a key that is random for the process) for the caller, the read and the request
   it continues, and opens each it is sent. A cursor that does not open, because it was forged, or is another caller's, another read's or another request's, is refused as
-  `INVALID_REQUEST`, in the same words. A cursor is no longer the seam's text, and holds no environment handle; `graphquery.MaxCursorBytes` is the longest sealed cursor, 2,939
+  `INVALID_REQUEST`, in the same words, before the history is asked anything: a cursor that does not open costs no read of the seam, `Info` included, and no computation of the reach.
+  A cursor is no longer the seam's text, and holds no environment handle; `graphquery.MaxCursorBytes` is the longest sealed cursor, 2,939
   bytes, where it was the seam's 2,176. A cursor of the seam is not a cursor of the hub: none survives a restart.
 - A read of the hub names the principal it is made for, and it must be the caller that admitted the call (`FORBIDDEN` otherwise): the reach is computed from the call, so the
   two cannot differ. `Hub.Words` answers the end of a call with the bare error of the context.
 - The shared admission of the graph services admits the target of a call before it takes a slot, and holds each principal to the calls its kind may run at once of the
-  16 slots (a person's window 8, a plugin's UI or a plugin 4, an agent 2): the numbers of `backend/pkg/access` (`CallLimit`), which the admission counts itself in
-  `graph_history_places.go` until the services stand on that package (G2 PR 2 replaces the file).
+  16 slots (a person's window 8, a plugin's UI or a plugin 4, an agent 2): the numbers of `backend/pkg/access` (`CallLimit`), which `access.Calls` counts. Each page of a browser is a
+  principal of its own, so the principals that are not the person's own, which are every one but the host and a window the host created itself, run `access.GuestPool` (8) of
+  the 16 together, and the person's windows always have the other half. `access.NewCalls(hosts)` takes the realm that says which windows the host created, and counts every
+  window as a guest for a nil one.
 - The agent's `related` tool still returns the content of the resources it names as it did, and is not changed by the hub: what it returns is for G7 / AC1.
 - The limits that the live graph, the settings, the request validation of the observation and the agent's tool held for themselves are the table of `graphquery/limits.go`:
   `graph.MaxResultItems` → `graphquery.MaxRelated`; `maxSubgraphDepth`, `maxDependencyTreeDepth`, `maxGraphHistoryDepth` and the literal 5 → `graphquery.MaxNeighbourhoodDepth`;

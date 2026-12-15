@@ -22,16 +22,14 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if err != nil {
 		return Matches{}, err
 	}
-	c, err := h.open(ctx, OperationFind, principal, request.Target)
+	c, cursor, err := h.openPage(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
+		return f.target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved)
+	})
 	if err != nil {
 		return Matches{}, err
 	}
 	if !reaches(c.reach, unit) {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
-	}
-	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved))
-	if err != nil {
-		return Matches{}, err
 	}
 	asked := graphhistory.FindQuery{
 		Environment: c.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,

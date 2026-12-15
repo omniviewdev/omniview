@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,23 +15,41 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 )
 
-// The scan of an envelope that refuses a member named twice reads the envelope once, and copies none of it. It replaced a reading that decoded every object of the
-// envelope again at each level it lay in, and copied every member it found. The reading that was replaced is kept here, as it was, so that the two are held to the
-// same verdict on every document that these tests make, and on every one that the fuzzing finds: nothing the host accepted before is refused now, and nothing it refused
-// is accepted. The words of the refusal are the same too, as far as a document breaks one rule: the order of two rules that one document breaks is the order it is written in.
+// The scan of an envelope that holds the names of its members exact reads the envelope once, and copies none of it. It replaced a reading that decoded every object of the
+// envelope again at each level it lay in, and copied every member it found. That reading is kept here, in the rule that the scan holds now, so that the two are held to the
+// same verdict on every document that these tests make, and on every one that the fuzzing finds: an envelope is refused when an object of it that the host reads names a member twice,
+// or names a member that the host reads in another case than the seam writes it. The words of the refusal are the same too, as far as a document breaks one rule: the order of
+// two rules that one document breaks is the order it is written in.
+//
+// The names that the host reads of each object are written out here once more, from the fields of the structs it decodes the envelope into, and not taken from the scan.
 
 // oracleBroken is answerBroken, as the reading that was replaced told it.
 func oracleBroken(rule string) error {
 	return fmt.Errorf("%w: %s", graphhistory.ErrStatementAnswer, rule)
 }
 
-// oracleExactEnvelope is exactEnvelope as it was: it refuses an envelope that names a member of an object the host reads twice or in two spellings.
+// The names of the members that the host reads, of each object of the envelope.
+//
+//nolint:gochecknoglobals // Lists of names that nothing writes.
+var (
+	oracleRootNames   = []string{"version", "columns", "rows", "graph", "meta"}
+	oracleColumnNames = []string{"name", "type"}
+	oracleGraphNames  = []string{"nodes", "edges"}
+	oracleMetaNames   = []string{"unobserved"}
+	oracleInstants    = []string{"valid_from", "valid_to", "valid_from_gap", "valid_to_gap"}
+	oracleNodeNames   = append([]string{"ref", "labels", "withheld_labels"}, oracleInstants...)
+	oracleEdgeNames   = append([]string{"label", "inverse", "sense", "via", "src_ref", "dst_ref"}, oracleInstants...)
+	oracleRefNames    = []string{"env", "kind", "scope", "name"}
+	oracleViaNames    = []string{"kind", "value", "rule", "strength"}
+)
+
+// oracleExactEnvelope refuses an envelope that names a member of an object the host reads twice, or in another case than the seam writes it.
 func oracleExactEnvelope(raw json.RawMessage) error {
-	root, err := oracleMembers(raw)
+	root, err := oracleMembers(raw, oracleRootNames)
 	if err != nil {
 		return err
 	}
-	if err = oracleObjects(root["columns"]); err != nil {
+	if err = oracleObjects(root["columns"], oracleColumnNames); err != nil {
 		return err
 	}
 	if err = oracleGraph(root["graph"]); err != nil {
@@ -43,17 +62,20 @@ func oracleGraph(raw json.RawMessage) error {
 	if oracleAbsent(raw) {
 		return nil
 	}
-	members, err := oracleMembers(raw)
+	members, err := oracleMembers(raw, oracleGraphNames)
 	if err != nil {
 		return err
 	}
-	for _, list := range [...]string{"nodes", "edges"} {
-		items, listErr := oracleList(members[list])
+	for _, list := range [...]struct {
+		name string
+		edge bool
+	}{{"nodes", false}, {"edges", true}} {
+		items, listErr := oracleList(members[list.name])
 		if listErr != nil {
 			return listErr
 		}
 		for _, item := range items {
-			if err = oracleResource(item); err != nil {
+			if err = oracleResource(item, list.edge); err != nil {
 				return err
 			}
 		}
@@ -61,44 +83,48 @@ func oracleGraph(raw json.RawMessage) error {
 	return nil
 }
 
-func oracleResource(raw json.RawMessage) error {
-	fields, err := oracleMembers(raw)
+// oracleResource reads a node, or with edge an edge: the host reads the reference of a node, and the references and the via of an edge.
+func oracleResource(raw json.RawMessage, edge bool) error {
+	names, refs := oracleNodeNames, []string{"ref"}
+	if edge {
+		names, refs = oracleEdgeNames, []string{"src_ref", "dst_ref"}
+	}
+	fields, err := oracleMembers(raw, names)
 	if err != nil {
 		return err
 	}
-	for name := range fields {
-		if oracleMisspelt(name) {
-			return oracleBroken("a node or a relationship spells the name of one of its instants in another way than the seam writes it")
-		}
-	}
-	for _, name := range [...]string{"ref", "src_ref", "dst_ref", "via"} {
+	for _, name := range refs {
 		if value := fields[name]; !oracleAbsent(value) {
-			if _, err = oracleMembers(value); err != nil {
+			if _, err = oracleMembers(value, oracleRefNames); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	if via := fields["via"]; edge && !oracleAbsent(via) {
+		_, err = oracleMembers(via, oracleViaNames)
+	}
+	return err
 }
 
 func oracleMeta(raw json.RawMessage) error {
 	if oracleAbsent(raw) {
 		return nil
 	}
-	members, err := oracleMembers(raw)
+	members, err := oracleMembers(raw, oracleMetaNames)
 	if err != nil {
 		return err
 	}
-	return oracleObjects(members["unobserved"])
+	return oracleObjects(members["unobserved"], oracleRefNames)
 }
 
-func oracleObjects(raw json.RawMessage) error {
+// oracleObjects reads a list of objects that the host reads the names of the members of.
+func oracleObjects(raw json.RawMessage, names []string) error {
 	items, err := oracleList(raw)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		if _, err = oracleMembers(item); err != nil {
+		if _, err = oracleMembers(item, names); err != nil {
 			return err
 		}
 	}
@@ -121,7 +147,8 @@ func oracleAbsent(raw json.RawMessage) bool {
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
-func oracleMembers(raw json.RawMessage) (map[string]json.RawMessage, error) {
+// oracleMembers reads the members of an object into a map, and refuses one that names a member twice, or names one of the names in another case.
+func oracleMembers(raw json.RawMessage, known []string) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return nil, oracleBroken("the envelope is not the JSON object this package describes")
@@ -137,23 +164,20 @@ func oracleMembers(raw json.RawMessage) (map[string]json.RawMessage, error) {
 		if err = decoder.Decode(&value); err != nil {
 			return nil, oracleBroken("the envelope is not the JSON object this package describes")
 		}
-		for seen := range members {
-			if strings.EqualFold(seen, name) {
-				return nil, oracleBroken("an object of the envelope names a member twice, or in two spellings")
-			}
+		if _, seen := members[name]; seen {
+			return nil, oracleBroken("an object of the envelope names a member twice")
+		}
+		if oracleMisspelt(name, known) {
+			return nil, oracleBroken("an object of the envelope spells the name of a member that the host reads in another way than the seam writes it")
 		}
 		members[name] = value
 	}
 	return members, nil
 }
 
-func oracleMisspelt(name string) bool {
-	for _, member := range [...]string{"valid_from", "valid_to", "valid_from_gap", "valid_to_gap"} {
-		if member != name && strings.EqualFold(member, name) {
-			return true
-		}
-	}
-	return false
+// oracleMisspelt reports whether a name is one of the names that the host reads in another case: the same without regard to case, and not the same.
+func oracleMisspelt(name string, known []string) bool {
+	return !slices.Contains(known, name) && slices.ContainsFunc(known, func(member string) bool { return strings.EqualFold(member, name) })
 }
 
 // accepts is what the host makes of an envelope once the scan has read it: the decoding that follows refuses a document that is not JSON, whatever the scan says of it.
@@ -235,7 +259,7 @@ func pretty(t testing.TB, raw []byte) []byte {
 	return indented.Bytes()
 }
 
-// exactWords are the documents that break one rule each, written out: a member named twice or in two spellings in each object the host reads, an object or a list that is none,
+// exactWords are the documents that break one rule each, written out: a member named twice or in another spelling than it is read under in each object the host reads, an object or a list that is none,
 // a member that is spelt with an escape, and the instants of a node or an edge in another spelling.
 func exactWords() []string {
 	const (
@@ -266,6 +290,13 @@ func exactWords() []string {
 		`{"meta":{"unobserved":[{"env":"a","ENV":"b"}]}}`, `{"meta":{"unobserved":[],"UNOBSERVED":[]}}`, `{"meta":{"Unobserved":3}}`, `{"meta":{"unobserved":[{"env":"a"},{"env":"b"}]}}`,
 		`{"rows":[[{"string":"a","STRING":"b"}]],"labels":{"a":1,"A":2}}`, `{"graph":{"nodes":[{"labels":{"App":"a","app":"b"}}]}}`,
 		`{"version":1,"version":1}`, `{"version":1,"Version":1}`,
+		`{"Graph":{"nodes":[],"edges":[]}}`, `{"GRAPH":{"nodes":[` + node + `]}}`, `{"graph":{"edgeſ":[]}}`, `{"graph":{"edge\u017f":[]}}`, `{"graph":{"Nodes":[` + node + `]}}`,
+		`{"graph":{"nodes":[{"ref":` + ref + `,"VALID_TO":"a"}]}}`, `{"graph":{"edges":[{"via":{"kind":"a","KIND":"b"}}]}}`, `{"graph":{"edges":[{"via":{"kind":"a","\u212aind":"b"}}]}}`,
+		`{"graph":{"edges":[{"VIA":{"kind":"a"}}]}}`, `{"graph":{"edges":[{"SRC_REF":` + ref + `}]}}`, `{"graph":{"nodes":[{"Ref":` + ref + `}]}}`, `{"graph":{"edges":[{"label":"a","Label":"b"}]}}`,
+		`{"columns":[{"Name":"a"}]}`, `{"columns":[{"TYPE":"a"}]}`, `{"meta":{"Unobserved":[]}}`, `{"meta":{"unobserved":[{"Kind":"a"}]}}`, `{"meta":{"unobserved":[{"\u017fcope":"a"}]}}`,
+		`{"graph":{"nodes":[{"ID":1,"id":2}]}}`, `{"graph":{"nodes":[{"attrs":{"A":1,"a":2}}]}}`, `{"graph":{"nodes":[{"ref":` + ref + `,"REF2":1}]}}`, `{"graph":{"edges":[{"via":{"Other":1,"other":2}}]}}`,
+		`{"graph":{"nodes":[{"ref":{"env":"a","env":"b"}}]}}`, `{"graph":{"nodes":[{"ref":` + ref + `,"ref":` + ref + `}]}}`, `{"columns":[{"name":"a","name":"b"}]}`,
+		`{"graph":{"nodes":[{"valid_from":"a"}],"nodes":[]}}`, `{"graph":{"edges":[{"via":{"kind":"a"},"via":{"kind":"b"}}]}}`,
 		`[]`, `null`, `3`, `"a"`, `true`, ``, ` `, `{`, `}`, `{"`, `{"a`, `{"a"`, `{"a":`, `{"a":1`, `{"a":1,`, `{"a":1,}`, `{,}`, `{"a" 1}`, `{"a":1 "b":2}`, `{"a":1}{}`, `{"a":1} x`, `{"a":1}  `, `{'a':1}`,
 		`{"a":01}`, `{"a":-}`, `{"a":1.}`, `{"a":.5}`, `{"a":1e}`, `{"a":1e+}`, `{"a":-0}`, `{"a":0.0e-0}`, `{"a":1E5}`, `{"a":tru}`, `{"a":nul}`, `{"a":trueee}`, `{"a":nullx}`, `{"a":NaN}`, `{"a":+1}`,
 		`{"a":"\x"}`, `{"a":"\u12"}`, `{"a":"\u12g4"}`, `{"a":"\uD800"}`, `{"a":"\/\b\f\n\r\t\"\\"}`, "{\"a\":\"\x01\"}", "{\"a\":\"\x1f\"}", "{\"a\":\"\x7f\"}", "{\"a\":\"\xff\"}", "{\"a\":\"\u2028\"}", `{"a":"é"}`,
