@@ -2,8 +2,9 @@ package resource
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"errors"
-	"slices"
 	"sync"
 	"time"
 
@@ -21,25 +22,23 @@ import (
 // PullSourceViewEvents, which is its owner's call, answered with its owner's events (source_delivery.go).
 const EventSourceViews = "resource/source-views"
 
-// HostSourceViewBatch is what a window is told of its views each time it is told: the events that its views made since it was last told, in the order they were made. One view's
-// events are in the order that view made them, and no event is left out or put out of order: a reset, a resync, a denial, a failure and the end of a snapshot are in the batch as any
-// other event is. A batch with no events is what a page is sent to say that events are held for it, and what a page is answered when none is.
+// HostSourceViewBatch carries each view's events in order. A page receives only
+// an empty notice. Its private pull reply also carries the next cursor per view.
 type HostSourceViewBatch struct {
-	Events []HostSourceViewEvent `json:"events,omitempty"`
+	Events  []HostSourceViewEvent `json:"events,omitempty"`
+	Cursors map[string]string     `json:"cursors,omitempty"`
 }
 
 const (
 	// sourceBatchInterval is the least time between the start of one batch of a window and the start of the next. A window that has been quiet for that long is told at once.
 	sourceBatchInterval = 100 * time.Millisecond
-	// sourceBatchBytes bounds what one batch carries, in the bytes that its events are estimated to take as JSON. An event is never split, so one that is larger goes alone.
+	// sourceBatchBytes bounds a batch's estimated JSON bytes. Views split snapshots before assigning sequences.
 	sourceBatchBytes = 4 << 20
 	// sourcePendingBytes bounds what a window holds to tell: a view that would take it past that waits until a batch has gone, and its own queue, which is bounded as it was, holds
 	// what it makes meanwhile.
 	sourcePendingBytes = 2 * sourceBatchBytes
 	// sourceControlBytes is what an event that carries no rows is taken to weigh.
 	sourceControlBytes = 512
-	// sourceRecordEnvelopeBytes is what the envelope of a record is taken to weigh besides its body (the V0 baseline for a pod: 879).
-	sourceRecordEnvelopeBytes = 1024
 )
 
 // ViewWindows says which window serves an owner, as it is at the moment of asking: the realm of the windows is one. The host tells a window the events of its views through the
@@ -56,8 +55,8 @@ type ViewWindows interface {
 // ORDER. A window's batches are taken in the order its emit lock is taken, and a batch is taken after the lock is held, so that what is told first was made first. The window's own lock
 // guards what is pending and is never held across the call that tells the window.
 //
-// LOCKS. sourceDelivery.mu, then windowQueue.mu, and windowQueue.emit before windowQueue.mu. No lock of a session or of the coordinator is held when the delivery is called, and
-// the delivery takes none except to ask the coordinator which views an owner holds (resync), under none of its own.
+// LOCKS. emit before windowQueue.mu before sourceView.mu. A view releases its lock before it queues or cancels delivery.
+// Neither the queue nor the view lock is held across dispatch, window lookup or resync.
 type sourceDelivery struct {
 	interval  time.Duration
 	now       func() time.Time
@@ -92,20 +91,20 @@ func (c *controller) SetViewWindows(windows ViewWindows) {
 	c.sources.delivery.setWindows(windows)
 }
 
-// PullSourceViewEvents gives a page the events of its views that it was not sent. A page cannot be addressed, so what it is sent is a bare event on the topic of the views that says that
-// events are held, and it asks for them here: as its own principal, and for its own views. It is given the events of its owner and of no other, in the order they were made, at most one
-// batch at a time, and none when none is held.
+// PullSourceViewEvents returns one batch for the requested views of the admitted owner.
+// Start with each open's private pullCursor. After processing a reply, merge its cursors
+// into since and pull again, even for the last batch. Retry a lost reply with since unchanged.
 //
 //nolint:nonamedreturns // Deferred completion of the admitted request observes the returned error.
-func (c *controller) PullSourceViewEvents(ctx context.Context) (_batch HostSourceViewBatch, retErr error) {
-	//nolint:exhaustruct // The call names no target: it reads what the caller's own views made.
-	ctx, admissionErr := c.admit(ctx, "resource.PullSourceViewEvents", invocation.Target{})
+func (c *controller) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (_batch HostSourceViewBatch, retErr error) {
+	var target invocation.Target
+	ctx, admissionErr := c.admit(ctx, "resource.PullSourceViewEvents", target)
 	if admissionErr != nil {
 		return _batch, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	request, _ := invocation.FromContext(ctx)
-	return HostSourceViewBatch{Events: c.sources.delivery.pull(request.Principal().Owner())}, nil
+	return c.sources.delivery.pull(request.Principal().Owner(), viewIDs, since), nil
 }
 
 // resyncOwner asks every view of the owner to be built again: the window was not told what they made while it could not be reached.
@@ -147,28 +146,37 @@ func (d *sourceDelivery) queueOf(owner string) *windowQueue {
 	defer d.mu.Unlock()
 	q := d.queues[owner]
 	if q == nil {
-		q = &windowQueue{d: d, owner: owner, emit: sync.Mutex{}, mu: sync.Mutex{}, space: nil, pending: nil, outbox: nil, bytes: 0, last: time.Time{}, armed: false, timer: nil, dead: false, lost: false}
+		q = new(windowQueue)
+		q.d, q.owner = d, owner
 		q.space = sync.NewCond(&q.mu)
 		d.queues[owner] = q
 	}
 	return q
 }
 
-// add gives the delivery of the owner one event of one of its views, which weighs bytes, and a function that gives back what the event holds (the view's transient charge) once the
-// event has been told or let go. It waits while the window holds as much as it may to tell. It lets the event go, and calls done, for a window that is retired.
-func (d *sourceDelivery) add(owner string, event HostSourceViewEvent, bytes int, done func()) {
-	q := d.queueOf(owner)
+// add waits for room only while the view is open. In particular a final closed
+// control must never leave a worker waiting for a page that stopped pulling.
+func (d *sourceDelivery) add(item pendingViewEvent) {
+	q := d.queueOf(item.view.owner)
 	q.mu.Lock()
-	for !q.dead && q.bytes > 0 && q.bytes+bytes > sourcePendingBytes {
+	for !q.dead && item.bytes > sourcePendingBytes-q.bytes {
+		item.view.mu.Lock()
+		closed := item.view.closed
+		item.view.mu.Unlock()
+		if closed {
+			q.mu.Unlock()
+			item.done()
+			return
+		}
 		q.space.Wait()
 	}
 	if q.dead {
 		q.mu.Unlock()
-		done()
+		item.done()
 		return
 	}
-	q.pending = append(q.pending, pendingViewEvent{event: event, bytes: bytes, done: done})
-	q.bytes += bytes
+	q.pending = append(q.pending, item)
+	q.bytes += item.bytes
 	tell := q.armLocked()
 	q.mu.Unlock()
 	if tell {
@@ -197,32 +205,108 @@ func (d *sourceDelivery) forget(q *windowQueue) {
 	q.kill()
 }
 
-// pull gives the page of the owner the events that were held for it, in the order they were made: at most one batch, and none when it holds none. The events give back what they hold.
-func (d *sourceDelivery) pull(owner string) []HostSourceViewEvent {
+func (d *sourceDelivery) lookup(owner string) *windowQueue {
 	d.mu.Lock()
-	q := d.queues[owner]
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	return d.queues[owner]
+}
+
+// cancel releases rows and wakes a blocked worker even when there is no more
+// traffic. An explicit close also ends the page's interest in control events.
+func (d *sourceDelivery) cancel(v *sourceView, unsubscribe bool) {
+	q := d.lookup(v.owner)
 	if q == nil {
-		return nil
+		return
 	}
 	q.mu.Lock()
-	n, bytes := batchOf(q.outbox)
-	taken := make([]pendingViewEvent, n)
-	copy(taken, q.outbox[:n])
-	clear(q.outbox[:n])
-	q.outbox = q.outbox[n:]
-	if len(q.outbox) == 0 {
-		q.outbox = nil
-	}
-	q.bytes -= bytes
+	defer q.mu.Unlock()
+	q.pending = q.discardLocked(q.pending, func(item *pendingViewEvent) bool {
+		return item.view == v && item.hasRows()
+	})
+	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
+		return item.view == v && (unsubscribe || item.hasRows())
+	})
 	q.space.Broadcast()
-	q.mu.Unlock()
-	events := make([]HostSourceViewEvent, n)
-	for i := range taken {
-		events[i] = taken[i].event
-		taken[i].done()
+}
+
+// pull acknowledges only requested views. A cursor is an opaque, one-reply
+// capability, never a Wails client id. A missing or wrong cursor is indistinguishable
+// from an unknown view. Retired rows cannot be replayed, even by the right caller.
+func (d *sourceDelivery) pull(owner string, viewIDs []string, since map[string]string) HostSourceViewBatch {
+	q := d.lookup(owner)
+	if q == nil || len(viewIDs) == 0 || len(viewIDs) > maxSourceWindowViews {
+		return HostSourceViewBatch{Events: nil, Cursors: nil}
 	}
-	return events
+	requested := make(map[string]string, len(viewIDs))
+	for _, id := range viewIDs {
+		if cursor := since[id]; cursor != "" {
+			requested[id] = cursor
+		}
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var replay uint64
+	q.outbox = q.discardLocked(q.outbox, func(item *pendingViewEvent) bool {
+		if !item.deliveryCurrent(true) {
+			return true
+		}
+		v := item.view
+		cursor := requested[v.id]
+		if cursor == "" {
+			return false
+		}
+		if sameCursor(cursor, v.pullNext) {
+			v.pullCursor, v.pullNext = v.pullNext, ""
+		}
+		if item.offered == 0 || !sameCursor(cursor, v.pullCursor) {
+			return false
+		}
+		if v.pullNext == "" {
+			return true // This reply was acknowledged.
+		}
+		if replay == 0 {
+			replay = item.offered
+		}
+		return false
+	})
+	return q.replyLocked(requested, replay)
+}
+
+func sameCursor(got, want string) bool {
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// replyLocked preserves a lost reply's boundary even if more events arrived.
+// One offer number groups its events; each view has its own independent cursor.
+func (q *windowQueue) replyLocked(requested map[string]string, replay uint64) HostSourceViewBatch {
+	var reply HostSourceViewBatch
+	bytes := 0
+	for i := range q.outbox {
+		item := &q.outbox[i]
+		v := item.view
+		if item.offered != replay || !sameCursor(requested[v.id], v.pullCursor) {
+			continue
+		}
+		if item.bytes > sourceBatchBytes-bytes {
+			break
+		}
+		if reply.Cursors == nil {
+			reply.Cursors = make(map[string]string)
+			if replay == 0 {
+				q.offer++
+			}
+		}
+		if replay == 0 {
+			if reply.Cursors[v.id] == "" {
+				v.pullNext = rand.Text()
+			}
+			item.offered = q.offer
+		}
+		reply.Cursors[v.id] = v.pullNext
+		reply.Events = append(reply.Events, item.event)
+		bytes += item.bytes
+	}
+	return reply
 }
 
 // notify tells the pages that events are held for them, which they ask for: the one bare event of the topic, through the page, since a page cannot be told alone and what any page is
@@ -242,7 +326,7 @@ func (d *sourceDelivery) notify(page application.Window) {
 	}
 	d.noticed = now
 	d.mu.Unlock()
-	emitTo(page, EventSourceViews, HostSourceViewBatch{Events: nil})
+	page.EmitEvent(EventSourceViews, HostSourceViewBatch{Events: nil, Cursors: nil})
 }
 
 // noticeDue is the end of the interval that a notice waited for.
@@ -253,7 +337,7 @@ func (d *sourceDelivery) noticeDue() {
 	d.noticed = d.now()
 	d.mu.Unlock()
 	if page != nil {
-		emitTo(page, EventSourceViews, HostSourceViewBatch{Events: nil})
+		page.EmitEvent(EventSourceViews, HostSourceViewBatch{Events: nil, Cursors: nil})
 	}
 }
 
@@ -279,13 +363,31 @@ func (d *sourceDelivery) timers() int {
 	return timers
 }
 
-// pendingViewEvent is an event of a view that its window has not been told.
+// pendingViewEvent keeps the ticket's recipient and the delivery it admitted.
 type pendingViewEvent struct {
-	event HostSourceViewEvent
-	// bytes is what the event is estimated to take as JSON.
-	bytes int
-	// done gives back what the event holds. It is called once, when the event has been told or let go, and never under a lock of the queue.
-	done func()
+	view     *sourceView
+	revision uint64
+	event    HostSourceViewEvent
+	bytes    int
+	offered  uint64 // A page reply awaiting acknowledgment; zero until first offered.
+	done     func() // Releases member handles and ledger charges, never calls back into delivery.
+}
+
+func (item *pendingViewEvent) hasRows() bool {
+	e := &item.event
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0
+}
+
+// deliveryCurrent runs under the queue lock at both handoffs. Controls survive
+// a change of generation, including the denial or reset that explains it.
+func (item *pendingViewEvent) deliveryCurrent(page bool) bool {
+	v := item.view
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if page && v.unsubscribed {
+		return false
+	}
+	return !item.hasRows() || (!v.closed && !v.detached.Load() && v.deliveryRevision == item.revision)
 }
 
 // windowQueue is the delivery of one window: the events of its views that it has not been told.
@@ -298,9 +400,10 @@ type windowQueue struct {
 	// space wakes the views that wait for room.
 	space   *sync.Cond
 	pending []pendingViewEvent
-	// outbox is what was taken for a page and is held until the page asks for it: a page cannot be told what it is to hear, so it is told that there is something. The bound on what the
-	// window holds counts it with pending.
+	// outbox includes offered but unacknowledged replies. The queue lock also
+	// protects the views' pull cursors. bytes includes in-flight native batches.
 	outbox []pendingViewEvent
+	offer  uint64
 	bytes  int
 	// last is when the last batch began.
 	last time.Time
@@ -346,74 +449,63 @@ func (q *windowQueue) kill() {
 	q.dead, q.armed = true, false
 	stop := q.timer
 	q.timer = nil
-	dropped := slices.Concat(q.pending, q.outbox)
-	q.pending, q.outbox, q.bytes = nil, nil, 0
+	q.releaseLocked(q.pending)
+	q.releaseLocked(q.outbox)
+	q.pending, q.outbox = nil, nil
 	q.space.Broadcast()
 	q.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
-	for _, event := range dropped {
-		event.done()
-	}
 }
 
-// takeLocked takes the events of the next batch off what is pending: as many, in the order they were given, as fit in sourceBatchBytes, and at least one. The caller holds mu.
+// takeLocked transfers a prefix to the emitter without releasing its charge.
 func (q *windowQueue) takeLocked() []pendingViewEvent {
-	n, bytes := batchOf(q.pending)
-	batch := make([]pendingViewEvent, n)
-	copy(batch, q.pending[:n])
-	clear(q.pending[:n])
+	n, bytes := 0, 0
+	for n < len(q.pending) && q.pending[n].bytes <= sourceBatchBytes-bytes {
+		bytes += q.pending[n].bytes
+		n++
+	}
+	batch := q.pending[:n:n]
 	q.pending = q.pending[n:]
 	if len(q.pending) == 0 {
 		q.pending = nil
 	}
-	q.bytes -= bytes
-	q.space.Broadcast()
 	return batch
 }
 
-// batchOf is how many of the first events of a list make the next batch, and what they weigh: as many as fit in sourceBatchBytes, and at least one.
-func batchOf(list []pendingViewEvent) (int, int) {
-	n, bytes := 0, 0
-	for n < len(list) {
-		weight := list[n].bytes
-		if n > 0 && bytes+weight > sourceBatchBytes {
-			break
+// discardLocked compacts in place, releasing each discarded charge exactly once.
+func (q *windowQueue) discardLocked(list []pendingViewEvent, discard func(*pendingViewEvent) bool) []pendingViewEvent {
+	kept := 0
+	for i := range list {
+		item := &list[i]
+		if discard(item) {
+			q.bytes -= item.bytes
+			item.done()
+			continue
 		}
-		bytes += weight
-		n++
+		if i != kept {
+			list[kept] = *item
+		}
+		kept++
 	}
-	return n, bytes
+	if kept != len(list) {
+		clear(list[kept:])
+		q.space.Broadcast()
+	}
+	if kept == 0 {
+		return nil
+	}
+	return list[:kept]
 }
 
-// hold keeps a batch for the page that will ask for it, and says whether it did: a queue that was killed keeps nothing.
-func (q *windowQueue) hold(batch []pendingViewEvent) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.dead {
-		return false
+func (q *windowQueue) releaseLocked(list []pendingViewEvent) {
+	for i := range list {
+		q.bytes -= list[i].bytes
+		list[i].done()
 	}
-	for i := range batch {
-		q.bytes += batch[i].bytes
-	}
-	q.outbox = append(q.outbox, batch...)
-	return true
-}
-
-// dropHeld lets go of what is held for a page that cannot be reached: it is built again when it can be, and what it did not ask for is not what it needs.
-func (q *windowQueue) dropHeld() {
-	q.mu.Lock()
-	dropped := q.outbox
-	q.outbox = nil
-	for i := range dropped {
-		q.bytes -= dropped[i].bytes
-	}
+	clear(list)
 	q.space.Broadcast()
-	q.mu.Unlock()
-	for i := range dropped {
-		dropped[i].done()
-	}
 }
 
 // flush tells the window what is pending, a batch at a time. It holds the emit lock for as long as it takes batches, so that the next flush takes its batch after this one is told.
@@ -453,34 +545,59 @@ func (q *windowQueue) flush() {
 func (q *windowQueue) tell(batch []pendingViewEvent) {
 	window, err := q.d.resolve(q.owner)
 	q.mu.Lock()
-	lost := q.lost
-	switch {
-	case err == nil:
-		q.lost = false
-	case errors.Is(err, invocation.ErrBrowserWindowPending):
-		q.lost = true
+	if q.dead || err != nil || q.lost {
+		q.releaseLocked(batch)
+		q.missedLocked(err)
+		return
+	}
+	page := isBrowserPage(window)
+	batch = q.discardLocked(batch, func(item *pendingViewEvent) bool {
+		return !item.deliveryCurrent(page)
+	})
+	if len(batch) == 0 {
+		q.mu.Unlock()
+		return
+	}
+	if page {
+		if len(q.outbox) == 0 {
+			q.outbox = batch
+		} else {
+			q.outbox = append(q.outbox, batch...)
+			clear(batch)
+		}
+		q.mu.Unlock()
+		q.d.notify(window)
+		return
+	}
+	events := make([]HostSourceViewEvent, len(batch))
+	for i := range batch {
+		events[i] = batch[i].event
 	}
 	q.mu.Unlock()
+	// Never pass rows to an emitter that could broadcast them.
+	window.DispatchWailsEvent(&application.CustomEvent{Name: EventSourceViews, Data: HostSourceViewBatch{Events: events, Cursors: nil}, Sender: ""})
+	q.mu.Lock()
+	q.releaseLocked(batch)
+	q.mu.Unlock()
+}
+
+// missedLocked handles a lost window or its first successful resolution after
+// a socket loss. It releases the queue lock before contacting the coordinator.
+func (q *windowQueue) missedLocked(err error) {
 	switch {
-	case err == nil && lost:
-		q.d.resync(q.owner)
-	case err == nil && isBrowserPage(window):
-		if q.hold(batch) {
-			q.d.notify(window)
-			return
-		}
+	case q.dead:
+		q.mu.Unlock()
 	case err == nil:
-		events := make([]HostSourceViewEvent, len(batch))
-		for i := range batch {
-			events[i] = batch[i].event
-		}
-		emitTo(window, EventSourceViews, HostSourceViewBatch{Events: events})
+		q.lost = false
+		q.mu.Unlock()
+		q.d.resync(q.owner)
 	case errors.Is(err, invocation.ErrBrowserWindowPending):
-		q.dropHeld()
+		q.lost = true
+		q.releaseLocked(q.outbox)
+		q.outbox = nil
+		q.mu.Unlock()
 	default:
+		q.mu.Unlock()
 		q.d.forget(q)
-	}
-	for i := range batch {
-		batch[i].done()
 	}
 }

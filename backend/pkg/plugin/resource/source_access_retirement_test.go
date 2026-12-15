@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -335,8 +336,56 @@ func (tc sourceFailureCase) run(t *testing.T) {
 }
 
 func TestSourceAccessLossDiscardsPendingView(t *testing.T) {
-	t.Run("failed retry", func(t *testing.T) { assertPendingViewRetirement(t, false) })
-	t.Run("native close", func(t *testing.T) { assertPendingViewRetirement(t, true) })
+	t.Run("failed retry", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { assertPendingViewRetirement(t, false) })
+	})
+	t.Run("native close", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) { assertPendingViewRetirement(t, true) })
+	})
+	for _, reason := range []string{"denied", "refused", "replaced"} {
+		t.Run(reason, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { assertPendingWindowRetirement(t, reason) })
+		})
+	}
+}
+
+func assertPendingWindowRetirement(t *testing.T, reason string) {
+	t.Helper()
+	rig := newAudienceRig(t, nil)
+	gate := rig.gate()
+	owner, ctx := rig.window(t)
+	rig.ctrl.sources.delivery = newSourceDelivery(rig.ctrl.sources.resyncOwner)
+	rig.ctrl.SetViewWindows(testViewWindows{emitter: rig.events})
+	view := rig.open(ctx, t)
+	open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	synctest.Wait()
+	require.Equal(t, 1, sourceViewEventCount(rig.events, view.ViewID, "snapshotEnd"))
+
+	time.Sleep(10 * time.Millisecond)
+	upserted(open, observationsOf(open.request.Target, "queued")[0])
+	synctest.Wait()
+	require.Empty(t, rig.delivered(t, view))
+	time.Sleep(10 * time.Millisecond)
+	switch reason {
+	case "denied":
+		sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN"}})
+	case "refused":
+		gate.refuseType(owner, rig.target.Target.Type)
+		upserted(open, observationsOf(open.request.Target, "refused")[0])
+	case "replaced":
+		require.NoError(t, rig.ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+	}
+	synctest.Wait()
+	time.Sleep(sourceBatchInterval - 20*time.Millisecond)
+	synctest.Wait()
+	require.Zero(t, sourceViewEventCount(rig.events, view.ViewID, "changes"), "a queued upsert must not precede the retirement")
+	require.Positive(t, sourceViewEventCount(rig.events, view.ViewID, "reset"))
+	if reason == "replaced" {
+		require.Equal(t, []string{"queued"}, rig.delivered(t, view), "the replacement alone can publish the current row")
+	} else {
+		require.Empty(t, rig.delivered(t, view))
+	}
 }
 
 func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
@@ -345,7 +394,8 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var unblock sync.Once
 	defer unblock.Do(func() { close(release) })
-	tellViewsTo(ctrl.sources, emitterFunc(func(topic string, data ...any) {
+	ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+	ctrl.SetViewWindows(testViewWindows{emitter: emitterFunc(func(topic string, data ...any) {
 		events.Emit(topic, data...)
 		if len(data) != 1 {
 			return
@@ -354,7 +404,7 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 			close(entered)
 			<-release
 		}
-	}))
+	})})
 	owner := invocation.NewScope(invocation.KindWindow)
 	ctx := owner.Context(context.Background())
 	view, openErr := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
@@ -371,6 +421,8 @@ func assertPendingViewRetirement(t *testing.T, retireOwner bool) {
 			Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
 		}}}})
 	}
+	// Let the first upsert enter the callback on the worker, not the timer.
+	time.Sleep(sourceBatchInterval)
 	upsert("admitted")
 	waitSourceViewTransient(t, entered)
 	start := len(events.Events())

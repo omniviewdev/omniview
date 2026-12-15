@@ -33,6 +33,8 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		},
 		// A view is given a batch of changes.
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
+		// Both sinks must check the view that received the ticket, including its delivery revision.
+		"deliveryCurrent": {"(*windowQueue).tell", "(*sourceDelivery).pull"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
 		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
 		"deliverChangesLocked":  {"(*sourceSession).applyLocked"},

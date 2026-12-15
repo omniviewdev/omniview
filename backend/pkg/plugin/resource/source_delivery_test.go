@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"runtime"
 	"slices"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // The delivery of the events of source views to the windows that own them (source_delivery.go): who is told, when, in what order, and what is let go.
@@ -151,13 +153,16 @@ func (w *deliveredWindow) told() [][]string {
 // deliveredPage is the page of a browser: Wails names it by a client, cannot address it, and sends what it emits to every page.
 type deliveredPage struct {
 	*deliveredWindow
+	global [][]any
 }
 
+func (p *deliveredPage) ID() uint         { return 1 }
 func (p *deliveredPage) ClientID() string { return "page" }
 
 func (p *deliveredPage) EmitEvent(name string, data ...any) bool {
 	batch, _ := data[0].(HostSourceViewBatch)
 	p.mu.Lock()
+	p.global = append(p.global, data)
 	p.batches, p.named = append(p.batches, batch.Events), append(p.named, name)
 	p.mu.Unlock()
 	return true
@@ -176,10 +181,11 @@ type deliveryUnderTest struct {
 	windows  *deliveryWindows
 	mu       sync.Mutex
 	resynced []string
+	views    map[string]*sourceView
 }
 
 func newDeliveryUnderTest() *deliveryUnderTest {
-	d := &deliveryUnderTest{sourceDelivery: nil, clock: newDeliveryClock(), windows: newDeliveryWindows(), mu: sync.Mutex{}, resynced: nil}
+	d := &deliveryUnderTest{clock: newDeliveryClock(), windows: newDeliveryWindows(), views: make(map[string]*sourceView)}
 	d.sourceDelivery = newSourceDelivery(func(owner string) {
 		d.mu.Lock()
 		d.resynced = append(d.resynced, owner)
@@ -188,6 +194,22 @@ func newDeliveryUnderTest() *deliveryUnderTest {
 	d.now, d.afterFunc = d.clock.Now, d.clock.afterFunc
 	d.setWindows(d.windows)
 	return d
+}
+
+// Synthetic views start with a known cursor. Tests of the binding use real opens.
+func (d *deliveryUnderTest) add(owner string, event HostSourceViewEvent, bytes int, done func()) {
+	d.mu.Lock()
+	v := d.views[event.ViewID]
+	if v == nil {
+		v = &sourceView{id: event.ViewID, owner: owner, pullCursor: "initial"}
+		d.views[event.ViewID] = v
+	}
+	d.mu.Unlock()
+	d.sourceDelivery.add(pendingViewEvent{view: v, event: event, bytes: bytes, done: done})
+}
+
+func (d *deliveryUnderTest) pageBatch(owner, id, cursor string) HostSourceViewBatch {
+	return d.pull(owner, []string{id}, map[string]string{id: cursor})
 }
 
 func (d *deliveryUnderTest) resyncs() []string {
@@ -271,21 +293,158 @@ func TestNoEventIsLeftOutOrPutOutOfOrderAndEachGivesBackWhatItHolds(t *testing.T
 	require.Zero(t, d.timers())
 }
 
-func TestABatchHoldsAtMostFourMiBAndAtLeastOneEvent(t *testing.T) {
-	d := newDeliveryUnderTest()
-	q := d.queueOf("window")
-	q.mu.Lock()
-	for i := range 3 {
-		q.pending = append(q.pending, pendingViewEvent{event: viewEventOf("view", "changes", string(rune('1'+i))), bytes: sourceBatchBytes/2 + 1, done: noCharge})
-	}
-	first := q.takeLocked()
-	q.pending, q.bytes = nil, 0
-	q.pending = append(q.pending, pendingViewEvent{event: viewEventOf("view", "snapshot", "9"), bytes: 3 * sourceBatchBytes, done: noCharge})
-	large := q.takeLocked()
-	q.mu.Unlock()
+func TestDeliverySnapshotFitsBeforeAssigningSequences(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Two observations of about 2.25 MiB each under the delivery estimate.
+		v := boundedSourceViewFixture(t, 384<<10, 2)
+		defer v.close()
+		d := newDeliveryUnderTest()
+		v.session.coordinator.delivery = d.sourceDelivery
+		window := newDeliveredWindow()
+		d.windows.reach(v.owner, window)
+		v.syncLocked("")
+		v.statusLocked()
+		go v.emitLoop()
+		synctest.Wait()
+		d.clock.advance(d.interval)
+		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3", "view/status/4"}}, window.told())
+		require.Len(t, window.batches[0][0].Records, 1)
+		require.Len(t, window.batches[1][0].Records, 1)
+	})
+}
 
-	require.Len(t, first, 1, "two of them hold more than a batch may")
-	require.Len(t, large, 1, "an event larger than a batch is told, alone, and is not held back for ever")
+func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := boundedSourceViewFixture(t, 0, 2)
+		defer v.close()
+		for id, member := range v.session.members {
+			member.transient = 140 << 20
+			v.session.members[id] = member
+		}
+		d := newDeliveryUnderTest()
+		v.session.coordinator.delivery = d.sourceDelivery
+		window := newDeliveredWindow()
+		d.windows.reach(v.owner, window)
+		d.add(v.owner, viewEventOf("other", "status", "1"), sourceControlBytes, noCharge)
+		v.syncLocked("")
+		generation := v.generation
+		go v.emitLoop()
+		synctest.Wait()
+		for range 2 {
+			d.clock.advance(d.interval)
+			synctest.Wait()
+		}
+		require.Equal(t, [][]string{{"other/status/1"}, {"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}}, window.told())
+		require.Equal(t, generation, window.batches[2][0].ViewGeneration)
+		require.True(t, v.transientLedger.reserve(maxSourceTransientBytes))
+		v.transientLedger.release(maxSourceTransientBytes)
+	})
+}
+
+func TestDeliverySnapshotCannotWaitOnItsOwnQueuedChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := boundedSourceViewFixture(t, 0, 1)
+		defer v.close()
+		m := v.session.members["0"]
+		m.transient = 140 << 20
+		v.session.members["0"] = m
+		d := newDeliveryUnderTest()
+		v.session.coordinator.delivery = d.sourceDelivery
+		window := newDeliveredWindow()
+		d.windows.reach(v.owner, window)
+
+		v.syncLocked("")
+		// Before the worker starts, another frame queues a charge that only
+		// this worker can release, and only after finishing the snapshot.
+		v.changesLocked([]sourceMember{m}, nil)
+		go v.emitLoop()
+		synctest.Wait()
+		for range 3 {
+			d.clock.advance(d.interval)
+			synctest.Wait()
+		}
+		var ended bool
+		for _, batch := range window.batches {
+			for _, event := range batch {
+				if event.Kind == "snapshotEnd" {
+					require.False(t, event.ViewSyncFailed)
+					ended = true
+				}
+			}
+		}
+		require.True(t, ended, "the later change cannot prevent its own snapshot from finishing")
+		require.True(t, v.transientLedger.reserve(maxSourceTransientBytes))
+		v.transientLedger.release(maxSourceTransientBytes)
+	})
+}
+
+func TestDeliveryBatchSplitsPendingEventsAtFourMiB(t *testing.T) {
+	d := newDeliveryUnderTest()
+	window := newDeliveredWindow()
+	d.windows.reach("window", window)
+	d.add("window", viewEventOf("a", "status", "1"), sourceControlBytes, noCharge)
+	d.add("window", viewEventOf("a", "changes", "2"), sourceBatchBytes/2+1, noCharge)
+	d.add("window", viewEventOf("a", "changes", "3"), sourceBatchBytes/2+1, noCharge)
+	d.add("window", viewEventOf("a", "changes", "4"), sourceBatchBytes/2-1, noCharge)
+	d.clock.advance(2 * d.interval)
+	require.Equal(t, [][]string{{"a/status/1"}, {"a/changes/2"}, {"a/changes/3", "a/changes/4"}}, window.told())
+}
+
+func TestDeliveryCloseCancelsBlockedViews(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryUnderTest()
+		d.windows.reach("owner", &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		d.add("owner", viewEventOf("held", "snapshot", "1"), sourceBatchBytes, noCharge)
+		d.add("owner", viewEventOf("held", "snapshot", "2"), sourceBatchBytes, noCharge)
+		d.clock.advance(d.interval)
+		defer d.retire("owner")
+		for range 3 {
+			v := boundedSourceViewFixture(t, 0, 1)
+			v.session.coordinator.delivery = d.sourceDelivery
+			v.syncLocked("")
+			stopped := make(chan struct{})
+			go func() {
+				v.emitLoop()
+				close(stopped)
+			}()
+			synctest.Wait()
+			v.close()
+			synctest.Wait()
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("closing a view left its worker blocked on a page that stopped pulling")
+			}
+			require.True(t, v.transientLedger.reserve(maxSourceTransientBytes))
+			v.transientLedger.release(maxSourceTransientBytes)
+		}
+	})
+}
+
+func TestDeliveryRejectsSingleOversizedRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := boundedSourceViewFixture(t, sourceBatchBytes+1, 1)
+		defer v.close()
+		d := newDeliveryUnderTest()
+		v.session.coordinator.delivery = d.sourceDelivery
+		window := newDeliveredWindow()
+		d.windows.reach(v.owner, window)
+		v.syncLocked("")
+		go v.emitLoop()
+		synctest.Wait()
+		d.clock.advance(d.interval)
+		var failed bool
+		for _, batch := range window.batches {
+			for _, event := range batch {
+				require.Empty(t, event.Records)
+				if event.ViewSyncFailed {
+					require.Equal(t, "RESOURCE_LIMIT", event.Status.Error.Code)
+					failed = true
+				}
+			}
+		}
+		require.True(t, failed, "an indivisible row that exceeds the batch bound fails the view")
+	})
 }
 
 func TestAPageWithNoSocketIsToldNothingAndItsViewsAreBuiltAgainWhenItIsReachedAgain(t *testing.T) {
@@ -312,8 +471,10 @@ func TestAPageWithNoSocketIsToldNothingAndItsViewsAreBuiltAgainWhenItIsReachedAg
 	require.Equal(t, [][]string{nil}, page.told(), "a page that was built again is sent no data, only that there is something held for it")
 	require.Equal(t, []string{EventSourceViews}, page.named)
 	require.Equal(t, 2, given, "what is held for the page still holds the charge of its event")
-	require.Equal(t, []string{"view/reset/3"}, eventsOf(d.pull("page")))
-	require.Equal(t, 3, given, "and gives it back when the page has asked for it")
+	batch := d.pageBatch("page", "view", "initial")
+	require.Equal(t, []string{"view/reset/3"}, eventsOf(batch.Events))
+	require.Empty(t, d.pageBatch("page", "view", batch.Cursors["view"]))
+	require.Equal(t, 3, given, "and gives it back when the page has acknowledged it")
 	require.Equal(t, []string{"page"}, d.resyncs(), "once")
 }
 
@@ -349,6 +510,31 @@ func (w *slowWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	w.mu.Lock()
 	w.now--
 	w.mu.Unlock()
+}
+
+func TestDeliveryInFlightBytesStayCharged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDeliveryUnderTest()
+		window := &slowWindow{deliveredWindow: newDeliveredWindow(), entered: make(chan struct{}), release: make(chan struct{})}
+		d.windows.reach("window", window)
+		release := sync.OnceFunc(func() { close(window.release) })
+		defer release()
+		go d.add("window", viewEventOf("a", "snapshot", "1"), sourceBatchBytes, noCharge)
+		<-window.entered
+		d.add("window", viewEventOf("b", "snapshot", "1"), sourceBatchBytes, noCharge)
+		var added atomic.Bool
+		go func() {
+			d.add("window", viewEventOf("c", "snapshot", "1"), sourceBatchBytes, noCharge)
+			added.Store(true)
+		}()
+		synctest.Wait()
+		require.False(t, added.Load(), "the batch inside DispatchWailsEvent still counts against the window")
+		release()
+		synctest.Wait()
+		require.True(t, added.Load())
+		d.clock.advance(2 * d.interval)
+		require.Equal(t, [][]string{{"a/snapshot/1"}, {"b/snapshot/1"}, {"c/snapshot/1"}}, window.told())
+	})
 }
 
 func TestABatchThatIsSlowToLeaveIsNotOvertakenByTheNextAndEachViewKeepsItsOrder(t *testing.T) {
@@ -401,17 +587,22 @@ func TestAViewThatWouldTakeAWindowPastItsBoundWaitsUntilWhatIsHeldIsGone(t *test
 		require.False(t, added.Load(), "the window holds as much as it may: a view that would take it past that waits, and what its own queue holds meanwhile is bounded there")
 		require.Zero(t, given.Load())
 
-		require.Equal(t, []string{"view/snapshot/1"}, eventsOf(d.pull("page")), "the page asks for what is held for it")
+		first := d.pageBatch("page", "view", "initial")
+		require.Equal(t, []string{"view/snapshot/1"}, eventsOf(first.Events))
+		d.clock.advance(d.interval)
 		synctest.Wait()
-		require.True(t, added.Load(), "and the view that waited goes on")
+		require.False(t, added.Load(), "both the answer and what was held meanwhile still count")
+		second := d.pageBatch("page", "view", first.Cursors["view"])
+		require.Equal(t, []string{"view/snapshot/2"}, eventsOf(second.Events))
+		synctest.Wait()
+		require.True(t, added.Load(), "acknowledging the first answer lets the waiting view go on")
 		require.Equal(t, int32(1), given.Load())
 
 		d.clock.advance(d.interval)
-		require.Equal(t, []string{"view/snapshot/2"}, eventsOf(d.pull("page")), "in the order the view made them, a batch at a time")
-		d.clock.advance(d.interval)
-		require.Equal(t, []string{"view/snapshot/3"}, eventsOf(d.pull("page")))
+		third := d.pageBatch("page", "view", second.Cursors["view"])
+		require.Equal(t, []string{"view/snapshot/3"}, eventsOf(third.Events))
+		require.Empty(t, d.pageBatch("page", "view", third.Cursors["view"]))
 		require.Equal(t, int32(3), given.Load())
-		require.Empty(t, d.pull("page"), "a page that asks when nothing is held is given nothing")
 	})
 }
 
@@ -430,12 +621,14 @@ func TestAPageIsSentNoDataAndReadsItsOwnEventsByAskingForThem(t *testing.T) {
 		}
 	}
 
-	require.Equal(t, []string{"view-1/snapshot/1"}, eventsOf(d.pull("owner-1")), "the page of an owner is given the events of its owner")
+	start := d.pageBatch("owner-1", "view-1", "initial")
+	require.Equal(t, []string{"view-1/snapshot/1"}, eventsOf(start.Events))
 	d.clock.advance(d.interval)
-	require.Equal(t, []string{"view-1/snapshotEnd/2"}, eventsOf(d.pull("owner-1")))
-	require.Equal(t, []string{"view-2/snapshot/1"}, eventsOf(d.pull("owner-2")), "and no page is given another's")
-	require.Empty(t, d.pull("owner-1"))
-	require.Empty(t, d.pull("an owner that holds nothing"))
+	end := d.pageBatch("owner-1", "view-1", start.Cursors["view-1"])
+	require.Equal(t, []string{"view-1/snapshotEnd/2"}, eventsOf(end.Events))
+	require.Equal(t, []string{"view-2/snapshot/1"}, eventsOf(d.pageBatch("owner-2", "view-2", "initial").Events))
+	require.Empty(t, d.pageBatch("owner-1", "view-1", end.Cursors["view-1"]))
+	require.Empty(t, d.pageBatch("an owner that holds nothing", "view-2", "initial"))
 }
 
 func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *testing.T) {
@@ -460,28 +653,156 @@ func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *te
 	require.Equal(t, 3, notices())
 }
 
+func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+		realm := invocation.NewWindowRealm(ctrl.RetireSourceOwner, invocation.WithPageSweep(func(client string) application.Window {
+			if client == page.ClientID() {
+				return page
+			}
+			return nil
+		}, time.Second))
+		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm, MutationWindows: invocation.NewAuthenticatedWindows(realm)}
+		ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+		ctrl.SetViewWindows(realm)
+		direct := context.WithValue(t.Context(), application.WindowKey, page)
+		ctx := invocation.WithPage(direct, page.ClientID())
+		view, err := wrapper.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		require.NoError(t, err)
+		defer ctrl.RetireSourceOwner(realm.ScopeForWindow(page).Principal().Owner())
+		require.NoError(t, wrapper.SyncSourceView(ctx, "p1", view.ViewID))
+		snapshot(sourceNextOpen(t, provider), "private")
+		synctest.Wait()
+
+		require.Equal(t, [][]any{{HostSourceViewBatch{}}}, page.global, "the global emitter gets only a bare notice")
+		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
+		_, err = wrapper.PullSourceViewEvents(direct, ids, since)
+		require.Error(t, err, "a direct call that Wails resolved to the page is not that page")
+		// Even with matching document headers, the caller needs the secret of this open.
+		for _, wrong := range []map[string]string{nil, {view.ViewID: "wrong"}} {
+			empty, pullErr := wrapper.PullSourceViewEvents(ctx, ids, wrong)
+			require.NoError(t, pullErr)
+			require.Empty(t, empty)
+		}
+		got, err := wrapper.PullSourceViewEvents(ctx, ids, since)
+		require.NoError(t, err)
+		require.Equal(t, []string{view.ViewID + "/snapshot/1"}, eventsOf(got.Events))
+		require.True(t, got.Cursors[view.ViewID] != "" && got.Cursors[view.ViewID] != view.PullCursor)
+		require.NoError(t, wrapper.CloseSourceView(ctx, "p1", view.ViewID))
+		synctest.Wait()
+		time.Sleep(sourceBatchInterval)
+		synctest.Wait()
+		empty, err := wrapper.PullSourceViewEvents(ctx, ids, since)
+		require.NoError(t, err)
+		require.Empty(t, empty, "a page that explicitly closed a view will not acknowledge any more events")
+	})
+}
+
+func TestDeliveryPagePendingRevocation(t *testing.T) {
+	for _, reason := range []string{"denied", "refused"} {
+		t.Run(reason, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newAudienceRig(t, nil)
+				gate := rig.gate()
+				owner, ctx := rig.window(t)
+				d := newDeliveryUnderTest()
+				rig.ctrl.sources.delivery = d.sourceDelivery
+				page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+				d.windows.reach(owner.Principal().Owner(), page)
+				view := rig.open(ctx, t)
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				snapshot(open, "private")
+				synctest.Wait()
+				ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
+				if reason == "denied" {
+					lost, pullErr := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+					require.NoError(t, pullErr)
+					require.Len(t, lost.Events[0].Records, 1)
+				}
+				d.clock.advance(10 * time.Millisecond)
+				upserted(open, observationsOf(open.request.Target, "queued")[0])
+				synctest.Wait()
+				d.clock.advance(10 * time.Millisecond)
+				if reason == "denied" {
+					sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN"}})
+				} else {
+					gate.refuseType(owner, rig.target.Target.Type)
+					upserted(open, observationsOf(open.request.Target, "refused")[0])
+				}
+				synctest.Wait()
+				d.clock.advance(d.interval - 20*time.Millisecond)
+				batch, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+				require.NoError(t, err)
+				var reset bool
+				for _, event := range batch.Events {
+					require.Equal(t, view.ViewID, event.ViewID)
+					require.Empty(t, event.Records)
+					require.Empty(t, event.Upserts)
+					require.Empty(t, event.Removes)
+					require.Empty(t, event.MemberRevisions)
+					reset = reset || event.Kind == "reset"
+				}
+				require.True(t, reset, "control events must still reach the page")
+			})
+		})
+	}
+}
+
+func TestDeliveryPageReplaysLostResponse(t *testing.T) {
+	d := newDeliveryUnderTest()
+	page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("page", page)
+	released := 0
+	d.add("page", viewEventOf("view", "snapshotEnd", "1"), sourceControlBytes, func() { released++ })
+	first := d.pageBatch("page", "view", "initial")
+	require.Equal(t, []string{"view/snapshotEnd/1"}, eventsOf(first.Events))
+	require.Zero(t, released, "returning a pull response is not an acknowledgment")
+	d.clock.advance(d.interval)
+	d.add("page", viewEventOf("view", "status", "2"), sourceControlBytes, func() { released++ })
+	replayed := d.pageBatch("page", "view", "initial")
+	require.Equal(t, first.Events, replayed.Events, "a retry gets the same final snapshot boundary, not the next batch")
+	require.Equal(t, first.Cursors["view"], replayed.Cursors["view"])
+	require.Zero(t, released)
+	next := d.pageBatch("page", "view", replayed.Cursors["view"])
+	require.Equal(t, []string{"view/status/2"}, eventsOf(next.Events))
+	require.Equal(t, 1, released)
+	require.Empty(t, d.pageBatch("page", "view", "initial"), "an old cursor cannot read or acknowledge new events")
+	require.Equal(t, 1, released)
+	require.Empty(t, d.pageBatch("page", "view", next.Cursors["view"]))
+	require.Equal(t, 2, released)
+}
+
 func TestAPageIsGivenTheEventsOfItsOwnerAndOfNoOtherAndTheHostIsAskedAsItsOwnPrincipal(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	windows := newDeliveryWindows()
-	ctrl.sources.delivery.setWindows(windows)
+	d := newDeliveryUnderTest()
+	ctrl.sources.delivery = d.sourceDelivery
 	a, b := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
-	windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
-	windows.reach(b.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
-	ctrl.sources.delivery.add(a.Principal().Owner(), viewEventOf("view-a", "snapshot", "1"), 10, noCharge)
-	ctrl.sources.delivery.add(b.Principal().Owner(), viewEventOf("view-b", "snapshot", "1"), 10, noCharge)
+	d.windows.reach(a.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	d.windows.reach(b.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+	d.add(a.Principal().Owner(), viewEventOf("view-a", "snapshot", "1"), 10, noCharge)
+	d.add(a.Principal().Owner(), viewEventOf("view-a2", "snapshot", "1"), 10, noCharge)
+	d.add(b.Principal().Owner(), viewEventOf("view-b", "snapshot", "1"), 10, noCharge)
+	d.clock.advance(d.interval)
 
-	got, err := ctrl.PullSourceViewEvents(a.Context(t.Context()))
+	ids := []string{"view-a2", "view-b"}
+	since := map[string]string{"view-a": "initial", "view-a2": "initial", "view-b": "initial"}
+	got, err := ctrl.PullSourceViewEvents(a.Context(t.Context()), ids, since)
 	require.NoError(t, err)
-	require.Equal(t, []string{"view-a/snapshot/1"}, eventsOf(got.Events))
-	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()))
+	require.Equal(t, []string{"view-a2/snapshot/1"}, eventsOf(got.Events))
+	require.Len(t, got.Cursors, 1)
+	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()), ids, got.Cursors)
 	require.NoError(t, err)
-	require.Empty(t, got.Events)
-	got, err = ctrl.PullSourceViewEvents(testInvocationContext())
+	require.Empty(t, got)
+	got, err = ctrl.PullSourceViewEvents(testInvocationContext(), ids, since)
 	require.NoError(t, err)
-	require.Empty(t, got.Events, "the host holds no events of a window")
-	got, err = ctrl.PullSourceViewEvents(b.Context(t.Context()))
+	require.Empty(t, got, "the host holds no events of a window")
+	got, err = ctrl.PullSourceViewEvents(b.Context(t.Context()), ids, since)
 	require.NoError(t, err)
 	require.Equal(t, []string{"view-b/snapshot/1"}, eventsOf(got.Events))
+	got, err = ctrl.PullSourceViewEvents(a.Context(t.Context()), []string{"view-a"}, since)
+	require.NoError(t, err)
+	require.Equal(t, []string{"view-a/snapshot/1"}, eventsOf(got.Events), "the other listener's events were never taken")
 }
 
 // A page that cannot be reached holds nothing: what was held for it is let go, since it is built again when it can be reached, and its views are not left charged for events it will
@@ -499,7 +820,7 @@ func TestWhatIsHeldForAPageThatCannotBeReachedIsLetGo(t *testing.T) {
 	d.add("page", viewEventOf("view", "changes", "2"), 10, func() { given++ })
 	d.clock.advance(d.interval)
 	require.Equal(t, 2, given, "what was held, and what could not be told, gave back what they held")
-	require.Empty(t, d.pull("page"))
+	require.Empty(t, d.pageBatch("page", "view", "initial"))
 }
 
 func TestAnEventOfAWindowThatWasRetiredIsLetGoAndItsDeliveryWithIt(t *testing.T) {

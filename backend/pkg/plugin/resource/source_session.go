@@ -85,6 +85,7 @@ type sourceSession struct {
 	// retained/staging budgets and SDK in-flight wire limits.
 	legacyTransientLedger sourceTransientLedger
 	viewTransientLedger   sourceTransientLedger
+	viewPinned            atomic.Int64 // Snapshot arrays and changes queued behind them across all views.
 	staging               map[string]sourceMember
 	stagingBytes          int
 	status                HostSourceStatus

@@ -60,7 +60,7 @@ type Service interface {
 	OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (HostSourceViewOpened, error)
 	SyncSourceView(ctx context.Context, pluginID, viewID string) error
 	// PullSourceViewEvents is how a page of a browser, which the host cannot address, reads the events of its own views (source_delivery.go).
-	PullSourceViewEvents(ctx context.Context) (HostSourceViewBatch, error)
+	PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (HostSourceViewBatch, error)
 	RefreshSourceView(ctx context.Context, pluginID, viewID string) error
 	CloseSourceView(ctx context.Context, pluginID, viewID string) error
 	GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -56,6 +57,8 @@ type HostSourceViewRequest struct {
 type HostSourceViewOpened struct {
 	ViewID string `json:"viewId"`
 	Mode   string `json:"mode"`
+	// PullCursor is private to the opener. It is never part of an event.
+	PullCursor string `json:"pullCursor"`
 }
 type HostSourceStatus struct {
 	State      string                             `json:"state"`
@@ -690,9 +693,8 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 					delete(sc.connectionInterests, key)
 				}
 			}
-			for id := range s.views {
-				delete(sc.views, id)
-				delete(sc.viewInterests, id)
+			for _, v := range s.views {
+				sc.detachViewLocked(v)
 			}
 			closing = append(closing, s)
 		}
@@ -731,6 +733,14 @@ func (sc *sourceCoordinator) closeSessions(sessions []*sourceSession) {
 	}
 }
 
+// detachViewLocked fences queued rows at the point the view leaves the coordinator.
+// Closing the worker can wait for other locks; delivery must not wait for that close.
+func (sc *sourceCoordinator) detachViewLocked(v *sourceView) {
+	v.detached.Store(true)
+	delete(sc.views, v.id)
+	delete(sc.viewInterests, v.id)
+}
+
 func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	sc.releaseInterest(sc.unlinkView(s, v))
 }
@@ -741,17 +751,16 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *sourceInterest {
 	s.mu.Lock()
 	sc.mu.Lock()
-	delete(sc.views, v.id)
+	interest := sc.viewInterests[v.id]
+	sc.detachViewLocked(v)
 	delete(s.views, v.id)
 	s.visualViewsLocked()
-	interest := sc.viewInterests[v.id]
-	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
 	if !s.hasViewOfLocked(v.owner) {
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
-	v.close()
+	v.stop(true)
 	return interest
 }
 
@@ -770,8 +779,7 @@ func (sc *sourceCoordinator) retireReadersLocked(s *sourceSession, interests []*
 		interest.retired.Store(true)
 		for id, v := range s.views {
 			if sc.viewInterests[id] == interest {
-				delete(sc.views, id)
-				delete(sc.viewInterests, id)
+				sc.detachViewLocked(v)
 				delete(s.views, id)
 				views = append(views, v)
 			}
@@ -831,10 +839,9 @@ func (c *controller) RetireSourceOwner(owner string) {
 			delete(sc.connectionInterests, key)
 		}
 	}
-	for id, v := range sc.views {
+	for _, v := range sc.views {
 		if v.owner == owner {
-			delete(sc.views, id)
-			delete(sc.viewInterests, id)
+			sc.detachViewLocked(v)
 		}
 	}
 	var closing []*sourceSession
@@ -921,6 +928,8 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	}
 	id := uuid.NewString()
 	v := newSourceView(s, id, owner, request.TargetID)
+	cursor := rand.Text()
+	v.pullCursor = cursor
 	sc.views[id] = v
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
@@ -949,7 +958,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	}
 	s.unlockAdmitted()
 	go v.emitLoop()
-	return HostSourceViewOpened{ViewID: id, Mode: mode}, nil
+	return HostSourceViewOpened{ViewID: id, Mode: mode, PullCursor: cursor}, nil
 }
 func (c *controller) sourceView(ctx context.Context, pluginID, id, operation string) (*sourceView, error) {
 	v, _, err := c.admitSourceView(ctx, pluginID, id, operation)

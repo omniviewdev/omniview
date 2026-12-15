@@ -95,6 +95,37 @@ func TestASessionThatReadsOnceOrHoldsNoSnapshotClosesWithItsLastReader(t *testin
 	})
 }
 
+func TestSourceBindingRecoveryRetiresNewLinger(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		view := sourceTestOpen(t, ctrl, target)
+		open := sourceNextOpen(t, provider)
+		snapshot(open, "old")
+		synctest.Wait()
+
+		// Recovery collected this candidate while it still had a reader.
+		candidate := retryTestSession(ctrl, view.ViewID)
+		generation, connection := candidate.pluginGeneration, target.Target.Route.Connection
+		ctrl.pluginsMu.Lock()
+		if generation.sourceEpoch == nil {
+			generation.sourceEpoch = make(map[string]uint64)
+		}
+		generation.sourceEpoch[connection]++
+		epoch := generation.sourceEpoch[connection]
+		ctrl.pluginsMu.Unlock()
+		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+		synctest.Wait()
+		require.False(t, streamClosed(open))
+
+		ctrl.sources.recoverBindingSession(candidate, generation, epoch)
+		synctest.Wait()
+		require.True(t, streamClosed(open), "recovery must not leave the stale session lingering")
+		reopened := sourceTestOpen(t, ctrl, target)
+		require.NotEqual(t, open.stream, sourceNextOpen(t, provider).stream)
+		require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", reopened.ViewID))
+	})
+}
+
 func TestAConnectionThatStopsTakesItsLingeringSessionsWithIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)

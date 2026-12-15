@@ -19,7 +19,7 @@ type ServiceWrapper struct {
 	Ctrl  Controller
 	Realm invocation.ContextScope
 
-	// Mutations cannot use the read-only gateway's fallback window.
+	// Mutations and private page pulls cannot use the read-only gateway's fallback window.
 	MutationWindows invocation.AuthenticatedWindows
 }
 
@@ -163,8 +163,11 @@ func (s *ServiceWrapper) OpenSourceView(ctx context.Context, pluginID string, re
 func (s *ServiceWrapper) SyncSourceView(ctx context.Context, pluginID, viewID string) error {
 	return s.Ctrl.SyncSourceView(s.realmContext(ctx), pluginID, viewID)
 }
-func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context) (HostSourceViewBatch, error) {
-	return s.Ctrl.PullSourceViewEvents(s.realmContext(ctx))
+func (s *ServiceWrapper) PullSourceViewEvents(ctx context.Context, viewIDs []string, since map[string]string) (HostSourceViewBatch, error) {
+	if s.MutationWindows.WindowRealm == nil {
+		return HostSourceViewBatch{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Source view events require an authenticated window."), "")
+	}
+	return s.Ctrl.PullSourceViewEvents(s.MutationWindows.Context(ctx), viewIDs, since)
 }
 func (s *ServiceWrapper) RefreshSourceView(ctx context.Context, pluginID, viewID string) error {
 	return s.Ctrl.RefreshSourceView(s.realmContext(ctx), pluginID, viewID)

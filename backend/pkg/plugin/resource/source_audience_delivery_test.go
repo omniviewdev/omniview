@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -284,6 +285,9 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, events := newTestControllerWithEmitter(t)
 		views := &deliveryViewWindows{emitter: events, mu: sync.Mutex{}, windows: make(map[string]*deliveredWindow)}
+		if scenario.targeted {
+			ctrl.sources.delivery = newSourceDelivery(ctrl.sources.resyncOwner)
+		}
 		ctrl.sources.delivery.setWindows(views)
 		providers := map[string]*requesterSourceProvider{"p1": newRequesterProvider("p1"), "p2": newRequesterProvider("p2")}
 		for plugin, provider := range providers {
@@ -370,6 +374,11 @@ func runDeliveryCell(t *testing.T, kind deliveryKind, scenario deliveryScenario,
 		synctest.Wait()
 		require.NoError(t, ctrl.SyncSourceView(callerCtx, scenario.plugin, callerView.ViewID))
 		synctest.Wait()
+		if scenario.targeted {
+			time.Sleep(sourceBatchInterval)
+			synctest.Wait()
+			require.Positive(t, sourceViewEventCount(events, callerView.ViewID, "snapshotEnd"))
+		}
 		outcome.rows = strings.Join(rowIDs(t, events, callerView.ViewID), ",")
 		require.Equal(t, fmt.Sprintf("row-%d", serving), outcome.rows, "the caller reads the rows of the upstream that serves it, and of none other")
 		if scenario.targeted {
@@ -515,6 +524,35 @@ func TestDeliveryTableUnderTheShapeOfTheRelay(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDeliveryTablePageCell(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		rig.ctrl.boundary = invocation.NewBoundary(deliveryRules(nil))
+		first, ctx := rig.window(t)
+		second, other := rig.window(t)
+		d := newDeliveryUnderTest()
+		rig.ctrl.sources.delivery = d.sourceDelivery
+		page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+		d.windows.reach(first.Principal().Owner(), page)
+		d.windows.reach(second.Principal().Owner(), &deliveredPage{deliveredWindow: newDeliveredWindow()})
+		view := rig.open(ctx, t)
+		snapshot(sourceNextOpen(t, rig.provider.scriptedSourceProvider), "private")
+		synctest.Wait()
+		require.Equal(t, [][]any{{HostSourceViewBatch{}}}, page.global)
+		d.clock.advance(d.interval)
+		require.Equal(t, []string{EventSourceViews, EventSourceViews}, page.named)
+		require.Equal(t, [][]any{{HostSourceViewBatch{}}, {HostSourceViewBatch{}}}, page.global)
+		ids, since := []string{view.ViewID}, map[string]string{view.ViewID: view.PullCursor}
+		foreign, err := rig.ctrl.PullSourceViewEvents(other, ids, since)
+		require.NoError(t, err)
+		require.Empty(t, foreign)
+		own, err := rig.ctrl.PullSourceViewEvents(ctx, ids, since)
+		require.NoError(t, err)
+		require.Equal(t, []string{view.ViewID + "/snapshot/1", view.ViewID + "/snapshotEnd/2"}, eventsOf(own.Events))
+		require.Equal(t, "private", own.Events[0].Records[0].Record.Reference.Address.ID)
+	})
 }
 
 func TestDeliveryTable(t *testing.T) {
