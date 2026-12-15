@@ -3,6 +3,7 @@ package signals_test
 import (
 	"context"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -266,6 +267,124 @@ func TestPollBlockedSinkDoesNotOwnLockOrHoldUpQueries(t *testing.T) {
 		<-other.Done()
 		<-returned
 		idle(t, h)
+	})
+}
+
+func TestPollBlockedAgentSinksCannotStopAWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := hubtest.NewFake()
+		fake.SetCatalog(catalogOf(hubtest.Alpha, "cpu"))
+		fake.OnQuery(echo)
+		h := configured(t, hub.Config{
+			Providers: hubtest.Providers{hubtest.Alpha: fake},
+			Policy:    hubtest.Policy(nil, route(hubtest.Alpha, connection)),
+		})
+		warm(t, h)
+		agent := invocation.ForAgent("session").Principal()
+		var blocked atomic.Int32
+		for i := range hub.MaxJobs {
+			q := hub.ObserveRequest{QueryRequest: current(strconv.Itoa(i), "cpu")}
+			_, err := h.Observe(agent, q, func(ctx context.Context, _ hub.Answer) {
+				blocked.Add(1)
+				<-ctx.Done()
+			})
+			require.NoError(t, err)
+		}
+		synctest.Wait()
+		advance(hub.CoalesceDelay)
+		require.Equal(t, int32(hub.MaxJobs), blocked.Load())
+		_, updates := observe(t, h, invocation.NewScope(invocation.KindWindow).Principal(), current("window", "cpu"), 0)
+		synctest.Wait()
+		advance(hub.DispatchInterval)
+		require.Len(t, updates, 1, "a window's first read must not wait for the agent's sinks")
+		advance(hub.PollFloor + hub.CoalesceDelay)
+		require.Len(t, updates, 2, "the window keeps polling")
+		require.Equal(t, int32(hub.MaxJobs), blocked.Load(), "each blocked interest has only one delivery")
+		require.Zero(t, h.Diagnostics().PollWorkers)
+		h.Close()
+		idle(t, h)
+	})
+}
+
+func TestPollSkipsBlockedTicksAndMarksOnlyTheNextDelivery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu")
+		fake.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			response, err := echo(ctx, q)
+			response.Frames[0].Meta.Truncated = signals.Cut(signals.CauseUTF8)
+			return response, err
+		})
+		release := make(chan struct{})
+		answers := make(chan hub.Answer, 1)
+		q := hub.ObserveRequest{QueryRequest: current("a", "cpu")}
+		interest, err := h.Observe(host(), q, func(ctx context.Context, answer hub.Answer) {
+			answers <- answer
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		})
+		require.NoError(t, err)
+		<-answers
+		next := time.Now().Add(3 * hub.PollFloor)
+		advance(2*hub.PollFloor + time.Second)
+		require.Len(t, fake.Queries(), 1)
+		close(release)
+		synctest.Wait()
+		require.Equal(t, next, h.Diagnostics().NextWake, "no catch-up read when a sink returns")
+		resumed := <-answers
+		require.Equal(t, signals.Cut(signals.CauseBudget, signals.CauseUTF8), resumed.Frames[0].Meta.Truncated)
+		require.Equal(t, micro(3*hub.PollFloor), fake.Queries()[1].Window.Current.At)
+		normal := <-answers
+		require.Equal(t, signals.Cut(signals.CauseUTF8), normal.Frames[0].Meta.Truncated)
+		interest.Close()
+		idle(t, h)
+	})
+}
+
+// Permit registration immediately. Hold the tick's fresh reach so the test can free one
+// worker at a time, independently of provider scheduling and sink delivery order.
+type pollGate struct {
+	registered sync.Map
+	ticks      chan string
+	release    chan struct{}
+}
+
+func (g *pollGate) Permits(_ invocation.Principal, key access.Key) bool {
+	if _, registered := g.registered.LoadOrStore(key, true); registered {
+		g.ticks <- key.Connection
+		<-g.release
+	}
+	return true
+}
+
+func TestPollWorkersRotatePrincipalsOldestDueFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := &pollGate{ticks: make(chan string, hub.MaxJobs), release: make(chan struct{})}
+		defer close(gate.release)
+		h := configured(t, hub.Config{Providers: hubtest.Providers{hubtest.Alpha: hubtest.NewFake()}, Policy: gate})
+		defer h.Close()
+		agent := invocation.ForAgent("session").Principal()
+		window := invocation.NewScope(invocation.KindWindow).Principal()
+		queue := func(who invocation.Principal, id string) {
+			q := current("a", "cpu")
+			q.Subjects = []signals.QuerySubject{catalogRequest(id).Subject}
+			observe(t, h, who, q, 0)
+			synctest.Wait()
+		}
+		for i := range hub.MaxJobs {
+			queue(agent, strconv.Itoa(i))
+			require.Equal(t, strconv.Itoa(i), <-gate.ticks)
+		}
+		queue(agent, "a1")
+		queue(window, "w1")
+		advance(time.Nanosecond)
+		queue(agent, "a2")
+		queue(window, "w2")
+		for _, want := range []string{"w1", "a1", "w2", "a2"} {
+			gate.release <- struct{}{}
+			require.Equal(t, want, <-gate.ticks)
+		}
 	})
 }
 

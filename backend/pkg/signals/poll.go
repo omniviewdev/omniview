@@ -20,6 +20,7 @@ type ObserveRequest struct {
 
 // Sink receives one answer at a time, outside the hub lock. A sink that waits must also listen
 // for cancellation: Close and retirement cancel the context without waiting for the sink.
+// A tick due while the sink is busy is skipped. The next answer carries signals.CauseBudget.
 type Sink func(context.Context, Answer)
 
 // Interest owns a polling read. Its share stays reserved even between deliveries.
@@ -50,6 +51,7 @@ const (
 	pollCatalog
 	pollSamples
 	pollBusy
+	pollDelivering
 )
 
 type poll struct {
@@ -59,6 +61,8 @@ type poll struct {
 	request  ObserveRequest
 	previous []access.Key
 	stage    pollStage
+	order    uint64
+	skipped  bool
 	due      time.Time
 	last     time.Time
 	elapsed  int64
@@ -96,7 +100,7 @@ func (h *Hub) Observe(caller invocation.Principal, request ObserveRequest, sink 
 	interest := &Interest{hub: h, r: r, done: ctx.Done()}
 	p := new(poll)
 	p.interest, p.cancel, p.sink, p.request = interest, cancel, sink, request
-	p.due = time.Now()
+	p.due, p.order = time.Now(), h.sequenceLocked()
 	h.pollers[r] = p
 	h.scheduleLocked()
 	return interest, nil
@@ -131,28 +135,47 @@ func validateObservation(r *reader, request ObserveRequest, sink Sink) error {
 	return err
 }
 
-// A poll yields at both I/O boundaries. Workers never wait on a catalog or job and cannot
-// multiply with the number of interests. A blocked sink occupies one worker, not a provider
-// slot. When all workers are busy the next return schedules due work, not a zero-delay timer.
+// Poll work has its own principal rotation: preparing a query must not consume a provider
+// turn. Workers yield at both I/O boundaries and before delivery. A full pool waits for
+// the next return instead of arming a zero-delay timer for work already due.
 func (h *Hub) schedulePollsLocked(next time.Time) time.Time {
 	if len(h.pollers) == 0 {
 		return next
 	}
 	now := time.Now()
-	for r, p := range h.pollers {
-		if p.stage == pollDue && now.Before(p.due) {
-			next = earlier(next, p.due)
-			continue
+	for {
+		var chosen *reader
+		for r, p := range h.pollers {
+			if p.stage == pollDue && now.Before(p.due) {
+				next = earlier(next, p.due)
+			} else if h.workers < MaxJobs && p.ready(r) && (chosen == nil || h.pollBefore(r, chosen)) {
+				chosen = r
+			}
 		}
-		if h.workers == MaxJobs || !p.ready(r) {
-			continue
+		if chosen == nil {
+			return next
 		}
+		h.lastPoll = h.sequenceLocked()
+		chosen.share.pollTurn = h.lastPoll
+		p := h.pollers[chosen]
 		stage := p.stage
 		p.stage = pollBusy
 		h.workers++
-		go h.runPoll(r, p, stage)
+		go h.runPoll(chosen, p, stage)
+		if h.workers == MaxJobs {
+			return next
+		}
 	}
-	return next
+}
+
+// As in provider dispatch, a new principal joins behind those waiting but ahead of the
+// last served. Within a share, equal due times are resolved by registration order.
+func (h *Hub) pollBefore(a, b *reader) bool {
+	if a.share != b.share {
+		return b.share.pollTurn == h.lastPoll || (a.share.pollTurn != h.lastPoll && a.share.pollTurn < b.share.pollTurn)
+	}
+	left, right := h.pollers[a], h.pollers[b]
+	return left.due.Before(right.due) || (left.due.Equal(right.due) && left.order < right.order)
 }
 
 func (p *poll) ready(r *reader) bool {
@@ -168,13 +191,14 @@ func (p *poll) ready(r *reader) bool {
 		return true
 	case pollSamples:
 		return r.missing == 0
-	case pollBusy:
+	case pollBusy, pollDelivering:
 		return false
 	}
 	return false
 }
 
 func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
+	var answer Answer
 	var err error
 	switch stage {
 	case pollDue:
@@ -183,20 +207,19 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 	case pollCatalog:
 		stage, err = h.planPoll(r, p)
 	case pollSamples:
-		err = h.deliverPoll(r, p)
-		stage = pollDue
-	case pollBusy:
+		answer, err = h.project(r, p.query, ReadFrames)
+		stage = pollDelivering
+	case pollBusy, pollDelivering:
 		panic("signals: poll already running")
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.workers--
 	if err != nil {
 		h.abortLocked(r, err)
 	} else if h.readers[r] {
 		p.stage = stage
 		p.previous = p.previous[:0]
-		if stage == pollDue {
+		if stage == pollDue || stage == pollDelivering {
 			h.leaveCatalogsLocked(r)
 			// Keep only the keys for Retire until the next reach. Do not pin an old epoch.
 			for key := range r.catalogs {
@@ -207,6 +230,12 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 		}
 	}
 	h.scheduleLocked()
+	h.mu.Unlock()
+	// The existing goroutine now belongs to this one delivery, not the worker pool.
+	// Detach cancels r.ctx even if it won the race with projection above.
+	if stage == pollDelivering && r.ctx.Err() == nil {
+		h.deliverPoll(r, p, answer)
+	}
 }
 
 func (h *Hub) beginPoll(r *reader, p *poll) error {
@@ -221,10 +250,10 @@ func (h *Hub) beginPoll(r *reader, p *poll) error {
 	if err := h.subjects(r, p.request.Subjects); err != nil {
 		return err
 	}
-	// Skip missed intervals if a sink kept this interest busy. Do not issue catch-up
-	// queries for old instants when it finally returns.
+	// A worker delayed for a whole interval uses only the latest due instant.
 	if late := time.Since(p.due); p.interval > 0 && late >= p.interval {
 		p.due = p.due.Add(late - late%p.interval)
+		p.skipped = true
 	}
 	p.query = p.window()
 	if err := validateQuery(p.query); err != nil {
@@ -290,17 +319,29 @@ func (h *Hub) planPoll(r *reader, p *poll) (pollStage, error) {
 	return pollSamples, h.enqueue(r, pairs)
 }
 
-func (h *Hub) deliverPoll(r *reader, p *poll) error {
-	answer, err := h.project(r, p.query, ReadFrames)
-	if err != nil {
-		return err
-	}
-	if err = h.current(r); err != nil {
-		return err
+func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {
+	if p.skipped {
+		for i := range answer.Frames {
+			meta := &answer.Frames[i].Meta
+			meta.Truncated = signals.Cut(append(meta.Truncated.Causes, signals.CauseBudget)...)
+		}
 	}
 	p.elapsed = p.offset()
 	p.last = time.Now()
 	p.due = p.last.Add(p.interval)
 	p.sink(r.ctx, answer)
-	return nil
+
+	// No timer or queued answer for a busy sink. Resume at the first future tick,
+	// preserving cadence and reporting any number of missed deliveries just once.
+	now := time.Now()
+	p.skipped = !now.Before(p.due)
+	if p.skipped {
+		p.due = now.Add(p.interval - now.Sub(p.due)%p.interval)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.readers[r] {
+		p.stage = pollDue
+		h.scheduleLocked()
+	}
 }

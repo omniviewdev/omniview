@@ -279,8 +279,9 @@ func (u usage) full(count int) bool {
 
 type share struct {
 	usage
-	key  principalKey
-	turn uint64
+	key      principalKey
+	turn     uint64
+	pollTurn uint64
 }
 
 func (h *Hub) reserve(r *reader, key access.Key) error {
@@ -334,6 +335,7 @@ func (h *Hub) admitShareLocked(r *reader) bool {
 	if s == nil {
 		s = new(share)
 		s.key, s.turn = key, h.sequenceLocked()
+		s.pollTurn = s.turn
 		h.shares[key] = s
 	}
 	s.readers++

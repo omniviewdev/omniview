@@ -56,6 +56,7 @@ type Hub struct {
 	timer      *time.Timer
 	wakeAt     time.Time
 	pollers    map[*reader]*poll
+	lastPoll   uint64
 	workers    int
 	cursors    cursors
 }
