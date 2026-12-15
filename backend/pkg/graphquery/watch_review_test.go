@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -418,8 +419,11 @@ func TestWatchAWindowThatDoesNotHearHoldsUpItsOwnNudgesAndNobodyElses(t *testing
 		rig.settle()
 		rig.clock.Advance(WatchInterval)
 		registry.step(context.Background())
+		// An interval of the host is a quarter of a second, in which the goroutine of the window that hears has told its nudge. The steps of a test follow one another at once, and a
+		// nudge that is handed over while the last of its token still waits for that goroutine is merged into it (which is the promise of the queue, and no count to wait for), so
+		// the test lets the window hear the nudge of each step before the next.
+		rig.log.wait(2 + i)
 	}
-	rig.log.wait(6)
 	assert.Equal(t, 6, told(heardWatch.Token), "the pump went on being told, and told the window that hears at each interval")
 	registry.mu.Lock()
 	box := registry.outboxes[deaf.Owner()]
@@ -471,6 +475,62 @@ func TestWatchAWindowThatDoesNotHearAndTakesAndLetsGoOfWatchesLeavesNothingBehin
 	assert.Empty(t, registry.outboxes[window.Owner()].tokens, "a watch that was let go of has nothing left to be told")
 	assert.Empty(t, registry.outboxes[window.Owner()].nudges)
 	registry.mu.Unlock()
+	close(release)
+	registry.senders.Wait()
+	require.NoError(t, registry.invariants())
+}
+
+func TestWatchAWindowThatDoesNotHearAndLetsGoOfWatchesCannotRefuseAnotherWindowRoomForItsWatches(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.log.settle = nil
+	deaf, deafCtx := rig.window()
+	heard, heardCtx := rig.window()
+	registry := rig.hub.watches
+	release := make(chan struct{})
+	var mu sync.Mutex
+	deafTokens := make(map[string]struct{})
+	registry.nudge = func(n Nudge) {
+		mu.Lock()
+		_, isDeaf := deafTokens[n.Token]
+		mu.Unlock()
+		if isDeaf {
+			<-release
+		}
+		rig.log.add(n)
+	}
+	take := func(principal invocation.Principal, ctx context.Context, load int, deafOwner bool) error {
+		watched, err := rig.hub.Watch(ctx, principal, WatchRequest{
+			Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: fmt.Sprintf("load-%d", load), Replaces: "", Cursor: "",
+		}, DetailTrimmed)
+		if err == nil && deafOwner {
+			mu.Lock()
+			deafTokens[watched.Token] = struct{}{}
+			mu.Unlock()
+		}
+		return err
+	}
+
+	// The window that does not hear holds as many as it may, and lets go of one for each it takes, as a page that is loaded again and again does: every one it lets go of is told to
+	// it, and none is heard, until it has as many waiting as the registry holds for one window.
+	for load := range MaxWatchesWindow {
+		require.NoError(t, take(deaf, deafCtx, load, true))
+	}
+	granted := 0
+	var refused error
+	for load := MaxWatchesWindow; load < MaxWatchesWindow+maxEndedPending+100 && refused == nil; load++ {
+		if refused = take(deaf, deafCtx, load, true); refused == nil {
+			granted++
+		}
+	}
+	require.Error(t, refused, "a window with that many nudges waiting is refused room")
+	assert.Equal(t, "RESOURCE_LIMIT", resourcev2Code(refused))
+	assert.GreaterOrEqual(t, granted, maxEndedPending-1)
+
+	// Another window, at its limit, is given room all the same: what one window does not hear is its own.
+	for load := range MaxWatchesWindow {
+		require.NoError(t, take(heard, heardCtx, load, false))
+	}
+	require.NoError(t, take(heard, heardCtx, MaxWatchesWindow, false), "a window that hears is not refused room for what another does not hear")
 	close(release)
 	registry.senders.Wait()
 	require.NoError(t, registry.invariants())

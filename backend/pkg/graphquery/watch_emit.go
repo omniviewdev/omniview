@@ -8,14 +8,23 @@ import "cmp"
 //
 // What an owner has waiting is bounded: one nudge for each token, in the order the tokens were first queued. A nudge carries no data, so that the ones that come for a token while its
 // last has not been told are merged into it, and the window that reads when it is told reads what every one of them was for. The nudges that tell a watch ended, which nothing
-// replaces, are bounded by the registry (see maxEndedPending).
+// replaces, are bounded for each owner (see maxEndedPending): an owner that does not hear is refused room for what it lets go of, and no other owner is.
 
 // outbox is what waits to be told to one owner.
 type outbox struct {
 	tokens []string
 	nudges map[string]Nudge
-	// sending says that a goroutine is telling the nudges of the owner.
+	// sending says that a goroutine is telling the nudges of the owner, and ended how many of the nudges that wait tell a watch ended.
 	sending bool
+	ended   int
+}
+
+// endedWaitingLocked counts the nudges that tell a watch of the owner ended and have not been told.
+func (r *registry) endedWaitingLocked(owner string) int {
+	if box := r.outboxes[owner]; box != nil {
+		return box.ended
+	}
+	return 0
 }
 
 // mergeNudges is the one nudge that stands for two of a token: what either was for, and the end of the watch when either says it.
@@ -36,7 +45,7 @@ func (r *registry) tellLocked(owner string, n Nudge) {
 	}
 	box := r.outboxes[owner]
 	if box == nil {
-		box = &outbox{tokens: nil, nudges: make(map[string]Nudge), sending: false}
+		box = &outbox{tokens: nil, nudges: make(map[string]Nudge), sending: false, ended: 0}
 		r.outboxes[owner] = box
 	}
 	queued, found := box.nudges[n.Token]
@@ -50,7 +59,7 @@ func (r *registry) tellLocked(owner string, n Nudge) {
 		n = mergeNudges(queued, n)
 	}
 	if n.Ended != "" {
-		r.unsent++
+		box.ended++
 	}
 	box.nudges[n.Token] = n
 	if !box.sending {
@@ -78,7 +87,7 @@ func (r *registry) send(owner string, box *outbox) {
 		n := box.nudges[token]
 		delete(box.nudges, token)
 		if n.Ended != "" {
-			r.unsent--
+			box.ended--
 		}
 		r.mu.Unlock()
 		r.nudge(n)

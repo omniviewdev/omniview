@@ -202,10 +202,9 @@ type registry struct {
 	// reach, and the registry compares it when it holds the watch.
 	reachGen atomic.Uint64
 
-	// What waits to be told to a window: the nudges of each owner, and how many of them are the end of a watch. senders counts the goroutines that tell them. Nothing waits for these
-	// goroutines but a test: a registry that is closed does not.
+	// What waits to be told to a window: the nudges of each owner (an outbox counts how many of its nudges are the end of a watch, so that an owner that does not hear is refused room
+	// for what it lets go of, and no other owner is). senders counts the goroutines that tell them. Nothing waits for these goroutines but a test: a registry that is closed does not.
 	outboxes map[string]*outbox
-	unsent   int
 	senders  sync.WaitGroup
 
 	// The timer is the pump's alone: the pump keeps at most one armed, for the nearest time something is due.
@@ -224,7 +223,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(Nudge)) *registry {
 		mu: sync.Mutex{}, closed: false, pumping: false, cancel: nil, wg: sync.WaitGroup{}, wake: make(chan struct{}, 1),
 		tokens: make(map[string]*watch), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil,
-		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), unsent: 0, senders: sync.WaitGroup{},
+		marked: nil, dirty: nil, pending: nil, stateMarks: nil, reachGen: atomic.Uint64{}, outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
 }
@@ -764,7 +763,7 @@ func (r *registry) ownedLocked(owner string) int {
 func (r *registry) makeRoomLocked(owner, load string, limit int) error {
 	for r.ownedLocked(owner) >= limit {
 		victim, found := r.leastHeardLoadLocked(owner, load)
-		if !found || r.unsent+r.loadSizeLocked(owner, victim) > maxEndedPending {
+		if !found || r.endedWaitingLocked(owner)+r.loadSizeLocked(owner, victim) > maxEndedPending {
 			return watchLimit()
 		}
 		r.releaseLoadLocked(owner, victim, EndRoom)
@@ -847,7 +846,7 @@ func (r *registry) endLocked(w *watch, cause EndCause) {
 		return
 	}
 	r.removeLocked(w)
-	if cause != "" && w.notify && r.unsent < maxEndedPending {
+	if cause != "" && w.notify && r.endedWaitingLocked(w.owner) < maxEndedPending {
 		r.tellLocked(w.owner, Nudge{Token: w.token, Data: false, Recording: false, Record: false, Ended: cause})
 	}
 }
@@ -1010,7 +1009,7 @@ func (r *registry) close() {
 		r.removeLocked(w)
 	}
 	r.marked, r.dirty, r.pending, r.stateMarks = nil, nil, nil, nil
-	r.outboxes, r.unsent = nil, 0
+	r.outboxes = nil
 	cancel := r.cancel
 	r.mu.Unlock()
 	if cancel != nil {

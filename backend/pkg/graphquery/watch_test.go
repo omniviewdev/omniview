@@ -353,7 +353,7 @@ func (r *watchRig) registryShape() string {
 	for _, w := range registry.tokens {
 		told = append(told, int(w.resets))
 	}
-	return fmt.Sprint(len(registry.entries), len(registry.tokens), len(registry.marked), len(registry.pending), len(registry.dirty), registry.unsent, marks, told, len(registry.stateMarks))
+	return fmt.Sprint(len(registry.entries), len(registry.tokens), len(registry.marked), len(registry.pending), len(registry.dirty), len(registry.outboxes), marks, told, len(registry.stateMarks))
 }
 
 func TestWatchAWatchTakenBeforeTheConnectionObservesAnythingIsToldWhenItStartsTo(t *testing.T) {
@@ -1103,7 +1103,10 @@ func TestWatchTheRegistryHoldsOneGoroutineAndBoundedStateUnderLoad(t *testing.T)
 	}
 	assert.Len(t, rig.hub.watches.entries, 1, "forty windows that follow the same thing are one entry")
 	rig.hub.watches.senders.Wait()
-	assert.LessOrEqual(t, runtime.NumGoroutine(), baseline+1, "there is no goroutine for a watch, only the pump")
+	for runtime.NumGoroutine() > baseline+1 {
+		// The goroutines that told the nudges of the owners have told them all and are returning: the scheduler only has to retire them. What is left is the pump, and none for a watch.
+		runtime.Gosched()
+	}
 	require.NoError(t, rig.hub.watches.invariants())
 	for i := range windows {
 		assert.LessOrEqual(t, rig.hub.watches.ownedLocked(windows[i].Owner()), MaxWatchesWindow)

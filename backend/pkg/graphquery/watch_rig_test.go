@@ -547,8 +547,8 @@ func (r *registry) invariants() error {
 	if err := r.entriesInvariantLocked(); err != nil {
 		return err
 	}
-	if r.unsent > maxEndedPending || len(r.retired) > MaxRetiredOwners || len(r.tokens) > MaxWatches {
-		return fmt.Errorf("a list is over its bound: %d ended, %d retired, %d watches", r.unsent, len(r.retired), len(r.tokens))
+	if len(r.retired) > MaxRetiredOwners || len(r.tokens) > MaxWatches {
+		return fmt.Errorf("a list is over its bound: %d retired, %d watches", len(r.retired), len(r.tokens))
 	}
 	if err := r.outboxInvariantLocked(); err != nil {
 		return err
@@ -584,10 +584,11 @@ func (r *registry) ownersInvariantLocked() error {
 	return nil
 }
 
-// outboxInvariantLocked checks what waits to be told: one nudge for each token of each owner, the tokens listed once, and the count of the ends of watches.
+// outboxInvariantLocked checks what waits to be told: one nudge for each token of each owner, the tokens listed once, and the count of the ends of watches of each owner, which is
+// within its bound.
 func (r *registry) outboxInvariantLocked() error {
-	ended := 0
 	for owner, box := range r.outboxes {
+		ended := 0
 		if len(box.tokens) != len(box.nudges) {
 			return fmt.Errorf("owner %s lists %d tokens for %d nudges", owner, len(box.tokens), len(box.nudges))
 		}
@@ -603,9 +604,9 @@ func (r *registry) outboxInvariantLocked() error {
 				ended++
 			}
 		}
-	}
-	if ended > r.unsent {
-		return fmt.Errorf("%d ended watches wait to be told, but %d are counted", ended, r.unsent)
+		if ended != box.ended || ended > maxEndedPending {
+			return fmt.Errorf("owner %s has %d ended watches waiting to be told, and counts %d", owner, ended, box.ended)
+		}
 	}
 	return nil
 }
