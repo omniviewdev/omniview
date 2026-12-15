@@ -523,7 +523,7 @@ describe('a change made elsewhere while the sheet is open', () => {
     } };
     const session = createSettingsSession({ client, scheduler: clock.scheduler });
     await clock.flush();
-    expect(ready(session).model.pages.map((page) => page.id)).not.toContain('keymap');
+    expect(ready(session).model.pages.find((page) => page.id === 'keymap')).toMatchObject({ title: 'Keyboard', fields: [] });
     expect(host.calls.snapshot).toBe(1);
 
     host.change('keymap.bindings', '{"version":1,"revision":1,"bindings":[]}');

@@ -4,7 +4,8 @@ import { memoryBindings, memoryHost, useWindowKeymap } from '../../../../shell/c
 import { createActionRunner, type ActionRunner } from '../run';
 import { createActionStore } from '../store';
 import type { ActionItemV1 } from '../types';
-import { actionChordKey, projectChords, provideKeymapBindings, useActionChords } from './chords';
+import { provideKeymapBindings } from '../../../../shell/chords/windowBindings';
+import { actionChordKey, projectChords, useActionChords } from './chords';
 
 const suggested = 'Mod+Alt+R';
 const custom = 'Mod+Shift+G';

@@ -1,6 +1,7 @@
 import { Button, Field, KeyHint, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import type { KeymapBindings, KeymapSnapshot } from '../../../shell/chords/bindings';
+import { keymapBindingsOf } from '../../../shell/chords/windowBindings';
 import { chordFromEvent, platformOf, type Platform } from '../../../shell/core/chords';
 import { actionCommand, actionContexts, isActionCommand } from '../../../shell/core/keymap/document';
 import { DEFAULT_TITLES } from '../../../shell/core/keymap/defaults';
@@ -8,7 +9,7 @@ import { chordGlyphs, chordName } from '../../../shell/core/keymap/glyphs';
 import type { Binding } from '../../../shell/core/keymap/keymap';
 import { useActionHost } from './context';
 import { useHostCommands, type BindableCommand } from './hostCommands';
-import { KEYMAP_PROBLEMS, keymapBindingsOf } from './project/chords';
+import { KEYMAP_PROBLEMS } from './project/chords';
 import { projectShortcutSettings, shortcutRowID, type ActionShortcutRow } from './project/shortcutSettings';
 import type { ActionItemV1 } from './types';
 import styles from './KeyboardSettings.module.css';
@@ -394,14 +395,17 @@ export function KeyboardSettings({ source = EMPTY_SOURCE, commands, bindings, pl
   );
 }
 
-export default function WorkspaceKeyboard() {
+export default function KeyboardPage() {
   const source = useActionHost();
   const commands = useContextCommands();
   const bindings = keymapBindingsOf(window);
   return <KeyboardSettings source={source} commands={commands} bindings={bindings} platform={platformOf(globalThis.navigator)} />;
 }
 
+/** What a window with no palette lists: the commands the defaults name (`internal/keymap/defaults.json`). */
+const DEFAULT_COMMANDS: readonly BindableCommand[] = Object.entries(DEFAULT_TITLES).flatMap(([id, title]) => (title === undefined ? [] : [{ id, title }]));
+const defaultCommands = (): readonly BindableCommand[] => DEFAULT_COMMANDS;
+
 function useContextCommands(): () => readonly BindableCommand[] {
-  const list = useHostCommands();
-  return list ?? (() => []);
+  return useHostCommands() ?? defaultCommands;
 }

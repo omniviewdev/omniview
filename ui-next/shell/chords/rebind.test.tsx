@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { actionChordKey, provideKeymapBindings, useActionChords } from '../../plugins/host/actions/project/chords';
+import { actionChordKey, useActionChords } from '../../plugins/host/actions/project/chords';
+import { provideKeymapBindings } from './windowBindings';
 import type { ActionRunner } from '../../plugins/host/actions/run';
 import type { ActionItemV1 } from '../../plugins/host/actions/types';
 import { staticPanel } from '../panel/testing';

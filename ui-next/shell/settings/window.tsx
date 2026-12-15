@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useInstalledKeymap } from '../chords/windowBindings';
 import { createPageMemory } from './host';
 import type { SettingsSession } from './model/session';
 import { pageOfTarget } from './model/target';
@@ -48,6 +49,8 @@ function createLifetime(client: SettingsClient | undefined) {
 }
 
 export default function SettingsWindow({ client, windows }: SettingsWindowProps) {
+  // The window is a page of its own, with a keymap of its own: it follows the person's bindings (its close chord, and the Keyboard page's edits) as the workspace does, and not the defaults alone.
+  useInstalledKeymap();
   const [lifetime] = useState(() => createLifetime(client));
   useEffect(() => lifetime.start(), [lifetime]);
   const session = useSyncExternalStore(lifetime.subscribe, lifetime.get);

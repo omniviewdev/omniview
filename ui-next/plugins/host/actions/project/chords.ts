@@ -1,10 +1,9 @@
-import { createKeymapBindings, KEYMAP_DOCUMENT, type AcceptedAction, type KeymapBindings, type KeymapProblem } from '../../../../shell/chords/bindings';
+import type { AcceptedAction, KeymapProblem } from '../../../../shell/chords/bindings';
 import { useChordRoute } from '../../../../shell/chords/router';
-import { isReservedChord, platformOf, resolveChord, type Platform } from '../../../../shell/core/chords';
+import { keymapBindingsOf } from '../../../../shell/chords/windowBindings';
+import { isReservedChord, resolveChord, type Platform } from '../../../../shell/core/chords';
 import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
 import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
-import { isNativeWindow } from '../../../../shell/core/native';
-import { createHostDocument, runtimeHostDocumentClient } from '../../../../shell/settings/hostDocument';
 import type { ActionHost } from '../host';
 import { triggerAction } from '../run';
 import type { ActionItemV1 } from '../types';
@@ -38,42 +37,6 @@ export function actionChordKey(item: ActionItemV1): ActionIdentity {
   const resourceType = resourceTypeOf(item);
   const key = { pluginID: item.ref.target.pluginID, action: item.ref.action, scope: item.descriptor.scope };
   return resourceType === undefined ? key : { ...key, resourceType };
-}
-
-const windowBindings = new WeakMap<Window, KeymapBindings>();
-
-/** The store `keymapBindingsOf` made for a window, and what it made it for. A running window keeps its platform and its kind, so one store serves it; a test that changes either gets a store of its own. */
-const madeBindings = new WeakMap<Window, { readonly bindings: KeymapBindings; readonly platform: 'mac' | 'other'; readonly nativeWindow: boolean }>();
-
-/** Gives the window the store it uses, instead of the one over the host's settings that `keymapBindingsOf` makes: a test's, over memory. */
-export function provideKeymapBindings(scope: Window, bindings: KeymapBindings | undefined): void {
-  if (bindings === undefined) {
-    windowBindings.delete(scope);
-  } else {
-    windowBindings.set(scope, bindings);
-  }
-}
-
-/**
- * The window's one store of a person's bindings. Only asks: the window installs it as its keymap once, where it starts (`PluginHost`), so a page or a hook that reads the store never takes the keymap
- * away from the window when it goes.
- */
-export function keymapBindingsOf(scope: Window): KeymapBindings {
-  const existing = windowBindings.get(scope);
-  if (existing !== undefined) {
-    return existing;
-  }
-
-  const platform = platformOf(scope.navigator);
-  const nativeWindow = isNativeWindow(scope);
-  const made = madeBindings.get(scope);
-  if (made?.platform === platform && made.nativeWindow === nativeWindow) {
-    return made.bindings;
-  }
-
-  const created = createKeymapBindings(createHostDocument(runtimeHostDocumentClient(), KEYMAP_DOCUMENT), { platform, nativeWindow });
-  madeBindings.set(scope, { bindings: created, platform, nativeWindow });
-  return created;
 }
 
 export type ProjectedChord = { readonly item: ActionItemV1; readonly chord: string };

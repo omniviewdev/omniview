@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { memoryBindings } from '../../shell/chords/testing';
-import { provideKeymapBindings } from './actions/project/chords';
+import { provideKeymapBindings } from '../../shell/chords/windowBindings';
 import { useSyncExternalStore } from 'react';
 import { useNotices, type NoticesStore } from '../../shell';
 import { STATE_VERSION, type TabsStore } from '../../shell/core/tabs';

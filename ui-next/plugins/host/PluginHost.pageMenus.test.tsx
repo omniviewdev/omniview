@@ -8,7 +8,7 @@ import * as WailsRuntime from '@wailsio/runtime';
 import { Profiler, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { memoryBindings } from '../../shell/chords/testing';
-import { provideKeymapBindings } from './actions/project/chords';
+import { provideKeymapBindings } from '../../shell/chords/windowBindings';
 import { GetActions } from '../../../packages/omniviewdev-runtime/src/action/host';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
