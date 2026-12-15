@@ -51,6 +51,36 @@ type binding struct {
 	// json and keys are scratch for the evidence and for the keys of an Each list.
 	json []byte
 	keys map[string]struct{}
+	// prefiltered counts the evaluations that an anchor decided, since it was last taken.
+	prefiltered uint64
+}
+
+// excluded reports whether an anchor of the check is already failed by the subject: the predicate cannot be true, and is false
+// for every other fact the subject has. Only a fact that is a text is compared, and an absent fact fails a test of presence
+// and nothing else; every other case is left to CEL.
+func (b *binding) excluded(anchors []anchor) bool {
+	for i := range anchors {
+		a := &anchors[i]
+		value, present := b.facts[a.fact]
+		switch {
+		case len(a.values) == 0:
+			if !present {
+				return true
+			}
+		case present:
+			if text, isText := value.(types.String); isText && !slices.Contains(a.values, string(text)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// takePrefiltered returns the count of the evaluations that an anchor decided, and starts it over.
+func (b *binding) takePrefiltered() uint64 {
+	n := b.prefiltered
+	b.prefiltered = 0
+	return n
 }
 
 // bodyState is the outcome of reading the body of the subject for the first
