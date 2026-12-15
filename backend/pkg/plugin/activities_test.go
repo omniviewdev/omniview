@@ -133,7 +133,7 @@ func (h wiredActivityHost) Finish(ctx context.Context, err *error) {
 	}
 }
 
-func (h wiredActivityHost) Log(context.Context, string, ...any) {}
+func (h wiredActivityHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
 const wiredActivityArgument = "private-action-argument"
 const wiredActivityResult = "private-action-result"

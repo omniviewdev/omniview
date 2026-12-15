@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -100,8 +101,8 @@ func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresourc
 	return acquired, cleanup, nil
 }
 
-func (h actionHost) Log(ctx context.Context, message string, fields ...any) {
+func (h actionHost) Log(ctx context.Context, level logging.Level, message string, fields ...logging.Field) {
 	if h.ctrl.logger != nil {
-		h.ctrl.logger.Infow(ctx, message, fields...)
+		h.ctrl.logger.Log(ctx, level, message, fields...)
 	}
 }

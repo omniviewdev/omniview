@@ -1,21 +1,29 @@
 # Migrate plugin actions
 
-Upgrade directly to [Omniview Plugin SDK v0.41.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.41.0) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
+Upgrade directly to [Omniview Plugin SDK v0.46.1](https://github.com/omniviewdev/plugin-sdk/tree/v0.46.1) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
 
 ```sh
-GOWORK=off go get github.com/omniviewdev/plugin-sdk@v0.41.0
+GOWORK=off GOTOOLCHAIN=local go get github.com/omniviewdev/plugin-sdk@v0.46.1
 ```
 
 | Contract | Value |
 | --- | --- |
-| Go Plugin SDK | `v0.41.0` |
-| Resource wire | `4` |
+| Go Plugin SDK | `v0.46.1` |
+| Resource wire | `5` |
 | Tools wire | `3` (`omniview.sdk.tools.v3`) |
 | gRPC metadata | `omniview-protocol-version: 2` |
 | SDK handshake | `1` |
 | Curated UI runtime | `@omniviewdev/runtime/ui/v2` |
 
-The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource or tools compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch and affected receipts are negotiated extensions on resource wire `4`, not changes to the handshake.
+The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource or tools compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch, affected receipts, and action previews are negotiated extensions, not changes to the handshake.
+
+## Adopt action previews
+
+The optional descriptor member `preview: "dryRun"` is a version gate. An older host whose strict descriptor decoder does not recognize `preview` rejects that declaration, even if the wire version matches. Upgrade the host before advertising previews. Leaving `Preview` unset omits the member and preserves the descriptor's digest.
+
+[Register a separate preview handler](AUTHORING.md#offer-a-dry-run) only where the backend guarantees a dry run. The SDK negotiates `resourcev2.FeatureActionPreview`. Without both that trait and the declaration, the host refuses the preview with `UNSUPPORTED`. It never falls back to executing the action.
+
+Native callers use `actions.Hub.Preview` with the same target, input, and descriptor pin as a run. A preview returns blockers as data. It neither asks for consent nor creates an Activity or history entry. It does not authorize a future run. There is no new Wails method or agent tool.
 
 ## Move resource descriptors and events
 

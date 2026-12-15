@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -20,11 +21,22 @@ const (
 	actionResolveSpan    = "resource.action.resolve"
 	actionPolicySpan     = "resource.action.policy"
 	actionDispatchSpan   = "resource.action.dispatch"
+	actionPreviewSpan    = "resource.action.preview"
 	actionFirstEventSpan = "resource.action.first_event"
 	actionRecordSpan     = "resource.action.record"
 )
 
 func resourceTracer() trace.Tracer { return otel.Tracer(resourceTraceScope) }
+
+// A preview has one span, with no target or provider data. Keep its trace
+// identity for the RPC without starting the run's resolve and policy stages.
+func (h *Hub) startPreview(ctx context.Context) (context.Context, trace.Span) {
+	ctx, span := h.tracer.Start(ctx, actionPreviewSpan)
+	if span.IsRecording() {
+		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
+	}
+	return ctx, span
+}
 
 // TraceStageFilter reports whether a recording provider should start action stages.
 type TraceStageFilter func(trace.TracerProvider) bool
@@ -148,7 +160,11 @@ func (d *actionDiagnostic) record(ctx context.Context, stage, outcome string, er
 	class := telemetryutil.ErrorClass(err)
 	d.span.AddEvent("resource.action."+stage, trace.WithAttributes(attribute.String("outcome", outcome), attribute.String("error_class", class)))
 	if d.host != nil {
-		d.host.Log(ctx, "resource action lifecycle", "pluginID", d.target.Provider, "connectionID", d.target.Connection, "resourceType", d.target.ResourceType, "resourceID", d.target.Object, "action", d.target.Action, "stage", stage, "outcome", outcome, "errorClass", class)
+		d.host.Log(ctx, logging.LevelInfo, "resource action lifecycle",
+			logging.String("pluginID", d.target.Provider), logging.String("connectionID", d.target.Connection),
+			logging.String("resourceType", d.target.ResourceType), logging.String("resourceID", d.target.Object),
+			logging.String("action", d.target.Action), logging.String("stage", stage),
+			logging.String("outcome", outcome), logging.String("errorClass", class))
 	}
 }
 
