@@ -25,7 +25,7 @@ env:
 jobs:
   build-universal:
     name: build-universal (darwin/universal)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       GOWORK: "off"
@@ -47,6 +47,7 @@ jobs:
           version: 12.14.0
           node-version-file: "false"
           install: false
+          cache: true
 
       - name: Install dependencies
         run: |
