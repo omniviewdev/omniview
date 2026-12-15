@@ -8,7 +8,6 @@ import { visualSource } from '@omniviewdev/runtime/ui/v2';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
@@ -44,6 +43,8 @@ function CommitStandalonePaint() {
 
 // The content of the app's Settings window: a chunk of its own, fetched only by a window that is one.
 const SettingsWindow = lazy(async () => import('./shell/settings/window'));
+// The parts page (`?screen=parts`) is a chunk of its own: it holds every kit example, and only a developer opens it.
+const App = lazy(async () => import('./App').then(({ App: Frame }) => ({ default: Frame })));
 const windowKind = async () => resolveWindowKind({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
 // The host owns the one QueryClient; no screen builds its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
@@ -59,10 +60,10 @@ function InstalledParts() {
 function Screen() {
   if (screen === 'parts') {
     return (
-      <>
+      <Suspense fallback={null}>
         {params.has('installedThemes') ? <InstalledParts /> : <App />}
         <CommitStandalonePaint />
-      </>
+      </Suspense>
     );
   }
 
