@@ -102,6 +102,9 @@ func emptyHistory(settled graphhistory.Instant, coverage graphhistory.Coverage) 
 }
 
 func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+	if query.CountOnly && r.is(mutHistoryCountCursor) {
+		query.Cursor = ""
+	}
 	request, err := checkHistory(&query)
 	if err != nil {
 		return emptyHistory("", emptyCoverage(0, false)), err
@@ -146,7 +149,7 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	result := emptyHistory(settled, coverage)
 	picked := versionsIn(res.versions, &request)
 	if query.CountOnly {
-		r.countVersions(&result, len(picked), len(res.versions), request.limit)
+		r.countVersions(&result, picked, query.Attributes, len(res.versions), request.limit)
 		return result, nil
 	}
 	more := len(picked) > request.limit
@@ -169,7 +172,15 @@ func (r *Reference) History(ctx context.Context, query graphhistory.HistoryQuery
 	return result, nil
 }
 
-func (r *Reference) countVersions(result *graphhistory.HistoryResult, n, whole, page int) {
+func (r *Reference) countVersions(result *graphhistory.HistoryResult, picked []*version, names []string, whole, page int) {
+	n := len(picked)
+	if r.is(mutHistoryCountFiltered) && len(names) != 0 {
+		for _, v := range picked {
+			if len(facts(v)[names[0]]) == 0 {
+				n--
+			}
+		}
+	}
 	if r.is(mutHistoryCountWhole) {
 		n = whole
 	}
@@ -179,6 +190,9 @@ func (r *Reference) countVersions(result *graphhistory.HistoryResult, n, whole, 
 	count := boundedCount(n, graphhistory.MaxCount)
 	if r.is(mutHistoryCountExact) {
 		count.AtLeast = false
+	}
+	if r.is(mutHistoryCountEarly) {
+		count.AtLeast = n >= graphhistory.MaxCount
 	}
 	result.Count = &count
 	if count.AtLeast {

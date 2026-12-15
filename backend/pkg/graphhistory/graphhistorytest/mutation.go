@@ -297,12 +297,17 @@ const (
 	mutProjectionNull
 	mutProjectionInventsFacts
 	mutProjectionUnchecked
+	mutProjectionUnresolved
+	mutProjectionRepeat
 	mutNeighbourhoodLatestFacts
 	mutFindLatestFacts
 	mutHistoryLatestFacts
 	mutHistoryCountWhole
 	mutHistoryCountPage
 	mutHistoryCountExact
+	mutHistoryCountEarly
+	mutHistoryCountFiltered
+	mutHistoryCountCursor
 
 	// Population counts and walks that count before they list.
 	mutLeakCount
@@ -310,6 +315,17 @@ const (
 	mutCountZeros
 	mutCountNow
 	mutCountAlwaysExact
+	mutCountRepeated
+	mutCountSorted
+	mutCountEarly
+	mutCountRecordedOnly
+	mutCountUnboundedScan
+	mutCountDropsUnknown
+	mutCountUnstartedZero
+	mutWalkSkipsUnresolved
+	mutWalkAllCoverage
+	mutWalkSkipsFarCoverage
+	mutWalkSkipsRootCoverage
 	mutLeakTally
 	mutTallyNow
 	mutTallyFirstHop
@@ -319,6 +335,17 @@ const (
 	mutTallyUnbounded
 	mutTallyEdgesExact
 	mutTallyInvalidAttribute
+	mutTallyTooManyKinds
+	mutTallyUnboundedScan
+	mutTallyReencodes
+	mutTallyNullMissing
+	mutTallyEmptyRoot
+	mutTallyEarly
+	mutTallyCountsPaths
+	mutTallyTurns
+	mutTallyUpWins
+	mutTallyRelationshipOrder
+	mutTallyAttributeOrder
 	mutLeakLinkedRoot
 	mutLeakLinkedFar
 	mutLinkedNow
@@ -330,6 +357,11 @@ const (
 	mutLinkedNeedsNoKinds
 	mutLinkedTooManyRoots
 	mutLinkedTooManyNodes
+	mutLinkedUnboundedScan
+	mutLinkedPerRootScan
+	mutLinkedNoState
+	mutLinkedEarly
+	mutLinkedExtraLink
 
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount

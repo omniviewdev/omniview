@@ -2,6 +2,7 @@ package graphhistorytest
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 
@@ -12,13 +13,31 @@ func boundedCount(n, bound int) graphhistory.Count {
 	return graphhistory.Count{N: min(n, bound), AtLeast: n > bound}
 }
 
-// countedCoverageLocked judges the recorded populations the list admits, including those that supplied no rows.
-// In particular, a listing across all scopes can supply coverage for just one admitted scope.
-func (r *Reference) countedCoverageLocked(allow []graphhistory.Population, at int64) graphhistory.Coverage {
-	var depends []graphhistory.Population
-	for id := range r.graph.populations {
-		depends = append(depends, r.listedPopulationsLocked(allow, "", id)...)
+// A scan belongs to a read, not a population or root. Reaching zero is not itself a cut:
+// the last step might have finished the read. A further step, or an unstarted count, is a cut.
+type countScan struct {
+	left int
+	cut  bool
+}
+
+func (r *Reference) scan(unbounded mutation) countScan {
+	left := graphhistory.MaxCountScan
+	if r.is(unbounded) {
+		left = math.MaxInt
 	}
+	return countScan{left: left, cut: false}
+}
+
+func (s *countScan) take() bool {
+	if s.left == 0 {
+		s.cut = true
+		return false
+	}
+	s.left--
+	return true
+}
+
+func (r *Reference) countedCoverageLocked(allow, depends []graphhistory.Population, at int64) graphhistory.Coverage {
 	start := r.startOfLocked(depends)
 	when := judged{first: at, after: r.past(at), named: true, now: at == 0}
 	return r.coverageLocked(allow, depends, when, start, at != 0 && at < start)
@@ -41,33 +60,52 @@ func (r *Reference) Count(ctx context.Context, query graphhistory.CountQuery) (g
 	if r.is(mutLeakCount) {
 		allow = r.everythingLocked()
 	}
+	rows, causes, err := r.countRowsLocked(ctx, allow, at)
+	if err != nil {
+		return graphhistory.CountResult{}, err
+	}
+	depends := allow
+	if r.is(mutCountRecordedOnly) {
+		depends = slices.DeleteFunc(slices.Clone(allow), func(p graphhistory.Population) bool { return len(r.runsLocked(p)) == 0 })
+	}
+	return graphhistory.CountResult{
+		Populations: rows, Coverage: r.countedCoverageLocked(allow, depends, at), Truncation: causes.truncation(), Settled: settled,
+	}, nil
+}
+
+func (r *Reference) countRowsLocked(ctx context.Context, allow []graphhistory.Population, at int64) ([]graphhistory.PopulationCount, causeSet, error) {
 	rows := make([]graphhistory.PopulationCount, 0, len(allow))
 	seen := make(map[graphhistory.Population]bool, len(allow))
+	scan := r.scan(mutCountUnboundedScan)
 	var causes causeSet
 	for _, population := range allow {
-		if seen[population] {
+		if seen[population] && !r.is(mutCountRepeated) {
 			continue
 		}
 		seen[population] = true
-		count, countErr := r.populationCountLocked(ctx, population, at)
-		if countErr != nil {
-			return graphhistory.CountResult{}, countErr
+		count, err := r.populationCountLocked(ctx, population, at, &scan)
+		if err != nil {
+			return nil, 0, err
 		}
 		if count.AtLeast {
 			causes |= causeScan
 		}
-		if count.N != 0 || r.is(mutCountZeros) {
+		if count.N != 0 || count.AtLeast && !r.is(mutCountDropsUnknown) || r.is(mutCountZeros) {
 			rows = append(rows, graphhistory.PopulationCount{Population: population, Count: count})
 		}
 	}
-	return graphhistory.CountResult{
-		Populations: rows, Coverage: r.countedCoverageLocked(allow, at), Truncation: causes.truncation(), Settled: settled,
-	}, nil
+	if r.is(mutCountSorted) {
+		slices.SortFunc(rows, func(a, b graphhistory.PopulationCount) int { return comparePopulations(a.Population, b.Population) })
+	}
+	return rows, causes, nil
 }
 
-// populationCountLocked selects the type and scope before consulting any version. Look one match
-// beyond the bound: the count at the bound itself is still exact.
-func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Population, at int64) (graphhistory.Count, error) {
+// Select the requested scope before spending a step. The state at the instant is a test of each
+// candidate, not a way of turning a scan of an arbitrarily large dead population into zero work.
+func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Population, at int64, scan *countScan) (graphhistory.Count, error) {
+	if scan.left == 0 {
+		return graphhistory.Count{N: 0, AtLeast: !r.is(mutCountUnstartedZero)}, nil
+	}
 	index := r.graph.types[typeKey{environment: p.Environment, typ: p.Type}]
 	if index == nil || at != 0 && at < r.graph.environments[p.Environment].start {
 		return graphhistory.Count{N: 0, AtLeast: false}, nil
@@ -75,17 +113,9 @@ func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Po
 	if r.is(mutCountIgnoresScope) {
 		p.Scope = ""
 	}
-	resources := index.resources
-	if p.Scope != "" {
-		resources = index.inOrder()
-		first, _ := slices.BinarySearchFunc(resources, p.Scope, func(res *resource, scope string) int {
-			return strings.Compare(res.ref.Scope, scope)
-		})
-		resources = resources[first:]
-	}
 	n := 0
-	for _, res := range resources {
-		if p.Scope != "" && res.ref.Scope != p.Scope {
+	for _, res := range index.inScope(p.Scope) {
+		if !scan.take() {
 			break
 		}
 		if err := ctx.Err(); err != nil {
@@ -99,91 +129,27 @@ func (r *Reference) populationCountLocked(ctx context.Context, p graphhistory.Po
 		}
 	}
 	count := boundedCount(n, graphhistory.MaxCount)
+	count.AtLeast = count.AtLeast || scan.cut || r.is(mutCountEarly) && n >= graphhistory.MaxCount
 	if r.is(mutCountAlwaysExact) {
 		count.AtLeast = false
 	}
 	return count, nil
 }
 
-// countedWalk reuses the neighbourhood's edge selection and ordering, not its answer limits.
-// A resource contributes once, but must be expanded in each direction that reached it: a walk
-// never turns around. Each level visits down first, so the first discovery is the nearer one.
-type countedWalk struct {
-	spec  walkSpec
-	kinds []string
-	bound int
-}
-
-func countWalk(root graphhistory.Ref, allow []graphhistory.Population, at int64, up, down int, relationships, kinds []string) countedWalk {
-	var spec walkSpec
-	spec.root, spec.allow, spec.at = root, allow, at
-	spec.up, spec.down, spec.relationships = up, down, relationships
-	return countedWalk{spec: spec, kinds: kinds, bound: graphhistory.MaxCount}
-}
-
-type countFront struct {
-	sign, depth int
-	refs        []graphhistory.Ref
-}
-
-func (r *Reference) walkCountedLocked(ctx context.Context, walk *countedWalk, visit func(step, int)) (graphhistory.Count, error) {
-	spec := &walk.spec
-	root := []graphhistory.Ref{spec.root}
-	down := countFront{sign: 1, depth: spec.down, refs: root}
-	up := countFront{sign: -1, depth: spec.up, refs: root}
-	seen := make(map[graphhistory.Ref]int)
-	for level := 1; level <= max(spec.up, spec.down); level++ {
-		for _, front := range [...]*countFront{&down, &up} {
-			if level > front.depth {
-				continue
-			}
-			if err := r.countLevelLocked(ctx, walk, front, level, seen, visit); err != nil {
-				return graphhistory.Count{}, err
-			}
-			if len(seen) > walk.bound {
-				return boundedCount(len(seen), walk.bound), nil
-			}
+// Both ends are index lookups: neither a hidden prefix nor a hidden suffix spends a step.
+func (t *typeIndex) inScope(scope string) []*resource {
+	resources := t.inOrder()
+	if scope == "" {
+		return resources
+	}
+	first, _ := slices.BinarySearchFunc(resources, scope, func(res *resource, key string) int {
+		return strings.Compare(res.ref.Scope, key)
+	})
+	after, _ := slices.BinarySearchFunc(resources[first:], scope, func(res *resource, key string) int {
+		if res.ref.Scope <= key {
+			return -1
 		}
-	}
-	return boundedCount(len(seen), walk.bound), nil
-}
-
-func (r *Reference) countLevelLocked(ctx context.Context, walk *countedWalk, front *countFront, level int, seen map[graphhistory.Ref]int, visit func(step, int)) error {
-	var next []graphhistory.Ref
-	for _, here := range front.refs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		for _, taken := range r.stepsLocked(&walk.spec, here, front.sign) {
-			first, follow := walk.reach(taken.far, front.sign, seen)
-			if !follow {
-				continue
-			}
-			if len(seen) > walk.bound {
-				return nil
-			}
-			if first {
-				visit(taken, front.sign*level)
-			}
-			if level < front.depth {
-				next = append(next, taken.far)
-			}
-		}
-	}
-	front.refs = next
-	return nil
-}
-
-// reach says whether to count the far end and whether to expand it in this direction.
-// Keep the sign of the first visit, or zero once both directions have reached it.
-func (w *countedWalk) reach(far graphhistory.Ref, sign int, seen map[graphhistory.Ref]int) (bool, bool) {
-	if far == w.spec.root || len(w.kinds) != 0 && !slices.Contains(w.kinds, far.Type) {
-		return false, false
-	}
-	prior, known := seen[far]
-	if known && prior != -sign {
-		return false, false
-	}
-	seen[far] = prior + sign
-	return !known, true
+		return 1
+	})
+	return resources[first : first+after]
 }

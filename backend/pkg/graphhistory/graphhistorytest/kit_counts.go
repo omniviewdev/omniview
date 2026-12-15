@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	sentenceCountWindow = "history: a count is of the versions current in the window, not the page"
+	sentenceCountWindow = "history: a count is of the versions current in the window, not the page or projection, and has no cursor"
 	sentenceCountPast   = "history: a count is exact at the bound and a lower bound past it"
 	sentenceCountScopes = "count: one row per requested live population, in one scope or every scope, at the instant asked"
 	sentenceCountLimit  = "count: populations and first hops are exact at the bound and say at least past it"
@@ -51,8 +51,16 @@ func sentenceHistoryCountWindow(t T, harness Harness) {
 	k.wantVersionCount(q, exactCount(0))
 	q.To = ""
 	k.wantVersionCount(q, exactCount(threeVersions))
-	q.Cursor = "cursor"
-	if _, err := k.b.History(k.ctx, q); !errors.Is(err, graphhistory.ErrInvalid) {
+	q.Attributes = []string{factReady}
+	k.wantVersionCount(q, exactCount(threeVersions))
+	q.CountOnly = false
+	page, err := k.b.History(k.ctx, q)
+	k.must("History page", err)
+	if page.Next == "" {
+		t.Fatalf("a page of one version of three had no continuation")
+	}
+	q.CountOnly, q.Cursor = true, page.Next
+	if _, err = k.b.History(k.ctx, q); !errors.Is(err, graphhistory.ErrInvalid) {
 		t.Errorf("a count with a cursor was not refused: %v", err)
 	}
 }
@@ -183,6 +191,9 @@ func sentenceCountedReadBounds(t T, harness Harness) {
 		func(q *graphhistory.TallyQuery) { q.Up = graphhistory.MaxNeighbourhoodDepth + 1 },
 		func(q *graphhistory.TallyQuery) { q.Relationships = []string{""} },
 		func(q *graphhistory.TallyQuery) { q.Kinds = []string{""} },
+		func(q *graphhistory.TallyQuery) {
+			q.Kinds = slices.Repeat([]string{typeWidgets}, graphhistory.MaxKindFilters+1)
+		},
 		func(q *graphhistory.TallyQuery) { q.Attribute = "bad_name" },
 	} {
 		q := tallyQuery(allow, root)

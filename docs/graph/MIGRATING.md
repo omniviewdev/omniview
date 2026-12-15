@@ -617,9 +617,13 @@ data or to the window API.
   keep the full version and omit the new node and match members. `Match` now contains JSON bytes and cannot
   be compared with `==`.
 - `HistoryQuery.CountOnly` returns `HistoryResult.Count` instead of a page, even for a zero count.
-  `Count` reads the distinct populations of `Allow` in one snapshot. Omit populations without live matches.
+  `Count` reads the distinct populations of `Allow` in request order. Omit exact zero rows, but include
+  never-recorded populations in coverage. Return a lower bound even for a population the scan could not start.
 - `Tally` returns counts, not a neighbourhood page. `Linked` answers up to 50 roots in one call; the root's
-  position identifies the answer. Report `Found: false` for missing and excluded roots alike.
-- Enforce `Allow` before counting, walking or applying any limit. Report the count bounds with `AtLeast`
+  position identifies the answer. A root without an admitted state at the instant gives `ErrNotFound` in a
+  tally and `Found: false` in a batch. Both count unresolved neighbours. Only found roots and counted
+  neighbours affect coverage. Group by the recorded fact bytes, distinguishing `null` from absence.
+- Enforce `Allow` before counting, walking or applying any limit. `MaxCountScan` is shared across the
+  populations or roots in one read, before filtering. Report both result and work bounds with `AtLeast`
   and `CauseScan`; `CauseNodes` on `Linked` reports only the list limit. Keep coverage and `Settled` for
   all three reads. Run `graphhistorytest.Run` against the provider for the new conformance sentences.

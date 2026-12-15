@@ -24,7 +24,7 @@ func (r *Reference) project(v *version, names []string) json.RawMessage {
 	if r.is(mutProjectionAll) && v != nil {
 		return slices.Clone(v.attributes)
 	}
-	if len(names) == 0 {
+	if len(names) == 0 || v == nil && r.is(mutProjectionUnresolved) {
 		return nil
 	}
 	values := facts(v)
@@ -33,7 +33,9 @@ func (r *Reference) project(v *version, names []string) json.RawMessage {
 		value, held := values[name]
 		switch {
 		case held:
-			delete(values, name)
+			if !r.is(mutProjectionRepeat) {
+				delete(values, name)
+			}
 		case r.is(mutProjectionInventsFacts) && (v == nil || len(v.attributes) == 0):
 			value = json.RawMessage("false")
 		case r.is(mutProjectionNull):

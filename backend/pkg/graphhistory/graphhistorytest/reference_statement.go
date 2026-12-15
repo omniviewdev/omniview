@@ -237,7 +237,7 @@ func (r *Reference) renameLastLocked() {
 		SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
 	r.graph.remove(last.population, &graphhistory.Remove{Scope: last.ref.Scope, Name: last.ref.Name, Incarnation: "", EventTime: ""}, stamp)
-	r.graph.upsert(last.population, &renamed, stamp)
+	r.graph.upsert(last.population, &renamed, stamp, nil)
 }
 
 func emptyStatement() graphhistory.StatementResult {

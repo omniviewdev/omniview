@@ -182,7 +182,7 @@ type typeKey struct {
 	typ         string
 }
 
-// typeIndex lists the resources of a type, and keeps them in order of scope and name when a find needs it.
+// typeIndex lists the resources of a type in scope and name order for finds and bounded counts.
 type typeIndex struct {
 	resources []*resource
 	sorted    bool
@@ -226,8 +226,10 @@ func (g *graph) resource(ref graphhistory.Ref, writer graphhistory.Population) *
 			index = &typeIndex{resources: nil, sorted: true}
 			g.types[key] = index
 		}
+		if n := len(index.resources); n > 0 && compareRefs(index.resources[n-1].ref, ref) > 0 {
+			index.sorted = false
+		}
 		index.resources = append(index.resources, res)
-		index.sorted = false
 	}
 	res.population = writer
 	return res
@@ -241,8 +243,17 @@ func (g *graph) apply(f *frame) (bool, bool) {
 		return false, population.close(f.stamp)
 	}
 	resources := false
+	// Keep each side of a step ordered on write. A bounded walk can then stop without collecting
+	// or sorting the rest of a high-degree root. Many holders can name one target in this frame.
+	reorder := make(map[graphhistory.Ref]bool)
 	for i := range f.upserts {
-		resources = g.upsert(f.population, &f.upserts[i], f.stamp) || resources
+		resources = g.upsert(f.population, &f.upserts[i], f.stamp, reorder) || resources
+	}
+	for target := range reorder {
+		slices.SortFunc(g.in[target], compareIncoming)
+	}
+	if len(f.upserts) != 0 {
+		g.types[typeKey{environment: f.population.Environment, typ: f.population.Type}].inOrder()
 	}
 	for i := range f.removes {
 		resources = g.remove(f.population, &f.removes[i], f.stamp) || resources
@@ -258,7 +269,7 @@ func (g *graph) apply(f *frame) (bool, bool) {
 // upsert gives a resource the content of an upsert and says whether that changed anything: a version that the live one does not have, or
 // a relationship. An upsert that names an incarnation that differs from the one the live version names recreates the resource: the version
 // ends as recreated, and so do its relationships, so that those the upsert declares open anew.
-func (g *graph) upsert(writer graphhistory.Population, u *graphhistory.Upsert, stamp int64) bool {
+func (g *graph) upsert(writer graphhistory.Population, u *graphhistory.Upsert, stamp int64, reorder map[graphhistory.Ref]bool) bool {
 	ref := graphhistory.Ref{Environment: writer.Environment, Type: writer.Type, Scope: u.Scope, Name: u.Name}
 	res := g.resource(ref, writer)
 	changed := false
@@ -290,7 +301,7 @@ func (g *graph) upsert(writer graphhistory.Population, u *graphhistory.Upsert, s
 		// The live version names none, and the upsert says the same of the resource and names one: the version takes it, and is no other.
 		live.incarnation = u.Incarnation
 	}
-	edges := g.edges(res, u, stamp)
+	edges := g.edges(res, u, stamp, reorder)
 	keys := g.syncKeys(res, u, stamp)
 	return edges || keys || changed
 }
@@ -341,7 +352,7 @@ func (g *graph) keyOf(declared *graphhistory.Edge) edgeKey {
 // edges gives a resource the edges of an upsert for the origins it lists: the live edges of those origins that the upsert does not declare
 // are closed, and the edges it declares that are not live are opened, with the origin of the first declaration. An edge that is live stays as
 // it is, whichever origin declares it now.
-func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64) bool {
+func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64, reorder map[graphhistory.Ref]bool) bool {
 	set := g.out[res.ref]
 	if set == nil && len(u.Edges) == 0 {
 		return false
@@ -377,10 +388,21 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64) bool {
 		}
 		set.all = append(set.all, opening)
 		set.live[key] = opening
-		g.in[key.target] = append(g.in[key.target], opening)
+		g.indexIncoming(opening, reorder)
 		changed = true
 	}
+	if changed && !slices.IsSortedFunc(set.all, compareOutgoing) {
+		slices.SortFunc(set.all, compareOutgoing)
+	}
 	return changed
+}
+
+func (g *graph) indexIncoming(e *edge, reorder map[graphhistory.Ref]bool) {
+	edges := g.in[e.target]
+	if n := len(edges); n > 0 && compareIncoming(edges[n-1], e) > 0 {
+		reorder[e.target] = true
+	}
+	g.in[e.target] = append(edges, e)
 }
 
 // closeEdges closes the edges that a resource holds.

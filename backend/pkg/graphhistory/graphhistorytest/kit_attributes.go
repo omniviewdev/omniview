@@ -14,6 +14,7 @@ const (
 	sentenceNamedFacts = "attributes: a node, a match and a version hold only the named facts of the state returned"
 	sentenceBareFacts  = "attributes: a sensitive type has no facts, and a resource outside the list gives nothing"
 	sentenceFactNames  = "attributes: a projection names at most sixteen facts, each a valid name"
+	sentenceOneFact    = "attributes: a repeated name selects just one fact"
 	factReady          = "ready"
 	firstFacts         = `{"ready":false,"state.rank":9007199254740993,"other":"first"}`
 	firstProjection    = `{"ready":false,"state.rank":9007199254740993}`
@@ -39,6 +40,44 @@ func wantFacts(t T, where string, got json.RawMessage, want string) {
 	}
 	if !reflect.DeepEqual(read(got), read([]byte(want))) {
 		t.Errorf("%s: got facts %s, want %s", where, got, want)
+	}
+}
+
+func sentenceRepeatedFact(t T, harness Harness) {
+	k := start(t, harness)
+	widgets := k.pop(typeWidgets)
+	allow := []graphhistory.Population{widgets}
+	root, far := ref(widgets, nameW0), ref(widgets, nameW1)
+	k.list(widgets, linked("", nameW0, "1", edgeTo(far, relUses, graphhistory.SenseForward)), withFacts(upsert("", nameW1, "1"), lastFacts))
+	k.flush()
+	names := []string{factReady, factReady}
+	var history graphhistory.HistoryQuery
+	history.Node, history.Allow, history.Attributes = far, allow, names
+	page, err := k.b.History(k.ctx, history)
+	k.must("History", err)
+	var hood graphhistory.NeighbourhoodQuery
+	hood.Root, hood.Allow, hood.Attributes = far, allow, names
+	around, err := k.b.Neighbourhood(k.ctx, hood)
+	k.must("Neighbourhood", err)
+	find := findOf(typeWidgets, "")
+	find.Attributes, find.Name = names, nameW1
+	found := k.find(allow, find)
+	batch := linkedQuery(allow, []graphhistory.Ref{root}, typeWidgets)
+	batch.Attributes = names
+	listed := k.linked(batch)
+	if len(page.Versions) != 1 || len(around.Nodes) != 1 || len(found.Matches) != 1 || len(listed.Roots) != 1 || len(listed.Roots[0].Nodes) != 1 {
+		t.Fatalf("a repeated name lost the projected resource")
+	}
+	for _, raw := range []json.RawMessage{page.Versions[0].Attributes, around.Nodes[0].Attributes, found.Matches[0].Attributes, listed.Roots[0].Nodes[0].Attributes} {
+		wantFacts(t, "a repeated name", raw, lastProjection)
+		// A map decoder coalesces repeated members. Read the single name and boolean value as tokens too.
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		for _, want := range []any{json.Delim('{'), factReady, true, json.Delim('}')} {
+			if got, tokenErr := decoder.Token(); tokenErr != nil || got != want {
+				t.Errorf("wanted the fact once in %s, got %v instead of %v: %v", raw, got, want, tokenErr)
+				break
+			}
+		}
 	}
 }
 

@@ -40,6 +40,11 @@ const (
 	MaxCount = 50_000
 	// MaxTally bounds a count that reads node details or follows more than one hop.
 	MaxTally = 1_000
+	// MaxCountScan bounds the steps examined by one Count, Tally or Linked read, across all its populations or
+	// roots in request order. Count examines a resource identity in scope and name order, before checking its
+	// state at At. A walk examines a directed edge interval in walk order, before testing its time, relationship,
+	// far kind or whether it reaches a new resource. Nothing outside Allow consumes a step. See [Count].
+	MaxCountScan = 100_000
 	// MaxKindFilters is the most far types a tally or a linked read may name.
 	MaxKindFilters = 64
 	// MaxLinkedRoots is the most roots one linked read may name.
@@ -87,7 +92,8 @@ const (
 //
 // A read at an instant, or over a window, that reaches before the history start is not an error: it returns what the
 // history holds from its start on, with [Coverage.BeforeHistoryStart] set, or an empty result when the instant itself
-// lies before it. A read never takes what was not observed for what did not change: [Coverage] says which populations
+// lies before it. Tally requires a root with state even then, and Linked answers Found false for a root without one.
+// A read never takes what was not observed for what did not change: [Coverage] says which populations
 // were not observed and when.
 type Reader interface {
 	// Info says whether the history can be served, and how large it is. It is the one call that needs no allow list, and
@@ -459,7 +465,8 @@ type Node struct {
 	// instant and a relationship names it then.
 	Unresolved bool `json:"unresolved"`
 	// Attributes is the JSON object of the requested facts of the state returned. A missing fact is absent, never
-	// supplied as null. An unresolved node or a type recorded without details has none. Omitted when not requested.
+	// supplied as null. A requested projection of an unresolved node or a type recorded without details is {}.
+	// Omitted when not requested.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
 	// Beyond lists the [BeyondLink]s of this node when the neighbourhood asked for them, in byte order of kind, rule, strength, environment
 	// and type. Keep at most [MaxBeyondLinks] across the result in node order and report [CauseEdges] when more were left out.
@@ -671,7 +678,9 @@ type FindResult struct {
 	Settled Instant `json:"settled,omitempty"`
 }
 
-// Count is exact up to and including its bound. AtLeast says that N is only a lower bound.
+// Count is exact through its result bound unless the work bound ends the scan first. A further match past the
+// result bound, or work left undone at MaxCountScan, sets AtLeast and [CauseScan]. N is then a lower bound,
+// possibly zero. Exactly reaching a bound with nothing more to examine does not cut the answer.
 type Count struct {
 	N       int  `json:"n"`
 	AtLeast bool `json:"atLeast"`
@@ -698,8 +707,10 @@ type PopulationCount struct {
 	Count      Count      `json:"count"`
 }
 
-// CountResult lists populations with live resources once each in request order. No row means no recorded match,
-// not that the caller could list that population. Only the host knows why a population is outside reach.
+// CountResult lists each distinct population once, in request order, omitting exact zero counts. A population
+// interrupted by MaxCountScan keeps its lower bound, even zero. Every population the scan could not start has
+// N zero and AtLeast true. Count has no resource root. Coverage judges every requested population, even one
+// with no row: Unobserved includes those never recorded, subject to MaxUnobserved. Only the host knows why.
 type CountResult struct {
 	Populations []PopulationCount `json:"populations"`
 	Coverage    Coverage          `json:"coverage"`
@@ -709,8 +720,9 @@ type CountResult struct {
 
 // TallyQuery counts distinct resources reached by the declared edges of a walk, not the root. It follows Up and Down
 // separately as [NeighbourhoodQuery] does, without the neighbourhood's node, link or fan-out limits. Kinds, when set,
-// limits each step to these far types. A step may reach an unresolved name but never a resource outside Allow.
-// A root outside Allow or never recorded is [ErrNotFound]. At defaults to now.
+// limits each step to these far types (at most MaxKindFilters). An unresolved name counts as one neighbour
+// without the requested fact. Nothing outside Allow counts. The root itself must have state at At (default now):
+// a hidden root, one removed before or created after At, or one only named by an edge is [ErrNotFound].
 type TallyQuery struct {
 	Root          Ref      `json:"root"`
 	At            Instant  `json:"at"`
@@ -768,17 +780,17 @@ type RelationshipCount struct {
 	Count        Count          `json:"count"`
 }
 
-// AttributeCount groups resources by the JSON value of the requested fact. An absent Value is the group without
-// that fact, distinct from false, zero and the empty string.
+// AttributeCount groups resources by the recorded JSON bytes of the fact, without rewriting or decoding the
+// value: 1 and 1.0 are different groups. A recorded null has Value "null"; an absent Value means no such fact.
 type AttributeCount struct {
 	Value json.RawMessage `json:"value,omitempty"`
 	Count Count           `json:"count"`
 }
 
 // TallyResult partitions Total by relationship and, when asked, by attribute. Groups are in order of first encounter.
-// Total is bounded by MaxCount for one hop without attributes, MaxTally otherwise. When another resource would
-// exceed the bound, only the first N contribute to the groups: all their counts are lower bounds and other groups
-// may exist. A count cut by either bound, here or in another read, names [CauseScan].
+// Total is bounded by MaxCount for one hop without attributes, MaxTally otherwise. When the result or scan
+// bound cuts Total, only the first N contribute: all their groups are lower bounds and other groups may exist.
+// Coverage judges only the populations of the root and the counted neighbours.
 type TallyResult struct {
 	Total          Count               `json:"total"`
 	ByRelationship []RelationshipCount `json:"byRelationship"`
@@ -829,8 +841,10 @@ func (q LinkedQuery) Validate() error {
 }
 
 // LinkedRoot lists distinct neighbours of one root, down then up, as [RelationshipCount] chooses them. Links[i]
-// is the stored edge that reached Nodes[i]. Count includes neighbours past PerRoot, up to MaxCount.
-// A root outside Allow or with no recorded state at the instant has Found false, no entries and a zero count.
+// is the first stored edge that reached Nodes[i], never a second link to the same neighbour. A name with no
+// state counts and is listed as Unresolved. Count includes neighbours past PerRoot, up to MaxCount.
+// A root outside Allow or without state at At (never recorded, removed before it, created after it or only
+// named by an edge) has Found false, no entries and a zero count, even if the scan ran out of steps.
 type LinkedRoot struct {
 	Found bool   `json:"found"`
 	Nodes []Node `json:"nodes"`
@@ -839,7 +853,9 @@ type LinkedRoot struct {
 }
 
 // LinkedResult has one answer for each root, in request order, without echoing the roots. [CauseNodes] says
-// that PerRoot withheld a neighbour of at least one root. [CauseScan] says that a count exceeded MaxCount.
+// that PerRoot withheld a neighbour of at least one root. [CauseScan] says that a result or work bound cut
+// a count; found roots after MaxCountScan have N zero and AtLeast true. Coverage judges only the populations
+// of found roots and counted neighbours, including those past PerRoot.
 type LinkedResult struct {
 	Roots      []LinkedRoot `json:"roots"`
 	Coverage   Coverage     `json:"coverage"`

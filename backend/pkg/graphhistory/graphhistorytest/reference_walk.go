@@ -228,16 +228,21 @@ type reading struct{ from, to graphhistory.Ref }
 // is broken to take a symmetric edge for a forward one reads it so.
 func (r *Reference) readingsOf(e *edge) []reading {
 	forward, backward := reading{from: e.holder, to: e.target}, reading{from: e.target, to: e.holder}
-	switch {
-	case r.is(mutNeighbourhoodStoredDirection), e.sense == graphhistory.SenseForward, e.sense == graphhistory.SenseSymmetric && r.is(mutSenseSymmetricIsForward):
-		return []reading{forward}
-	case e.sense == graphhistory.SenseInverse:
+	sense := r.readingSense(e.sense)
+	if sense == graphhistory.SenseInverse {
 		return []reading{backward}
-	case e.holder == e.target:
-		return []reading{forward}
-	default:
+	}
+	if sense == graphhistory.SenseSymmetric && e.holder != e.target {
 		return []reading{forward, backward}
 	}
+	return []reading{forward}
+}
+
+func (r *Reference) readingSense(sense graphhistory.Sense) graphhistory.Sense {
+	if r.is(mutNeighbourhoodStoredDirection) || sense == graphhistory.SenseSymmetric && r.is(mutSenseSymmetricIsForward) {
+		return graphhistory.SenseForward
+	}
+	return sense
 }
 
 // stepsLocked returns the relationships that a sweep follows from a resource, in the order of the resource at the far end, and then of the
@@ -283,13 +288,33 @@ func (r *Reference) stepsLocked(spec *walkSpec, here graphhistory.Ref, sign int)
 			consider(e)
 		}
 	}
-	slices.SortFunc(steps, func(a, b step) int {
-		return cmp.Or(
-			compareRefs(a.far, b.far), strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
-			cmp.Compare(a.edge.from, b.edge.from), cmp.Compare(a.edge.sense, b.edge.sense), compareRefs(a.edge.holder, b.edge.holder),
-		)
-	})
+	slices.SortFunc(steps, compareSteps)
 	return steps
+}
+
+func compareSteps(a, b step) int {
+	if order := compareRefs(a.far, b.far); order != 0 {
+		return order
+	}
+	return cmp.Or(
+		strings.Compare(a.edge.relationship, b.edge.relationship), strings.Compare(a.edge.label, b.edge.label),
+		cmp.Compare(a.edge.from, b.edge.from), cmp.Compare(a.edge.sense, b.edge.sense), compareRefs(a.edge.holder, b.edge.holder),
+	)
+}
+
+// Partition each index by sense so that a bounded walk can seek past the opposite direction.
+func compareOutgoing(a, b *edge) int {
+	if a.sense != b.sense {
+		return cmp.Compare(a.sense, b.sense)
+	}
+	return compareSteps(step{far: a.target, edge: a}, step{far: b.target, edge: b})
+}
+
+func compareIncoming(a, b *edge) int {
+	if a.sense != b.sense {
+		return cmp.Compare(a.sense, b.sense)
+	}
+	return compareSteps(step{far: a.holder, edge: a}, step{far: b.holder, edge: b})
 }
 
 // wantedLocked reports whether a walk follows a relationship.
