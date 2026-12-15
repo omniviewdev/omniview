@@ -96,14 +96,20 @@ const COVERAGE = ['units', 'type', 'from', 'to'] as const;
 const FIND = ['scope', 'prefix', 'at', 'limit', 'cursor', 'includeRemoved'] as const;
 
 /**
- * A plugin page sees the reason for a run, but no session or grant label, hashes, or ID of a
- * different run. Select fields explicitly so later additions stay private by default.
+ * Only the hub can name runs without revealing Activity IDs. Require its trimmed projection
+ * before passing either end of a rollback to the page. Select fields explicitly so later
+ * additions stay private by default.
  */
 function untold(answer: GraphActionRunsResult): GraphActionRunsResult {
+  if (answer.trimmed !== true) {
+    throw new Error('Action history did not return a trimmed page.');
+  }
+
   return {
+    trimmed: true,
     runs: answer.runs.map(({ runID, actionID, actorKind, origin, started, finished, outcome, role, disposition, incomplete }) => ({
       runID, actionID, actorKind, sessionLabel: '', started, finished, outcome, role, disposition, incomplete,
-      ...(origin === undefined ? {} : { origin: pick(origin, ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID']) }),
+      ...(origin === undefined ? {} : { origin: pick(origin, ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'ofRun']) }),
     })),
     next: answer.next,
     skipped: answer.skipped,
@@ -169,7 +175,7 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
         throw invalid('Action history requires a valid resource incarnation.');
       }
 
-      return read.actionRuns({ target, ...pick(request, VERSIONS) });
+      return read.actionRuns({ target, ...pick(request, VERSIONS), trimRuns: true });
     }, options)),
     neighbourhood: async (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.neighbourhood({ target: about(request.reference), ...pick(request, NEIGHBOURHOOD) }), options),
     changes: async (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.changes({ target: about(request.reference), ...pick(request, CHANGES) }), options),

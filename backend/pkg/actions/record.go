@@ -91,6 +91,8 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		if errors.Is(err, hostactivity.ErrLimit) {
 			err = tooManyActions()
 		}
+	case origin != nil:
+		return nil, unattributedOrigin()
 	default:
 		started, err = r.service.BeginOwnedTask(owner, spec, nil)
 	}

@@ -207,6 +207,9 @@ type HistoryRequest struct {
 	Limit int `json:"limit"`
 	// Cursor continues an answer: the next of the page before it.
 	Cursor string `json:"cursor"`
+	// TrimRuns asks for keyed run names and no private details even when the window could read them.
+	// It has no effect on versions and cannot grant access to the full view.
+	TrimRuns bool `json:"trimRuns,omitempty"`
 }
 
 // EndReason says why a version ended. A version that is still current has none.
@@ -270,15 +273,14 @@ type ActionOrigin struct {
 
 // ActionRun describes a run only in relation to the requested incarnation.
 type ActionRun struct {
-	// RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
-	// other caller a keyed digest of it that is the same for the same run in every read, and that names no record. It is never a key to look the run up by.
+	// RunID names a list row. Only a full answer to an authenticated host window uses the Activity ID.
+	// Trimmed answers use a keyed name stable across reads in this process, never a key to look up a record.
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
-	// SessionLabel is the short label of the agent session or automation grant, and empty for a person. It is empty for a caller that is not an authenticated
-	// window of the host.
+	// SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
 	SessionLabel string `json:"sessionLabel"`
-	// ParamsHash is a keyed digest of the parameters of the run. It is empty for a caller that is not an authenticated window of the host.
+	// ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
 	ParamsHash  string        `json:"paramsHash"`
 	Origin      *ActionOrigin `json:"origin,omitempty"`
 	Started     Instant       `json:"started"`
@@ -293,6 +295,8 @@ type ActionRun struct {
 type ActionRunsResult struct {
 	Runs []ActionRun `json:"runs"`
 	Next string      `json:"next"`
+	// Trimmed certifies that RunID and OfRun are keyed names, never Activity identifiers.
+	Trimmed bool `json:"trimmed,omitempty"`
 	// Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
 	Skipped []Skipped `json:"skipped"`
 }

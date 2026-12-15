@@ -46,8 +46,10 @@ func agentRecording(ctx context.Context) Recording {
 // quiet. A known non-read group can reuse its row at the exact dispatch gate.
 func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ context.Context, _ *AgentRun, retErr error) {
 	origin := originOf(ctx)
-	if err := validateRunOrigin(origin, sdkaction.Effect(req.Effect)); err != nil {
-		return ctx, nil, err
+	if origin != nil {
+		if err := validateOrigin(origin, sdkaction.Effect(req.Effect)); err != nil {
+			return ctx, nil, err
+		}
 	}
 	if req.Effect == string(sdkaction.EffectRead) {
 		return ctx, nil, nil

@@ -296,17 +296,19 @@ export type GraphHistoryRequest = {
   /** At most 1000 versions or 200 action runs. The host's default applies when it is zero. */
   readonly limit?: number;
   readonly cursor?: string;
+  /** Require keyed run names and omit private details, even in a host window. Does not affect versions. */
+  readonly trimRuns?: boolean;
 };
 
 /** One terminal action run, described only in relation to the requested resource incarnation. */
 export type GraphActionRun = {
-  /** Names the run as a row of a list: the identifier of the host's record of it for an authenticated window of the host, and for every other caller a keyed digest of that, the same for the same run in every read. Never a key to look the run up by. */
+  /** Names a row, never a key to look up a record. Only a full host-window answer uses the Activity ID. A trimmed answer uses a keyed name stable across reads. */
   readonly runID: string;
   readonly actionID: string;
   readonly actorKind: 'person' | 'agent' | 'automation';
   /** An eight-character session or grant label, empty for a person or in a trimmed view. */
   readonly sessionLabel: string;
-  /** Only the full view includes the evidence hash. A plugin page receives neither hash nor prior run ID. */
+  /** Only the full view includes the evidence hash. In a trimmed view ofRun is a keyed name, like runID. */
   readonly origin?: ActionOrigin & { readonly evidenceHash?: string };
   readonly started: GraphHistoryInstant;
   readonly finished: GraphHistoryInstant;
@@ -321,6 +323,8 @@ export type GraphActionRun = {
 export type GraphActionRunsResult = {
   readonly runs: GraphActionRun[];
   readonly next: string;
+  /** True when runID and ofRun are keyed names, not Activity identifiers. */
+  readonly trimmed?: boolean;
   /** The connections the read reached for and did not read, each with why. Empty when every one was read. */
   readonly skipped: readonly GraphHistorySkipped[];
 };

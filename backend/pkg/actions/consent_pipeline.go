@@ -636,6 +636,9 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest st
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 	}
+	if originOf(ctx) != nil {
+		return input, nil, resourcev2.NewError("INVALID_REQUEST", "A raw deletion cannot have a run origin.")
+	}
 	request, _ := invocation.FromContext(ctx)
 	target := request.Target()
 	if h.recorder == nil {

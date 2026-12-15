@@ -299,15 +299,24 @@ func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
 	service := newRecorderTestService(t)
 	recorder := NewAgentRecorder(service, history)
 	origin := fixtureOrigin()
-	ctx := WithOrigin(t.Context(), origin)
+	ctx := WithOrigin(invocation.ForAgent(agentTestSession).Context(t.Context()), origin)
 	question := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectRead)}
 	_, _, err := recorder.Begin(ctx, question)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, service.Snapshot().Records)
 	question.Effect = string(sdkaction.EffectWrite)
-	_, run, err := recorder.Begin(ctx, question)
+	ctx, run, err := recorder.Begin(ctx, question)
 	require.NoError(t, err)
 	run.BindEvidence(t.Context(), pipelineGuardPlugin, request)
+	hub, provider, _ := newPipelineGuardHub(t, fixture, allowEverything())
+	changed := origin
+	changed.FindingID = "different"
+	_, err = hub.Action(WithOrigin(ctx, changed), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "INVALID_REQUEST")
+	require.Zero(t, provider.dispatches.Load())
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
 	require.NoError(t, run.Finish(sdkaction.OutcomeSucceeded))
 	require.Len(t, history.starts, 1)
 	start := <-history.starts
@@ -319,6 +328,50 @@ func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
 	require.Equal(t, start.RunID, rows[0].ID)
 	origin.EvidenceHash = ""
 	require.Equal(t, &origin, rows[0].Origin)
+}
+
+func TestRunOriginNeedsAnAttributedAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"host lifecycle", invocation.HostContext(t.Context())},
+		{"agent without a relay recording", invocation.ForAgent(agentTestSession).Context(t.Context())},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newAutomationRig(t, nil, allowEverything())
+			_, err := rig.hub.Action(WithOrigin(tc.ctx, fixtureOrigin()), pipelineGuardPlugin, rig.request)
+			requirePipelineCode(t, err, "INVALID_REQUEST")
+			var reason *resourcev2.ResourceOperationError
+			require.ErrorAs(t, err, &reason)
+			require.Equal(t, "A run origin requires a window, an automation grant or a recorded agent attempt.", reason.Message)
+			rig.requireNothingRan(t, nil, tc.name)
+		})
+	}
+}
+
+func TestRunOriginRefusedOnRawDeleteBeforeRecordingOrAsking(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, _, _ := newPipelineGuardHub(t, fixture, nil)
+	service := usePipelineGuardRecorder(t, hub)
+	approver := &countedApprover{approved: true}
+	hub.SetBroker(NewBroker(approver))
+	native := recorderInstanceRequest(fixture, "object", new("delete-uid"))
+	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
+	target.Action = "delete"
+	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Mutate", target)
+	require.NoError(t, err)
+	input := resourcev2.MutationRequest{Route: native.Route, Reference: native.Reference, Operation: "delete"}
+	for _, origin := range []access.Origin{fixtureOrigin(), {Kind: "invalid"}} {
+		_, attempt, refusal := hub.ConfirmDelete(WithOrigin(ctx, origin), t.Context(), "generation", "catalog", 1, input)
+		require.Nil(t, attempt)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refusal))
+		var reason *resourcev2.ResourceOperationError
+		require.ErrorAs(t, refusal, &reason)
+		require.Equal(t, "A raw deletion cannot have a run origin.", reason.Message)
+	}
+	require.Zero(t, approver.asked.Load())
+	require.Empty(t, service.Snapshot().Records)
 }
 
 func TestRunOriginRefusedBeforeQuestionRecordOrDispatch(t *testing.T) {

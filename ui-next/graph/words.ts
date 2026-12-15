@@ -226,6 +226,7 @@ export const HISTORY = {
     person: 'Person',
     agent: (label: string): string => (label === '' ? 'Agent' : `Agent · ${label}`),
     automation: (label: string): string => (label === '' ? 'Automation' : `Automation · ${label}`),
+    unknownActor: '—',
     finished: (at: string): string => `Finished ${at}`,
     target: 'Target',
     affected: 'Affected',

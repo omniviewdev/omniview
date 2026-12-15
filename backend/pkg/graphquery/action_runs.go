@@ -54,6 +54,9 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return ActionRunsResult{}, c.words(ctx, err)
 	}
+	if request.TrimRuns {
+		detail = DetailTrimmed
+	}
 	result, err := c.projectRuns(out, query, detail)
 	if err != nil {
 		return ActionRunsResult{}, err
@@ -142,7 +145,7 @@ func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
-	return ActionRunsResult{Runs: runs, Next: next, Skipped: c.skipped()}, nil
+	return ActionRunsResult{Runs: runs, Next: next, Trimmed: names != nil, Skipped: c.skipped()}, nil
 }
 
 func projectOrigin(origin *graphhistory.ActionOrigin, names hash.Hash) *ActionOrigin {

@@ -438,6 +438,9 @@ func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
 	assert.Empty(t, trimmed.Runs[0].SessionLabel)
 	assert.Empty(t, trimmed.Runs[0].ParamsHash)
 	assert.NotEqual(t, full.Runs[0].RunID, trimmed.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which says which session made it")
+	assert.True(t, trimmed.Trimmed)
+	assert.False(t, full.Trimmed)
+	trimmed.Trimmed = false
 	trimmed.Runs[0].RunID, trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].RunID, full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
 	assert.Equal(t, full, trimmed, "the same runs, and nothing else differs")
 }
@@ -497,6 +500,17 @@ func TestRunOriginOnTheJournalAndBothViewsOfARollback(t *testing.T) {
 	require.Equal(t, "grant-00", full.Runs[0].SessionLabel)
 	require.Equal(t, new(ActionOrigin(origin)), full.Runs[0].Origin)
 	require.Nil(t, full.Runs[1].Origin)
+
+	// Even a window entitled to the full page must be able to ask for the plugin's
+	// view. Both ends of the rollback use the very same names as any trimmed read.
+	request.TrimRuns = true
+	page, err := f.hub.ActionRuns(f.ctx, f.principal, request, DetailFull)
+	require.NoError(t, err)
+	require.True(t, page.Trimmed)
+	require.Equal(t, trimmed, page)
+	require.NotEqual(t, full.Runs[0].RunID, page.Runs[0].RunID)
+	require.NotEqual(t, full.Runs[1].RunID, page.Runs[1].RunID)
+	require.Equal(t, page.Runs[1].RunID, page.Runs[0].Origin.OfRun)
 }
 
 func TestActionRunsAreRefusedWhileTheHistoryIsBeingCleared(t *testing.T) {

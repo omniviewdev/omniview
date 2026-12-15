@@ -60,21 +60,20 @@ export class ActionOrigin {
  */
 export class ActionRun {
     /**
-     * RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
-     * other caller a keyed digest of it that is the same for the same run in every read, and that names no record. It is never a key to look the run up by.
+     * RunID names a list row. Only a full answer to an authenticated host window uses the Activity ID.
+     * Trimmed answers use a keyed name stable across reads in this process, never a key to look up a record.
      */
     "runID": string;
     "actionID": string;
     "actorKind": string;
 
     /**
-     * SessionLabel is the short label of the agent session or automation grant, and empty for a person. It is empty for a caller that is not an authenticated
-     * window of the host.
+     * SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
      */
     "sessionLabel": string;
 
     /**
-     * ParamsHash is a keyed digest of the parameters of the run. It is empty for a caller that is not an authenticated window of the host.
+     * ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
      */
     "paramsHash": string;
     "origin"?: ActionOrigin | null;
@@ -145,6 +144,11 @@ export class ActionRunsResult {
     "next": string;
 
     /**
+     * Trimmed certifies that RunID and OfRun are keyed names, never Activity identifiers.
+     */
+    "trimmed"?: boolean;
+
+    /**
      * Skipped lists the connections the read reached for and did not read, each with why: empty when every one was read. It is never null.
      */
     "skipped": Skipped[];
@@ -169,13 +173,13 @@ export class ActionRunsResult {
      */
     static createFrom($$source: any = {}): ActionRunsResult {
         const $$createField0_0 = $$createType3;
-        const $$createField2_0 = $$createType5;
+        const $$createField3_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("runs" in $$parsedSource) {
             $$parsedSource["runs"] = $$createField0_0($$parsedSource["runs"]);
         }
         if ("skipped" in $$parsedSource) {
-            $$parsedSource["skipped"] = $$createField2_0($$parsedSource["skipped"]);
+            $$parsedSource["skipped"] = $$createField3_0($$parsedSource["skipped"]);
         }
         return new ActionRunsResult($$parsedSource as Partial<ActionRunsResult>);
     }
@@ -1119,6 +1123,12 @@ export class HistoryRequest {
      * Cursor continues an answer: the next of the page before it.
      */
     "cursor": string;
+
+    /**
+     * TrimRuns asks for keyed run names and no private details even when the window could read them.
+     * It has no effect on versions and cannot grant access to the full view.
+     */
+    "trimRuns"?: boolean;
 
     /** Creates a new HistoryRequest instance. */
     constructor($$source: Partial<HistoryRequest> = {}) {

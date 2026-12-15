@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -29,10 +30,33 @@ func originOf(ctx context.Context) *access.Origin {
 	return origin
 }
 
-func validateRunOrigin(origin *access.Origin, effect sdkaction.Effect) error {
+func unattributedOrigin() error {
+	return resourcev2.NewError("INVALID_REQUEST", "A run origin requires a window, an automation grant or a recorded agent attempt.")
+}
+
+// A lifecycle call has neither a question nor an actor. Never let a fix fall through
+// to that lane. The relay, unlike the hub, has already started its attributed row.
+func validateRunOrigin(ctx context.Context, effect sdkaction.Effect) error {
+	origin := originOf(ctx)
 	if origin == nil {
 		return nil
 	}
+	caller, ok := invocation.FromContext(ctx)
+	if !ok || !caller.OwnedBy(ctx) {
+		return unattributedOrigin()
+	}
+	kind := caller.Principal().Kind()
+	if run := agentRunFromContext(ctx); run != nil {
+		if kind != invocation.KindAgent || run.origin == nil || *run.origin != *origin {
+			return unattributedOrigin()
+		}
+	} else if !askedKind(kind) {
+		return unattributedOrigin()
+	}
+	return validateOrigin(origin, effect)
+}
+
+func validateOrigin(origin *access.Origin, effect sdkaction.Effect) error {
 	if effect == sdkaction.EffectRead || effect == sdkaction.EffectOpenUI {
 		return resourcev2.NewError("INVALID_REQUEST", "Only an action that changes its target can have a run origin.")
 	}
