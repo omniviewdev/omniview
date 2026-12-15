@@ -1,0 +1,72 @@
+[
+  {
+    "service": "ecr",
+    "region": "eu-west-1",
+    "operation": "DescribeRepositories",
+    "origin": "floci",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-amz-json-1.1",
+      "target": "AmazonEC2ContainerRegistry_V20150921.DescribeRepositories",
+      "body": [
+        "{}"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/x-amz-json-1.1;charset=UTF-8",
+      "body": [
+        "{",
+        "  \"repositories\": [",
+        "    {",
+        "      \"repositoryArn\": \"arn:aws:ecr:eu-west-1:111122223333:repository/shop/web\",",
+        "      \"registryId\": \"111122223333\",",
+        "      \"repositoryName\": \"shop/web\",",
+        "      \"repositoryUri\": \"111122223333.dkr.ecr.eu-west-1.amazonaws.com/shop/web\",",
+        "      \"createdAt\": 1797290174,",
+        "      \"imageTagMutability\": \"MUTABLE\",",
+        "      \"imageScanningConfiguration\": {",
+        "        \"scanOnPush\": false",
+        "      },",
+        "      \"encryptionConfiguration\": {",
+        "        \"encryptionType\": \"AES256\"",
+        "      }",
+        "    }",
+        "  ]",
+        "}"
+      ]
+    }
+  },
+  {
+    "service": "ecr",
+    "region": "eu-west-1",
+    "operation": "ListTagsForResource",
+    "origin": "floci",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-amz-json-1.1",
+      "target": "AmazonEC2ContainerRegistry_V20150921.ListTagsForResource",
+      "body": [
+        "{",
+        "  \"resourceArn\": \"arn:aws:ecr:eu-west-1:111122223333:repository/shop/web\"",
+        "}"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/x-amz-json-1.1;charset=UTF-8",
+      "body": [
+        "{",
+        "  \"tags\": [",
+        "    {",
+        "      \"Key\": \"app\",",
+        "      \"Value\": \"shop\"",
+        "    }",
+        "  ]",
+        "}"
+      ]
+    }
+  }
+]

@@ -1,0 +1,404 @@
+[
+  {
+    "body": {
+      "metadata": {
+        "annotations": {
+          "alb.ingress.kubernetes.io/certificate-arn": "arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555,arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "alb.ingress.kubernetes.io/group.name": "shared",
+          "alb.ingress.kubernetes.io/security-groups": "sg-0a1b2c3d4e5f60001, sg-0a1b2c3d4e5f60002"
+        }
+      },
+      "status": {
+        "loadBalancer": {
+          "ingress": [
+            {
+              "hostname": "k8s-shared-0a1b2c3d4e-1234567890.eu-west-1.elb.amazonaws.com"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "app": "web"
+    },
+    "name": "web",
+    "plugin": "kubernetes",
+    "scope": {
+      "namespace": "shop"
+    },
+    "type": "k8s:networking.k8s.io/ingresses"
+  },
+  {
+    "body": {
+      "metadata": {
+        "annotations": {
+          "alb.ingress.kubernetes.io/group.name": "shared",
+          "alb.ingress.kubernetes.io/security-groups": "sg-0a1b2c3d4e5f60002,my-named-group"
+        }
+      },
+      "status": {
+        "loadBalancer": {
+          "ingress": [
+            {
+              "hostname": "k8s-shared-0a1b2c3d4e-1234567890.eu-west-1.elb.amazonaws.com"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "app": "api"
+    },
+    "name": "api",
+    "plugin": "kubernetes",
+    "scope": {
+      "namespace": "shop"
+    },
+    "type": "k8s:networking.k8s.io/ingresses"
+  },
+  {
+    "body": {
+      "metadata": {
+        "annotations": {}
+      },
+      "status": {
+        "loadBalancer": {
+          "ingress": [
+            {
+              "hostname": "k8s-bare-9f8e7d6c5b-0987654321.eu-west-1.elb.amazonaws.com"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "app": "bare"
+    },
+    "name": "bare",
+    "plugin": "kubernetes",
+    "scope": {
+      "namespace": "shop"
+    },
+    "type": "k8s:networking.k8s.io/ingresses"
+  },
+  {
+    "body": {
+      "metadata": {
+        "annotations": {
+          "service.beta.kubernetes.io/aws-load-balancer-security-groups": "sg-0a1b2c3d4e5f60003",
+          "service.beta.kubernetes.io/aws-load-balancer-ssl-cert": "arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+          "service.beta.kubernetes.io/aws-load-balancer-type": "external"
+        }
+      },
+      "status": {
+        "loadBalancer": {
+          "ingress": [
+            {
+              "hostname": "edge-nlb-5a4b3c2d1e.elb.eu-west-1.amazonaws.com"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "app": "edge"
+    },
+    "name": "edge",
+    "plugin": "kubernetes",
+    "scope": {
+      "namespace": "shop"
+    },
+    "type": "k8s:/services"
+  },
+  {
+    "body": {
+      "metadata": {
+        "annotations": {}
+      },
+      "status": {
+        "loadBalancer": {
+          "ingress": [
+            {
+              "hostname": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6-1122334455.eu-west-1.elb.amazonaws.com"
+            }
+          ]
+        }
+      }
+    },
+    "labels": {
+      "app": "legacy"
+    },
+    "name": "legacy",
+    "plugin": "kubernetes",
+    "scope": {
+      "namespace": "shop"
+    },
+    "type": "k8s:/services"
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/nodes",
+    "scope": {},
+    "name": "ip-10-0-1-11.eu-west-1.compute.internal",
+    "labels": {
+      "kubernetes.io/hostname": "ip-10-0-1-11.eu-west-1.compute.internal",
+      "topology.kubernetes.io/zone": "eu-west-1a",
+      "node.kubernetes.io/instance-type": "t3.medium",
+      "eks.amazonaws.com/nodegroup": "ng-default"
+    },
+    "body": {
+      "metadata": {
+        "name": "ip-10-0-1-11.eu-west-1.compute.internal",
+        "labels": {
+          "kubernetes.io/hostname": "ip-10-0-1-11.eu-west-1.compute.internal",
+          "topology.kubernetes.io/zone": "eu-west-1a",
+          "node.kubernetes.io/instance-type": "t3.medium",
+          "eks.amazonaws.com/nodegroup": "ng-default"
+        }
+      },
+      "spec": {
+        "providerID": "aws:///eu-west-1a/i-0a1b2c3d4e5f60001"
+      },
+      "status": {
+        "addresses": [
+          {
+            "type": "InternalIP",
+            "address": "10.0.1.11"
+          },
+          {
+            "type": "InternalDNS",
+            "address": "ip-10-0-1-11.eu-west-1.compute.internal"
+          }
+        ],
+        "nodeInfo": {
+          "kubeletVersion": "v1.34.0-eks-0a1b2c3",
+          "osImage": "Amazon Linux 2023",
+          "containerRuntimeVersion": "containerd://1.7.27"
+        }
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/nodes",
+    "scope": {},
+    "name": "ip-10-0-2-12.eu-west-1.compute.internal",
+    "labels": {
+      "kubernetes.io/hostname": "ip-10-0-2-12.eu-west-1.compute.internal",
+      "topology.kubernetes.io/zone": "eu-west-1b",
+      "node.kubernetes.io/instance-type": "t3.medium",
+      "eks.amazonaws.com/nodegroup": "ng-default"
+    },
+    "body": {
+      "metadata": {
+        "name": "ip-10-0-2-12.eu-west-1.compute.internal",
+        "labels": {
+          "kubernetes.io/hostname": "ip-10-0-2-12.eu-west-1.compute.internal",
+          "topology.kubernetes.io/zone": "eu-west-1b",
+          "node.kubernetes.io/instance-type": "t3.medium",
+          "eks.amazonaws.com/nodegroup": "ng-default"
+        }
+      },
+      "spec": {
+        "providerID": "aws:///eu-west-1b/i-0a1b2c3d4e5f60002"
+      },
+      "status": {
+        "addresses": [
+          {
+            "type": "InternalIP",
+            "address": "10.0.2.12"
+          },
+          {
+            "type": "InternalDNS",
+            "address": "ip-10-0-2-12.eu-west-1.compute.internal"
+          }
+        ],
+        "nodeInfo": {
+          "kubeletVersion": "v1.34.0-eks-0a1b2c3",
+          "osImage": "Amazon Linux 2023",
+          "containerRuntimeVersion": "containerd://1.7.27"
+        }
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/nodes",
+    "scope": {},
+    "name": "ip-10-0-1-13.eu-west-1.compute.internal",
+    "labels": {
+      "kubernetes.io/hostname": "ip-10-0-1-13.eu-west-1.compute.internal",
+      "topology.kubernetes.io/zone": "eu-west-1a",
+      "node.kubernetes.io/instance-type": "t3.medium",
+      "eks.amazonaws.com/nodegroup": "ng-default"
+    },
+    "body": {
+      "metadata": {
+        "name": "ip-10-0-1-13.eu-west-1.compute.internal",
+        "labels": {
+          "kubernetes.io/hostname": "ip-10-0-1-13.eu-west-1.compute.internal",
+          "topology.kubernetes.io/zone": "eu-west-1a",
+          "node.kubernetes.io/instance-type": "t3.medium",
+          "eks.amazonaws.com/nodegroup": "ng-default"
+        }
+      },
+      "spec": {
+        "providerID": "aws:///eu-west-1a/i-0a1b2c3d4e5f60003"
+      },
+      "status": {
+        "addresses": [
+          {
+            "type": "InternalIP",
+            "address": "10.0.1.13"
+          },
+          {
+            "type": "InternalDNS",
+            "address": "ip-10-0-1-13.eu-west-1.compute.internal"
+          }
+        ],
+        "nodeInfo": {
+          "kubeletVersion": "v1.34.0-eks-0a1b2c3",
+          "osImage": "Amazon Linux 2023",
+          "containerRuntimeVersion": "containerd://1.7.27"
+        }
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/persistentvolumes",
+    "scope": {},
+    "name": "pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+    "labels": {},
+    "body": {
+      "metadata": {
+        "name": "pvc-0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+      },
+      "spec": {
+        "capacity": {
+          "storage": "20Gi"
+        },
+        "accessModes": [
+          "ReadWriteOnce"
+        ],
+        "storageClassName": "gp3",
+        "persistentVolumeReclaimPolicy": "Delete",
+        "claimRef": {
+          "namespace": "shop",
+          "name": "data-web-0"
+        },
+        "csi": {
+          "driver": "ebs.csi.aws.com",
+          "volumeHandle": "vol-0a1b2c3d4e5f60001",
+          "fsType": "ext4"
+        },
+        "nodeAffinity": {
+          "required": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "topology.ebs.csi.aws.com/zone",
+                    "operator": "In",
+                    "values": [
+                      "eu-west-1a"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "status": {
+        "phase": "Bound"
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/serviceaccounts",
+    "scope": {
+      "namespace": "shop"
+    },
+    "name": "web",
+    "labels": {
+      "app": "web"
+    },
+    "body": {
+      "metadata": {
+        "name": "web",
+        "namespace": "shop",
+        "annotations": {
+          "eks.amazonaws.com/role-arn": "arn:aws:iam::111122223333:role/shop-web-irsa"
+        }
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:/pods",
+    "scope": {
+      "namespace": "shop"
+    },
+    "name": "web-5d8f7c9b6d-x2k4p",
+    "labels": {
+      "app": "web"
+    },
+    "body": {
+      "metadata": {
+        "name": "web-5d8f7c9b6d-x2k4p",
+        "namespace": "shop",
+        "labels": {
+          "app": "web"
+        }
+      },
+      "spec": {
+        "nodeName": "ip-10-0-1-11.eu-west-1.compute.internal",
+        "serviceAccountName": "web",
+        "containers": [
+          {
+            "name": "web",
+            "image": "111122223333.dkr.ecr.eu-west-1.amazonaws.com/shop/web:1.4.2"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "containerStatuses": [
+          {
+            "name": "web",
+            "ready": true,
+            "image": "111122223333.dkr.ecr.eu-west-1.amazonaws.com/shop/web:1.4.2",
+            "imageID": "111122223333.dkr.ecr.eu-west-1.amazonaws.com/shop/web@sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "plugin": "kubernetes",
+    "type": "k8s:elbv2.k8s.aws/targetgroupbindings",
+    "scope": {
+      "namespace": "shop"
+    },
+    "name": "web",
+    "labels": {
+      "app": "web"
+    },
+    "body": {
+      "metadata": {
+        "name": "web",
+        "namespace": "shop"
+      },
+      "spec": {
+        "targetGroupARN": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/k8s-shop-web-4f3a2b1c9d/9e8d7c6b5a4f3e2d",
+        "targetType": "ip",
+        "serviceRef": {
+          "name": "web",
+          "port": 8080
+        }
+      }
+    }
+  }
+]

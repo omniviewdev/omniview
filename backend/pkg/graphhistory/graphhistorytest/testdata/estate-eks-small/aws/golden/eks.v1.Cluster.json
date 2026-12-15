@@ -1,0 +1,87 @@
+{
+  "type": "eks::v1::Cluster",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "estate-eks-small",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "AccessConfig": {
+          "AuthenticationMode": "CONFIG_MAP",
+          "BootstrapClusterCreatorAdminPermissions": true
+        },
+        "Arn": "arn:aws:eks:eu-west-1:111122223333:cluster/estate-eks-small",
+        "CertificateAuthority": {
+          "Data": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJnVENDQVNhZ0F3SUJBZ0lVTG9RcEY3SWpuYVRiWUZmZ2pSMG5nSjBsc213d0NnWUlLb1pJemowRUF3SXcKSGpFY01Cb0dBMVVFQXd3VFpYTjBZWFJsTFdWcmN5MXpiV0ZzYkMxallUQWVGdzB5TmpFeU1UUXlNekV3TlRGYQpGdzB6TmpFeU1URXlNekV3TlRGYU1CNHhIREFhQmdOVkJBTU1FMlZ6ZEdGMFpTMWxhM010YzIxaGJHd3RZMkV3CldUQVRCZ2NxaGtqT1BRSUJCZ2dxaGtqT1BRTUJCd05DQUFRcUozZFMrT3Z3R2RadzNMVlllMThPOTFONmdpb2kKTGI0VW5sWXZIaDIzWU5HcUpOcEtVMXRXaDc2QUw5UEVYVEtiVGFCQWI0RDZSR2FBZ1h6c1JBSi9vMEl3UURBZApCZ05WSFE0RUZnUVVhRU1adUJGZ2NpN0Jqbng2N0xRZlpuL1dac1l3RHdZRFZSMFRBUUgvQkFVd0F3RUIvekFPCkJnTlZIUThCQWY4RUJBTUNBUVl3Q2dZSUtvWkl6ajBFQXdJRFNRQXdSZ0loQUl0Z2JOZWN4TDBBUjFJaC9OelMKUXdpS25iWUxMYXI2bWQwbTMzM1RaQ2R6QWlFQTA5a2tNbG80Wi8zUkp1YzJrZURxWUFSVnhPeWZ0SVYzeUxUbgpEMWc0WWhZPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg=="
+        },
+        "ClientRequestToken": null,
+        "ComputeConfig": null,
+        "ConnectorConfig": null,
+        "ControlPlaneScalingConfig": null,
+        "CreatedAt": "2026-12-14T23:16:15.632Z",
+        "DeletionProtection": null,
+        "EncryptionConfig": null,
+        "Endpoint": "https://0A1B2C3D4E5F60718293A4B5C6D7E8F9.gr7.eu-west-1.eks.amazonaws.com",
+        "Health": null,
+        "Id": null,
+        "Identity": {
+          "Oidc": {
+            "Issuer": "https://oidc.eks.eu-west-1.amazonaws.com/id/0A1B2C3D4E5F60718293A4B5C6D7E8F9"
+          }
+        },
+        "KubernetesNetworkConfig": {
+          "ElasticLoadBalancing": null,
+          "IpFamily": "ipv4",
+          "ServiceIpv4Cidr": "10.100.0.0/16",
+          "ServiceIpv6Cidr": null
+        },
+        "Logging": {
+          "ClusterLogging": [
+            {
+              "Enabled": false,
+              "Types": [
+                "api",
+                "audit",
+                "authenticator",
+                "controllerManager",
+                "scheduler"
+              ]
+            }
+          ]
+        },
+        "Name": "estate-eks-small",
+        "OutpostConfig": null,
+        "PlatformVersion": "eks.1",
+        "Region": "eu-west-1",
+        "RemoteNetworkConfig": null,
+        "ResourcesVpcConfig": {
+          "ClusterSecurityGroupId": "sg-0a1b2c3d4e5f60006",
+          "EndpointPrivateAccess": false,
+          "EndpointPublicAccess": true,
+          "PublicAccessCidrs": [
+            "0.0.0.0/0"
+          ],
+          "SecurityGroupIds": [],
+          "SubnetIds": [
+            "subnet-0a1b2c3d4e5f60001",
+            "subnet-0a1b2c3d4e5f60002"
+          ],
+          "VpcId": "vpc-0a1b2c3d4e5f60001"
+        },
+        "RoleArn": "arn:aws:iam::111122223333:role/estate-eks-small-cluster",
+        "Status": "ACTIVE",
+        "StorageConfig": null,
+        "Tags": {
+          "app": "shop"
+        },
+        "UpgradePolicy": {
+          "SupportType": "EXTENDED"
+        },
+        "Version": "1.34",
+        "ZonalShiftConfig": null
+      }
+    }
+  ]
+}
