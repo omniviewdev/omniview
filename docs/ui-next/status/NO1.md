@@ -7,7 +7,7 @@
 
 ## Result
 
-- Plugin PR (ready for review, base `feature/ui-next`): https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/404. Host PR (this file and the shots, docs only): see its number below once merged.
+- Plugin PR: https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/404, merged as `82d62cc3d246cf846d1c1ed1a73e3bf21d1585c5` (CI: Go build and vet, Go lint, Go test (race), UI checks green; CodeRabbit skipped: it reviews only PRs against the default branch). Host PR (this file and the shots, docs only): https://github.com/omniviewdev/omniview/pull/1174. No host code changed, so no re-vendor, and the host's `KUBERNETES_PLUGIN_REF` pin is NOT bumped (the lead does one bump).
 - Screenshots: `docs/ui-next/status/NO1-assets/before/` and `after/` (1440x900, Chromium through Playwright, browser server mode, a host binary with the history provider linked, the kind cluster `kind-kind`).
 - Cluster: the namespace `netov-demo` of `kind-kind` was seeded for the shots; with it a cluster-scoped IngressClass `netov-demo-class`, a ServiceAccount `netov-limited` with a Role, a RoleBinding, a ClusterRole `netov-limited-ns` and a ClusterRoleBinding of the same name (the credential of the denied case). All of them are deleted at the end.
 - The certificate's expiry on a TLS row is NOT built: the certificate viewer's API (CertViewer's row) had not merged (only its Go parser existed) when this row finished. The TLS rows link the Secret.
