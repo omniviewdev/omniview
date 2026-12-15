@@ -110,6 +110,27 @@ func probes() []Key {
 	return []Key{{"p1", "a"}, {"p1", "b"}, {"p2", "c"}, {"p3", "d"}}
 }
 
+// callerOfKind is a caller of the kind with the facts the rules ask of it: the plugin p1 for a plugin's UI and a plugin, the session of an agent, and the grant of
+// the connection a of p1 for an automation. A kind that is exported and is not made here fails the test that walks the kinds: it has no row of facts either.
+func callerOfKind(t *testing.T, kind invocation.Kind) invocation.Principal {
+	t.Helper()
+	window := invocation.ForWindow(nil, "", nil).Principal()
+	switch kind {
+	case invocation.KindHost, invocation.KindWindow:
+		return invocation.NewScope(kind).Principal()
+	case invocation.KindPluginUI:
+		return invocation.ForPluginUI("p1", window).Principal()
+	case invocation.KindPlugin:
+		return invocation.ForPlugin("p1").Principal()
+	case invocation.KindAgent:
+		return invocation.ForAgent("session-1").Principal()
+	case invocation.KindAutomation:
+		return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal()
+	}
+	require.Failf(t, "a kind that this table cannot make", "kind %q: add it to callerOfKind with the facts its rule asks", kind)
+	return invocation.Principal{}
+}
+
 func permitted(permit rule) []Key {
 	var keys []Key
 	for _, key := range probes() {
@@ -135,13 +156,13 @@ func TestEveryCallerKindHasARow(t *testing.T) {
 		invocation.KindPluginUI:   {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}},
 		invocation.KindPlugin:     {denied: false, reads: []Key{{"p1", "a"}, {"p1", "b"}}},
 		invocation.KindAgent:      {denied: false, reads: []Key{{"p1", "a"}, {"p2", "c"}}},
-		invocation.KindAutomation: {denied: true, reads: nil},
+		invocation.KindAutomation: {denied: false, reads: []Key{{"p1", "a"}}},
 	}
 	declared := kindsOf(t)
 	for _, kind := range declared {
 		row, found := rows[kind]
 		require.True(t, found, "kind %q has no row: give it a rule in rules.go and a row in this table", kind)
-		permit, err := ruleOf(kind, "p1", agents)
+		permit, err := ruleOf(callerOfKind(t, kind), agents)
 		if row.denied {
 			require.ErrorIs(t, err, ErrDenied, "kind %q", kind)
 			continue
@@ -172,19 +193,43 @@ const (
 }
 
 func TestAKindThatIsNotOneOfTheDeclaredReadsNothing(t *testing.T) {
-	agents := allowOnly{{"p1", "a"}: true}
 	for _, kind := range []invocation.Kind{"", "Host", "window ", "root", "automation/grant"} {
-		_, err := ruleOf(kind, "p1", agents)
-		require.ErrorIs(t, err, ErrDenied, "kind %q", kind)
+		require.Equal(t, readsNothing, extentOf(kind), "kind %q", kind)
 	}
+	_, err := ruleOf(invocation.Principal{}, allowOnly{{"p1", "a"}: true})
+	require.ErrorIs(t, err, ErrDenied, "a principal that holds no kind")
 }
 
 func TestAPluginThatHasNoNameReadsNoConnectionAtAll(t *testing.T) {
-	for _, kind := range []invocation.Kind{invocation.KindPlugin, invocation.KindPluginUI} {
-		permit, err := ruleOf(kind, "", allowOnly{})
+	window := invocation.ForWindow(nil, "", nil).Principal()
+	for _, caller := range []invocation.Principal{invocation.ForPlugin("").Principal(), invocation.ForPluginUI("", window).Principal()} {
+		permit, err := ruleOf(caller, allowOnly{})
 		require.NoError(t, err)
-		require.False(t, permit.permits(Key{Plugin: "", Connection: "a"}), "kind %q", kind)
-		require.False(t, permit.permits(Key{Plugin: "p1", Connection: "a"}), "kind %q", kind)
+		require.False(t, permit.permits(Key{Plugin: "", Connection: "a"}), "kind %q", caller.Kind())
+		require.False(t, permit.permits(Key{Plugin: "p1", Connection: "a"}), "kind %q", caller.Kind())
+	}
+}
+
+// A grant is for one connection: it reads that one among the probes, and neither another connection of its plugin, nor the same name of another plugin, nor
+// what the policy for agents allows, which the grant is given no part of.
+func TestAnAutomationReadsTheConnectionOfItsGrantAndNoOther(t *testing.T) {
+	agents := allowOnly{{"p1", "a"}: true, {"p1", "b"}: true, {"p2", "c"}: true}
+	for _, tc := range []struct {
+		name  string
+		grant Key
+		reads []Key
+	}{
+		{name: "a connection among the probes", grant: Key{"p1", "a"}, reads: []Key{{"p1", "a"}}},
+		{name: "another connection of the same plugin", grant: Key{"p1", "b"}, reads: []Key{{"p1", "b"}}},
+		{name: "the name of a probe's connection under another plugin", grant: Key{"p2", "a"}, reads: nil},
+		{name: "a connection that no probe names", grant: Key{"p9", "z"}, reads: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := invocation.NewGrantHandle("grant-0001", tc.grant.Plugin, tc.grant.Connection)
+			permit, err := ruleOf(invocation.ForAutomation(grant).Principal(), agents)
+			require.NoError(t, err, "an automation always has a rule: its grant")
+			require.Equal(t, tc.reads, permitted(permit))
+		})
 	}
 }
 
@@ -201,7 +246,7 @@ func TestTheCountKeepsNothingForAPrincipalThatRunsNoCall(t *testing.T) {
 }
 
 func TestAnAgentWithNoPolicyIsDenied(t *testing.T) {
-	_, err := ruleOf(invocation.KindAgent, "", nil)
+	_, err := ruleOf(invocation.ForAgent("session-1").Principal(), nil)
 	require.ErrorIs(t, err, ErrDenied)
 }
 

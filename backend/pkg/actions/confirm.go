@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 const (
@@ -23,23 +24,60 @@ const (
 	confirmationTimedOut    = "timeout"
 )
 
-// Broker serializes consent prompts and limits the number of queued requests.
+// Broker serializes consent prompts and limits the number of queued requests. It keeps two lines of them: the person's, and an automation's. A
+// question of an automation run waits in a line of its own for the approver of grants and never in the person's, so that a burst of one cannot
+// make a question of the other wait or fail.
 type Broker struct {
-	approver   access.Approver
-	admitted   chan struct{}
-	presenting chan struct{}
+	person     *lane
+	automation *lane
 	tracer     trace.Tracer
 }
 
-// NewBroker creates a broker that puts every question to approver, the consent window on the desktop. A nil approver, which is what a build
-// with no native surface has, fails closed.
-func NewBroker(approver access.Approver) *Broker {
-	return &Broker{
+// lane is the line of questions that one approver answers: one is presented at a time, up to confirmationQueueLimit wait behind it, and each
+// ends no later than confirmationTimeout after it was asked, queue included.
+type lane struct {
+	approver   access.Approver
+	admitted   chan struct{}
+	presenting chan struct{}
+}
+
+func newLane(approver access.Approver) *lane {
+	return &lane{
 		approver:   approver,
 		admitted:   make(chan struct{}, 1+confirmationQueueLimit),
 		presenting: make(chan struct{}, 1),
-		tracer:     resourceTracer(),
 	}
+}
+
+// BrokerOption sets what a [Broker] can do without.
+type BrokerOption func(*Broker)
+
+// WithAutomation sets the approver of the questions of automation runs: the approver of a grant, which answers where a person cannot. Without one, a
+// question of an automation run is unavailable, and it is never put to the person's approver.
+func WithAutomation(approver access.Approver) BrokerOption {
+	return func(b *Broker) {
+		if approver != nil {
+			b.automation = newLane(approver)
+		}
+	}
+}
+
+// NewBroker creates a broker that puts every question but an automation's to person, the consent window on the desktop. A nil approver, which is
+// what a build with no native surface has, fails closed.
+func NewBroker(person access.Approver, options ...BrokerOption) *Broker {
+	broker := &Broker{person: newLane(person), automation: nil, tracer: resourceTracer()}
+	for _, option := range options {
+		option(broker)
+	}
+	return broker
+}
+
+// laneOf returns the line a question of this kind waits in, and nil for an automation's when the broker has no approver for it.
+func (b *Broker) laneOf(kind string) *lane {
+	if kind == string(invocation.KindAutomation) {
+		return b.automation
+	}
+	return b.person
 }
 
 // Ask waits for consent. Its deadline includes time waiting for the approver.
@@ -48,12 +86,16 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	if ctx.Err() != nil {
 		return false, confirmationCancelled
 	}
-	if b == nil || b.approver == nil {
+	if b == nil {
+		return false, confirmationUnavailable
+	}
+	line := b.laneOf(req.Kind)
+	if line == nil || line.approver == nil {
 		return false, confirmationUnavailable
 	}
 	req.RequestedAt = time.Now()
 	select {
-	case b.admitted <- struct{}{}:
+	case line.admitted <- struct{}{}:
 	default:
 		return false, confirmationUnavailable
 	}
@@ -61,29 +103,29 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	ctx, span := b.tracer.Start(ctx, "resource.action.confirm_wait")
 	defer span.End()
 	req.Target.Scope = maps.Clone(req.Target.Scope)
-	reason := b.wait(ctx, &req)
+	reason := line.wait(ctx, &req)
 	span.SetAttributes(attribute.String("outcome", reason))
 	return reason == confirmationApproved, reason
 }
 
-func (b *Broker) wait(ctx context.Context, req *access.Confirmation) string {
+func (l *lane) wait(ctx context.Context, req *access.Confirmation) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
 	select {
-	case b.presenting <- struct{}{}:
+	case l.presenting <- struct{}{}:
 	case <-presentCtx.Done():
-		<-b.admitted
+		<-l.admitted
 		return confirmationStopReason(ctx, presentCtx)
 	}
 
 	reply := make(chan string, 1)
 	go func() {
-		reason := b.present(ctx, presentCtx, req)
+		reason := l.present(ctx, presentCtx, req)
 		// Hold the presentation slot until Approve returns, even if Ask has
 		// already timed out. An uncooperative approver cannot pile up workers.
-		<-b.admitted
-		<-b.presenting
+		<-l.admitted
+		<-l.presenting
 		reply <- reason
 	}()
 
@@ -98,12 +140,12 @@ func (b *Broker) wait(ctx context.Context, req *access.Confirmation) string {
 	}
 }
 
-func (b *Broker) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
+func (l *lane) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
 	if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 		return stop
 	}
 	req.ID = uuid.NewString()
-	approved, err := b.approver.Approve(presentCtx, *req)
+	approved, err := l.approver.Approve(presentCtx, *req)
 	if err != nil {
 		return confirmationUnavailable
 	}

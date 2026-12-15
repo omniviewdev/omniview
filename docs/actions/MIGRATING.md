@@ -201,6 +201,15 @@ This changes host code, not plugins. The question that the consent window shows 
 
 `actions.NewBroker` takes an `access.Approver`, and `consent.NewPresenter` returns one: the consent window on the desktop, and nil in a build with no native surface, where every question is refused. Nothing about who is asked, for how long or in what order changed.
 
+## Ask an automation's approver
+
+This adds host code, not plugins, and nothing registers an automation yet: a later phase issues the grants. A run that a standing grant starts is a caller of kind `automation`, issued by `invocation.ForAutomation` for one `invocation.GrantHandle`, which names the grant and the one plugin and connection it is for.
+
+- **What it reaches.** Its grant's connection and no other. The graph's rule (`access.Policy`) lets it read that one connection. `access.AuthorizeAutomation`, which is the whole of its admission today, lets it list the actions of a type, run one and preview one on the grant's plugin and connection, and refuses every other operation. So it cannot yet read the graph, stream, delete, run an extension command or change a record, whatever its approver says.
+- **What it runs.** One finite action that changes its target and is not destructive. The hub refuses a stream, a read, an action that opens a view and a destructive action with `FORBIDDEN`, before any question and whatever the approver would say; it reads the descriptor it resolved, not the request.
+- **Who is asked.** Always the approver of its grant, whatever the descriptor declares, and never the person. `actions.NewBroker(person, actions.WithAutomation(grant))` takes it as an option; with none, the question is `unavailable` and the window is not asked in its place. The broker keeps a line for it with the person's bounds (one at a time, sixteen waiting, two minutes), so a burst of automation never makes the person's question wait or fail.
+- **The question.** `access.Confirmation.Kind` is `automation` and the new `GrantID` holds the grant's id. Both come from the admitted principal, never from the caller. `GrantID` is left out of the JSON when it is empty, so every other question encodes as it did, and the consent window still refuses a kind it does not know.
+
 ## Offer actions in the next shell
 
 Replace a duplicate TypeScript command only when the host catalog offers the operation on the intended surface. Use the admitted Go descriptor for the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation.

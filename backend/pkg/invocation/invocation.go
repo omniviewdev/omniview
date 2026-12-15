@@ -26,7 +26,7 @@ const (
 	KindPlugin Kind = "plugin"
 	// KindAgent is an agent session of the MCP relay.
 	KindAgent Kind = "agent"
-	// KindAutomation is a run that a standing grant starts. It has no constructor until action phase P11 adds one.
+	// KindAutomation is a run that a standing grant starts. [ForAutomation] issues it, for one grant.
 	KindAutomation Kind = "automation"
 )
 
@@ -44,8 +44,9 @@ type requestKey struct{}
 
 // Principal can only be issued by native host code. Initial generation reserves
 // an ownership slot; it does not implement revocation or policy change detection.
-// Its fields are facts about the caller: the kind, and the window, plugin and
-// session that the kind has. It stays comparable, as OwnedBy compares with ==.
+// Its fields are facts about the caller: the kind, and the window, plugin,
+// session and grant that the kind has. It stays comparable, as OwnedBy
+// compares with ==.
 type Principal struct {
 	owner      string
 	kind       Kind
@@ -53,6 +54,7 @@ type Principal struct {
 	window     *windowLifetime
 	plugin     string
 	session    string
+	grant      *GrantHandle
 }
 
 func (p Principal) Owner() string      { return p.owner }
@@ -67,14 +69,19 @@ func (p Principal) Session() string { return p.session }
 
 type Scope struct{ principal Principal }
 
-// NewScope is the one primitive that issues a scope. It carries no fact beyond the kind, so a kind that has facts is
-// issued by its own constructor: ForWindow, ForPluginUI, ForPlugin or ForAgent. It panics for a kind that is not valid
-// and for KindAutomation, which has no constructor until action phase P11 adds ForAutomation.
+// NewScope issues the scope of a kind that has no fact beyond the kind. A kind that has facts is issued by its own
+// constructor: ForWindow, ForPluginUI, ForPlugin, ForAgent or ForAutomation. It panics for a kind that is not valid
+// and for KindAutomation, whose grant only ForAutomation holds.
 func NewScope(kind Kind) *Scope {
 	if !kind.Valid() || kind == KindAutomation {
 		panic("invalid host invocation kind")
 	}
-	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: ""}}
+	return issue(kind)
+}
+
+// issue makes the scope of a new principal of a kind that its caller has checked, with none of the facts that a kind has.
+func issue(kind Kind) *Scope {
+	return &Scope{principal: Principal{owner: uuid.NewString(), kind: kind, generation: "initial", window: nil, plugin: "", session: "", grant: nil}}
 }
 
 // ForPluginUI issues the principal of a plugin's UI that is mounted in window, a principal of KindWindow that has a

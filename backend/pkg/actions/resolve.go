@@ -157,6 +157,9 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 		return preparedAction{}, nil, err
 	}
 	plan, err := h.registry.Resolve(source.Context, source, pluginID, request, streaming)
+	if err == nil {
+		err = requireFiniteWrite(ctx, plan.Request.ExpectedDescriptor)
+	}
 	if err != nil {
 		cleanup()
 		return preparedAction{}, nil, err

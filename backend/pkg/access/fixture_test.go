@@ -45,6 +45,11 @@ func plugin(name string) invocation.Principal { return invocation.ForPlugin(name
 
 func agent() invocation.Principal { return invocation.ForAgent("session-1").Principal() }
 
+// automation is an automation whose grant is for the connection of the plugin.
+func automation(plugin, connection string) invocation.Principal {
+	return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", plugin, connection)).Principal()
+}
+
 // estate is a host with four open connections: two of plugin p1 to one cluster, one of plugin p2 to another, and one of
 // p1 that observes nothing but has a type of its plan that it does not observe now.
 func estate() *accesstest.Sources {

@@ -169,7 +169,7 @@ func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, actio
 	if err := requireRuledCaller(ctx); err != nil {
 		return err
 	}
-	if humanInvocation(ctx) {
+	if askedInvocation(ctx) {
 		if err := h.consentLifetime.Err(); err != nil {
 			return err
 		}
@@ -494,7 +494,7 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), staged bool, target invocation.Target) (activityLaunch, error) {
 	var launch activityLaunch
 	request, admitted := invocation.FromContext(ctx)
-	if admitted && !localKind(request.Principal().Kind()) ||
+	if admitted && !trackedKind(request.Principal().Kind()) ||
 		retryAction(ctx) != "" && (!request.OwnedBy(ctx) || request.Principal().Kind() != invocation.KindWindow) {
 		return launch, apperror.Forbidden("Access denied", "Tracked resource actions require a local invocation.")
 	}
@@ -579,9 +579,9 @@ func (h *Hub) runStagedAction(caller context.Context, pluginID string, action pr
 	var err error
 	defer func() { diagnostic.finish(ctx, "completion", err) }()
 	action.Context = ctx
-	human := humanInvocation(ctx)
-	if human {
-		// A staged host operation can outlive its caller. A human approval
+	asked := askedInvocation(ctx)
+	if asked {
+		// A staged host operation can outlive its caller. An approval
 		// cannot: it still belongs to the request until consent commits.
 		consentCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -589,7 +589,7 @@ func (h *Hub) runStagedAction(caller context.Context, pluginID string, action pr
 		action.Context = consentCtx
 	}
 	recording, err := h.admitExecution(action.source.Lifetime, pluginID, &action, nil, "", nil)
-	if err == nil && human && caller.Err() != nil {
+	if err == nil && asked && caller.Err() != nil {
 		err = caller.Err()
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()

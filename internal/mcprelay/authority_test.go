@@ -385,6 +385,36 @@ func TestAuthorityNativeKindsRemainNative(t *testing.T) {
 	}
 }
 
+// An automation is admitted by its grant and by nothing of the relay's: not its policy, not its catalog and not a session. It is let through for the operations of an
+// action run on the connection of its grant, and refused every other call, as every kind that is not the host's, a window's or an agent's is.
+func TestAuthorityAdmitsAnAutomationByItsGrantAlone(t *testing.T) {
+	a := NewAuthority()
+	boundary := invocation.NewBoundary(a)
+	scope := invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "plugin", "connection"))
+	ctx := scope.Context(context.Background())
+	own := invocation.Target{Provider: "plugin", Connection: "connection", ResourceType: "widgets", Action: "restart"}
+
+	for _, operation := range []string{"resource.GetActions", "resource.Action", "resource.ActionPreview"} {
+		_, err := boundary.Admit(ctx, operation, own)
+		require.NoError(t, err, "the relay's policy is not asked: it has none for an automation (%s)", operation)
+	}
+	for _, operation := range []string{"resource.StreamAction", "resource.Mutate", "resource.StartConnection", "tools.call", "resource.Get"} {
+		_, err := boundary.Admit(ctx, operation, own)
+		require.Error(t, err, operation)
+	}
+	other := own
+	other.Connection = "another"
+	_, err := boundary.Admit(ctx, "resource.Action", other)
+	require.Error(t, err, "the grant is for one connection")
+	other = own
+	other.Provider = "another"
+	_, err = boundary.Admit(ctx, "resource.Action", other)
+	require.Error(t, err, "and for one plugin")
+	require.NoError(t, a.Authorize(scope.Principal(), "resource.Action", own))
+	require.ErrorIs(t, a.Authorize(scope.Principal(), "resource.Mutate", own), access.ErrNotGranted)
+	require.False(t, a.CoversResourceGets(scope.Principal(), own), "an automation is not the person's to be covered by what a window may read")
+}
+
 func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
 	a, _, tool, ctx := authorityFixture(t)
 	tool.ReadOnly = true

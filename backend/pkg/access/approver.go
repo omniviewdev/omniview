@@ -8,7 +8,8 @@ import (
 )
 
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
-// field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window.
+// field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
+// automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
 type Confirmation struct {
 	ID             string `json:"id"`
 	MCPName        string `json:"mcpName"`
@@ -35,11 +36,15 @@ type Confirmation struct {
 	DescriptorDigest string            `json:"descriptorDigest"`
 	Generation       string            `json:"generation"`
 	Incarnation      string            `json:"incarnation"`
+	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
+	// absent from every other question, so that the JSON of those is what it always was.
+	GrantID string `json:"grantID,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,
-// which shows the question to the person who is at the host; a build with no native surface has none. Approve stops when ctx ends and
-// never returns approved together with an error: an answer that did not come is a no.
+// which shows the question to the person who is at the host; a build with no native surface has none. An automation has its own: the approver
+// of its grant answers where a person cannot, and is never asked the person's questions. Approve stops when ctx ends and never returns approved
+// together with an error: an answer that did not come is a no.
 type Approver interface {
 	Approve(ctx context.Context, c Confirmation) (approved bool, err error)
 }

@@ -34,10 +34,66 @@ func localKind(kind invocation.Kind) bool {
 	return kind == invocation.KindHost || kind == invocation.KindWindow
 }
 
-// ruledKind says whether the pipeline has a rule for a caller of this kind: the host's, a window's or an agent's. A
-// plugin's UI, a plugin and an automation have none until a phase gives them one.
+// trackedKind says whether a caller of this kind may start an action that the host tracks as an activity: the host's own, a
+// window's and an automation's. An agent's run is recorded as the relay's own, and every other kind is refused.
+func trackedKind(kind invocation.Kind) bool {
+	return localKind(kind) || kind == invocation.KindAutomation
+}
+
+// ruledKind says whether the pipeline has a rule for a caller of this kind: the host's, a window's, an automation's or an
+// agent's. A plugin's UI and a plugin have none until a phase gives them one.
 func ruledKind(kind invocation.Kind) bool {
-	return localKind(kind) || kind == invocation.KindAgent
+	return trackedKind(kind) || kind == invocation.KindAgent
+}
+
+// askedKind says whether the hub itself puts a question to an approver before it runs an action of a caller of this kind:
+// to the person for a window, and to the approver of its grant for an automation. The host's own call is never asked, and an
+// agent's was asked by the relay before it reached the hub.
+func askedKind(kind invocation.Kind) bool {
+	return kind == invocation.KindWindow || kind == invocation.KindAutomation
+}
+
+// askedInvocation says whether the caller of an admitted call is of a kind the hub asks.
+func askedInvocation(ctx context.Context) bool {
+	request, ok := invocation.FromContext(ctx)
+	return ok && askedKind(request.Principal().Kind())
+}
+
+// asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
+// or a retry requires it. An automation is always asked, whatever the descriptor says: the approver of its grant is what stands
+// in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
+// a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
+func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
+	request, ok := invocation.FromContext(ctx)
+	if !ok {
+		return false
+	}
+	switch request.Principal().Kind() {
+	case invocation.KindWindow:
+		return retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+	case invocation.KindAutomation:
+		return true
+	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
+	}
+	return false
+}
+
+// automationRefusal is what an automation is told when its run is refused for what the action is, whoever its approver is.
+const automationRefusal = "An automation may run only a finite action that changes its target and is not destructive."
+
+// requireFiniteWrite refuses an automation's run of an action that is not a finite write: a stream, a read, an action that
+// opens a view, and a destructive one, whatever the approver of its grant would say, and before the approver is asked. It reads
+// the descriptor that the registry resolved and pinned for the run, never what the request says of the action, and it is
+// called where every run takes its descriptor, so that no entry point skips it. A caller of any other kind is not held to it.
+func requireFiniteWrite(ctx context.Context, descriptor *sdkaction.Descriptor) error {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Kind() != invocation.KindAutomation {
+		return nil
+	}
+	if descriptor.Streaming || descriptor.Effect != sdkaction.EffectWrite {
+		return resourcev2.NewError(actionForbiddenCode, automationRefusal)
+	}
+	return nil
 }
 
 // requireRuledCaller refuses an admitted caller of a kind with no rule, so that a step which only a window takes is
@@ -203,12 +259,16 @@ func (p *pendingConsent) commit() error {
 	return nil
 }
 
-func (h *Hub) askHumanConsent(ctx context.Context, confirmation access.Confirmation) error {
+// askApprover puts a question to whoever answers for the admitted caller. The caller never fills in who asks: the kind, the session
+// and the grant come from the principal the host admitted, and the broker sends the question of an automation to the approver of
+// its grant and every other to the person's.
+func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation) error {
 	request, _ := invocation.FromContext(ctx)
 	principal := request.Principal()
 	confirmation.Kind = string(principal.Kind())
 	confirmation.SessionID = principal.Owner()
 	confirmation.InvocationID = request.ID()
+	confirmation.GrantID, _, _ = principal.Grant()
 
 	approved, reason := h.broker.Ask(ctx, confirmation)
 	if err := ctx.Err(); err != nil {
@@ -283,9 +343,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
-	// An external invocation already passed the relay's exact authorization gate.
-	// Only native provenance, not a request field, can skip human consent.
-	if humanInvocation(ctx) && (retryAction(ctx) != "" || DescriptorRequiresConfirmation(*action.Request.ExpectedDescriptor)) {
+	if asksBeforeRun(ctx, action.Request.ExpectedDescriptor) {
 		action.consent, err = h.beginConsent(ctx, lifetime)
 		if err != nil {
 			return nil, err
@@ -334,7 +392,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err != nil {
 		return err
 	}
-	if err = h.askHumanConsent(ctx, confirmation); err != nil {
+	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
 	}
 	if err = recheckActionPolicy(ctx); err != nil {
@@ -433,7 +491,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		approval.end()
 		return nil, nil, nil, err
 	}
-	if err = h.askHumanConsent(wait, confirmation); err != nil {
+	if err = h.askApprover(wait, confirmation); err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
 		return parent, children, nil, err
@@ -614,7 +672,7 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	}
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
-	return h.askHumanConsent(ctx, confirmation)
+	return h.askApprover(ctx, confirmation)
 }
 
 // Finish records the outcome before releasing an undispatched consent attempt.

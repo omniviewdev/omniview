@@ -158,6 +158,15 @@ func TestEachConstructorSetsItsKindAndItsOwnFacts(t *testing.T) {
 		require.Equal(t, "session-1", scope.Principal().Session())
 		require.Empty(t, scope.Principal().Plugin())
 	})
+	t.Run("automation", func(t *testing.T) {
+		grant := NewGrantHandle("grant-0001", "plugin-a", "connection-a")
+		scope := ForAutomation(grant)
+		require.Equal(t, Principal{kind: KindAutomation, generation: "initial", grant: grant}, facts(scope.Principal()))
+		id, plugin, connection := scope.Principal().Grant()
+		require.Equal(t, []string{"grant-0001", "plugin-a", "connection-a"}, []string{id, plugin, connection})
+		require.Empty(t, scope.Principal().Plugin(), "the plugin of a grant is not the plugin of a caller that is one")
+		require.Empty(t, scope.Principal().Session())
+	})
 	t.Run("host", func(t *testing.T) {
 		require.Equal(t, Principal{kind: KindHost, generation: "initial"}, facts(NewScope(KindHost).Principal()))
 	})

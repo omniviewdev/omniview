@@ -130,7 +130,7 @@ func New(sources Sources, options ...Option) *Policy {
 // Admits says whether the kind of a caller reads any graph, and answers [ErrDenied] for one that reads none: a kind that has no rule, and an agent while the host gave the
 // policy no policy for agents. It asks the host nothing and names no connection, so a call is refused for its kind before anything is done for it.
 func (p *Policy) Admits(caller invocation.Principal) error {
-	_, err := ruleOf(caller.Kind(), caller.Plugin(), p.agents)
+	_, err := ruleOf(caller, p.agents)
 	return err
 }
 

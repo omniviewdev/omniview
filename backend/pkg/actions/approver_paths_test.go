@@ -29,10 +29,29 @@ import (
 type scriptedApprover struct {
 	asked  chan access.Confirmation
 	answer chan bool
+	// grant is the approver of the grant of an automation, when the test gives the person one beside it. It is never the person's to answer for, and
+	// nothing of the person's is its to answer.
+	grant *scriptedApprover
 }
 
 func newScriptedApprover() *scriptedApprover {
-	return &scriptedApprover{asked: make(chan access.Confirmation, 4), answer: make(chan bool, 1)}
+	return &scriptedApprover{asked: make(chan access.Confirmation, 4), answer: make(chan bool, 1), grant: nil}
+}
+
+// rigBroker is the broker of a rig: it asks the person's approver, and the approver of an automation's grant when the test gave the person one. A person given none
+// has the broker that the host had before an automation could ask.
+func rigBroker(person *scriptedApprover) *Broker {
+	if person.grant == nil {
+		return NewBroker(person)
+	}
+	return NewBroker(person, WithAutomation(person.grant))
+}
+
+// automationCaller is a call of an automation whose grant is for the connection conn-1 of the plugin p1, which the paths of the table run against, made in no window as
+// the host makes it.
+func automationCaller(t *testing.T) context.Context {
+	t.Helper()
+	return invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", pipelineGuardPlugin, "conn-1")).Context(t.Context())
 }
 
 func (s *scriptedApprover) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
@@ -203,7 +222,7 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: source}, nil)
 	t.Cleanup(hub.Runs().StopAll)
 	activity := usePipelineGuardRecorder(t, hub)
-	hub.SetBroker(NewBroker(person))
+	hub.SetBroker(rigBroker(person))
 	request := pipelineGuardRequest(fixture)
 	digest, err := sdkaction.DescriptorDigest(fixture.list[0])
 	require.NoError(t, err)
@@ -227,8 +246,9 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 		quit:        hub.StopConsent,
 		settle:      func(uint) {},
 		foreign: map[string]func() string{
-			"plugin":    func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
-			"plugin UI": func() string { return run(windows.pluginUI(1)) },
+			"automation": func() string { return run(automationCaller(t)) },
+			"plugin":     func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
+			"plugin UI":  func() string { return run(windows.pluginUI(1)) },
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
@@ -252,7 +272,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 	for i := range f.input.Requests {
 		f.input.Requests[i].ExpectedDescriptor = new(descriptor.Clone())
 	}
-	f.hub.SetBroker(NewBroker(person))
+	f.hub.SetBroker(rigBroker(person))
 	var sent atomic.Int32
 	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
 		sent.Add(1)
@@ -290,9 +310,10 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 		quit:        f.hub.StopConsent,
 		settle:      func(uint) {},
 		foreign: map[string]func() string{
-			"host":      func() string { return run(invocation.HostContext(t.Context())) },
-			"plugin":    func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
-			"plugin UI": func() string { return run(windows.pluginUI(1)) },
+			"automation": func() string { return run(automationCaller(t)) },
+			"host":       func() string { return run(invocation.HostContext(t.Context())) },
+			"plugin":     func() string { return run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
+			"plugin UI":  func() string { return run(windows.pluginUI(1)) },
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
@@ -323,7 +344,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 	f := newWailsDeleteOriginFixture(t)
 	controller, ok := f.service.controller.(*wailsLaneController)
 	require.True(t, ok)
-	controller.SetBroker(NewBroker(person))
+	controller.SetBroker(rigBroker(person))
 	callers := map[uint]context.Context{1: f.caller, 2: f.otherCaller}
 	closers := map[uint]func() context.Context{1: f.replaceCaller, 2: f.replaceOther}
 	awaiting := map[uint][]string{}
@@ -390,7 +411,8 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 				_, runErr := f.service.Run(invocation.HostContext(t.Context()), wailsTestDeletePlugin, laneDelete, laneRequestJSON(wailsTestDeleteToken()))
 				return outcomeOf(runErr)
 			},
-			"plugin": func() string { return hubCall(invocation.ForPlugin(wailsTestDeletePlugin).Context(t.Context())) },
+			"automation": func() string { return hubCall(automationCaller(t)) },
+			"plugin":     func() string { return hubCall(invocation.ForPlugin(wailsTestDeletePlugin).Context(t.Context())) },
 			"plugin UI": func() string {
 				return hubCall(invocation.ForPluginUI(wailsTestDeletePlugin, scope.Principal()).Context(t.Context()))
 			},
@@ -425,7 +447,7 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 	native := recorderInstanceRequest(fixture, "object", new("delete-uid"))
 	activity := newRecorderTestService(t)
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
-	hub.SetBroker(NewBroker(person))
+	hub.SetBroker(rigBroker(person))
 	target := referenceTarget(pipelineGuardPlugin, native.Route, native.Reference)
 	target.Action = "delete"
 	input := resourcev2.MutationRequest{
@@ -463,9 +485,10 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 		quit:        hub.StopConsent,
 		settle:      func(uint) {},
 		foreign: map[string]func() string{
-			"host":      func() string { return <-run(invocation.HostContext(t.Context())) },
-			"plugin":    func() string { return <-run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
-			"plugin UI": func() string { return <-run(windows.pluginUI(1)) },
+			"host":       func() string { return <-run(invocation.HostContext(t.Context())) },
+			"automation": func() string { return <-run(automationCaller(t)) },
+			"plugin":     func() string { return <-run(invocation.ForPlugin(pipelineGuardPlugin).Context(t.Context())) },
+			"plugin UI":  func() string { return <-run(windows.pluginUI(1)) },
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
@@ -487,7 +510,7 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 	request := testCommandRequest()
 	contract := testCommandContract(t.Context(), t.Context())
 	resolver := commandResolverFunc(func(CommandRequest) (CommandContract, bool) { return contract, true })
-	hub.SetBroker(NewBroker(person))
+	hub.SetBroker(rigBroker(person))
 	arguments, err := json.Marshal(struct {
 		Point  string                     `json:"point"`
 		Offer  string                     `json:"offer"`
@@ -530,9 +553,10 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 		quit:        hub.StopConsent,
 		settle:      func(uint) {},
 		foreign: map[string]func() string{
-			"host":      func() string { return run(invocation.HostContext(t.Context())) },
-			"plugin":    func() string { return run(invocation.ForPlugin("peer").Context(t.Context())) },
-			"plugin UI": func() string { return run(windows.pluginUI(1)) },
+			"host":       func() string { return run(invocation.HostContext(t.Context())) },
+			"automation": func() string { return run(automationCaller(t)) },
+			"plugin":     func() string { return run(invocation.ForPlugin("peer").Context(t.Context())) },
+			"plugin UI":  func() string { return run(windows.pluginUI(1)) },
 		},
 		question: func(window uint) access.Confirmation {
 			return access.Confirmation{
@@ -709,46 +733,7 @@ func scenarioForeignCallers(t *testing.T, person *scriptedApprover, rig approver
 // a plugin and not the person's window. Whoever asks, only the approver's yes lets a request through: every cell but the approved ones counts
 // that nothing got through.
 func TestEveryPathThatAsksAPersonPutsItToOneApprover(t *testing.T) {
-	windowOnly := func(kinds ...string) map[string]string {
-		forbidden := make(map[string]string, len(kinds))
-		for _, kind := range kinds {
-			forbidden[kind] = "FORBIDDEN"
-		}
-		return forbidden
-	}
-	paths := []struct {
-		name string
-		open func(*testing.T, *scriptedApprover) approverRig
-		want approverOutcomes
-	}{
-		{"action", openActionRig, approverOutcomes{
-			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT"}, first: "ran", second: "ran", secondShown: true,
-			// A host's own call is never asked, and runs: only a window's is.
-			foreign: windowOnly("plugin", "plugin UI"),
-		}},
-		{"bulk", openBulkRig, approverOutcomes{
-			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
-			foreign: windowOnly("host", "plugin", "plugin UI"),
-		}},
-		{"deletion batch", openDeleteLaneRig, approverOutcomes{
-			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "CONFLICT", secondShown: false,
-			foreign: windowOnly("host", "plugin", "plugin UI"),
-		}},
-		{"raw deletion", openRawDeleteRig, approverOutcomes{
-			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT"}, first: "ran", second: "ran", secondShown: true,
-			foreign: windowOnly("host", "plugin", "plugin UI"),
-		}},
-		{"extension command", openCommandRig, approverOutcomes{
-			approved: "ran", refused: "refused", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
-			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
-			foreign: windowOnly("host", "plugin", "plugin UI"),
-		}},
-	}
-	for _, path := range paths {
+	for _, path := range approverPaths() {
 		t.Run(path.name, func(t *testing.T) {
 			for _, scenario := range approverScenarios() {
 				t.Run(scenario.name, func(t *testing.T) {
@@ -762,5 +747,75 @@ func TestEveryPathThatAsksAPersonPutsItToOneApprover(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// TestAnAutomationApproverChangesNothingOfWhatAPersonIsAsked runs every cell of the table above once more, over a broker that also has the approver of an
+// automation's grant, which the test fails if it is put any question. Every path ends as it did without one, and none of the person's questions is the grant's to
+// answer: the broker sends the question of an automation to its approver, and no other kind of question.
+func TestAnAutomationApproverChangesNothingOfWhatAPersonIsAsked(t *testing.T) {
+	for _, path := range approverPaths() {
+		t.Run(path.name, func(t *testing.T) {
+			for _, scenario := range approverScenarios() {
+				t.Run(scenario.name, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						person := newScriptedApprover()
+						person.grant = newScriptedApprover()
+						rig := path.open(t, person)
+						scenario.run(t, person, rig, path.want)
+						synctest.Wait()
+						require.Empty(t, person.asked, "a question was put to the person and not taken")
+						require.Empty(t, person.grant.asked, "a question of the person's paths was put to the approver of an automation")
+					})
+				})
+			}
+		})
+	}
+}
+
+// approverPath is one path that asks a person before the hub acts, and how it ends in each case.
+type approverPath struct {
+	name string
+	open func(*testing.T, *scriptedApprover) approverRig
+	want approverOutcomes
+}
+
+func approverPaths() []approverPath {
+	// An automation is refused on each of these paths at the boundary the rigs hold, which has no authorizer for it, as a plugin is: the rules of the hub
+	// for an automation are held by TestAutomation... in automation_test.go, over a boundary that does admit it.
+	windowOnly := func(kinds ...string) map[string]string {
+		forbidden := make(map[string]string, len(kinds))
+		for _, kind := range kinds {
+			forbidden[kind] = "FORBIDDEN"
+		}
+		return forbidden
+	}
+	return []approverPath{
+		{"action", openActionRig, approverOutcomes{
+			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT"}, first: "ran", second: "ran", secondShown: true,
+			// A host's own call is never asked, and runs: only a window's is.
+			foreign: windowOnly("automation", "plugin", "plugin UI"),
+		}},
+		{"bulk", openBulkRig, approverOutcomes{
+			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
+			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
+		}},
+		{"deletion batch", openDeleteLaneRig, approverOutcomes{
+			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "CONFLICT", secondShown: false,
+			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
+		}},
+		{"raw deletion", openRawDeleteRig, approverOutcomes{
+			approved: "ran", refused: "DECLINED", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT"}, first: "ran", second: "ran", secondShown: true,
+			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
+		}},
+		{"extension command", openCommandRig, approverOutcomes{
+			approved: "ran", refused: "refused", gaveUp: "CANCELLED", windowClosed: "CANCELLED", quit: "CANCELLED",
+			timedOut: []string{"TIMEOUT", "CANCELLED"}, first: "ran", second: "ran", secondShown: true,
+			foreign: windowOnly("host", "automation", "plugin", "plugin UI"),
+		}},
 	}
 }

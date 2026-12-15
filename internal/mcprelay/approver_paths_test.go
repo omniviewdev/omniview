@@ -44,6 +44,23 @@ func (s *relayApprover) Approve(ctx context.Context, req access.Confirmation) (b
 	}
 }
 
+// automationRelay is a call of an automation, which no path of the relay admits: the grant of an automation is for the host's action runs, and the relay's windows and
+// agent sessions are what the relay asks about. It is made in no session and no window, as the host makes it.
+func automationRelay() context.Context {
+	grant := invocation.NewGrantHandle("grant-0001", "plugin", "connection")
+	return invocation.ForAutomation(grant).Context(context.Background())
+}
+
+// automationNeverAnswers is the approver of an automation's grants in a test of the relay. The relay's questions are the person's: an agent's call, an edit of the
+// relay's settings and the copy of its credential, so a question of the relay put to this approver fails the test, and would be approved if it were put.
+func automationNeverAnswers(t *testing.T) actions.BrokerOption {
+	t.Helper()
+	return actions.WithAutomation(relayApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
+		t.Error("a question of the relay was put to the approver of an automation")
+		return true, nil
+	}))
+}
+
 func (f *fakeTools) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -132,7 +149,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 		&authoritySession{id: agentSession, epoch: a.epoch, ctx: sessionLife, cancel: endSession})
 	tools := &fakeTools{}
 	relay := &Relay{
-		log: logging.NewNop(), authority: a, broker: actions.NewBroker(person), tools: tools,
+		log: logging.NewNop(), authority: a, broker: actions.NewBroker(person, automationNeverAnswers(t)), tools: tools,
 		recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	}
 	args := []byte(`{"input":"immutable"}`)
@@ -162,6 +179,10 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 				_, err := a.Bind(session, unpublished, "", args)
 				return relayOutcome(err)
 			},
+			"an automation": func() string {
+				_, err := a.Bind(automationRelay(), tool, "", args)
+				return relayOutcome(err)
+			},
 		},
 		question: func() access.Confirmation {
 			a.mu.Lock()
@@ -181,7 +202,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 func settingsRelay(t *testing.T, person *relayApprover) (*Relay, *ServiceWrapper, context.Context, func(), string) {
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
-		Broker: actions.NewBroker(person),
+		Broker: actions.NewBroker(person, automationNeverAnswers(t)),
 	})
 	require.NoError(t, relay.loadConfig())
 	windows, window, closeWindow := newSettingsTestWindow(t)
@@ -195,6 +216,7 @@ func settingsForeign(window context.Context, run func(context.Context) string) m
 		"an unauthenticated caller":         func() string { return run(context.Background()) },
 		"a browser page":                    func() string { return run(invocation.WithPage(window, "browser-document")) },
 		"a window that is not the caller's": func() string { return run(invocation.WithNativeWindowID(window, 2)) },
+		"an automation":                     func() string { return run(automationRelay()) },
 	}
 }
 
@@ -379,14 +401,17 @@ func TestEveryRelayPathThatAsksAPersonPutsItToOneApprover(t *testing.T) {
 		{"agent call", openAgentRig, relayOutcomes{
 			approved: "ran", refused: "denied", timedOut: "timeout", ended: "cancelled", revoked: "cancelled",
 			first: "ran", second: "ran", secondShown: true, effectsOfBoth: 2,
-			foreign: map[string]string{"an unauthenticated caller": errAuthority.Error(), "a tool the relay does not publish": errAuthority.Error()},
+			foreign: map[string]string{
+				"an unauthenticated caller": errAuthority.Error(), "a tool the relay does not publish": errAuthority.Error(),
+				"an automation": errAuthority.Error(),
+			},
 		}},
 		{"settings edit", openSettingsRig, relayOutcomes{
 			approved: "ran", refused: settingsPrefix + "denied", timedOut: settingsPrefix + "timeout", ended: "cancelled",
 			first: "ran", second: errSettingsStale.Error(), secondShown: false, effectsOfBoth: 1,
 			foreign: map[string]string{
 				"an unauthenticated caller": errSettingsWindow.Error(), "a browser page": errSettingsWindow.Error(),
-				"a window that is not the caller's": errSettingsWindow.Error(),
+				"a window that is not the caller's": errSettingsWindow.Error(), "an automation": errSettingsWindow.Error(),
 			},
 		}},
 		{"credential copy", openCredentialRig, relayOutcomes{
@@ -394,7 +419,7 @@ func TestEveryRelayPathThatAsksAPersonPutsItToOneApprover(t *testing.T) {
 			first: "ran", second: "ran", secondShown: true, effectsOfBoth: 2,
 			foreign: map[string]string{
 				"an unauthenticated caller": errSettingsWindow.Error(), "a browser page": errSettingsWindow.Error(),
-				"a window that is not the caller's": errSettingsWindow.Error(),
+				"a window that is not the caller's": errSettingsWindow.Error(), "an automation": errSettingsWindow.Error(),
 			},
 		}},
 	}
