@@ -58,8 +58,8 @@ function useFacts(authority: ExtensionAuthority, name: SlotFacts['name']): SlotF
 
 /** Escape turns the overlay off from anywhere in the window, unless something that is open took the key first (a menu, a dialog, a field). */
 function useEscape(slots: SlotSwitch): void {
-  useChordRoute('slots-escape', (event) => {
-    if (event.key !== 'Escape') {
+  useChordRoute('slots-escape', (event, { keymap }) => {
+    if (keymap.route('slots-escape', event) === undefined) {
       return;
     }
 

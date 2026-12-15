@@ -2,6 +2,8 @@ import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import type { ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
+/** Accepts the chord an action suggests, as the row's Accept asks. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
+export const ACCEPT_PALETTE_ACTION = 'host.action.accept';
 
 const contexts = {
   plugin: 'Plugin',
@@ -56,6 +58,7 @@ function qualifiedId({ ref: { action, target }, descriptor: { scope } }: ActionI
 export function projectPalette(
   items: readonly ActionItemV1[], scope: PaletteScope, receipts: Pick<WeakMap<ActionItemV1, number>, 'get'>,
   shortcuts?: ReadonlyMap<ActionItemV1, string>,
+  suggestions?: ReadonlyMap<ActionItemV1, string>,
 ): PaletteCandidate[] {
   const rows: PaletteCandidate[] = [];
   for (const item of items) {
@@ -73,6 +76,7 @@ export function projectPalette(
     rows.push({
       id, kind: 'command', noun: 'Action', title: label, context: contexts[level], keywords: description,
       icon, tone: effect === 'destructive' ? 'red' : undefined, unavailable: item.disabledReason, order, shortcut: shortcuts?.get(item),
+      suggestion: suggestions?.has(item) === true ? { chord: suggestions.get(item) ?? '', accept: { id: ACCEPT_PALETTE_ACTION, arg: [id, receipt] } } : undefined,
       command: { id: RUN_PALETTE_ACTION, arg: [id, receipt], requireReselection: true },
     });
   }

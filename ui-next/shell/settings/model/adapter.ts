@@ -38,6 +38,7 @@ export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Objec
   'graphHistory.record': 'elsewhere',
   'graphHistory.noticed': 'elsewhere',
   'layout.document': 'elsewhere',
+  'keymap.bindings': 'elsewhere',
 });
 
 export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';

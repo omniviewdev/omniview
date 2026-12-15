@@ -1,21 +1,23 @@
 import type { ActionItemV1 } from '../types';
-import { actionChordKey, type AcceptedBinding, type ActionChordKey } from './chords';
+import type { AcceptedAction } from '../../../../shell/chords/bindings';
+import type { ActionIdentity } from '../../../../shell/core/keymap/document';
+import { actionChordKey } from './chords';
 
 export type ActionShortcutRow = {
   readonly id: string;
-  readonly key: ActionChordKey;
+  readonly key: ActionIdentity;
   readonly available: boolean;
   readonly label: string;
   readonly ambiguousLabel?: true;
   readonly suggestion?: string | undefined;
-  readonly binding?: AcceptedBinding;
+  readonly binding?: AcceptedAction;
 };
 
-export const shortcutRowID = ({ pluginID, action, scope, resourceType }: ActionChordKey): string =>
+export const shortcutRowID = ({ pluginID, action, scope, resourceType }: ActionIdentity): string =>
   JSON.stringify([pluginID, action, scope, resourceType]);
 
 /** Keep suggestions distinct from accepted bindings, including bindings outside the current context. */
-export function projectShortcutSettings(items: readonly ActionItemV1[], bindings: readonly AcceptedBinding[]): readonly ActionShortcutRow[] {
+export function projectShortcutSettings(items: readonly ActionItemV1[], bindings: readonly AcceptedAction[]): readonly ActionShortcutRow[] {
   const rows = new Map<string, ActionShortcutRow>();
   for (const item of items) {
     const { descriptor } = item;

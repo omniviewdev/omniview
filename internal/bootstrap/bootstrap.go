@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/internal/keymap"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -40,6 +41,8 @@ type Service struct {
 	ResourceVisuals *derived.Engine
 	// GraphHistory is told when the Resource history settings change, so that what is recorded follows them. Nil records nothing.
 	GraphHistory interface{ SettingsChanged() }
+	// Keymap is told what a person bound for host commands when the keyboard bindings change, so that the native menu shows it. Nil does nothing.
+	Keymap func(keymap.Bound)
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -83,6 +86,13 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 		}
 		if category == coresettings.ResourceVisuals.ID {
 			b.applyResourceVisuals(values)
+			return nil
+		}
+		if category == coresettings.Keymap.ID {
+			if b.Keymap != nil {
+				document, _ := values["bindings"].(string)
+				b.Keymap(keymap.ParseBound(document))
+			}
 			return nil
 		}
 		if category == coresettings.GraphHistory.ID {

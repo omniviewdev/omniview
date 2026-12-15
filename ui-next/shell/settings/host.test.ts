@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { deferred } from '../core/fields/testing';
 import { createSettingsControl, type SettingsControl, type SurfaceModule } from './host';
 import { fakeHost, fakeSession } from './model/testing';
-import { ACTION_SHORTCUTS_SETTINGS_TARGET } from './model/target';
+import { KEYMAP_SETTINGS_TARGET } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The control is the part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. A closed sheet is a store that holds nothing, so that the
@@ -75,13 +75,13 @@ describe('where there are native windows', () => {
     const openWindow = vi.fn(async () => undefined);
     const control = createSettingsControl({ load: async () => module, openWindow });
 
-    control.open(ACTION_SHORTCUTS_SETTINGS_TARGET);
+    control.open(KEYMAP_SETTINGS_TARGET);
     control.open();
     await flush();
 
     expect(openWindow).not.toHaveBeenCalled();
     expect(control.getSnapshot().open).toBe(true);
-    expect(control.page.get()).toBe('actionShortcuts');
+    expect(control.page.get()).toBe('keymap');
 
     control.open();
     await flush();

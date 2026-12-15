@@ -1,6 +1,6 @@
 import { Icon, Tabs, searchDomId as domId } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { platformOf } from '../core/chords';
+import { platformOf, type Platform } from '../core/chords';
 import { KINDS, type Focus, type KeyInput, type PaletteKind, type Section } from '../core/palette';
 import { Band } from './Band';
 import { Chips } from './Chips';
@@ -53,11 +53,12 @@ type GroupProps = {
   readonly selected: string;
   readonly current: boolean;
   readonly prefix: string;
+  readonly platform: Platform;
 };
 
 /** Rows in shared columns, with a named group when they belong to one section. */
-function Group({ rows, section, active, selected, current, prefix }: GroupProps) {
-  const trailing = rows.map((row): Trailing | undefined => trailingOf(row));
+function Group({ rows, section, active, selected, current, prefix, platform }: GroupProps) {
+  const trailing = rows.map((row): Trailing | undefined => trailingOf(row, platform));
   const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
     <div className={styles.group} role={section === undefined ? undefined : 'group'} aria-labelledby={headingId} aria-label={section?.title === '' ? 'Actions' : undefined} data-palette-part="group">
@@ -239,6 +240,11 @@ export function PaletteSurface() {
       return;
     }
 
+    if (event.target instanceof Element && event.target.closest('[data-palette-accept]') !== null) {
+      store.accept(id, state.frameRevision);
+      return;
+    }
+
     store.activate(id, event.nativeEvent, state.frameRevision);
   };
 
@@ -391,8 +397,8 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
-              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} />
+            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} />
             ))}
           </div>
         </div>

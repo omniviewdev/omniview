@@ -1,12 +1,6 @@
-// The tab chords (ch16 S41, S47, S52) as a function from a key event to what it asks. Framework-free: the DOM adapter (../tabs/useTabChords.ts) reads the
-// event and runs the answer. The native chord is Command on macOS and Control elsewhere (`mod`); a browser never receives it (it closes its own tab), so the mock binds
-// a web alternate, Control and Option together, and the shell answers both: the one that is bound in the running mode is the one a user presses.
-//
-//   close  W        the tab on screen            (S41: Command W, web Control Option W)
-//   jump   1 to 8   the Nth tab of the strip     (S47: Command 1 to 8, web Control Option 1 to 8)
-//   last   9        the last tab, whatever N     (S47: Command 9)
-//   reopen T        the tab closed last          (S43: Command Shift T, web Control Option Shift T; in the app's own window on Windows and Linux its menu owns Control Shift T, so there only Control Option Shift T)
-//   next   Tab      the tab to the right         (S48: Control Tab, Command Shift ], web Control Option Right; previous is the mirror: Control Shift Tab, Command Shift [, Control Option Left)
+// The grammar of a chord and what a key event says, shared by every route of the window's chord router (`../chords/router.ts`) and by the keymap (`./keymap`). Framework-free.
+// A chord is written as the SDK writes it (plugin-sdk/pkg/action/chord.go): `Mod` is Command on a Mac and Control elsewhere, and the modifiers come in the order Mod, Control, Alt, Shift, Meta.
+// What answers a chord is the keymap; this file only says what a chord is, which ones the host keeps, and how a key event is read.
 
 export type Platform = 'mac' | 'other';
 
@@ -24,11 +18,10 @@ export type KeyLike = {
   readonly getModifierState?: ((key: string) => boolean) | undefined;
 };
 
-export type TabChord = { readonly action: 'close' | 'reopen' | 'next' | 'previous' | 'last' } | { readonly action: 'jump'; readonly n: number };
+/** A key event as the keymap reads it: the physical key and the character it made, which only a layout tells apart. */
+export type KeyEventLike = KeyLike & { readonly key?: string | undefined };
 
-const DIGIT = /^Digit([1-9])$/;
-
-/** Keyboard input that belongs to a composition or a handler that got it first. */
+/** Keyboard input that belongs to a composition or a handler that got it first. The router calls this once for every key: it is the only IME, `defaultPrevented` and AltGraph check of the window's chords. */
 export function ignoresChord(event: KeyLike): boolean {
   return event.defaultPrevented === true || event.isComposing === true || event.keyCode === 229 || event.getModifierState?.('AltGraph') === true;
 }
@@ -39,10 +32,6 @@ const ALT = 4;
 const SHIFT = 8;
 const META = 16;
 const MODIFIER_NAMES: readonly string[] = ['Mod', 'Control', 'Alt', 'Shift', 'Meta'];
-const OTHER_LABELS: readonly string[] = ['Ctrl', 'Ctrl', 'Alt', 'Shift', 'Meta'];
-const MAC_LABELS: readonly string[] = ['⌘', '⌃', '⌥', '⇧', '⌘'];
-const OTHER_WORDS: readonly string[] = ['Control', 'Control', 'Alt', 'Shift', 'Meta'];
-const MAC_WORDS: readonly string[] = ['Command', 'Control', 'Option', 'Shift', 'Command'];
 
 const NAMED_KEYS = {
   ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, Backspace: true, Delete: true, End: true, Enter: true, Escape: true,
@@ -53,12 +42,6 @@ const FUNCTION_KEY = /^F(?:[1-9]|1[0-9]|2[0-4])$/;
 const CODE_KEYS: Readonly<Record<string, string | undefined>> = {
   Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
   Backslash: '\\', Semicolon: ';', Quote: '\'', Comma: ',', Period: '.', Slash: '/', NumpadAdd: 'Plus',
-};
-const LABEL_KEYS: Readonly<Record<string, string | undefined>> = {
-  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Plus: '+', PageUp: 'Page Up', PageDown: 'Page Down',
-};
-const WORD_KEYS: Readonly<Record<string, string | undefined>> = {
-  ArrowLeft: 'Arrow Left', ArrowRight: 'Arrow Right', ArrowUp: 'Arrow Up', ArrowDown: 'Arrow Down', PageUp: 'Page Up', PageDown: 'Page Down',
 };
 
 type ParsedChord = { readonly modifiers: number; readonly key: string };
@@ -114,39 +97,33 @@ export function resolveChord(chord: string, platform: Platform): string | undefi
   return spellChord(modifiers, parsed.key, MODIFIER_NAMES, '+');
 }
 
-export function formatChord(chord: string, platform: Platform, style: 'glyph' | 'words' = 'glyph'): string {
-  const parsed = parseChord(chord);
-  if (parsed === undefined) {
-    return chord;
+/** A press whose `code` says no key: a remote desktop and some input methods send none, or say `Unidentified`, and a synthetic event says `Unknown`. What the key made is all there is to read. */
+const UNKNOWN_CODES = { Unidentified: true, Unknown: true };
+
+/** The name of the physical key as a chord spells it, or `undefined` for a key that is no chord's (a modifier alone, a dead key). */
+function keyNameOf(code: string, key: string | undefined): string | undefined {
+  let name: string;
+  if (/^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code)) {
+    name = code.slice(-1);
+  } else {
+    name = Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] ?? code : code;
+    if ((code === '' || Object.hasOwn(UNKNOWN_CODES, code)) && key !== undefined) {
+      name = key === ' ' ? 'Space' : key === '+' ? 'Plus' : /^[a-z]$/.test(key) ? key.toUpperCase() : key;
+    }
   }
 
-  const mac = platform === 'mac';
-  if (style === 'words') {
-    return spellChord(parsed.modifiers, WORD_KEYS[parsed.key] ?? parsed.key, mac ? MAC_WORDS : OTHER_WORDS, '+');
-  }
-
-  return spellChord(parsed.modifiers, LABEL_KEYS[parsed.key] ?? parsed.key, mac ? MAC_LABELS : OTHER_LABELS, mac ? '' : '+');
+  return SIMPLE_KEY.test(name) || FUNCTION_KEY.test(name) || Object.hasOwn(NAMED_KEYS, name) ? name : undefined;
 }
 
 /** Read a physical key as SDK notation. The focused shortcut recorder can read a press it already prevented. */
-export function chordFromEvent(event: KeyLike & { readonly key?: string | undefined }, platform: Platform): string | undefined {
+export function chordFromEvent(event: KeyEventLike, platform: Platform): string | undefined {
   if (event.isComposing === true || event.keyCode === 229 || event.getModifierState?.('AltGraph') === true ||
       event.key === 'Dead' || event.key === 'Process' || event.key === 'Unidentified') {
     return undefined;
   }
 
-  const code = event.code;
-  let key: string;
-  if (/^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code)) {
-    key = code.slice(-1);
-  } else {
-    key = Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] ?? code : code;
-    if (code === '' && event.key !== undefined) {
-      key = event.key === ' ' ? 'Space' : event.key === '+' ? 'Plus' : /^[a-z]$/.test(event.key) ? event.key.toUpperCase() : event.key;
-    }
-  }
-
-  if (!SIMPLE_KEY.test(key) && !FUNCTION_KEY.test(key) && !Object.hasOwn(NAMED_KEYS, key)) {
+  const key = keyNameOf(event.code, event.key);
+  if (key === undefined) {
     return undefined;
   }
 
@@ -159,21 +136,87 @@ export function chordFromEvent(event: KeyLike & { readonly key?: string | undefi
   return spellChord(modifiers, key, MODIFIER_NAMES, '+');
 }
 
+/**
+ * The chord a key event is, spelled as `resolveChord` spells a chord on the platform it was pressed on (no `Mod`), or `undefined` for a key that is no chord's. This is what the keymap's index is keyed by,
+ * so that a keydown is one lookup. With `character`, a key that made a Latin letter is that letter and not the physical key (a Dvorak layout moves the K; the person means the K they read), and a key
+ * with no Latin letter on it (a Cyrillic layout) is its physical key.
+ */
+export function physicalChord(event: KeyEventLike, character = false): string | undefined {
+  const letter = character && event.key !== undefined && /^[a-z]$/iu.test(event.key) ? event.key.toUpperCase() : undefined;
+  const key = letter ?? keyNameOf(event.code, event.key);
+  if (key === undefined) {
+    return undefined;
+  }
+
+  return spellChord((event.ctrlKey ? CONTROL : 0) | (event.altKey ? ALT : 0) | (event.shiftKey ? SHIFT : 0) | (event.metaKey ? META : 0), key, MODIFIER_NAMES, '+');
+}
+
+// The chords the host keeps, in two lists. `host` is the list the SDK reserves against a plugin's suggestion (plugin-sdk/pkg/action/chord.go, `reservedHostChord`): the keys of the window's own
+// shell commands and of its native menus, which the host's defaults bind. `owners` is what the host also keeps for the thing that owns the key: editing, browser accelerators, the platform's own keys
+// and unmodified navigation keys. An action may take neither (a person accepting a suggestion is held to both); a person may move a host command to any chord that is not in `owners`, so the host's own
+// defaults are not reserved against them.
+
 const ACCESS_KEYS = {
   ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, Backspace: true, Delete: true, End: true, Enter: true,
   Home: true, Insert: true, PageDown: true, PageUp: true, Space: true, F1: true, F3: true, F5: true, F6: true, F7: true, F10: true, F11: true, F12: true,
 };
-const PRIMARY_KEYS = {
-  A: true, C: true, F: true, J: true, K: true, L: true, N: true, P: true, R: true, S: true, T: true, V: true, W: true, X: true, Z: true,
-  ',': true, Plus: true, '=': true, '-': true,
-};
-const SHIFT_PRIMARY_KEYS = { E: true, F: true, T: true, W: true, '[': true, ']': true, '=': true, Plus: true };
-const WEB_KEYS = { ArrowLeft: true, ArrowRight: true, J: true, W: true, ',': true };
+/** Editing and browser accelerators: select all, copy, find, address bar, new, print, save, new tab, paste, cut and undo. */
+const EDITING_KEYS = { A: true, C: true, F: true, L: true, N: true, P: true, S: true, T: true, V: true, X: true, Z: true };
 const MAC_PANE_KEYS = { ArrowDown: true, ArrowLeft: true, ArrowRight: true, ArrowUp: true, '[': true, ']': true, H: true };
 
-function reservedPhysicalChord(modifiers: number, key: string): boolean {
-  // The SDK's fixed list covers shell bindings and desktop menus. The host also keeps editing,
-  // browser accelerators and unmodified navigation/activation keys available to their owners.
+/** The SDK's `reservedHostChord`, written for one platform's physical modifiers. */
+function hostPhysicalChord(modifiers: number, key: string): boolean {
+  switch (modifiers) {
+    case 0:
+      return key === 'Escape' || key === 'Tab' || key === 'F6' || key === 'Backspace';
+    case SHIFT:
+      return key === 'Tab' || key === 'F6';
+    case CONTROL:
+    case META:
+      if (/^[0-9]$/.test(key)) {
+        return true;
+      }
+
+      switch (key) {
+        case 'Tab': case 'W': case 'K': case 'J': case ',': case 'R': case 'Plus': case '=': case '-':
+          return true;
+        case 'A': case 'C': case 'H': case 'M': case 'Q': case 'V': case 'X': case 'Z':
+          return modifiers === META;
+        default:
+          return false;
+      }
+
+    case CONTROL | SHIFT:
+    case META | SHIFT:
+      switch (key) {
+        case 'E': case 'F': case 'T': case 'W': case '[': case ']':
+          return true;
+        case 'Tab': case '`': case 'ArrowLeft': case 'ArrowRight':
+          return (modifiers & CONTROL) !== 0;
+        case 'J': case 'Z':
+          return (modifiers & META) !== 0;
+        default:
+          return false;
+      }
+
+    case CONTROL | ALT:
+      return /^[1-9]$/.test(key) || key === 'ArrowLeft' || key === 'ArrowRight' || key === 'J' || key === 'W' || key === ',';
+    case CONTROL | ALT | SHIFT:
+      return key === 'J' || key === 'T';
+    case ALT | META:
+      return Object.hasOwn(MAC_PANE_KEYS, key);
+    case ALT | SHIFT | META:
+      return key === 'V' || key === '.' || key === ',';
+    default:
+      return false;
+  }
+}
+
+/**
+ * What the host keeps for editing, browsers, the platform and navigation, on top of its own list: with the chords the system takes before the page is asked, which are one system's each (Spotlight, the
+ * screenshots, Lock Screen and Full Screen on a Mac; the window menu of Windows).
+ */
+function ownersPhysicalChord(modifiers: number, key: string, platform: Platform): boolean {
   if (key === 'Tab' || key === 'Escape') {
     return true;
   }
@@ -184,29 +227,28 @@ function reservedPhysicalChord(modifiers: number, key: string): boolean {
       return Object.hasOwn(ACCESS_KEYS, key);
     case CONTROL:
     case META:
-      return /^[0-9]$/.test(key) || Object.hasOwn(PRIMARY_KEYS, key) ||
-        (modifiers === META ? key === 'H' || key === 'M' || key === 'Q' : key === 'Y');
+      return Object.hasOwn(EDITING_KEYS, key) || (modifiers === META ? key === 'H' || key === 'M' || key === 'Q' || (platform === 'mac' && (key === 'Space' || key === '`')) : key === 'Y');
     case CONTROL | SHIFT:
-      return Object.hasOwn(SHIFT_PRIMARY_KEYS, key) || key === 'J' || key === '`' || key === 'ArrowLeft' || key === 'ArrowRight';
+      return key === '=' || key === 'Plus' || key === 'J' || key === 'ArrowLeft' || key === 'ArrowRight';
     case META | SHIFT:
-      return Object.hasOwn(SHIFT_PRIMARY_KEYS, key) || key === 'J' || key === 'Z';
+      return key === '=' || key === 'Plus' || key === 'Z' || (platform === 'mac' && (key === '3' || key === '4' || key === '5'));
+    case CONTROL | META:
+      return platform === 'mac' && (key === 'Q' || key === 'F');
     case CONTROL | ALT:
-      return /^[1-9]$/.test(key) || Object.hasOwn(WEB_KEYS, key) || key === 'Delete';
-    case CONTROL | ALT | SHIFT:
-      return key === 'J' || key === 'T';
+      return key === 'Delete';
     case ALT:
-      return key === 'F4' || key === 'F2' || key === 'ArrowLeft' || key === 'ArrowRight';
+      return key === 'F4' || key === 'F2' || key === 'ArrowLeft' || key === 'ArrowRight' || (platform === 'other' && key === 'Space');
     case ALT | META:
-      return Object.hasOwn(MAC_PANE_KEYS, key);
+      return key === 'H';
     case ALT | SHIFT | META:
-      return key === 'V' || key === '.' || key === ',';
+      return key === 'V';
     default:
       return false;
   }
 }
 
-/** Mod bindings may not mask a reserved key on either platform. */
-export function isReservedChord(chord: string): boolean {
+/** Whether a predicate over physical chords holds for a chord on either platform: a `Mod` chord is held to Control and to Command alike. */
+function onEitherPlatform(chord: string, reserved: (modifiers: number, key: string) => boolean): boolean {
   const parsed = parseChord(chord);
   if (parsed === undefined) {
     return false;
@@ -214,124 +256,32 @@ export function isReservedChord(chord: string): boolean {
 
   const { modifiers, key } = parsed;
   return (modifiers & MOD) === 0
-    ? reservedPhysicalChord(modifiers, key)
-    : reservedPhysicalChord((modifiers & ~MOD) | CONTROL, key) || reservedPhysicalChord((modifiers & ~MOD) | META, key);
+    ? reserved(modifiers, key)
+    : reserved((modifiers & ~MOD) | CONTROL, key) || reserved((modifiers & ~MOD) | META, key);
 }
+
+/** The chords the SDK reserves against a plugin's suggestion: the host's own shell and menu keys. A person may move a host command onto one, if no binding that overlaps holds it. */
+export const isHostChord = (chord: string): boolean => onEitherPlatform(chord, hostPhysicalChord);
+
+/**
+ * The chords the host keeps for editing, browsers, the platform and navigation: no binding takes one. A host command is held to the platform it is pressed on (Command Shift J is Maximize on a Mac; Control Shift J
+ * is a browser's console, and the one that is not a Mac's is refused there).
+ */
+export function isOwnersChord(chord: string, platform: Platform): boolean {
+  const parsed = parseChord(chord);
+  if (parsed === undefined) {
+    return false;
+  }
+
+  const modifiers = (parsed.modifiers & MOD) === 0 ? parsed.modifiers : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
+  return ownersPhysicalChord(modifiers, parsed.key, platform);
+}
+
+/** Mod bindings may not mask a reserved key on either platform. An action may take no chord of either list. */
+export const isReservedChord = (chord: string): boolean =>
+  onEitherPlatform(chord, (modifiers, key) => hostPhysicalChord(modifiers, key) || ownersPhysicalChord(modifiers, key, 'mac') || ownersPhysicalChord(modifiers, key, 'other'));
 
 /** The platform a user agent string names: the one place the shell tells a Mac from the rest. */
 export function platformOf(scope: { readonly platform?: string | undefined; readonly userAgent?: string | undefined } | undefined): Platform {
   return /mac/i.test(scope?.platform ?? scope?.userAgent ?? '') ? 'mac' : 'other';
-}
-
-/**
- * The chord a key event is, or `undefined`. Shift with a chord is another chord (reopen, next, previous: close and the digits have none), and a key something else already took is theirs. `appWindow` is whether the page is in the app's own window and not
- * in a browser tab, which keeps every chord (the default).
- */
-export function chordOf(event: KeyLike, platform: Platform, appWindow = false): TabChord | undefined {
-  if (ignoresChord(event)) {
-    return undefined;
-  }
-
-  // Control Tab is the same key on every platform (Command Tab is the system's), so it is neither the native chord nor the web alternate.
-  if (event.code === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey) {
-    return { action: event.shiftKey ? 'previous' : 'next' };
-  }
-
-  const native = platform === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  const web = event.ctrlKey && event.altKey && !event.metaKey;
-  if ((!native || event.altKey) && !web) {
-    return undefined;
-  }
-
-  const mod = native && !event.altKey;
-  if (event.shiftKey) {
-    const mac = platform === 'mac';
-    // The app's menu owns Control Shift T in its own window on Windows and Linux (New Terminal): there reopen is the alternate alone.
-    if (event.code === 'KeyT') {
-      return web || mac || !appWindow ? { action: 'reopen' } : undefined;
-    }
-
-    return mod && mac && event.code === 'BracketRight' ? { action: 'next' } : mod && mac && event.code === 'BracketLeft' ? { action: 'previous' } : undefined;
-  }
-
-  if (web && (event.code === 'ArrowRight' || event.code === 'ArrowLeft')) {
-    return { action: event.code === 'ArrowRight' ? 'next' : 'previous' };
-  }
-
-  if (event.code === 'KeyW') {
-    return { action: 'close' };
-  }
-
-  const digit = DIGIT.exec(event.code)?.[1];
-  if (digit === undefined) {
-    return undefined;
-  }
-
-  const n = Number(digit);
-  return n === 9 ? { action: 'last' } : { action: 'jump', n };
-}
-
-export type PanelChord = { readonly action: 'toggle' | 'maximize' } | { readonly action: 'close-session' };
-
-/**
- * The panel's chords (ch16 S106, S118) as a function from a key event to what it asks. Toggle is Command J on a Mac and Control J elsewhere, and Control Option J where a browser keeps the
- * first for itself, from anywhere in the window. Close session is Command W on a Mac and Control Shift W elsewhere (Control W stays Close tab: the page's chord applies outside the panel),
- * and Control Option W for the web, and only while the focus is in the panel: `inPanel`. Shift with Command J maximizes or restores the panel. A key something else already took,
- * a composition and AltGr are not chords.
- */
-export function panelChordOf(event: KeyLike, platform: Platform, inPanel: boolean): PanelChord | undefined {
-  if (ignoresChord(event)) {
-    return undefined;
-  }
-
-  const web = event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey;
-  const native = platform === 'mac' ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey : event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-  if (event.code === 'KeyJ') {
-    if (event.shiftKey && ((platform === 'mac' && event.metaKey && !event.ctrlKey && !event.altKey) ||
-      (event.ctrlKey && event.altKey && !event.metaKey))) {
-      return { action: 'maximize' };
-    }
-
-    return native || web ? { action: 'toggle' } : undefined;
-  }
-
-  if (event.code !== 'KeyW' || !inPanel) {
-    return undefined;
-  }
-
-  const close = platform === 'mac' ? native : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey;
-  return close || web ? { action: 'close-session' } : undefined;
-}
-
-/** What a pane chord asks: to move the keyboard to the next or previous pane of the tool on screen (wrapping), or to the pane to the left, right, above or below. */
-export type PaneChord = { readonly action: 'next' | 'previous' | 'left' | 'right' | 'up' | 'down' };
-
-export function paneChordOf(event: KeyLike, platform: Platform, inPanel: boolean): PaneChord | undefined {
-  if (!inPanel || ignoresChord(event)) {
-    return undefined;
-  }
-
-  // Command Option on a Mac (VS Code's). Elsewhere Alt and the arrows are the shell's (word movement) and Control without Shift is the terminal's, so the chord is Control Shift.
-  const held = platform === 'mac' ? event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey;
-  if (!held) {
-    return undefined;
-  }
-
-  switch (event.code) {
-    case 'ArrowLeft':
-      return { action: 'left' };
-    case 'ArrowRight':
-      return { action: 'right' };
-    // Control Shift Up and Down select the output of the previous and the next command in a terminal: not here.
-    case 'ArrowUp':
-      return platform === 'mac' ? { action: 'up' } : undefined;
-    case 'ArrowDown':
-      return platform === 'mac' ? { action: 'down' } : undefined;
-    case 'BracketRight':
-      return { action: 'next' };
-    case 'BracketLeft':
-      return { action: 'previous' };
-    default:
-      return undefined;
-  }
 }

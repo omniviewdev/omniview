@@ -513,6 +513,28 @@ describe('a change made elsewhere while the sheet is open', () => {
     expect(fieldOf(session, 'editor.fontSize')).toMatchObject({ value: 16, dirty: false });
   });
 
+  it('does not ask the host again for a commit of the keyboard bindings, which the Keyboard page edits itself: the form draws no setting of that category', async () => {
+    const keymap = category('keymap', 'Keyboard', '', 'LuKeyboard', [setting('bindings', 'text', 'Keyboard bindings', '', '{"version":1,"revision":0,"bindings":[]}')]);
+    const host = fakeHost();
+    const clock = manualClock();
+    const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
+      const answer = await host.client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, keymap } } : answer;
+    } };
+    const session = createSettingsSession({ client, scheduler: clock.scheduler });
+    await clock.flush();
+    expect(ready(session).model.pages.map((page) => page.id)).not.toContain('keymap');
+    expect(host.calls.snapshot).toBe(1);
+
+    host.change('keymap.bindings', '{"version":1,"revision":1,"bindings":[]}');
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(1);
+    host.change('editor.fontSize', 16);
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(2);
+    expect(fieldOf(session, 'editor.fontSize')).toMatchObject({ value: 16, dirty: false });
+  });
+
   it('leaves a field that has a draft as the person typed it, and says it changed', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);

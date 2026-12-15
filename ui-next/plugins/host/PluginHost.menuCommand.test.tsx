@@ -194,14 +194,14 @@ describe('the menu\'s commands in a native window', () => {
     expect(panel.getSnapshot().open).toBe(true);
   });
 
-  it('opens Action Shortcuts locally but ignores native Search while Settings is open', async () => {
+  it('opens Keyboard locally but ignores native Search while Settings is open', async () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const user = userEvent.setup();
     const world = service();
     const openSettingsWindow = vi.fn(async () => undefined);
     const { panel } = mount(world.windows, { openSettingsWindow });
 
-    world.emit('host.settings.actionShortcuts');
+    world.emit('host.settings.keymap');
     const settings = await screen.findByRole('dialog', { name: 'Settings' });
     expect(openSettingsWindow).not.toHaveBeenCalled();
     world.emit('host.search');

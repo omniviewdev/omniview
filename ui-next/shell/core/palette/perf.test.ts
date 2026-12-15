@@ -86,7 +86,8 @@ it('answers keystrokes within budget with 10,000 local candidates including 2,00
     };
   });
   const receipts = new Map(items.map((item, index) => [item, index]));
-  const staticCommands = commands(5_000);
+  // One command in five carries a chord its owner suggests: a thousand of them ride along in the candidate set the keystroke ranks.
+  const staticCommands = commands(5_000).map((candidate, index): Candidate => (index % 5 === 0 ? { ...candidate, suggestion: { chord: 'Mod+Alt+R', accept: { id: 'host.action.accept' } } } : candidate));
   const pages = Array.from({ length: 3_000 }, (_, index) => page(`page-${index}`, `Workspace ${index}`));
   const { palette } = makePalette();
   try {

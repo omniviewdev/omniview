@@ -2,6 +2,8 @@ import { Icon, KeyHint, KindTile, ResourceGlyph, isIconName, tip, type IconName 
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
+import { type Platform } from '../core/chords';
+import { chordGlyphs } from '../core/keymap/glyphs';
 import styles from './Palette.module.css';
 
 // One row of the list (ch16 S68, `H.destination`): a glyph, the name with the run that matched in weight 600, the muted context, and the trailing slot. It is one native button with the role
@@ -27,6 +29,7 @@ export type Trailing =
   | { readonly type: 'state'; readonly word: string; readonly glyph: IconName }
   | { readonly type: 'action'; readonly text: string }
   | { readonly type: 'keys'; readonly text: string }
+  | { readonly type: 'suggestion'; readonly text: string }
   | { readonly type: 'drill' };
 
 /** The glyph of a state word: what a source is doing, or what a destination can be (S65: unavailable is the neutral minus, degraded needs a look). */
@@ -47,7 +50,7 @@ function glyphOfState(row: RowData): IconName {
 }
 
 /** The trailing slot of a row, in priority (S68): the state word; an action word; the shortcut of a command that has one; the chevron of a row that can be searched inside. */
-export function trailingOf(row: RowData): Trailing | undefined {
+export function trailingOf(row: RowData, platform: Platform): Trailing | undefined {
   const { availability } = row;
   if (availability.state === 'degraded' || (availability.state === 'unavailable' && row.kind !== 'command')) {
     return { type: 'state', word: row.word, glyph: glyphOfState(row) };
@@ -64,6 +67,10 @@ export function trailingOf(row: RowData): Trailing | undefined {
 
   if (row.shortcut !== undefined) {
     return { type: 'keys', text: row.shortcut };
+  }
+
+  if (row.suggestion !== undefined) {
+    return { type: 'suggestion', text: chordGlyphs(row.suggestion.chord, platform) };
   }
 
   return row.into === undefined ? undefined : { type: 'drill' };
@@ -85,6 +92,10 @@ function Label({ label }: { readonly label: LabelData }) {
  * word that opens a folded section, as one who reads the row sees them (WCAG 2.5.3, Label in Name). The state word is already in the model's name.
  */
 function nameOf(row: RowData, trailing: Trailing | undefined): string {
+  if (trailing?.type === 'suggestion') {
+    return `${row.name}, ${trailing.text}, Accept`;
+  }
+
   return trailing?.type === 'keys' || trailing?.type === 'action' ? `${row.name}, ${trailing.text}` : row.name;
 }
 
@@ -181,6 +192,12 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
             ) : null}
             {trailing.type === 'action' ? <span className={styles.action}>{trailing.text}</span> : null}
             {trailing.type === 'keys' ? <KeyHint keys={trailing.text} /> : null}
+            {trailing.type === 'suggestion' ? (
+              <>
+                <KeyHint keys={trailing.text} />
+                <span className={styles.action} data-palette-accept="">Accept</span>
+              </>
+            ) : null}
             {trailing.type === 'drill' ? (
               <span className={styles.drill} aria-hidden="true" data-palette-drill="">
                 <Icon name="chevron-right" />

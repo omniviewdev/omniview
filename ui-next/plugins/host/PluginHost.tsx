@@ -81,13 +81,15 @@ import { currentOf, leafOf, readTarget, type LeafTarget } from '../../../package
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry } from '../loader/failure';
 import { ActionDialogs } from './actions/ActionDialogs';
-import { ActionShortcutSettingsProvider } from './actions/actionShortcutSettingsProvider';
+import { KeyboardSettingsProvider } from './actions/keyboardSettingsProvider';
 import { useBulkActions } from './actions/bulk';
 import { ActionHostContext } from './actions/context';
 import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
 import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
-import { useActionChordBindings, useActionChords, type ActionChordBindings } from './actions/project/chords';
+import { keymapBindingsOf, useActionChords } from './actions/project/chords';
+import { installKeymap, type KeymapBindings } from '../../shell/chords/bindings';
+import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
 import { useOwnerOutlets } from './DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
@@ -641,7 +643,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, actionBindings: ActionChordBindings): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>): Host {
   const frames = new Published<PageFrame>();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -789,7 +791,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, actionBindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -2222,16 +2224,19 @@ function WindowActionDialogs({ actions }: { readonly actions: ActionHost }) {
   return <ActionDialogs runner={runner} />;
 }
 
-function WindowProviders({ actions, navigation, children }: {
+function WindowProviders({ actions, commands, navigation, children }: {
   readonly actions: ActionHost;
+  readonly commands: () => readonly BindableCommand[];
   readonly navigation: ExtensionMenuNavigation;
   readonly children: ReactNode;
 }) {
   return (
     <ActionHostContext value={actions}>
-      <ExtensionMenuNavigationContext.Provider value={navigation}>
-        <ActionShortcutSettingsProvider>{children}</ActionShortcutSettingsProvider>
-      </ExtensionMenuNavigationContext.Provider>
+      <HostCommandsContext value={commands}>
+        <ExtensionMenuNavigationContext.Provider value={navigation}>
+          <KeyboardSettingsProvider>{children}</KeyboardSettingsProvider>
+        </ExtensionMenuNavigationContext.Provider>
+      </HostCommandsContext>
     </ActionHostContext>
   );
 }
@@ -2241,8 +2246,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
-  const actionBindings = useActionChordBindings();
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, actionBindings));
+  const keymapBindings = keymapBindingsOf(window);
+  // The window's keymap is its person's bindings from the moment the window starts until it is gone: this is the one place that installs them, and the Keyboard page and the hooks only read them.
+  useLayoutEffect(() => installKeymap(window, keymapBindings), [keymapBindings]);
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, keymapBindings));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2710,7 +2717,13 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
   useSlotsChord(host.slots, slotGuards);
-  useActionChords(host.actions);
+  useActionChords(host.actions, (id) => {
+    void Promise.resolve(host.palette.run({ id })).then((outcome) => {
+      if (typeof outcome === 'object' && outcome.ok === false) {
+        host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
+      }
+    });
+  });
   // The chord router gives focused terminal clearing priority over the palette.
   useLayoutEffect(() => terminals.takeKeys(), [terminals]);
   const bindings = useMemo<PanelBindings>(
@@ -2795,7 +2808,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   return (
-    <WindowProviders actions={host.actions} navigation={menuNavigation}>
+    <WindowProviders actions={host.actions} commands={host.palette.commands} navigation={menuNavigation}>
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
         <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />

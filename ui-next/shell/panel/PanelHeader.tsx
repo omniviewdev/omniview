@@ -5,7 +5,7 @@ import { useActiveTool, useSessionIds } from './hooks';
 import styles from './Header.module.css';
 import { NewSession, SessionTabs } from './SessionTabs';
 import { ToolTabs } from './ToolTabs';
-import { maximizeChordText, toggleChordText } from './words';
+import { useCommandChord } from '../chords/useKeymap';
 import type { Platform } from '../core/chords';
 
 type PanelHeaderProps = {
@@ -27,6 +27,8 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
   const sessions = useSessionIds(tool);
   const add = tool === null ? undefined : newSessionOf(tool);
   const hasSessions = tool !== null && (sessions.length > 0 || add !== undefined);
+  const maximize = useCommandChord('host.panel.maximize', { platform, native: true });
+  const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   return (
     <div className={styles.header} data-shell-part="panelHeader">
       <ToolTabs prefix={prefix} controls={controls} />
@@ -46,7 +48,7 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
             label="Maximize panel"
             pressed={maximized}
             variant="ghost"
-            {...tip(`${maximized ? 'Restore panel size' : 'Maximize panel'}\n${maximizeChordText(platform)}`)}
+            {...tip(`${maximized ? 'Restore panel size' : 'Maximize panel'}${maximize === undefined ? '' : `\n${maximize.text}`}`)}
             onClick={() => {
               togglePanelMaximized(store);
             }}
@@ -57,7 +59,7 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
             variant="ghost"
             data-shell-part="panelHide"
             data-shell-focus={tool === null ? '' : undefined}
-            {...tip(`Hide panel\n${toggleChordText(platform)}`)}
+            {...tip(`Hide panel${toggle === undefined ? '' : `\n${toggle.text}`}`)}
             onClick={() => {
               hidePanel(store);
             }}

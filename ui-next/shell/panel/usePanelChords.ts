@@ -1,36 +1,34 @@
 import { useChordRoute } from '../chords/router';
-import { paneChordOf, panelChordOf } from '../core/chords';
 import type { PanelStore } from '../core/panel';
 import { focusTab, inPanel, moveToPane, togglePanel, togglePanelMaximized } from './focus';
 
 /** The panel owns Close Session even when no session is shown, not Close Tab. */
 export function usePanelChords(store: PanelStore | undefined): void {
-  useChordRoute('panel', (event, { platform }) => {
+  useChordRoute('panel', (event, { keymap }) => {
     if (store === undefined) {
       return;
     }
 
-    const inside = inPanel(event.target);
-    const pane = paneChordOf(event, platform, inside);
-    if (pane !== undefined) {
-      if (moveToPane(store, pane.action)) {
+    const hit = keymap.route('panel', event, { inPanel: inPanel(event.target) });
+    if (hit === undefined) {
+      return;
+    }
+
+    const pane = hit.command.startsWith('host.panel.pane.') ? hit.command.slice('host.panel.pane.'.length) : undefined;
+    if (pane === 'next' || pane === 'previous' || pane === 'left' || pane === 'right' || pane === 'up' || pane === 'down') {
+      if (moveToPane(store, pane)) {
         event.preventDefault();
       }
 
       return;
     }
 
-    const chord = panelChordOf(event, platform, inside);
-    if (chord === undefined) {
-      return;
-    }
-
     event.preventDefault();
-    if (chord.action === 'maximize') {
+    if (hit.command === 'host.panel.maximize') {
       if (!event.repeat) {
         togglePanelMaximized(store);
       }
-    } else if (chord.action === 'toggle') {
+    } else if (hit.command === 'host.panel.toggle') {
       togglePanel(store);
     } else {
       const shown = store.selectors.shown(store.getSnapshot());

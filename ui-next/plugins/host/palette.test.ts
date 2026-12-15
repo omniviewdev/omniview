@@ -4,10 +4,10 @@ import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
-import { ACTION_SHORTCUTS_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, widgetPage } from '../testing';
-import { createActionChordBindings } from './actions/project/chords';
+import { memoryBindings } from '../../shell/chords/testing';
 import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import type { ActionItemV1, ActionTargetV1 } from './actions/types';
@@ -184,7 +184,7 @@ type Setup = {
   readonly slots?: HostPaletteDeps['slots'];
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
-  readonly actionBindings?: HostPaletteDeps['actionBindings'];
+  readonly bindings?: HostPaletteDeps['bindings'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
 };
@@ -230,7 +230,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, actionBindings: setup.actionBindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -280,7 +280,7 @@ describe('foreground actions in the Commands source', () => {
     presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } }, keybinding: 'Alt+Shift+F7',
   };
 
-  function fixture(setup: Pick<Setup, 'actionBindings' | 'openSettings' | 'platform'> = {}) {
+  function fixture(setup: Pick<Setup, 'bindings' | 'openSettings' | 'platform'> = {}) {
     const load = vi.fn(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
     const catalog = createActionStore(load);
     const runner = createActionRunner(catalog);
@@ -364,32 +364,46 @@ describe('foreground actions in the Commands source', () => {
   }
 
   it('shows accepted shortcuts live, not descriptor suggestions, and opens their workspace settings', async () => {
-    let saved: string | null = null;
-    const bindings = createActionChordBindings({
-      getItem: () => saved,
-      setItem: (_key, value) => {
-        saved = value;
-      },
-    }, async (apply) => apply());
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
     const key = { pluginID: 'acme', action: 'review', scope: 'instance', resourceType: 'acme/item' } as const;
     const openSettings = vi.fn();
-    const w = fixture({ platform: 'other', actionBindings: bindings, openSettings });
+    const w = fixture({ platform: 'other', bindings, openSettings });
     try {
       await Promise.resolve();
       expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
-      await bindings.set(key, 'Alt+Shift+F8', undefined);
+      await bindings.setAction(key, 'Alt+Shift+F8', undefined);
       expect(rowTitled(w, descriptor.label).shortcut).toBe('Alt+Shift+F8');
-      const revision = bindings.snapshot()[0]?.revision;
-      expect(await bindings.remove(key, revision)).toBeUndefined();
+      const revision = bindings.getSnapshot().actions[0]?.revision;
+      expect(await bindings.removeAction(key, revision)).toBeUndefined();
       expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
 
-      w.store.setQuery('Action Shortcuts');
-      const shortcuts = rowTitled(w, 'Action Shortcuts');
+      w.store.setQuery('Keyboard');
+      const shortcuts = rowTitled(w, 'Keyboard');
       expect(w.store.activate(shortcuts.id)).toMatchObject({ status: 'ran', outcome: 'done' });
       expect(w.store.getSnapshot().open).toBe(false);
       expect(openSettings).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(0);
-      expect(openSettings).toHaveBeenCalledExactlyOnceWith(ACTION_SHORTCUTS_SETTINGS_TARGET);
+      expect(openSettings).toHaveBeenCalledExactlyOnceWith(KEYMAP_SETTINGS_TARGET);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('asks the keymap for the chord of a command once, however often the commands are listed or the search is typed in', async () => {
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
+    const chordOf = vi.spyOn(bindings.getSnapshot().keymap, 'chordOf');
+    const w = fixture({ platform: 'other', bindings });
+    try {
+      await Promise.resolve();
+      for (const query of ['t', 'to', 'tog', 'togg']) {
+        w.store.setQuery(query);
+      }
+
+      w.palette.commands();
+      w.palette.commands();
+      const asked = chordOf.mock.calls.map(([id]) => id);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(new Set(asked).size).toBe(asked.length);
     } finally {
       w.dispose();
     }

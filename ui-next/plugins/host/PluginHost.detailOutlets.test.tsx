@@ -4,6 +4,8 @@ import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { memoryBindings } from '../../shell/chords/testing';
+import { provideKeymapBindings } from './actions/project/chords';
 import { useSyncExternalStore } from 'react';
 import { useNotices, type NoticesStore } from '../../shell';
 import { STATE_VERSION, type TabsStore } from '../../shell/core/tabs';
@@ -159,6 +161,15 @@ afterAll(() => {
 function assetRead(text: string | Promise<string>, cancel: () => Promise<void> = async () => undefined): PromiseLike<string> & { cancel(): Promise<void> } {
   return Object.assign(Promise.resolve(text), { cancel });
 }
+
+// The window's keyboard bindings are the host's settings, read over the network; these tests count the calls the window makes, so the store is one in memory.
+beforeEach(async () => {
+  provideKeymapBindings(window, (await memoryBindings()).bindings);
+});
+
+afterEach(() => {
+  provideKeymapBindings(window, undefined);
+});
 
 beforeEach(() => {
   network.mockClear();

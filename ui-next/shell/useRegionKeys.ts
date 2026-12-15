@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { useChordRoute, withinChordTarget } from './chords/router';
+import type { Keymap } from './core/keymap/keymap';
 import { cycle, escapeTarget } from './core/regions';
 
 // The keyboard between the shell's regions (ch16 S12): F6 and Shift+F6 cycle them in reading order, Escape from any region but the page
@@ -48,16 +49,13 @@ function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
   }
 }
 
-function onKeyDown(root: HTMLElement, event: KeyboardEvent, target: Element | null): Ask | undefined {
-  if (event.altKey || event.ctrlKey || event.metaKey) {
-    return undefined;
-  }
-
-  if (event.key === 'F6') {
+function onKeyDown(root: HTMLElement, event: KeyboardEvent, target: Element | null, keymap: Keymap): Ask | undefined {
+  const command = keymap.route('regions', event)?.command;
+  if (command === 'host.region.next' || command === 'host.region.previous') {
     const stops = stopsOf(root);
-    const next = cycle(stops.map((stop) => stop.id), regionOf(root, event.target), event.shiftKey ? -1 : 1);
+    const next = cycle(stops.map((stop) => stop.id), regionOf(root, event.target), command === 'host.region.previous' ? -1 : 1);
     move(event, stops.find((stop) => stop.id === next)?.target);
-  } else if (event.key === 'Escape' && !event.shiftKey && !withinChordTarget(target, 'dialog, [role="dialog"], [popover]')) {
+  } else if (command === 'host.region.escape' && !withinChordTarget(target, 'dialog, [role="dialog"], [popover]')) {
     const region = regionOf(root, event.target);
     if (region === INSPECTOR) {
       event.preventDefault();
@@ -76,9 +74,9 @@ function onKeyDown(root: HTMLElement, event: KeyboardEvent, target: Element | nu
  * the first region). Escape in the right region asks its owner to close it.
  */
 export function useRegionKeys(root: RefObject<HTMLElement | null>, closeInspector?: () => void): void {
-  useChordRoute('regions', (event, { target }) => {
+  useChordRoute('regions', (event, { target, keymap }) => {
     const element = root.current;
-    if (element !== null && onKeyDown(element, event, target) === 'close-inspector') {
+    if (element !== null && onKeyDown(element, event, target, keymap) === 'close-inspector') {
       closeInspector?.();
     }
   });

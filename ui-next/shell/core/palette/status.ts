@@ -126,7 +126,7 @@ export function hintsOf(row: Row | undefined, view: 'results' | 'sources', windo
   const fixed: Partial<Record<Row['kind'], string>> = { command: 'Run', tool: 'Show', more: 'Show all', everywhere: 'Search everywhere' };
   const label = fixed[row.kind];
   if (label !== undefined) {
-    return [{ keys: 'Enter', label }];
+    return row.suggestion === undefined ? [{ keys: 'Enter', label }] : [{ keys: 'Enter', label }, { keys: 'Mod+Alt+Enter', label: 'Accept' }];
   }
 
   if (row.kind === 'source') {

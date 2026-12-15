@@ -1,6 +1,6 @@
 import { IconButton, RovingGroup, tip } from '@omniviewdev/kit';
 import type { Platform } from '../../core/chords';
-import { chordText } from '../../palette/words';
+import { chordGlyphs } from '../../core/keymap/glyphs';
 
 // The Terminal tool's vertical toolbar (the mock's `.panel__tools`, shell-regions.js 314-320; S117's table: Find, Clear, Copy selection, Paste, Rename session): `role="toolbar" aria-orientation="vertical"` with its name,
 // 28 px ghost icon buttons 4 px apart, one Tab stop with the arrows of a column, Home and End. This draws Find, Clear, Copy selection, Rename session (the tab's own name field, #695 step 4) and Split terminal (#697 step 6: a new terminal where this one is, in a pane beside it). Paste is a later slice (docs/ui-next/status/T1.md):
@@ -42,7 +42,7 @@ type TerminalToolbarProps = {
 export function TerminalToolbar({ selected, copied, finding, platform, onFind, onClear, onCopy, onRename, renameReason, onSplit, splitReason }: TerminalToolbarProps) {
   return (
     <RovingGroup label={TERMINAL_TOOLS_LABEL} kind="column" role="toolbar" gap={4} align="center">
-      <IconButton icon="search" label="Find" variant="ghost" pressed={finding} data-terminal-tool="find" {...tip(`Find\n${chordText('Mod+F', platform)}`)} onClick={onFind} />
+      <IconButton icon="search" label="Find" variant="ghost" pressed={finding} data-terminal-tool="find" {...tip(`Find\n${chordGlyphs('Mod+F', platform)}`)} onClick={onFind} />
       <IconButton icon="eraser" label="Clear" variant="ghost" data-terminal-tool="clear" {...tip('Clear')} onClick={onClear} />
       <IconButton
         icon={copied ? 'check' : 'copy'}

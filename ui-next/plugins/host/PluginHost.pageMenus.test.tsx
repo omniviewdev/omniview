@@ -7,6 +7,8 @@ import userEvent from '@testing-library/user-event';
 import * as WailsRuntime from '@wailsio/runtime';
 import { Profiler, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { memoryBindings } from '../../shell/chords/testing';
+import { provideKeymapBindings } from './actions/project/chords';
 import { GetActions } from '../../../packages/omniviewdev-runtime/src/action/host';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
@@ -448,6 +450,15 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 const assetRead = (text: string | Promise<string>): PromiseLike<string> & { cancel(): Promise<void> } => Object.assign(Promise.resolve(text), { cancel: async () => undefined });
+// The window's keyboard bindings are the host's settings, read over the network; these tests count the calls the window makes, so the store is one in memory.
+beforeEach(async () => {
+  provideKeymapBindings(window, (await memoryBindings()).bindings);
+});
+
+afterEach(() => {
+  provideKeymapBindings(window, undefined);
+});
+
 beforeEach(() => {
   network.mockClear();
   nativeCatalog.encoded = '[]';

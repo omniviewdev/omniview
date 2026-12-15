@@ -1,9 +1,7 @@
 import { Icon, KeyHint, tip } from '@omniviewdev/kit';
-import { useState } from 'react';
-import { platformOf } from '../core/chords';
+import { useCommandChord } from '../chords/useKeymap';
 import { usePalette } from './context';
 import styles from './Search.module.css';
-import { chordKeys, chordText } from './words';
 
 /**
  * The top row's Search control (ch16 S6, the Window actions: Search `⌘K`): a 20 px glyph and the chord, 30 px high, which opens the palette. It is a button and a Tab stop (decision A14), named
@@ -13,15 +11,15 @@ import { chordKeys, chordText } from './words';
  */
 export function Search() {
   const { store, opening } = usePalette();
-  const [platform] = useState(() => platformOf(navigator));
-  const chord = chordText('Mod+K', platform);
+  const bound = useCommandChord('host.search');
+  const chord = bound?.text ?? '';
   return (
     <button
       type="button"
       className={styles.search}
-      aria-label={`Search ${chord}`}
+      aria-label={chord === '' ? 'Search' : `Search ${chord}`}
       aria-haspopup="dialog"
-      aria-keyshortcuts={chordKeys('Mod+K', platform)}
+      aria-keyshortcuts={bound?.keys}
       data-shell-part="search"
       {...tip(`Search\n${chord}`)}
       onClick={(event) => {
@@ -32,7 +30,7 @@ export function Search() {
       }}
     >
       <Icon name="search" size={20} />
-      <KeyHint keys={chord} />
+      {chord === '' ? null : <KeyHint keys={chord} />}
     </button>
   );
 }

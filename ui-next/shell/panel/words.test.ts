@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionItem } from '../core/panel';
-import { bodyId, sessionName, sessionTabId, stateWord, toolTabId, toggleChordKeys, toggleChordText } from './words';
+import { bodyId, sessionName, sessionTabId, stateWord, toolTabId } from './words';
 
 // The words and the DOM ids of the panel. An id of the DOM that two different ids share is two tabs and two bodies pointing at one another's `aria-controls` and `aria-labelledby`.
 
@@ -77,12 +77,5 @@ describe('the words of a session tab', () => {
     expect(sessionName(item({ state: 'ended' }))).toBe('zsh, ended');
     expect(sessionName(item({ state: 'failed' }))).toBe('zsh, failed');
     expect(stateWord('running')).toBe('');
-  });
-
-  it('writes the toggle chord as the platform does', () => {
-    expect(toggleChordText('mac')).toBe('\u2318J');
-    expect(toggleChordText('other')).toBe('Ctrl+J');
-    expect(toggleChordKeys('mac')).toBe('Meta+J');
-    expect(toggleChordKeys('other')).toBe('Control+J');
   });
 });

@@ -104,7 +104,7 @@ export function focusPaneBody(session: SessionId): boolean {
 }
 
 /**
- * The pane chords (`paneChordOf`): moves the keyboard from the active pane of the tool on screen to the pane `step` asks for, and makes that pane the active one. False when there is nowhere to go (one pane, the end of a row), so that the key is
+ * The pane chords (the `host.panel.pane.*` commands of the keymap): moves the keyboard from the active pane of the tool on screen to the pane `step` asks for, and makes that pane the active one. False when there is nowhere to go (one pane, the end of a row), so that the key is
  * left alone.
  */
 export function moveToPane(store: PanelStore, step: PaneStep, tool?: ToolId): boolean {

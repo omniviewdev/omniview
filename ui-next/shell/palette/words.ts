@@ -1,48 +1,6 @@
-import type { Platform } from '../core/chords';
 import type { Chip, Note } from '../core/palette';
 
-// The words of the palette: how a chord is written for the platform it is pressed on, what the input is called and what an empty list says.
-// The model's hints are platform-neutral (`Mod+Shift+Enter`: `Mod` is Command or Control, ch16 S64, S70); the view writes them with the platform's own keys.
-
-const MAC: Readonly<Record<string, string>> = { Mod: '⌘', Alt: '⌥', Shift: '⇧', Enter: '↵', ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
-const OTHER: Readonly<Record<string, string>> = { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Enter: 'Enter', ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
-const MAC_NAMES: Readonly<Record<string, string>> = { Mod: 'Command', Alt: 'Option', Shift: 'Shift', ArrowRight: 'Right Arrow', ArrowLeft: 'Left Arrow', ArrowUp: 'Up Arrow', ArrowDown: 'Down Arrow' };
-const OTHER_NAMES: Readonly<Record<string, string>> = { Mod: 'Control', Alt: 'Alt', Shift: 'Shift', ArrowRight: 'Right Arrow', ArrowLeft: 'Left Arrow', ArrowUp: 'Up Arrow', ArrowDown: 'Down Arrow' };
-
-/** The order a Mac writes modifiers in: Command, Option, Shift (the mock's hints: `⌘⇧↵`, `⌥↵`). */
-const MODIFIERS = ['Mod', 'Alt', 'Shift'];
-
-const keysOf = (chord: string): string[] => {
-  const parts = chord.split('+');
-  const keys = parts.filter((part) => !MODIFIERS.includes(part));
-  return [...MODIFIERS.filter((modifier) => parts.includes(modifier)), ...keys];
-};
-
-/** A chord as it is drawn in a hint: glyphs joined with nothing on a Mac (`⌘⇧↵`), words joined with a plus elsewhere (`Ctrl+Shift+Enter`). A letter is itself. */
-export function chordGlyphs(chord: string, platform: Platform): string {
-  const table = platform === 'mac' ? MAC : OTHER;
-  return keysOf(chord)
-    .map((key) => table[key] ?? key)
-    .join(platform === 'mac' ? '' : '+');
-}
-
-/** The same chord as a screen reader says it: in words, never in glyphs (`Command Shift Enter`). */
-export function chordName(chord: string, platform: Platform): string {
-  const table = platform === 'mac' ? MAC_NAMES : OTHER_NAMES;
-  return keysOf(chord)
-    .map((key) => table[key] ?? key)
-    .join(' ');
-}
-
-/** The chord of a control's tip and its key hint: `⌘K` on a Mac, `Ctrl+K` elsewhere. */
-export const chordText = (chord: string, platform: Platform): string => chordGlyphs(chord, platform);
-
-/** The chord as `aria-keyshortcuts` writes it: `Meta+K`, `Control+K`. */
-export function chordKeys(chord: string, platform: Platform): string {
-  return keysOf(chord)
-    .map((key) => (key === 'Mod' ? (platform === 'mac' ? 'Meta' : 'Control') : key))
-    .join('+');
-}
+// The words of the palette: what the input is called and what an empty list says. A chord is written by `chordGlyphs` (`../core/keymap/glyphs.ts`), the one helper for it.
 
 /** What the input is called: `Search`, and where it searches while it is narrowed to a plugin and the places under it (S69). */
 export function inputLabel(chips: ReadonlyArray<Pick<Chip, 'label'>>): string {
