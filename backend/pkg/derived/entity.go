@@ -225,7 +225,7 @@ func controllerOf(set *FactSet) (string, string) {
 	key, uid, found := "", "", false
 	for i := range set.Links() {
 		link := &set.links[i]
-		if link.Relation != resourcev2.LinkRelationController {
+		if !link.owner() {
 			continue
 		}
 		if found {
@@ -238,7 +238,7 @@ func controllerOf(set *FactSet) (string, string) {
 
 func hasMembers(set *FactSet) bool {
 	for i := range set.Links() {
-		if set.links[i].Relation == resourcev2.LinkRelationMember {
+		if set.links[i].member() {
 			return true
 		}
 	}
@@ -374,7 +374,7 @@ type layerKey struct {
 func (e *Engine) indexMembers(r *entity, old, next *FactSet) {
 	for i := range old.Links() {
 		link := &old.links[i]
-		if link.Relation != resourcev2.LinkRelationMember {
+		if !link.member() {
 			continue
 		}
 		refs := slices.DeleteFunc(e.members[link.TargetKey], func(ref memberRef) bool { return ref.release == r })
@@ -389,7 +389,7 @@ func (e *Engine) indexMembers(r *entity, old, next *FactSet) {
 	}
 	for i := range next.Links() {
 		link := &next.links[i]
-		if link.Relation != resourcev2.LinkRelationMember {
+		if !link.member() {
 			continue
 		}
 		e.members[link.TargetKey] = append(e.members[link.TargetKey], memberRef{release: r, link: link})
@@ -404,7 +404,7 @@ func (e *Engine) invalidateRelease(r *entity) {
 	r.layers = nil
 	for i := range r.facts.Links() {
 		link := &r.facts.links[i]
-		if link.Relation != resourcev2.LinkRelationMember {
+		if !link.member() {
 			continue
 		}
 		if member := e.entities[link.TargetKey]; member != nil {

@@ -33,7 +33,7 @@ func setTestDeclarations(g *RelationshipGraph, plugin string, route resource.Acc
 	}
 }
 
-func boundFixture(t *testing.T, method string) (*RelationshipGraph, *registry.MemoryStore, *Indexer, registry.ResourceEntry, DeclarationBindings, resource.RelationshipDescriptor) {
+func boundFixture(t *testing.T, method resource.ExtractorMethod) (*RelationshipGraph, *registry.MemoryStore, *Indexer, registry.ResourceEntry, DeclarationBindings, resource.RelationshipDescriptor) {
 	t.Helper()
 	g, store, idx := setupIndexer()
 	source := makeEntry("opaque/source", "", "source/id")
@@ -52,7 +52,7 @@ func boundFixture(t *testing.T, method string) (*RelationshipGraph, *registry.Me
 }
 
 func TestBoundFieldPathUsesTargetIdentity(t *testing.T) {
-	g, _, idx, source, _, _ := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, _, _ := boundFixture(t, resource.MethodFieldPath)
 	idx.OnAdd(source, json.RawMessage(`{"link":"native/id","account":"a/b"}`))
 	edges := g.EdgesFrom(source.EntryKey())
 	if len(edges) != 1 {
@@ -80,7 +80,7 @@ func TestBoundExtractionReportsIncomplete(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+			g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 			if tc.change != nil {
 				tc.change(&bindings)
 				if err := g.SetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type, []resource.RelationshipDescriptor{decl}, bindings); err != nil {
@@ -99,7 +99,7 @@ func TestBoundExtractionReportsIncomplete(t *testing.T) {
 }
 
 func TestBoundAbsentOptionalFieldIsComplete(t *testing.T) {
-	g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 	bindings.Targets = nil
 	if err := g.SetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type, []resource.RelationshipDescriptor{decl}, bindings); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestBoundAbsentOptionalFieldIsComplete(t *testing.T) {
 func TestBoundSelectorsCrossTargetAuthority(t *testing.T) {
 	for _, late := range []bool{false, true} {
 		t.Run(map[bool]string{false: "existing", true: "late"}[late], func(t *testing.T) {
-			g, store, idx, source, bindings, _ := boundFixture(t, MethodLabelSelector)
+			g, store, idx, source, bindings, _ := boundFixture(t, resource.MethodLabelSelector)
 			target := registry.ResourceEntry{PluginID: source.PluginID, Route: bindings.Targets[0].Target.Route, Reference: resource.ResourceReference{Address: resource.ResourceAddress{Provider: "other-provider", Authority: "unknown:target", Type: "opaque/target", ID: "target", Scope: []resource.ScopeEntry{{Dimension: "account", Value: "a"}, {Dimension: "zone", Value: "west"}}}}, Labels: map[string]string{"app": "web"}}
 			var rejected []registry.ResourceEntry
 			for _, kind := range []string{"authority", "provider", "scope", "extra dimension", "route", "type", "plugin"} {
@@ -190,7 +190,7 @@ func TestBoundSelectorsCrossTargetAuthority(t *testing.T) {
 }
 
 func TestBoundPublicationFreezesAndRetiresSnapshots(t *testing.T) {
-	g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 	values := []string{"a"}
 	bindings.Targets[0].Target.Scope = resource.QueryScope{{Dimension: "account", Match: resource.ScopeOneOf, Values: &values}}
 	decl.Extractor.LabelSelector = map[string]string{"fixed": "before"}
@@ -238,7 +238,7 @@ func TestBoundDeclarationErrorsRemainIndependent(t *testing.T) {
 }
 
 func TestBoundPublicationIsIdempotent(t *testing.T) {
-	g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 	idx.OnAdd(source, json.RawMessage(`{"link":"id","account":"a"}`))
 	before, _ := g.boundSnapshot(source.PluginID, source.Route, source.Reference.Address.Type)
 	if err := g.SetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type, []resource.RelationshipDescriptor{decl}, bindings); err != nil {
@@ -264,7 +264,7 @@ func TestBoundPermissionDenialDominatesPartialState(t *testing.T) {
 }
 
 func TestRetiredExtractionCannotPublishIncompleteCoverage(t *testing.T) {
-	g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 	old, _ := g.boundSnapshot(source.PluginID, source.Route, source.Reference.Address.Type)
 	bindings.SourceEpoch++
 	if err := g.SetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type, []resource.RelationshipDescriptor{decl}, bindings); err != nil {
@@ -307,7 +307,7 @@ func TestRetiredMissingSourceCannotRepublishAfterRouteClear(t *testing.T) {
 func TestQueuedRetiredSourceCannotPoisonReplacementCoverage(t *testing.T) {
 	for _, change := range []string{"authority", "scope"} {
 		t.Run(change, func(t *testing.T) {
-			g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+			g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 			bindings.SourceEpoch++
 			current := source
 			if change == "authority" {
@@ -342,7 +342,7 @@ func TestQueuedRetiredSourceCannotPoisonReplacementCoverage(t *testing.T) {
 }
 
 func TestBoundGraphQueryOnlyDimensionsStayOutsideIdentity(t *testing.T) {
-	g, _, idx, source, bindings, decl := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, bindings, decl := boundFixture(t, resource.MethodFieldPath)
 	tenant, account := []string{"source"}, []string{"a/b"}
 	bindings.Source.Target.Scope = resource.QueryScope{{Dimension: "tenant", Match: resource.ScopeOneOf, Values: &tenant}, {Dimension: "repository", Match: resource.ScopeAny}}
 	bindings.Targets[0].Target.Scope = resource.QueryScope{{Dimension: "account", Match: resource.ScopeOneOf, Values: &account}, {Dimension: "zone", Match: resource.ScopeAny}, {Dimension: "repository", Match: resource.ScopeAny}}

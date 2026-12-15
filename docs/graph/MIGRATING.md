@@ -101,7 +101,7 @@ no trailing newline, and an invalid address has no key. The SDK keeps the golden
 | none                                            | `resourcev2.Part` and `resourcev2.Subject` (SDK, v0.44.0)    |
 
 Nothing stored changes, since the bytes are the same: a key that a store wrote before is the key it computes now, and no history, pin, selection, layout or action run needs a
-migration or a reset. The host pins plugin SDK v0.44.0, and `devsdk.FloorVersion` is `v0.44.0` with it, so a development workspace admits plugins from v0.44.0 on.
+migration or a reset. The host pins plugin SDK v0.45.0, and `devsdk.FloorVersion` is `v0.45.0` with it, so a development workspace admits plugins from v0.45.0 on.
 
 ## Removed services
 

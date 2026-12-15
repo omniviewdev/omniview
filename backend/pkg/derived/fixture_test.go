@@ -312,12 +312,12 @@ func (h *harness) entity(typ, id string) *entity {
 }
 
 func controller(typ, id, uid string) resourcev2.DerivedLink {
-	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: uid,
+	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: uid,
 		Target: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: fixtureProvider, Authority: "authority", Type: typ, ID: id}}}
 }
 
 func member(typ, id string, facts map[string]resourcev2.FactValue) resourcev2.DerivedLink {
-	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationMember, Facts: facts,
+	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationMemberOf, Direction: resourcev2.EdgeIncoming, Facts: facts,
 		Target: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: fixtureProvider, Authority: "authority", Type: typ, ID: id}}}
 }
 

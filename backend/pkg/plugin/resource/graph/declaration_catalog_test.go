@@ -8,7 +8,7 @@ import (
 )
 
 func TestRemovedCatalogTypeCannotPoisonReplacementCoverage(t *testing.T) {
-	g, _, idx, source, _, _ := boundFixture(t, MethodFieldPath)
+	g, _, idx, source, _, _ := boundFixture(t, resource.MethodFieldPath)
 	sourceType := source.Reference.Address.Type
 	g.ObserveDeclarationCatalog(source.PluginID, source.Route, "first", 1, []string{sourceType, "current"})
 	idx.OnAdd(source, json.RawMessage(`{"link":"target","account":"a"}`))
@@ -49,7 +49,7 @@ func TestRemovedCatalogTypeCannotPoisonReplacementCoverage(t *testing.T) {
 }
 
 func TestCatalogObservationRetiresOnlyRemovedTypeState(t *testing.T) {
-	g, _, idx, source, _, _ := boundFixture(t, MethodLabelSelector)
+	g, _, idx, source, _, _ := boundFixture(t, resource.MethodLabelSelector)
 	idx.OnAdd(source, json.RawMessage(`{"link":{"app":"web"},"account":"a"}`))
 	if !g.hasSelectors(source.EntryKey()) {
 		t.Fatal("selector was not cached")

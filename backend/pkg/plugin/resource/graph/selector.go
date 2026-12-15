@@ -7,20 +7,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// Extractor methods understood by the indexer.
-const (
-	// MethodFieldPath reads target IDs from a field path.
-	MethodFieldPath = "fieldPath"
-	// MethodLabelSelector reads a plain label map (a Service's spec.selector).
-	// An empty or absent map selects nothing.
-	MethodLabelSelector = "labelSelector"
-	// MethodLabelSelectorObject reads a Kubernetes LabelSelector object
-	// ({matchLabels, matchExpressions}, e.g. a NetworkPolicy's
-	// spec.podSelector). An empty object selects every target in the
-	// declared target scope; an absent one selects nothing.
-	MethodLabelSelectorObject = "labelSelectorObject"
-)
-
 // Label selector operators (metav1.LabelSelectorOperator).
 const (
 	opIn           = "In"

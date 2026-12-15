@@ -666,7 +666,7 @@ func declareNetworkPolicy(g *RelationshipGraph) {
 		{
 			Type: resource.RelSelects, TargetType: "core::v1::Pod", Label: "selects",
 			TargetScope: []resource.ScopeEntry{{Dimension: "namespace", Value: "default"}},
-			Extractor:   &resource.RelationshipExtractor{Method: MethodLabelSelectorObject, FieldPath: "spec.podSelector"},
+			Extractor:   &resource.RelationshipExtractor{Method: resource.MethodLabelSelectorObject, FieldPath: "spec.podSelector"},
 		},
 	})
 }
@@ -793,12 +793,12 @@ func TestGraphIndexer_TwoSelectorDeclarations(t *testing.T) {
 		{
 			Type: resource.RelSelects, TargetType: "core::v1::Pod", Label: "selects",
 			TargetScope: []resource.ScopeEntry{{Dimension: "namespace", Value: "default"}},
-			Extractor:   &resource.RelationshipExtractor{Method: MethodLabelSelector, FieldPath: "spec.pods"},
+			Extractor:   &resource.RelationshipExtractor{Method: resource.MethodLabelSelector, FieldPath: "spec.pods"},
 		},
 		{
 			Type: resource.RelSelects, TargetType: "core::v1::Service", Label: "selects",
 			TargetScope: []resource.ScopeEntry{{Dimension: "namespace", Value: "default"}},
-			Extractor:   &resource.RelationshipExtractor{Method: MethodLabelSelector, FieldPath: "spec.services"},
+			Extractor:   &resource.RelationshipExtractor{Method: resource.MethodLabelSelector, FieldPath: "spec.services"},
 		},
 	})
 
@@ -831,7 +831,7 @@ func TestGraphIndexer_ExplicitScopeExtractors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _, idx := setupIndexer()
-			setTestDeclarations(g, "k8s", resource.AccessRoute{Connection: "c1"}, "source/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: "target/type", TargetScope: tc.literal, ScopeExtractors: tc.extractors, Extractor: &resource.RelationshipExtractor{Method: MethodFieldPath, FieldPath: "target"}}})
+			setTestDeclarations(g, "k8s", resource.AccessRoute{Connection: "c1"}, "source/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: "target/type", TargetScope: tc.literal, ScopeExtractors: tc.extractors, Extractor: &resource.RelationshipExtractor{Method: resource.MethodFieldPath, FieldPath: "target"}}})
 			entry := makeEntry("source/type", "", "source")
 			idx.OnAdd(entry, json.RawMessage(tc.body))
 			edges := g.EdgesFrom(entry.EntryKey())
@@ -849,7 +849,7 @@ func TestGraphIndexer_UsesRouteQualifiedDeclarations(t *testing.T) {
 	g, _, idx := setupIndexer()
 	for _, connection := range []string{"route", "route/child"} {
 		route := resource.AccessRoute{Connection: connection}
-		setTestDeclarations(g, "k8s", route, "source/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: connection + "/target", Extractor: &resource.RelationshipExtractor{Method: MethodFieldPath, FieldPath: "target"}}})
+		setTestDeclarations(g, "k8s", route, "source/type", []resource.RelationshipDescriptor{{Type: resource.RelUses, TargetType: connection + "/target", Extractor: &resource.RelationshipExtractor{Method: resource.MethodFieldPath, FieldPath: "target"}}})
 	}
 	for _, connection := range []string{"route", "route/child"} {
 		n := node("k8s", connection, "source/type", "", "source")
@@ -865,7 +865,7 @@ func TestGraphIndexer_UsesRouteQualifiedDeclarations(t *testing.T) {
 func p06Declarations(g *RelationshipGraph, plugin string) {
 	decl := resource.RelationshipDescriptor{
 		Type: resource.RelUses, TargetType: plugin + "/target", Label: plugin + " relationship",
-		Extractor: &resource.RelationshipExtractor{Method: MethodFieldPath, FieldPath: plugin},
+		Extractor: &resource.RelationshipExtractor{Method: resource.MethodFieldPath, FieldPath: plugin},
 	}
 	if plugin == "two" {
 		decl.Type = resource.RelOwns

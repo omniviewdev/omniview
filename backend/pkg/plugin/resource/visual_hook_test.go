@@ -34,10 +34,10 @@ func visualCatalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catal
 	pod.Capabilities = append(pod.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 	owner, release := pod, pod
 	pod.Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
-	pod.Links = []string{resourcev2.LinkRelationController}
+	pod.Links = []string{resourcev2.LinkRelationOwns}
 	owner.Type, owner.DisplayName = visualOwnerType, visualOwnerType
 	release.Type, release.DisplayName = visualReleaseType, visualReleaseType
-	release.Links = []string{resourcev2.LinkRelationMember}
+	release.Links = []string{resourcev2.LinkRelationMemberOf}
 	catalog.Types = []resourcev2.ResourceType{pod, owner, release}
 	return catalog, nil
 }
@@ -172,7 +172,7 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 }
 
 func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.DerivedLink {
-	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: uid, Target: resourcev2.ResourceReference{
+	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: uid, Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: visualOwnerType, ID: id, Scope: []resourcev2.ScopeEntry{}},
 	}}
 }
@@ -263,7 +263,7 @@ func TestVisualDemandOpensLinkedAndReleaseTypesAndReleasesThem(t *testing.T) {
 	ctrl, _, provider, target, _, _ := visualFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
 	pods := sourceNextOpen(t, provider)
-	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: "d1", Target: resourcev2.ResourceReference{
+	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "d1", Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Target.Provider, Authority: target.Target.Authority, Type: visualOwnerType, ID: "web", Scope: []resourcev2.ScopeEntry{}},
 	}}
 	sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
@@ -354,7 +354,7 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 	engine.ApplySettings(`{"version":2,"revision":2,"rules":[`+fmt.Sprintf(rule, resolved.Target.Provider, visualOwnerType)+`]}`, false)
 	view := sourceTestOpen(t, ctrl, resolved)
 	pods := nextOpenOf(t, provider, visualPodType)
-	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: "d1", Target: resourcev2.ResourceReference{
+	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "d1", Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: resolved.Target.Provider, Authority: resolved.Target.Authority, Type: visualOwnerType, ID: "web", Scope: []resourcev2.ScopeEntry{}},
 	}}
 	pod := tiered(resolved.Target, "web-1", "silver", nil, owner)
@@ -446,7 +446,7 @@ func TestVisualDemandKeepsWhatItHoldsWhileTheCatalogFails(t *testing.T) {
 	ctrl.visualDemand.retry = 20 * time.Millisecond
 	view := sourceTestOpen(t, ctrl, target)
 	pods := nextOpenOf(t, provider, visualPodType)
-	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: "d1", Target: resourcev2.ResourceReference{
+	owner := resourcev2.DerivedLink{Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "d1", Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Target.Provider, Authority: target.Target.Authority, Type: visualOwnerType, ID: "web", Scope: []resourcev2.ScopeEntry{}},
 	}}
 	sourceSend(pods.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{

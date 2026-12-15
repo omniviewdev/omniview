@@ -30,7 +30,7 @@ hosts:
     channel: nightly
     ref: main
     commit: cc4ef4617
-    plugin_sdk: v0.44.0
+    plugin_sdk: v0.45.0
     blocks: [host-release]
 
 # Each plugin has a row for its latest published version and one for its branch head.

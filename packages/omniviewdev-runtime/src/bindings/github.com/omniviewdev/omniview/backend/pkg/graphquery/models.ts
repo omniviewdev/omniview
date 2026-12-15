@@ -1679,7 +1679,7 @@ export enum Reason {
 export class Resource {
     "pluginID": string;
     "route": resourcev2$0.AccessRoute;
-    "reference": resourcev2$0.ResourceReference;
+    "reference"?: resourcev2$0.ResourceReference | null;
     "part"?: resourcev2$0.Part | null;
 
     /**
@@ -1696,9 +1696,6 @@ export class Resource {
         if (!("route" in $$source)) {
             this["route"] = (new resourcev2$0.AccessRoute());
         }
-        if (!("reference" in $$source)) {
-            this["reference"] = (new resourcev2$0.ResourceReference());
-        }
         if (!("addressKey" in $$source)) {
             this["addressKey"] = "";
         }
@@ -1711,8 +1708,8 @@ export class Resource {
      */
     static createFrom($$source: any = {}): Resource {
         const $$createField1_0 = $$createType25;
-        const $$createField2_0 = $$createType34;
-        const $$createField3_0 = $$createType36;
+        const $$createField2_0 = $$createType35;
+        const $$createField3_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1898,7 +1895,7 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType38;
+        const $$createField2_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
             $$parsedSource["diagnostic"] = $$createField2_0($$parsedSource["diagnostic"]);
@@ -1937,7 +1934,7 @@ export class Target {
      */
     static createFrom($$source: any = {}): Target {
         const $$createField1_0 = $$createType25;
-        const $$createField2_0 = $$createType39;
+        const $$createField2_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2241,10 +2238,10 @@ const $$createType31 = $Create.Array($$createType30);
 const $$createType32 = Gap.createFrom;
 const $$createType33 = $Create.Array($$createType32);
 const $$createType34 = resourcev2$0.ResourceReference.createFrom;
-const $$createType35 = resourcev2$0.Part.createFrom;
-const $$createType36 = $Create.Nullable($$createType35);
-const $$createType37 = Diagnostic.createFrom;
-const $$createType38 = $Create.Nullable($$createType37);
-const $$createType39 = $Create.Nullable($$createType34);
+const $$createType35 = $Create.Nullable($$createType34);
+const $$createType36 = resourcev2$0.Part.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = Diagnostic.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
 const $$createType40 = $Create.Array($Create.Any);
 const $$createType41 = $Create.Map($Create.Any, $Create.Any);

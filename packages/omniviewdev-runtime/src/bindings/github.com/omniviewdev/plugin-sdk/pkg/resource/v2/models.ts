@@ -445,12 +445,17 @@ export class DerivedFacts {
 }
 
 /**
- * DerivedLink relates the observed object to another resource. UID is the
- * target's incarnation when known; when Target also carries an incarnation the
- * two must agree. Consumers treat links as a set.
+ * DerivedLink relates the observed object to another resource. The observed
+ * object holds the link, and Direction says which end of the relationship it is:
+ * EdgeOutgoing when it is the origin, EdgeIncoming when it is the destination,
+ * and EdgeSymmetric for RelSameResource alone. Relation is a relationship of the
+ * vocabulary (see RelationshipType). UID is the target's incarnation when known;
+ * when Target also carries an incarnation the two must agree. Consumers treat
+ * links as a set.
  */
 export class DerivedLink {
     "relation": string;
+    "direction"?: EdgeDirection;
     "target": ResourceReference;
     "uid"?: string;
     "facts"?: { [_ in string]?: FactValue };
@@ -471,14 +476,14 @@ export class DerivedLink {
      * Creates a new DerivedLink instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedLink {
-        const $$createField1_0 = $$createType22;
-        const $$createField3_0 = $$createType17;
+        const $$createField2_0 = $$createType22;
+        const $$createField4_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
+            $$parsedSource["target"] = $$createField2_0($$parsedSource["target"]);
         }
         if ("facts" in $$parsedSource) {
-            $$parsedSource["facts"] = $$createField3_0($$parsedSource["facts"]);
+            $$parsedSource["facts"] = $$createField4_0($$parsedSource["facts"]);
         }
         return new DerivedLink($$parsedSource as Partial<DerivedLink>);
     }
@@ -519,7 +524,8 @@ export class DerivedPart {
 }
 
 /**
- * EdgeDirection orients a descriptor relative to the source resource.
+ * EdgeDirection orients a relationship relative to the resource that states it:
+ * the source of a RelationshipDescriptor, or the observed object of a DerivedLink.
  * The empty value is the explicit outgoing direction, not unknown direction.
  */
 export enum EdgeDirection {
@@ -537,6 +543,12 @@ export enum EdgeDirection {
      * EdgeIncoming places the source at the destination of the relationship.
      */
     EdgeIncoming = "incoming",
+
+    /**
+     * EdgeSymmetric says the relationship has no origin and no destination. Only
+     * RelSameResource is symmetric, and it takes no other direction.
+     */
+    EdgeSymmetric = "symmetric",
 };
 
 /**
@@ -601,6 +613,36 @@ export enum EventSeverity {
      * SeverityError marks resource events reporting a failure.
      */
     SeverityError = "error",
+};
+
+/**
+ * ExtractorMethod names how a RelationshipExtractor reads link evidence from
+ * the body of its source resource. Any other value is refused.
+ */
+export enum ExtractorMethod {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * MethodFieldPath reads the IDs of the targets from FieldPath.
+     */
+    MethodFieldPath = "fieldPath",
+
+    /**
+     * MethodLabelSelector reads a plain label map from FieldPath, such as a
+     * Service's spec.selector. An empty or absent map selects nothing.
+     */
+    MethodLabelSelector = "labelSelector",
+
+    /**
+     * MethodLabelSelectorObject reads a LabelSelector object, {matchLabels,
+     * matchExpressions}, from FieldPath, such as a NetworkPolicy's spec.podSelector.
+     * An empty object selects every target in the declared target scope; an
+     * absent one selects nothing.
+     */
+    MethodLabelSelectorObject = "labelSelectorObject",
 };
 
 /**
@@ -1045,8 +1087,9 @@ export enum Operation {
 /**
  * Part names one part of a resource that has no address of its own, such as a
  * container of a pod or a condition of a node. Kind and Name are opaque text:
- * the SDK never splits, normalizes, case-folds or validates them, and the
- * plugin that owns the resource decides what they mean.
+ * the SDK never splits, normalizes or case-folds them, and the plugin that owns
+ * the resource decides what they mean. The one rule the SDK holds them to is
+ * the one of ValidateSubject: not empty, valid UTF-8 and at most MaxPartTextBytes.
  */
 export class Part {
     "kind": string;
@@ -1206,6 +1249,12 @@ export class RelationshipDescriptor {
     "label": string;
     "inverseLabel"?: string;
     "cardinality"?: string;
+
+    /**
+     * Direction says whether the source is the origin or the destination of the
+     * relationship, or neither (EdgeSymmetric, RelSameResource alone). HeldBySource
+     * says whether the source is also the end that records it.
+     */
     "direction"?: EdgeDirection;
 
     /**
@@ -1268,14 +1317,14 @@ export class RelationshipDescriptor {
  * labels and field values cannot supply target authority or replace host bindings.
  */
 export class RelationshipExtractor {
-    "method": string;
+    "method": ExtractorMethod;
     "fieldPath"?: string;
     "labelSelector"?: { [_ in string]?: string };
 
     /** Creates a new RelationshipExtractor instance. */
     constructor($$source: Partial<RelationshipExtractor> = {}) {
         if (!("method" in $$source)) {
-            this["method"] = "";
+            this["method"] = ExtractorMethod.$zero;
         }
 
         Object.assign(this, $$source);
@@ -1334,7 +1383,9 @@ export class RelationshipTarget {
 
 /**
  * RelationshipType describes the semantic link; it does not authorize following
- * that link or accessing its target.
+ * that link or accessing its target. The vocabulary is closed: the core types
+ * below, and a plugin's own relation named <plugin>.<name>. Valid tells them
+ * from any other text, Symmetric and HolderDirection give each core type its sense.
  */
 export enum RelationshipType {
     /**
@@ -1376,6 +1427,26 @@ export enum RelationshipType {
      * RelSelects links a selector to a matching resource.
      */
     RelSelects = "selects",
+
+    /**
+     * RelSameResource links two resources that are one real thing seen twice. It is the only symmetric core type.
+     */
+    RelSameResource = "same_resource",
+
+    /**
+     * RelBackedBy links a resource to the resource that supplies what it is made of, such as a volume to its disk.
+     */
+    RelBackedBy = "backed_by",
+
+    /**
+     * RelAuthenticatesWith links a resource to the credential or identity it signs in with.
+     */
+    RelAuthenticatesWith = "authenticates_with",
+
+    /**
+     * RelIssuedBy links a credential to the issuer that issued it.
+     */
+    RelIssuedBy = "issued_by",
 };
 
 /**
