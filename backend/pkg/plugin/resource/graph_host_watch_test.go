@@ -44,7 +44,7 @@ func TestAWindowThatWatchesTheHostEnvironmentIsToldWhenAConnectionAppearsAndWhen
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	policy := access.New(rig.ingest, access.WithHost(rig.ingest), access.WithHostWindows(soleHostWindow{principal: scope.Principal()}))
 	admission := NewGraphHistoryAdmission(valid, scope, boundary, rig.settings, rig.ingest, logging.NewNop())
-	hub := newGraphHub(rig.sink, admission, policy, clock)
+	hub := newGraphHub(rig.sink, admission, policy, clock, nil)
 	t.Cleanup(rig.ingest.closeWatches)
 	recorder := newWatchWindow(1)
 	caller := &watchCaller{

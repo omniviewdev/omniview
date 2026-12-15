@@ -922,7 +922,7 @@ func TestHostWriterIsFoundByAWindowThroughTheServiceThatReadsTheGraph(t *testing
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
 	admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, windows.WindowRealm, boundary, rig.settings, rig.ingest, logging.NewNop())
 	policy := access.New(rig.ingest, access.WithRecording(rig.settings.Enabled), access.WithWindows(windows), access.WithHost(rig.ingest), access.WithHostWindows(windows))
-	service := NewGraphQueryService(admission, NewGraphHub(rig.sink, admission, policy), policy)
+	service := NewGraphQueryService(admission, NewGraphHub(rig.sink, admission, policy, nil), policy)
 	target := graphquery.Target{PluginID: access.HostPlugin, Route: resourcev2.AccessRoute{Connection: access.HostConnection}, Reference: nil}
 
 	found, err := service.Find(transport, graphquery.FindRequest{Target: target, Type: hostgraph.ConnectionType})
