@@ -139,7 +139,7 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 				return want, nil
 			}
 			spans := captureActionSpans(t, r.hub)
-			got, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+			got, _, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
 			require.NoError(t, err)
 			require.Equal(t, want, got, "a direct preview returns blockers as data")
 			require.Equal(t, 1, r.provider.calls)
@@ -153,6 +153,52 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 			require.Equal(t, "success", diagnosticAttribute(span, "outcome"))
 			require.Len(t, span.Attributes(), 1, "the outcome alone, not the target, inputs, or preview")
 			require.Empty(t, span.Events())
+		})
+	}
+}
+
+func TestPreviewEvidencePinsTheRunBeforeConsent(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*previewRig)
+	}{
+		{"same request", nil},
+		{"parameters", func(r *previewRig) {
+			r.request.Input.Map["name"] = resourcev2.Value{Kind: "string", String: "a different private value"}
+		}},
+		{"target", func(r *previewRig) { r.request.Reference.Address.ID = "another-instance" }},
+		{"incarnation", func(r *previewRig) { *r.request.Reference.Incarnation = "recreated" }},
+		{"catalog", func(r *previewRig) { r.catalog.Stamp.Changes++ }},
+		{"descriptor", func(r *previewRig) {
+			r.list[0].Label = "A different action"
+			r.hub.Registry().Invalidate(pipelineGuardPlugin, r.request.Route.Connection)
+			r.request.ExpectedDescriptor = new(r.list[0].Clone())
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := previewWindow(t)
+			r := newPreviewRig(t, nil)
+			person := &countedApprover{}
+			r.hub.SetBroker(NewBroker(person))
+			service := usePipelineGuardRecorder(t, r.hub)
+			r.discover(ctx, t)
+			r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+				return sdkaction.Preview{}, nil
+			}
+			_, observation, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+			require.NoError(t, err)
+			if tc.change != nil {
+				tc.change(r)
+			}
+			_, err = r.hub.Action(WithActionObservation(ctx, observation), pipelineGuardPlugin, r.request)
+			if tc.change == nil {
+				requirePipelineCode(t, err, "DECLINED")
+				require.EqualValues(t, 1, person.asked.Load(), "a matching preview does not grant consent")
+			} else {
+				requirePipelineCode(t, err, "RESET_REQUIRED")
+				require.Zero(t, person.asked.Load())
+				require.Empty(t, service.Snapshot().Records)
+			}
 		})
 	}
 }
@@ -174,9 +220,10 @@ func TestPreviewRefusesBeforeDispatch(t *testing.T) {
 			r := newPreviewRig(t, nil)
 			tc.prepare(r)
 			r.discover(ctx, t)
-			got, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+			got, evidence, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
 			requirePipelineCode(t, err, tc.code)
 			require.Zero(t, got)
+			require.Zero(t, evidence)
 			require.Zero(t, r.provider.calls)
 			require.EqualValues(t, 1, r.p.calls.Load(), "no second descriptor lookup")
 			require.EqualValues(t, 1, r.provider.negotiations.Load(), "no second feature lookup")
@@ -198,7 +245,7 @@ func TestPreviewRefusesForeignCallersAndGrants(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newPreviewRig(t, automationAuthorizer())
-			got, err := r.hub.Preview(tc.ctx, pipelineGuardPlugin, r.request)
+			got, _, err := r.hub.Preview(tc.ctx, pipelineGuardPlugin, r.request)
 			requirePipelineCode(t, err, "FORBIDDEN")
 			require.Zero(t, got)
 			require.Zero(t, r.p.calls.Load())
@@ -207,7 +254,7 @@ func TestPreviewRefusesForeignCallersAndGrants(t *testing.T) {
 	}
 	r := newPreviewRig(t, automationAuthorizer())
 	r.list[0].Effect = sdkaction.EffectDestructive
-	_, err := r.hub.Preview(automationCaller(t), pipelineGuardPlugin, r.request)
+	_, _, err := r.hub.Preview(automationCaller(t), pipelineGuardPlugin, r.request)
 	requirePipelineCode(t, err, "FORBIDDEN")
 	require.Zero(t, r.provider.calls)
 }
@@ -218,7 +265,7 @@ func TestPreviewRejectsChangedDescriptor(t *testing.T) {
 	r.discover(ctx, t)
 	r.list[0].Label = "A different action"
 	r.hub.Registry().Invalidate(pipelineGuardPlugin, r.request.Route.Connection)
-	got, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
+	got, _, err := r.hub.Preview(ctx, pipelineGuardPlugin, r.request)
 	requirePipelineCode(t, err, "RESET_REQUIRED")
 	require.Zero(t, got)
 	require.Zero(t, r.provider.calls)
@@ -245,7 +292,7 @@ func TestPreviewDeadline(t *testing.T) {
 					<-ctx.Done()
 					return sdkaction.Preview{Blockers: []string{"late answer"}}, nil
 				}
-				got, err := r.hub.Preview(invocation.HostContext(t.Context()), pipelineGuardPlugin, r.request)
+				got, _, err := r.hub.Preview(invocation.HostContext(t.Context()), pipelineGuardPlugin, r.request)
 				requirePipelineCode(t, err, "TIMEOUT")
 				require.Zero(t, got)
 			})
@@ -260,7 +307,7 @@ func TestPreviewRejectsAnAnswerAfterTheWindowCloses(t *testing.T) {
 		windows.closeWindow(1)
 		return sdkaction.Preview{Warnings: []string{"not for a retired caller"}}, nil
 	}
-	got, err := r.hub.Preview(windows.caller(1), pipelineGuardPlugin, r.request)
+	got, _, err := r.hub.Preview(windows.caller(1), pipelineGuardPlugin, r.request)
 	requirePipelineCode(t, err, "CANCELLED")
 	require.Zero(t, got)
 }
@@ -291,7 +338,7 @@ func TestPreviewRedactsPluginTextAndWithholdsSensitiveValues(t *testing.T) {
 				},
 			}
 			r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) { return raw, nil }
-			got, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
+			got, _, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
 			require.NoError(t, err)
 			require.NoError(t, got.Validate())
 			require.Len(t, got.Changes, 1)
@@ -319,6 +366,55 @@ func TestPreviewRedactsPluginTextAndWithholdsSensitiveValues(t *testing.T) {
 	}
 }
 
+func TestPreviewReservesSpaceForSensitiveWarning(t *testing.T) {
+	all := []string{"one", "two", "three", "four", "five", "six", "seven", "eight"}
+	for _, tc := range []struct {
+		name     string
+		warnings []string
+		keep     int
+		fill     bool
+	}{
+		{"count", all, sdkaction.MaxPreviewWarnings - 1, false},
+		{"bytes", []string{"one", strings.Repeat("w", 192)}, 1, true},
+		{"paths alone", nil, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := sdkaction.Preview{Warnings: tc.warnings, Blockers: []string{"The resource is locked."}}
+			if tc.fill {
+				// HTML escapes let the paths alone use the whole compact JSON budget.
+				for range 30 {
+					raw.Changes = append(raw.Changes, sdkaction.Change{
+						Path: "/" + strings.Repeat("<", 175), Op: sdkaction.ChangeReplace,
+					})
+				}
+				encoded, err := raw.MarshalJSON()
+				require.NoError(t, err)
+				room := sdkaction.MaxPreviewBytes - len(encoded)
+				raw.Changes[0].Path += strings.Repeat("<", room/6) + strings.Repeat("x", room%6)
+			}
+			require.NoError(t, raw.Validate())
+			got, err := redactPreview(raw, true)
+			require.NoError(t, err)
+			require.NoError(t, got.Validate())
+			require.Equal(t, raw.Blockers, got.Blockers)
+			require.Len(t, got.Warnings, tc.keep+1)
+			for i := range tc.keep {
+				require.Equal(t, tc.warnings[i], got.Warnings[i])
+			}
+			notice := got.Warnings[tc.keep]
+			require.Contains(t, notice, "Values are withheld")
+			if len(tc.warnings) > tc.keep {
+				require.Contains(t, notice, "warnings")
+				require.Equal(t, raw.Changes, got.Changes)
+			} else {
+				require.Contains(t, notice, "changes")
+				require.Equal(t, raw.Changes[:len(raw.Changes)-1], got.Changes)
+			}
+			require.Contains(t, notice, "omitted")
+		})
+	}
+}
+
 func TestPreviewRejectsInvalidRepliesBeforeAndAfterRedaction(t *testing.T) {
 	for name, answer := range map[string]sdkaction.Preview{
 		"too many changes": {Changes: make([]sdkaction.Change, sdkaction.MaxPreviewChanges+1)},
@@ -329,7 +425,7 @@ func TestPreviewRejectsInvalidRepliesBeforeAndAfterRedaction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newPreviewRig(t, nil)
 			r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) { return answer, nil }
-			got, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
+			got, _, err := r.hub.Preview(previewWindow(t), pipelineGuardPlugin, r.request)
 			requirePipelineCode(t, err, "INTERNAL")
 			require.Zero(t, got)
 		})

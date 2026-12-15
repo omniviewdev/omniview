@@ -11,11 +11,13 @@ import (
 )
 
 // ActionObservation is native continuity evidence for a type's advertised
-// actions. It contains neither descriptors nor execution authority.
+// actions. A preview also pins the exact request without retaining its values.
+// Neither a discovery nor a preview conveys execution authority.
 type ActionObservation struct {
-	registry *Registry
-	key      descriptorEvidenceKey
-	revision *descriptorEvidence
+	registry    *Registry
+	key         descriptorEvidenceKey
+	revision    *descriptorEvidence
+	requestHash string
 }
 
 type actionObservationContextKey struct{}
@@ -138,7 +140,7 @@ func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints
 	slot := read.slot
 	if sameDescriptorEvidence(slot.revision, fingerprints) {
 		slot.seen = now
-		return ActionObservation{registry: r, key: read.key, revision: slot.revision}, nil
+		return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
 	}
 	if slot.revision != read.revision {
 		return ActionObservation{}, errRegistryChanged
@@ -154,7 +156,7 @@ func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints
 		fingerprints[id] = evidence
 	}
 	slot.revision, slot.seen = &descriptorEvidence{byID: fingerprints}, now
-	return ActionObservation{registry: r, key: read.key, revision: slot.revision}, nil
+	return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
 }
 
 func sameDescriptorEvidence(revision *descriptorEvidence, next map[string]actionEvidence) bool {
@@ -206,7 +208,20 @@ func (o ActionObservation) checkAgainst(actual ActionObservation, id string) err
 	return nil
 }
 
-func (r *Registry) requiredObservation(ctx context.Context, key registryType, id string) (ActionObservation, error) {
+// History intentionally omits private parameters. For continuity we need every
+// parameter, so hash the SDK's canonical target (including incarnation), action
+// and tagged input under a separate, registry-private key. The observation's
+// descriptor fingerprint already covers the declaration.
+func (r *Registry) previewRequestHash(request resourcev2.ActionRequest) (string, error) {
+	request.ExpectedDescriptor = nil
+	encoded, err := request.MarshalJSON()
+	if err != nil {
+		return "", err
+	}
+	return r.previewKey().hash(encoded), nil
+}
+
+func (r *Registry) requiredObservation(ctx context.Context, key registryType, input *resourcev2.ActionRequest) (ActionObservation, error) {
 	approved, attached := ctx.Value(actionObservationContextKey{}).(ActionObservation)
 	if !attached {
 		return approved, nil
@@ -214,7 +229,13 @@ func (r *Registry) requiredObservation(ctx context.Context, key registryType, id
 	if approved.registry != r || approved.key != evidenceKey(key, approved.key.stamp) {
 		return ActionObservation{}, errRegistryChanged
 	}
-	return approved, approved.checkAgainst(approved, id)
+	if approved.requestHash != "" {
+		hash, err := r.previewRequestHash(*input)
+		if err != nil || hash != approved.requestHash {
+			return ActionObservation{}, errRegistryChanged
+		}
+	}
+	return approved, approved.checkAgainst(approved, input.Action)
 }
 
 func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {

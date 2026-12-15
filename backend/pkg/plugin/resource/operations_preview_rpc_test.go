@@ -9,8 +9,10 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 )
 
 const previewPlugin = "fixture-plugin"
@@ -20,10 +22,14 @@ type previewRPCProvider struct {
 	previews atomic.Int64
 	writes   atomic.Int64
 	changed  atomic.Bool
+	rejected atomic.Bool
 }
 
 func (p *previewRPCProvider) PreviewAction(context.Context, sdkresource.ActionRequest) (sdkaction.Preview, error) {
 	p.previews.Add(1)
+	if p.rejected.Load() {
+		return sdkaction.Preview{}, sdkresource.NewError("INVALID_REQUEST", "unexpected response result")
+	}
 	return sdkaction.Preview{
 		Changes: []sdkaction.Change{{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}},
 	}, nil
@@ -38,7 +44,7 @@ type previewRPCFixture struct {
 
 // Use the same counting interceptors and bufconn transport as BenchmarkInvokePrepared.
 // Discovery warms this caller's observation before we count the cost of a preview.
-func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bool) previewRPCFixture {
+func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bool, intercept ...grpc.UnaryServerInterceptor) previewRPCFixture {
 	tb.Helper()
 	const typ = "fixture-type"
 	catalog := canonicalTestCatalog(previewPlugin, typ)
@@ -64,7 +70,7 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 		server = p
 	}
 	wire := &actionBaselineWire{}
-	client := setupGRPCProviderWith(tb, server, grpc.UnaryInterceptor(wire.unary), grpc.StreamInterceptor(wire.stream))
+	client := setupGRPCProviderWith(tb, server, grpc.UnaryInterceptor(wire.unary), grpc.ChainUnaryInterceptor(intercept...), grpc.StreamInterceptor(wire.stream))
 	ctrl, _ := newTestControllerWithEmitter(tb)
 	registerMockPlugin(ctrl, previewPlugin, client)
 	route := sdkresource.AccessRoute{Connection: "fixture-connection"}
@@ -99,7 +105,7 @@ func TestPreviewRPCDispatch(t *testing.T) {
 			f := newPreviewRPCFixture(ctx, t, tc.trait, tc.declared)
 			f.provider.changed.Store(tc.changed)
 			mark := f.wire.since(actionBaselineCounts{})
-			got, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
+			got, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
 			require.Equal(t, actionBaselineCounts{actionBaselineUnary: tc.calls}, f.wire.since(mark))
 			require.Zero(t, f.provider.writes.Load())
 			if tc.code == "" {
@@ -114,12 +120,57 @@ func TestPreviewRPCDispatch(t *testing.T) {
 			if tc.changed {
 				// The rejected advertisement was retired, not replayed or reused.
 				mark = f.wire.since(actionBaselineCounts{})
-				_, err = f.ctrl.Preview(ctx, previewPlugin, f.request)
+				_, _, err = f.ctrl.Preview(ctx, previewPlugin, f.request)
 				require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 				require.Zero(t, f.wire.since(mark).dispatches())
 			}
 		})
 	}
+}
+
+func TestPreviewValueReplyMeansOutcomeUnknown(t *testing.T) {
+	ctx := invocation.HostContext(t.Context())
+	const privateReply = "private action result"
+	value, err := sdkresource.ToProtoValue(sdkresource.Value{Kind: "string", String: privateReply})
+	require.NoError(t, err)
+	f := newPreviewRPCFixture(ctx, t, true, true, func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if r, ok := req.(*resourcepb.Request); ok && r.GetAction().GetDryRun() {
+			// An incompatible plugin answers as if it ran the action.
+			return &resourcepb.Response{Version: sdkresource.WireVersion, Result: &resourcepb.Response_Value{Value: value}}, nil
+		}
+		return handler(ctx, req)
+	})
+	sink, logger := recordingLogger()
+	f.ctrl.logger = logger
+	mark := f.wire.since(actionBaselineCounts{})
+	got, evidence, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
+	require.Zero(t, got)
+	require.Zero(t, evidence)
+	require.Equal(t, "ACTIVITY_OBSERVATION_LOST", requireAppError(t, err).Code)
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	require.ErrorAs(t, err, &unknown)
+	require.True(t, unknown.ActionOutcomeUnknown())
+	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 1}, f.wire.since(mark))
+	records := sink.Records()
+	require.Len(t, records, 1)
+	require.Equal(t, logging.LevelWarn, records[0].Level)
+	text := recordText(records[0])
+	require.Contains(t, text, previewPlugin)
+	require.NotContains(t, text, privateReply)
+	require.NotContains(t, text, actionBaselineReason)
+}
+
+func TestPreviewProviderSentenceCannotClaimAnUnknownOutcome(t *testing.T) {
+	ctx := invocation.HostContext(t.Context())
+	f := newPreviewRPCFixture(ctx, t, true, true)
+	sink, logger := recordingLogger()
+	f.ctrl.logger = logger
+	f.provider.rejected.Store(true)
+	_, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	require.NotErrorAs(t, err, &unknown)
+	require.Empty(t, sink.Records())
 }
 
 func BenchmarkPreview(b *testing.B) {
@@ -128,7 +179,7 @@ func BenchmarkPreview(b *testing.B) {
 	mark := f.wire.since(actionBaselineCounts{})
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := f.ctrl.Preview(ctx, previewPlugin, f.request); err != nil {
+		if _, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request); err != nil {
 			b.Fatal(err)
 		}
 	}

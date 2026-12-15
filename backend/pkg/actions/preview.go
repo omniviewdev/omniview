@@ -2,11 +2,13 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -15,37 +17,45 @@ const actionPreviewDeadline = 30 * time.Second
 
 // Preview asks what a finite action would change. It is a native call, not a
 // run: no approval, operation ID, activity, journal entry or stream handle.
-// Blockers are part of the answer, not a failure to obtain it.
-func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, error) {
+// Blockers are part of the answer, not a failure to obtain it. Bind the
+// observation to a later run with WithActionObservation to require the same
+// advertisement, target and parameters before asking for consent.
+func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
 	ctx, span := h.startPreview(ctx)
 	ctx, err := h.host.Admit(ctx, "resource.ActionPreview", actionTarget(pluginID, input))
 	defer func() { endActionStage(span, err) }()
 	if err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
-	preview, err := h.previewAdmitted(ctx, pluginID, input)
+	preview, observation, err := h.previewAdmitted(ctx, pluginID, input)
 	h.host.Finish(ctx, &err)
 	if err != nil {
-		return sdkaction.Preview{}, err
+		if actionOutcomeUnknown(err) {
+			request, _ := invocation.FromContext(ctx)
+			problem := actionObservationLostEvent(request.ID()).Error
+			problem.Err = err
+			err = problem
+		}
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
-	return preview, nil
+	return preview, observation, nil
 }
 
-func (h *Hub) previewAdmitted(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, error) {
+func (h *Hub) previewAdmitted(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
 	if err := requireRuledCaller(ctx); err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	release, err := h.runs.reserveGrant(ctx)
 	if err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	defer release()
 	if h.runs.Blocked(pluginID) {
-		return sdkaction.Preview{}, unavailableAction()
+		return sdkaction.Preview{}, ActionObservation{}, unavailableAction()
 	}
 	action, cleanup, err := h.resolve(ctx, pluginID, input, new(false))
 	if err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	defer cleanup()
 	return h.previewResolved(action.Context, pluginID, &action)
@@ -57,27 +67,36 @@ type preparedActionPreviewer interface {
 
 // previewResolved stays inside the caller's admission and uses its exact
 // source, descriptor and catalog pin. Neither dispatch path can call Action.
-func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *preparedAction) (sdkaction.Preview, error) {
+func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *preparedAction) (sdkaction.Preview, ActionObservation, error) {
 	provider, ok := action.source.Provider.(resourcev2.ActionPreviewer)
 	if !ok || !action.ActionPreview || action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
-		return sdkaction.Preview{}, actionRegistryUnsupported()
+		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
 	}
 	prepared, remote := provider.(preparedActionPreviewer)
 	if remote && !action.PreparedActions {
-		return sdkaction.Preview{}, actionRegistryUnsupported()
+		return sdkaction.Preview{}, ActionObservation{}, actionRegistryUnsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, min(actionPreviewDeadline, action.deadline()))
 	defer cancel()
 	// The SDK server enforces the pin on the wire. For an ordinary native
 	// provider, validateActionDispatch rechecks its local declaration here.
 	if err := h.validateActionDispatch(ctx, pluginID, *action, remote); err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
+	observation := action.observation
+	hash, err := h.registry.previewRequestHash(action.Request)
+	if err != nil {
+		return sdkaction.Preview{}, ActionObservation{}, err
+	}
+	observation.requestHash = hash
 	sensitive := action.Type.History != nil && action.Type.History.Sensitive
 	var preview sdkaction.Preview
-	var err error
 	if remote {
 		preview, err = prepared.PreviewActionPrepared(ctx, action.Request, action.Type)
+		if err != nil && unexpectedPreviewResult(err) {
+			h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
+			return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
+		}
 	} else {
 		preview, err = provider.PreviewAction(ctx, action.Request)
 	}
@@ -85,18 +104,30 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 		action.Invalidate()
 	}
 	if verifyErr := action.Verify(ctx); verifyErr != nil {
-		return sdkaction.Preview{}, verifyErr
+		return sdkaction.Preview{}, ActionObservation{}, verifyErr
 	}
 	if err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	if err = invocation.Recheck(ctx); err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
-		return sdkaction.Preview{}, err
+		return sdkaction.Preview{}, ActionObservation{}, err
 	}
-	return redactPreview(preview, sensitive)
+	preview, err = redactPreview(preview, sensitive)
+	if err != nil {
+		return sdkaction.Preview{}, ActionObservation{}, err
+	}
+	return preview, observation, nil
+}
+
+// SDK v0.46.1 reports a VALUE in place of preview_json (and any other
+// unexpected response arm) as this local decoder failure. A provider's
+// INVALID_REQUEST, even with identical text, carries a gRPC status in Err.
+func unexpectedPreviewResult(err error) bool {
+	var reply *resourcev2.ResourceOperationError
+	return errors.As(err, &reply) && reply.Err == nil && reply.Code == "INVALID_REQUEST" && reply.Message == "unexpected response result"
 }
 
 // Bound the provider's answer before touching its text, then validate the
@@ -124,10 +155,44 @@ func redactPreview(preview sdkaction.Preview, sensitive bool) (sdkaction.Preview
 		}
 	}
 	if sensitive {
-		preview.Warnings = append(preview.Warnings, "Values are withheld for this sensitive resource type.")
+		return withSensitiveWarning(preview)
 	}
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
 	return preview, nil
+}
+
+// Keep the host notice inside both SDK budgets. Drop trailing warnings first.
+// Escaped paths alone can fill the byte budget. Never remove a blocker.
+func withSensitiveWarning(preview sdkaction.Preview) (sdkaction.Preview, error) {
+	const notice = "Values are withheld for this sensitive resource type."
+	n := len(preview.Warnings)
+	keep := min(n, sdkaction.MaxPreviewWarnings-1)
+	preview.Warnings = append(preview.Warnings[:keep], notice)
+	if keep < n {
+		preview.Warnings[keep] = notice + " Some warnings were omitted."
+	}
+	for {
+		err := resourcev2.ValidateActionPreview(preview)
+		if err == nil {
+			return preview, nil
+		}
+		switch {
+		case !errors.Is(err, sdkaction.ErrLimit):
+			return sdkaction.Preview{}, err
+		case keep > 0:
+			keep--
+			preview.Warnings = preview.Warnings[:keep+1]
+			preview.Warnings[keep] = notice + " Some warnings were omitted."
+		case len(preview.Changes) > 0:
+			preview.Changes = preview.Changes[:len(preview.Changes)-1]
+			preview.Warnings[0] = notice + " Some changes were omitted."
+			if n > 0 {
+				preview.Warnings[0] = notice + " Some warnings and changes were omitted."
+			}
+		default:
+			return sdkaction.Preview{}, err
+		}
+	}
 }

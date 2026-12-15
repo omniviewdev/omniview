@@ -157,6 +157,7 @@ type Registry struct {
 	loading      int
 	version      uint64
 	now          func() time.Time
+	previewKey   func() *runParamsHasher
 }
 
 func NewRegistry() *Registry {
@@ -169,6 +170,7 @@ func NewRegistry() *Registry {
 		loading:      0,
 		version:      0,
 		now:          time.Now,
+		previewKey:   sync.OnceValue(newRunParamsHasher),
 	}
 }
 
@@ -312,7 +314,7 @@ func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, in
 func (r *Registry) resolve(ctx context.Context, source Source, provider resourcev2.ActionCatalog, plugin string, input resourcev2.ActionRequest, stream, auto bool) (Plan, error) {
 	typ, authority := registryTypeIdentity(input)
 	key := actionRegistryKey(ctx, plugin, input.Route, typ)
-	approved, err := r.requiredObservation(ctx, key, input.Action)
+	approved, err := r.requiredObservation(ctx, key, &input)
 	if err != nil {
 		return Plan{}, err
 	}

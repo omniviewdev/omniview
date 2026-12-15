@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -421,7 +422,7 @@ func (h diagnosticHost) Acquire(ctx context.Context, plugin string, route resour
 	return source, func() {}, nil
 }
 
-func (diagnosticHost) Log(context.Context, string, ...any) {}
+func (diagnosticHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
 func newDiagnosticHub(t *testing.T, stream diagnosticStream) *Hub {
 	t.Helper()

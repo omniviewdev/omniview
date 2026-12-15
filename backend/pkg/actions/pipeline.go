@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -20,7 +21,7 @@ type Host interface {
 	Admit(context.Context, string, invocation.Target) (context.Context, error)
 	Finish(context.Context, *error)
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
-	Log(context.Context, string, ...any)
+	Log(context.Context, logging.Level, string, ...logging.Field)
 }
 
 // Hub owns resource action admission, execution and run observation.
@@ -406,11 +407,15 @@ func (unobservedOutcomeError) ActionOutcomeUnknown() bool { return true }
 // but the host cannot establish its outcome.
 func MarkOutcomeUnknown(err error) error { return unobservedOutcomeError{error: err} }
 
+func actionOutcomeUnknown(err error) bool {
+	var unknown interface{ ActionOutcomeUnknown() bool }
+	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
+}
+
 // Legacy servers use the same reset code for admission and for a catalog fence
 // after the action ran. Once dispatched, the host cannot distinguish those cases.
 func nativeActionFailureEvent(err error, requestID string, legacyRemote bool) ActionEventDTO {
-	var unknown interface{ ActionOutcomeUnknown() bool }
-	if errors.As(err, &unknown) && unknown.ActionOutcomeUnknown() {
+	if actionOutcomeUnknown(err) {
 		return unobservedActionEvent(err, requestID)
 	}
 	var reply *resourcev2.ResourceOperationError
