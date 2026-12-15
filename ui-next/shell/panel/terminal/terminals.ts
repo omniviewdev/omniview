@@ -12,7 +12,6 @@ import { createCloseGuard } from './closeGuard';
 import type { EngineLoader } from './engine';
 import type { TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalRestart, TerminalTarget } from './feed';
 import { createFinishedNotices } from './finishedNotice';
-import { keyOf } from './keys';
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
 import { createBellMarks, type BellMarks } from './bells';
 import { createPasteGuard } from './pasteGuard';
@@ -417,8 +416,8 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         stop();
       };
     },
-    takeKeys: () => registerChordRoute(window, 'terminal-clear', (event, { platform, target }) => {
-      if (keyOf(event, platform, false) === 'clear' && clearScreenIn(target)) {
+    takeKeys: () => registerChordRoute(window, 'terminal-clear', (event, { keymap, target }) => {
+      if (keymap.route('terminal-clear', event) !== undefined && clearScreenIn(target)) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }

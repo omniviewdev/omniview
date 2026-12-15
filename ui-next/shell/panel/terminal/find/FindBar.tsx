@@ -1,7 +1,7 @@
 import { IconButton, RovingGroup, SearchField, tip, type IconName } from '@omniviewdev/kit';
 import type { KeyboardEvent, Ref } from 'react';
 import type { Platform } from '../../../core/chords';
-import { chordText } from '../../../palette/words';
+import { chordGlyphs } from '../../../core/keymap/glyphs';
 import type { FindState } from '../engine';
 import styles from './FindBar.module.css';
 import { barKeyOf, countText, FIND_FLAGS, type FindFlag, type FindInput } from './findModel';
@@ -90,7 +90,7 @@ export function FindBar({ input, valid, unavailable, result, platform, onQuery, 
           icon="chevron-up"
           label="Previous match"
           variant="ghost"
-          {...tip(`Previous match\n${chordText('Shift+Enter', platform)}`)}
+          {...tip(`Previous match\n${chordGlyphs('Shift+Enter', platform)}`)}
           onClick={() => {
             onStep('previous');
           }}
@@ -99,12 +99,12 @@ export function FindBar({ input, valid, unavailable, result, platform, onQuery, 
           icon="chevron-down"
           label="Next match"
           variant="ghost"
-          {...tip(`Next match\n${chordText('Enter', platform)}`)}
+          {...tip(`Next match\n${chordGlyphs('Enter', platform)}`)}
           onClick={() => {
             onStep('next');
           }}
         />
-        <IconButton icon="close" label="Close find" variant="ghost" {...tip(`Close find\n${chordText('Escape', platform)}`)} onClick={onClose} />
+        <IconButton icon="close" label="Close find" variant="ghost" {...tip(`Close find\n${chordGlyphs('Escape', platform)}`)} onClick={onClose} />
       </RovingGroup>
     </div>
   );

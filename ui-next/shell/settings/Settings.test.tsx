@@ -158,8 +158,9 @@ describe('the gear', () => {
   it('says its chord to assistive technology and in its tip, written for the platform', () => {
     mount();
     const gear = screen.getByRole('button', { name: 'Settings' });
-    expect(gear).toHaveAttribute('aria-keyshortcuts', 'Meta+,');
-    expect(gear.getAttribute('data-ov-tip')).toBe('Settings\n⌘,');
+    // A tab of a browser has no Command+, to give: Settings is the chord that works there, and the gear says that one.
+    expect(gear).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+,');
+    expect(gear.getAttribute('data-ov-tip')).toBe('Settings\n⌃⌥,');
     expect(gear).toHaveAttribute('aria-haspopup', 'dialog');
   });
 });

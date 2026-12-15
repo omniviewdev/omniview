@@ -1,7 +1,5 @@
 import { Icon, tip } from '@omniviewdev/kit';
-import { useState } from 'react';
-import { platformOf } from '../core/chords';
-import { settingsChordKeys, settingsChordText } from './chords';
+import { useCommandChord } from '../chords/useKeymap';
 import { useSettings } from './context';
 import styles from './Gear.module.css';
 
@@ -12,17 +10,16 @@ import styles from './Gear.module.css';
  */
 export function Gear() {
   const control = useSettings();
-  const [platform] = useState(() => platformOf(navigator));
-  const chord = settingsChordText(platform);
+  const chord = useCommandChord('host.settings.open');
   return (
     <button
       type="button"
       className={styles.gear}
       aria-label="Settings"
       aria-haspopup={control.mode === 'sheet' ? 'dialog' : undefined}
-      aria-keyshortcuts={settingsChordKeys(platform)}
+      aria-keyshortcuts={chord?.keys}
       data-shell-part="settings"
-      {...tip(`Settings\n${chord}`)}
+      {...tip(chord === undefined ? 'Settings' : `Settings\n${chord.text}`)}
       onClick={(event) => {
         event.currentTarget.focus({ preventScroll: true });
         control.open();

@@ -3,4 +3,4 @@ export { createReaderSession } from './readerSession';
 export type { ReaderSession } from './readerSession';
 export { useAccessibleView } from './useAccessibleView';
 export type { AccessibleView, UseAccessibleViewOptions } from './useAccessibleView';
-export { ACCESSIBLE_VIEW_CHORD, ACCESSIBLE_VIEW_COMMAND, accessibleViewChordText, accessibleViewWords } from './words';
+export { ACCESSIBLE_VIEW_CHORD, ACCESSIBLE_VIEW_COMMAND, accessibleViewWords } from './words';

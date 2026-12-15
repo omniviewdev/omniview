@@ -148,6 +148,8 @@ export type Candidate = TextMatchFields & {
   readonly unavailable?: string | true | undefined;
   /** The chord the command is bound to, as the host's keymap says it. The model never invents one (A9). */
   readonly shortcut?: string | undefined;
+  /** A chord the command's owner suggests and the person has not accepted: it does nothing until `accept` runs, which the person asks for with Accept. */
+  readonly suggestion?: Suggestion | undefined;
   /** Breaks a tie between equal scores, lowest first. Default: the candidate's place in the provider's list. */
   readonly order?: number | undefined;
 };
@@ -276,6 +278,7 @@ export type Row = {
   /** The step `→` and the row's `›` take inward (S69); absent for a row that cannot be searched inside, and for one that cannot open. */
   readonly into: Into | undefined;
   readonly shortcut: string | undefined;
+  readonly suggestion: Suggestion | undefined;
   /** `<noun>: <title>, <context>, <what the state says>`. */
   readonly name: string;
   /** The rank score of this row for the query, `0` for an unranked row. For tests and diagnostics: a view does not read it. */
@@ -429,6 +432,9 @@ export type ActivateResult =
   | { readonly status: 'refused'; readonly reason: 'none' | 'inert' | 'unavailable' | 'closed' | 'busy' | 'invalid'; readonly message: string };
 
 export type Focus = { readonly target: 'input'; readonly caret: 'start' | 'end' } | { readonly target: 'chip'; readonly index: number };
+
+/** A chord a command's owner suggests, in the SDK's notation, and the command that accepts it. */
+export type Suggestion = { readonly chord: string; readonly accept: CommandRef };
 
 export type KeyInput = ModifierEvent & {
   readonly key: string;

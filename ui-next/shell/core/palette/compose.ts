@@ -241,6 +241,7 @@ function recentSection(input: ComposeInput): Section | undefined {
         into: undefined,
         unavailable: undefined,
         shortcut: undefined,
+        suggestion: undefined,
         order: undefined,
       };
       rows.push(rowFor(cand, { section: RECENT, words: [], availability: () => availability, inert: false, score: 0 }));

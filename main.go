@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -62,6 +63,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/diskspace"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/processinfo"
 	"github.com/omniviewdev/omniview/internal/profiling"
@@ -535,6 +537,7 @@ func main() {
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
 			coresettings.LayoutDocument:               coresettings.GuardLayout(),
+			coresettings.KeymapBindings:               coresettings.GuardKeymap,
 		},
 		Logger: nil,
 	})
@@ -931,6 +934,8 @@ func main() {
 	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version)
 
 	// Create the bootstrap service that wraps startup/shutdown logic
+	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
+	var rebuildMenu atomic.Pointer[func(keymap.Bound)]
 	bootstrapSvc := &bootstrap.Service{
 		Log:                  log,
 		Settings:             coreSettings,
@@ -939,6 +944,11 @@ func main() {
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
 		GraphHistory:         graphIngest,
+		Keymap: func(bound keymap.Bound) {
+			if rebuild := rebuildMenu.Load(); rebuild != nil {
+				(*rebuild)(bound)
+			}
+		},
 	}
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
@@ -1231,11 +1241,13 @@ func main() {
 
 	// Install menus only after their backend window service is ready.
 	// Decision A18: packaged builds drop View > Reload (Cmd+R); a development instance keeps it.
-	menus.SetupAppMenu(app, mainWindow, func() {
+	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
+	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
 		if _, err := windowService.OpenSettings(""); err != nil {
 			log.Errorw(context.Background(), "failed to open settings", "error", err)
 		}
-	}, menus.AppMenuOptions{Reload: profile.Descriptor.Kind == "development"})
+	}, menus.AppMenuOptions{Reload: profile.Descriptor.Kind == "development"}, keymap.ParseBound(keyboardBindings))
+	rebuildMenu.Store(&rebuild)
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")

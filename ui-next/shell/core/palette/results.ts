@@ -3,7 +3,7 @@ import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
 import { keyFits, member, normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
-import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
+import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type Suggestion, type TabId, type Tone } from './types';
 
 // A provider's candidate becomes a row only through here (ch16 S63, S68). What a plugin hands over is not trusted: a candidate that is not valid data is dropped (and counted by the
 // caller), and what is kept is a frozen copy the plugin can no longer change, its route in canonical form and the argument of its command copied deep. A row is DATA: the label cut at
@@ -49,6 +49,7 @@ export type Cand = {
   /** The reason the row cannot open or run; absent when it can. */
   readonly unavailable: string | undefined;
   readonly shortcut: string | undefined;
+  readonly suggestion: Suggestion | undefined;
   readonly order: number | undefined;
 };
 
@@ -182,6 +183,10 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
   const aliases = optional(raw.aliases);
   const matchContext = typeof raw.matchContext === 'string' ? raw.matchContext : undefined;
   const shortcut = nonEmpty(raw.shortcut);
+  const offered = isObject(raw.suggestion) ? raw.suggestion : undefined;
+  const accept = readCommand(offered?.accept);
+  const chord = nonEmpty(offered?.chord);
+  const suggestion = kind === 'command' && accept !== undefined && chord !== undefined ? Object.freeze({ chord, accept }) : undefined;
   const metadata = openRef !== undefined && isObject(raw.resourceContext) ? raw.resourceContext : undefined;
   const kindLabel = nonEmpty(metadata?.kindLabel);
   const scope = optional(metadata?.scope);
@@ -212,6 +217,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     into: kind === 'command' || kind === 'tool' ? undefined : readInto(raw.into),
     unavailable: reason,
     shortcut,
+    suggestion,
     order: typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : undefined,
   });
 }
@@ -297,6 +303,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     // A row that cannot be entered is one a plugin that is failing or starting would answer nothing for (S65): only an available one opens inward.
     into: availability.state === 'available' ? cand.into : undefined,
     shortcut: cand.shortcut,
+    suggestion: cand.shortcut === undefined ? cand.suggestion : undefined,
     name: nameOf(cand.noun, cand.title, cand.context, availability),
     score: options.score,
   });
@@ -333,6 +340,7 @@ export function ownRow(fields: OwnRow): Row {
     inert: false,
     into: undefined,
     shortcut: undefined,
+    suggestion: undefined,
     // A source row says what the source is doing in its word (Searching…, Unavailable, Partial results), and the name says the same word: the state the model keeps for it is not what a person reads.
     name: fields.word === '' ? nameOf(NOUNS[fields.kind], fields.title, fields.context, fields.availability) : [`${NOUNS[fields.kind]}: ${fields.title}`, fields.context, fields.word].filter((part) => part !== '').join(', '),
     score: 0,

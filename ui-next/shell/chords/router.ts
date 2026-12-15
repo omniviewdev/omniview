@@ -1,11 +1,16 @@
 import { useEffectEvent, useLayoutEffect } from 'react';
 import { ignoresChord, platformOf, type Platform } from '../core/chords';
+import type { Keymap } from '../core/keymap/keymap';
 import { isNativeWindow } from '../core/native';
-import { blocksUnderModal, paletteChordOf } from '../palette/chords';
+import { keymapOf } from './bindings';
 
 // Keep the DOM phase as well as the priority. Terminal clear must beat the palette,
 // a panel session owns Close before the tab strip, and widgets get the last word
 // before the shell's bubbling commands. Registration order has no meaning.
+//
+// A route does not match a chord itself: it asks the window's keymap (`../core/keymap/keymap.ts`, `Keymap.route`) for the commands of its contexts and runs what it is told. There is no other
+// dispatcher and no other listener: one `keydown` listener for each phase, here. To make a host command bindable, give it a palette id (`plugins/host/palette.ts`); add a row to
+// `internal/keymap/defaults.json` only if it has a default chord, and a route here only if it needs a phase of its own.
 const PHASE = {
   'terminal-clear': 'window-capture',
   settings: 'window-capture',
@@ -26,6 +31,8 @@ export type ChordContext = {
   readonly platform: Platform;
   readonly nativeWindow: boolean;
   readonly target: Element | null;
+  /** The window's keymap now: the defaults and what the person chose. */
+  readonly keymap: Keymap;
 };
 type Handler = (event: KeyboardEvent, context: ChordContext) => void;
 type Registration = { readonly handle: Handler; readonly open: (() => boolean) | undefined };
@@ -147,7 +154,8 @@ function createRouter(scope: Window): Register {
 
       const platform = platformOf(scope.navigator);
       const nativeWindow = isNativeWindow(scope);
-      const context = { target, platform, nativeWindow };
+      const keymap = keymapOf(scope);
+      const context = { target, platform, nativeWindow, keymap };
       for (const name of ordered) {
         if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape')) {
           continue;
@@ -162,7 +170,7 @@ function createRouter(scope: Window): Register {
       // Settings and Search claim the browser default for their old tab/panel
       // chords. The native New Terminal accelerator and dialog-local keys stay free.
       if ((modal === 'settings' || modal === 'palette') &&
-          (blocksUnderModal(event, platform, nativeWindow) || (modal === 'settings' && paletteChordOf(event, platform) !== undefined))) {
+          (keymap.blocks(event) || (modal === 'settings' && keymap.route('palette', event) !== undefined))) {
         event.preventDefault();
       }
     };

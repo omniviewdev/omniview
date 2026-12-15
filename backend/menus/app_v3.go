@@ -2,8 +2,11 @@ package menus
 
 import (
 	"runtime"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/internal/keymap"
 )
 
 // EventCommand is the event of an item that runs a command of the new shell. Its data is the id of a host command
@@ -50,36 +53,34 @@ type emitter interface {
 	Emit(name string, data ...any) bool
 }
 
-// commandRow is an item that runs a command of the new shell. An empty accelerator binds nothing and leaves the key to
-// the page: the chord depends on what has the focus (Cmd+K clears a terminal that has it) or a terminal keeps it
-// (Ctrl+Tab).
+// commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
+// chord: what the menu binds or draws for the command is the keymap's (internal/keymap/defaults.json and what a person
+// chose), so that a chord is never written twice. A command whose default row binds nothing here leaves the key to the
+// page: the chord depends on what has the focus (Cmd+K clears a terminal that has it) or a terminal keeps it (Ctrl+Tab).
 type commandRow struct {
 	label  string
-	mac    string // accelerator on macOS
-	other  string // accelerator on Windows and Linux
-	shown  string // chord the page binds; Windows draws it as text where other is empty (its menu shows what follows a tab without binding it, which macOS and GTK cannot)
 	id     string // host command the item runs
 	legacy string // event the old shell listens to for the same action
 }
 
 func fileCommands() []commandRow {
 	return []commandRow{
-		{label: "Close Tab", mac: "", other: "", shown: "Ctrl+W", id: "host.tab.close", legacy: ""},
-		{label: "Reopen Closed Tab", mac: "Cmd+Shift+T", other: "", shown: "Ctrl+Alt+Shift+T", id: "host.tab.reopen", legacy: ""},
+		{label: "Close Tab", id: "host.tab.close", legacy: ""},
+		{label: "Reopen Closed Tab", id: "host.tab.reopen", legacy: ""},
 	}
 }
 
 // viewCommands: Cmd+Shift+T is Reopen Closed Tab, so New Terminal takes Ctrl+Shift+` on macOS. Wails cannot match the
 // backtick key on Windows and Linux (keys_windows.go names it OEM_3): there New Terminal stays Ctrl+Shift+T, and the
-// page reopens with Ctrl+Alt+Shift+T.
+// page reopens with Ctrl+Alt+Shift+T. The rows of the defaults say so.
 func viewCommands() []commandRow {
 	return []commandRow{
-		{label: "Search…", mac: "", other: "", shown: "Ctrl+K", id: "host.search", legacy: ""},
-		{label: "Toggle Panel", mac: "Cmd+J", other: "", shown: "Ctrl+J", id: "host.panel.toggle", legacy: EventBottomDrawerMinimize},
-		{label: "Toggle Maximized Panel", mac: "Cmd+Shift+J", other: "Ctrl+Alt+Shift+J", shown: "", id: "host.panel.maximize", legacy: ""},
-		{label: "New Terminal", mac: "Ctrl+Shift+`", other: "Ctrl+Shift+T", shown: "", id: "host.terminal.new", legacy: EventTerminalCreate},
-		{label: "Next Tab", mac: "Cmd+Shift+]", other: "", shown: "Ctrl+Tab", id: "host.tab.next", legacy: ""},
-		{label: "Previous Tab", mac: "Cmd+Shift+[", other: "", shown: "Ctrl+Shift+Tab", id: "host.tab.previous", legacy: ""},
+		{label: "Search…", id: "host.search", legacy: ""},
+		{label: "Toggle Panel", id: "host.panel.toggle", legacy: EventBottomDrawerMinimize},
+		{label: "Toggle Maximized Panel", id: "host.panel.maximize", legacy: ""},
+		{label: "New Terminal", id: "host.terminal.new", legacy: EventTerminalCreate},
+		{label: "Next Tab", id: "host.tab.next", legacy: ""},
+		{label: "Previous Tab", id: "host.tab.previous", legacy: ""},
 	}
 }
 
@@ -93,34 +94,106 @@ func commandClick(row commandRow, events emitter) func(*application.Context) {
 	}
 }
 
-// addCommands adds an item for each row, with the accelerator goos gives it.
-func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string) {
+// acceleratorModifiers are the modifiers of the SDK's chord notation as Wails writes them in an accelerator.
+var acceleratorModifiers = map[string]string{"Mod": "CmdOrCtrl", "Control": "Ctrl", "Alt": "Alt", "Shift": "Shift", "Meta": "Super"}
+
+// textModifiers are the same for a label that draws the chord after a tab, on Windows.
+var textModifiers = map[string]string{"Mod": "Ctrl", "Control": "Ctrl", "Alt": "Alt", "Shift": "Shift", "Meta": "Meta"}
+
+// keyName writes a key of the SDK's notation as Wails writes it: an arrow is Left, Right, Up or Down. Wails reads the
+// case of a named key itself.
+func keyName(key string) string {
+	if direction, ok := strings.CutPrefix(key, "Arrow"); ok {
+		return direction
+	}
+	return key
+}
+
+// join writes a chord of the SDK's notation with the modifiers of a table.
+func join(chord string, modifiers map[string]string) string {
+	parts := strings.Split(chord, "+")
+	last := len(parts) - 1
+	written := make([]string, 0, len(parts))
+	for _, part := range parts[:last] {
+		written = append(written, modifiers[part])
+	}
+	return strings.Join(append(written, keyName(parts[last])), "+")
+}
+
+// acceleratorOf writes a chord as the accelerator Wails takes.
+func acceleratorOf(chord string) string {
+	return join(chord, acceleratorModifiers)
+}
+
+// textOf writes a chord as the text that follows a label.
+func textOf(chord string) string {
+	return join(chord, textModifiers)
+}
+
+// bind gives an item the accelerator the keymap binds for the command on this system, if it binds one.
+func bind(item *application.MenuItem, keys keymap.Keymap, command, goos string) {
+	if mode, chord := keys.Menu(command, goos); mode == keymap.Accelerator {
+		item.SetAccelerator(acceleratorOf(chord))
+	}
+}
+
+// addCommands adds an item for each row, with what the keymap gives it on goos: an accelerator, the chord drawn as text
+// where the menu cannot bind it (Windows shows what follows a tab without binding it, which macOS and GTK cannot), or nothing.
+func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, keys keymap.Keymap) {
 	for _, row := range rows {
-		label, accelerator := row.label, row.other
-		switch {
-		case goos == darwin:
-			accelerator = row.mac
-		case goos == "windows" && accelerator == "":
-			label += "\t" + row.shown
+		mode, chord := keys.Menu(row.id, goos)
+		label := row.label
+		if mode == keymap.Text {
+			label += "\t" + textOf(chord)
 		}
 
 		item := menu.Add(label).OnClick(commandClick(row, events))
-		if accelerator != "" {
-			item.SetAccelerator(accelerator)
+		if mode == keymap.Accelerator {
+			item.SetAccelerator(acceleratorOf(chord))
 		}
 	}
+}
+
+// addSettings adds the Settings… item, which opens the Settings window.
+func addSettings(menu *application.Menu, keys keymap.Keymap, goos string, openSettings func()) {
+	item := menu.Add("Settings…").OnClick(func(_ *application.Context) {
+		go openSettings()
+	})
+	bind(item, keys, "host.settings.open", goos)
 }
 
 // SetupAppMenu creates and sets the application menu for Wails v3.
 // It mirrors the v2 menu structure from GetMenus/CreateViewMenu but uses
 // the v3 menu builder API. The menu is shared by every window; reload items
-// act on the focused window and fall back to mainWindow.
+// act on the focused window and fall back to mainWindow. Its accelerators are the keymap's: the defaults and
+// what a person bound. The function it returns builds the menu again for the bindings a person has now, and
+// sets it as the application's.
 func SetupAppMenu(
 	app *application.App,
 	mainWindow *application.WebviewWindow,
 	openSettings func(),
 	options AppMenuOptions,
-) {
+	bound keymap.Bound,
+) func(keymap.Bound) {
+	build := func(bound keymap.Bound) *application.Menu {
+		return buildAppMenu(app, mainWindow, openSettings, options, keymap.New(bound))
+	}
+	app.Menu.Set(build(bound))
+	return func(next keymap.Bound) {
+		menu := build(next)
+		application.InvokeSync(func() {
+			app.Menu.Set(menu)
+		})
+	}
+}
+
+func buildAppMenu(
+	app *application.App,
+	mainWindow *application.WebviewWindow,
+	openSettings func(),
+	options AppMenuOptions,
+	keys keymap.Keymap,
+) *application.Menu {
 	menu := app.NewMenu()
 	focusedWindow := func() application.Window {
 		if current := app.Window.Current(); current != nil {
@@ -142,37 +215,31 @@ func SetupAppMenu(
 			app.Menu.ShowAbout()
 		})
 		aboutMenu.AddSeparator()
-		aboutMenu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
-			go openSettings()
-		})
+		addSettings(aboutMenu, keys, runtime.GOOS, openSettings)
 		appMenu.Prepend(aboutMenu)
-		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() })
+		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() }, keys)
 		menu.AddRole(application.EditMenu)
 		menu.AddRole(application.WindowMenu)
 	}
 	if runtime.GOOS != darwin {
 		fileMenu := menu.AddSubmenu("File")
-		fileMenu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
-			go openSettings()
-		})
-		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS)
+		addSettings(fileMenu, keys, runtime.GOOS, openSettings)
+		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, keys)
 	}
 
-	addViewMenu(menu, app, focusedWindow, options.Reload)
-
-	app.Menu.Set(menu)
+	addViewMenu(menu, app, focusedWindow, options.Reload, keys)
+	return menu
 }
 
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.
 // macOS has no other menu item for the window: the Window role lacks one, and the
 // page owns Cmd+W (it closes a tab), so the window chord is Cmd+Shift+W.
-func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser) {
+func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser, keys keymap.Keymap) {
 	fileMenu := menu.AddSubmenu("File")
-	addCommands(fileMenu, fileCommands(), events, darwin)
+	addCommands(fileMenu, fileCommands(), events, darwin, keys)
 	fileMenu.AddSeparator()
-	fileMenu.Add("Close Window").
-		SetAccelerator("CmdOrCtrl+Shift+W").
-		OnClick(closeFocused(focused))
+	closeWindow := fileMenu.Add("Close Window").OnClick(closeFocused(focused))
+	bind(closeWindow, keys, "host.window.close", darwin)
 }
 
 // closeFocused returns the Close Window click handler. It calls Close on the
@@ -192,41 +259,32 @@ func addViewMenu(
 	app *application.App,
 	focusedWindow func() application.Window,
 	reload bool,
+	keys keymap.Keymap,
 ) {
 	viewMenu := menu.AddSubmenu("View")
 
-	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS)
+	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS, keys)
 	viewMenu.AddSeparator()
 
 	if reload {
-		viewMenu.Add("Reload").
-			SetAccelerator("CmdOrCtrl+R").
-			OnClick(func(_ *application.Context) {
-				focusedWindow().Reload()
-			})
+		bind(viewMenu.Add("Reload").OnClick(func(_ *application.Context) {
+			focusedWindow().Reload()
+		}), keys, "host.window.reload", runtime.GOOS)
 	}
 
-	viewMenu.Add("Force Reload").
-		SetAccelerator("CmdOrCtrl+Shift+F").
-		OnClick(func(_ *application.Context) {
-			focusedWindow().ForceReload()
-		})
+	bind(viewMenu.Add("Force Reload").OnClick(func(_ *application.Context) {
+		focusedWindow().ForceReload()
+	}), keys, "host.window.forceReload", runtime.GOOS)
 
 	// The new shell reads no text size yet, so these three do nothing in it.
 	viewMenu.AddSeparator()
-	viewMenu.Add("Zoom In").
-		SetAccelerator("CmdOrCtrl+Plus").
-		OnClick(func(_ *application.Context) {
-			focusedWindow().EmitEvent(EventZoomIn)
-		})
-	viewMenu.Add("Zoom Out").
-		SetAccelerator("CmdOrCtrl+-").
-		OnClick(func(_ *application.Context) {
-			focusedWindow().EmitEvent(EventZoomOut)
-		})
-	viewMenu.Add("Reset Zoom").
-		SetAccelerator("CmdOrCtrl+0").
-		OnClick(func(_ *application.Context) {
-			focusedWindow().EmitEvent(EventZoomReset)
-		})
+	bind(viewMenu.Add("Zoom In").OnClick(func(_ *application.Context) {
+		focusedWindow().EmitEvent(EventZoomIn)
+	}), keys, "host.view.zoomIn", runtime.GOOS)
+	bind(viewMenu.Add("Zoom Out").OnClick(func(_ *application.Context) {
+		focusedWindow().EmitEvent(EventZoomOut)
+	}), keys, "host.view.zoomOut", runtime.GOOS)
+	bind(viewMenu.Add("Reset Zoom").OnClick(func(_ *application.Context) {
+		focusedWindow().EmitEvent(EventZoomReset)
+	}), keys, "host.view.zoomReset", runtime.GOOS)
 }

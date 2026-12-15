@@ -1,11 +1,10 @@
 import { useChordRoute } from '../chords/router';
-import { settingsChordOf } from './chords';
 import type { SettingsControl } from './host';
 
-/** Command or Control comma (Control Alt comma in a browser) opens Settings. */
+/** The chord of `host.settings.open` (Command or Control comma, and Control Alt comma in a browser, unless a person chose another) opens Settings. */
 export function useSettingsChords(control: SettingsControl): void {
-  useChordRoute('settings', (event, { platform }) => {
-    if (settingsChordOf(event, platform) === undefined) {
+  useChordRoute('settings', (event, { keymap }) => {
+    if (keymap.route('settings', event) === undefined) {
       return;
     }
 
@@ -19,14 +18,8 @@ export function useSettingsChords(control: SettingsControl): void {
 
 /** The separate Settings window closes with Escape or Command/Control W. */
 export function useSettingsWindowChord(close: () => void, visible: boolean): void {
-  useChordRoute('settings-window', (event, { platform }) => {
-    if (event.altKey || event.shiftKey) {
-      return;
-    }
-
-    const primary = platform === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-    const escape = !event.ctrlKey && !event.metaKey && event.key === 'Escape';
-    if (!escape && !(primary && event.key.toLowerCase() === 'w')) {
+  useChordRoute('settings-window', (event, { keymap }) => {
+    if (keymap.route('settings-window', event) === undefined) {
       return;
     }
 

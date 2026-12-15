@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
-import { ACTION_SHORTCUTS_PAGE_ID, pageOfTarget } from './model/target';
+import { KEYMAP_PAGE_ID, pageOfTarget } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. The sheet itself (the adapter, the session, the parts it draws) is a chunk of the build that the
@@ -126,9 +126,9 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
       openSheet();
     };
 
-    // Action shortcuts use the originating workspace's live action context. Once a sheet is on
+    // The Keyboard page uses the originating workspace's live action context. Once a sheet is on
     // its way, another Settings request belongs to it, never to a second window.
-    if (wanted || openWindow === undefined || page === ACTION_SHORTCUTS_PAGE_ID) {
+    if (wanted || openWindow === undefined || page === KEYMAP_PAGE_ID) {
       sheet();
       return;
     }

@@ -1,7 +1,8 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { Platform } from '../core/chords';
+import { chordGlyphs } from '../core/keymap/glyphs';
+import { defaultKeymap, type Keymap } from '../core/keymap/keymap';
 import { closeSet, type CloseResult, type CloseScope, type TabId, type TabResult, type TabsStore } from '../core/tabs';
-import { tabChordText } from './words';
 
 // The commands of one tab, defined once: the tab's context menu (S55) and the palette list the same rows, with the same words, reasons and chord. Every row runs the tab model's own operation;
 // the reasons are the mock's (`shell-tabs.js` `menuItems`), and a reason is only said when the model would do nothing.
@@ -12,7 +13,7 @@ export type TabCommand = {
   readonly title: string;
   readonly icon: IconName;
   /** The chord the shell binds to it, written for the platform. Absent: none is bound. */
-  readonly shortcut?: string;
+  readonly shortcut?: string | undefined;
   /** Why it cannot run now. Absent: it can. */
   readonly unavailable?: string;
   /** What it runs on: the row picked from `choices`, when it has them. */
@@ -26,6 +27,8 @@ type Deps = {
   readonly platform: Platform;
   /** The app's own window, where Command W is the shell's; a browser tab keeps that for itself. */
   readonly native: boolean;
+  /** What the person's chords are. Absent: the defaults. */
+  readonly keymap?: Keymap | undefined;
   /** Opens a new tab right of the one named. Absent: the window has no new-tab control. */
   readonly onNewTab?: ((after?: TabId) => void) | undefined;
 };
@@ -57,7 +60,12 @@ export const TAB_PALETTE_COMMANDS = ['close', 'close-others', 'close-right', 'cl
 export type TabCommandId = 'new-right' | 'duplicate' | 'pin' | 'reload' | 'close' | 'close-others' | 'close-right' | 'close-left' | 'close-unpinned' | 'move-new' | 'move-to' | 'reopen' | 'next' | 'previous';
 
 /** The commands of the tab `id` (the menu's tab, or the one on screen for the palette), made from what is true now. */
-export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabId | null): Record<TabCommandId, TabCommand> {
+export function tabCommands({ tabs, platform, native, onNewTab, keymap = defaultKeymap(platform, native) }: Deps, id: TabId | null): Record<TabCommandId, TabCommand> {
+  const shortcutOf = (command: 'close' | 'reopen' | 'next' | 'previous'): string | undefined => {
+    const chord = keymap.chordOf(`host.tab.${command}`, { platform, native });
+    return chord === undefined ? undefined : chordGlyphs(chord, platform);
+  };
+
   const state = tabs.getSnapshot();
   const tab = id === null ? undefined : state.tabs[id];
   const at = id === null ? -1 : state.order.indexOf(id);
@@ -87,7 +95,7 @@ export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabI
     duplicate: { title: 'Duplicate tab', icon: 'copy', unavailable: none ?? (tab?.face.singleton ? `Only one ${tab.face.title} tab can exist` : undefined), run: () => tabs.duplicate(id ?? undefined) },
     pin: { title: tab?.flags.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin', unavailable: none, run: () => tabs.pin(id ?? undefined) },
     reload: { title: 'Reload tab', icon: 'refresh', unavailable: none, run: () => tabs.reload(id ?? undefined) },
-    close: { title: 'Close tab', icon: 'close', shortcut: tabChordText('close', platform, native), unavailable: none, run: () => tabs.close(id ?? undefined) },
+    close: { title: 'Close tab', icon: 'close', shortcut: shortcutOf('close'), unavailable: none, run: () => tabs.close(id ?? undefined) },
     'close-others': closing('others'),
     'close-right': closing('right'),
     'close-left': closing('left'),
@@ -100,8 +108,8 @@ export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabI
       choices: elsewhere.map(({ name, label }) => ({ id: name, title: label })),
       run: (name) => (windows === undefined || tab === undefined || name === undefined ? { status: 'noop' } : windows.moveTo(name, tab.id)),
     },
-    reopen: { title: 'Reopen closed tab', icon: 'undo', shortcut: tabChordText('reopen', platform, native), unavailable: reopen.ok ? undefined : reopen.message, run: () => tabs.reopen() },
-    next: { title: 'Next tab', icon: 'arrow-right', shortcut: tabChordText('next', platform, native), unavailable: others, run: () => tabs.next() },
-    previous: { title: 'Previous tab', icon: 'arrow-left', shortcut: tabChordText('previous', platform, native), unavailable: others, run: () => tabs.previous() },
+    reopen: { title: 'Reopen closed tab', icon: 'undo', shortcut: shortcutOf('reopen'), unavailable: reopen.ok ? undefined : reopen.message, run: () => tabs.reopen() },
+    next: { title: 'Next tab', icon: 'arrow-right', shortcut: shortcutOf('next'), unavailable: others, run: () => tabs.next() },
+    previous: { title: 'Previous tab', icon: 'arrow-left', shortcut: shortcutOf('previous'), unavailable: others, run: () => tabs.previous() },
   };
 }

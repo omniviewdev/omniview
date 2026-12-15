@@ -1,6 +1,6 @@
 import { Icon, IconButton, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
-import { platformOf } from '../core/chords';
+import { useCommandChord } from '../chords/useKeymap';
 import type { SessionId, SessionState, ToolId } from '../core/panel';
 import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
@@ -13,7 +13,7 @@ import { useActiveSession, useSessionIds, useSessionItem, useSessionMark, useToo
 import styles from './Header.module.css';
 import { useRenaming } from './renaming';
 import { SessionRename } from './SessionRename';
-import { closeChordText, sessionName, sessionTabId } from './words';
+import { sessionName, sessionTabId } from './words';
 
 /** What the lead slot draws while a session is not steady (ch16 S116): the loader while it starts, an info mark when it ended, the error mark when it failed. A running session shows its tool's glyph. */
 const STATE_GLYPHS: Readonly<Record<Exclude<SessionState, 'running'>, IconName>> = { starting: 'loader', ended: 'status-info', failed: 'status-error' };
@@ -183,6 +183,7 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
   };
 
   const say = useMaybeNotices()?.announcer.polite.announce;
+  const closeShortcut = useCommandChord('host.panel.session.close', { native: true })?.text;
   const close = (id: SessionId): boolean => {
     const closed = store.closeSession(id);
     if (closed.status === 'done' && closed.active === null) {
@@ -242,7 +243,7 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
         kind: 'action',
         id: 'close',
         label: 'Close session',
-        shortcut: closeChordText(platformOf(navigator)),
+        shortcut: closeShortcut,
         onSelect: () => {
           // The menu gave the focus back to the tab it opened on, which this takes away: the focus goes to the session on screen next, as a close from the keyboard hands it to the neighbour.
           if (close(key)) {

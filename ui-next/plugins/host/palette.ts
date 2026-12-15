@@ -1,8 +1,8 @@
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { ThemePreview } from '../../appearance';
 import {
+  ACCESSIBLE_VIEW_CHORD,
   ACCESSIBLE_VIEW_COMMAND,
-  accessibleViewChordText,
   createAnnouncer,
   createPaletteStore,
   NEW_TERMINAL,
@@ -10,18 +10,15 @@ import {
   SCREEN_READER_COMMAND,
   screenReaderSaid,
   seedChips,
-  settingsChordText,
   TAB_PALETTE_COMMANDS,
   tabCommands,
   TERMINAL_TOOL,
   TERMINAL_TOOL_ID,
-  toggleChordText,
   togglePanel,
   togglePanelMaximized,
   equaliseTool,
   focusSashOfActivePane,
   moveToPane,
-  maximizeChordText,
   type Contributions,
   type Description,
   type OpenPalette,
@@ -35,19 +32,20 @@ import {
   type PanelStore,
   type Route,
   type TabsStore,
-  WEB_SETTINGS_CHORD,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
-import { formatChord } from '../../shell/core/chords';
+import type { KeymapBindings } from '../../shell/chords/bindings';
+import { chordGlyphs } from '../../shell/core/keymap/glyphs';
+import { defaultKeymap, type Keymap } from '../../shell/core/keymap/keymap';
 import type { TabRoute } from '../../shell/core/tabs';
-import { ACTION_SHORTCUTS_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { readKeywords } from '../contract/sidebarKeywords';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ActionHost } from './actions/host';
-import { projectChords, type ActionChordBinding, type ActionChordBindings } from './actions/project/chords';
-import { findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
+import { actionChordKey, KEYMAP_PROBLEMS, projectChords, type AcceptedBinding } from './actions/project/chords';
+import { ACCEPT_PALETTE_ACTION, findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
 import { triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
@@ -56,7 +54,7 @@ import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
 import { allHostPages, openHostPage } from './hostPages';
-import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, slotsChordText, type SlotSwitch } from './slotSwitch';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
@@ -157,7 +155,8 @@ export type HostPaletteDeps = {
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
   /** The window's single catalog and runner for actions eligible in the foreground. */
   readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
-  readonly actionBindings?: Pick<ActionChordBindings, 'snapshot' | 'subscribe'> | undefined;
+  /** What a person chose for the keys (the host commands and the actions they accepted a chord for). Absent: the defaults, and no suggestion is offered. */
+  readonly bindings?: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'> | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -176,18 +175,16 @@ export type HostPalette = PaletteBindings & {
    * and so does `host.search`, which opens the palette and is the one command it never lists.
    */
   readonly run: (command: PaletteCommandRef) => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
+  /** The commands of the host a person can bind a chord to: every command the palette registers now, as the Keyboard page lists them. Commands a plugin contributes are not among them. */
+  readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
 };
 
 /** What the model calls the host's own sources, and the plugin it says owns them. */
 const OWN = { plugin: 'host', pluginName: 'Omniview' } as const;
 
 const UNSAVED = 'This tab has unsaved changes.';
-/** The app menu's Close Window. Only a Mac has it, and only a Mac is offered the command. */
-const CLOSE_WINDOW_CHORD = '⌘⇧W';
 const CHANGE_THEME = 'Change theme';
 const APPLY_THEME = 'host.appearance.applyTheme';
-/** A browser tab keeps Command or Control J for itself, so the shell also binds Control Option (Control Alt): that is the chord that works where the window is not the app's own, and the one said there. */
-const WEB_TOGGLE_CHORD = { mac: '⌃⌥J', other: 'Ctrl+Alt+J' } as const;
 /** The most distinct things the host says of one plugin's sidebar, whatever the plugin does next (`tell`). */
 const MAX_SAID = 8;
 
@@ -475,10 +472,11 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, actionBindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
-  const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
+  const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
+  const tabRows = tabCommands({ tabs, platform, native, keymap }, tabs.getSnapshot().active);
   const commands: HostCommand[] = TAB_PALETTE_COMMANDS.map((id) => ({
     id: `host.tab.${id}`,
     title: tabRows[id].title,
@@ -515,7 +513,6 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: 'Toggle maximized panel',
       context: 'Panel',
       icon: 'external-link',
-      shortcut: maximizeChordText(platform, native),
       run: () => {
         togglePanelMaximized(panel);
         return true;
@@ -526,7 +523,6 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: 'Toggle panel',
       context: 'Panel',
       icon: 'panel-bottom',
-      shortcut: native ? toggleChordText(platform) : WEB_TOGGLE_CHORD[platform],
       run: () => {
         togglePanel(panel);
         return true;
@@ -600,7 +596,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: ACCESSIBLE_VIEW_COMMAND,
       context: 'Panel',
       icon: TERMINAL_TOOL.icon,
-      shortcut: accessibleViewChordText(platform),
+      shortcut: chordGlyphs(ACCESSIBLE_VIEW_CHORD, platform),
       // The palette gives the keyboard back to where it was when it closes, so the view that takes the keyboard opens one task later, when the palette is gone (as Settings and the pane commands do).
       run: () => {
         setTimeout(terminalAccessibleView, 0);
@@ -615,7 +611,6 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: 'Settings',
       context: 'Window',
       icon: 'settings',
-      shortcut: native ? settingsChordText(platform) : WEB_SETTINGS_CHORD[platform],
       // The palette gives the focus back to where it was when it closes, and the sheet gives it back to what had it when it opened: opened now, that would be the palette's input. One task later the palette
       // is gone and the focus is where the person was, so the sheet remembers that.
       run: () => {
@@ -623,14 +618,14 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
         return true;
       },
     });
-    if (actionBindings !== undefined) {
+    if (bindings !== undefined) {
       commands.push({
-        id: 'host.settings.actionShortcuts',
-        title: 'Action Shortcuts',
+        id: 'host.settings.keymap',
+        title: 'Keyboard',
         context: 'Window',
         icon: 'settings',
         run: () => {
-          setTimeout(openSettings, 0, ACTION_SHORTCUTS_SETTINGS_TARGET);
+          setTimeout(openSettings, 0, KEYMAP_SETTINGS_TARGET);
           return true;
         },
       });
@@ -648,7 +643,6 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: slots.overlay.on ? HIDE_SLOTS : SHOW_SLOTS,
       context: 'Window',
       icon: 'layers',
-      shortcut: slotsChordText(platform),
       // The palette is a modal dialog while this runs: the window's live region is outside the accessibility tree until the palette is gone, so what the choice came to is said one task later (as the Terminal's screen reader command does).
       run: () => {
         const on = slots.overlay.toggle();
@@ -666,7 +660,6 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: 'Close window',
       context: 'Window',
       icon: 'close',
-      shortcut: CLOSE_WINDOW_CHORD,
       run: () => {
         onCloseWindow();
         return true;
@@ -690,7 +683,15 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
-  return commands;
+  // What each command says of its chord is the keymap's: the default's and what a person chose. A command with none says none.
+  return commands.map((command) => {
+    if (command.shortcut !== undefined) {
+      return command;
+    }
+
+    const chord = keymap.chordOf(command.id, { platform, native, menu: command.id === 'host.window.close' });
+    return chord === undefined ? command : { ...command, shortcut: chordGlyphs(chord, platform) };
+  });
 }
 
 /** Extension views can be switched to, but never offered as destinations. */
@@ -749,7 +750,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions, actionBindings } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions, bindings } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
@@ -821,6 +822,26 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
       return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome =>
         result.ok ? true : result.cancelled ? { keepOpen: true } : { ok: false, reason: result.reason });
+    }
+
+    if (command.id === ACCEPT_PALETTE_ACTION) {
+      const { arg } = command;
+      const state = store.getSnapshot();
+      if (actions === undefined || bindings === undefined || !state.open || !state.frameCurrent || state.picker !== undefined ||
+          !Array.isArray(arg) || arg.length !== 2 || typeof arg[0] !== 'string' || typeof arg[1] !== 'number') {
+        return ACTION_UNAVAILABLE;
+      }
+
+      const [plugin, ...chips] = state.chips;
+      const item = findPaletteAction(actions.active(), { plugin: plugin?.plugin ?? null, chips, scope: chips[0] ?? null, kind: state.kind }, arg[0]);
+      const suggestion = item?.descriptor.keybinding;
+      if (item === undefined || suggestion === undefined || suggestion === '' || actionReceipts.get(item) !== arg[1] || !actions.current(item)) {
+        return ACTION_UNAVAILABLE;
+      }
+
+      // An accepted chord is one click, and the palette stays open: the row then shows the chord it runs with.
+      return bindings.setAction(actionChordKey(item), suggestion, undefined).then((problem): PaletteCommandOutcome =>
+        problem === undefined ? { keepOpen: true } : { ok: false, reason: KEYMAP_PROBLEMS[problem] });
     }
 
     if (command.id === RUN_PALETTE_ACTION) {
@@ -923,7 +944,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   let actionRows: {
     revision: number;
     readonly items: readonly ActionItemV1[];
-    readonly bindings: readonly ActionChordBinding[] | undefined;
+    readonly bindings: readonly AcceptedBinding[] | undefined;
     readonly shortcuts: ReadonlyMap<ActionItemV1, string> | undefined;
     readonly scope: PaletteScope;
     readonly rows: readonly PaletteCandidate[];
@@ -946,8 +967,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         const revision = actions.snapshot();
         const previous = actionRows;
         const items = previous?.revision === revision ? previous.items : actions.active();
-        const bindings = actionBindings?.snapshot();
-        const bindingsChanged = previous?.items !== items || previous?.bindings !== bindings;
+        const accepted = bindings?.getSnapshot().actions;
+        const bindingsChanged = previous?.items !== items || previous?.bindings !== accepted;
         let currentRows: readonly PaletteCandidate[];
         if (previous === undefined || bindingsChanged || previous.scope.kind !== scope.kind ||
             previous.scope.plugin !== scope.plugin || previous.scope.chips.length !== scope.chips.length ||
@@ -960,14 +981,25 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
           let shortcuts = previous?.shortcuts;
           if (bindingsChanged) {
-            const accepted = bindings === undefined ? undefined : projectChords(items, bindings, platform);
-            shortcuts = accepted?.length
-              ? new Map(accepted.map(({ item, chord }) => [item, formatChord(chord, platform)] as const))
+            const held = accepted === undefined ? undefined : projectChords(items, accepted, platform);
+            shortcuts = held?.length
+              ? new Map(held.map(({ item, chord }) => [item, chordGlyphs(chord, platform)] as const))
               : undefined;
           }
 
-          currentRows = projectPalette(items, scope, actionReceipts, shortcuts);
-          actionRows = { revision, items, bindings, shortcuts, scope, rows: currentRows };
+          // A suggestion that the person has not accepted and that they could accept now is offered with Accept; it does nothing before that.
+          const suggestions = new Map<ActionItemV1, string>();
+          for (const item of bindings === undefined ? [] : items) {
+            const suggested = item.descriptor.keybinding;
+            if (suggested !== undefined && suggested !== '' && shortcuts?.has(item) !== true &&
+                accepted?.some((one) => actionChordKey(item).action === one.action && actionChordKey(item).pluginID === one.pluginID) !== true &&
+                bindings?.validateAction(actionChordKey(item), suggested) === undefined) {
+              suggestions.set(item, suggested);
+            }
+          }
+
+          currentRows = projectPalette(items, scope, actionReceipts, shortcuts, suggestions);
+          actionRows = { revision, items, bindings: accepted, shortcuts, scope, rows: currentRows };
         } else {
           previous.revision = revision;
           currentRows = previous.rows;
@@ -1148,7 +1180,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       }),
       nodes.subscribe(refresh),
       ...(actions === undefined ? [] : [actions.subscribe(refresh)]),
-      ...(actionBindings === undefined ? [] : [actionBindings.subscribe(refresh)]),
+      ...(bindings === undefined ? [] : [bindings.subscribe(refresh)]),
       ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
         refresh(); 
       })]),
@@ -1195,5 +1227,5 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     };
   };
 
-  return { store, announcer, opening, attach, run };
+  return { store, announcer, opening, attach, run, commands: () => commandsOf(deps, changeTheme).map(({ id, title }) => ({ id, title })) };
 }

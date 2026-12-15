@@ -102,6 +102,8 @@ export type PaletteStore = {
 
   /** `→`, or a row's `›`: search inside the row (the active one by default). */
   readonly enter: (id?: string, frameRevision?: number) => boolean;
+  /** Accept: runs the accept command of the suggestion a row shows (the active row by default). */
+  readonly accept: (id?: string, frameRevision?: number) => ActivateResult;
   readonly removeChip: (index: number) => boolean;
   readonly selectChip: (index: number) => boolean;
   /** Search everywhere: the chips go, the query stays. */
@@ -1167,6 +1169,21 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return { status: 'resolving', done };
   };
 
+  const accept: PaletteStore['accept'] = (id, frameRevision) =>
+    act((): ActivateResult => {
+      if (!canUseRows(frameRevision)) {
+        return { status: 'refused', reason: core.open && !core.composing ? 'inert' : 'none', message: 'There is nothing to accept.' };
+      }
+
+      const row = rowOf(id);
+      const suggestion = row?.suggestion;
+      if (row === undefined || suggestion === undefined || row.inert || row.availability.state === 'unavailable') {
+        return { status: 'refused', reason: 'invalid', message: 'There is nothing to accept.' };
+      }
+
+      return run(row, suggestion.accept);
+    });
+
   const activate: PaletteStore['activate'] = (id, how, frameRevision) =>
     act((): ActivateResult => {
       if (!canUseRows(frameRevision)) {
@@ -1375,7 +1392,13 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         move(input.key === 'PageDown' ? LIMITS.page : -LIMITS.page, { wrap: false, frameRevision: input.frameRevision });
         return { handled: true };
       case 'Enter':
-        return input.repeat === true ? { handled: true } : { handled: true, result: activate(undefined, input, input.frameRevision) };
+        if (input.repeat === true) {
+          return { handled: true };
+        }
+
+        return { handled: true, result: input.altKey === true && (input.metaKey === true || input.ctrlKey === true) && rowOf(undefined)?.suggestion !== undefined
+          ? accept(undefined, input.frameRevision)
+          : activate(undefined, input, input.frameRevision) };
       case 'ArrowRight':
         if (plain && input.repeat !== true && input.caret?.atEnd === true && enter(undefined, input.frameRevision)) {
           return { handled: true, focus: hands('input') };
@@ -1516,6 +1539,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     showResults,
 
     enter,
+    accept,
     removeChip,
     selectChip,
     clearChips,

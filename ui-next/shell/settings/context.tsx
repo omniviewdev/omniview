@@ -8,8 +8,8 @@ const SettingsContext = createContext<SettingsControl | null>(null);
 /** A native hide keeps Settings mounted, but a range gesture must not outlive its window. Sheets unmount on close. */
 export const SettingsWindowShown = createContext(true);
 
-/** The workspace contributes its shortcut editor. The standalone Settings window has no active workspace. */
-export const ActionShortcutSettingsContext = createContext<ReactElement | undefined>(undefined);
+/** The workspace contributes the Keyboard page. The standalone Settings window has no active workspace. */
+export const KeyboardSettingsContext = createContext<ReactElement | undefined>(undefined);
 
 export function SettingsProvider({ settings, children }: { readonly settings: SettingsControl | null; readonly children: ReactNode }) {
   return <SettingsContext value={settings}>{children}</SettingsContext>;

@@ -1,12 +1,11 @@
 import { useChordRoute } from '../chords/router';
-import { paletteChordOf } from './chords';
 import { usePalette } from './context';
 
 /** Command or Control K toggles Search, including from a text field. */
 export function usePaletteChords(): void {
   const { store, opening } = usePalette();
-  useChordRoute('palette', (event, { platform }) => {
-    if (paletteChordOf(event, platform) === undefined) {
+  useChordRoute('palette', (event, { keymap }) => {
+    if (keymap.route('palette', event, { open: store.getSnapshot().open }) === undefined) {
       return;
     }
 

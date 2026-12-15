@@ -1,5 +1,5 @@
 import { useChordRoute } from '../../shell/chords/router';
-import { slotsAnnouncement, slotsChordOf, type SlotSwitch } from './slotSwitch';
+import { slotsAnnouncement, type SlotSwitch } from './slotSwitch';
 
 /** Window guards and the live region that announces a change to the overlay. */
 export type SlotsChordGuards = {
@@ -9,8 +9,8 @@ export type SlotsChordGuards = {
 
 /** Mod+Shift+E toggles the overlay and announces the result. */
 export function useSlotsChord(overlay: SlotSwitch, guards: SlotsChordGuards): void {
-  useChordRoute('slots', (event, { platform }) => {
-    if (!slotsChordOf(event, platform) || guards.blocked()) {
+  useChordRoute('slots', (event, { keymap }) => {
+    if (keymap.route('slots', event) === undefined || guards.blocked()) {
       return;
     }
 

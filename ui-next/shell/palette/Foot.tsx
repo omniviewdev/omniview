@@ -2,7 +2,7 @@ import { KeyHint } from '@omniviewdev/kit';
 import type { Platform } from '../core/chords';
 import type { PaletteState } from '../core/palette';
 import styles from './Palette.module.css';
-import { chordGlyphs, chordName } from './words';
+import { chordGlyphs, chordName } from '../core/keymap/glyphs';
 
 // The footer (ch16 S70, A5): one muted line of the real keys of the active row, plain `kbd` text and no keycaps. A key that is not valid for the row is not shown; a command shows `Enter Run`;
 // a row that cannot be used shows its reason in place of keys. What the last refusal said takes the line until the next change, because a live region alone leaves a sighted user with nothing.

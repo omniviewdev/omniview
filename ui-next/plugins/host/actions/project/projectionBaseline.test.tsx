@@ -16,7 +16,8 @@ import { PluginHost } from '../../PluginHost';
 import { createActionStore } from '../store';
 import type { ActionItemV1, ActionTargetV1 } from '../types';
 import { projectBulk } from './bulk';
-import { ACTION_CHORD_STORAGE_KEY, actionChordKey, projectChords } from './chords';
+import { memoryBindings, memoryHost } from '../../../../shell/chords/testing';
+import { actionChordKey, projectChords, provideKeymapBindings } from './chords';
 import { projectExtensionAction } from './extension';
 import { projectOperationRetry } from './operations';
 import { projectPalette } from './palette';
@@ -104,7 +105,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  localStorage.removeItem(ACTION_CHORD_STORAGE_KEY);
+  provideKeymapBindings(window, undefined);
   vi.restoreAllMocks();
 });
 
@@ -306,9 +307,10 @@ it('keeps selected bulk controls, a firing alert fix and Retry warm during visib
 });
 
 it('filters warm palette actions without rendering the list or dispatching the binding from its search box', async () => {
-  localStorage.setItem(ACTION_CHORD_STORAGE_KEY, JSON.stringify([{
-    pluginID, action: rebuild.id, scope: 'type', resourceType: type.type, chord: 'Alt+Shift+F8', revision: 'accepted',
-  }]));
+  const accepted = await memoryBindings({ host: memoryHost({ version: 1, revision: 1, bindings: [{
+    kind: 'action', pluginID, action: rebuild.id, scope: 'type', resourceType: type.type, chord: 'Alt+Shift+F8', revision: 'accepted',
+  }] }) });
+  provideKeymapBindings(window, accepted.bindings);
   const workspace = await openWindow();
   const calls = workspace.traffic();
   const rendered = workspace.listWork();

@@ -146,3 +146,20 @@ Reset all does not stick for the Kubernetes landing table until the Kubernetes p
 
 The replacement for what a utilization gauge was is a `ratio` cell, which does not exist yet: it arrives with the cell vocabulary of the composable views plan (V4) and is drawn by contributed columns (U4).
 
+## Keymap
+
+Breaking: action shortcuts accepted before this change are not carried over. The `omniview.action-shortcuts.v1` key of `localStorage` is no longer read or written, and nothing migrates it. Accept them again on the Keyboard page, or from the palette row that suggests one.
+
+The chords of the window are one keymap now: `ui-next/shell/core/keymap/` over the defaults in `internal/keymap/defaults.json` (the file the native menu embeds and the window imports), and what a person chose, kept in the `keymap` settings category (`keymap.bindings`, one versioned document). The Keyboard page (`ui-next/plugins/host/actions/KeyboardSettings.tsx`) replaces the Action Shortcuts page. A host command takes any chord that no overlapping binding holds and that is not one the browser, the operating system or text editing owns (`isOwnersChord` in `ui-next/shell/core/chords.ts`); an action keeps the rule it had.
+
+| Before | After |
+| --- | --- |
+| `chordOf`, `panelChordOf`, `paneChordOf` from `ui-next/shell/core/chords.ts` | `physicalChord` there, and `keymap.route(name, event)` from `ui-next/shell/core/keymap`; the hooks and the router call it |
+| `formatChord`, `tabChordText`, `toggleChordText`, `maximizeChordText`, `closeChordText`, `settingsChordText`, `slotsChordText`, `accessibleViewChordText`, `WEB_SETTINGS_CHORD`, `WEB_TOGGLE_CHORD`, `CLOSE_WINDOW_CHORD`, and `ui-next/shell/palette/chords.ts`, `ui-next/shell/settings/chords.ts` | `chordGlyphs(chord, platform)` from `ui-next/shell/core/keymap/glyphs.ts`, over `keymap.chordOf(command)` |
+| `ACTION_SHORTCUTS_PAGE_ID`, `ACTION_SHORTCUTS_SETTINGS_TARGET` | `KEYMAP_PAGE_ID` (`keymap`), `KEYMAP_SETTINGS_TARGET` |
+| the palette command `host.settings.actionShortcuts` | `host.settings.keymap`, titled Keyboard |
+| `ActionShortcutSettingsContext`, `ActionShortcutSettings.tsx`, `actionShortcutSettingsProvider.tsx` | `KeyboardSettingsContext`, `KeyboardSettings.tsx`, `keyboardSettingsProvider.tsx` |
+| `createActionChordBindings`, `useActionChordBindings`, `ACTION_CHORD_STORAGE_KEY` | `createKeymapBindings` and `useKeymapBindings` from `ui-next/shell/chords/bindings.ts`; the store is the settings service, not `localStorage` |
+| the file-private `keydown` listeners of the tab, panel, palette, settings, slots and region hooks | `registerChordRoute` in `ui-next/shell/chords/router.ts`: four listeners for the window, one per phase |
+
+A command is bindable by a person once its id is in a route's list (`ROUTES` in `ui-next/shell/core/keymap/keymap.ts`) or has no route, in which case the `actions` route runs it through the palette. A key a terminal or an editor owns (`panel/terminal/keys.ts`, `CodeEditor/runChord.ts`) and the keys of the consent dialog are not part of the keymap.

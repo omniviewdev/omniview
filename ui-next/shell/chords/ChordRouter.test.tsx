@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from '../core/tabs/testing';
+import { registerChordRoute } from './router';
 import { staticPanel } from '../panel/testing';
 import { usePanelChords } from '../panel/usePanelChords';
 import { useSettingsWindowChord } from '../settings/useSettingsChords';
@@ -28,6 +29,28 @@ afterEach(() => {
 });
 
 describe('window chord routing', () => {
+  it('adds one keydown listener per phase for all ten routes together, four at most', () => {
+    const added: string[] = [];
+    for (const [name, target] of [['window', window], ['document', document]] as const) {
+      const real = target.addEventListener.bind(target);
+      vi.spyOn(target, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        if (type === 'keydown') {
+          added.push(`${name}:${options === true || (typeof options === 'object' && options.capture === true) ? 'capture' : 'bubble'}`);
+        }
+
+        real(type, listener, options);
+      });
+    }
+
+    const routes = ['terminal-clear', 'settings', 'palette', 'slots', 'panel', 'regions', 'tabs', 'settings-window', 'slots-escape', 'actions'] as const;
+    const stops = routes.map((route) => registerChordRoute(window, route, () => undefined));
+    expect(added.length).toBeLessThanOrEqual(4);
+    expect(new Set(added).size).toBe(added.length);
+    for (const stop of stops) {
+      stop();
+    }
+  });
+
   it('lets the panel own Close Session ahead of Close Tab, even with no session', () => {
     const fixture = tabs();
     const panel = staticPanel();

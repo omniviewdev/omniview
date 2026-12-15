@@ -1633,3 +1633,16 @@ Titles and states as read from GitHub on 2026-11-16. "Cited" counts the mentions
 | `aws #8` | build: align host peers and compatible SDK performance cohort | open | 1 |
 
 84 pull requests.
+
+## Keyboard dispatch
+
+A keydown reaches the keymap once per phase and resolves to a command with one `Map.get` on the resolved physical chord, whatever the number of bindings. `ui-next/shell/core/keymap/dispatch.test.ts` counts it (one lookup per keydown against 1,000 bindings, none that walks the bindings), and `dispatch.bench.ts` times it. The benchmark is run by hand: `pnpm bench ui-next/shell/core/keymap/dispatch.bench.ts --run`. It is not in `scripts/ci/action-benchmarks.sh`.
+
+| Case (1,000 bindings) | mean | p99 | p999 |
+| --- | --- | --- | --- |
+| a key that is bound | 0.0002 ms | 0.0003 ms | 0.0008 ms |
+| a key that is not bound | 0.0001 ms | | |
+
+The budget is 0.2 ms for a keydown. These numbers are a local approximation: one run on the host (macOS arm64, Apple, load average about 14), not in the 2-CPU container; the reference machine is the hosted ubuntu-24.04 runner of the nightly action-performance job.
+
+A suggested chord is formatted for the rows the palette draws and for no other candidate: `ui-next/shell/palette/suggestions.test.ts` counts the formatter calls over 10,000 candidates that carry 1,000 suggestions, and `ui-next/shell/core/palette/perf.test.ts` keeps its existing bound with the same 1,000 in the candidate set.

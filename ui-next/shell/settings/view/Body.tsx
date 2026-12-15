@@ -1,11 +1,11 @@
 import { Button, Text } from '@omniviewdev/kit';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
-import { ActionShortcutSettingsContext } from '../context';
+import { KeyboardSettingsContext } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
 import type { SessionState, SettingsSession } from '../model/session';
-import { ACTION_SHORTCUTS_PAGE_ID } from '../model/target';
+import { KEYMAP_PAGE_ID } from '../model/target';
 import { Nav, type NavNotice } from './Nav';
 import { Page, type HeadingLevel, type PageView } from './Page';
 import { focusSetting } from './SettingRow';
@@ -41,16 +41,17 @@ function clearSecrets(model: SettingsModel, form: FormStore): void {
 }
 
 function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
-  const hasActionShortcuts = useContext(ActionShortcutSettingsContext) !== undefined;
+  const hasKeyboard = useContext(KeyboardSettingsContext) !== undefined;
   const plugins = useSyncExternalStore(session.plugins.subscribe, session.plugins.getSnapshot);
   const { pages, notices, loading, unavailable } = useMemo(() => {
     const pages: PageView[] = model.pages.map(page => ({ ...page, branch: 'core', form, session }));
-    if (hasActionShortcuts) {
+    // The Keyboard page is the workspace's: its action rows need the live catalogue, which the standalone Settings window has none of. The category holds one setting, which the page edits itself, so the model has no page for it.
+    if (hasKeyboard) {
       pages.push({
-        id: ACTION_SHORTCUTS_PAGE_ID,
-        title: 'Action Shortcuts',
+        id: KEYMAP_PAGE_ID,
+        title: 'Keyboard',
         description: '',
-        icon: 'LuSettings',
+        icon: 'LuKeyboard',
         fields: [],
         branch: 'core',
         form,
@@ -102,7 +103,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
     }
 
     return { pages, notices, loading, unavailable };
-  }, [model, form, session, plugins, hasActionShortcuts]);
+  }, [model, form, session, plugins, hasKeyboard]);
 
   const [selected, setSelected] = useState<string | undefined>(() => memory.get() ?? pages[0]?.id);
   const wanted = pages.find(candidate => candidate.id === selected);
