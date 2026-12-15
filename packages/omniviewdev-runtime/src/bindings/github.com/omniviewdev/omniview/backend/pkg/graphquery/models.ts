@@ -740,6 +740,117 @@ export class CoverageResult {
 }
 
 /**
+ * Delta is what changed in what a watch follows since the cursor a read was given: at most one page of the window, and the state flags that came since the watch was last read.
+ * It holds the changes of the resources the caller may read when it is read, and of no other: the reach is computed again for every read.
+ */
+export class Delta {
+    /**
+     * Cursor is where to read from next. It is the cursor to give back to Next, and the cursor to keep: the Settled of the answer, sealed for the caller, and, while a window
+     * has more pages, where its next page begins. An empty Settled moves no cursor.
+     */
+    "cursor": string;
+
+    /**
+     * More says that the window has another page, which the next call of Next with Cursor returns without waiting.
+     */
+    "more": boolean;
+
+    /**
+     * Settled is the instant the answer is complete up to, for what the caller may read, and empty when the history cannot say.
+     */
+    "settled"?: Instant;
+    "coverage": Coverage;
+    "truncation": Truncation;
+    "nodes": NodeChange[];
+    "edges": EdgeChange[];
+    "keys": KeyChange[];
+    "runs": RunChange[];
+
+    /**
+     * Reset is set when the watcher must read what it follows again. A delta that has it holds no changes.
+     */
+    "reset"?: Reset | null;
+
+    /**
+     * State holds what the state part of the watch has said since the last read.
+     */
+    "state": StateFlags;
+
+    /** Creates a new Delta instance. */
+    constructor($$source: Partial<Delta> = {}) {
+        if (!("cursor" in $$source)) {
+            this["cursor"] = "";
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = (new Coverage());
+        }
+        if (!("truncation" in $$source)) {
+            this["truncation"] = (new Truncation());
+        }
+        if (!("nodes" in $$source)) {
+            this["nodes"] = [];
+        }
+        if (!("edges" in $$source)) {
+            this["edges"] = [];
+        }
+        if (!("keys" in $$source)) {
+            this["keys"] = [];
+        }
+        if (!("runs" in $$source)) {
+            this["runs"] = [];
+        }
+        if (!("state" in $$source)) {
+            this["state"] = (new StateFlags());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Delta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Delta {
+        const $$createField3_0 = $$createType7;
+        const $$createField4_0 = $$createType8;
+        const $$createField5_0 = $$createType12;
+        const $$createField6_0 = $$createType14;
+        const $$createField7_0 = $$createType23;
+        const $$createField8_0 = $$createType25;
+        const $$createField9_0 = $$createType27;
+        const $$createField10_0 = $$createType28;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("coverage" in $$parsedSource) {
+            $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
+        }
+        if ("truncation" in $$parsedSource) {
+            $$parsedSource["truncation"] = $$createField4_0($$parsedSource["truncation"]);
+        }
+        if ("nodes" in $$parsedSource) {
+            $$parsedSource["nodes"] = $$createField5_0($$parsedSource["nodes"]);
+        }
+        if ("edges" in $$parsedSource) {
+            $$parsedSource["edges"] = $$createField6_0($$parsedSource["edges"]);
+        }
+        if ("keys" in $$parsedSource) {
+            $$parsedSource["keys"] = $$createField7_0($$parsedSource["keys"]);
+        }
+        if ("runs" in $$parsedSource) {
+            $$parsedSource["runs"] = $$createField8_0($$parsedSource["runs"]);
+        }
+        if ("reset" in $$parsedSource) {
+            $$parsedSource["reset"] = $$createField9_0($$parsedSource["reset"]);
+        }
+        if ("state" in $$parsedSource) {
+            $$parsedSource["state"] = $$createField10_0($$parsedSource["state"]);
+        }
+        return new Delta($$parsedSource as Partial<Delta>);
+    }
+}
+
+/**
  * Diagnostic says what is wrong with a statement that was refused, and where. It describes the statement the caller wrote and holds nothing else.
  */
 export class Diagnostic {
@@ -864,7 +975,7 @@ export class Edge {
      * Creates a new Edge instance from a string or object.
      */
     static createFrom($$source: any = {}): Edge {
-        const $$createField6_0 = $$createType23;
+        const $$createField6_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("via" in $$parsedSource) {
             $$parsedSource["via"] = $$createField6_0($$parsedSource["via"]);
@@ -929,9 +1040,9 @@ export class EdgeChange {
      * Creates a new EdgeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): EdgeChange {
-        const $$createField3_0 = $$createType24;
-        const $$createField4_0 = $$createType24;
-        const $$createField9_0 = $$createType23;
+        const $$createField3_0 = $$createType31;
+        const $$createField4_0 = $$createType31;
+        const $$createField9_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField3_0($$parsedSource["source"]);
@@ -945,6 +1056,28 @@ export class EdgeChange {
         return new EdgeChange($$parsedSource as Partial<EdgeChange>);
     }
 }
+
+/**
+ * EndCause says why a watch no longer exists.
+ */
+export enum EndCause {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The causes a watch ends. They are declared together, in one block of one file.
+     *
+     * EndRoom means the watch was let go of to make room for a newer page load of the same window: its page asks again.
+     */
+    EndRoom = "room",
+
+    /**
+     * EndRetired means the window that held the watch was retired.
+     */
+    EndRetired = "retired",
+};
 
 /**
  * EndReason says why a version ended. A version that is still current has none.
@@ -1058,7 +1191,7 @@ export class FindRequest {
      */
     static createFrom($$source: any = {}): FindRequest {
         const $$createField0_0 = $$createType6;
-        const $$createField2_0 = $$createType26;
+        const $$createField2_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1205,7 +1338,7 @@ export class HistoryResult {
     static createFrom($$source: any = {}): HistoryResult {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType28;
+        const $$createField4_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1244,7 +1377,7 @@ export class InfoRequest {
      * Creates a new InfoRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoRequest {
-        const $$createField1_0 = $$createType29;
+        const $$createField1_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1259,6 +1392,63 @@ export class InfoRequest {
  * or no bound), and in an answer it means the instant is not known or has not happened.
  */
 export type Instant = string;
+
+/**
+ * KeyChange is a key that a resource began to carry or stopped carrying. The value of the key is not told: only the host's table of the kinds of key says whether a window may
+ * see one, and a delta says that a resource gained or lost a key of a kind, which is enough to read again.
+ */
+export class KeyChange {
+    "kind": ChangeKind;
+    "at": Instant;
+    "atGap": Instant;
+
+    /**
+     * Resource carries the key.
+     */
+    "resource": Resource;
+
+    /**
+     * KeyKind is the kind of the key, and Relationship the relationship under which the resource refers to its value, empty when it holds it.
+     */
+    "keyKind": string;
+    "relationship": string;
+
+    /** Creates a new KeyChange instance. */
+    constructor($$source: Partial<KeyChange> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = ChangeKind.$zero;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("atGap" in $$source)) {
+            this["atGap"] = "";
+        }
+        if (!("resource" in $$source)) {
+            this["resource"] = (new Resource());
+        }
+        if (!("keyKind" in $$source)) {
+            this["keyKind"] = "";
+        }
+        if (!("relationship" in $$source)) {
+            this["relationship"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeyChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeyChange {
+        const $$createField3_0 = $$createType31;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
+        }
+        return new KeyChange($$parsedSource as Partial<KeyChange>);
+    }
+}
 
 /**
  * Match is one resource of a find.
@@ -1307,7 +1497,7 @@ export class Match {
      * Creates a new Match instance from a string or object.
      */
     static createFrom($$source: any = {}): Match {
-        const $$createField0_0 = $$createType24;
+        const $$createField0_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1357,7 +1547,7 @@ export class Matches {
     static createFrom($$source: any = {}): Matches {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType31;
+        const $$createField4_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1417,8 +1607,8 @@ export class Neighbourhood {
     static createFrom($$source: any = {}): Neighbourhood {
         const $$createField1_0 = $$createType7;
         const $$createField2_0 = $$createType8;
-        const $$createField4_0 = $$createType33;
-        const $$createField5_0 = $$createType35;
+        const $$createField4_0 = $$createType40;
+        const $$createField5_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1553,7 +1743,7 @@ export class Node {
      * Creates a new Node instance from a string or object.
      */
     static createFrom($$source: any = {}): Node {
-        const $$createField0_0 = $$createType24;
+        const $$createField0_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1598,7 +1788,7 @@ export class NodeChange {
      * Creates a new NodeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): NodeChange {
-        const $$createField3_0 = $$createType24;
+        const $$createField3_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
@@ -1633,6 +1823,50 @@ export enum NodeState {
      */
     NodeRemoved = "removed",
 };
+
+/**
+ * Nudge is what the host tells a window of a watch: the token and which parts have something. It carries no data and never will: no instant, no count, no resource and no
+ * population, because every window, and every plugin's code in it, hears every nudge. A window that hears one reads the delta with Next, under its own principal.
+ * 
+ * The host tells a window that it can address the nudge as it is. A page of a browser it cannot address: what it sends there reaches every page, so it sends a nudge with nothing in it,
+ * which says only that something a page watches may have changed, and each page reads what it holds. Such a nudge is the zero value, and is no nudge of the registry's.
+ */
+export class Nudge {
+    /**
+     * Token names the watch. It is empty in a nudge that reaches every page.
+     */
+    "token"?: string;
+
+    /**
+     * Data says that the changes part has something to read.
+     */
+    "data"?: boolean;
+
+    /**
+     * Recording and Record say that the state part has something to read.
+     */
+    "recording"?: boolean;
+    "record"?: boolean;
+
+    /**
+     * Ended says that the watch no longer exists, and why: the page that holds it takes another after a wait.
+     */
+    "ended"?: EndCause;
+
+    /** Creates a new Nudge instance. */
+    constructor($$source: Partial<Nudge> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Nudge instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Nudge {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Nudge($$parsedSource as Partial<Nudge>);
+    }
+}
 
 /**
  * Origin says where an edge came from.
@@ -1739,7 +1973,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType16;
-        const $$createField3_0 = $$createType37;
+        const $$createField3_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -1780,6 +2014,86 @@ export enum Reason {
 };
 
 /**
+ * Reset says that the watcher's picture of what it follows may be stale, and that it should read it again: the delta holds no changes, and its cursor is where the watch goes on.
+ */
+export class Reset {
+    "cause": ResetCause;
+
+    /**
+     * Connections are the connections the watch reads now, located: the ones to read again. It never names an environment.
+     */
+    "connections": WatchedConnection[];
+
+    /** Creates a new Reset instance. */
+    constructor($$source: Partial<Reset> = {}) {
+        if (!("cause" in $$source)) {
+            this["cause"] = ResetCause.$zero;
+        }
+        if (!("connections" in $$source)) {
+            this["connections"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Reset instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Reset {
+        const $$createField1_0 = $$createType46;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("connections" in $$parsedSource) {
+            $$parsedSource["connections"] = $$createField1_0($$parsedSource["connections"]);
+        }
+        return new Reset($$parsedSource as Partial<Reset>);
+    }
+}
+
+/**
+ * ResetCause says why a watcher must read again what it follows, and not apply a delta.
+ */
+export enum ResetCause {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The causes of a reset. They are declared together, in one block of one file.
+     *
+     * ResetReach means what the caller may read of the connections the watch follows changed: a connection began to observe something, stopped, or was refused.
+     */
+    ResetReach = "reach",
+
+    /**
+     * ResetExpired means history that the watcher may hold was deleted, redacted or compacted, or the cursor is from before the history starts: what the feed would say is
+     * incomplete.
+     */
+    ResetExpired = "expired",
+
+    /**
+     * ResetCleared means a person cleared the history of an environment the watch reads.
+     */
+    ResetCleared = "cleared",
+
+    /**
+     * ResetRules means the rules that join keys changed, so that links opened and closed without any write.
+     */
+    ResetRules = "rules",
+
+    /**
+     * ResetOverflow means more populations were committed at once than a notice of the history can name: the watcher reads again what it follows, as it would for a delta
+     * that is as large as the history.
+     */
+    ResetOverflow = "overflow",
+
+    /**
+     * ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
+     */
+    ResetUnavailable = "unavailable",
+};
+
+/**
  * Resource is a recorded resource named the way the host names every resource: the plugin, and the subject (the route of one of the caller's connections, the
  * reference with the incarnation the history recorded of it, and the part when the answer is about one) with the current authority of its connection, so that
  * a view can open it live when it still exists. Its subject is embedded, so that the JSON stays flat.
@@ -1815,9 +2129,9 @@ export class Resource {
      * Creates a new Resource instance from a string or object.
      */
     static createFrom($$source: any = {}): Resource {
-        const $$createField1_0 = $$createType29;
-        const $$createField2_0 = $$createType39;
-        const $$createField3_0 = $$createType41;
+        const $$createField1_0 = $$createType36;
+        const $$createField2_0 = $$createType48;
+        const $$createField3_0 = $$createType50;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1829,6 +2143,126 @@ export class Resource {
             $$parsedSource["part"] = $$createField3_0($$parsedSource["part"]);
         }
         return new Resource($$parsedSource as Partial<Resource>);
+    }
+}
+
+/**
+ * RunChange is an action run that touched resources a watch follows: the second kind of change, in the order of the time the run was recorded. What it says of the session that
+ * made it and of its parameters is for a person at a window of the host, as for every read of runs.
+ */
+export class RunChange {
+    /**
+     * RunID names the run as a row of a list: see [ActionRun.RunID].
+     */
+    "runID": string;
+    "actionID": string;
+    "actorKind": string;
+
+    /**
+     * SessionLabel and ParamsHash are empty for a caller that is not shown the whole of a run.
+     */
+    "sessionLabel": string;
+    "paramsHash": string;
+    "started": Instant;
+    "finished": Instant;
+    "outcome": string;
+    "incomplete": boolean;
+
+    /**
+     * Links are the resources of the watch that the run touched, at most MaxWatchRunLinks: a run that touched more says so in the truncation of the delta.
+     */
+    "links": RunLink[];
+
+    /** Creates a new RunChange instance. */
+    constructor($$source: Partial<RunChange> = {}) {
+        if (!("runID" in $$source)) {
+            this["runID"] = "";
+        }
+        if (!("actionID" in $$source)) {
+            this["actionID"] = "";
+        }
+        if (!("actorKind" in $$source)) {
+            this["actorKind"] = "";
+        }
+        if (!("sessionLabel" in $$source)) {
+            this["sessionLabel"] = "";
+        }
+        if (!("paramsHash" in $$source)) {
+            this["paramsHash"] = "";
+        }
+        if (!("started" in $$source)) {
+            this["started"] = "";
+        }
+        if (!("finished" in $$source)) {
+            this["finished"] = "";
+        }
+        if (!("outcome" in $$source)) {
+            this["outcome"] = "";
+        }
+        if (!("incomplete" in $$source)) {
+            this["incomplete"] = false;
+        }
+        if (!("links" in $$source)) {
+            this["links"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunChange {
+        const $$createField9_0 = $$createType52;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
+        }
+        return new RunChange($$parsedSource as Partial<RunChange>);
+    }
+}
+
+/**
+ * RunLink is a resource of the watch that an action run touched.
+ */
+export class RunLink {
+    "resource": Resource;
+
+    /**
+     * Role is target, the resource the run was meant for, or affected, evidence that the run changed it.
+     */
+    "role": string;
+
+    /**
+     * Disposition is accepted or uncertain for an affected resource, and empty for a target.
+     */
+    "disposition": string;
+
+    /** Creates a new RunLink instance. */
+    constructor($$source: Partial<RunLink> = {}) {
+        if (!("resource" in $$source)) {
+            this["resource"] = (new Resource());
+        }
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+        if (!("disposition" in $$source)) {
+            this["disposition"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunLink instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunLink {
+        const $$createField0_0 = $$createType31;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
+        }
+        return new RunLink($$parsedSource as Partial<RunLink>);
     }
 }
 
@@ -2007,6 +2441,43 @@ export class Skipped {
 }
 
 /**
+ * StateFlags are the things a watch of state says changed since it was last read.
+ */
+export class StateFlags {
+    /**
+     * Recording says that what Info says of the connection changed: it connected or stopped, recording was turned on or off, a kind began to record, was interrupted or was
+     * refused, its history was cleared, the history failed, its start moved, the figures of its size changed, or the person chose another promptness.
+     */
+    "recording": boolean;
+
+    /**
+     * Record says that what the host's record says of the connection changed: the questions about older details, how far their removal has gone, and the clearings of its
+     * history.
+     */
+    "record": boolean;
+
+    /** Creates a new StateFlags instance. */
+    constructor($$source: Partial<StateFlags> = {}) {
+        if (!("recording" in $$source)) {
+            this["recording"] = false;
+        }
+        if (!("record" in $$source)) {
+            this["record"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StateFlags instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StateFlags {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StateFlags($$parsedSource as Partial<StateFlags>);
+    }
+}
+
+/**
  * StatementRequest asks for one read-only statement to be run over what the caller may read.
  */
 export class StatementRequest {
@@ -2131,7 +2602,7 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType43;
+        const $$createField2_0 = $$createType54;
         const $$createField4_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
@@ -2173,8 +2644,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField1_0 = $$createType29;
-        const $$createField2_0 = $$createType39;
+        const $$createField1_0 = $$createType36;
+        const $$createField2_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2209,7 +2680,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType44;
+        const $$createField1_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -2245,7 +2716,7 @@ export class Unit {
      * Creates a new Unit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unit {
-        const $$createField1_0 = $$createType26;
+        const $$createField1_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
@@ -2393,7 +2864,7 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField5_0 = $$createType45;
+        const $$createField5_0 = $$createType56;
         const $$createField6_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
@@ -2443,6 +2914,212 @@ export class Via {
     }
 }
 
+/**
+ * Watch is a watch that was taken.
+ */
+export class Watch {
+    /**
+     * Token names the watch in every later call. It is random, and it proves who took the watch and nothing more: every read under it is made for the principal that took it, in
+     * the reach of that moment.
+     */
+    "token": string;
+
+    /**
+     * Cursor is where the watch begins: the first Next that gives it back reads what changed after it. It is empty when the watch follows no data, or when the caller may read
+     * nothing of what it follows yet, in which case the first delta says that the reach changed.
+     */
+    "cursor": string;
+
+    /** Creates a new Watch instance. */
+    constructor($$source: Partial<Watch> = {}) {
+        if (!("token" in $$source)) {
+            this["token"] = "";
+        }
+        if (!("cursor" in $$source)) {
+            this["cursor"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Watch instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Watch {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Watch($$parsedSource as Partial<Watch>);
+    }
+}
+
+/**
+ * WatchChanges says what a watch follows of the history: the populations that the caller may read of some connections, which the watch follows as the reach changes, or, with a
+ * root, the neighbourhood of one resource within what the caller may read of the connections that the root and these name.
+ */
+export class WatchChanges {
+    /**
+     * Connections are the connections to follow, each of them narrowed to some types when it names any. A watch with no root that names none follows every connection the
+     * caller may read. A watch of a neighbourhood names the connections that its links may cross into besides the root's own, which it reads first.
+     */
+    "connections": WatchConnection[];
+
+    /**
+     * Root follows the neighbourhood of one resource instead of the whole of the connections.
+     */
+    "root"?: WatchRoot | null;
+
+    /** Creates a new WatchChanges instance. */
+    constructor($$source: Partial<WatchChanges> = {}) {
+        if (!("connections" in $$source)) {
+            this["connections"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchChanges instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchChanges {
+        const $$createField0_0 = $$createType58;
+        const $$createField1_0 = $$createType60;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("connections" in $$parsedSource) {
+            $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
+        }
+        if ("root" in $$parsedSource) {
+            $$parsedSource["root"] = $$createField1_0($$parsedSource["root"]);
+        }
+        return new WatchChanges($$parsedSource as Partial<WatchChanges>);
+    }
+}
+
+/**
+ * WatchConnection names a connection of a plugin, and may narrow it to some of its resource types. Each type counts as a connection against MaxWatchTargets.
+ */
+export class WatchConnection {
+    "pluginID": string;
+    "connection": string;
+    "types": string[];
+
+    /** Creates a new WatchConnection instance. */
+    constructor($$source: Partial<WatchConnection> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("types" in $$source)) {
+            this["types"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchConnection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchConnection {
+        const $$createField2_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
+        }
+        return new WatchConnection($$parsedSource as Partial<WatchConnection>);
+    }
+}
+
+/**
+ * WatchRoot is the neighbourhood of one resource: what the changes of a window around it are, as the typed read of changes says it.
+ */
+export class WatchRoot {
+    /**
+     * Target names the connection and the resource. The resource is required.
+     */
+    "target": Target;
+
+    /**
+     * Up and Down are how far to follow the edges around the resource, as a neighbourhood follows them.
+     */
+    "up": number;
+    "down": number;
+
+    /**
+     * Relationships limits the edges followed. Empty follows every relationship.
+     */
+    "relationships": string[];
+
+    /**
+     * Links says that the neighbourhood crosses the links that keys make, so that a change of a key of a resource of another plugin is the opening or the closing of a link.
+     */
+    "links": boolean;
+
+    /** Creates a new WatchRoot instance. */
+    constructor($$source: Partial<WatchRoot> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new Target());
+        }
+        if (!("up" in $$source)) {
+            this["up"] = 0;
+        }
+        if (!("down" in $$source)) {
+            this["down"] = 0;
+        }
+        if (!("relationships" in $$source)) {
+            this["relationships"] = [];
+        }
+        if (!("links" in $$source)) {
+            this["links"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchRoot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchRoot {
+        const $$createField0_0 = $$createType6;
+        const $$createField3_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
+        }
+        if ("relationships" in $$parsedSource) {
+            $$parsedSource["relationships"] = $$createField3_0($$parsedSource["relationships"]);
+        }
+        return new WatchRoot($$parsedSource as Partial<WatchRoot>);
+    }
+}
+
+/**
+ * WatchedConnection names a connection of the caller, in the caller's terms.
+ */
+export class WatchedConnection {
+    "plugin": string;
+    "connection": string;
+
+    /** Creates a new WatchedConnection instance. */
+    constructor($$source: Partial<WatchedConnection> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchedConnection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchedConnection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WatchedConnection($$parsedSource as Partial<WatchedConnection>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = ActionOrigin.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
@@ -2466,27 +3143,42 @@ const $$createType18 = Unit.createFrom;
 const $$createType19 = $Create.Array($$createType18);
 const $$createType20 = PopulationCoverage.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = Via.createFrom;
-const $$createType23 = $Create.Nullable($$createType22);
-const $$createType24 = Resource.createFrom;
-const $$createType25 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = Version.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = resourcev2$0.AccessRoute.createFrom;
-const $$createType30 = Match.createFrom;
-const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = Node.createFrom;
+const $$createType22 = KeyChange.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = RunChange.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = Reset.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = StateFlags.createFrom;
+const $$createType29 = Via.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = Resource.createFrom;
+const $$createType32 = resourcev2$0.ScopeEntry.createFrom;
 const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = Edge.createFrom;
+const $$createType34 = Version.createFrom;
 const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = Gap.createFrom;
-const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = resourcev2$0.ResourceReference.createFrom;
-const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = resourcev2$0.Part.createFrom;
-const $$createType41 = $Create.Nullable($$createType40);
-const $$createType42 = Diagnostic.createFrom;
-const $$createType43 = $Create.Nullable($$createType42);
-const $$createType44 = $Create.Array($Create.Any);
-const $$createType45 = $Create.Map($Create.Any, $Create.Any);
+const $$createType36 = resourcev2$0.AccessRoute.createFrom;
+const $$createType37 = Match.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = Node.createFrom;
+const $$createType40 = $Create.Array($$createType39);
+const $$createType41 = Edge.createFrom;
+const $$createType42 = $Create.Array($$createType41);
+const $$createType43 = Gap.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = WatchedConnection.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = resourcev2$0.ResourceReference.createFrom;
+const $$createType48 = $Create.Nullable($$createType47);
+const $$createType49 = resourcev2$0.Part.createFrom;
+const $$createType50 = $Create.Nullable($$createType49);
+const $$createType51 = RunLink.createFrom;
+const $$createType52 = $Create.Array($$createType51);
+const $$createType53 = Diagnostic.createFrom;
+const $$createType54 = $Create.Nullable($$createType53);
+const $$createType55 = $Create.Array($Create.Any);
+const $$createType56 = $Create.Map($Create.Any, $Create.Any);
+const $$createType57 = WatchConnection.createFrom;
+const $$createType58 = $Create.Array($$createType57);
+const $$createType59 = WatchRoot.createFrom;
+const $$createType60 = $Create.Nullable($$createType59);
