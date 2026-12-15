@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arrangement } from './extensionOrder';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arrangement, type Ranked } from './extensionOrder';
 
 // The order of offers at one place: the host's, and what a person did to it. What the authority does with it is in `extensionAuthority.arrangement.test.ts`; this is the part that no placement of the catalogue can show alone, because the catalogue has no placement
 // that is orderable and not hideable, or the other way about.
@@ -12,11 +13,20 @@ const view = (held: Arrangement, flags: { readonly orderable: boolean; readonly 
 };
 
 describe('the host\'s order', () => {
-  it('is ASCII order of the qualified ID, which puts an uppercase letter before a lowercase one where a locale does not', () => {
+  const ranked = (hint: number) => (id: string): Ranked => ({ id, hint });
+
+  it('is ASCII order of the qualified ID where the hints are equal, which puts an uppercase letter before a lowercase one where a locale does not', () => {
     const offers = ['peer/x', 'Zed/x', 'aaa/x', 'Aaa/x'];
-    expect([...offers].sort(hostOrder)).toEqual(['Aaa/x', 'Zed/x', 'aaa/x', 'peer/x']);
-    expect([...offers].sort(hostOrder)).toEqual([...offers].sort());
-    expect([...offers].sort((a, b) => a.localeCompare(b))).not.toEqual([...offers].sort(hostOrder));
+    const same = offers.map(ranked(OFFER_ORDER.default));
+    expect(same.sort(hostOrder).map(({ id }) => id)).toEqual(['Aaa/x', 'Zed/x', 'aaa/x', 'peer/x']);
+    expect(same.sort(hostOrder).map(({ id }) => id)).toEqual([...offers].sort());
+    expect([...offers].sort((a, b) => a.localeCompare(b))).not.toEqual([...offers].sort());
+  });
+
+  it('puts the lower hint first whatever the ID, and the ID decides between equal hints only', () => {
+    const offers = [{ id: 'aaa/x', hint: 90 }, { id: 'zzz/x', hint: 10 }, { id: 'mmm/x', hint: OFFER_ORDER.default }, { id: 'bbb/x', hint: 10 }];
+    expect(offers.sort(hostOrder).map(({ id }) => id)).toEqual(['bbb/x', 'zzz/x', 'mmm/x', 'aaa/x']);
+    expect(hostOrder({ id: 'b', hint: OFFER_ORDER.min }, { id: 'a', hint: OFFER_ORDER.max })).toBeLessThan(0);
   });
 });
 

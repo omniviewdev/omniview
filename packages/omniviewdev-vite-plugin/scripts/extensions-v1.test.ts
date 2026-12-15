@@ -29,7 +29,7 @@ test('catalogue locators identify the actual packed root re-export; pages keep t
   assert.deepEqual(files(root), ['entry.js', 'extensions.v1.json']);
   const { points: records, offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(records.map((r: { contract: unknown }) => r.contract), ['cpu', 'details', 'terminal', 'sidebar', 'legacy', 'where'].map(name => ({ package: POINTS, version, export: name })));
-  assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', kind:'section', protocol:'visuals/utilization@1', contract:records[0].contract });
+  assert.deepEqual(records[0], { id:'cpu', label:'CPU', placement:'overview-section', kind:'section', protocol:`${OWNER}/cpu@1`, fields:{used:'number',capacity:'number'}, schema:{label:'string',value:'string'}, contract:records[0].contract });
   assert.deepEqual(records[1].read, { id:`${OWNER}/edges@1`, row:{name:'string'} });
   assert.deepEqual(records[4], { id:'legacy', label:'Legacy', placement:'overview-section', kind:'section', protocol:`${OWNER}/legacy@1`, fields:{used:'number'}, schema:{label:'string',value:'string'}, contract:records[4].contract });
   assert.deepEqual(records[5], { id:'where', label:'Where', placement:'overview-section', kind:'section', protocol:`${OWNER}/where@1`, fields:{name:'string',zone:'string'}, optional:['zone'], schema:{label:'string',value:'string'}, contract:records[5].contract }); // A section may leave a fact out, as a tab and a menu may.
@@ -46,7 +46,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 16);
+  assert.equal(data.offers.length, 18);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
@@ -66,6 +66,14 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
     purge: {kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}},
   });
   assert.deepEqual(data.bindings.find((binding: { offer: string }) => binding.offer === 'purge'), {offer:'purge',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Task'}]});
+  // An item names the host's protocol and nothing of its definition, is bound to the host's point by its target and has no contract locator; its feature is a features export like any other.
+  assert.deepEqual(data.offers.filter((offer: { kind: string }) => offer.kind === 'item'), [
+    { id:'pulse', label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}, protocol:'host/status-item@1', kind:'item' },
+    { id:'alerts', label:'Peer alerts', requests:['plugin'], protocol:'host/top-item@1', kind:'item' },
+  ]);
+  assert.deepEqual(data.bindings.filter((binding: { offer: string }) => ['pulse', 'alerts'].includes(binding.offer)), [{offer:'pulse',target:'host/status-bar'}, {offer:'alerts',target:'host/top-bar'}]);
+  const exported = read(path.join(assets(root), 'extensions.js'));
+  assert.ok(exported.includes('pulse') && exported.includes('alerts'), 'the features module exports the watch of each item');
   assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), [RUNTIME]); // The commands read their own plugin's backend through the curated runtime entry.
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
@@ -194,7 +202,7 @@ test('closed module graphs reject forbidden transitive imports, loaders, non-cod
   ] as const) { write(privateFile, original + extra); await assert.rejects(compile(root), reason); }
   write(privateFile, original);
   const body = path.join(root, 'src/views.tsx');
-  write(body, views + `\nimport {utilizationV1} from '${SDK}'; void utilizationV1;`);
+  write(body, views + `\nimport {hostPoints} from '${SDK}'; void hostPoints;`);
   await assert.rejects(compile(root), /allowed public package/);
   write(path.join(root, 'src/global.d.ts'), "declare module '*.css';");
   write(path.join(root, 'src/style.css'), 'p {color:red}');
@@ -291,6 +299,44 @@ test('bindings use the complete external point and the canonical same-contributo
     [peerDescriptor.replace('targets:[sidebar]', "targets:[{point:sidebar,when:[{field:'x',equals:0}]}]"), /condition 1 of offer "tools-view": expected a distinct field that the offer requests/],
     [peerDescriptor.replace("point:sidebar,offer:'tools-view'", "point:details,offer:'tools-view'"), /action|binding|destination/i],
   ] as const) { write(file, change); await assert.rejects(compile(root), reason); }
+});
+
+test('an item offer is bound to the SDK\'s own point of the host with its own builder, and its feature watches and emits what the point answers', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), featureFile = path.join(src, 'features.ts');
+  const items = (item: string) => `import {definePlugin, defineItemOffer, defineOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ pulse: ${item} }});`;
+  const pulse = `defineItemOffer(hostPoints.statusBar,{label:'Pulse',requests:['plugin'],when:[{field:'plugin',equals:'aws'}],order:5,action:{kind:'info'}})`;
+  const watch = (emitted: string) => `import type plugin from './extension.js'; import type {ItemWatchV1} from '${SDK}';
+    export const pulse: ItemWatchV1<typeof plugin.offers.pulse> = (input, emit) => { emit(${emitted}); };`;
+  write(descriptor, items(pulse));
+  write(featureFile, watch("{text: input.plugin ?? 'none'}"));
+  write(path.join(src, 'views.tsx'), 'export {};');
+  await compile(root);
+  const { offers, bindings } = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(offers, [{ id:'pulse', label:'Pulse', requests:['plugin'], order:5, action:{kind:'info'}, protocol:'host/status-item@1', kind:'item' }]);
+  assert.deepEqual(bindings, [{ offer:'pulse', target:'host/status-bar', when:[{field:'plugin',equals:'aws'}] }]);
+  assert.deepEqual(files(root), ['extensions.js', 'extensions.v1.json']);
+  for (const [change, reason] of [
+    // What looks like a point of the host and is not the SDK's own data is nobody's point.
+    [items(pulse.replace('hostPoints.statusBar', "{...hostPoints.statusBar, label:'Bar'}")), /expected the actual named export of a pinned public contract package/],
+    [items(pulse.replace('defineItemOffer', 'defineOffer')), /defineOffer: unexpected member/],
+    [items(`defineOffer(hostPoints.statusBar.protocol,{label:'Pulse',requests:['plugin'],targets:[hostPoints.statusBar]})`), /expected defineItemOffer for this protocol/],
+    [items(pulse.replace("{kind:'info'}", "{kind:'command'}")), /action of offer "pulse": expected a kind that status-bar takes \(info\)/],
+    [items(pulse.replace("requests:['plugin']", "requests:['uid']")), /requests of offer "pulse": expected distinct keys declared in fields/],
+    [items(pulse.replace('order:5', "order:'5'")), /order of offer "pulse": expected a whole number from 0 to 100/],
+    [items(pulse.replace('order:5', 'order:101')), /order of offer "pulse": expected a whole number from 0 to 100/],
+    [items(pulse.replace('order:5', 'targets:[hostPoints.topBar]')), /defineItemOffer: unexpected member/],
+  ] as const) { write(descriptor, change); await assert.rejects(compile(root), reason); }
+  write(descriptor, items(pulse));
+  write(featureFile, watch('{text: 5}'));
+  await assert.rejects(compile(root), /features\.ts:\d+:\d+: TS2322/); // An item that emits what its point does not answer, under the type that says what it answers.
+  write(featureFile, watch("{icon: 'bell', tip: 'Alerts'}"));
+  await assert.rejects(compile(root), /features\.ts:\d+:\d+: TS23\d\d/); // The status bar's answer is a text; an icon and a tip are the top bar's.
+  // And without that type: the packager holds the export to it, as it holds any other.
+  write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: number }) => void) => { emit({ text: 5 }); };`);
+  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
+  write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: string } | undefined) => void) => { emit(undefined); };`);
+  await compile(root);
 });
 
 test('a condition on a list or a scalar compiles on every kind of binding; a malformed one is refused at build time with a sentence', async () => {

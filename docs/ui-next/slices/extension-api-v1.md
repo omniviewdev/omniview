@@ -42,7 +42,7 @@ The conformance pair that the host's tests build with the real packager (`packag
 **1. The owner publishes the places** (the contract package, `src/points.ts`, re-exported from its root as `terminal`, `details` and `cpu`). Facts are strings, numbers or lists of strings; `optional` names the ones the owner may not know.
 
 ```ts
-import { defineProtocol, definePoint, defineRead, utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { defineProtocol, definePoint, defineRead } from '@omniviewdev/runtime/ui/extensions/v1';
 
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
@@ -56,7 +56,8 @@ export const tab = definePoint('fixture-x-owner', 'tabs',
   defineProtocol('fixture-x-owner/details@1', { kind: 'view', ...workload, read: related }),
   { label: 'Detail tabs', placement: 'detail-tab' });
 
-export const cpu = definePoint('fixture-x-owner', 'cpu', utilizationV1,
+export const cpu = definePoint('fixture-x-owner', 'cpu',
+  defineProtocol('fixture-x-owner/cpu@1', { kind: 'section', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }),
   { label: 'CPU', placement: 'overview-section' });
 ```
 
@@ -143,9 +144,10 @@ export { Detail as detail };
 
 | `kind` | `placement` | An offer supplies | Notes |
 |---|---|---|---|
-| `section` | `overview-section` | A feature returning `{ label, value }` | `utilizationV1` (`visuals/utilization@1`, facts `used` and `capacity` of one unit) is the one SDK-published protocol. |
+| `section` | `overview-section` | A feature returning `{ label, value }` | |
 | `menu` | `context-menu` | An action: `info`, `openView` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view may declare a `read`. A `sidebar` point may declare facts and never a read. |
+| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info` only | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. The bars draw no item yet. |
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 

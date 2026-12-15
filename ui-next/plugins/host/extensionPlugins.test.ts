@@ -114,7 +114,7 @@ describe('why a plugin has nothing to say', () => {
   it('says in the catalogue what decides whether an offer applies, and nothing for one that applies wherever its point is placed', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([owner, peerMore('one', '0.4.0')]);
-    const [detail, more] = a.catalogue().points[0].entries;
+    const [detail, more] = a.catalogue().points.find((point) => point.owner !== 'host')!.entries;
     expect(detail).not.toHaveProperty('when');
     expect(more).toMatchObject({ offer: 'peer/more', state: 'active', when: 'kind equals item' });
     a.dispose();
@@ -138,7 +138,7 @@ describe('what a menu item does', () => {
       source('peer', [], offers, offers.map((each) => ({ offer: each.id, target: 'owner/actions' })), { name: 'Peer' }),
     ]);
     const wanted = { 'peer/note': { kind: 'info' }, 'peer/sync': { kind: 'command' }, 'peer/ask': { kind: 'command', confirm: { destructive: false } }, 'peer/wipe': { kind: 'command', confirm: { destructive: true } } };
-    const catalogued = Object.fromEntries(a.catalogue().points[0].entries.map((entry) => [entry.offer, entry.action]));
+    const catalogued = Object.fromEntries(a.catalogue().points.find((point) => point.owner !== 'host')!.entries.map((entry) => [entry.offer, entry.action]));
     const declared = Object.fromEntries(a.extensions('peer')!.offers.map((one) => [one.offer, one.action]));
     expect(catalogued).toEqual(wanted);
     expect(declared).toEqual(wanted);

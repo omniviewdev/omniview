@@ -34,8 +34,9 @@ const entriesOf = (a: ExtensionAuthority): readonly CatalogueEntry[] => a.catalo
 const states = (entries: readonly CatalogueEntry[]) => entries.map(entry => [entry.offer, entry.state]);
 
 // Sections stay live together, where a placement keeps one view and one foreground demand and the next choice displaces the one before it: the demands of these are what a switch has to cancel, and nothing else has cancelled them already.
-const cards = { protocol: 'visuals/utilization@1', kind: 'section', id: 'cards', placement: 'overview-section', label: 'Cards', contract: { ...locator, export: 'cards' } } as const satisfies ExtensionPoint;
-const card = (id: string): ExtensionOffer => ({ protocol: 'visuals/utilization@1', kind: 'section', id, label: id, requests: ['used', 'capacity'] });
+const facts = { kind: 'section', protocol: 'owner/cards@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } } as const;
+const cards = { ...facts, id: 'cards', placement: 'overview-section', label: 'Cards', contract: { ...locator, export: 'cards' } } as const satisfies ExtensionPoint;
+const card = (id: string): ExtensionOffer => ({ ...facts, id, label: id, requests: ['used', 'capacity'] });
 const cardEdge = (id: string): ExtensionEdge => ({ offer: id, target: 'owner/cards' });
 const cardsOwner = source('owner', [tabs, cards], [], [], 'Owner');
 const cardsPeer = source('peer', [], [card('one'), card('two')], [cardEdge('one'), cardEdge('two')], 'Peer');
@@ -176,7 +177,7 @@ describe('every extension turned off', () => {
     expect(a.point(point)).toEqual([]);
     expect(a.eligible(placement)).toEqual([]);
     expect(a.declaredPoint(point)?.sourceGeneration).toBe('one');
-    expect(a.catalogue().points.map(candidate => candidate.point)).toEqual([point]);
+    expect(a.catalogue().points.map(candidate => candidate.point)).toEqual(['host/status-bar', 'host/top-bar', point]); // The host's own points stay declared, as the owner's do.
     a.setSwitches(ON);
     expect(offersOf(a)).toEqual(['peer/detail', 'peer/more', 'sibling/detail']);
     expect(a.eligible(placement)).toHaveLength(3);

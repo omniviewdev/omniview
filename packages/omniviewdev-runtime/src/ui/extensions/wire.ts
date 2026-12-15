@@ -1,6 +1,6 @@
 import { MAX_DECLARATIONS, MAX_FIELDS, MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
-import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, type PlacementOf } from './placements.js';
-import { utilizationV1, type MenuActionItemV1 } from './v1.js';
+import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type PlacementOf, type PublishedProtocol } from './placements.js';
+import type { MenuActionItemV1 } from './v1.js';
 
 // Native read/launch brokers consume the shared owner's opaque handle. No issuer is available here.
 export { extensionRootProof, subscribeExtensionRoot } from '../../resource/v2/extensionRoot.js';
@@ -9,21 +9,20 @@ export type { ExtensionRootProof } from '../../resource/v2/extensionRoot.js';
 // The host copies a list fact out of an owner's context only within the bounds a condition is decoded with.
 export { MAX_LIST_ITEM, MAX_LIST_ITEMS } from './json.js';
 
-// The placement catalogue the decoder checks a point against is the one the host's authority reads its caps from.
-export { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes } from './placements.js';
-export type { ActionKind, Placement, PlacementKind, PlacementOf } from './placements.js';
+// The placement catalogue the decoder checks a point against is the one the host's authority reads its caps from, and the one it declares its own points and publishes its protocols from.
+export { HOST_GENERATION, HOST_OWNER, HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol } from './placements.js';
+export type { ActionKind, HostPoint, Placement, PlacementKind, PlacementOf, PublishedProtocol } from './placements.js';
 
 type Row = Readonly<Record<string, 'string' | 'number'>>;
 type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type Read = { readonly id: string; readonly row: Row };
-type Section = { readonly kind: 'section' } & (
-  | { readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: { readonly label: 'string'; readonly value: 'string' } }
-  | { readonly fields?: never; readonly optional?: never; readonly schema?: never }
-);
+type Section = { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: { readonly label: 'string'; readonly value: 'string' } };
 type Menu = { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] };
 type View = { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[]; readonly read?: Read };
+/** An item is the host's alone: its protocol is published, so it carries none of the members that define one. */
+type Item = { readonly kind: 'item'; readonly fields?: never; readonly optional?: never; readonly schema?: never; readonly read?: never };
 type Named = { readonly id: string; readonly label: string; readonly protocol: string };
-type Definition = Named & (Section | Menu | View);
+type Definition = Named & (Section | Menu | View | Item);
 type Locator = { readonly package: string; readonly version: string; readonly export: string };
 type Point = Named & { readonly contract: Locator } & (
   | (Section & { readonly placement: PlacementOf<'section'> })
@@ -39,7 +38,10 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | Section
   | (Menu & { readonly action: Action })
   | (View & { readonly requestRead?: true })
+  | (Item & { readonly action?: Action; readonly order?: number })
 );
+/** A point the host declares: the catalogue is its contract, so it has no locator. */
+type HostPoint = Named & Item & { readonly placement: PlacementOf<'item'>; readonly contract?: undefined };
 type Comparison = { readonly field: string; readonly equals: string | number } | { readonly field: string; readonly includes: string };
 type Binding = {
   readonly offer: string;
@@ -55,12 +57,14 @@ type Manifest = {
 };
 
 // The packager and host import the same decoded data contract from this internal subpath.
-export type { Manifest as ExtensionManifest, Point as ExtensionPoint, Offer as ExtensionOffer, Binding as ExtensionEdge, Confirm as ExtensionConfirm };
+export type { Manifest as ExtensionManifest, Point as ExtensionPoint, HostPoint as ExtensionHostPoint, Offer as ExtensionOffer, Binding as ExtensionEdge, Confirm as ExtensionConfirm };
 
 /** Only these offers have executable exports. The packager and host use the same module classification. */
 export function extensionOfferRole(offer: Offer): 'features' | 'views' | undefined {
   switch (offer.kind) {
-    case 'section': return 'features';
+    case 'section':
+    case 'item':
+      return 'features';
     case 'view': return 'views';
     case 'menu': {
       const { action } = offer;
@@ -109,13 +113,9 @@ function segment(value: unknown, at: string): asserts value is string {
   if (!isSegment(value)) fail(at, 'a safe ASCII ID segment (1–128 characters)');
 }
 
-function reservedOwner(owner: string): boolean {
-  return owner === 'host' || owner === 'visuals' || owner === 'navigation';
-}
-
 /** Installed plugin IDs in extension locators may not name a host-owned namespace. */
 export function isExtensionOwnerId(value: unknown): value is string {
-  return isSegment(value) && !reservedOwner(value);
+  return isSegment(value) && !isReservedOwner(value);
 }
 
 function ownerOf(name: string): string { return name.slice(0, name.indexOf('/')); }
@@ -128,7 +128,21 @@ function scopedId(value: unknown, at: string, versioned: boolean): asserts value
   if (slash < 1 || end <= slash || !isSegment(value.slice(0, slash)) || !isSegment(value.slice(slash + 1, end))) fail(at, expected);
   if (versioned) {
     if (!/^[1-9][0-9]{0,8}$/.test(value.slice(end + 1))) fail(at, expected);
-  } else if (reservedOwner(ownerOf(value))) fail(at, expected);
+  } else if (isReservedOwner(ownerOf(value))) fail(at, expected);
+}
+
+/** The targets an offer of a published protocol binds to, by protocol: the one point of the host that publishes it. */
+const HOST_TARGETS: Readonly<Record<string, string | undefined>> = Object.fromEntries(Object.values(HOST_POINTS).map(point => [point.protocol.id, `${point.owner}/${point.id}`]));
+// The facts of a protocol the host publishes, by id.
+const PUBLISHED: Readonly<Record<string, PublishedProtocol>> = PUBLISHED_PROTOCOLS;
+
+/** The facts of a decoded point or offer: its own, or those of the protocol the host publishes, which `definition` proved it names. */
+function factsOf(v: Definition): Fields {
+  return v.kind === 'item' ? PUBLISHED[v.protocol].fields : v.fields;
+}
+
+function ownerKind(kind: unknown): kind is (typeof OWNER_KINDS)[number] {
+  return OWNER_KINDS.some(owned => owned === kind);
 }
 
 const STRICT_BINDING_KEYWORDS = new Set((
@@ -191,16 +205,25 @@ function keyList(value: unknown, at: string, fields: Fields, min: number): asser
 function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj & Definition {
   segment(v.id, `${at}.id`);
   if (typeof v.label !== 'string' || v.label.length > 256 || v.label.trim() === '') fail(`${at}.label`, 'a nonblank label of at most 256 UTF-16 units');
-  if (v.kind !== 'section' && v.kind !== 'view' && v.kind !== 'menu') fail(`${at}.kind`, 'section, menu or view');
   scopedId(v.protocol, `${at}.protocol`, true);
-  if (v.protocol === utilizationV1.id) {
-    if (v.kind !== utilizationV1.kind) fail(`${at}.kind`, 'section for the published utilization protocol');
-    omitted(v, at, ['fields', 'schema', 'optional', 'read']);
+  // The catalogue is the definition of what the host publishes: an offer names it and carries none, and a plugin declares no point with it.
+  const named = `${pointOwner === undefined ? 'offer' : 'point'} "${v.id}"`;
+  const published = pointOwner === undefined ? publishedProtocol(v.protocol) : undefined;
+  if (published !== undefined) {
+    if (v.kind !== published.kind) fail(`kind of ${named}`, `${published.kind}, the kind of ${published.id}`);
+    for (const key of ['fields', 'schema', 'optional', 'read']) {
+      if (v[key] !== undefined) fail(`${key} of ${named}`, `this member to be omitted: the host publishes the definition of ${published.id}`);
+    }
+
     return;
   }
 
   const owner = ownerOf(v.protocol);
-  if (reservedOwner(owner) || (pointOwner !== undefined && pointOwner !== owner)) fail(`${at}.protocol`, 'a supported publication or a private protocol of the point owner');
+  if (isReservedOwner(owner) || (pointOwner !== undefined && pointOwner !== owner)) {
+    fail(`protocol of ${named}`, pointOwner === undefined ? 'a protocol the host publishes, or a private protocol of a plugin' : 'a private protocol of the point owner');
+  }
+
+  if (!ownerKind(v.kind)) fail(`${at}.kind`, `one of ${OWNER_KINDS.join(', ')}`);
   fieldMap(v.fields, `${at}.fields`, 0, FACT_TAGS);
   if (v.optional !== undefined) keyList(v.optional, `${at}.optional`, v.fields, 1);
   if (v.kind === 'section') {
@@ -221,7 +244,7 @@ function definition(v: Obj, at: string, pointOwner?: string): asserts v is Obj &
 
 const DEFINITION_MEMBERS = ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'read'];
 const POINT_MEMBERS = [...DEFINITION_MEMBERS, 'placement', 'contract'];
-const OFFER_MEMBERS = [...DEFINITION_MEMBERS, 'requests', 'action', 'requestRead'];
+const OFFER_MEMBERS = [...DEFINITION_MEMBERS, 'requests', 'action', 'requestRead', 'order'];
 
 function point(value: unknown, at: string, owner: string): asserts value is Point {
   record(value, at, POINT_MEMBERS);
@@ -249,38 +272,55 @@ function confirmation(value: unknown, offerId: string): asserts value is Confirm
   if (value.destructive !== undefined && value.destructive !== true) fail(`destructive of ${of}`, 'true, or to be omitted');
 }
 
+/** What an offer does when it is chosen: the kind of action and what that kind carries. Which kinds a placement takes is the catalogue's, and is checked where the offer is bound. */
+function action(value: unknown, at: string, offerId: string): asserts value is Action {
+  record(value, at);
+  switch (value.kind) {
+    case 'info':
+      record(value, at, ['kind']);
+      break;
+    case 'openView':
+      record(value, at, ['kind', 'offer', 'point']);
+      scopedId(value.point, `${at}.point`, false);
+      segment(value.offer, `${at}.offer`);
+      break;
+    case 'command':
+      record(value, at, ['kind', 'confirm']);
+      if (value.confirm !== undefined) confirmation(value.confirm, offerId);
+      break;
+    case 'action':
+      record(value, at, ['kind', 'id']);
+      // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
+      if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
+      break;
+    default:
+      fail(`${at}.kind`, 'info, openView, command or action');
+  }
+}
+
+/** The members of an offer at a point the host declares, which a private offer has not: a whole `order` within the catalogue's range. */
+function order(value: Obj, offerId: string): void {
+  const hint = value.order;
+  if (hint !== undefined && (typeof hint !== 'number' || !Number.isInteger(hint) || hint < OFFER_ORDER.min || hint > OFFER_ORDER.max)) {
+    fail(`order of offer "${offerId}"`, `a whole number from ${OFFER_ORDER.min} to ${OFFER_ORDER.max}`);
+  }
+}
+
 function offer(value: unknown, at: string): asserts value is Offer {
   record(value, at, OFFER_MEMBERS);
   definition(value, at);
-  keyList(value.requests, `${at}.requests`, value.fields ?? utilizationV1.fields, 0);
+  // An offer of a protocol the host publishes asks only for facts of the point it is published for.
+  keyList(value.requests, value.kind === 'item' ? `requests of offer "${value.id}"` : `${at}.requests`, factsOf(value), 0);
   if (value.requestRead !== undefined && (value.kind !== 'view' || !value.read || value.requestRead !== true)) {
     fail(`${at}.requestRead`, 'only true on a view declaring a read');
   }
+  if (value.kind === 'item') order(value, value.id);
+  else if (value.order !== undefined) fail(`order of offer "${value.id}"`, 'this member to be omitted: only an offer at a point the host declares has an order');
   if (value.kind === 'menu') {
-    const action = value.action;
-    const location = `${at}.action`;
-    record(action, location);
-    switch (action.kind) {
-      case 'info':
-        record(action, location, ['kind']);
-        break;
-      case 'openView':
-        record(action, location, ['kind', 'offer', 'point']);
-        scopedId(action.point, `${location}.point`, false);
-        segment(action.offer, `${location}.offer`);
-        return; // No executable export.
-      case 'command':
-        record(action, location, ['kind', 'confirm']);
-        if (action.confirm !== undefined) confirmation(action.confirm, String(value.id));
-        break;
-      case 'action':
-        record(action, location, ['kind', 'id']);
-        // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
-        if (typeof action.id !== 'string' || action.id.length === 0) fail(`${location}.id`, 'a nonempty SDK action ID');
-        return; // No executable export.
-      default:
-        fail(`${location}.kind`, 'info, openView, command or action');
-    }
+    action(value.action, `${at}.action`, value.id);
+    if (value.action.kind === 'openView' || value.action.kind === 'action') return; // No executable export.
+  } else if (value.kind === 'item') {
+    if (value.action !== undefined) action(value.action, `${at}.action`, value.id);
   } else omitted(value, at, ['action']);
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
 }
@@ -318,7 +358,7 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>, 
 /** `when` is 1–4 AND-ed tests of requested fields, each with the operator its field's type has: `equals` for a string or number, `includes` for a list. Any kind of offer, at any placement. A message names the offer and the field an author wrote. */
 function comparisons(value: unknown, from: Offer): void {
   list(value, `conditions of offer "${from.id}"`, 1, 4);
-  const fields: Fields = from.fields ?? utilizationV1.fields;
+  const fields = factsOf(from);
   const seen = new Set<string>();
   for (const [i, comparison] of value.entries()) {
     const test = `condition ${i + 1} of offer "${from.id}"`;
@@ -344,22 +384,40 @@ function comparisons(value: unknown, from: Offer): void {
 
 type From = { offer: Offer; at: string; targets: Set<string> };
 
+/** The point a binding names: one of a plugin's, or one of the points the host declares (`host/status-bar`). A reserved owner has no other point. */
+function bindingTarget(value: unknown, at: string, offerId: string): asserts value is string {
+  if (typeof value === 'string' && hostPointOf(value) !== undefined) return;
+  if (typeof value === 'string' && isReservedOwner(value.slice(0, Math.max(value.indexOf('/'), 0)))) {
+    fail(`target of the binding of offer "${offerId}"`, `a point of a plugin, or one of the host's points (${Object.values(HOST_TARGETS).join(', ')})`);
+  }
+
+  scopedId(value, at, false);
+}
+
 function binding(value: unknown, at: string, source: string, points: Map<string, Point>, offers: Map<string, From>): void {
   record(value, at, ['offer', 'target', 'when']);
   segment(value.offer, `${at}.offer`);
-  scopedId(value.target, `${at}.target`, false);
   const from = offers.get(value.offer);
   if (!from) fail(`${at}.offer`, 'a declared local offer');
+  const offer = from.offer;
+  bindingTarget(value.target, `${at}.target`, offer.id);
   const target = value.target;
-  if (from.targets.has(target)) fail(at, 'a unique (target, offer) pair');
+  if (from.targets.has(target)) fail(`binding of offer "${offer.id}" to ${target}`, 'a unique (target, offer) pair');
   const owner = ownerOf(target);
   const to = points.get(target);
   if (owner === source && !to) fail(`${at}.target`, 'a declared point for a same-source binding');
-  const offer = from.offer;
-  if (offer.protocol !== utilizationV1.id && owner !== ownerOf(offer.protocol)) fail(`${at}.target`, 'the owner of the private protocol');
+  // What the host publishes binds to the one point of the host it is published for, and what a plugin defines to a point of that plugin.
+  const home = HOST_TARGETS[offer.protocol];
+  if (home === undefined ? owner !== ownerOf(offer.protocol) : target !== home) {
+    fail(`target of the binding of offer "${offer.id}"`, home === undefined ? `a point of ${ownerOf(offer.protocol)}, the owner of its protocol` : `${home}, the point of ${offer.protocol}`);
+  }
   // remember() already proved equal definitions when protocol IDs match inside this source.
   if (to && to.protocol !== offer.protocol) fail(`${at}.target`, 'the exact point protocol for this offer');
   if (value.when !== undefined) comparisons(value.when, offer);
+  const placed = hostPointOf(target);
+  if (placed !== undefined && offer.kind === 'item' && offer.action !== undefined && !placementTakes(placed.placement, offer.action.kind)) {
+    fail(`action of offer "${offer.id}"`, `a kind that ${placed.placement} takes (${PLACEMENTS[placed.placement].actions.join(', ')})`);
+  }
   if (offer.kind === 'menu' && offer.action.kind === 'openView' && ownerOf(offer.action.point) !== owner) {
     fail(`${at}.target`, 'the same owner as the openView destination');
   }

@@ -300,11 +300,15 @@ describe('the rows of the real authority', () => {
     const view = buildExtensionsView({
       catalogue: a.catalogue(), records: a.diagnostics.getSnapshot().records, name: id => a.sourceName(id) ?? id, source: id => a.sourceInfo(id), calls: id => a.backendCalls(id), declared: id => a.declaredPoint(id), switches: on,
     }, NO_FILTER);
-    expect(keys(view.rows)).toEqual(['owner:owner:owner', 'point:owner/empty', 'point:owner/tabs', 'entry:owner/tabs|peer/detail', 'entry:owner/tabs|peer/gated']);
-    expect(view.rows[0]).toMatchObject({ name: 'Owner', version: '2.0.0', generation: 'g-owner', dev: true });
-    expect(view.rows[3]).toMatchObject({ state: 'failed', sentence: 'Peer › Detail failed in Owner › Detail tabs: boom', timings: { load: 12 }, version: '0.4.0', why: { first: 'It failed: boom' } });
-    expect(view.rows[4]).toMatchObject({ state: 'active', why: { first: 'Shows when kind equals Thing', second: expect.stringContaining('0 backend calls') as string } });
-    expect(view.rows[2]).toMatchObject({ what: 'Detail tab · owner/item@1 · contract 1.2.0', summary: '1 failed · 1 active' });
+    // The host declares its own points, so the window lists it as an owner before any plugin: with no offer to either of them.
+    expect(keys(view.rows)).toEqual(['owner:owner:host', 'point:host/status-bar', 'point:host/top-bar', 'owner:owner:owner', 'point:owner/empty', 'point:owner/tabs', 'entry:owner/tabs|peer/detail', 'entry:owner/tabs|peer/gated']);
+    expect(view.rows[3]).toMatchObject({ name: 'Owner', version: '2.0.0', generation: 'g-owner', dev: true });
+    expect(view.rows[6]).toMatchObject({ state: 'failed', sentence: 'Peer › Detail failed in Owner › Detail tabs: boom', timings: { load: 12 }, version: '0.4.0', why: { first: 'It failed: boom' } });
+    expect(view.rows[7]).toMatchObject({ state: 'active', why: { first: 'Shows when kind equals Thing', second: expect.stringContaining('0 backend calls') as string } });
+    expect(view.rows[5]).toMatchObject({ what: 'Detail tab · owner/item@1 · contract 1.2.0', summary: '1 failed · 1 active' });
+    // A point of the host is told as a point of a plugin is: what it takes and the protocol it is built to, with no contract to name, and nothing in it.
+    expect(view.rows[1]).toMatchObject({ what: 'Status bar item · host/status-item@1', summary: 'Empty' });
+    expect(view.rows[2]).toMatchObject({ what: 'Top bar item · host/top-item@1', summary: 'Empty' });
     a.dispose();
   });
 });

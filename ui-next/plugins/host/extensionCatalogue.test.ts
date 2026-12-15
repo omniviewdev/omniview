@@ -37,7 +37,12 @@ describe('the catalogue', () => {
     const a = new ExtensionAuthority();
     const second = source('aaa', [], [{ ...offer, label: 'Other' }], [edge], { name: 'Aaa' });
     await a.replaceSources([peer, owner, second]);
-    expect(a.catalogue()).toEqual({
+    // The host declares two points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
+    const own = (a.catalogue().points).filter((candidate) => candidate.owner === 'host');
+    expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
+      ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
+    ]);
+    expect({ ...a.catalogue(), points: a.catalogue().points.filter((candidate) => candidate.owner !== 'host') }).toEqual({
       points: [{ point, owner: 'owner', version: '2.0.0', label: 'Detail tabs', placement: 'detail-tab', protocol: 'owner/item@1', fields: ['kind', 'tag'], read: 'owner/rows@1', entries: [
         { point, offer: 'aaa/detail', label: 'Other', state: 'active', sentence: '' },
         { point, offer: 'peer/detail', label: 'Detail', version: '0.4.0', state: 'active', sentence: '' },

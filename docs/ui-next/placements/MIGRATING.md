@@ -134,3 +134,15 @@ Nothing reads the places those stores wrote to. They stay on disk until someone 
 ### Until the Kubernetes change lands
 
 Reset all does not stick for the Kubernetes landing table until the Kubernetes plugin's own column store is deleted in its paired change: the table keeps the choices of that store, which a reset of the layout document does not touch.
+
+## U1: host points and the item kind
+
+`utilizationV1` and the protocol `visuals/utilization@1` are removed from `@omniviewdev/runtime/ui/extensions/v1`, the decoder, the packager and the host. Nothing implemented the protocol, and a protocol the host publishes is now one that its catalogue defines (`placements.v1.json`, the protocols of the points the host declares): an offer names it by ID and carries no definition. Nothing stands in for the old name: there is no alias and no dual read, and a manifest that names `visuals/utilization@1` is refused as a protocol under a reserved owner.
+
+| Before | After |
+| --- | --- |
+| `definePoint(owner, id, utilizationV1, { placement: 'overview-section', … })` | A protocol of the owner's own: `defineProtocol('<owner>/<name>@1', { kind: 'section', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } })`, and the point built from it. The offers to the point are built from the same protocol |
+| An offer built against `visuals/utilization@1` at another plugin's section point | An offer of the protocol of that point's owner, as for any other section point |
+
+The replacement for what a utilization gauge was is a `ratio` cell, which does not exist yet: it arrives with the cell vocabulary of the composable views plan (V4) and is drawn by contributed columns (U4).
+

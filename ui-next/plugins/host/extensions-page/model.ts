@@ -140,7 +140,7 @@ const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
 
 /** What a point says of itself: the place (which says what it accepts), the protocol it is built to and the version of the contract; and what it gives and reads. */
 function describePoint(info: DeclaredExtensionPoint | undefined, fields: readonly string[], protocol: string, read: string | undefined, placement: keyof typeof PLACEMENT_WORD): { readonly what: string; readonly facts: string } {
-  const contract = info?.declaration.contract.version;
+  const contract = info?.declaration.contract?.version;
   return { what: [PLACEMENT_WORD[placement], protocol, contract === undefined ? undefined : `contract ${contract}`].filter((part) => part !== undefined).join(' · '), facts: factsLine(fields, read) };
 }
 

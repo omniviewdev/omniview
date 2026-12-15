@@ -1,0 +1,218 @@
+[
+  {
+    "name": "a status item with a condition, an order and an information action",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin", "connection"], "action": { "kind": "info" }, "order": 20 }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar", "when": [{ "field": "plugin", "equals": "aws" }] }]
+    }
+  },
+  {
+    "name": "a top item with no action and no order",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "alerts", "label": "Alerts", "kind": "item", "protocol": "host/top-item@1", "requests": [] }],
+      "bindings": [{ "offer": "alerts", "target": "host/top-bar" }]
+    }
+  },
+  {
+    "name": "an order at either end of the range",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "first", "label": "First", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": 0 },
+        { "id": "last", "label": "Last", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": 100 }
+      ],
+      "bindings": [{ "offer": "first", "target": "host/status-bar" }, { "offer": "last", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a point of the host that is not in the catalogue",
+    "refused": "target of the binding of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [] }],
+      "bindings": [{ "offer": "cost", "target": "host/side-bar" }]
+    }
+  },
+  {
+    "name": "an item offer at a point of another kind, a plugin's own",
+    "refused": "target of the binding of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [] }],
+      "bindings": [{ "offer": "cost", "target": "fixture-x-owner/cpu" }]
+    }
+  },
+  {
+    "name": "an item offer of the status bar at the top bar",
+    "refused": "target of the binding of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [] }],
+      "bindings": [{ "offer": "cost", "target": "host/top-bar" }]
+    }
+  },
+  {
+    "name": "a protocol major that the host does not publish",
+    "refused": "protocol of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@2", "requests": [] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "facts of its own on a protocol the host publishes",
+    "refused": "fields of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "fields": { "plugin": "string" } }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "optional facts of its own on a protocol the host publishes",
+    "refused": "optional of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "optional": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a schema of its own on a protocol the host publishes",
+    "refused": "schema of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "schema": { "label": "string", "value": "string" } }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a read of its own on a protocol the host publishes",
+    "refused": "read of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "read": { "id": "fixture-y-peer/rows@1", "row": { "name": "string" } } }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a request outside the facts of the point",
+    "refused": "requests of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["uid"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an order below the range",
+    "refused": "order of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": -1 }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an order above the range",
+    "refused": "order of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": 101 }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an order that is not a whole number",
+    "refused": "order of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": 1.5 }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an order that is a string",
+    "refused": "order of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "order": "10" }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an action that the placement does not take",
+    "refused": "action of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "command" } }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a menu offer at a point of the host",
+    "refused": "target of the binding of offer \"tool\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "tool", "label": "Tool", "kind": "menu", "protocol": "fixture-y-peer/tools@1", "fields": {}, "requests": [], "action": { "kind": "info" } }],
+      "bindings": [{ "offer": "tool", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a view offer at a point of the host",
+    "refused": "target of the binding of offer \"tool\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "tool", "label": "Tool", "kind": "view", "protocol": "fixture-y-peer/tools@1", "fields": {}, "requests": [] }],
+      "bindings": [{ "offer": "tool", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a plugin that declares a point with a protocol of the host",
+    "refused": "protocol of point \"bar\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer",
+      "points": [{ "id": "bar", "label": "Bar", "kind": "item", "protocol": "host/status-item@1", "placement": "status-bar", "contract": { "package": "@fixture/points", "version": "1.0.0", "export": "bar" } }],
+      "offers": [], "bindings": []
+    }
+  },
+  {
+    "name": "a plugin that defines a protocol under the host's name",
+    "refused": "protocol of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "section", "protocol": "host/mine@1", "fields": {}, "schema": { "label": "string", "value": "string" }, "requests": [] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "the same offer bound twice to one point",
+    "refused": "binding of offer \"cost\" to host/status-bar",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": ["plugin"] }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }, { "offer": "cost", "target": "host/status-bar", "when": [{ "field": "plugin", "equals": "aws" }] }]
+    }
+  },
+  {
+    "name": "an item offer of a kind that is not its protocol's",
+    "refused": "kind of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "menu", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "info" } }],
+      "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "an order on an offer that is not at a point of the host",
+    "refused": "order of offer \"cost\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "section", "protocol": "fixture-x-owner/cpu@1", "fields": { "used": "number" }, "schema": { "label": "string", "value": "string" }, "requests": ["used"], "order": 5 }],
+      "bindings": [{ "offer": "cost", "target": "fixture-x-owner/cpu" }]
+    }
+  }
+]

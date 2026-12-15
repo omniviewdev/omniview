@@ -406,8 +406,9 @@ describe('what the contributor’s function did, said of its offer', () => {
 });
 
 describe('a feature at each placement of the catalogue', () => {
-  type Entry = (typeof PLACEMENTS)[Placement];
-  const entries: readonly Entry[] = Object.values(PLACEMENTS);
+  // The placements of the plugins; the points the host declares have no owner to declare them, and are held to the same rules in extensionAuthority.host.test.ts.
+  type Entry = Exclude<(typeof PLACEMENTS)[Placement], { readonly hostPoint: unknown }>;
+  const entries = Object.values(PLACEMENTS).filter((entry): entry is Entry => !('hostPoint' in entry));
   const lists = (entry: Entry, action: ActionKind) => (entry.actions as readonly string[]).includes(action);
 
   /** What is declared at a placement and what is offered to it, in the smallest shape of the kind the placement takes: a card, an information item or a view. A kind that has no shape here fails tsc. */

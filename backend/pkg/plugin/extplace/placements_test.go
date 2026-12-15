@@ -4,44 +4,80 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
+// catalogueFile is the path of the one data file the table is generated from, as the tests of this package read it.
+const catalogueFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json"
+
+type documentMember struct {
+	Type       string `json:"type"`
+	Vocabulary string `json:"vocabulary"`
+	Min        int    `json:"min"`
+	Max        int    `json:"max"`
+	Optional   bool   `json:"optional"`
+}
+
+type documentEntry struct {
+	Placement string `json:"placement"`
+	Kind      string `json:"kind"`
+	HostPoint *struct {
+		ID       string `json:"id"`
+		Protocol string `json:"protocol"`
+	} `json:"hostPoint"`
+	Facts    map[string]string `json:"facts"`
+	Optional []string          `json:"optional"`
+	Result   *struct {
+		Name    string                    `json:"name"`
+		Members map[string]documentMember `json:"members"`
+	} `json:"result"`
+	Actions []string `json:"actions"`
+	Read    *bool    `json:"read"`
+	Scoped  *bool    `json:"scoped"`
+	Caps    struct {
+		Surface     int `json:"surface"`
+		Contributor int `json:"contributor"`
+		EdgeWindow  int `json:"edgeWindow"`
+	} `json:"caps"`
+	Load      string `json:"load"`
+	Orderable bool   `json:"orderable"`
+	Hideable  bool   `json:"hideable"`
+}
+
+type catalogueDocument struct {
+	SchemaVersion  int      `json:"schemaVersion"`
+	ReservedOwners []string `json:"reservedOwners"`
+	OfferOrder     struct {
+		Min     int `json:"min"`
+		Max     int `json:"max"`
+		Default int `json:"default"`
+	} `json:"offerOrder"`
+	Placements []documentEntry `json:"placements"`
+}
+
+// readDocument decodes the catalogue file the table is generated from. A member the table does not carry is a change the generator has not been taught.
+func readDocument(t *testing.T) catalogueDocument {
+	t.Helper()
+	data, err := os.ReadFile(catalogueFile)
+	require.NoError(t, err)
+	var decoded catalogueDocument
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&decoded))
+	require.Equal(t, 1, decoded.SchemaVersion)
+	return decoded
+}
+
 // The catalogue file is the one source of the placements: placements_gen.go is written from it by scripts/gen-placements.mjs. A placement
 // added to the file, or a limit changed in it, without regenerating leaves the table behind, and this test fails. So does a placement
 // that was added without the facts of what its offers may carry (actions), whether they may ask for a read (read) and whether an outlet
-// there has a scope key (scoped): a member the file lacks decodes to nothing here, and nothing is not a fact.
+// there has a scope key (scoped): a member the file lacks decodes to nothing here, and nothing is not a fact. A host point is held to
+// everything it has besides: the protocol it publishes, the facts it supplies and which of them may be absent, and the result it validates.
 func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "packages", "omniviewdev-runtime", "src", "ui", "extensions", "placements.v1.json"))
-	require.NoError(t, err)
-	var document struct {
-		SchemaVersion int `json:"schemaVersion"`
-		Placements    []struct {
-			Placement string   `json:"placement"`
-			Kind      string   `json:"kind"`
-			Actions   []string `json:"actions"`
-			Read      *bool    `json:"read"`
-			Scoped    *bool    `json:"scoped"`
-			Caps      struct {
-				Surface     int `json:"surface"`
-				Contributor int `json:"contributor"`
-				EdgeWindow  int `json:"edgeWindow"`
-			} `json:"caps"`
-			Load      string `json:"load"`
-			Orderable bool   `json:"orderable"`
-			Hideable  bool   `json:"hideable"`
-		} `json:"placements"`
-	}
-	// A member the table does not carry is a change the generator has not been taught.
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	require.NoError(t, decoder.Decode(&document))
-	require.Equal(t, 1, document.SchemaVersion)
-
+	document := readDocument(t)
 	table := All()
 	require.Len(t, table, len(document.Placements))
 	for i, want := range document.Placements {
@@ -62,7 +98,46 @@ func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 		require.Equal(t, want.Load, got.Load, want.Placement)
 		require.Equal(t, want.Orderable, got.Orderable, want.Placement)
 		require.Equal(t, want.Hideable, got.Hideable, want.Placement)
+		requireHostMembers(t, want, got)
 	}
+}
+
+// requireHostMembers holds an entry to what the file says of a host point, and to nothing of one for a placement that is not.
+func requireHostMembers(t *testing.T, want documentEntry, got Entry) {
+	t.Helper()
+	if want.HostPoint == nil {
+		require.Nil(t, got.HostPoint, want.Placement)
+		require.Nil(t, got.Facts, want.Placement)
+		require.Nil(t, got.Optional, want.Placement)
+		require.Nil(t, got.Result, want.Placement)
+		return
+	}
+	require.NotNil(t, got.HostPoint, want.Placement)
+	require.Equal(t, HostPoint{ID: want.HostPoint.ID, Protocol: want.HostPoint.Protocol}, *got.HostPoint, want.Placement)
+	require.Equal(t, want.Facts, got.Facts, want.Placement)
+	require.Equal(t, want.Optional, got.Optional, want.Placement)
+	require.NotNil(t, got.Result, want.Placement)
+	require.Equal(t, want.Result.Name, got.Result.Name, want.Placement)
+	require.Len(t, got.Result.Members, len(want.Result.Members), want.Placement)
+	for _, member := range got.Result.Members {
+		spec, ok := want.Result.Members[member.Name]
+		require.True(t, ok, "%s has a member %q the file does not", want.Placement, member.Name)
+		require.Equal(t, ResultMember{Name: member.Name, Type: spec.Type, Vocabulary: spec.Vocabulary, Min: spec.Min, Max: spec.Max, Optional: spec.Optional}, member, "%s.%s", want.Placement, member.Name)
+	}
+}
+
+func TestTheOwnersTheHostReservesAndTheRangeOfAnOrderAreTheCatalogueFiles(t *testing.T) {
+	document := readDocument(t)
+	for _, owner := range document.ReservedOwners {
+		require.True(t, ReservedOwner(owner), owner)
+	}
+	require.True(t, ReservedOwner(HostOwner))
+	for _, owner := range []string{"", "Host", "host/", "kubernetes", "host ", "aws"} {
+		require.False(t, ReservedOwner(owner), owner)
+	}
+	require.Equal(t, OfferOrderMin, document.OfferOrder.Min)
+	require.Equal(t, OfferOrderMax, document.OfferOrder.Max)
+	require.Equal(t, OfferOrderDefault, document.OfferOrder.Default)
 }
 
 func TestAPlacementIsLookedUpByItsIDAndNothingElseIsOne(t *testing.T) {
@@ -75,6 +150,36 @@ func TestAPlacementIsLookedUpByItsIDAndNothingElseIsOne(t *testing.T) {
 		_, ok := Lookup(name)
 		require.False(t, ok, name)
 	}
+}
+
+// A host point is found by the target a binding names, which is the owner of the host, a slash and its own id, and by the protocol it publishes: by nothing else.
+func TestAHostPointIsLookedUpByItsTargetAndByItsProtocol(t *testing.T) {
+	hosts := 0
+	for _, entry := range All() {
+		if entry.HostPoint == nil {
+			for _, name := range []string{entry.Placement, HostOwner + "/" + entry.Placement} {
+				_, ok := LookupHostPoint(name)
+				require.False(t, ok, "%s is no host point", name)
+			}
+			continue
+		}
+		hosts++
+		found, ok := LookupHostPoint(HostOwner + "/" + entry.HostPoint.ID)
+		require.True(t, ok, entry.Placement)
+		require.Equal(t, entry, found)
+		found, ok = LookupProtocol(entry.HostPoint.Protocol)
+		require.True(t, ok, entry.Placement)
+		require.Equal(t, entry, found)
+		for _, name := range []string{entry.HostPoint.ID, "other/" + entry.HostPoint.ID, HostOwner + "/" + entry.HostPoint.ID + "/", HostOwner + "/" + entry.HostPoint.ID + " "} {
+			_, ok = LookupHostPoint(name)
+			require.False(t, ok, name)
+		}
+		for _, name := range []string{"", entry.HostPoint.ID, entry.HostPoint.Protocol + "0", entry.HostPoint.Protocol[:len(entry.HostPoint.Protocol)-1] + "2"} {
+			_, ok = LookupProtocol(name)
+			require.False(t, ok, name)
+		}
+	}
+	require.NotZero(t, hosts, "the catalogue declares no host point: nothing is tried")
 }
 
 func TestChangingWhatAllReturnsDoesNotChangeTheCatalogue(t *testing.T) {
@@ -90,26 +195,54 @@ func TestChangingWhatAllReturnsDoesNotChangeTheCatalogue(t *testing.T) {
 	require.Equal(t, original, All()[0])
 }
 
-// The actions of an entry are a slice, and a copy of a struct shares its slice: what a caller does to the actions it was given is not done to the catalogue.
-func TestChangingTheActionsOfAnEntryDoesNotChangeTheCatalogue(t *testing.T) {
+// An entry holds slices, a map and pointers, and a copy of a struct shares them: what a caller does to what it was given is not done to the catalogue, whichever lookup gave it.
+func TestChangingWhatAnEntryHoldsDoesNotChangeTheCatalogue(t *testing.T) {
 	want := All()
-	taking := 0
-	for i := range want {
-		want[i].Actions = slices.Clone(want[i].Actions)
-		taking += len(want[i].Actions)
-	}
-	require.NotZero(t, taking, "no placement takes an action: the copy is not tried")
-
-	for _, entry := range All() {
+	held := 0
+	damage := func(entry Entry) {
 		for i := range entry.Actions {
 			entry.Actions[i] = "changed"
 		}
+		for i := range entry.Optional {
+			entry.Optional[i] = "changed"
+		}
+		for name := range entry.Facts {
+			entry.Facts[name] = "changed"
+		}
+		if entry.HostPoint != nil {
+			entry.HostPoint.ID = "changed"
+			entry.HostPoint.Protocol = "changed"
+		}
+		if entry.Result != nil {
+			entry.Result.Name = "changed"
+			for i := range entry.Result.Members {
+				entry.Result.Members[i].Max++
+				entry.Result.Members[i].Name = "changed"
+			}
+		}
+	}
+	for _, entry := range want {
+		held += len(entry.Actions) + len(entry.Optional) + len(entry.Facts)
+		if entry.Result != nil {
+			held += len(entry.Result.Members)
+		}
+	}
+	require.NotZero(t, held, "no placement holds anything to share: the copy is not tried")
+
+	for _, entry := range All() {
+		damage(entry)
 	}
 	for _, entry := range want {
 		found, ok := Lookup(entry.Placement)
 		require.True(t, ok)
-		for i := range found.Actions {
-			found.Actions[i] = "changed"
+		damage(found)
+		if entry.HostPoint != nil {
+			found, ok = LookupHostPoint(HostOwner + "/" + entry.HostPoint.ID)
+			require.True(t, ok)
+			damage(found)
+			found, ok = LookupProtocol(entry.HostPoint.Protocol)
+			require.True(t, ok)
+			damage(found)
 		}
 	}
 	require.Equal(t, want, All())

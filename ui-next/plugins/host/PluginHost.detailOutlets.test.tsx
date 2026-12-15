@@ -41,7 +41,7 @@ const features = `System.register([],function(ex){return {execute:function(){
 const locator = (name: string) => ({ package: '@unit/points', version: '1.0.0', export: name });
 const vp = { kind: 'view', protocol: 'owner/item@1', fields: { note: 'string', tag: 'string' }, optional: ['note', 'tag'], read: { id: 'owner/edges@1', row: { direction: 'string' } } } as const;
 const mp = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
-const sp = { kind: 'section', protocol: 'visuals/utilization@1' } as const;
+const sp = { kind: 'section', protocol: 'owner/facts@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } } as const;
 const points: readonly ExtensionPoint[] = [
   { ...vp, id: 'panels', label: 'Panels', placement: 'detail-tab', contract: locator('panels') },
   { ...mp, id: 'actions', label: 'Item actions', placement: 'context-menu', contract: locator('actions') },

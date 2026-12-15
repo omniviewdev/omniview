@@ -1,4 +1,5 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import { proseOf } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -256,5 +257,30 @@ describe('a window without extensions', () => {
     const props: HostPageProps = { tabs: tabsStore, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn() };
     render(<extensionsPage.Page {...props} />);
     expect(screen.getByText('Extensions aren\'t available here')).toBeInTheDocument();
+  });
+});
+
+describe('what an item offered to a point of the host adds', () => {
+  const status = { protocol: 'host/status-item@1', kind: 'item', id: 'status', label: 'Status', requests: [] } as const satisfies ExtensionOffer;
+  const alerts = { protocol: 'host/top-item@1', kind: 'item', id: 'alerts', label: 'Alerts', requests: [] } as const satisfies ExtensionOffer;
+  const pulse = source('pulse', [], [status, alerts], [{ offer: 'status', target: 'host/status-bar' }, { offer: 'alerts', target: 'host/top-bar' }], 'Pulse');
+  const longText = async (sources: readonly ExtensionSource[]) => {
+    const { authority } = await drawn(switches(applied), { sources });
+    const text = proseOf(tableOf()).map((found) => found.text);
+    cleanup();
+    authority.dispose();
+    return text;
+  };
+
+  it('lists them in the points of the host as it lists any offer, and says nothing the page did not say without them', async () => {
+    const without = await longText([owner, peer]);
+    const { authority } = await drawn(switches(applied), { sources: [owner, peer, pulse] });
+    const table = tableOf();
+    expect(within(table).getByText('Pulse › Status')).toBeInTheDocument();
+    expect(within(table).getByText('Pulse › Alerts')).toBeInTheDocument();
+    expect(within(table).getAllByText('Active')).not.toHaveLength(0);
+    cleanup();
+    authority.dispose();
+    expect(await longText([owner, peer, pulse])).toEqual(without);
   });
 });

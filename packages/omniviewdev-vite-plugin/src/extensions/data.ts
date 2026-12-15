@@ -12,6 +12,11 @@ export function fail(message: string): never {
   throw new Error(`Omniview extensions v1: ${message}`);
 }
 
+/** A constant of the SDK as the data it is: the SDK freezes what it publishes, and a frozen tuple is a list to every reader here. */
+export function sdkData(value: Readonly<Record<string, unknown>>): Data {
+  return value as unknown as Data;
+}
+
 export function object(value: Data | undefined, field: string): DataObject {
   if (typeof value !== 'object' || Array.isArray(value) || value === null) {
     fail(`${field}: expected a literal record`);

@@ -1,13 +1,13 @@
 import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v1';
 import { line } from '../../shell/core/notices/text';
-import type { ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
+import type { ExtensionHostPoint, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
 
 // What a plugin's static extension manifest says, as plain lines (EX5b): the points it lets others add to and the offers it adds to other plugins' points. It is read from the manifest the host already decoded, so it is there without running anything of the plugin; the Extensions
 // page and the Plugins page list it. A plugin's own words (a label, a condition) go through the host's text gate.
 
-/** Where a point puts what is offered to it. The host's own closed set. */
-export type PointPlacement = ExtensionPoint['placement'];
-export type PointKind = ExtensionPoint['kind'];
+/** Where a point puts what is offered to it. The host's own closed set: the places a plugin's points may be at, and the points the host declares. */
+export type PointPlacement = (ExtensionPoint | ExtensionHostPoint)['placement'];
+export type PointKind = (ExtensionPoint | ExtensionHostPoint)['kind'];
 
 /** The plugin in a qualified ID: `<plugin>/<point>` or `<plugin>/<offer>`. */
 export const pluginOf = (qualified: string): string => qualified.slice(0, qualified.indexOf('/'));
@@ -16,20 +16,24 @@ export const pluginOf = (qualified: string): string => qualified.slice(0, qualif
 export const whenOf = (when: ExtensionEdge['when']): string =>
   line((when ?? []).map((test) => ('includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`)).join(' and '), 256);
 
-type MenuKind = Extract<PreparedEdge['offer'], { readonly kind: 'menu' }>['action']['kind'];
+type ActionKind = NonNullable<Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']>['kind'];
 
-/** What a menu item does. Only local commands declare their own confirmation in the manifest. */
+/** What a menu item or an item of a bar does. Only local commands declare their own confirmation in the manifest. */
 export type OfferAction =
-  | { readonly kind: Exclude<MenuKind, 'command'> }
+  | { readonly kind: Exclude<ActionKind, 'command'> }
   | { readonly kind: 'command'; readonly confirm?: { readonly destructive: boolean } };
 
-/** What an offer does when it is chosen. Nothing for what is not a menu item. */
+/** What an offer does when it is chosen. Nothing for what is not a menu item or an item of a bar, and for an item that does nothing. */
 export function actionOf(offer: PreparedEdge['offer']): OfferAction | undefined {
-  if (offer.kind !== 'menu') {
+  if (offer.kind !== 'menu' && offer.kind !== 'item') {
     return undefined;
   }
 
   const { action } = offer;
+  if (action === undefined) {
+    return undefined;
+  }
+
   if (action.kind !== 'command' || action.confirm === undefined) {
     return { kind: action.kind };
   }
@@ -58,8 +62,8 @@ export type ContributedOffer = {
   /** `<plugin>/<offer>`. */
   readonly offer: string;
   readonly label: string;
-  readonly kind: ExtensionPoint['kind'];
-  /** What a menu item does when it is chosen. Absent for what is not a menu item. */
+  readonly kind: PointKind;
+  /** What a menu item or an item of a bar does when it is chosen. Absent for what has no action. */
   readonly action?: OfferAction;
   /** `<owner>/<point>`: the point it is added to. */
   readonly target: string;

@@ -3,17 +3,17 @@ import path from 'node:path';
 import { parseAst } from 'rollup/parseAst';
 import ts from 'typescript';
 import * as sdk from '@omniviewdev/runtime/ui/extensions/v1';
-import { closed, fail, list, object, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
+import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineRead: sdk.defineRead, defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, defineMenuOffer: sdk.defineMenuOffer, defineViewOffer: sdk.defineViewOffer, definePlugin: sdk.definePlugin };
-const arity = { defineRead: 2, defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, definePlugin: 1 };
+  defineOffer: sdk.defineOffer, defineMenuOffer: sdk.defineMenuOffer, defineViewOffer: sdk.defineViewOffer, defineItemOffer: sdk.defineItemOffer, definePlugin: sdk.definePlugin };
+const arity = { defineRead: 2, defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, defineItemOffer: 2, definePlugin: 1 };
 const optionKeys = {
   defineRead: ['row'], defineProtocol: ['kind', 'fields', 'optional', 'schema', 'read'],
   definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'],
   defineOffer: ['label', 'requests', 'targets'], defineMenuOffer: ['label', 'requests', 'targets', 'action'],
-  defineViewOffer: ['label', 'requests', 'targets', 'requestRead'],
+  defineViewOffer: ['label', 'requests', 'targets', 'requestRead'], defineItemOffer: ['label', 'requests', 'when', 'order', 'action'],
 };
 type Builder = keyof typeof builders;
 type Get = () => Data;
@@ -231,8 +231,8 @@ class DataModule {
       fail('metadata references an uninitialized binding');
     }
 
-    if (this.sdkNames.get(name) === 'utilizationV1') {
-      return sdk.utilizationV1;
+    if (this.sdkNames.get(name) === 'hostPoints') {
+      return sdkData(sdk.hostPoints);
     }
 
     const read = this.locals.get(name);
