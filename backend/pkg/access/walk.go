@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -22,8 +23,7 @@ import (
 // twice, and what it holds is in the union once.
 //
 // It fails with [ErrDenied] for a kind of caller that has no rule, and with the error of ctx when ctx ends while the host
-// is asked. A connection that reads nothing is no failure. It is pure, and takes one call of the host for each target it
-// reads: a caller may ask again in the same call.
+// is asked. A connection whose own observation times out is [NotObserved] until it can be tried again.
 func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets []invocation.Target) (Reach, error) {
 	var none Reach
 	permit, err := ruleOf(caller, p.agents)
@@ -33,18 +33,12 @@ func (p *Policy) Reach(ctx context.Context, caller invocation.Principal, targets
 	if len(targets) == 0 {
 		return p.expanded(ctx, permit, nil)
 	}
-	w := newWalk(p.sources, p.recording, len(targets))
+	w := newWalk(p, len(targets))
 	for _, target := range targets {
 		key := Key{Plugin: target.Provider, Connection: target.Connection}
-		if !permit.permits(key) {
-			w.list(key, NotPermitted)
-			continue
-		}
-		if err = w.read(ctx, key, target.ResourceType); err != nil {
-			return none, err
-		}
+		w.list(key, permit.permits(key))
 	}
-	return w.reach(), nil
+	return w.reach(ctx, targets)
 }
 
 // ExpandedWatch computes the reach of an admitted watch of every connection, repeating the boundary's admission
@@ -60,7 +54,7 @@ func (p *Policy) ExpandedWatch(ctx context.Context, request *invocation.Request)
 // expanded leaves connections the rule refuses out entirely. An admitted watch also lists what its boundary skipped.
 func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.Request) (Reach, error) {
 	keys := p.sources.Connected()
-	w := newWalk(p.sources, p.recording, len(keys))
+	w := newWalk(p, len(keys))
 	for _, key := range keys {
 		if !permit.permits(key) {
 			continue
@@ -69,23 +63,19 @@ func (p *Policy) expanded(ctx context.Context, permit rule, request *invocation.
 			if err := ctx.Err(); err != nil {
 				return Reach{}, err
 			}
-			w.list(key, NotPermitted)
+			w.list(key, false)
 			continue
 		}
-		if err := w.read(ctx, key, ""); err != nil {
-			var none Reach
-			return none, err
-		}
+		w.list(key, true)
 	}
-	return w.reach(), nil
+	return w.reach(ctx, nil)
 }
 
 // walk is a call that is being answered.
 type walk struct {
-	sources Sources
-	// recording says whether the person records a connection. It is nil when every connection is recorded.
-	recording func(plugin, connection string) bool
-	// expected is the number of connections the call looks at, which sizes what it builds.
+	policy  *Policy
+	retryAt time.Time
+	// expected counts only permitted connections. Others must not shorten an observation's deadline.
 	expected    int
 	connections []Connection
 	readers     []reader
@@ -98,9 +88,9 @@ type walk struct {
 	capped bool
 }
 
-func newWalk(sources Sources, recording func(plugin, connection string) bool, expected int) walk {
+func newWalk(policy *Policy, expected int) walk {
 	w := walk{
-		sources: sources, recording: recording, expected: expected, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
+		policy: policy, retryAt: time.Time{}, expected: 0, connections: make([]Connection, 0, expected), readers: nil, allow: nil,
 		environments: nil, capped: false,
 	}
 	if expected > 1 {
@@ -109,57 +99,156 @@ func newWalk(sources Sources, recording func(plugin, connection string) bool, ex
 	return w
 }
 
-func (w *walk) reach() Reach {
-	return Reach{allow: w.allow, connections: w.connections, readers: w.readers}
+func (w *walk) list(key Key, permitted bool) {
+	reason := NotPermitted
+	if permitted {
+		reason = Reads
+		w.expected++
+	}
+	w.connections = append(w.connections, Connection{Key: key, Reason: reason, Unobserved: nil})
 }
 
-func (w *walk) list(key Key, reason Reason) {
-	w.listing(key, reason, nil)
-}
-
-// listing lists a connection the host was asked about, with the types of its plan that it does not observe now.
-func (w *walk) listing(key Key, reason Reason, unobserved []Unobserved) {
-	w.connections = append(w.connections, Connection{Key: key, Reason: reason, Unobserved: unobserved})
+func (w *walk) reach(ctx context.Context, targets []invocation.Target) (Reach, error) {
+	for i := range w.connections {
+		c := &w.connections[i]
+		if c.Reason == NotPermitted {
+			continue
+		}
+		only := ""
+		if len(targets) > 0 {
+			only = targets[i].ResourceType
+		}
+		if err := w.read(ctx, c, only); err != nil {
+			return Reach{}, err
+		}
+	}
+	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt}, nil
 }
 
 // read asks the host what a connection observes, and adds what it reads, narrowed to one type when only names one.
-func (w *walk) read(ctx context.Context, key Key, only string) error {
-	if w.recording != nil && !w.recording(key.Plugin, key.Connection) {
-		w.list(key, NotObserved)
+func (w *walk) read(ctx context.Context, c *Connection, only string) error {
+	if recording := w.policy.recording; recording != nil && !recording(c.Plugin, c.Connection) {
+		c.Reason = NotObserved
 		return nil
 	}
 	if w.capped {
-		w.list(key, Capped)
+		c.Reason = Capped
 		return nil
 	}
-	observation, err := w.sources.Observe(ctx, key.Plugin, key.Connection)
+	observation, err := w.observe(ctx, c.Key)
 	if err != nil {
-		return w.unobservable(ctx, key, err)
+		return unobservable(ctx, c, err)
 	}
 	types, reason := chosen(observation, only)
-	switch {
-	case reason != Reads:
-		w.listing(key, reason, observation.Unobserved)
-	case w.admit(key, observation.Provider, types):
-		w.listing(key, Reads, observation.Unobserved)
-	default:
+	c.Reason, c.Unobserved = reason, observation.Unobserved
+	if reason == Reads && !w.admit(c.Key, observation.Provider, types) {
 		w.capped = true
-		w.listing(key, Capped, observation.Unobserved)
+		c.Reason = Capped
 	}
 	return nil
 }
 
+const (
+	// Leave time for the rest of a five-second read even if every observation stalls.
+	observationBudget = 4 * time.Second
+	deadlineDivisor   = 2
+	retryMultiplier   = 2
+	maxRetryDelay     = 5 * time.Second
+)
+
+type observationRetry struct {
+	at    time.Time
+	delay time.Duration
+}
+
+// observe gives each catalog its own deadline. A source change can invalidate a whole reach, but
+// cannot take another worker for the same unresponsive connection while it is backing off.
+func (w *walk) observe(ctx context.Context, key Key) (Observation, error) {
+	p := w.policy
+	p.mu.Lock()
+	retry := p.slow[key]
+	p.mu.Unlock()
+	if !retry.at.IsZero() && time.Now().Before(retry.at) {
+		w.retry(retry.at)
+		return Observation{}, context.DeadlineExceeded
+	}
+	limit := min(time.Second, observationBudget/time.Duration(w.expected))
+	wait := limit
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(deadline)/deadlineDivisor)
+	}
+	part, cancel := context.WithTimeout(ctx, wait)
+	observation, err := p.sources.Observe(part, key.Plugin, key.Connection)
+	ended := part.Err()
+	cancel()
+	if parentErr := ctx.Err(); parentErr != nil {
+		return Observation{}, parentErr
+	}
+	if errors.Is(ended, context.DeadlineExceeded) {
+		if wait == limit {
+			w.retry(p.backoff(key, retry))
+		} else {
+			// A short caller deadline must not put the connection in backoff for other callers.
+			w.retry(time.Now().Add(time.Second))
+		}
+		return Observation{}, ended
+	}
+	if !retry.at.IsZero() {
+		p.mu.Lock()
+		if p.slow[key] == retry {
+			delete(p.slow, key)
+		}
+		p.mu.Unlock()
+	}
+	return observation, err
+}
+
+func (w *walk) retry(at time.Time) {
+	if w.retryAt.IsZero() || at.Before(w.retryAt) {
+		w.retryAt = at
+	}
+}
+
+// backoff counts a concurrent round of failures once. The table is bounded even if a caller
+// can supply arbitrary names. Forgetting a delay never grants a read: the source is asked again.
+func (p *Policy) backoff(key Key, previous observationRetry) time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	current, known := p.slow[key]
+	if known && current != previous {
+		return current.at
+	}
+	delay := min(maxRetryDelay, max(time.Second, previous.delay*retryMultiplier))
+	now := time.Now()
+	next := now.Add(delay)
+	if p.slow == nil {
+		p.slow = make(map[Key]observationRetry)
+	}
+	if len(p.slow) >= graphhistory.MaxAllow && !known {
+		for other, retry := range p.slow {
+			if !retry.at.After(now) {
+				delete(p.slow, other)
+				break
+			}
+		}
+		if len(p.slow) >= graphhistory.MaxAllow {
+			return next
+		}
+	}
+	p.slow[key] = observationRetry{at: next, delay: delay}
+	return next
+}
+
 // unobservable lists a connection the host could not observe. A connection that is not open is not connected; any other
 // failure is the connection's own and says it cannot be read just now, unless the call itself has ended, which fails it.
-func (w *walk) unobservable(ctx context.Context, key Key, err error) error {
-	if errors.Is(err, ErrNotConnected) {
-		w.list(key, NotConnected)
-		return nil
-	}
+func unobservable(ctx context.Context, c *Connection, err error) error {
 	if ended := ctx.Err(); ended != nil {
 		return ended
 	}
-	w.list(key, NotObserved)
+	c.Reason = NotObserved
+	if errors.Is(err, ErrNotConnected) {
+		c.Reason = NotConnected
+	}
 	return nil
 }
 

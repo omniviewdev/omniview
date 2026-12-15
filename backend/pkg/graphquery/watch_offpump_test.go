@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -125,6 +126,136 @@ func TestWatchRefreshReplaysOnlyRetainedMarks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWatchSkipsStalledCatalog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchRig(t, true)
+		// Both the pump's deadline and the host's observation run on the bubble clock.
+		rig.hub.watches.clock = systemClock{}
+		rig.listPods("web-0")
+		rig.settle()
+		window, ctx := rig.window()
+		watched := rig.watchEvery(window, ctx, "a")
+		key := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+		rig.sources.stall(key, true)
+		asked := 0
+		rig.sources.observed = func(k access.Key) {
+			if k == key {
+				asked++
+			}
+		}
+		rig.hub.ReachChanged(rigOther, rigOtherConn)
+		rig.updatePod("web-0", "2")
+		rig.settle()
+		rig.step()
+		require.Len(t, rig.log.of(watched.Token), 1, "the healthy connection is not suspended by the stalled catalog")
+
+		read, cancel := context.WithTimeout(ctx, pumpReadTimeout)
+		defer cancel()
+		delta := rig.next(window, read, watched, watched.Cursor)
+		require.NotNil(t, delta.Reset)
+		assert.Equal(t, ResetReach, delta.Reset.Cause)
+		assert.Equal(t, []WatchedConnection{{Plugin: rigPlugin, Connection: rigConnection}}, delta.Reset.Connections)
+		assert.Equal(t, []Skipped{{Plugin: rigOther, Connection: rigOtherConn, Reason: SkipNotObserved}}, delta.Coverage.Skipped)
+		rig.hub.ReachChanged(rigOther, rigOtherConn)
+		rig.step()
+		assert.Equal(t, 1, asked, "neither Next nor another change bypasses the connection's backoff")
+
+		rig.sources.stall(key, false)
+		<-time.After(pumpReadTimeout)
+		rig.step()
+		require.Len(t, rig.log.of(watched.Token), 2, "the restored connection is reported after the backoff")
+		next := rig.next(window, ctx, watched, delta.Cursor)
+		require.NotNil(t, next.Reset)
+		assert.Len(t, next.Reset.Connections, 2)
+		assert.Empty(t, next.Coverage.Skipped)
+	})
+}
+
+func TestWatchForeignConnectionsCannotShortenObservation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		delay := func(hidden int) time.Duration {
+			rig := newWatchRig(t, true)
+			plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+			for i := range hidden {
+				rig.sources.set(accesstest.Observing(rigOther, fmt.Sprintf("hidden-%d", i), rig.other, "nodes"))
+			}
+			rig.sources.stall(access.Key{Plugin: rigPlugin, Connection: rigConnection}, true)
+			start := time.Now()
+			reach, err := rig.hub.policy.Reach(ctx, plugin, nil)
+			require.NoError(t, err)
+			require.Empty(t, reach.Allow())
+			return time.Since(start)
+		}
+		assert.Equal(t, delay(0), delay(MaxWatchTargets), "the timeout cannot reveal the number of other connections")
+	})
+}
+
+func TestWatchShortReadCannotBackOffOtherCallers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newWatchRig(t, true)
+		window, ctx := rig.window()
+		key := access.Key{Plugin: rigOther, Connection: rigOtherConn}
+		rig.sources.stall(key, true)
+		short, cancel := context.WithTimeout(ctx, WatchInterval)
+		defer cancel()
+		reach, err := rig.hub.policy.Reach(short, window, nil)
+		require.NoError(t, err)
+		assert.NotContains(t, reach.Allow(), rig.foreignNodes())
+		rig.sources.stall(key, false)
+		other, otherCtx := rig.window()
+		reach, err = rig.hub.policy.Reach(otherCtx, other, nil)
+		require.NoError(t, err)
+		assert.Contains(t, reach.Allow(), rig.foreignNodes(), "one caller's short deadline is not a shared catalog failure")
+	})
+}
+
+func TestWatchReachChangeKeepsFailureBackoff(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "a")
+	registry := rig.hub.watches
+	key := access.Key{Plugin: rigPlugin, Connection: rigConnection}
+	rig.sources.stall(key, true)
+	taken, resume := rig.holdObservation()
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(ctx)
+	<-taken
+	rig.clock.Advance(pumpReadTimeout)
+	resume()
+	registry.workers.Wait()
+	rig.sources.stall(key, false)
+	rig.sources.remove(key)
+	rig.step()
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	rig.step()
+	assert.Empty(t, rig.log.of(watched.Token), "a change cannot take another worker before the retry is due")
+	rig.advance(WatchInterval)
+	require.Len(t, rig.log.of(watched.Token), 1)
+}
+
+func TestWatchForeignChangeDoesNotSuspendEvery(t *testing.T) {
+	rig := newWatchRig(t, true)
+	plugin, ctx := rig.principal(invocation.KindPlugin, rigPlugin)
+	own := rig.watchEvery(plugin, ctx, "own")
+	scope := scopeOf(invocation.KindWindow, "")
+	onlyOwn := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if target.Connection == rigOtherConn {
+			return access.ErrDenied
+		}
+		return nil
+	}))
+	admitted, err := onlyOwn.Admit(scope.Context(t.Context()), OperationWatch, invocation.Target{})
+	require.NoError(t, err)
+	limited := rig.watchEvery(scope.Principal(), admitted, "limited")
+	rig.hub.ReachChanged(rigOther, rigOtherConn)
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	// A healthy mark must be delivered on the same turn, without waiting for a reach result.
+	rig.hub.watches.step(ctx)
+	rig.hub.watches.workers.Wait()
+	assert.Len(t, rig.log.of(own.Token), 1, "a plugin cannot see another plugin's activity in the timing of its nudges")
+	assert.Len(t, rig.log.of(limited.Token), 1, "neither can a window the boundary refused")
 }
 
 func TestWatchTimeoutStaysSuspended(t *testing.T) {
@@ -301,6 +432,7 @@ func TestWatchAConnectionThatChangesWhileItsReachIsComputedIsComputedOnceMoreAnd
 	rig.clock.Advance(pumpReadTimeout)
 	registry.workers.Wait()
 	rig.step()
+	rig.advance(WatchInterval)
 	assert.Len(t, rig.log.of(watched.Token), 1, "the watch is told once, of the reach that it ends with")
 	registry.mu.Lock()
 	assert.Zero(t, registry.reaching)

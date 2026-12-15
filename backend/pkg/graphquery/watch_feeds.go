@@ -41,7 +41,7 @@ func (h *Hub) Watch(ctx context.Context, principal invocation.Principal, request
 	if err := request.validate(); err != nil {
 		return Watch{}, err
 	}
-	n := newWatchFor{principal: principal, request: &request, detail: detail, reach: access.Reach{}, admission: nil, base: 0, gen: 0, start: "", cleared: "", resumed: false}
+	n := newWatchFor{principal: principal, request: &request, detail: detail, reach: access.Reach{}, admission: nil, base: 0, gen: 0, start: "", cleared: "", resumed: false, swap: false}
 	if err := h.watches.reserve(&n); err != nil {
 		return Watch{}, err
 	}

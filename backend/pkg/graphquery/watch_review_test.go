@@ -627,6 +627,27 @@ func TestWatchRetirementPinsAdmission(t *testing.T) {
 	require.NoError(t, rig.hub.watches.invariants())
 }
 
+func TestWatchFailedAdmissionKeepsOldLoad(t *testing.T) {
+	for _, replaces := range []string{"", "old"} {
+		t.Run("replaces="+replaces, func(t *testing.T) {
+			rig := newWatchRig(t, true)
+			window, ctx := rig.window()
+			old := rig.watchConnection(window, ctx, "old")
+			for range MaxWatchesWindow - 1 {
+				rig.watchConnection(window, ctx, "current")
+			}
+			request := WatchRequest{Changes: &WatchChanges{}, Load: "new", Replaces: replaces, Cursor: "bad-cursor"}
+			_, err := rig.hub.Watch(ctx, window, request, DetailTrimmed)
+			require.Error(t, err)
+			rig.step()
+			assert.Empty(t, rig.log.of(old.Token), "a rejected watch cannot end another load")
+			_, err = rig.hub.Next(ctx, window, old.Token, old.Cursor, 0, DetailTrimmed)
+			require.NoError(t, err, "even an explicit replacement is conditional on admission")
+			require.NoError(t, rig.hub.watches.invariants())
+		})
+	}
+}
+
 func TestWatchReservesBeforeReach(t *testing.T) {
 	rig := newWatchRig(t, true)
 	window, ctx := rig.window()

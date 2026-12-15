@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -89,13 +90,16 @@ type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
 }
 
-// Policy says what a caller may read. It holds no state of its own: what is open and what is observed is the sources'.
-// It is safe for use by many goroutines when its ports are.
+// Policy says what a caller may read. What is open and observed is the sources' alone: a policy only remembers
+// the retry times of connections that timed out, never their observations. It is safe for use by many goroutines when its ports are.
 type Policy struct {
 	sources   Sources
 	agents    AgentPolicy
 	windows   Windows
 	recording func(plugin, connection string) bool
+
+	mu   sync.Mutex
+	slow map[Key]observationRetry
 }
 
 // Option sets a port of a [Policy] that it can do without.
@@ -120,7 +124,7 @@ func WithWindows(windows Windows) Option {
 
 // New returns the policy over the connections of sources.
 func New(sources Sources, options ...Option) *Policy {
-	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil}
+	policy := &Policy{sources: sources, agents: nil, windows: nil, recording: nil, mu: sync.Mutex{}, slow: nil}
 	for _, option := range options {
 		option(policy)
 	}

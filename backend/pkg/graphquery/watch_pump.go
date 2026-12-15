@@ -188,6 +188,10 @@ func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
 		case e.computing || r.reaching >= MaxReachWorkers:
 			kept = append(kept, e)
 		default:
+			if !e.suspended() {
+				// A skipped connection's retry is due without a newer source event.
+				e.generation++
+			}
 			e.dirty, e.computing, e.retryAt = false, true, time.Time{}
 			r.reaching++
 			work = append(work, reachWork{e: e, principal: e.principal, generation: e.generation})
@@ -268,17 +272,24 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		done := &r.reached[i]
 		e := done.e
 		e.computing = false
-		if !e.live || done.generation != e.generation {
+		if !e.live {
 			continue
 		}
 		if done.failed {
 			e.backoff = min(pumpReadTimeout, max(WatchInterval, reachRetryFactor*e.backoff))
-			e.retryAt, e.dirty = now.Add(e.backoff), true
-			r.dirty = append(r.dirty, e)
+			e.retryAt = now.Add(e.backoff)
+			if !e.dirty {
+				e.dirty = true
+				r.dirty = append(r.dirty, e)
+			}
+			continue
+		}
+		if done.generation != e.generation {
 			continue
 		}
 		e.applied, e.backoff = done.generation, 0
 		changed := r.reindexLocked(e, done.reach, done.signature)
+		r.retryPartialLocked(e)
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
 		}
