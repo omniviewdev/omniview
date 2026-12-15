@@ -30,8 +30,8 @@ type told string
 
 func (t told) has(flag rune) bool { return strings.ContainsRune(string(t), flag) }
 
-// deliveryRow is one cause and what the old signal told to each kind of interest.
-type deliveryRow struct {
+// watchDeliveryRow is one cause and what the old signal told to each kind of interest.
+type watchDeliveryRow struct {
 	cause string
 	// busy is an interest in the data and the state of the connection busy; recording one in the state of busy alone; every one in the state of every connection; quiet one in the data and
 	// the state of quiet, which is another environment; refused is every connection's state, taken by the window that the policy of the host refuses the connection busy.
@@ -39,8 +39,8 @@ type deliveryRow struct {
 	do                                     func(t *testing.T, rig *watchHostRig)
 }
 
-func deliveryRows() []deliveryRow {
-	return []deliveryRow{
+func deliveryRows() []watchDeliveryRow {
+	return []watchDeliveryRow{
 		{
 			cause: "a commit of a population busy observes", busy: "d", recording: "", every: "", quiet: "", refused: "",
 			do: func(t *testing.T, rig *watchHostRig) { rig.changePod(t, "busy", rig.busy) },
@@ -117,7 +117,7 @@ func TestGraphWatchEachWindowHearsExactlyThePermittedFlags(t *testing.T) {
 	}
 }
 
-func testGraphWatchDelivery(t *testing.T, row deliveryRow) {
+func testGraphWatchDelivery(t *testing.T, row watchDeliveryRow) {
 	rig := newWatchHostRig(t)
 	// The environments were written to before: only the row about the first commit says otherwise.
 	state := rig.ingest.watchFeed().state
