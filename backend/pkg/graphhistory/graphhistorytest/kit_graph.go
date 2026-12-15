@@ -266,16 +266,10 @@ func scopeOf(namespace string) string {
 	return graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: namespace}})
 }
 
-// params is the parameters of a statement that names the environment of the kit.
-func (k *kit) params() json.RawMessage {
-	encoded, err := json.Marshal(map[string]string{"env": string(k.env)})
-	k.must("marshal the parameters", err)
-	return encoded
-}
-
+// statement runs a statement over the list, which is all that says which environment it reads.
 func (k *kit) statement(allow []graphhistory.Population, text string, maxRows int) (graphhistory.StatementResult, error) {
 	k.t.Helper()
-	return k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: "", Links: false, Explain: false, MaxRows: maxRows, Allow: allow})
+	return k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: maxRows, Allow: allow})
 }
 
 // stamped is the instants of a node or of a relationship of the envelope of a statement, and the gaps that qualify them: the gap of an instant

@@ -90,7 +90,7 @@ func TestAStatementAnswerMayHoldTextThatIsNotALabelAnyWayItIsWritten(t *testing.
 	document := envelope()
 	// A text of an attribute or a message is not a label: a new line, a tab and a control character are what it holds.
 	document["rows"] = append(listOf(t, document["rows"]), []any{map[string]any{"string": "line one\nline two\t\x01"}, nil, nil})
-	document["meta"] = map[string]any{"live": false, "complete": false, "notices": []any{"a sentence\nof the implementation"}}
+	document["meta"] = map[string]any{"live": false, "complete": false, "notices": []any{}}
 
 	require.NoError(t, answerOf(t, document).Validate(), "only the cells and members that the seam types as labels are checked for control characters")
 }
@@ -141,6 +141,12 @@ func TestAStatementAnswerThatDoesNotKeepTheRulesIsRefusedAsFaultOfTheImplementat
 		},
 		"an envelope of another version than the answer": func(_ *testing.T, d map[string]any) {
 			d["version"] = graphhistory.StatementEnvelopeVersion + 1
+		},
+		"a notice in the meta, which holds none": func(t *testing.T, d map[string]any) {
+			objectOf(t, d["meta"])["notices"] = []any{"1 population(s) were not observed"}
+		},
+		"a notice in the meta, spelt in another case": func(t *testing.T, d map[string]any) {
+			objectOf(t, d["meta"])["Notices"] = []any{"a sentence"}
 		},
 	}
 	for name, change := range damage {

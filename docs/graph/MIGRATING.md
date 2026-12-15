@@ -273,10 +273,8 @@ There is no alias and no second reader: every caller moved.
   package gives it, and `StatementResult.Validate` refuses an envelope whose object names a member twice, or names one that the host reads in another case (`"Graph"`, `"VALID_TO"`,
   a second `"KIND"` in a `via`, an `"edges"` with a long s): `graphhistory.EnvelopeObject.MisspellsMember` is the one rule, and the hub's translation applies it to the objects it
   reads. A name that the host does not read (`id`, `attrs`) may be spelt as the implementation likes, and the keys of a label stay data.
-- A cell of a row of a statement that holds the handle of an environment of the call's reach says the connection that reads it, and one that holds the handle of any other environment that the hub knows
-  (the horizons and the usage that `Info` tells of) says the empty text, and the statement is answered: the hub never refuses a row for a handle, which would tell a window
-  that wrote a literal into its statement that it had guessed one. The hub cannot know a text that an expression builds from a handle, so the statement language must not give an
-  expression `env` as a string (`DECISIONS.md`, owned by G4).
+- A cell of a row of a statement that holds the handle of an environment the hub knows (those of the call's reach, and the ones the horizons and the usage that `Info` tells of name) fails the call: it said
+  the connection of the reach, and the empty text for any other environment, before. See "The statement language names no environment (G4)".
 - A read of versions is bounded by `MaxHistoryVersions` of `backend/pkg/graphquery/limits.go`, which is 1000: the host's own bound was 500, so a read that asked for more than
   500 versions now gets up to 1000.
 - A statement over a remote window stays denied; `GraphQueryService.ActionRuns` is allowed to a remote window as the list without the session labels and the parameter
@@ -357,7 +355,6 @@ computed for itself, its locator and the assumption that a read has one connecti
   `GraphHistoryInfo`, `GraphActionRunsResult` and `GraphHistoryStatementResult` declare it, and the Graph page marks a read that has one as partly observed, with the mark it has for the kinds
   that were not observed.
 - A coverage that discovers asks the history for one environment at a time: a population of another environment in its answer is refused as `INTERNAL`, whether or not the caller may read it.
-- A cell of a statement that holds the handle of an environment of the reach names its connection, where it said the empty text for every environment but the call's own.
 - Tests: `TestGraphHistoryEveryKindOfCallerIsAnsweredEveryReadAsItWasBeforeTheCutover` is a table written out from the old code (60d700777: `GraphIngest.reach` and `notObservedError`, and the
   tests of `graph_history_reach_test.go` and `graph_history_service_test.go`), over every kind the `invocation` package exports (it reads the package, so a kind that is added without a row fails
   it), every read of the service (the nine, and the two that name no connection) and the situations a connection can be in. It was not run against the old code for the rows added to it; the
@@ -397,3 +394,43 @@ computed for itself, its locator and the assumption that a read has one connecti
 - Tests: `TestIngestPlanLeavesSelectorsOutAndSaysSo` and the selector row of `TestIngestSaysWhatItRecordsOfAConnection` pinned that a selector is not recorded, which is no longer true. The
   tests of the matcher and of the extractor of `graph/graph_indexer_test.go` stay with the live graph, which they test; the ones of `graph/selector_test.go` and of `edgeLabel` are
   `graphextract`'s (`selector_test.go`, `read_test.go`).
+
+## The statement language names no environment (G4)
+
+A statement no longer names an environment, and a refusal says its place. This lists what changed in `backend/pkg/graphhistory` (the seam), `graphhistorytest` (the kit and its reference), `backend/pkg/graphquery`
+(the hub) and the Graph page's editor. The rule and its reasons are in `DECISIONS.md` ("The statement language names no environment"). The envelope is still version 2: its references say `connection`
+for what the history says `env`. Version 3 (typed, with the references of the graph read by one parser) follows.
+
+### What an implementation must change
+
+- **`env` is no word of the language.** A statement that writes `env` as a property of a node, a key of a pattern or of a map it passes, an option or an argument of a procedure, or a column that a procedure yields is
+  `ErrInvalid`, with a diagnostic whose place is exactly that word. The allow list selects the environments a statement reads: the kit's sentences pass no `env` in the text and none in `Params`, and `k.params()` is gone.
+  A parameter that is named `env`, and the text `'env'`, stay what they were. A statement that was refused for naming an environment that the list leaves out is now one that cannot be written.
+- **A node that a pattern names is one resource.** A statement whose node gives its type, its scope and its name, held by more than one environment of the allow list, is refused with a diagnostic whose place is the node
+  (`AMBIGUOUS_ENDPOINT` in the reference): a call names one by narrowing its allow list. A plan reads nothing of the history and is never refused for it. A named start is one anchor in `StatementCost`.
+- **The start of the history** decides for a statement as of an instant by the environments of its list alone, from the earliest start of them: an environment that the list leaves out, and that began earlier, gives the
+  instants between the two no history to read. It was told by naming that environment before.
+- **No answer shows a handle.** No column, cell, line of a plan or notice holds the handle of an environment. `meta.notices` is always empty: `StatementResult.Validate` refuses a notice, and `notices` is a member the host
+  reads, so `graphhistory.EnvelopeMeta` names it (`"Notices"` is a misspelling). An implementation that printed `of environment <handle>` in a notice says it in none.
+- **`Diagnostic` gains `Code`, `EndLine` and `EndColumn`.** The code is a token of at most `graphhistory.MaxDiagnosticCode` (32) characters of `A` to `Z` and `_`, opaque to the host (`ValidDiagnosticCode`); the end is the position
+  just past the place of the fault, not before its beginning (`Diagnostic.PlaceIn`). Every refusal of a statement that an implementation can say why carries both, whatever the fault is. A diagnostic whose code is not a token, or
+  whose place is not in the statement, is no diagnostic to the hub, and the call is the host's words for an invalid request.
+- **The kit.** New sentences, each with a mutation of the reference that fails it: `statement: the language names no environment`, `statement: no column, cell, line of a plan or notice`, `statement: a node that a pattern
+  names is one resource` and `statement: a refusal says what is wrong and where`. The sentence of the start of the history is `statement: an instant before the history starts has no history to read, and the start of an
+  environment that the list leaves out decides nothing`; the mutation `mutStatementStartNeedsEnv` is `mutStatementBeforeStartIsAnswered`. A history that runs the kit and reads procedures must refuse the forms of
+  `sentenceStatementNamesNoEnvironment` at the word `env`.
+
+### Removed
+
+- The hub's masking of the rows of a statement: `translation.rowsValue`, `environmentHandles`, `handleClass`, `maskedLengths`, `checkString` and `call.populationOfEnvironment` are deleted, with the tests that pinned them
+  (`TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement`, `TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnection`, `TestARowThatHoldsAnEnvironmentOfAnotherConnectionOfTheCallSaysThatConnection`,
+  `TestARowThatHoldsAnotherEnvironmentTheHubKnowsIsAnsweredWithTheEmptyText` and `TestARowThatHoldsTheEnvironmentOfTheCallIsAnsweredWithItsConnectionWhateverTheHistoryTellsOfIt`). `handleGuard` replaces them: a
+  string of a column or a row that is a handle the hub knows fails the call as `INTERNAL`, "Graph history returned an answer that cannot be shown.", and the host is told that the history broke a rule. Nothing says the
+  connection or the empty text in place of a handle any more.
+- `graphquery.positionIn` is `graphhistory.Diagnostic.PlaceIn`.
+
+### For a window
+
+- `graphquery.Diagnostic` and `GraphHistoryDiagnostic` gain `code`, `endLine` and `endColumn` (the runtime's are optional, as a window that reads an older host meets none). The editor offers no `env` as a property of a node or a key of
+  a pattern (`ui-next/graph/core/language/vocabulary.ts`), and no completion test or example writes one. A statement that a person wrote with `env` is refused at the word.
+- The envelope's `meta.notices` is always empty.

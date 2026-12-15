@@ -17,11 +17,11 @@ func sentenceStatementCrossesLinksWhenAsked(t T, harness Harness) {
 	k.list(referrers, declared)
 	k.list(holders, keyed("", nameH0, "1", held(kindID, valueV1)))
 	k.settle()
-	const text = "MATCH (r:referrers {env: $env})-[x:uses]->(h:holders) RETURN r.name, x, h.name"
+	const text = "MATCH (r:referrers)-[x:uses]->(h:holders) RETURN r.name, x, h.name"
 	read := func(rule graphhistory.KeyLinkRule, links bool) document {
 		t.Helper()
 		k.rules(rule)
-		result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: "", Links: links, Explain: false, MaxRows: 0, Allow: allow})
+		result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: links, Explain: false, MaxRows: 0, Allow: allow})
 		k.must("Statement", err)
 		if validation := result.ValidateWithin(allow); validation != nil {
 			t.Errorf("a statement that crosses links broke the rules of the seam: %v", validation)

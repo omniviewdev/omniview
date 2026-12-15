@@ -38,7 +38,7 @@
 // ([StatementResult.ValidateWithin] for a statement, which also refuses an envelope that names a member twice, or names a member that the host reads in another case than
 // this package writes it: the names are exact, see [EnvelopeObject.MisspellsMember]):
 // an answer that names one outside it is refused as the fault of the implementation and never shown. What it cannot check rests on
-// the implementation: the text, numbers and JSON of the cells of a statement, its explain output and notices, and what a catalog
+// the implementation: the text, numbers and JSON of the cells of a statement and its explain output, and what a catalog
 // counts of relationships and label keys.
 //
 // Every result says how far to trust it: [Coverage] names the populations that were not observed, and says when the
@@ -193,6 +193,27 @@
 //     "withheld_labels" of its node. Never as a value of "labels", and never as a text: it is a label recorded by name only.
 //   - The value of a label that the host records as text with no control character ([ValidLabelValue]).
 //
+// The language names no environment. A statement reads the populations of the allow list of its call, and that list is the one thing
+// that selects an environment: the host narrows it to the connection that the call names, so a window selects an environment by the
+// connection of its request and by nothing that a person writes. The handle of an environment is no value of the language. The rules
+// that keep it so are these, and the package graphhistorytest holds an implementation to each of them:
+//
+//   - A statement that writes "env" as a property of a node (in a pattern, a condition, a projection or an ordering), as a key of a
+//     pattern or of a map that it passes, as an option or an argument of a procedure, or as a column that a procedure yields, is
+//     [ErrInvalid], with a [Diagnostic] whose place is that word and no more. A parameter that is named "env" is a name like any other,
+//     and no parameter is the handle of an environment: a value that is one is a text.
+//   - No column, cell, line of a plan or notice of an answer holds the handle of an environment. The references of the graph and the
+//     populations that were not observed name theirs, in "env", as the envelope says below: they are what the host names for the
+//     caller, and no other member of an envelope holds a handle. The host holds the cells of the rows to it, and an answer whose cell is
+//     a handle that it knows is not shown.
+//   - A node that a pattern names, by its type, its scope and its name, is one resource. When the allow list holds a resource of
+//     that type, scope and name in more than one environment, a statement that names it is refused, with a [Diagnostic] whose place is
+//     the node: the statement does not say which one it means, and a call names one by narrowing its allow list to one connection. A
+//     node that is named in part names no resource, and reads every one of the list that it matches. A plan reads nothing of the
+//     history, and so is never refused for this.
+//   - A statement that is refused, and that the implementation can say why, is refused with the code of the fault and its place, from
+//     its beginning to its end ([Diagnostic]), whatever the fault is.
+//
 // The envelope, of version [StatementEnvelopeVersion]:
 //
 //	{
@@ -256,8 +277,9 @@
 // "depth", "nodes", "edges", "fan_out", "rows", "scan"), "cuts" (each bound that stopped an operation: "op", "causes", "effect", which
 // is "incomplete" or "bound", and "note"), "limit_reached" (the statement's own LIMIT withheld rows), "partial" and "unobserved" (the
 // populations that were not observed, each {"env", "kind", "scope"}, with "unobserved_total"), "budgets" ("max_rows", and others),
-// "bounded_instants" (true when a cell of a row holds an instant that is only a bound, as above) and "notices" (sentences, which a
-// window does not draw). A reader ignores a member it does not know.
+// "bounded_instants" (true when a cell of a row holds an instant that is only a bound, as above) and "notices", which is empty or
+// absent: the host refuses an answer that holds a notice ([StatementResult.Validate]), because the words of an implementation
+// may name what it read, and an environment is never shown. A reader ignores a member it does not know.
 //
 // The instant of a statement is a parameter of the request, [StatementQuery.At], so that the text stays as the person wrote it. The
 // meta says which instant applied.

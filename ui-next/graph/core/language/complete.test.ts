@@ -128,7 +128,7 @@ describe('the types offered after the colon of a relationship', () => {
 });
 
 describe('the properties offered after the point of a variable', () => {
-  const NODE_RETURN = ['env', 'kind', 'scope', 'name', 'labels', 'attrs', 'keys', 'valid_from', 'valid_to', 'end_reason', 'incarnation', 'event_time', 'end_event_time', 'source_revision', 'stub'];
+  const NODE_RETURN = ['kind', 'scope', 'name', 'labels', 'attrs', 'keys', 'valid_from', 'valid_to', 'end_reason', 'incarnation', 'event_time', 'end_event_time', 'source_revision', 'stub'];
 
   it('are all of a node’s to return, a property each, with the glyph of a property', () => {
     const items = offer('MATCH (n:Widget) RETURN n.§');
@@ -139,9 +139,9 @@ describe('the properties offered after the point of a variable', () => {
   });
 
   it('are the ones a condition may test when one is being written, and keys, which can be tested with `IN`', () => {
-    expect(labels('MATCH (n:Widget) WHERE n.§')).toEqual(['env', 'kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
-    expect(labels('MATCH (n) WHERE n.x = 1 AND n.§')).toEqual(['env', 'kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
-    expect(labels('CALL graph.history({}, 1, 2) YIELD version WHERE version.§')).toEqual(['env', 'kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
+    expect(labels('MATCH (n:Widget) WHERE n.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
+    expect(labels('MATCH (n) WHERE n.x = 1 AND n.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
+    expect(labels('CALL graph.history({}, 1, 2) YIELD version WHERE version.§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs', 'keys']);
   });
 
   it('are a relationship’s few to return, and none to test', () => {
@@ -157,8 +157,8 @@ describe('the properties offered after the point of a variable', () => {
   });
 
   it('are the keys of the map of a node pattern: those a pattern may name', () => {
-    expect(labels('MATCH (n {§')).toEqual(['env', 'kind', 'scope', 'name', 'labels', 'attrs']);
-    expect(labels('MATCH (n:Widget {name: \'x\', §')).toEqual(['env', 'kind', 'scope', 'name', 'labels', 'attrs']);
+    expect(labels('MATCH (n {§')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs']);
+    expect(labels('MATCH (n:Widget {name: \'x\', §')).toEqual(['kind', 'scope', 'name', 'labels', 'attrs']);
   });
 });
 
@@ -307,7 +307,7 @@ describe('the characters that open the list', () => {
     expect(labels('MATCH (n)-[r:§', VOCABULARY, ':')).toHaveLength(3);
     expect(labels('CALL graph.catalog({facet: §', VOCABULARY, ':')).toHaveLength(3);
     expect(labels('MATCH (n)-[r:owns|§', VOCABULARY, '|')).toHaveLength(3);
-    expect(labels('MATCH (n) RETURN n.§', VOCABULARY, '.')).toHaveLength(15);
+    expect(labels('MATCH (n) RETURN n.§', VOCABULARY, '.')).toHaveLength(14);
     expect(labels('MATCH (n) RETURN n.labels.§', VOCABULARY, '.')).toHaveLength(3);
     expect(labels('CALL graph.§', VOCABULARY, '.')).toHaveLength(7);
     expect(labels('CALL §', VOCABULARY, ' ')).toHaveLength(7);

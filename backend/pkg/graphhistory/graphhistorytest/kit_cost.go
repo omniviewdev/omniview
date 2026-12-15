@@ -9,7 +9,7 @@ import (
 // costOf explains a statement, and returns the cost of its plan.
 func (k *kit) costOf(allow []graphhistory.Population, text string, maxRows int) graphhistory.StatementCost {
 	k.t.Helper()
-	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: "", Links: false, Explain: true, MaxRows: maxRows, Allow: allow})
+	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: true, MaxRows: maxRows, Allow: allow})
 	k.must("Statement (explain)", err)
 	return result.Cost
 }
@@ -26,10 +26,10 @@ func sentenceStatementCost(t T, harness Harness) {
 	k := start(t, harness)
 	allow := k.statementWorld()
 	const (
-		plain  = "MATCH (w:widgets {env: $env}) RETURN w.name ORDER BY w.name"
-		hop    = "MATCH (g:gadgets {env: $env})-[r]->(w) RETURN g.name, r, w.name"
-		named  = "MATCH (w:widgets {env: $env, name: 'w-1'}) RETURN w"
-		limits = "MATCH (w:widgets {env: $env}) RETURN w.name LIMIT 1"
+		plain  = "MATCH (w:widgets) RETURN w.name ORDER BY w.name"
+		hop    = "MATCH (g:gadgets)-[r]->(w) RETURN g.name, r, w.name"
+		named  = "MATCH (w:widgets {scope: '', name: 'w-1'}) RETURN w"
+		limits = "MATCH (w:widgets) RETURN w.name LIMIT 1"
 	)
 	cost := k.costOf(allow, plain, 0)
 	if cost.Rounds < 1 || cost.Operations < 1 || cost.Anchors < 1 || cost.Rows < 1 {
@@ -42,7 +42,7 @@ func sentenceStatementCost(t T, harness Harness) {
 		t.Errorf("a run says it costs %+v and returned %d rows, and its plan says %+v", ran, rows, cost)
 	}
 
-	// A relationship is one more round and one more read; a start that is named is one resource; a limit lowers the rows, and so does the request.
+	// A relationship is one more round and one more read; a start that is named, by its type, its scope and its name, is one resource; a limit lowers the rows, and so does the request.
 	hopped := k.costOf(allow, hop, 0)
 	if hopped.Rounds <= cost.Rounds || hopped.Operations <= cost.Operations {
 		t.Errorf("a pattern with a relationship costs %+v, which is not more than a pattern with none, %+v", hopped, cost)
@@ -56,7 +56,7 @@ func sentenceStatementCost(t T, harness Harness) {
 	if bounded := k.costOf(allow, plain, pageOfTwo); bounded.Rows != pageOfTwo {
 		t.Errorf("a request that bounds the rows to 2 allows %d", bounded.Rows)
 	}
-	if both := k.costOf(allow, "MATCH (w:widgets {env: $env}) RETURN w.name LIMIT 5", pageOfTwo); both.Rows != pageOfTwo {
+	if both := k.costOf(allow, "MATCH (w:widgets) RETURN w.name LIMIT 5", pageOfTwo); both.Rows != pageOfTwo {
 		t.Errorf("a statement that limits itself to 5 rows, in a request that bounds them to 2, allows %d", both.Rows)
 	}
 

@@ -1,7 +1,6 @@
 package graphhistorytest
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -11,8 +10,8 @@ import (
 // statementTimeLayout is the form of an instant in the envelope of a statement: UTC, with six fractional digits.
 const statementTimeLayout = "2006-01-02T15:04:05.000000Z"
 
-// widgetNames is the statement that returns the name of every widget of the environment of the kit.
-const widgetNames = "MATCH (w:widgets {env: $env}) RETURN w.name"
+// widgetNames is the statement that returns the name of every widget of the list.
+const widgetNames = "MATCH (w:widgets) RETURN w.name"
 
 // envelopeTime writes an instant of the history as the envelope of a statement writes one, and the empty text for the empty instant.
 func envelopeTime(at graphhistory.Instant) string {
@@ -26,7 +25,7 @@ func envelopeTime(at graphhistory.Instant) string {
 // statementAt runs a statement as of an instant, and returns the envelope of its answer.
 func (k *kit) statementAt(allow []graphhistory.Population, text string, at graphhistory.Instant) document {
 	k.t.Helper()
-	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: k.params(), At: at, Links: false, Explain: false, MaxRows: 0, Allow: allow})
+	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: at, Links: false, Explain: false, MaxRows: 0, Allow: allow})
 	k.must("Statement", err)
 	return k.read(result)
 }
@@ -66,7 +65,7 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 		micros(t, "the Settled of "+what, result.Settled)
 	}
 
-	names, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name ORDER BY w.name", 0)
+	names, err := k.statement(allow, "MATCH (w:widgets) RETURN w.name ORDER BY w.name", 0)
 	check("the names of the widgets", names, err)
 	if doc := k.read(names); len(doc.Columns) != 1 || doc.Columns[0].Type != graphhistory.ColumnString {
 		t.Errorf("the names of the widgets are in %v, and not in one column of text", doc.Columns)
@@ -75,7 +74,7 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 	}
 
 	// A resource is a node of the graph of the answer, with its reference and its labels.
-	nodes, err := k.statement(allow, "MATCH (w:widgets {env: $env, name: 'w-1'}) RETURN w", 0)
+	nodes, err := k.statement(allow, "MATCH (w:widgets {name: 'w-1'}) RETURN w", 0)
 	check("a widget", nodes, err)
 	doc := k.read(nodes)
 	if len(doc.Graph.Nodes) != 1 || doc.Graph.Nodes[0].Ref["name"] != nameW1 || doc.Graph.Nodes[0].Ref["kind"] != typeWidgets ||
@@ -84,7 +83,7 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 	}
 
 	// A relationship is an edge of the graph, from the resource that holds it, and the answer says which way it reads.
-	edges, err := k.statement(allow, "MATCH (g:gadgets {env: $env})-[r]->(w) RETURN g.name, r, w.name", 0)
+	edges, err := k.statement(allow, "MATCH (g:gadgets)-[r]->(w) RETURN g.name, r, w.name", 0)
 	check("the relationships of the gadgets", edges, err)
 	doc = k.read(edges)
 	if len(doc.Graph.Edges) != 1 || doc.Graph.Edges[0].Type != relUses || doc.Graph.Edges[0].Inverse || doc.Graph.Edges[0].Sense != string(graphhistory.SenseForward) ||
@@ -101,7 +100,7 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 	}
 
 	// The bounds are those of what is returned: a count is one row, whatever the bound on the rows that it counts.
-	counted, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN count(*)", pageOfTwo)
+	counted, err := k.statement(allow, "MATCH (w:widgets) RETURN count(*)", pageOfTwo)
 	check("the count of the widgets under a bound of two rows", counted, err)
 	if rows := k.read(counted).Rows; len(rows) != 1 || string(rows[0][0]["int"]) != "3" {
 		t.Errorf("the count of three widgets under a bound of two rows is %s, and not one row of 3", rows)
@@ -109,7 +108,7 @@ func sentenceStatementEnvelope(t T, harness Harness) {
 
 	// A plan is an answer of the same envelope.
 	explained, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{
-		Text: widgetNames, Params: k.params(), At: "", Links: false, Explain: true, MaxRows: 0, Allow: allow,
+		Text: widgetNames, Params: nil, At: "", Links: false, Explain: true, MaxRows: 0, Allow: allow,
 	})
 	check("the plan of a statement", explained, err)
 }
@@ -119,7 +118,7 @@ func sentenceStatementMeta(t T, harness Harness) {
 	allow := k.statementWorld()
 	widgets := k.pop(typeWidgets)
 	// The widgets are returned as nodes of the graph, so the answer depends on the population that holds them.
-	const text = "MATCH (w:widgets {env: $env}) RETURN w"
+	const text = "MATCH (w:widgets) RETURN w"
 	read := func(maxRows int) document {
 		t.Helper()
 		result, err := k.statement(allow, text, maxRows)
@@ -129,7 +128,7 @@ func sentenceStatementMeta(t T, harness Harness) {
 	cut := string(graphhistory.CauseRows)
 	// A statement that no widget matches has read the population of the widgets all the same, so it depends on it: what it says of the absence of a widget is that of
 	// a history that observed them, or of one that did not.
-	const noMatch = "MATCH (w:widgets {env: $env, name: 'absent'}) RETURN count(*)"
+	const noMatch = "MATCH (w:widgets {name: 'absent'}) RETURN count(*)"
 	readNoMatch := func() document {
 		t.Helper()
 		result, err := k.statement(allow, noMatch, 0)
@@ -165,7 +164,7 @@ func sentenceStatementMeta(t T, harness Harness) {
 
 	// What the statement returns of the widgets is not what it depends on: a name and a count are as partial as the node.
 	for _, projection := range []string{"w.name", "count(*)"} {
-		result, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN "+projection, 0)
+		result, err := k.statement(allow, "MATCH (w:widgets) RETURN "+projection, 0)
 		k.must("the widgets", err)
 		if meta = k.read(result).Meta; meta.Complete || !meta.Partial || meta.UnobservedTotal != 1 {
 			t.Errorf("an answer that returns %s of a population that was not observed is complete, or does not say that it is partial: %+v", projection, meta)
@@ -175,43 +174,30 @@ func sentenceStatementMeta(t T, harness Harness) {
 
 func sentenceStatementBeforeTheStart(t T, harness Harness) {
 	k := start(t, harness)
-	allow := k.statementWorld()
-	// The start of the history of an environment that the list leaves out is not told: a statement that names such an environment is answered as one that names an
-	// environment that is not recorded at all, as of an instant before either starts.
+	// The start of the history of an environment that the list leaves out is not told, and decides nothing: an environment that began before the one of the list does not give the
+	// instants between the two a history to read, which a statement that looked at every environment would be answered for.
 	hidden := k.otherEnvironment()
 	k.list(graphhistory.Population{Environment: hidden, Type: typeWidgets, Scope: ""}, upsert("", nameW0, "1"))
 	k.settle()
-	type outcome struct {
-		failure string
-		rows    int
-	}
-	answered := func(environment string) outcome {
+	between := k.b.Clock()
+	k.pass()
+	allow := k.statementWorld()
+	asOf := func(at graphhistory.Instant) error {
 		t.Helper()
-		params, err := json.Marshal(map[string]string{"env": environment})
-		k.must("the parameters of a statement", err)
-		result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{
-			Text: widgetNames, Params: params, At: "1", Links: false, Explain: false, MaxRows: 0, Allow: allow,
-		})
-		if err != nil {
-			return outcome{failure: err.Error(), rows: 0}
-		}
-		return outcome{failure: "", rows: len(k.read(result).Rows)}
+		_, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: widgetNames, Params: nil, At: at, Links: false, Explain: false, MaxRows: 0, Allow: allow})
+		return err
 	}
-	if left, right := answered(string(hidden)), answered("never-recorded"); left != right {
-		t.Errorf("a statement that names an environment that the list leaves out, as of an instant before its history starts, was answered %+v, and one that names an environment that is not recorded %+v", left, right)
-	}
-	// An instant before the history starts has no history to read, whether or not the statement names an environment: it reads those of its list.
-	for _, read := range []struct {
-		what, text string
-		params     json.RawMessage
-	}{
-		{"a pattern that names the environment", widgetNames, k.params()},
-		{"a pattern that names none", "MATCH (w:widgets) RETURN w.name", nil},
+	// An instant before the history starts has no history to read: it reads those of its list, from the earliest start of them.
+	for what, at := range map[string]graphhistory.Instant{
+		"before every history starts": "1",
+		"between the start of an environment that the list leaves out and the list's own": between,
 	} {
-		_, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: read.text, Params: read.params, At: "1", Links: false, Explain: false, MaxRows: 0, Allow: allow})
-		if !notFound(err) {
-			t.Errorf("a statement with %s, as of an instant before the history starts, was answered with %v, and not as one that is not found", read.what, err)
+		if err := asOf(at); !notFound(err) {
+			t.Errorf("a statement as of an instant %s was answered with %v, and not as one that is not found", what, err)
 		}
+	}
+	if err := asOf(k.b.Clock()); err != nil {
+		t.Errorf("a statement as of an instant after the history of its list starts was answered with %v", err)
 	}
 }
 
@@ -237,7 +223,7 @@ func sentenceStatementGaps(t T, harness Harness) {
 		t.Fatalf("the gadgets were not observed once, and not for one period: %+v", observed)
 	}
 	gap := envelopeTime(observed[0].Gaps[0].From)
-	const text = "MATCH (g:gadgets {env: $env})-[r]->(w) RETURN g, r, w"
+	const text = "MATCH (g:gadgets)-[r]->(w) RETURN g, r, w"
 
 	// As of now, the state that was noticed after the gap began after it, and has not ended.
 	now := k.statementAt(allow, text, "")
@@ -263,13 +249,13 @@ func sentenceStatementRefusals(t T, harness Harness) {
 	k := start(t, harness)
 	allow := k.statementWorld()
 	for _, text := range []string{
-		"CREATE (w:widgets {env: $env, name: 'w-9'})",
-		"MATCH (w:widgets {env: $env}) DELETE w",
-		"MATCH (w:widgets {env: $env}) RETURN count(*) LIMIT 0",
-		"MATCH (w:widgets {env: $env}) SET w.name = 'x' RETURN w",
+		"CREATE (w:widgets {name: 'w-9'})",
+		"MATCH (w:widgets) DELETE w",
+		"MATCH (w:widgets) RETURN count(*) LIMIT 0",
+		"MATCH (w:widgets) SET w.name = 'x' RETURN w",
 		"this is not a statement",
 		"",
-		"MATCH (w:widgets {env: $env}) RETURN w.name " + strings.Repeat("x", graphhistory.MaxStatementBytes),
+		"MATCH (w:widgets) RETURN w.name " + strings.Repeat("x", graphhistory.MaxStatementBytes),
 	} {
 		result, err := k.statement(allow, text, 0)
 		if !errorIs(err, graphhistory.ErrInvalid) || len(result.Envelope) != 0 {
@@ -285,7 +271,7 @@ func sentenceStatementRefusals(t T, harness Harness) {
 	}
 
 	// A filter on a property that the language does not read is refused, or finds nothing: it is never read as no filter at all, which returns every widget.
-	filtered, err := k.statement(allow, "MATCH (w:widgets {env: $env, nam: 'w-9'}) RETURN w.name", 0)
+	filtered, err := k.statement(allow, "MATCH (w:widgets {nam: 'w-9'}) RETURN w.name", 0)
 	switch {
 	case err != nil && !errorIs(err, graphhistory.ErrInvalid):
 		t.Errorf("a statement that filters on a property that no widget has was answered with %v, and not refused as invalid or answered with no row", err)

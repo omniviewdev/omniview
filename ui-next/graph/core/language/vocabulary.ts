@@ -37,7 +37,7 @@ export const PROCEDURES: readonly Callable[] = [
 export const FACETS: readonly string[] = ['populations', 'edgeTypes', 'labelKeys'];
 
 /** The properties of a node a condition of a pattern may test and a row may return. `labels.<key>` and `attrs.<path>` go on with a key and a path. */
-export const TESTABLE: readonly string[] = ['env', 'kind', 'scope', 'name', 'labels', 'attrs'];
+export const TESTABLE: readonly string[] = ['kind', 'scope', 'name', 'labels', 'attrs'];
 
 /** The properties of a node a row may return and a condition of a pattern may not test (`keys` can only be tested with `IN`: `'ip:10.4.7.21' IN n.keys`). */
 export const RETURN_ONLY: readonly string[] = ['keys', 'valid_from', 'valid_to', 'end_reason', 'incarnation', 'event_time', 'end_event_time', 'source_revision', 'stub'];

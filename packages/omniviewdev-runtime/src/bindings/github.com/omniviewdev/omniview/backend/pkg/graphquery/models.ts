@@ -694,21 +694,42 @@ export class Diagnostic {
     "message": string;
 
     /**
-     * Line and Column count from one, and are zero when not known.
+     * Code names the kind of fault in a stable token of at most 32 characters, A to Z and the underscore. It is the language's own word and is never translated. Empty when the
+     * history names none.
+     */
+    "code": string;
+
+    /**
+     * Line and Column count from one, and say where the place of the fault begins. They are zero when not known.
      */
     "line": number;
     "column": number;
+
+    /**
+     * EndLine and EndColumn say where the place ends, in the same terms: just past its last character. They are zero when not known, and then the place is its beginning alone.
+     */
+    "endLine": number;
+    "endColumn": number;
 
     /** Creates a new Diagnostic instance. */
     constructor($$source: Partial<Diagnostic> = {}) {
         if (!("message" in $$source)) {
             this["message"] = "";
         }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
         if (!("line" in $$source)) {
             this["line"] = 0;
         }
         if (!("column" in $$source)) {
             this["column"] = 0;
+        }
+        if (!("endLine" in $$source)) {
+            this["endLine"] = 0;
+        }
+        if (!("endColumn" in $$source)) {
+            this["endColumn"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -1927,7 +1948,8 @@ export class Skipped {
  */
 export class StatementRequest {
     /**
-     * Target is the connection to read, or every connection the caller can reach when it names none.
+     * Target is the connection to read, or every connection the caller can reach when it names none. It is the one way a window selects an environment: the language names none,
+     * and a statement that names a resource that two connections observe, with different environments, is refused as ambiguous until the call names one of them.
      */
     "target": Target;
 

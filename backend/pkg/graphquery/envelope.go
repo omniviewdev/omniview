@@ -3,7 +3,6 @@ package graphquery
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -18,8 +17,8 @@ func envelopeBroken() error {
 
 // envelopeOf names an envelope the history answered with in the terms of the caller, in one pass over its bytes: the one tokenising of the answer that the hub makes. Every "env"
 // of a reference, the node of the graph, the two ends of an edge and the populations that were not observed, is located through the call and written as "connection"; the
-// version is the window's; and a row that holds the environment of the reach says the connection instead, and one that holds the handle of another environment that the hub knows
-// says the empty text: a statement may return what it reads, and "env" is a property of a node. Nothing else of the envelope is read, changed or copied but as bytes, so a member
+// version is the window's; and a column or a row that holds the handle of an environment that the hub knows fails the call, which none of a history that keeps to the seam does: the language
+// names no environment (see [handleGuard]). Nothing else of the envelope is read, changed or copied but as bytes, so a member
 // that this version does not know, as a window ignores it, passes on as it came. The names of the members are exact, as the host's check of the envelope holds them to be (see
 // [graphhistory.EnvelopeObject.MisspellsMember]): an object that spells the name of a member that the host reads in another case fails the call, as the host and a window read it
 // differently, and so does an object that names a member twice. A reference that cannot be located fails the call, as every resource that cannot be named does.
@@ -30,8 +29,9 @@ func envelopeBroken() error {
 func (c *call) envelopeOf(raw json.RawMessage) (json.RawMessage, error) {
 	t := translation{
 		call: c, src: raw, pos: 0, depth: 0, out: make([]byte, 0, len(raw)+len(raw)>>translationGrowth+translationSlack), tmp: nil,
-		members: make([]member, 0, translationMembers), versioned: false, rows: 0, handles: nil, scratch: [translationScratch]byte{},
+		members: make([]member, 0, translationMembers), versioned: false, rows: 0, guard: nil, scratch: [translationScratch]byte{},
 	}
+	t.guard = c.handleGuard()
 	t.space()
 	if err := t.object(graphhistory.EnvelopeRoot); err != nil {
 		return nil, err
@@ -72,8 +72,10 @@ const (
 	routeNone envelopeRoute = iota
 	// routeVersion is the version of the envelope, which the window's takes the place of.
 	routeVersion
-	// routeRows is the rows: they are counted, and every string in them is checked for an environment.
+	// routeRows is the rows: they are counted, and every string in them is held to the guard of the handles of environments.
 	routeRows
+	// routeColumns is the columns, every string of which is held to the same guard.
+	routeColumns
 	// routeGraph and routeMeta are the graph and the meta, or null.
 	routeGraph
 	routeMeta
@@ -100,6 +102,8 @@ func routeOf(role envelopeRole, name memberName) envelopeRoute {
 			return routeMeta
 		case "rows":
 			return routeRows
+		case "columns":
+			return routeColumns
 		}
 	case graphhistory.EnvelopeGraph:
 		switch string(name.text) {
@@ -155,7 +159,7 @@ type translation struct {
 	members   []member
 	versioned bool
 	rows      int
-	handles   *environmentHandles
+	guard     *handleGuard
 	scratch   [translationScratch]byte
 }
 
@@ -370,9 +374,9 @@ func (t *translation) copyString(checked bool) error {
 	if err != nil {
 		return err
 	}
-	if checked && t.handles != nil {
-		if handled, handleErr := t.checkString(q); handled || handleErr != nil {
-			return handleErr
+	if checked && t.guard != nil {
+		if guardErr := t.guarded(q); guardErr != nil {
+			return guardErr
 		}
 	}
 	t.appendString(q)
@@ -627,7 +631,9 @@ func (t *translation) value(route envelopeRoute) error {
 		t.out = strconv.AppendInt(t.out, StatementEnvelopeVersion, decimal)
 		return nil
 	case routeRows:
-		return t.rowsValue()
+		return t.copyRows()
+	case routeColumns:
+		return t.copyValue(true)
 	case routeGraph:
 		return t.nullable(graphhistory.EnvelopeGraph)
 	case routeMeta:
@@ -935,10 +941,9 @@ func (t *translation) appendField(q quoted) error {
 	return nil
 }
 
-// rowsValue writes the rows. Each row is counted, and the answer is refused when it holds more than the request allowed: the rows are the one member of an answer that a request
-// bounds. Every string of the rows, the text of a cell and the key of a map in it, is held to what a window may be told of an environment.
-func (t *translation) rowsValue() error {
-	t.handles = t.call.environmentHandles()
+// copyRows writes the rows. Each row is counted, and the answer is refused when it holds more than the request allowed: the rows are the one member of an answer that a request
+// bounds. Every string of the rows, the text of a cell and the key of a map in it, is held to the guard of the handles of environments.
+func (t *translation) copyRows() error {
 	if t.at() != '[' {
 		return t.copyValue(true)
 	}
@@ -979,155 +984,86 @@ func (t *translation) rowsValue() error {
 	return nil
 }
 
-// environmentHandles are the handles of the environments that the hub knows for a call, which no window is told. A statement may return what it reads, and "env" is a property
-// of a node, so a cell of a row may be a handle. A cell that holds the handle of an environment the call reads says the connection of the caller that observes it instead, and
-// one that holds the handle of another environment that the hub knows says nothing: it is the empty text, and the call is answered all the same. Refusing the call would make
-// the statement a test of a handle: a window that wrote a handle into the text of its statement, as a literal, would be told by the refusal that it had guessed one.
-type environmentHandles struct {
-	// own are the handles of the environments the call reads, each with its connection as a JSON string once a cell has needed it.
-	own []ownHandle
-	// others are the handles of the other environments that the hub knows for the call.
-	others map[string]struct{}
-	// lengths says which lengths below 64 a handle has, and long that one is longer: a string of another length is none, and is not looked up.
-	lengths           uint64
-	long              bool
-	shortest, longest int
+// handleGuard holds the strings of the columns and of the rows of a statement to what a window is told of an environment, which is nothing. The language names no environment, and no expression of it
+// builds a handle: the handles are random, and a text that a window wrote into its statement is no handle that the hub could be told of. So no row of a history that keeps to the
+// seam holds one, and a cell that is the handle of an environment the hub knows is the fault of the history: the call fails as an answer that cannot be shown. The hub knows the
+// environments the call reads, and every other that the history told of, with a horizon or with a usage, as a history that leaks might leak any of them. The guard is a
+// comparison of the length of each string with the lengths a handle has, and a look at the handles for a string that has one of them.
+type handleGuard struct {
+	// known are the handles.
+	known map[string]struct{}
+	// lengths says which lengths below guardLengths a handle has, and long that one is longer: a string of another length is none, and is not looked up.
+	lengths  uint64
+	long     bool
+	shortest int
 }
 
-// ownHandle is the handle of an environment the call reads, and the connection that observes it, as a JSON string, once a cell has needed it.
-type ownHandle struct {
-	handle string
-	quoted []byte
-}
+// guardLengths is how many lengths the set of the lengths of the handles holds.
+const guardLengths = 64
 
-// handleClass says what a text is, of the handles that the call knows.
-type handleClass uint8
-
-const (
-	isNoHandle handleClass = iota
-	isOwnHandle
-	isOtherHandle
-)
-
-// maskedLengths is how many lengths the set of the lengths of the handles holds.
-const maskedLengths = 64
-
-// environmentHandles collects the handles that the rows of the call are held to: the environments of its reach, and every other environment that the hub knows for the call: the
-// ones the history told of, with a horizon or with a usage. It is nil when the call knows none, so that a call of a history of no environment pays nothing for it.
-func (c *call) environmentHandles() *environmentHandles {
-	h := &environmentHandles{own: nil, others: nil, lengths: 0, long: false, shortest: 0, longest: 0}
+// handleGuard collects the handles that the columns and the rows of the call are held to: the environments of its reach, and every other environment that the hub knows for the call. It is nil when
+// the call knows none, so that a call of a history of no environment pays nothing for it.
+func (c *call) handleGuard() *handleGuard {
+	guard := &handleGuard{known: nil, lengths: 0, long: false, shortest: 0}
+	var previous graphhistory.Environment
 	for _, population := range c.reach.Allow() {
-		h.read(string(population.Environment))
+		if population.Environment != previous {
+			guard.add(string(population.Environment))
+			previous = population.Environment
+		}
 	}
 	for _, horizon := range c.horizons {
-		h.know(string(horizon.Environment))
+		guard.add(string(horizon.Environment))
 	}
 	for _, usage := range c.usage {
-		h.know(string(usage.Environment))
+		guard.add(string(usage.Environment))
 	}
-	if h.longest == 0 {
+	if guard.known == nil {
 		return nil
 	}
-	return h
+	return guard
 }
 
-// read takes the handle of an environment the call reads into the own handles, unless it is empty or already one.
-func (h *environmentHandles) read(handle string) {
-	if handle == "" || slices.ContainsFunc(h.own, func(own ownHandle) bool { return own.handle == handle }) {
+// add takes a handle into the guard, unless it is empty.
+func (g *handleGuard) add(handle string) {
+	if handle == "" {
 		return
 	}
-	h.own = append(h.own, ownHandle{handle: handle, quoted: nil})
-	h.note(handle)
-}
-
-// know takes the handle of an environment into the others, unless it is empty or the handle of an environment the call reads.
-func (h *environmentHandles) know(handle string) {
-	if handle == "" || slices.ContainsFunc(h.own, func(own ownHandle) bool { return own.handle == handle }) {
-		return
+	if g.known == nil {
+		g.known = make(map[string]struct{})
 	}
-	if h.others == nil {
-		h.others = make(map[string]struct{})
-	}
-	h.others[handle] = struct{}{}
-	h.note(handle)
-}
-
-// note takes the length of a handle into the lengths that a handle has.
-func (h *environmentHandles) note(handle string) {
-	n := len(handle)
-	if n == 0 {
-		return
-	}
-	if n < maskedLengths {
-		h.lengths |= 1 << n
+	g.known[handle] = struct{}{}
+	if n := len(handle); n < guardLengths {
+		g.lengths |= 1 << n
 	} else {
-		h.long = true
+		g.long = true
 	}
-	if h.shortest == 0 || n < h.shortest {
-		h.shortest = n
+	if n := len(handle); g.shortest == 0 || n < g.shortest {
+		g.shortest = n
 	}
-	h.longest = max(h.longest, n)
 }
 
 // candidate reports whether a text of this length may be a handle.
-func (h *environmentHandles) candidate(n int) bool {
-	if n < maskedLengths {
-		return h.lengths&(1<<n) != 0
+func (g *handleGuard) candidate(n int) bool {
+	if n < guardLengths {
+		return g.lengths&(1<<n) != 0
 	}
-	return h.long
+	return g.long
 }
 
-// classOf says whether a text is the handle of an environment the call reads, or the handle of another, or none.
-func (h *environmentHandles) classOf(text []byte) handleClass {
-	if h.own != nil && h.ownOf(text) != nil {
-		return isOwnHandle
-	}
-	if h.others != nil {
-		if _, other := h.others[string(text)]; other {
-			return isOtherHandle
-		}
-	}
-	return isNoHandle
-}
-
-// ownOf returns the handle of an environment the call reads that a text is, and nil for any other text. It allocates nothing.
-func (h *environmentHandles) ownOf(text []byte) *ownHandle {
-	for i := range h.own {
-		if string(text) == h.own[i].handle {
-			return &h.own[i]
-		}
-	}
-	return nil
-}
-
-// checkString holds a string of the rows to what a window may be told of an environment. It writes the connection in place of the handle of an environment the call reads, and
-// the empty text in place of the handle of another environment, and reports that it did.
-func (t *translation) checkString(q quoted) (bool, error) {
-	h := t.handles
+// guarded fails the call when a string of the columns or the rows is the handle of an environment that the hub knows. It allocates nothing for a string that is not of the length of a handle.
+func (t *translation) guarded(q quoted) error {
+	guard := t.guard
 	length := q.end - q.start - len(`""`)
-	if q.escaped && length < h.shortest || !q.escaped && !h.candidate(length) {
-		return false, nil
+	if q.escaped && length < guard.shortest || !q.escaped && !guard.candidate(length) {
+		return nil
 	}
 	text, err := t.decoded(q)
 	if err != nil {
-		return false, err
+		return err
 	}
-	switch h.classOf(text) {
-	case isNoHandle:
-		return false, nil
-	case isOtherHandle:
-		t.out = append(t.out, `""`...)
-		return true, nil
-	case isOwnHandle:
+	if _, isHandle := guard.known[string(text)]; isHandle {
+		return envelopeBroken()
 	}
-	own := h.ownOf(text)
-	if own.quoted == nil {
-		entry, connectionErr := t.call.connectionFor(t.call.populationOfEnvironment(graphhistory.Environment(own.handle)))
-		if connectionErr != nil {
-			return false, connectionErr
-		}
-		own.quoted = entry.quoted
-	}
-	t.out = append(t.out, own.quoted...)
-	return true, nil
+	return nil
 }

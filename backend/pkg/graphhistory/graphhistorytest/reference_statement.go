@@ -153,7 +153,7 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 	if err != nil {
 		return emptyStatement(), err
 	}
-	parsed, err := parseStatement(query.Text, r.is(mutStatementIgnoresUnknownProps))
+	parsed, err := parseStatement(query.Text, flaws{anyProperty: r.is(mutStatementIgnoresUnknownProps), readsEnvironment: r.is(mutStatementReadsEnvironment)})
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	settled, allow, readErr := r.readLocked(ctx, query.Allow)
@@ -163,22 +163,45 @@ func (r *Reference) Statement(ctx context.Context, query graphhistory.StatementQ
 	request.allow = allow
 	if err != nil {
 		if _, refused := graphhistory.DiagnosticOf(err); refused && r.is(mutStatementWrites) && writes(query.Text) {
-			return r.answerLocked(&statementText{explain: false, first: nodePattern{variable: "", typ: "", props: nil}, rel: nil, second: nil, items: nil, orderBy: nil, descending: false, limit: -1}, &request, nil, settled, query.Explain), nil
+			return r.answerLocked(&statementText{
+				text: query.Text, explain: false, first: nodePattern{variable: "", typ: "", props: nil, at: span{start: 0, end: 0}}, rel: nil, second: nil, items: nil, orderBy: nil,
+				descending: false, limit: -1, limitAt: span{start: 0, end: 0},
+			}, &request, nil, settled, query.Explain), nil
 		}
 		if _, refused := graphhistory.DiagnosticOf(err); refused && r.is(mutStatementWritesThenRefuses) && writes(query.Text) {
 			r.renameLastLocked()
 		}
-		return emptyStatement(), err
+		return emptyStatement(), r.shaped(err)
 	}
 	parsed.explain = parsed.explain || query.Explain
 	if err = r.checkItemsLocked(&parsed); err != nil {
-		return emptyStatement(), err
+		return emptyStatement(), r.shaped(err)
 	}
 	rows, err := r.rowsLocked(&parsed, &request)
 	if err != nil {
-		return emptyStatement(), err
+		return emptyStatement(), r.shaped(err)
 	}
 	return r.answerLocked(&parsed, &request, rows, settled, parsed.explain), nil
+}
+
+// shaped is the refusal of a statement as a reference that is broken in the way a refusal is written says it: with no code, with no place, with no end, or with an end before the
+// beginning. Any other error is as it was.
+func (r *Reference) shaped(err error) error {
+	diagnostic, refused := graphhistory.DiagnosticOf(err)
+	if !refused {
+		return err
+	}
+	switch {
+	case r.is(mutRefusalNoCode):
+		diagnostic.Code = ""
+	case r.is(mutRefusalNoPlace):
+		diagnostic.Line, diagnostic.Column, diagnostic.EndLine, diagnostic.EndColumn = 0, 0, 0, 0
+	case r.is(mutRefusalNoEnd):
+		diagnostic.EndLine, diagnostic.EndColumn = 0, 0
+	case r.is(mutRefusalEndBeforeStart):
+		diagnostic.EndLine, diagnostic.EndColumn = diagnostic.Line, diagnostic.Column-1
+	}
+	return graphhistory.RefuseStatement(diagnostic)
 }
 
 // writes reports whether the text of a statement begins with a word that changes the graph.
@@ -228,7 +251,7 @@ func (r *Reference) costLocked(parsed *statementText, request *statementRequest,
 		hops = 1
 	}
 	anchors := referenceAnchors
-	if _, named := parsed.first.props["name"]; named {
+	if parsed.first.named() {
 		anchors = 1
 	}
 	rows := request.maxRows
@@ -251,24 +274,24 @@ const (
 	boundSecond
 )
 
-// bind says what a variable of a statement names, and refuses one that names nothing.
-func bind(parsed *statementText, variable string) (int, error) {
+// bind says what a variable of a statement names, and whether it names anything.
+func bind(parsed *statementText, variable string) (int, bool) {
 	if variable != "" && variable == parsed.first.variable {
-		return boundFirst, nil
+		return boundFirst, true
 	}
 	if parsed.rel != nil && variable != "" && variable == parsed.rel.variable {
-		return boundRel, nil
+		return boundRel, true
 	}
 	if parsed.second != nil && variable != "" && variable == parsed.second.variable {
-		return boundSecond, nil
+		return boundSecond, true
 	}
-	return 0, graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "the statement names a variable that its pattern does not", Line: 0, Column: 0})
+	return 0, false
 }
 
-// checkItemsLocked refuses a statement that returns or orders by what its pattern does not name, or a count with another item.
+// checkItemsLocked refuses a statement that returns or orders by what its pattern does not name, or a count with another item, in the place of the item.
 func (r *Reference) checkItemsLocked(parsed *statementText) error {
 	if parsed.limit == 0 && !r.is(mutStatementBoundsBeforeCount) {
-		return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "LIMIT takes a whole number of at least 1", Line: 0, Column: 0})
+		return parsed.refuse(codeBadValue, "LIMIT takes a whole number of at least 1", parsed.limitAt)
 	}
 	items := parsed.items
 	if parsed.orderBy != nil {
@@ -277,15 +300,15 @@ func (r *Reference) checkItemsLocked(parsed *statementText) error {
 	for _, item := range items {
 		if item.count {
 			if len(parsed.items) != 1 {
-				return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "a count is returned alone", Line: 0, Column: 0})
+				return parsed.refuse(codeUnsupportedCount, "a count is returned alone", item.at)
 			}
 			continue
 		}
-		if _, err := bind(parsed, item.variable); err != nil {
-			return err
+		if _, bound := bind(parsed, item.variable); !bound {
+			return parsed.refuse(codeUnknownVariable, "the statement names a variable that its pattern does not", item.variableAt)
 		}
-		if item.field != "" && item.field != "name" && item.field != "scope" && item.field != "kind" {
-			return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "a node has a name, a scope and a kind", Line: 0, Column: 0})
+		if item.field != "" && item.field != "name" && item.field != "scope" && item.field != "kind" && (item.field != wordEnvironment || !r.is(mutStatementReadsEnvironment)) {
+			return parsed.refuse(codeUnknownProperty, "a node has a name, a scope and a kind", item.fieldAt)
 		}
 	}
 	return nil
@@ -298,7 +321,7 @@ type row struct {
 }
 
 // operandOf returns the text of a property of a pattern, from the statement or from its parameters.
-func operandOf(props map[string]operand, name string, params map[string]string) (string, bool, error) {
+func operandOf(parsed *statementText, props map[string]operand, name string, params map[string]string) (string, bool, error) {
 	value, present := props[name]
 	if !present {
 		return "", false, nil
@@ -308,49 +331,80 @@ func operandOf(props map[string]operand, name string, params map[string]string) 
 	}
 	text, known := params[value.text]
 	if !known {
-		return "", false, graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "the statement names a parameter that was not given", Line: 0, Column: 0})
+		return "", false, parsed.refuse(codeMissingParameter, "the statement names a parameter that was not given", value.at)
 	}
 	return text, true, nil
 }
 
 // pattern is a node of a statement with its properties settled.
 type pattern struct {
-	environment, typ, scope, name string
-	hasEnvironment, hasScope      bool
-	hasName                       bool
+	typ, scope, name string
+	hasScope         bool
+	hasName          bool
 }
 
-func settle(node *nodePattern, params map[string]string) (pattern, error) {
+func settle(parsed *statementText, node *nodePattern, params map[string]string) (pattern, error) {
 	var settled pattern
 	var err error
 	settled.typ = node.typ
-	if settled.environment, settled.hasEnvironment, err = operandOf(node.props, "env", params); err != nil {
+	if settled.scope, settled.hasScope, err = operandOf(parsed, node.props, propertyScope, params); err != nil {
 		return settled, err
 	}
-	if settled.scope, settled.hasScope, err = operandOf(node.props, "scope", params); err != nil {
-		return settled, err
-	}
-	settled.name, settled.hasName, err = operandOf(node.props, "name", params)
+	settled.name, settled.hasName, err = operandOf(parsed, node.props, propertyName, params)
 	return settled, err
 }
 
 // holds reports whether a resource is one the pattern names.
 func (p *pattern) holds(ref graphhistory.Ref) bool {
-	return (p.typ == "" || ref.Type == p.typ) && (!p.hasEnvironment || string(ref.Environment) == p.environment) &&
-		(!p.hasScope || ref.Scope == p.scope) && (!p.hasName || ref.Name == p.name)
+	return (p.typ == "" || ref.Type == p.typ) && (!p.hasScope || ref.Scope == p.scope) && (!p.hasName || ref.Name == p.name)
+}
+
+// holdersLocked counts the environments that hold a resource that a node of a pattern names at the instant of the statement, among those of the allow list; a reference that is
+// broken to count what the list leaves out counts those as well.
+func (r *Reference) holdersLocked(node *pattern, request *statementRequest) int {
+	held := make(map[graphhistory.Environment]bool)
+	for key, index := range r.graph.types {
+		if node.typ != "" && key.typ != node.typ {
+			continue
+		}
+		for _, res := range index.resources {
+			if node.holds(res.ref) && res.at(request.at) != nil && (r.is(mutStatementAmbiguityOutsideTheList) || admits(request.allow, res.ref)) {
+				held[key.environment] = true
+			}
+		}
+	}
+	return len(held)
+}
+
+// checkNamedLocked refuses a statement whose node names a resource that the allow list holds in more than one environment: the node is one resource, and the statement does not
+// say which. The place is the node.
+func (r *Reference) checkNamedLocked(parsed *statementText, first, second *pattern, request *statementRequest) error {
+	if r.is(mutStatementAmbiguityIgnored) {
+		return nil
+	}
+	nodes := []struct {
+		written *nodePattern
+		settled *pattern
+	}{{written: &parsed.first, settled: first}, {written: parsed.second, settled: second}}
+	for _, node := range nodes {
+		if node.written != nil && node.written.named() && r.holdersLocked(node.settled, request) > 1 {
+			return parsed.refuse(codeAmbiguousEndpoint, "the node names a resource that more than one connection holds: read one connection", node.written.at)
+		}
+	}
+	return nil
 }
 
 // rowsLocked finds the rows of a statement: every resource that the first node of the pattern names, that exists at the instant and that
 // the caller may read, and for a pattern with a relationship, every relationship that was current then and the resource at its other end
-// that the caller may read.
+// that the caller may read. A plan reads nothing of the history: it finds no row, and is refused for nothing that the history holds.
 func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest) ([]row, error) {
-	first, err := settle(&parsed.first, request.params)
+	first, err := settle(parsed, &parsed.first, request.params)
 	if err != nil {
 		return nil, err
 	}
 	var second pattern
 	if parsed.second != nil {
-		if second, err = settle(parsed.second, request.params); err != nil {
+		if second, err = settle(parsed, parsed.second, request.params); err != nil {
 			return nil, err
 		}
 	}
@@ -358,8 +412,14 @@ func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest)
 	if parsed.second != nil {
 		request.reads = append(request.reads, second)
 	}
-	if r.beforeHistoryLocked(&first, request) {
+	if parsed.explain && !r.is(mutStatementExplainReads) {
+		return nil, nil
+	}
+	if r.beforeHistoryLocked(request) {
 		return nil, graphhistory.ErrNotFound
+	}
+	if err = r.checkNamedLocked(parsed, &first, &second, request); err != nil {
+		return nil, err
 	}
 	var rows []row
 	for _, res := range r.statementCandidatesLocked(&first, request) {
@@ -372,33 +432,29 @@ func (r *Reference) rowsLocked(parsed *statementText, request *statementRequest)
 	return rows, nil
 }
 
-// beforeHistoryLocked reports whether the instant of a statement lies before the history starts for what the statement may read: the environment that its
-// pattern names or, when it names none, the environments of its list, from the earliest start of them. Such an instant has no history to read.
-func (r *Reference) beforeHistoryLocked(first *pattern, request *statementRequest) bool {
-	if request.at == 0 {
-		return false
-	}
-	if first.hasEnvironment {
-		// The start of an environment that the list leaves out is not told: such a statement is answered as one that names no environment at all.
-		handle := graphhistory.Environment(first.environment)
-		environment := r.graph.environments[handle]
-		return environment != nil && (r.is(mutStatementStartOfHiddenEnvironment) || admitsEnvironment(request.allow, handle)) && request.at < environment.start
-	}
-	if r.is(mutStatementStartNeedsEnv) {
+// beforeHistoryLocked reports whether the instant of a statement lies before the history starts for what the statement may read: the environments of its list, from the
+// earliest start of them. Such an instant has no history to read. The start of an environment that the list leaves out is not told, so it decides nothing; a reference that is broken to
+// look at every environment lets one that started earlier answer for the list.
+func (r *Reference) beforeHistoryLocked(request *statementRequest) bool {
+	if request.at == 0 || r.is(mutStatementBeforeStartIsAnswered) {
 		return false
 	}
 	var earliest int64
-	for _, admitted := range request.allow {
-		if environment := r.graph.environments[admitted.Environment]; environment != nil && environment.start != 0 && (earliest == 0 || environment.start < earliest) {
-			earliest = environment.start
+	consider := func(held *environment) {
+		if held != nil && held.start != 0 && (earliest == 0 || held.start < earliest) {
+			earliest = held.start
+		}
+	}
+	if r.is(mutStatementStartOfHiddenEnvironment) {
+		for _, held := range r.graph.environments {
+			consider(held)
+		}
+	} else {
+		for _, admitted := range request.allow {
+			consider(r.graph.environments[admitted.Environment])
 		}
 	}
 	return earliest != 0 && request.at < earliest
-}
-
-// admitsEnvironment reports whether the list holds some population of an environment.
-func admitsEnvironment(allow []graphhistory.Population, handle graphhistory.Environment) bool {
-	return slices.ContainsFunc(allow, func(admitted graphhistory.Population) bool { return admitted.Environment == handle })
 }
 
 func emptyRef() graphhistory.Ref {
@@ -410,7 +466,7 @@ func emptyRef() graphhistory.Ref {
 func (r *Reference) statementCandidatesLocked(node *pattern, request *statementRequest) []*resource {
 	var candidates []*resource
 	for key, index := range r.graph.types {
-		if (node.hasEnvironment && string(key.environment) != node.environment) || (node.typ != "" && key.typ != node.typ) {
+		if node.typ != "" && key.typ != node.typ {
 			continue
 		}
 		for _, res := range index.resources {
@@ -479,14 +535,21 @@ func (r *Reference) answerLocked(parsed *statementText, request *statementReques
 		},
 	}
 	if explain {
+		plan := "match " + parsed.first.typ
+		if r.is(mutStatementPlanNamesEnvironment) {
+			plan += " in " + string(request.allow[0].Environment)
+		}
 		doc.Columns = []envColumn{{Name: "plan", Type: graphhistory.ColumnString}}
-		doc.Rows = [][]cell{{{graphhistory.StatementCellString: "match " + parsed.first.typ}}}
+		doc.Rows = [][]cell{{{graphhistory.StatementCellString: plan}}}
 	} else {
 		built.rows = rows
 		rows = r.boundRows(parsed, rows, request, &doc.Meta)
 		built.project(parsed, rows, &doc)
 	}
 	built.finish(&doc)
+	if r.is(mutStatementNoticeNamesEnvironment) {
+		doc.Meta.Notices = []string{"the answer reads the populations of " + string(request.allow[0].Environment)}
+	}
 	if r.is(mutStatementVersion) {
 		doc.Version = graphhistory.StatementEnvelopeVersion + 1
 	}
@@ -560,6 +623,9 @@ func fieldOf(ref graphhistory.Ref, field string) string {
 	}
 	if field == "kind" {
 		return ref.Type
+	}
+	if field == wordEnvironment {
+		return string(ref.Environment)
 	}
 	if field == "name" {
 		return ref.Name
@@ -647,7 +713,11 @@ func (b *envelopeBuilder) cell(parsed *statementText, item *returnItem, entry ro
 	if item.field == "" {
 		return cell{"node": b.node(ref)}
 	}
-	return cell{graphhistory.StatementCellString: fieldOf(ref, item.field)}
+	text := fieldOf(ref, item.field)
+	if b.reference.is(mutStatementRowNamesEnvironment) {
+		text += "@" + string(ref.Environment)
+	}
+	return cell{graphhistory.StatementCellString: text}
 }
 
 // finish writes the graph of the envelope, and what the meta says of how far to trust the answer.
@@ -707,10 +777,9 @@ func (r *Reference) populationsReadLocked(request *statementRequest) []graphhist
 	return read
 }
 
-// reads reports whether a node of a pattern is read in a population: its type and its environment, when it names them, and its scope, which a population that
-// holds every scope holds.
+// reads reports whether a node of a pattern is read in a population: its type, when it names one, and its scope, which a population that holds every scope holds.
 func (p *pattern) reads(id graphhistory.Population) bool {
-	return (p.typ == "" || id.Type == p.typ) && (!p.hasEnvironment || string(id.Environment) == p.environment) && (!p.hasScope || id.Scope == "" || id.Scope == p.scope)
+	return (p.typ == "" || id.Type == p.typ) && (!p.hasScope || id.Scope == "" || id.Scope == p.scope)
 }
 
 func envRefOf(ref graphhistory.Ref) envRef {

@@ -15,11 +15,35 @@ import (
 //	statement = [ "EXPLAIN" ] "MATCH" node [ ( "-" | "<-" ) "[" [ name ] [ ":" name ] "]" ( "-" | "->" ) node ]
 //	            "RETURN" item { "," item } [ "ORDER" "BY" item [ "ASC" | "DESC" ] ] [ "LIMIT" int ]
 //	node      = "(" [ name ] [ ":" name ] [ "{" prop { "," prop } "}" ] ")"
-//	prop      = ( "env" | "scope" | "name" ) ":" ( 'text' | $parameter )
+//	prop      = ( "scope" | "name" ) ":" ( 'text' | $parameter )
 //	item      = name | name "." ( "name" | "scope" | "kind" ) | "count(*)" [ "AS" name ]
 //
 // A type or a name that holds other characters than letters, digits and underscores is written in backticks. A statement that writes is
-// refused, and so is every other statement that this subset does not hold, with the place of the fault in the text.
+// refused, and so is every other statement that this subset does not hold, with the code of the fault and its place in the text, from
+// where it begins to where it ends.
+//
+// The language names no environment. The word env, outside backticks and quotes, is no word of it: a statement that holds it, as a
+// property of a node, a key of a pattern, an option or an argument of a procedure, or a column that a procedure yields, is refused at
+// the first place the word stands, whatever else is wrong with the statement. The reference reads no procedure, so it tells the forms of
+// a provider's language by the word alone.
+
+// The codes of the refusals of the reference. They are its own vocabulary, which the host never reads; those that a provider's language
+// has too are spelt as it spells them.
+const (
+	codeSyntax            = "SYNTAX"
+	codeInvalidCharacter  = "INVALID_CHARACTER"
+	codeWriteClause       = "WRITE_CLAUSE"
+	codeUnsupportedClause = "UNSUPPORTED_CLAUSE"
+	codeUnknownProperty   = "UNKNOWN_PROPERTY"
+	codeUnknownVariable   = "UNKNOWN_VARIABLE"
+	codeMissingParameter  = "MISSING_PARAMETER"
+	codeBadValue          = "BAD_VALUE"
+	codeUnsupportedCount  = "UNSUPPORTED_COUNT"
+	codeAmbiguousEndpoint = "AMBIGUOUS_ENDPOINT"
+)
+
+// wordEnvironment is the word that the language does not have.
+const wordEnvironment = "env"
 
 type tokenKind int
 
@@ -32,11 +56,16 @@ const (
 	tokenEnd
 )
 
+// span is a place in the text of a statement: the byte where it begins, and the byte just past where it ends.
+type span struct{ start, end int }
+
 // token is a piece of the text of a statement.
 type token struct {
-	kind   tokenKind
-	text   string
-	offset int
+	kind tokenKind
+	text string
+	at   span
+	// quoted says that a name was written in backticks: it is a name that holds what it holds, and no word of the language.
+	quoted bool
 }
 
 // lexer cuts the text of a statement into tokens.
@@ -56,7 +85,7 @@ func (l *lexer) next() (token, bool) {
 	}
 	start := l.offset
 	if start >= len(l.text) {
-		return token{kind: tokenEnd, text: "", offset: start}, true
+		return token{kind: tokenEnd, text: "", at: span{start: start, end: start}, quoted: false}, true
 	}
 	c := l.text[start]
 	if c >= '0' && c <= '9' {
@@ -73,13 +102,14 @@ func (l *lexer) next() (token, bool) {
 	}
 	if strings.HasPrefix(l.text[start:], "<-") || strings.HasPrefix(l.text[start:], "->") {
 		l.offset += 2
-		return token{kind: tokenPunct, text: l.text[start:l.offset], offset: start}, true
+		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
 	if strings.IndexByte("()[]{}:,.-*", c) >= 0 {
 		l.offset++
-		return token{kind: tokenPunct, text: l.text[start:l.offset], offset: start}, true
+		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
-	return token{kind: tokenEnd, text: "", offset: start}, false
+	_, size := utf8.DecodeRuneInString(l.text[start:])
+	return token{kind: tokenEnd, text: "", at: span{start: start, end: start + size}, quoted: false}, false
 }
 
 func isNameByte(c byte) bool {
@@ -92,36 +122,60 @@ func (l *lexer) word(start int, kind tokenKind, accept func(byte) bool, skip int
 	for l.offset < len(l.text) && accept(l.text[l.offset]) {
 		l.offset++
 	}
-	return token{kind: kind, text: l.text[start+skip : l.offset], offset: start}
+	return token{kind: kind, text: l.text[start+skip : l.offset], at: span{start: start, end: l.offset}, quoted: false}
 }
 
 // quotePair is the length of the quotes around a quoted text: the one that opens it and the one that closes it.
 const quotePair = 2
 
-// quoted reads text in single quotes, or a name in backticks, that has no quote of its kind inside it.
+// quoted reads text in single quotes, or a name in backticks, that has no quote of its kind inside it. A quote that is never closed is a fault from the quote to the end of the text.
 func (l *lexer) quoted(start int, quote byte) (token, bool) {
 	end := strings.IndexByte(l.text[start+1:], quote)
 	if end < 0 {
-		return token{kind: tokenEnd, text: "", offset: start}, false
+		return token{kind: tokenEnd, text: "", at: span{start: start, end: len(l.text)}, quoted: false}, false
 	}
 	l.offset = start + end + quotePair
 	kind := tokenName
 	if quote == '\'' {
 		kind = tokenText
 	}
-	return token{kind: kind, text: l.text[start+1 : start+1+end], offset: start}, true
+	return token{kind: kind, text: l.text[start+1 : start+1+end], at: span{start: start, end: l.offset}, quoted: true}, true
+}
+
+// environmentIn finds the first place in the text where the word env stands, outside backticks and quotes. Text that holds a character the subset does not read is
+// not read past it: the fault that is first is that character.
+func environmentIn(text string) (span, bool) {
+	scan := lexer{text: text, offset: 0}
+	for {
+		next, ok := scan.next()
+		if !ok || next.kind == tokenEnd {
+			return span{start: 0, end: 0}, false
+		}
+		if next.kind == tokenName && !next.quoted && next.text == wordEnvironment {
+			return next.at, true
+		}
+	}
 }
 
 // operand is the value of a property of a pattern: text, or the name of a parameter.
 type operand struct {
 	text  string
 	param bool
+	at    span
 }
 
-// nodePattern is a node of a pattern.
+// nodePattern is a node of a pattern, with the place of the whole node in the text.
 type nodePattern struct {
 	variable, typ string
 	props         map[string]operand
+	at            span
+}
+
+// named reports whether a node of a pattern names a resource: its type, its scope and its name.
+func (n *nodePattern) named() bool {
+	_, hasScope := n.props["scope"]
+	_, hasName := n.props["name"]
+	return n.typ != "" && hasScope && hasName
 }
 
 // relPattern is the relationship of a pattern: forward from the first node to the second, backward, or either way.
@@ -136,15 +190,19 @@ const (
 	directionEither   = 0
 )
 
-// returnItem is one item of what a statement returns.
+// returnItem is one item of what a statement returns, with where it stands in the text.
 type returnItem struct {
 	text, variable, field string
 	count                 bool
 	alias                 string
+	// at is the whole item, variableAt the variable it names and fieldAt the property of it.
+	at, variableAt, fieldAt span
 }
 
 // statementText is a parsed statement.
 type statementText struct {
+	// text is the statement as it was written, which the place of every refusal is counted in.
+	text       string
 	explain    bool
 	first      nodePattern
 	rel        *relPattern
@@ -153,35 +211,58 @@ type statementText struct {
 	orderBy    *returnItem
 	descending bool
 	limit      int
+	limitAt    span
 }
 
-// parser reads the tokens of a statement.
-type parser struct {
-	lexer lexer
-	token token
-	ok    bool
-	err   error
-	// anyProperty says that a node of a pattern may name any property: a reference that is broken to ignore the properties that it does not read sets it.
-	anyProperty bool
+// refuse is the error of a statement that is wrong in a place of it.
+func (s *statementText) refuse(code, message string, at span) error {
+	return refusal(s.text, code, message, at)
 }
 
-// refuse is the error of a statement the subset does not hold, with the place of the fault.
-func (p *parser) refuse(message string, offset int) error {
+// refusal is the error of a statement the subset does not hold, with the code of the fault and its place in the text, from where it begins to where it ends.
+func refusal(text, code, message string, at span) error {
+	line, column := placeOf(text, at.start)
+	endLine, endColumn := placeOf(text, at.end)
+	return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: message, Code: code, Line: line, Column: column, EndLine: endLine, EndColumn: endColumn})
+}
+
+// placeOf is the line and the column, counted from one, of a byte of the text: the column counts characters, as the seam says.
+func placeOf(text string, offset int) (int, int) {
 	line, column := 1, 1
-	for _, r := range p.lexer.text[:min(offset, len(p.lexer.text))] {
+	for _, r := range text[:min(offset, len(text))] {
 		if r == '\n' {
 			line, column = line+1, 1
 		} else {
 			column++
 		}
 	}
-	return graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: message, Line: line, Column: column})
+	return line, column
+}
+
+// flaws are the ways in which a reference that is broken reads a statement.
+type flaws struct {
+	// anyProperty says that a node of a pattern may name any property: a reference that is broken to ignore the properties that it does not read sets it.
+	anyProperty bool
+	// readsEnvironment says that env is a word of the language, as a property of a node of a pattern and of what a statement returns: a reference that is broken to
+	// give an environment to a statement sets it.
+	readsEnvironment bool
+}
+
+// parser reads the tokens of a statement.
+type parser struct {
+	lexer    lexer
+	token    token
+	previous token
+	ok       bool
+	err      error
+	flaws    flaws
 }
 
 func (p *parser) advance() {
+	p.previous = p.token
 	p.token, p.ok = p.lexer.next()
 	if !p.ok && p.err == nil {
-		p.err = p.refuse("the text holds a character that the statement language does not", p.token.offset)
+		p.err = refusal(p.lexer.text, codeInvalidCharacter, "the text holds a character that the statement language does not", p.token.at)
 	}
 }
 
@@ -209,9 +290,10 @@ func (p *parser) expectKeyword(word string) {
 	p.fail("the statement is not the shape this history reads: expected " + word)
 }
 
+// fail refuses the statement at the token that is not the one the shape asks for, when nothing has refused it before.
 func (p *parser) fail(message string) {
 	if p.err == nil {
-		p.err = p.refuse(message, p.token.offset)
+		p.err = refusal(p.lexer.text, codeSyntax, message, p.token.at)
 	}
 }
 
@@ -226,23 +308,35 @@ func (p *parser) name() string {
 	return text
 }
 
-// parseStatement reads the text of a statement. A statement that writes is refused as one that this history does not read.
-func parseStatement(text string, anyProperty bool) (statementText, error) {
-	p := &parser{lexer: lexer{text: text, offset: 0}, token: token{kind: tokenEnd, text: "", offset: 0}, ok: true, err: nil, anyProperty: anyProperty}
-	p.advance()
-	parsed := statementText{
-		explain: false, first: nodePattern{variable: "", typ: "", props: nil}, rel: nil, second: nil, items: nil, orderBy: nil,
-		descending: false, limit: -1,
+// nameAt takes a name, and says where it stood.
+func (p *parser) nameAt() (string, span) {
+	at := p.token.at
+	return p.name(), at
+}
+
+// parseStatement reads the text of a statement. A statement that writes is refused as one that this history does not read, and so is one that names an environment, wherever it does.
+func parseStatement(text string, broken flaws) (statementText, error) {
+	p := &parser{
+		lexer: lexer{text: text, offset: 0}, token: token{kind: tokenEnd, text: "", at: span{start: 0, end: 0}, quoted: false},
+		previous: token{kind: tokenEnd, text: "", at: span{start: 0, end: 0}, quoted: false}, ok: true, err: nil, flaws: broken,
 	}
+	parsed := statementText{
+		text: text, explain: false, first: nodePattern{variable: "", typ: "", props: nil, at: span{start: 0, end: 0}}, rel: nil, second: nil, items: nil, orderBy: nil,
+		descending: false, limit: -1, limitAt: span{start: 0, end: 0},
+	}
+	if at, found := environmentIn(text); found && !broken.readsEnvironment {
+		return parsed, refusal(text, codeUnknownProperty, "the statement language names no environment: a call reads the connection that it names", at)
+	}
+	p.advance()
 	if p.keyword("EXPLAIN") {
 		parsed.explain = true
 		p.advance()
 	}
 	if p.err == nil && !p.keyword("MATCH") {
 		if p.token.kind == tokenName && isWriteWord(p.token.text) {
-			return parsed, p.refuse("the statement writes, and this history is read only", p.token.offset)
+			return parsed, refusal(text, codeWriteClause, "the statement writes, and this history is read only", p.token.at)
 		}
-		return parsed, p.refuse("the statement is not one that this history reads", p.token.offset)
+		return parsed, refusal(text, codeUnsupportedClause, "the statement is not one that this history reads", p.token.at)
 	}
 	p.advance()
 	parsed.first = p.node()
@@ -263,7 +357,7 @@ func parseStatement(text string, anyProperty bool) (statementText, error) {
 	}
 	if p.keyword("LIMIT") {
 		p.advance()
-		parsed.limit = p.integer()
+		parsed.limit, parsed.limitAt = p.integer()
 	}
 	if p.err == nil && p.token.kind != tokenEnd {
 		p.fail("the statement has more than this history reads")
@@ -281,22 +375,25 @@ func isWriteWord(word string) bool {
 	return false
 }
 
-func (p *parser) integer() int {
+// integer takes a whole number, and says where it stood.
+func (p *parser) integer() (int, span) {
+	at := p.token.at
 	if p.token.kind != tokenNumber {
 		p.fail("the statement is not the shape this history reads: expected a number")
-		return 0
+		return 0, at
 	}
 	value, err := strconv.Atoi(p.token.text)
-	if err != nil {
-		p.fail("the number is too large")
+	if err != nil && p.err == nil {
+		p.err = refusal(p.lexer.text, codeBadValue, "the number is too large", at)
 	}
 	p.advance()
-	return value
+	return value, at
 }
 
 // node reads a node of a pattern.
 func (p *parser) node() nodePattern {
-	node := nodePattern{variable: "", typ: "", props: nil}
+	node := nodePattern{variable: "", typ: "", props: nil, at: span{start: 0, end: 0}}
+	opening := p.token.at
 	p.expectPunct("(")
 	if p.token.kind == tokenName {
 		node.variable = p.name()
@@ -309,10 +406,9 @@ func (p *parser) node() nodePattern {
 		p.advance()
 		node.props = make(map[string]operand)
 		for p.err == nil && !p.punct("}") {
-			at := p.token.offset
-			key := p.name()
-			if p.err == nil && !p.anyProperty && !patternProperty(key) {
-				p.err = p.refuse("a node of a pattern is told by its env, its scope and its name, and by no other property", at)
+			key, at := p.nameAt()
+			if p.err == nil && !p.flaws.anyProperty && !patternProperty(key, p.flaws.readsEnvironment) {
+				p.err = refusal(p.lexer.text, codeUnknownProperty, "a node of a pattern is told by its scope and its name, and by no other property", at)
 			}
 			p.expectPunct(":")
 			node.props[key] = p.operand()
@@ -322,28 +418,29 @@ func (p *parser) node() nodePattern {
 		}
 		p.expectPunct("}")
 	}
+	closing := p.token.at
 	p.expectPunct(")")
+	node.at = span{start: opening.start, end: closing.end}
 	return node
 }
 
 // The properties of a node of a pattern that the subset reads.
 const (
-	propertyEnv   = "env"
 	propertyScope = "scope"
 	propertyName  = "name"
 )
 
-// patternProperty reports whether a property of a node of a pattern is one that the subset reads.
-func patternProperty(property string) bool {
-	return property == propertyEnv || property == propertyScope || property == propertyName
+// patternProperty reports whether a property of a node of a pattern is one that the subset reads: the environment is one only for a reference that is broken to read it.
+func patternProperty(property string, environment bool) bool {
+	return property == propertyScope || property == propertyName || (environment && property == wordEnvironment)
 }
 
 func (p *parser) operand() operand {
 	if p.token.kind != tokenText && p.token.kind != tokenParam {
 		p.fail("the statement is not the shape this history reads: expected text or a parameter")
-		return operand{text: "", param: false}
+		return operand{text: "", param: false, at: p.token.at}
 	}
-	value := operand{text: p.token.text, param: p.token.kind == tokenParam}
+	value := operand{text: p.token.text, param: p.token.kind == tokenParam, at: p.token.at}
 	p.advance()
 	return value
 }
@@ -389,7 +486,8 @@ func (p *parser) items(parsed *statementText) {
 
 // item reads one item of what a statement returns or of its order.
 func (p *parser) item() returnItem {
-	item := returnItem{text: "", variable: "", field: "", count: false, alias: ""}
+	item := returnItem{text: "", variable: "", field: "", count: false, alias: "", at: span{start: 0, end: 0}, variableAt: span{start: 0, end: 0}, fieldAt: span{start: 0, end: 0}}
+	begin := p.token.at.start
 	if p.keyword("count") {
 		p.advance()
 		p.expectPunct("(")
@@ -397,11 +495,11 @@ func (p *parser) item() returnItem {
 		p.expectPunct(")")
 		item.count, item.text = true, "count(*)"
 	} else {
-		item.variable = p.name()
+		item.variable, item.variableAt = p.nameAt()
 		item.text = item.variable
 		if p.punct(".") {
 			p.advance()
-			item.field = p.name()
+			item.field, item.fieldAt = p.nameAt()
 			item.text += "." + item.field
 		}
 	}
@@ -409,5 +507,6 @@ func (p *parser) item() returnItem {
 		p.advance()
 		item.alias = p.name()
 	}
+	item.at = span{start: begin, end: p.previous.at.end}
 	return item
 }

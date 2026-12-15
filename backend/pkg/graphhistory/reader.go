@@ -40,6 +40,8 @@ const (
 	MaxCoverageUnits = 256
 	// MaxDiagnosticRunes is the longest message of a [Diagnostic], in characters.
 	MaxDiagnosticRunes = 256
+	// MaxDiagnosticCode is the longest code of a [Diagnostic], in characters.
+	MaxDiagnosticCode = 32
 	// MaxCatalogEntries is the most entries each list of a catalog holds.
 	MaxCatalogEntries = 1000
 	// MaxStatementBytes is the longest statement text.
@@ -106,9 +108,10 @@ type Reader interface {
 	Coverage(ctx context.Context, query CoverageQuery) (CoverageResult, error)
 	// Statement runs one bounded, read-only statement and returns its result as a versioned envelope, which the host checks
 	// with [StatementResult.Validate] and the window reads: the package documentation says what it holds ("What a statement
-	// answers"), and that the implementation translates whatever it keeps in a form of its own. A statement it refuses is
+	// answers"), and that the implementation translates whatever it keeps in a form of its own. The language of a statement
+	// names no environment: the allow list of the query is the one thing that selects one. A statement it refuses is
 	// [ErrInvalid], and when the implementation can say what is wrong with the text, the error is the one [RefuseStatement]
-	// returns: see [Diagnostic].
+	// returns, with the code and the place of the fault: see [Diagnostic].
 	Statement(ctx context.Context, query StatementQuery) (StatementResult, error)
 	// Catalog lists the types, relationships and label keys the allowed populations hold, with counts.
 	Catalog(ctx context.Context, query CatalogQuery) (CatalogResult, error)
@@ -669,7 +672,8 @@ type StatementQuery struct {
 	// Text is the statement, at most MaxStatementBytes bytes. It is read-only: a statement that writes is [ErrInvalid].
 	Text string `json:"text"`
 	// Params are the parameters of the statement, a JSON object of at most MaxStatementParamsBytes bytes, opaque to
-	// the host. Empty means none.
+	// the host. Empty means none. The language has no environment, so no parameter is the handle of one: a value that
+	// is a handle is a text like any other.
 	Params json.RawMessage `json:"params"`
 	// At is the instant the statement reads as of, and now when empty. It is a parameter of the request, so that the text
 	// stays as the person wrote it: the host never edits a statement. A statement whose text says AS OF reads as of that
@@ -688,8 +692,9 @@ type StatementQuery struct {
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
 	MaxRows int `json:"maxRows"`
-	// Allow is what the caller may read. The statement reads nothing outside it: no resource, relationship or population,
-	// whatever its text asks. The host checks the resources and populations of the envelope against the list
+	// Allow is what the caller may read, and what selects the environments the statement reads: the host narrows it to the
+	// connection a call names, and a statement names no environment of its own. The statement reads nothing outside it: no
+	// resource, relationship or population, whatever its text asks. The host checks the resources and populations of the envelope against the list
 	// ([StatementResult.ValidateWithin]), which is why every node and every end of a relationship carries its reference; the
 	// text and numbers of the rows name no resource, and rest on the implementation.
 	Allow []Population `json:"allow"`
@@ -720,7 +725,9 @@ type StatementCost struct {
 	// Operations is the most reads of the history that the plan asks for, over all its rounds.
 	Operations int `json:"operations"`
 	// Anchors is the most resources the search for the start of the pattern may return, from which the rest of the pattern is read. A statement
-	// that names the resource it starts from has one.
+	// that names the resource it starts from, by its type, its scope and its name, has one: a node that names a resource is one resource, or the
+	// statement is refused as ambiguous when the allow list holds it in more than one environment ("What a statement answers" in the package
+	// documentation).
 	Anchors int `json:"anchors"`
 	// Rows is the most rows an answer holds: the bound of the request, lowered to the limit of the statement when it says one.
 	Rows int `json:"rows"`

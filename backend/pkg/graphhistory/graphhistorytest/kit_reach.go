@@ -124,9 +124,9 @@ func sentenceReachStatements(t T, harness Harness) {
 	k := start(t, harness)
 	allow, _, _, _, _ := k.reachWorld()
 	for what, text := range map[string]string{
-		outsideType: "MATCH (n:" + leak + "vault {env: $env}) RETURN n", "its names": "MATCH (n:" + leak + "vault {env: $env}) RETURN n.name",
-		"the widgets":                       "MATCH (w:widgets {env: $env}) RETURN w.name ORDER BY w.name",
-		"every relationship of the gadgets": "MATCH (g:gadgets {env: $env})-[r]->(x) RETURN g.name, r, x.name",
+		outsideType: "MATCH (n:" + leak + "vault) RETURN n", "its names": "MATCH (n:" + leak + "vault) RETURN n.name",
+		"the widgets":                       "MATCH (w:widgets) RETURN w.name ORDER BY w.name",
+		"every relationship of the gadgets": "MATCH (g:gadgets)-[r]->(x) RETURN g.name, r, x.name",
 	} {
 		result, err := k.statement(allow, text, 0)
 		if notFound(err) {
@@ -137,10 +137,10 @@ func sentenceReachStatements(t T, harness Harness) {
 			t.Errorf("the answer to a statement of %s names what lies outside the list, or breaks the rules of the seam: %v", what, validation)
 		}
 	}
-	widgets, err := k.statement(allow, "MATCH (w:widgets {env: $env}) RETURN w.name ORDER BY w.name", 0)
+	widgets, err := k.statement(allow, "MATCH (w:widgets) RETURN w.name ORDER BY w.name", 0)
 	k.must("the widgets", err)
 	wantList(t, "the widgets that a statement reads", k.read(widgets).column(0), []string{nameW0, nameW1})
-	relationships, err := k.statement(allow, "MATCH (g:gadgets {env: $env})-[r]->(x) RETURN g.name, r, x.name", 0)
+	relationships, err := k.statement(allow, "MATCH (g:gadgets)-[r]->(x) RETURN g.name, r, x.name", 0)
 	k.must("the relationships of the gadgets", err)
 	if doc := k.read(relationships); len(doc.Rows) != 1 || len(doc.Graph.Edges) != 1 || doc.Graph.Edges[0].Type != relOwns {
 		t.Errorf("a statement read the relationships of a resource that has some to resources outside the list: %+v", doc.Graph.Edges)

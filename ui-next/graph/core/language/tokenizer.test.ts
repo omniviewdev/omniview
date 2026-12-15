@@ -99,7 +99,7 @@ describe('a word that is a keyword only where the grammar expects one', () => {
   });
 
   it('is a name for a word the call expects as a procedure, and for a column of a yield, which is no function even when it is called one', () => {
-    expect(read('CALL graph.traverse({env: $env, kind: \'a\', name: \'b\'}, {depth: 2}) YIELD node, depth RETURN node.name')).toBe('CALL/kw graph/proc ./op traverse/proc (/op {/op env/key :/op $env/param ,/op kind/key :/op \'a\'/str ,/op name/key :/op \'b\'/str }/op ,/op {/op depth/key :/op 2/num }/op )/op YIELD/kw node/var ,/op depth/var RETURN/kw node/var ./op name/prop');
+    expect(read('CALL graph.traverse({kind: \'a\', scope: $s, name: \'b\'}, {depth: 2}) YIELD node, depth RETURN node.name')).toBe('CALL/kw graph/proc ./op traverse/proc (/op {/op kind/key :/op \'a\'/str ,/op scope/key :/op $s/param ,/op name/key :/op \'b\'/str }/op ,/op {/op depth/key :/op 2/num }/op )/op YIELD/kw node/var ,/op depth/var RETURN/kw node/var ./op name/prop');
     expect(read('CALL graph.catalog({facet: \'labelKeys\'}) YIELD kind, label, count WHERE count > 1 RETURN kind')).toBe('CALL/kw graph/proc ./op catalog/proc (/op {/op facet/key :/op \'labelKeys\'/str }/op )/op YIELD/kw kind/var ,/op label/var ,/op count/var WHERE/kw count/var >/op 1/num RETURN/kw kind/var');
   });
 });
@@ -130,7 +130,7 @@ describe('the lines of a statement read one at a time', () => {
   const STATEMENTS = [
     'MATCH (w:`acme:/widgets`)\n  WHERE w.name = \'a\' // the one\n  RETURN w.name AS name,\n         count(w)\n  ORDER BY name\n  LIMIT 5',
     'AS OF /* then */ \'2026-12-01T10:00:00Z\'\nMATCH (a:`odd\nname` {name: \'x\ny\'})\n-[*1..3]->\n(b) RETURN DISTINCT b',
-    'CALL graph.neighbours({env: $env,\n kind: \'k\'}, {depth: 1})\nYIELD edge,\n node WHERE node.name = \'z\'\nRETURN edge;\nMATCH (m) RETURN m',
+    'CALL graph.neighbours({kind: $k,\n name: \'k\'}, {depth: 1})\nYIELD edge,\n node WHERE node.name = \'z\'\nRETURN edge;\nMATCH (m) RETURN m',
   ];
 
   /** The pieces of a statement as the whole text is read, cut at the line breaks the editor cuts at, with the role of each. */

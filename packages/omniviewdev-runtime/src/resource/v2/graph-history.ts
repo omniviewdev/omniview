@@ -709,9 +709,18 @@ export type GraphHistoryCoverageResult = {
  * What is wrong with a statement the host refused, and where. It describes the statement the caller wrote and holds no
  * data of the history, no path and no name internal to the host: a window may show it beside the text. `line` and `column`
  * count from one, `column` in Unicode code points (a JavaScript string counts UTF-16 units, so convert before placing a
- * marker after a character outside the basic plane); zero means not known.
+ * marker after a character outside the basic plane); zero means not known. `endLine` and `endColumn` are the position just
+ * past the place of the fault, counted the same way (zero: the place is its beginning alone). `code` names the kind of fault in
+ * a stable token of at most 32 characters, `A` to `Z` and `_`, the language's own word, never translated; empty when none.
  */
-export type GraphHistoryDiagnostic = { readonly message: string; readonly line: number; readonly column: number };
+export type GraphHistoryDiagnostic = {
+  readonly message: string;
+  readonly line: number;
+  readonly column: number;
+  readonly code?: string;
+  readonly endLine?: number;
+  readonly endColumn?: number;
+};
 
 /**
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a

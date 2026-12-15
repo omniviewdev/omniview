@@ -90,7 +90,7 @@ describe('a number and a parameter', () => {
   });
 
   it('is a parameter when it is `$` and its name, which may be empty while it is typed', () => {
-    expect(pieces('$env $n1 $')).toEqual(['param:$env', 'param:$n1', 'param:$']);
+    expect(pieces('$name $n1 $')).toEqual(['param:$name', 'param:$n1', 'param:$']);
   });
 });
 

@@ -232,18 +232,16 @@ func referenceEnvelopes(t testing.TB) [][]byte {
 	list("pods", upsert("web-1", edge(ref("nodes", "node-1"), "runs_on", graphhistory.SenseForward)), upsert("web-2", edge(ref("nodes", "node-2"), "runs_on", graphhistory.SenseForward)))
 	reference.Advance(1_000_000)
 	require.NoError(t, reference.Update(population("pods"), []graphhistory.Upsert{upsert("web-1", edge(ref("nodes", "node-2"), "runs_on", graphhistory.SenseForward))}, nil))
-	params, err := json.Marshal(map[string]string{"env": string(environment)})
-	require.NoError(t, err)
 	allow := []graphhistory.Population{population("nodes"), population("pods")}
 	var envelopes [][]byte
 	for _, text := range []string{
-		"MATCH (p:pods {env: $env}) RETURN p.name ORDER BY p.name",
-		"MATCH (p:pods {env: $env})-[r]->(n) RETURN p.name, r, n.name ORDER BY p.name",
-		"MATCH (p:pods {env: $env, name: 'web-1'}) RETURN p",
-		"MATCH (p:pods {env: $env, name: 'absent'}) RETURN count(*)",
-		"EXPLAIN MATCH (p:pods {env: $env}) RETURN p.name",
+		"MATCH (p:pods) RETURN p.name ORDER BY p.name",
+		"MATCH (p:pods)-[r]->(n) RETURN p.name, r, n.name ORDER BY p.name",
+		"MATCH (p:pods {scope: '', name: 'web-1'}) RETURN p",
+		"MATCH (p:pods {scope: '', name: 'absent'}) RETURN count(*)",
+		"EXPLAIN MATCH (p:pods) RETURN p.name",
 	} {
-		result, statementErr := reference.Statement(ctx, graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow})
+		result, statementErr := reference.Statement(ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: "", Links: false, Explain: false, MaxRows: 0, Allow: allow})
 		require.NoError(t, statementErr, text)
 		require.NoError(t, result.ValidateWithin(allow), text)
 		envelopes = append(envelopes, result.Envelope)

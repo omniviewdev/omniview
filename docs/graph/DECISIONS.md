@@ -75,15 +75,33 @@ at the cost of a time that it must set.
 
 Tested by `TestDrainWaitsForWhatIsOwedAndNoLonger` and `TestSilenceIsMeasuredFromTheLastEvent`, and by every sentence that waits for an event not to come.
 
-## The statement language does not give an expression the environment as a string: proposed
+## The statement language names no environment
 
-**Rule.** The statement language of the seam does not expose `env`, the handle of an environment, as a string to an expression: it is an opaque value that a statement may compare and pass on, and no function,
-concatenation or conversion turns it into text. Owned by G4, which writes the language.
+**Rule.** No word of the statement language is the handle of an environment, and a statement does not select one. The allow list of a call is the one thing that selects an environment: the host narrows it to the
+connection that the call names, so a window selects an environment by the connection of its request and by nothing the person writes. Owned by G4, which writes the language.
 
-**Why.** The hub shows a window no environment handle, and holds the cells of a row to that by comparing each string with the handles it knows: the one of the reach says the connection, and every other that the
-hub knows from the reach and from what the history tells of its environments says the empty text. A string that an expression builds from a handle, joined to another text or cut, is none the hub can know, so
-it cannot catch it. A window that writes a handle into its statement as a literal can also tell the empty text from the literal, so the protection rests on handles that cannot be guessed and on a language
-that gives none out.
+- **No `env` anywhere.** A statement that writes `env` as a property of a node (in a pattern, a condition, a projection or an ordering), as a key of a pattern or of a map it passes, as an option or an argument of a
+  procedure, or as a column that a procedure yields, is `ErrInvalid` with a diagnostic whose place is that word and no more. A parameter named `env`, and the text `'env'`, are names and texts like any other.
+- **No handle in an answer.** No column, cell, line of a plan or notice of an answer holds the handle of an environment. The references of the graph and the populations that were not observed name theirs in `env`, as the
+  envelope says, and the hub writes the connection in its place (envelope version 3 drops them from the window's form). `meta.notices` is always empty: `StatementResult.Validate` refuses an answer that holds one.
+- **A node that a pattern names is one resource.** A node that gives its type, its scope and its name names one resource. When the allow list holds that resource in more than one environment the statement is refused
+  (the implementation's own code, `AMBIGUOUS_ENDPOINT` in the reference), with a diagnostic whose place is the node, because it does not say which one it means. A call names one by narrowing its allow list to one connection.
+  A node that is named in part names no resource and reads every one of the list that it matches. A plan reads nothing of the history, and so is never refused for this. It keeps the bounds of the plan true: a named
+  start is one anchor.
+- **A refusal says where.** `Diagnostic` carries `Code` (at most 32 characters, `A` to `Z` and `_`, opaque to the host), the place of the fault from its beginning (`Line`, `Column`) to just past its end (`EndLine`,
+  `EndColumn`), counted in code points from one, and a message. The hub keeps a diagnostic only when its message is text for a person, its code is a token and its place lies in the statement that was sent, with the end
+  not before the beginning (`Diagnostic.PlaceIn`).
+- **The guard.** The hub holds every string of the columns and the rows of an answer to the handles it knows: the environments of the reach of the call, and every other that the history told of with a horizon or with a usage. A string
+  equal to one fails the call as an answer that cannot be shown (`INTERNAL`) and the host is told that the history broke a rule. The guard is a comparison of the length of each string with the lengths a handle has.
+
+**Why.** The rule that stood here let a statement read `env` as an opaque value, and held the cells of a row to that by masking: the handle of the reach became the connection, every other became the empty text. A string
+that an expression builds from a handle, joined to another text or cut, is none the hub can know, so the masking could not be complete, and a window that wrote a handle into its statement as a literal could tell the empty
+text from the literal. With no word of the language that gives a handle out, no row of a history that keeps to the seam holds one: handles are random, no expression builds one, and the guard protects against the fault of
+a history alone. The place of every refusal, the code and the end, is what an editor needs to underline the fault and offer a fix, and asks the implementation for what it knows already.
+
+Tested by the sentences `statement: the language names no environment`, `statement: no column, cell, line of a plan or notice`, `statement: a node that a pattern names is one resource` and `statement: a refusal says
+what is wrong and where`, each with the mutations that break it (`mutStatementReadsEnvironment`, `mutStatementRowNamesEnvironment`, `mutStatementAmbiguityIgnored`, `mutRefusalNoPlace` and the others of the table of the
+kit); in the hub by `TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTheCall` and `TestARefusalIsAnsweredWithItsCodeAndItsPlaceWhenTheyAreWhatTheSeamSays`.
 
 ## Shapes chosen where the plan names only the concept
 
@@ -100,6 +118,7 @@ that gives none out.
 | Runs by population         | `PopulationActionRunsQuery`; window `(From, To]` over `ActionRun.Recorded`, the sink's stamp, oldest first; an empty `To` is fixed by the first page; links projected to the populations named |
 | Find by identifier         | the exact `Name`, besides `Key` and `Labels`; parsing an identifier into a key stays above the seam                                                    |
 | Statement cost             | `StatementResult.Cost{Rounds, Operations, Anchors, Rows}`, the same for explain and run, never data-dependent; the hub refuses what is too dear       |
+| Statement refusal          | `Diagnostic{Message, Code, Line, Column, EndLine, EndColumn}`; the code is a token of at most 32 characters of `A` to `Z` and `_`, opaque to the host     |
 | Instant of a commit        | `Event.At`; not a commit of frames (rules, cap expiry) says Overflow and `At`                                                                          |
 | Size cap                   | `CapRequest{Environment, Bytes}` and `EnvironmentUsage{Environment, UsedBytes, CapBytes, OverCap}` in `Info.Environments`                              |
 
