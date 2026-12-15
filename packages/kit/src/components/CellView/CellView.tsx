@@ -1,0 +1,247 @@
+import { useState, type ReactElement, type ReactNode } from 'react';
+import { formatTime } from '../../signals/formatTime';
+import { formatUnit } from '../../signals/formatUnit';
+import { ageTip, compactAge, elapsedSince, formatElapsed, useAge } from '../../table/age';
+import { DATA_COLORS } from '../../theme/dataColor';
+import { Chip } from '../Chip';
+import { ChipRow, type ChipRowItem } from '../ChipRow';
+import { Count } from '../Count';
+import { Icon } from '../Icon';
+import { Link } from '../Link';
+import { Meter } from '../Meter';
+import { MiddleEllipsis } from '../MiddleEllipsis';
+import { MissingValue } from '../MissingValue';
+import { Sparkline } from '../Sparkline';
+import { StackBar } from '../StackBar';
+import { Status, type StatusRole } from '../Status';
+import type { Cell, CellTag, FindingCell, MarkCell, RatioCell, RatioThreshold, RefCell, SparklineCell, StackBarCell, StatusCell, TagsCell } from './cell';
+import styles from './CellView.module.css';
+
+export type CellViewProps = {
+  /** The value to draw. A kind this part does not know draws nothing: telling a plugin's data from the vocabulary is the runtime's `admitCell`, at the boundary. */
+  readonly cell: Cell;
+};
+
+/** A text longer than this many UTF-16 units is cut in the middle, so that its end stays whole; a shorter one is cut at its end, if at all. */
+const LONG_TEXT = 64;
+/** The tags a cell draws. The row measures each of them before it paints, so the cost of a column is bounded here, not by what a plugin sends. */
+const SHOWN_TAGS = 8;
+/** What a finding says of its worst severity: the glyph's role and the word that names it. */
+const FINDINGS: Readonly<Record<FindingCell['worst'], { readonly role: StatusRole; readonly word: string }>> = {
+  error: { role: 'error', word: 'Error' },
+  warning: { role: 'attention', word: 'Warning' },
+  info: { role: 'info', word: 'Info' },
+};
+const MARKS = { all: { icon: 'check', word: 'All' }, some: { icon: 'circle-dashed-check', word: 'Some' } } as const;
+
+// The kinds that need no hook are plain functions that return their part, not components: a cell is one fiber of `CellView` and its part, and a list of 50,000 of them does not hold a fiber for each step in between.
+
+/** The words of a text or a reference. A long one keeps its end; the others are one line cut at its end, whole in the tip. `clip` is what makes a link shrink to its text and stop at the cell's edge. */
+function words(text: string, mono: boolean, tip: string | undefined, clip: boolean): ReactElement {
+  if (!mono && text.length > LONG_TEXT) {
+    return <MiddleEllipsis data-ov-tip={tip}>{text}</MiddleEllipsis>;
+  }
+
+  return (
+    <span className={mono ? styles.mono : styles.text} data-ov-clip={clip ? '' : undefined} data-ov-tip={tip ?? text}>
+      {text}
+    </span>
+  );
+}
+
+/** A figure or an amount: its text, or the dash when the formatter has none. */
+const figure = (shown: string, mono: boolean): ReactElement => (shown === '' ? <MissingValue /> : words(shown, mono, undefined, false));
+
+function statusOf(cell: StatusCell): ReactElement {
+  // Work that waits to start is drawn with the clock, work under way with the loader (the status part's own rule).
+  return cell.role === 'progress' ? (
+    <Status role="progress" queued={cell.queued} data-ov-tip={cell.tip}>
+      {cell.label}
+    </Status>
+  ) : (
+    <Status role={cell.role} data-ov-tip={cell.tip}>
+      {cell.label}
+    </Status>
+  );
+}
+
+/** The one unit of an instant, kept current by the page's one age clock: a cell wakes only when its own label changes. The tip is read when the cell mounts, as a reading aid; the label beside it is the live one. */
+function AgeView({ at }: { readonly at: number }): ReactElement {
+  const label = useAge(at, compactAge);
+  const [mounted] = useState(() => Date.now());
+  return label === '' ? <MissingValue /> : <span data-ov-tip={ageTip(new Date(at), mounted)}>{label}</span>;
+}
+
+/** A span that has not ended is kept current by the same clock; a finished one needs none and subscribes to nothing. */
+function ElapsedView({ since, until }: { readonly since: number; readonly until: number | undefined }): ReactNode {
+  const running = useAge(until === undefined ? since : undefined, elapsedSince);
+  const shown = until === undefined ? running : formatElapsed((until - since) / 1000);
+  return shown === '' ? <MissingValue /> : shown;
+}
+
+function refOf({ text, to, tip }: RefCell): ReactElement {
+  const name = words(text, false, tip, true);
+  return to === undefined ? name : <Link to={to}>{name}</Link>;
+}
+
+/** The tone of the highest threshold at or below the value; none below the first. */
+function toneOf(value: number, thresholds: readonly RatioThreshold[] | undefined): RatioThreshold['tone'] | undefined {
+  let reached: RatioThreshold | undefined;
+  if (thresholds !== undefined) {
+    for (const threshold of thresholds) {
+      if (threshold.at <= value && (reached === undefined || threshold.at > reached.at)) {
+        reached = threshold;
+      }
+    }
+  }
+
+  return reached?.tone;
+}
+
+function ratioOf(cell: RatioCell): ReactElement {
+  const share = formatUnit(cell.value, 'ratio');
+  if (share === '') {
+    return <MissingValue />;
+  }
+
+  const shown = cell.text ?? share;
+  const tone = toneOf(cell.value, cell.thresholds);
+  return (
+    <Meter
+      label={cell.label}
+      max={1}
+      parts={[{ value: cell.value, label: `${cell.label} ${shown}`, ...(tone === undefined ? {} : { tone }) }]}
+      valueText={shown}
+      valueWidth={cell.text === undefined ? 4 : 18}
+    />
+  );
+}
+
+/** What a tag says: its words, and its value after them. The chip, its item's label and the names behind the `+N` say it alike. */
+const tagLabel = (tag: CellTag): string => (tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`);
+
+function tagItem(tag: CellTag, index: number): ChipRowItem {
+  const label = tagLabel(tag);
+  const chip = (
+    <Chip size="small" tone={tag.tone} icon={tag.icon}>
+      {label}
+    </Chip>
+  );
+  return { key: String(index), label, node: tag.to === undefined ? chip : <Link to={tag.to}>{chip}</Link> };
+}
+
+function tagsOf({ items }: TagsCell): ReactElement {
+  if (items.length === 0) {
+    return <MissingValue />;
+  }
+
+  const drawn = items.slice(0, SHOWN_TAGS).map(tagItem);
+  if (items.length > SHOWN_TAGS) {
+    // Every tag after the eighth is one chip that names them, so the row measures at most nine.
+    const rest = items.slice(SHOWN_TAGS).map(tagLabel);
+    drawn.push({
+      key: 'rest',
+      label: rest.join(', '),
+      node: (
+        <Chip size="small" tone="neutral" tip={rest.join(', ')}>
+          {`+${rest.length}`}
+        </Chip>
+      ),
+    });
+  }
+
+  return <ChipRow items={drawn} />;
+}
+
+function findingOf(cell: FindingCell): ReactElement {
+  const { role, word } = FINDINGS[cell.worst];
+  return (
+    <span className={styles.finding}>
+      <Status role={role}>{word}</Status>
+      <Count value={cell.count} />
+    </span>
+  );
+}
+
+/** A mark is an image named by its tip, or by its word. `none` is a column the row does not have: blank. */
+function markOf(cell: MarkCell): ReactElement | null {
+  if (cell.state === 'none') {
+    return null;
+  }
+
+  const { icon, word } = MARKS[cell.state];
+  const name = cell.tip ?? word;
+  return (
+    <span role="img" aria-label={name} data-ov-tip={name}>
+      <Icon name={icon} size={16} />
+    </span>
+  );
+}
+
+function sparklineOf(cell: SparklineCell): ReactElement {
+  const newest = cell.values.findLast((value) => value !== null);
+  if (newest === undefined) {
+    return <MissingValue />;
+  }
+
+  // A gap is a value that is not a number, as the sparkline part reads it.
+  return <Sparkline label={`${cell.label} ${formatUnit(newest, cell.unit ?? 'none')}`} values={cell.values.map((value) => value ?? Number.NaN)} />;
+}
+
+function stackBarOf(cell: StackBarCell): ReactElement {
+  if (cell.parts.length === 0) {
+    return <MissingValue />;
+  }
+
+  // A part with no tone of its own takes the next hue of the data palette, so the parts of a bar are told apart.
+  const parts = cell.parts.map((part, index) => ({ label: part.label, value: part.value, tone: part.tone ?? DATA_COLORS[index % DATA_COLORS.length] ?? 'gray' }));
+  return <StackBar label={cell.label} parts={parts} size="micro" />;
+}
+
+/**
+ * One cell of the closed vocabulary `omniview.cell/v1`, drawn with the kit's own parts: the same cell is the same pixels in a list, a section and a document. One case for each kind, and each case is one part: the
+ * component adds no element of its own, so a row of cells costs the elements of its parts and no more (a text is one span, a status is the status part, an elapsed span is a text node). A value that is missing, or that a
+ * formatter cannot read, is the dash. A cell that keeps time (an age, a span that is still running) subscribes to the page's one age clock; the others subscribe to nothing. A link needs the `LinkProvider` of the page. Props are
+ * closed: the cell, and nothing that styles it.
+ * @category Tables & lists
+ * @icon table
+ */
+export function CellView({ cell }: CellViewProps): ReactNode {
+  switch (cell.kind) {
+    case 'text':
+      return words(cell.text, cell.mono === true, cell.tip, false);
+    case 'status':
+      return statusOf(cell);
+    case 'age':
+      return <AgeView at={cell.at} />;
+    case 'elapsed':
+      return <ElapsedView since={cell.since} until={cell.until} />;
+    case 'time': {
+      const shown = formatTime(cell.at, cell.show);
+      return shown === '' ? <MissingValue /> : shown;
+    }
+
+    case 'ref':
+      return refOf(cell);
+    case 'none':
+      return <MissingValue reason={cell.reason} />;
+    case 'number':
+      return figure(formatUnit(cell.value, cell.unit ?? 'none', cell.precision === undefined ? undefined : { precision: cell.precision }), true);
+    case 'quantity':
+      return figure(formatUnit(cell.value, cell.unit), false);
+    case 'ratio':
+      return ratioOf(cell);
+    case 'tags':
+      return tagsOf(cell);
+    case 'bool':
+      return cell.value ? <Status role="healthy">{cell.trueLabel ?? 'Yes'}</Status> : <Status role="stopped">{cell.falseLabel ?? 'No'}</Status>;
+    case 'finding':
+      return findingOf(cell);
+    case 'mark':
+      return markOf(cell);
+    case 'sparkline':
+      return sparklineOf(cell);
+    case 'stackbar':
+      return stackBarOf(cell);
+  }
+}

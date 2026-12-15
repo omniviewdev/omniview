@@ -8,6 +8,7 @@ import * as barListModule from '../components/BarList/BarList.examples';
 import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
+import * as cellViewModule from '../components/CellView/CellView.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
 import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
@@ -127,6 +128,7 @@ export const partExamples = {
   BrandMark: brandMarkModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
+  CellView: cellViewModule,
   ChangeList: changeListModule,
   Checkbox: checkboxModule,
   Chip: chipModule,

@@ -1,0 +1,7 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "sparkline",
+    "label": "Requests"
+  }
+}

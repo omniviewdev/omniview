@@ -1,0 +1,16 @@
+{
+  "kind": "ratio",
+  "value": 0.97,
+  "label": "Requests",
+  "text": "1940m of 2",
+  "thresholds": [
+    {
+      "at": 0.8,
+      "tone": "warning"
+    },
+    {
+      "at": 0.95,
+      "tone": "error"
+    }
+  ]
+}

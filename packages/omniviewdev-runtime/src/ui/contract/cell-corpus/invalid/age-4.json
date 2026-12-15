@@ -1,0 +1,9 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "age",
+    "createdAt": 1763380800000,
+    "text": "17d",
+    "long": "2025-10-31 12:00 UTC"
+  }
+}

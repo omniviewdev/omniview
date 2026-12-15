@@ -1,0 +1,8 @@
+{
+  "refusal": "unit",
+  "value": {
+    "kind": "quantity",
+    "value": 1,
+    "unit": "gallons"
+  }
+}

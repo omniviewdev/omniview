@@ -1,0 +1,12 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "tags",
+    "items": [
+      {
+        "text": "env",
+        "tone": "purple"
+      }
+    ]
+  }
+}

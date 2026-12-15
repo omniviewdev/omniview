@@ -11,6 +11,7 @@ export * from './components/BarList';
 export * from './components/BrandMark';
 export * from './components/Button';
 export * from './components/CardGrid';
+export * from './components/CellView';
 export * from './components/ChangeList';
 export * from './components/Checkbox';
 export * from './components/Chip';

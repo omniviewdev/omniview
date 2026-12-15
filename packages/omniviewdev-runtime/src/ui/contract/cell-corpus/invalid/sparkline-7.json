@@ -1,0 +1,8 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "sparkline",
+    "label": "Requests",
+    "values": [1, 9007199254740992]
+  }
+}

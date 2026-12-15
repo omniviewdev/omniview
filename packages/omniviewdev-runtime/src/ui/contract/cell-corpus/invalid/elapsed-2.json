@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "elapsed",
+    "since": 1763380800000,
+    "until": "now"
+  }
+}

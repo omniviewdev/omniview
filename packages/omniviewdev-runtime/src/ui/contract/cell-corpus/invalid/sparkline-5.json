@@ -1,0 +1,8 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "sparkline",
+    "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "values": [1, 2]
+  }
+}

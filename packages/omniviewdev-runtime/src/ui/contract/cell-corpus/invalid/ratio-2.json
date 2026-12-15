@@ -1,0 +1,8 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "ratio",
+    "value": -0.1,
+    "label": "Requests"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "refusal": "cap",
+  "value": {
+    "kind": "bool",
+    "value": true,
+    "trueLabel": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

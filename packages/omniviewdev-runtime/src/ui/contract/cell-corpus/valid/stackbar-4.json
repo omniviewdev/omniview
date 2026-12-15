@@ -1,0 +1,15 @@
+{
+  "kind": "stackbar",
+  "label": "Capacity",
+  "parts": [
+    {
+      "label": "Idle",
+      "value": 0
+    },
+    {
+      "label": "Busy",
+      "value": 5,
+      "tone": "success"
+    }
+  ]
+}

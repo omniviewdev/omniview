@@ -27,7 +27,7 @@ const externals = [
 
   // OMNIVIEW
   "@omniviewdev/base-ui",
-  // The contract's own checks read two functions of the kit (a glyph's name, a status refinement); the kit is the plugin's and the host's, not a copy of this package's.
+  // The contract's own checks read a few names of the kit (a glyph's name, a status role or refinement, a chip tone, the unit registry); the kit is the plugin's and the host's, not a copy of this package's.
   "@omniviewdev/kit",
 ]
 

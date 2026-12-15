@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "text",
+    "text": "cart-api",
+    "color": "red"
+  }
+}

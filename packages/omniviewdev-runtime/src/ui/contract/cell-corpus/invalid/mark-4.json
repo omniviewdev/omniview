@@ -1,0 +1,8 @@
+{
+  "refusal": "field",
+  "value": {
+    "kind": "mark",
+    "state": "all",
+    "column": "read"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "kind": "bool",
+  "value": true,
+  "trueLabel": "Enabled",
+  "falseLabel": "Disabled"
+}
