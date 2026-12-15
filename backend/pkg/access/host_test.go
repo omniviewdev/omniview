@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -148,6 +149,89 @@ func TestHostEnvironmentTellsACallerThatMayNotReadItNothingWhateverTheHostRecord
 			}
 		}
 	}
+}
+
+// Permits is the rule of a caller's kind for one connection without asking the host anything, and it says yes to no caller that a Reach lists as not permitted: the host's own
+// source is narrowed to the host and the windows it created in both, so that they agree.
+func TestPermitsAgreesWithTheReachOnTheHostEnvironmentForEveryKindOfCaller(t *testing.T) {
+	w := newWindows()
+	policy := hosted(w)
+	callers := map[string]invocation.Principal{
+		"host": host(), "a window the host created": w.created, "a window it did not": w.browser, "plugin-ui of p1": pluginUI("p1"), "plugin p1": plugin("p1"), "agent": agent(),
+		"automation": invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal(),
+	}
+	for name, caller := range callers {
+		reach, err := policy.Reach(t.Context(), caller, targets(access.HostKey()))
+
+		require.NoError(t, err, name)
+		require.Equal(t, reasons(reach)[access.HostKey()] != access.NotPermitted, policy.Permits(caller, access.HostKey()), name)
+	}
+	require.True(t, policy.Permits(host(), access.HostKey()))
+	require.True(t, policy.Permits(w.created, access.HostKey()))
+	require.False(t, policy.Permits(w.browser, access.HostKey()), "a page of a browser is a window, and the rule of its kind alone would say yes")
+}
+
+// deadlineProbe is a host source that notes the deadline of the context it was asked with.
+type deadlineProbe struct {
+	access.HostSource
+	deadline time.Time
+	had      bool
+}
+
+func (d *deadlineProbe) ObserveHost(ctx context.Context) (access.Observation, error) {
+	d.deadline, d.had = ctx.Deadline()
+	return d.HostSource.ObserveHost(ctx)
+}
+
+// The host's own source waits on no plugin, so the walk gives it none of the deadline it gives each connection's catalog, and none of the budget of the walk is cut for it: it is
+// asked with the context of the call, and a host that cannot be read schedules no retry.
+func TestHostEnvironmentIsAskedWithTheContextOfTheCallAndHasNoDeadlineOfItsOwn(t *testing.T) {
+	w := newWindows()
+	probe := &deadlineProbe{HostSource: accesstest.Hosted(hostedEnvironment, hostedType), deadline: time.Time{}, had: false}
+	policy := access.New(estate(), access.WithHost(probe), access.WithHostWindows(w))
+
+	_, err := policy.Reach(t.Context(), w.created, nil)
+	require.NoError(t, err)
+	require.False(t, probe.had, "a call with no deadline asks the host's own source with none")
+
+	called, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	want, _ := called.Deadline()
+	_, err = policy.Reach(called, w.created, targets(access.HostKey(), key("p1", "a")))
+	require.NoError(t, err)
+	require.True(t, probe.had)
+	require.Equal(t, want, probe.deadline, "the deadline is the call's, whole: no share of the budget of the walk is cut for the host's own source")
+
+	failing := access.New(estate(), access.WithHost(accesstest.HostFailing(errors.New("not now"))), access.WithHostWindows(w))
+	reach, err := failing.Reach(t.Context(), w.created, targets(access.HostKey()))
+	require.NoError(t, err)
+	require.Equal(t, access.NotObserved, reasons(reach)[access.HostKey()])
+	require.True(t, reach.RetryAt().IsZero(), "nothing waits on the host's own source: no retry is scheduled for it")
+}
+
+// An admitted watch of every connection repeats the boundary's admission for the connections of plugins; the host's own source is no connection, so the rule of the caller's kind
+// decides it, as for a read: a window the host created watches it, and no other window does.
+func TestExpandedWatchReadsTheHostEnvironmentForAWindowTheHostCreatedAndForNoOtherWindow(t *testing.T) {
+	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
+	admitted := func(scope *invocation.Scope) *invocation.Request {
+		ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(t.Context()), "graph.watch", invocation.Target{})
+		require.NoError(t, err)
+		request, ok := invocation.FromContext(ctx)
+		require.True(t, ok)
+		return &request
+	}
+	created, browser := invocation.ForWindow(nil, "", nil), invocation.ForWindow(nil, "", nil)
+	policy := hosted(windows{created: created.Principal(), browser: browser.Principal()})
+
+	reach, err := policy.ExpandedWatch(t.Context(), admitted(created))
+	require.NoError(t, err)
+	require.Equal(t, access.HostKey(), keysOf(reach)[len(keysOf(reach))-1])
+	require.Contains(t, reach.Allow(), population(hostedEnvironment, hostedType))
+
+	reach, err = policy.ExpandedWatch(t.Context(), admitted(browser))
+	require.NoError(t, err)
+	require.NotContains(t, keysOf(reach), access.HostKey())
+	require.NotContains(t, reach.Allow(), population(hostedEnvironment, hostedType))
 }
 
 func TestHostEnvironmentIsReadLastByACallThatNamesNoTargetAndOnlyForACallerThatMay(t *testing.T) {

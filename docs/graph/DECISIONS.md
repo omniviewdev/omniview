@@ -191,7 +191,11 @@ the connections. Decided here, in the order a reader meets them:
   realm's `HostWindow`): the rule row is `readsHost` in `backend/pkg/access/rules.go`, narrowed to those windows in `Reach`. A plugin, an agent, an automation, a page of a browser
   and a session of the audit gateway never read it, and a target that names it is `NotPermitted` for them, with a reach identical to one without it. The person's switch of a
   connection does not apply to the source as a whole and the bound on connections does not count it. A call that names no target reads it last, and is told of it only when it
-  reads something. Its types carry the authority `host`, which an address needs and no connection assigns. The switches of the person are read once for a reach and answer for
+  reads something. It goes through the walk a connection goes through (the union and its bound, the order), with three differences that follow from its being no plugin: it has no
+  per-connection deadline and no backoff, because it waits on nothing a plugin does, and it is asked with the context of the call whole; it is not counted in the share of the
+  deadline that each connection's catalog is given; and an admitted watch of every connection reads it by the rule of the caller's kind, because the boundary admits connections of
+  plugins and the host's own source is none. `Permits`, `Reach` and `ExpandedWatch` take their rule from one narrowing, so that they agree. Its types carry the authority `host`, which
+  an address needs and no connection assigns. The switches of the person are read once for a reach and answer for
   every connection of it from that one reading (`GraphHistorySwitches`), and once for each call of the writers' source: no cache outlives the call.
 - **Known gap.** Until plugin UI calls are tagged (permissions phase), plugin UI in the main window can read the host environment as the window can: its calls arrive as the
   window it runs in, so it can enumerate the recorded connections of every plugin (their identifiers, display names and keys) as the window can.
