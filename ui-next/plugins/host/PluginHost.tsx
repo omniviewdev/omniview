@@ -1403,7 +1403,6 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
   const ownCommands = useGuardedHeader(view?.commands, entry.id);
   const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
-  const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
   // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
   const windowLayouts = useContext(ColumnLayoutsContext);
@@ -1411,6 +1410,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     () => windowLayouts === undefined ? undefined : { store: windowLayouts.detailsOf(entry.id), scope: layoutScope(definition.tile.type, pageId) },
     [windowLayouts, entry.id, definition.tile.type, pageId],
   );
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, headingOf(definition, route.params));
   const gone = requested && state.kind === 'not-found';
   const displayed = gone
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
@@ -1500,7 +1500,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
   const name = useConnectionName(scope, names, entry.id, connection);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
-  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, connections: connections?.store }, entries, headingOf(detail, params));
+  const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, layout, connections: connections?.store }, entries, headingOf(detail, params));
   const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.

@@ -1,5 +1,6 @@
 import { isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v1';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import type { ArrangedItem } from '../../page/columnLayout';
 import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
 import { ownData, type DetailScope } from './detailScope';
 
@@ -12,7 +13,7 @@ type DetailRequest = {
   readonly watch?: (rescan: () => void) => () => void;
 };
 export type DetailPoint = { readonly placement: ExtensionPlacement; readonly label: string; readonly bindings: readonly ExtensionBinding[] };
-type Slot = { readonly holder: Record<string, unknown>; readonly stop: () => void; request: DetailRequest; point?: DetailPoint; revision: number };
+type Slot = { readonly holder: Record<string, unknown>; readonly place: string | undefined; readonly stop: () => void; request: DetailRequest; point?: DetailPoint; revision: number };
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
 const NONE: readonly DetailRequest[] = Object.freeze([]);
 
@@ -89,6 +90,32 @@ function ownDataLength(entries: readonly unknown[]): number {
   return typeof length === 'number' && Number.isInteger(length) && length >= 0 ? length : 0;
 }
 
+/**
+ * The person's order and hiding of a page's tabs, kept in the authority under the page's place while a slot of its tab strip stands: pushed once now and again when the scope's tabs change, by the one subscription of the slot (an arrangement
+ * the authority already holds is nothing to it). Only the strip is arranged; no other surface names a place.
+ */
+function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
+  if (surface !== 'detail-tab' || !scope.layout) {
+    return undefined;
+  }
+
+  const { store, scope: kept } = scope.layout;
+  const place = `details/${scope.owner}/${kept}/tabs`;
+  let pushed: readonly ArrangedItem[] | undefined;
+  const push = () => {
+    const { tabs } = store.snapshot(kept);
+    if (tabs === pushed) {
+      return;
+    }
+
+    pushed = tabs;
+    scope.authority.setArrangement(place, { order: tabs.map(t => t.id), hidden: new Set(tabs.filter(t => t.hidden).map(t => t.id)) });
+  };
+
+  push();
+  return { place, stop: store.subscribe(push) };
+}
+
 /** One visible strip or Overview. Subscribe to its points only; keep leases keyed by point across owner renders and reordering. */
 class DetailPoints {
   readonly #slots = new Map<string, Slot>();
@@ -155,9 +182,11 @@ class DetailPoints {
           this.#publish();
         };
 
+        const arranged = arrangementOf(scope, wanted.surface);
         const stopPoint = scope.authority.subscribePoint(wanted.point, rescan);
         const stopWatch = wanted.watch?.(rescan);
-        slot = { holder: {}, stop: () => {
+        slot = { holder: {}, place: arranged?.place, stop: () => {
+          arranged?.stop();
           stopPoint();
           stopWatch?.();
         }, request: wanted, revision: 0 };
@@ -186,7 +215,7 @@ class DetailPoints {
       authority.point(point).length && scope.current();
     const placement = authority.setPlacement(slot.holder, eligible ? {
       owner: scope.owner, point, context, placement: surface, ready: true, visible: true, connection: scope.connection,
-      subject: scope.subject, visit: scope.visit, scopeKey: scope.extensionScopeKey,
+      subject: scope.subject, visit: scope.visit, scopeKey: scope.extensionScopeKey, ...slot.place === undefined ? {} : { place: slot.place },
     } : undefined);
     const bindings = placement && authority.eligible(placement, slot.request.accept);
     if (this.#slots.get(key) !== slot || rev !== slot.revision) {

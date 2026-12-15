@@ -1,5 +1,6 @@
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailLayoutBinding } from '../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -15,7 +16,8 @@ export type PlaceHost = {
   readonly tabId: TabId;
   readonly connections: ConnectionsStore | undefined;
 };
-export type DetailHost = PlaceHost & { readonly source: DetailSource };
+/** `layout` is where the person's arrangement of the page's tabs is kept (`DetailPage`'s binding): the order and hiding of the tabs that other plugins contribute follow it. */
+export type DetailHost = PlaceHost & { readonly source: DetailSource; readonly layout?: DetailLayoutBinding | undefined };
 export type DetailOrigin = {
   readonly owner: string;
   readonly connection: string;
@@ -29,6 +31,8 @@ export type DetailScope = DetailOrigin & {
   readonly subject: string;
   /** The object's identity. The page of a connection names no object, so an overview has none. */
   readonly identity: DetailIdentity | undefined;
+  /** Where the person's arrangement of this page's tabs is kept, when the window keeps one. */
+  readonly layout: DetailLayoutBinding | undefined;
   readonly visit: Record<string, unknown>;
   readonly current: () => boolean;
   readonly watch: (notify: () => void) => () => void;
@@ -158,7 +162,7 @@ export function heldOf({ entry, route, connections }: Pick<PlaceHost, 'entry' | 
 }
 
 /** What a page asks of its scope: the key and the route parameters of what its placements are about, and the identity of the object when it has one. */
-type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined };
+type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined; readonly layout: DetailLayoutBinding | undefined };
 
 /** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation, for a page that wants one. */
 function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
@@ -167,6 +171,7 @@ function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted:
   const scopeKey = authority && generation ? wanted?.scopeKey : undefined;
   const params = wanted?.params;
   const identity = wanted?.identity;
+  const layout = wanted?.layout;
   const watchTab = useCallback((notify: () => void) => {
     if (scopeKey === undefined) {
       return noop;
@@ -189,14 +194,14 @@ function useScope({ entry, route, tabs, tabId, connections }: PlaceHost, wanted:
 
     return {
       authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected, subject: identity ? entry.id : connected,
-      identity, route: { page: route.contribution, params }, ...placeOf({ entry, route, tabs, tabId, connections }, visit, connected),
+      identity, layout, route: { page: route.contribution, params }, ...placeOf({ entry, route, tabs, tabId, connections }, visit, connected),
     };
-  }, [authority, generation, scopeKey, params, identity, visit, connected, entry, route, tabs, tabId, connections]);
+  }, [authority, generation, scopeKey, params, identity, layout, visit, connected, entry, route, tabs, tabId, connections]);
   return { scope, pending: connected === PENDING_CONNECTION };
 }
 
 /** An object's page and the page of a connection (an overview) are scopes alike, keyed by what their view says. */
-export function useOwnerScope({ source, ...host }: DetailHost): OwnerScope {
+export function useOwnerScope({ source, layout, ...host }: DetailHost): OwnerScope {
   const { entry, route } = host;
   const pages = entry.contribution.pages;
   const page = Object.hasOwn(pages, route.contribution) ? pages[route.contribution] : undefined;
@@ -211,10 +216,10 @@ export function useOwnerScope({ source, ...host }: DetailHost): OwnerScope {
   }, [identity, overview, route.params]);
   const key = params && source.state.kind === 'ready' && !source.refreshing ? ownData(source.view, 'extensionScopeKey') : undefined;
   const scopeKey = typeof key === 'string' && key.length > 0 && key.length <= 256 ? key : undefined;
-  return useScope(host, params && scopeKey ? { scopeKey, params, identity } : undefined);
+  return useScope(host, params && scopeKey ? { scopeKey, params, identity, layout } : undefined);
 }
 
 /** A list page's scope, for the menu of its header: the page on screen in a connected connection, keyed by the page itself. Nothing is watched while `wanted` is false. */
 export function useListScope(host: PlaceHost, wanted: boolean): OwnerScope {
-  return useScope(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined } : undefined);
+  return useScope(host, wanted ? { scopeKey: host.route.contribution, params: NO_PARAMS, identity: undefined, layout: undefined } : undefined);
 }
