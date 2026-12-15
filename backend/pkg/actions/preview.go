@@ -31,14 +31,22 @@ func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.Act
 	h.host.Finish(ctx, &err)
 	if err != nil {
 		if actionOutcomeUnknown(err) {
-			request, _ := invocation.FromContext(ctx)
-			problem := actionObservationLostEvent(request.ID()).Error
-			problem.Err = err
-			err = problem
+			err = previewObservationLost(ctx, err)
 		}
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	return preview, observation, nil
+}
+
+func previewObservationLost(ctx context.Context, err error) error {
+	request, _ := invocation.FromContext(ctx)
+	problem := actionObservationLostEvent(request.ID()).Error
+	problem.Err = err
+	return problem
+}
+
+func lostPreviewReply(err error) bool {
+	return err != nil && actionOutcomeUnknown(err) && unexpectedPreviewResult(err)
 }
 
 func (h *Hub) previewAdmitted(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {
@@ -90,15 +98,19 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	}
 	observation.requestHash = hash
 	sensitive := action.Type.History != nil && action.Type.History.Sensitive
+	// After consent the host may already have allocated the write's cancellation
+	// ID. Neither dry run is that operation; send the very same input both times.
+	input := action.Request
+	input.OperationID = ""
 	var preview sdkaction.Preview
 	if remote {
-		preview, err = prepared.PreviewActionPrepared(ctx, action.Request, action.Type)
+		preview, err = prepared.PreviewActionPrepared(ctx, input, action.Type)
 		if err != nil && unexpectedPreviewResult(err) {
 			h.host.Log(ctx, logging.LevelWarn, "Plugin returned a non-preview result for a dry run; action outcome unknown", logging.String("pluginID", pluginID))
 			return sdkaction.Preview{}, ActionObservation{}, MarkOutcomeUnknown(err)
 		}
 	} else {
-		preview, err = provider.PreviewAction(ctx, action.Request)
+		preview, err = provider.PreviewAction(ctx, input)
 	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()

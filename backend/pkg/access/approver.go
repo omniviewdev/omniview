@@ -25,6 +25,41 @@ func (o Origin) Validate() error {
 	return graphhistory.ActionOrigin(o).Validate()
 }
 
+// Subject names the admitted target for display. Only Target carries authority.
+type Subject struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Meta string `json:"meta"`
+}
+
+// EvidenceRow is one observation behind a finding, not an action argument.
+type EvidenceRow struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// Change is a redacted change shown to the approver. Values are JSON text.
+type Change struct {
+	Path   string `json:"path"`
+	Op     string `json:"op"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+// RunContext explains a fix or rollback. The host supplies the finding. Only
+// the hub supplies the changes, omitted count and time of its own preview.
+// A nil PreviewedAt means no preview, not a preview with no changes.
+type RunContext struct {
+	CheckID        string        `json:"checkID"`
+	CheckTitle     string        `json:"checkTitle,omitempty"`
+	Message        string        `json:"message,omitempty"`
+	Evidence       []EvidenceRow `json:"evidence,omitempty"`
+	Verification   string        `json:"verification,omitempty"`
+	Changes        []Change      `json:"changes,omitempty"`
+	OmittedChanges int           `json:"omittedChanges,omitempty"`
+	PreviewedAt    *time.Time    `json:"previewedAt,omitempty"`
+}
+
 // Confirmation describes one host-admitted request awaiting an approver's answer. It is what the consent window shows a person, field for
 // field: its JSON is the prompt the window decodes, so a member is not renamed, retyped or dropped without the window. A question of kind
 // automation is the one that the window is never shown: it is put to the approver of the grant that asks, and the window refuses a kind it does not know.
@@ -56,7 +91,10 @@ type Confirmation struct {
 	Incarnation      string            `json:"incarnation"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
-	GrantID string `json:"grantID,omitempty"`
+	GrantID string      `json:"grantID,omitempty"`
+	Subject *Subject    `json:"subject,omitempty"`
+	Origin  *Origin     `json:"origin,omitempty"`
+	Context *RunContext `json:"context,omitempty"`
 }
 
 // Approver puts one [Confirmation] to whoever may say yes to it, and reports whether they did. On the desktop it is the consent window,

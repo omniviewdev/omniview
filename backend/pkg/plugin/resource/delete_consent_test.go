@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 type deleteConsentApprover func(context.Context, access.Confirmation) (bool, error)
@@ -253,6 +254,9 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	history := observeDeleteHistory(ctrl, activity)
 	provider := finiteTestProvider("native")
 	dispatched := make(chan resourcev2.MutationRequest, 1)
+	catalog := canonicalTestCatalog("native", "pods")
+	catalog.Types[0].DisplayName = "Fixture Pod"
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		dispatched <- req
 		address := req.Reference.Address
@@ -261,6 +265,9 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 		return reply, nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
+	ctrl.connsMu.Lock()
+	ctrl.connections["p1"] = []types.Connection{{ID: "conn-1", Name: "Cached name"}}
+	ctrl.connsMu.Unlock()
 	request := deleteConsentRequest(t, ctrl)
 	request.Reference.Incarnation = new("original-instance")
 	request.ExpectedRevision = new("original-revision")
@@ -278,6 +285,8 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	require.Equal(t, "exact", confirmation.Stage)
 	require.False(t, confirmation.ProviderDeclared)
 	require.Equal(t, "original-instance", confirmation.Incarnation)
+	require.Equal(t, &access.Subject{Name: "pod-1", Kind: "Fixture Pod", Meta: "Cached name (conn-1)"}, confirmation.Subject)
+	require.Equal(t, "conn-1", confirmation.Target.Connection)
 	require.Equal(t, "delete", confirmation.Target.Action)
 	require.Equal(t, request.Reference.Address.ID, confirmation.Target.Object)
 	require.NotEmpty(t, confirmation.Generation)

@@ -50,6 +50,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	activity := newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
 	catalog := canonicalTestCatalog("native", "pods")
+	catalog.Types[0].DisplayName = "Fixture Pod"
 	catalog.Types[0].Facts = []resourcev2.FactField{
 		{Name: "delete.propagation", Kind: resourcev2.FactKindString},
 		{Name: "delete.finalizers", Kind: resourcev2.FactKindStrings},
@@ -103,6 +104,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, "resource-delete", confirmation.Stage)
 	require.Equal(t, "@host/delete", confirmation.Target.Action)
 	require.Empty(t, confirmation.Target.Object)
+	require.Equal(t, &access.Subject{Name: "3 resources of Fixture Pod", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
 	require.NotContains(t, confirmation.ArgumentsJSON, "never render an entire source body")
 	var display struct {
 		Targets []struct {

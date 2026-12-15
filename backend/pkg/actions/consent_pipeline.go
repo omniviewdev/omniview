@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -60,7 +63,7 @@ func askedInvocation(ctx context.Context) bool {
 }
 
 // asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
-// or a retry requires it. An automation is always asked, whatever the descriptor says: the approver of its grant is what stands
+// requires it, or for any retry, fix or rollback. An automation is always asked: the approver of its grant is what stands
 // in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
 // a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
 func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
@@ -70,7 +73,7 @@ func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	}
 	switch request.Principal().Kind() {
 	case invocation.KindWindow:
-		return retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
+		return originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
 	case invocation.KindAutomation:
 		return true
 	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
@@ -269,6 +272,9 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	confirmation.SessionID = principal.Owner()
 	confirmation.InvocationID = request.ID()
 	confirmation.GrantID, _, _ = principal.Grant()
+	if err := h.cleanSubject(&confirmation); err != nil {
+		return err
+	}
 
 	approved, reason := h.broker.Ask(ctx, confirmation)
 	if err := ctx.Err(); err != nil {
@@ -296,6 +302,56 @@ func consentRefusal(reason string) error {
 	}
 }
 
+const subjectLabelRunes = 128
+
+func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
+	subject := confirmation.Subject
+	if subject == nil {
+		return nil
+	}
+	// Do not shorten an admitted identifier the person may need to type.
+	// A connection's local name is display only; keep its ID alongside it.
+	const maxIdentityBytes = 4096
+	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
+	}
+	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	if subject.Name == "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
+	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	names, ok := h.host.(interface{ ConsentConnectionName(string, string) string })
+	if !ok || subject.Meta == "" || confirmation.Stage == "command" {
+		return nil
+	}
+	connection := names.ConsentConnectionName(confirmation.PluginID, confirmation.ConnectionID)
+	if text, safe := apperror.PublicText(connection, subjectLabelRunes); safe && text != subject.Meta {
+		subject.Meta = text + " (" + subject.Meta + ")"
+	}
+	return nil
+}
+
+func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
+	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
+	if !ok {
+		kind = target.ResourceType
+	}
+	name := target.Object
+	switch {
+	case count > 1:
+		name = fmt.Sprintf("%d resources of %s", count, kind)
+	case name != "":
+	case target.ResourceType != "":
+		name = target.ResourceType
+	case target.Connection != "":
+		name, kind = target.Connection, "Connection"
+	default:
+		name, kind = target.Provider, "Plugin"
+	}
+	return &access.Subject{Name: name, Kind: kind, Meta: target.Connection}
+}
+
 func humanConfirmation(target invocation.Target, generation, digest, arguments string, revision uint64, effect sdkaction.Effect, text sdkaction.Confirmation, incarnation *string) access.Confirmation {
 	var instance string
 	if incarnation != nil {
@@ -306,7 +362,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil,
 	}
 }
 
@@ -339,6 +395,7 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 	}
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
+	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -350,12 +407,27 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = requireRuledCaller(ctx); err != nil {
 		return nil, err
 	}
-	if asksBeforeRun(ctx, action.Request.ExpectedDescriptor) {
+	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	origin := originOf(ctx)
+	if ask || origin != nil {
 		action.consent, err = h.beginConsent(ctx, lifetime)
 		if err != nil {
 			return nil, err
 		}
 		ctx = action.consent.ctx
+	}
+	var fix *fixRun
+	if origin != nil {
+		fix, err = h.prepareFix(ctx, plugin, action, origin)
+		if err != nil {
+			defer action.consent.end()
+			if lostPreviewReply(err) {
+				// A VALUE may be a write. Record the observation even if the
+				// request has since been revoked; this path cannot dispatch.
+				return h.recordLostPreview(ctx, plugin, action, presentation, parentID, err), err
+			}
+			return nil, err
+		}
 	}
 	var recording Recording
 	if action.writes() {
@@ -369,13 +441,20 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 			return nil, err
 		}
 	}
-	if action.consent == nil {
-		return recording, nil
+	if ask {
+		err = h.approveAction(ctx, plugin, action, fix)
+		// Refresh can replace the plan. Execution still owns the original context
+		// and catalog pin, not the revocable pre-dispatch approval lifetime.
+		action.Context = original
 	}
-	err = h.approveAction(ctx, plugin, action)
-	// Refresh can replace the plan. Execution still owns the original context
-	// and catalog pin, not the revocable pre-dispatch approval lifetime.
-	action.Context = original
+	if err == nil && fix != nil {
+		err = h.recheckFix(ctx, plugin, action, fix, recording)
+		if resourcev2.ErrorCode(err) == "CONFLICT" {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
 	if err != nil {
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()
@@ -383,7 +462,7 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	return recording, err
 }
 
-func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction) error {
+func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction, fix *fixRun) error {
 	stamp, err := sourceStamp(ctx, action.source)
 	if err != nil {
 		return err
@@ -398,6 +477,10 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
 	if err != nil {
 		return err
+	}
+	if fix != nil {
+		confirmation.Origin = new(*originOf(ctx))
+		confirmation.Context = &fix.reason
 	}
 	if err = h.askApprover(ctx, confirmation); err != nil {
 		return err
@@ -598,6 +681,9 @@ func recordPredispatchFailure(ctx context.Context, recording Recording, err erro
 }
 
 func predispatchSnapshot(err error, requestID string) ActionSnapshot {
+	if lostPreviewReply(err) {
+		return ActionSnapshot{Sequence: 1, Event: actionObservationLostEvent(requestID), Terminal: true, ResultUnavailable: false}
+	}
 	snapshot := failedActionSnapshot(err, requestID)
 	if snapshot.Event.Error.Code == "CANCELLED" {
 		snapshot.Event = cancelledActionEvent()
@@ -632,7 +718,7 @@ func (c *DeleteConsent) Commit() error { return c.pending.commit() }
 
 // ConfirmDelete owns the exact admitted mutation while a native window asks for
 // consent. The caller must finish any returned attempt, including local refusal.
-func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
+func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 	}
@@ -659,7 +745,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest st
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	if err = h.askDelete(pending.ctx, input, target, generation, digest, revision); err != nil {
+	if err = h.askDelete(pending.ctx, input, target, generation, digest, displayName, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
 	}
@@ -678,13 +764,14 @@ func ownDelete(input resourcev2.MutationRequest) resourcev2.MutationRequest {
 	return input
 }
 
-func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest string, revision uint64) error {
+func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, revision uint64) error {
 	arguments, err := json.Marshal(input)
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "This deletes the selected resource.", Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
+	confirmation.Subject = resourceSubject(target, displayName, 1)
 	return h.askApprover(ctx, confirmation)
 }
 

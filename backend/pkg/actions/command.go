@@ -243,6 +243,7 @@ func commandConfirmation(input CommandRequest, target invocation.Target, contrac
 	confirmation := humanConfirmation(target, input.ContributorGeneration, hex.EncodeToString(digest.Sum(nil)), string(arguments), 0, effect,
 		sdkaction.Confirmation{Title: contract.Title, Message: contract.Body, Label: contract.Verb}, nil)
 	confirmation.Stage = "command"
+	confirmation.Subject = &access.Subject{Name: target.Action, Kind: "Extension command", Meta: target.Connection}
 	confirmation.PluginName = contract.ContributorName
 	confirmation.ProviderDeclared = true
 	return confirmation, nil

@@ -300,13 +300,16 @@ func TestRunOriginAgentBindsTheReasonOfTheAdmittedAttempt(t *testing.T) {
 	recorder := NewAgentRecorder(service, history)
 	origin := fixtureOrigin()
 	ctx := WithOrigin(invocation.ForAgent(agentTestSession).Context(t.Context()), origin)
-	question := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectRead)}
+	question := agentFixQuestion(request)
+	question.Effect = string(sdkaction.EffectRead)
 	_, _, err := recorder.Begin(ctx, question)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, service.Snapshot().Records)
 	question.Effect = string(sdkaction.EffectWrite)
 	ctx, run, err := recorder.Begin(ctx, question)
 	require.NoError(t, err)
+	approved, _ := NewBroker(&countedApprover{approved: true}).Ask(ctx, question)
+	require.True(t, approved)
 	run.BindEvidence(t.Context(), pipelineGuardPlugin, request)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, allowEverything())
 	changed := origin
@@ -363,7 +366,7 @@ func TestRunOriginRefusedOnRawDeleteBeforeRecordingOrAsking(t *testing.T) {
 	require.NoError(t, err)
 	input := resourcev2.MutationRequest{Route: native.Route, Reference: native.Reference, Operation: "delete"}
 	for _, origin := range []access.Origin{fixtureOrigin(), {Kind: "invalid"}} {
-		_, attempt, refusal := hub.ConfirmDelete(WithOrigin(ctx, origin), t.Context(), "generation", "catalog", 1, input)
+		_, attempt, refusal := hub.ConfirmDelete(WithOrigin(ctx, origin), t.Context(), "generation", "catalog", "Object", 1, input)
 		require.Nil(t, attempt)
 		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refusal))
 		var reason *resourcev2.ResourceOperationError
@@ -582,7 +585,7 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 		input := resourcev2.MutationRequest{Route: native.Route, Reference: native.Reference, Operation: "delete",
 			Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"force": {Kind: "bool", Bool: previous.RunID != ""}}},
 		}
-		_, attempt, deleteErr := hub.ConfirmDelete(ctx, t.Context(), "generation", consentDigest, 1, input)
+		_, attempt, deleteErr := hub.ConfirmDelete(ctx, t.Context(), "generation", consentDigest, "Object", 1, input)
 		require.Error(t, deleteErr)
 		require.Nil(t, attempt)
 		require.Equal(t, 1, receiveConsentTest(t, startsAtConsent))

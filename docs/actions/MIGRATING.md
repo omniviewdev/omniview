@@ -230,6 +230,16 @@ The optional `origin` names the check, its version, the finding and the fix. Its
 
 Host code that starts an Activity action or agent task now passes the origin, or `nil` for an ordinary run. `BeginAutomationTask` also takes the admitted grant ID. No plugin SDK request changes.
 
+## Confirm a fix or rollback
+
+Pair `actions.WithOrigin` with `actions.WithRunContext(ctx, access.RunContext{...})` to supply the check title, finding message, up to 16 evidence rows and the verification sentence. The check ID must match the origin. The hub ignores caller-supplied changes and preview times. A window or grant is asked on every attempt. For an agent, the relay requires the person's approval of the exact call even when the tool's policy normally waives consent. The relay must have recorded the same origin.
+
+For `preview: "dryRun"` the hub previews inside the run's admission. A blocker returns `CONFLICT` with the blockers as suggestions. The question shows at most 16 changes and the number omitted. An absent `context.previewedAt` means there was no preview; a preview can report zero changes. After approval the hub repeats the preview inside the same admission. A blocker or any difference in the redacted changes, including omitted rows, refuses dispatch with `CONFLICT`. The pre-image uses the second preview and its timestamp. A successful previewed fix therefore costs three warm plugin calls: two previews and the write. Ordinary runs and fixes without a preview still cost one. A value returned instead of a preview records an unknown outcome, not a safe refusal.
+
+Native callers can use `activity.Service.PreImageOf` for the redacted paths and before values of replacements and removals. A sensitive type retains paths only. Do not offer rollback from a truncated image. No Activity view or plugin request includes the image.
+
+`access.Confirmation` adds optional `subject`, `origin` and `context` members. Native delete callers now pass the admitted type's display name to `ConfirmDelete` or `NativeDeletePlan.DisplayName`. The name is display text, not a source of target identity or permission.
+
 ## Offer actions in the next shell
 
 Replace a duplicate TypeScript command only when the host catalog offers the operation on the intended surface. Use the admitted Go descriptor for the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation.

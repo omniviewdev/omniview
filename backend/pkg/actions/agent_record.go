@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"maps"
+	"reflect"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -81,9 +84,15 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 		history:          r.history,
 		sessionLabel:     label,
 		origin:           origin,
+		consent:          nil,
 		traceStageFilter: r.traceStageFilter,
 		finished:         false,
 		finishErr:        nil,
+	}
+	if origin != nil {
+		run.consent = &agentFixConsent{
+			call: req.InvocationID, session: req.SessionID, target: nil, incarnation: "",
+		}
 	}
 	run.diagnostic = diagnostic
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
@@ -123,9 +132,46 @@ type AgentRun struct {
 	history          *keyedRunHistory
 	sessionLabel     string
 	origin           *access.Origin
+	consent          *agentFixConsent
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
+}
+
+// An Activity row proves only that the relay admitted an attempt. Only the
+// person's approval of the exact stage can arm that row for a fix. The relay's
+// authority separately fences the arguments, policy and provider generation.
+type agentFixConsent struct {
+	call, session string
+	target        *invocation.Target
+	incarnation   string
+}
+
+func (r *AgentRun) approveFix(origin *access.Origin, req *access.Confirmation) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.consent
+	if c == nil || origin == nil || *origin != *r.origin || c.call == "" || req.InvocationID != c.call || req.SessionID != c.session ||
+		req.PluginID != req.Target.Provider || r.owner != nativeActionOwnerPrefix+req.PluginID || r.outcome != "" {
+		return
+	}
+	target := req.Target
+	target.Scope = maps.Clone(req.Target.Scope)
+	c.target, c.incarnation = &target, req.Incarnation
+}
+
+func (r *AgentRun) consumeApproval(session string, target invocation.Target, incarnation *string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.consent
+	if c == nil || c.target == nil || r.outcome != "" || session != c.session || !reflect.DeepEqual(target, *c.target) {
+		return false
+	}
+	if incarnation == nil && c.incarnation != "" || incarnation != nil && c.incarnation != *incarnation {
+		return false
+	}
+	r.consent = nil
+	return true
 }
 
 // BindEvidence attaches the first exact, admitted resource action to this run.

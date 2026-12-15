@@ -25,6 +25,10 @@ func WithOrigin(ctx context.Context, origin access.Origin) context.Context {
 	return context.WithValue(ctx, originKey{}, &origin)
 }
 
+// HasRunOrigin lets the relay require personal consent even when ordinary
+// calls of the same tool are exempt. It exposes no evidence to the tool.
+func HasRunOrigin(ctx context.Context) bool { return originOf(ctx) != nil }
+
 func originOf(ctx context.Context) *access.Origin {
 	origin, _ := ctx.Value(originKey{}).(*access.Origin)
 	return origin
@@ -36,7 +40,7 @@ func unattributedOrigin() error {
 
 // A lifecycle call has neither a question nor an actor. Never let a fix fall through
 // to that lane. The relay, unlike the hub, has already started its attributed row.
-func validateRunOrigin(ctx context.Context, effect sdkaction.Effect) error {
+func validateRunOrigin(ctx context.Context, request *resourcev2.ActionRequest) error {
 	origin := originOf(ctx)
 	if origin == nil {
 		return nil
@@ -47,13 +51,14 @@ func validateRunOrigin(ctx context.Context, effect sdkaction.Effect) error {
 	}
 	kind := caller.Principal().Kind()
 	if run := agentRunFromContext(ctx); run != nil {
-		if kind != invocation.KindAgent || run.origin == nil || *run.origin != *origin {
+		if kind != invocation.KindAgent || run.origin == nil || *run.origin != *origin ||
+			!run.consumeApproval(caller.Principal().Session(), caller.Target(), request.Reference.Incarnation) {
 			return unattributedOrigin()
 		}
 	} else if !askedKind(kind) {
 		return unattributedOrigin()
 	}
-	return validateOrigin(origin, effect)
+	return validateOrigin(origin, request.ExpectedDescriptor.Effect)
 }
 
 func validateOrigin(origin *access.Origin, effect sdkaction.Effect) error {

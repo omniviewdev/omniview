@@ -103,15 +103,16 @@ type DeleteEvidence struct {
 // Dispatch calls its single-use gate with the final source fence before sending
 // the exact mutation. Release drops the captured acquisition.
 type NativeDeletePlan struct {
-	Context    context.Context
-	Lifetime   context.Context
-	Generation string
-	Digest     string
-	Revision   uint64
-	Evidence   []*DeleteEvidence
-	Recheck    func(context.Context) error
-	Dispatch   func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
-	Release    func()
+	Context     context.Context
+	Lifetime    context.Context
+	Generation  string
+	Digest      string
+	DisplayName string
+	Revision    uint64
+	Evidence    []*DeleteEvidence
+	Recheck     func(context.Context) error
+	Dispatch    func(context.Context, resourcev2.MutationRequest, DeleteDispatchGate) (resourcev2.ResourceReference, error)
+	Release     func()
 }
 
 // DeleteDispatchGate consumes one private child approval. The resource source
@@ -358,6 +359,7 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(encoded), plan.Revision, sdkaction.EffectDestructive, text, incarnation)
 	confirmation.Stage = "resource-delete"
+	confirmation.Subject = resourceSubject(target, plan.DisplayName, len(requests))
 	return confirmation, records, nil
 }
 

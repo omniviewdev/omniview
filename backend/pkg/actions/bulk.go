@@ -60,12 +60,13 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 
 	var pin ActionObservation
 	var release func()
-	admitted, pin, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
+	var displayName string
+	admitted, pin, displayName, release, err = h.checkBulkSet(ctx, pluginID, requests, pin)
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
 	defer release()
-	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, requests)
+	confirmation, err := bulkConfirmation(group, pin.key.stamp, digest, displayName, requests)
 	if err != nil {
 		return sdkactivity.Record{}, err
 	}
@@ -79,7 +80,7 @@ func (h *Hub) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (
 
 	// The original window owns the entire question until every target passes
 	// post-consent validation. No transport detachment is possible before this gate.
-	_, _, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
+	_, _, _, _, err = h.checkBulkSet(approval.ctx, pluginID, requests, pin)
 	var runCtx context.Context
 	if err == nil {
 		runCtx, err = approval.commit()
@@ -177,7 +178,7 @@ type batchConsentArguments struct {
 	Targets []batchConsentTarget   `json:"targets"`
 }
 
-func bulkConfirmation(group invocation.Target, stamp Stamp, digest string, requests []resourcev2.ActionRequest) (access.Confirmation, error) {
+func bulkConfirmation(group invocation.Target, stamp Stamp, digest, displayName string, requests []resourcev2.ActionRequest) (access.Confirmation, error) {
 	first := requests[0]
 	targets := make([]batchConsentTarget, len(requests))
 	for i, request := range requests {
@@ -201,6 +202,9 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest string, reque
 	generation, _ := stamp.Generation.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(group, generation, digest, string(arguments), stamp.Changes, descriptor.Effect, text, nil)
 	confirmation.Stage = "action-batch"
+	subject := group
+	subject.Object = first.Reference.Address.ID
+	confirmation.Subject = resourceSubject(subject, displayName, len(requests))
 	confirmation.ProviderDeclared = true
 	return confirmation, nil
 }
@@ -221,8 +225,9 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	return ctx, nil
 }
 
-func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (_ context.Context, _ ActionObservation, _ func(), retErr error) {
+func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) (_ context.Context, _ ActionObservation, _ string, _ func(), retErr error) {
 	first := ctx
+	var displayName string
 	var release func()
 	defer func() {
 		if retErr != nil && release != nil {
@@ -233,7 +238,7 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 	for i, request := range requests {
 		admitted, err := h.admitBulkChild(ctx, pluginID, request)
 		if err != nil {
-			return admitted, ActionObservation{}, nil, err
+			return admitted, ActionObservation{}, "", nil, err
 		}
 		action, cleanup, err := h.prepareBulkAction(admitted, pluginID, request, pin, func(action preparedAction) error {
 			if approved {
@@ -243,24 +248,24 @@ func (h *Hub) checkBulkSet(ctx context.Context, pluginID string, requests []reso
 			return h.checkStart(action.Context, pluginID, action)
 		})
 		if err != nil {
-			return admitted, ActionObservation{}, nil, err
+			return admitted, ActionObservation{}, "", nil, err
 		}
 		if pin.registry == nil {
 			pin = action.observation
 		}
 		if pin.key.stamp.Generation == nil || action.source.Lifetime != pin.key.stamp.Generation {
 			cleanup()
-			return admitted, ActionObservation{}, nil, errRegistryChanged
+			return admitted, ActionObservation{}, "", nil, errRegistryChanged
 		}
 		if i == 0 && !approved {
 			// The initial acquisition pins the source for all child recordings
 			// without detaching consent from the original caller.
-			first, release = action.Context, cleanup
+			first, displayName, release = action.Context, action.Type.DisplayName, cleanup
 		} else {
 			cleanup()
 		}
 	}
-	return first, pin, release, nil
+	return first, pin, displayName, release, nil
 }
 
 type bulkPreparation struct {
