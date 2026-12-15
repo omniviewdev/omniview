@@ -96,7 +96,8 @@ type ingestPlan struct {
 	revision string
 	types    []ingestType
 	skipped  []ingestSkip
-	// unrecorded lists, sorted, the relationship types the catalog declares of which no declaration is recorded.
+	// unrecorded lists, sorted, the relationship types the catalog declares of which the plan records no edge: no recorded type reads
+	// one from a declaration that points at a recorded type, and none carries links of it.
 	unrecorded []string
 	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
 	// does not make the type start again.
@@ -212,16 +213,12 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 		byType[descriptor.Type] = descriptor
 	}
 	seen := make(map[string]bool)
-	recorded := make(map[string]bool)
 	var declarers []string
 	for _, descriptor := range catalog.Types {
 		holds := false
 		for _, declaration := range declared[descriptor.Type] {
 			seen[string(declaration.Type)] = true
-			if ingestRecordable(descriptor, declaration, byType) {
-				recorded[string(declaration.Type)] = true
-				holds = true
-			}
+			holds = holds || ingestRecordable(descriptor, declaration, byType)
 		}
 		if holds {
 			declarers = append(declarers, descriptor.Type)
@@ -245,6 +242,14 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	plan.admit(byType, targets, limit, kept)
 	slices.SortFunc(plan.types, func(a, b ingestType) int { return cmp.Compare(a.typ, b.typ) })
 	plan.read(declared, byType, kept)
+	// A relationship is recorded when a recorded type reads an edge of it: a declaration that points at a type the plan does not
+	// record makes none, whatever else is said of that type, and its relationship is said to be unrecorded.
+	recorded := make(map[string]bool)
+	for i := range plan.types {
+		for j := range plan.types[i].reader.Rules {
+			recorded[string(plan.types[i].reader.Rules[j].Descriptor.Type)] = true
+		}
+	}
 	for _, descriptor := range catalog.Types {
 		for _, link := range descriptor.Links {
 			seen[link] = true

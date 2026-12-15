@@ -109,6 +109,44 @@ func selectorBenchLabels(i int) map[string]string {
 	}[i]
 }
 
+// BenchmarkSelectorRelease times the removal of 500 holders while the index holds 5,000 selections of them, as a namespace that is
+// deleted does: each removal must find the selections of its holder and read none of the others. "of=500" holds as many holders as
+// it removes, and "of=5000" ten times more, so a removal that reads every selection costs ten times more per holder in the second.
+func BenchmarkSelectorRelease(b *testing.B) {
+	for _, total := range []int{500, 5000} {
+		b.Run(fmt.Sprintf("remove=500/of=%d", total), func(b *testing.B) { benchRelease(b, total) })
+	}
+}
+
+func benchRelease(b *testing.B, total int) {
+	const removed = 500
+	holders := make([]Holder, total)
+	selections := make([]Selection, total)
+	for i := range total {
+		holders[i] = Holder{Type: "gizmos", Key: fmt.Sprintf("gizmo-%04d", i)}
+		selections[i] = Selection{Type: "widgets", Scope: "namespace=shop", Selector: MatchLabels(map[string]string{"app": fmt.Sprintf("app-%04d", i)})}
+	}
+	index := NewIndex()
+	index.Cover("widgets", Coverage{All: true, Scopes: nil})
+	hold := func(i int) { index.Select(holders[i], "origin", selections[i], 256) }
+	for i := range total {
+		hold(i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for i := range removed {
+			index.Release(holders[i])
+		}
+		b.StopTimer()
+		for i := range removed {
+			hold(i)
+		}
+		b.StartTimer()
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*removed), "ns/holder")
+}
+
 // BenchmarkSelectorSelect times the answer to one selection that selects 10 of 5,000 pods: the shortest posting of its pair, and
 // the pods in it, and not every pod of the namespace.
 func BenchmarkSelectorSelect(b *testing.B) {

@@ -378,6 +378,11 @@ computed for itself, its locator and the assumption that a read has one connecti
   selectors that name a label the candidate has or had, and the few that name none, and no other. The source of the selector's type records those resources again, whether or not they
   changed. A selector does not claim its origin until the index holds every candidate of the scope it selects in (the type was listed whole, or the scope was): a history that holds edges
   of the selector keeps them until then, and is not told that the selector selects nothing.
+- The source of the selected type vouches for the index only while it observes the type. When its session loses continuity (the source resets) or says that it now lists only part of the
+  type, the index answers no selector from it, and no selector claims anything, until the type is listed again: the history keeps the edges as it holds them, so that no edge is opened to a
+  member that is gone, or closed for one the host cannot see. Nothing is recorded again for the gap, because a holder that was recorded again then would say nothing. The listing that covers
+  the type again marks every holder that selects in it, once, and a holder is sent only if what it selects is not what the history holds. A change of a member marks no holder while its
+  scope is not covered.
 - The ingest records the derived links of a member of a type it records, to a type it records in the same environment, as edges held by the member that carries them, in the direction the
   link states (`owns` and `member_of` links are `EdgeIncoming`: the carrier is the owned resource, or the group). A link adds no type to the plan. The origin of the edges of a relation of links is
   `link:<relation>`, and the relations a type declares in `ResourceType.Links` are claimed with its other origins. A link that repeats an edge a declaration makes is recorded once, as the
@@ -387,7 +392,8 @@ computed for itself, its locator and the assumption that a read has one connecti
 - A relation of a plugin's own (`<plugin>.<name>`) is admitted only when its prefix is the plugin's ID, and every declaration of it names one direction (`graphextract.Admit`, for what a plugin
   declares, and `graphextract.AdmitLinks`, for the relations a type declares for its links). One that is not is left out of the ingest (and a declaration of it, of the live graph), and
   `Recording.UnrecordedRelationships` names it, as it names a relationship the host records no edge of. It also names a relation that only types the ingest does not record declare for their
-  links, and no longer names a relationship that is declared by a selector.
+  links, a relationship whose declarations all point at types the ingest does not record (the state of that type was all a window was told of it before), and a relationship that selects by
+  labels while the type it selects is not recorded yet. A selector is no longer named for being a selector.
 - Tests: `TestIngestPlanLeavesSelectorsOutAndSaysSo` and the selector row of `TestIngestSaysWhatItRecordsOfAConnection` pinned that a selector is not recorded, which is no longer true. The
   tests of the matcher and of the extractor of `graph/graph_indexer_test.go` stay with the live graph, which they test; the ones of `graph/selector_test.go` and of `edgeLabel` are
   `graphextract`'s (`selector_test.go`, `read_test.go`).

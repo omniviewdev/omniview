@@ -176,14 +176,79 @@ func TestIndexForgetsATypeWhoseSourceEnded(t *testing.T) {
 
 	index.Forget("widgets")
 
-	assert.Equal(t, []Holder{holder("g1")}, index.Drain(), "the holders of what the source selected from are told it is gone")
+	assert.Empty(t, index.Drain(), "no holder is told: one that was recorded again would say nothing")
 	_, _, answered := choose(index, holder("g1"), "o", "a", MatchLabels(map[string]string{"role": "web"}))
-	assert.False(t, answered, "and it is no longer covered")
+	assert.False(t, answered, "and the type is no longer covered")
 
 	index.Forget("gizmos")
 	index.Put(widget("a", "w1", map[string]string{"role": "web"}))
 	index.Cover("widgets", Coverage{All: true, Scopes: nil})
 	assert.Empty(t, index.Drain(), "the selections of a holder whose source ended are gone")
+}
+
+func TestIndexMarksNobodyWhileAScopeIsNotCoveredAndEverybodyWhenItIsCoveredAgain(t *testing.T) {
+	index := covered()
+	index.Put(widget("a", "w1", map[string]string{"role": "web"}))
+	index.Put(widget("a", "w2", map[string]string{"role": "db"}))
+	choose(index, holder("g1"), "o", "a", MatchLabels(map[string]string{"role": "web"}))
+	choose(index, holder("g2"), "o", "a", MatchLabels(map[string]string{"role": "db"}))
+	choose(index, holder("g3"), "o", "b", MatchLabels(map[string]string{"role": "web"}))
+	require.Empty(t, index.Drain())
+
+	index.Cover("widgets", Coverage{All: false, Scopes: nil})
+	assert.Empty(t, index.Drain(), "a scope that stops being covered marks nobody: a holder that said what it selects now would say nothing")
+	_, _, answered := choose(index, holder("g1"), "o", "a", MatchLabels(map[string]string{"role": "web"}))
+	assert.False(t, answered, "and it is answered by none")
+
+	// What happens to the members meanwhile marks nobody either: the holders are marked when they can say what they select.
+	index.Put(widget("a", "w1", map[string]string{"role": "cache"}))
+	index.Put(widget("a", "w3", map[string]string{"role": "db"}))
+	index.Remove("widgets", "zone=a", "w2")
+	index.Begin("widgets")
+	index.Put(widget("a", "w3", map[string]string{"role": "db"}))
+	index.End("widgets")
+	assert.Empty(t, index.Drain())
+
+	index.Cover("widgets", Coverage{All: false, Scopes: []string{"zone=a"}})
+	assert.Equal(t, []Holder{holder("g1"), holder("g2")}, index.Drain(), "the holders that select in a scope that is covered now are marked, and those of another scope are not")
+	names, _, answered := choose(index, holder("g1"), "o", "a", MatchLabels(map[string]string{"role": "web"}))
+	assert.True(t, answered)
+	assert.Empty(t, names, "and each says what it selects now: w1 is a cache")
+	names, _, _ = choose(index, holder("g2"), "o", "a", MatchLabels(map[string]string{"role": "db"}))
+	assert.Equal(t, []string{"w3"}, names, "w2 is gone, and w3 was made")
+
+	index.Cover("widgets", Coverage{All: true, Scopes: nil})
+	assert.Equal(t, []Holder{holder("g3")}, index.Drain(), "a scope that becomes covered marks the holders of it once")
+	index.Cover("widgets", Coverage{All: true, Scopes: nil})
+	assert.Empty(t, index.Drain(), "and a scope that is covered as it was marks none")
+}
+
+func TestIndexReleaseAndUnselectReadTheSelectionsOfOneHolder(t *testing.T) {
+	index := covered()
+	index.Put(widget("a", "w1", map[string]string{"role": "web"}))
+	web, db := MatchLabels(map[string]string{"role": "web"}), MatchLabels(map[string]string{"role": "db"})
+	for _, name := range []string{"g0", "g1", "g2"} {
+		choose(index, holder(name), "web", "a", web)
+	}
+	choose(index, holder("g1"), "db", "a", db)
+	choose(index, holder("g1"), "cache", "a", MatchLabels(map[string]string{"role": "cache"}))
+
+	index.Unselect(holder("g1"), "web")
+	index.Put(widget("a", "w1", map[string]string{"role": "none"}))
+	assert.Equal(t, []Holder{holder("g0"), holder("g2")}, index.Drain(), "g1 no longer selects what w1 was: the selections of the other holders are as they were")
+	index.Put(widget("a", "w1", map[string]string{"role": "db"}))
+	assert.Equal(t, []Holder{holder("g1")}, index.Drain(), "and the selections of g1 that were not unselected are in force, whichever place they had in its list")
+
+	index.Release(holder("g1"))
+	index.Put(widget("a", "w1", map[string]string{"role": "web"}))
+	assert.Equal(t, []Holder{holder("g0"), holder("g2")}, index.Drain(), "a holder that was released takes every selection of its own with it, and none of another's")
+	assert.Len(t, index.held, 2)
+
+	index.Release(holder("g0"))
+	index.Release(holder("g2"))
+	index.Release(holder("g2"))
+	assert.Empty(t, index.held, "a holder that is not there is released as a holder that has none")
+	assert.Equal(t, 0, index.scopes[scopeKey{typ: "widgets", scope: "zone=a"}].selecting, "and no selection is left in the scope")
 }
 
 func TestIndexKeepsNothingOfAMemberThatWasReplaced(t *testing.T) {

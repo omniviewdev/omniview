@@ -153,6 +153,26 @@ func TestIngestPlanRecordsSelectorsAndLeavesOutWhatThePluginResolves(t *testing.
 	assert.Equal(t, []string{"exposes"}, plan.unrecorded, "a declaration that leaves resolution to its plugin is not recorded, and is said so")
 }
 
+func TestIngestPlanSaysARelationshipIsUnrecordedWhenTheTypeItPointsAtIsNot(t *testing.T) {
+	bare := ingestTestType("pods", "namespace")
+	bare.Environment = nil
+	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{ingestTestType("services", "namespace"), bare}}
+	selector := &resourcev2.RelationshipExtractor{Method: resourcev2.MethodLabelSelector, FieldPath: "spec.selector", LabelSelector: nil}
+	declared := map[string][]resourcev2.RelationshipDescriptor{
+		"services": {
+			ingestDeclared(resourcev2.RelSelects, "pods", resourcev2.EdgeOutgoing, selector),
+			ingestDeclared(resourcev2.RelUses, "pods", resourcev2.EdgeOutgoing, ingestFieldPath("spec.pod")),
+		},
+	}
+
+	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+
+	assert.Equal(t, []string{"services"}, ingestTypeTokens(plan), "the service is recorded: it holds declarations that could be read")
+	assert.Equal(t, []ingestSkip{{typ: "pods", state: GraphHistoryTypeNoEnvironment}}, plan.skipped)
+	assert.Empty(t, plan.types[0].reader.Rules, "and it reads no edge, because the type they point at is not recorded")
+	assert.Equal(t, []string{"selects", "uses"}, plan.unrecorded, "so the plan says that no edge of either is recorded, and not only the state of the type")
+}
+
 func TestIngestPlanRecordsLinksForTheTypesItRecordsAndAddsNoType(t *testing.T) {
 	carrier := ingestTestType("alpha", "namespace")
 	carrier.Links = []string{"owns", "member_of"}

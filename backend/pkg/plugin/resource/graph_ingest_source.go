@@ -161,12 +161,20 @@ func (s *ingestSource) withRevisits(keys []string) []string {
 	return append(keys, slices.Sorted(maps.Keys(revisits))...)
 }
 
-// forgetIndex drops what the index of the connection holds for the type, as the source of the type ends, and tells the sources
-// of the holders of what it selected that it is no longer there to select from.
+// forgetIndex drops what the index of the connection holds for the type, as the source of the type ends.
 func (s *ingestSource) forgetIndex() {
 	if s.typ.indexed() {
 		s.conn.index.Forget(s.typ.typ)
-		s.conn.dispatch()
+	}
+}
+
+// uncover says that the source no longer vouches for the members of its type that the index of the connection holds: it does not
+// observe the type, or its session lists only part of it, so that a member may be gone that the index still holds, or be there and
+// unknown to it. A selector that selects among them is answered by none, and claims none of its edges, until the type is listed
+// again: the history keeps what it holds of them. It marks no holder, because a holder that was recorded again now would say nothing.
+func (s *ingestSource) uncover() {
+	if s.typ.candidate {
+		s.conn.index.Cover(s.typ.typ, graphextract.Coverage{All: false, Scopes: nil})
 	}
 }
 
@@ -507,7 +515,9 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	if s.baseline && coverage.state != readCoverageComplete && s.listedWhole() {
 		// The session now says that it lists only part of the type, as a plugin reports a credential that lost access. What the
 		// connection reads of the type rested on a listing that was whole and is not any more: the source observes none of it, and
-		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing.
+		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing. The index goes
+		// first, so that whoever finds the type incomplete finds no selector answered from it.
+		s.uncover()
 		s.listingTaken(s.requested(), nil, false)
 	}
 	if s.baseline {
@@ -895,8 +905,11 @@ func (s *ingestSource) sinkError(err error) error {
 }
 
 // reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a
-// reset ends coverage and no fact, and the resources are still the last state that was seen.
+// reset ends coverage and no fact, and the resources are still the last state that was seen. The index of the connection no longer
+// answers from them (see [ingestSource.uncover]), before the history is told, so that no selector claims what it selects from
+// members that may be gone.
 func (s *ingestSource) reset(reason graphhistory.ResetReason) {
+	s.uncover()
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
 		if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
 			s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))

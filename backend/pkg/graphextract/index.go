@@ -50,6 +50,11 @@ func (c Coverage) has(scope string) bool {
 // changed finds the selectors that hold a pair it has or had, and tests those, and a few more that name no pair. What the
 // index finds that way is what is recorded again, and it is the only thing that is: see [Index.Drain].
 //
+// A scope is answered only while the source of its type vouches for every member of it (see [Index.Cover]). While it does not,
+// a selector in it is answered by none, and a change of its members marks nobody: what a holder says of what it selects is left
+// as the history holds it. When the scope is covered again every holder that selects in it is marked, once, and each says what
+// it selects now.
+//
 // The index holds the labels of the members it is given, and the selectors of the holders, and nothing else. The sources
 // of the types that a connection records feed it, each its own type, from their own goroutines: it is safe for them to
 // call it at once.
@@ -57,8 +62,11 @@ type Index struct {
 	mu     sync.Mutex
 	types  map[string]*typeState
 	scopes map[scopeKey]*scopeState
-	held   map[heldKey]*selection
-	dirty  map[Holder]struct{}
+	// held lists the selections of each holder, one for each of its declarations that selects. A holder has few, so a list that
+	// is read by origin is as quick as a map and a fraction of its size, and the selections of one holder are found without
+	// reading those of the others.
+	held  map[Holder][]*selection
+	dirty map[Holder]struct{}
 	// epoch numbers the checks of a change, so that a selector is tested once for it.
 	epoch uint64
 }
@@ -66,7 +74,7 @@ type Index struct {
 // NewIndex returns an index with no member and no selector.
 func NewIndex() *Index {
 	return &Index{
-		mu: sync.Mutex{}, types: make(map[string]*typeState), scopes: make(map[scopeKey]*scopeState), held: make(map[heldKey]*selection),
+		mu: sync.Mutex{}, types: make(map[string]*typeState), scopes: make(map[scopeKey]*scopeState), held: make(map[Holder][]*selection),
 		dirty: make(map[Holder]struct{}), epoch: 0,
 	}
 }
@@ -118,11 +126,6 @@ func (m *member) holds(labels map[string]string) bool {
 type scopeKey struct {
 	typ   string
 	scope string
-}
-
-type heldKey struct {
-	holder Holder
-	origin string
 }
 
 type typeState struct {
@@ -184,6 +187,12 @@ func (x *Index) scopeOf(key scopeKey) *scopeState {
 		x.scopes[key] = scope
 	}
 	return scope
+}
+
+// covers reports whether the source of a type vouches for every member of it in a scope.
+func (x *Index) covers(typ, scope string) bool {
+	state := x.types[typ]
+	return state != nil && state.cover.has(scope)
 }
 
 // tidy forgets a scope that holds no member and no selection.
@@ -332,7 +341,7 @@ func (x *Index) touched(scope *scopeState, before, after *member) {
 }
 
 // Put keeps a member of a type with its labels, in place of what it held of the member. A change of the labels marks the
-// holders whose selection it alters. A member whose labels did not change marks nothing.
+// holders whose selection it alters, in a scope that is covered. A member whose labels did not change marks nothing.
 func (x *Index) Put(c Candidate) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -344,13 +353,15 @@ func (x *Index) Put(c Candidate) {
 		return
 	}
 	after := scope.add(c.Name, c.Labels, state.gen)
-	x.touched(scope, before, after)
+	if state.cover.has(c.Scope) {
+		x.touched(scope, before, after)
+	}
 	if before != nil {
 		scope.drop(before)
 	}
 }
 
-// Remove forgets a member, and marks the holders whose selection it was in.
+// Remove forgets a member, and marks the holders whose selection it was in, in a scope that is covered.
 func (x *Index) Remove(typ, scope, name string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -360,7 +371,9 @@ func (x *Index) Remove(typ, scope, name string) {
 		return
 	}
 	gone := held.members[name]
-	x.touched(held, gone, nil)
+	if x.covers(typ, scope) {
+		x.touched(held, gone, nil)
+	}
 	delete(held.members, name)
 	held.drop(gone)
 	x.tidy(key, held)
@@ -375,60 +388,84 @@ func (x *Index) Begin(typ string) {
 }
 
 // End ends the listing of a type that [Index.Begin] began: the members and the selections of the type that the listing did
-// not name are forgotten, and the holders whose selection a member was in are marked.
+// not name are forgotten, and the holders whose selection a member was in are marked, in a scope that is covered.
 func (x *Index) End(typ string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	state := x.typeOf(typ)
 	for key, scope := range x.scopes {
-		if key.typ != typ {
-			continue
+		if key.typ == typ {
+			x.endScope(key, scope, state)
 		}
-		for name, m := range scope.members {
-			if m.gen < state.gen {
-				x.touched(scope, m, nil)
-				delete(scope.members, name)
-				scope.drop(m)
-			}
-		}
-		x.tidy(key, scope)
 	}
-	for key, held := range x.held {
-		if held.holder.Type == typ && held.gen < state.gen {
-			x.release(key, held)
+	for holder, list := range x.held {
+		if holder.Type == typ {
+			x.endHolder(holder, list, state.gen)
 		}
 	}
 }
 
-// Cover says in which scopes of a type the index now holds every member. A selection in a scope that it covers is answered,
-// and one in a scope it does not is not (see [Index.Select]), so a change of what is covered marks the holders of the
-// selections it changes the answer of.
+// endScope forgets the members of a scope that the listing did not name, and marks the holders whose selection one of them was in
+// when the scope is covered.
+func (x *Index) endScope(key scopeKey, scope *scopeState, state *typeState) {
+	covered := state.cover.has(key.scope)
+	for name, m := range scope.members {
+		if m.gen >= state.gen {
+			continue
+		}
+		if covered {
+			x.touched(scope, m, nil)
+		}
+		delete(scope.members, name)
+		scope.drop(m)
+	}
+	x.tidy(key, scope)
+}
+
+// endHolder forgets the selections of a holder that the listing of its type did not name again.
+func (x *Index) endHolder(holder Holder, list []*selection, gen uint64) {
+	kept := list[:0]
+	for _, held := range list {
+		if held.gen < gen {
+			x.unlist(held)
+		} else {
+			kept = append(kept, held)
+		}
+	}
+	clear(list[len(kept):])
+	if len(kept) == 0 {
+		delete(x.held, holder)
+	} else {
+		x.held[holder] = kept
+	}
+}
+
+// Cover says in which scopes of a type the index now holds every member: the source of the type vouches for them. A selection in
+// a scope that it covers is answered, and one in a scope it does not is not (see [Index.Select]). Every holder that selects in a
+// scope that is covered now and was not before is marked: it can say what it selects. A scope that stops being covered marks
+// nobody, because a holder that was recorded again then would say nothing: the history keeps the edges it holds until the scope
+// is covered again.
 func (x *Index) Cover(typ string, cover Coverage) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	state := x.typeOf(typ)
 	before := state.cover
 	state.cover = cover
-	x.markCoverage(typ, before, cover)
-}
-
-func (x *Index) markCoverage(typ string, before, after Coverage) {
-	for _, held := range x.held {
-		if held.target.typ == typ && before.has(held.target.scope) != after.has(held.target.scope) {
-			x.dirty[held.holder] = struct{}{}
+	for _, list := range x.held {
+		for _, held := range list {
+			if held.target.typ == typ && !before.has(held.target.scope) && cover.has(held.target.scope) {
+				x.dirty[held.holder] = struct{}{}
+			}
 		}
 	}
 }
 
 // Forget drops what the index holds for a type whose source ended: its members and what is covered of it, and the selections
-// of its holders. The holders of the selections that select in the type are marked, since it is no longer covered.
+// of its holders. The selections that select in the type are kept, and are answered by none until a source covers the type.
 func (x *Index) Forget(typ string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if state := x.types[typ]; state != nil {
-		x.markCoverage(typ, state.cover, Coverage{All: false, Scopes: nil})
-		delete(x.types, typ)
-	}
+	delete(x.types, typ)
 	for key, scope := range x.scopes {
 		if key.typ == typ {
 			clear(scope.members)
@@ -436,39 +473,66 @@ func (x *Index) Forget(typ string) {
 			x.tidy(key, scope)
 		}
 	}
-	for key, held := range x.held {
-		if held.holder.Type == typ {
-			x.release(key, held)
+	for holder, list := range x.held {
+		if holder.Type == typ {
+			for _, gone := range list {
+				x.unlist(gone)
+			}
+			delete(x.held, holder)
 		}
 	}
 }
 
-// Release forgets every selection of a holder, as it goes or no longer has a selector.
+// Release forgets every selection of a holder, as it goes or no longer has a selector. It reads the selections of the holder and
+// no other.
 func (x *Index) Release(holder Holder) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	for key, held := range x.held {
-		if key.holder == holder {
-			x.release(key, held)
-		}
+	for _, gone := range x.held[holder] {
+		x.unlist(gone)
 	}
+	delete(x.held, holder)
 }
 
 // Unselect forgets one selection of a holder: the one its declaration of this origin made.
 func (x *Index) Unselect(holder Holder, origin string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	key := heldKey{holder: holder, origin: origin}
-	if held := x.held[key]; held != nil {
-		x.release(key, held)
+	if held := x.selectionOf(holder, origin); held != nil {
+		x.drop(held)
 	}
 }
 
-func (x *Index) release(key heldKey, held *selection) {
-	delete(x.held, key)
-	if scope := x.scopes[held.target]; scope != nil {
-		scope.unlist(held)
-		x.tidy(held.target, scope)
+// selectionOf returns the selection that the declaration of an origin made for a holder, or nil.
+func (x *Index) selectionOf(holder Holder, origin string) *selection {
+	for _, held := range x.held[holder] {
+		if held.origin == origin {
+			return held
+		}
+	}
+	return nil
+}
+
+// drop forgets one selection of its holder: it is taken from the list of the holder, whose order means nothing, and from the scope it
+// selects in.
+func (x *Index) drop(gone *selection) {
+	list := x.held[gone.holder]
+	last := len(list) - 1
+	list[slices.Index(list, gone)] = list[last]
+	list[last] = nil
+	if last == 0 {
+		delete(x.held, gone.holder)
+	} else {
+		x.held[gone.holder] = list[:last]
+	}
+	x.unlist(gone)
+}
+
+// unlist takes a selection out of the scope it selects in.
+func (x *Index) unlist(gone *selection) {
+	if scope := x.scopes[gone.target]; scope != nil {
+		scope.unlist(gone)
+		x.tidy(gone.target, scope)
 	}
 }
 
@@ -480,20 +544,19 @@ func (x *Index) Select(holder Holder, origin string, want Selection, limit int) 
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	target := scopeKey{typ: want.Type, scope: want.Scope}
-	key := heldKey{holder: holder, origin: origin}
 	state := x.typeOf(holder.Type)
-	held := x.held[key]
+	held := x.selectionOf(holder, origin)
 	if held != nil && held.target == target && held.selector.Equal(want.Selector) {
 		held.gen = state.gen
 	} else {
 		if held != nil {
-			x.release(key, held)
+			x.drop(held)
 		}
 		held = &selection{holder: holder, origin: origin, target: target, selector: want.Selector, pair: pair{key: "", value: ""}, listed: false, gen: state.gen, dead: false, seen: 0}
-		x.held[key] = held
+		x.held[holder] = append(x.held[holder], held)
 		x.scopeOf(target).list(held)
 	}
-	if !x.typeOf(want.Type).cover.has(want.Scope) {
+	if !x.covers(want.Type, want.Scope) {
 		return nil, 0, false
 	}
 	names, total := x.scopes[target].match(want.Selector, limit)

@@ -171,11 +171,24 @@ func TestIngestRecordsTheLinksAMemberCarriesToRecordedTypesAndNoOther(t *testing
 // replayInto sends the frames a sink was given to another history, in the order they came, naming the environment that history gave.
 func replayInto(t *testing.T, history *graphhistorytest.Reference, rig *ingestRig) graphhistory.Environment {
 	t.Helper()
-	ctx := context.Background()
+	environment := replayEnvironment(t, history, rig)
+	replayFrames(t, history, environment, rig.sink.all())
+	return environment
+}
+
+// replayEnvironment names to another history the environment the ingest named to its sink.
+func replayEnvironment(t *testing.T, history *graphhistorytest.Reference, rig *ingestRig) graphhistory.Environment {
+	t.Helper()
 	require.NotEmpty(t, rig.sink.ensured)
-	environment, err := history.EnsureEnvironment(ctx, rig.sink.ensured[0])
+	environment, err := history.EnsureEnvironment(context.Background(), rig.sink.ensured[0])
 	require.NoError(t, err)
-	for _, frame := range rig.sink.all() {
+	return environment
+}
+
+// replayFrames sends frames to another history, in the order they are given, for the environment it named.
+func replayFrames(t *testing.T, history *graphhistorytest.Reference, environment graphhistory.Environment, frames []ingestFrame) {
+	t.Helper()
+	for _, frame := range frames {
 		population := frame.population
 		population.Environment = environment
 		upserts := slices.Clone(frame.upserts)
@@ -185,6 +198,7 @@ func replayInto(t *testing.T, history *graphhistorytest.Reference, rig *ingestRi
 				upserts[i].Edges[j].Target.Environment = environment
 			}
 		}
+		var err error
 		switch frame.kind {
 		case "begin":
 			err = history.BeginSnapshot(population)
@@ -199,7 +213,6 @@ func replayInto(t *testing.T, history *graphhistorytest.Reference, rig *ingestRi
 		}
 		require.NoError(t, err, "the history takes the frame the ingest sent: "+frame.kind)
 	}
-	return environment
 }
 
 func TestIngestSelectorEdgesAndLinksAreReadBackFromTheKitReference(t *testing.T) {
