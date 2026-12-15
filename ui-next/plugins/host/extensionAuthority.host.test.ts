@@ -141,6 +141,51 @@ describe('what a lease of a host point shows', () => {
   });
 });
 
+// A command on an item is chosen at a lease of its own, so the authority is asked for the scope of the choice at a placement that has no scope key: the placement is its scope, and the connection is the one the offer was given.
+describe('the command of an item at a host point', () => {
+  const carrying = (entry: HostEntry, id: string, action?: Record<string, unknown>, requests: readonly string[] = []): ExtensionSource => {
+    const offer = { id: 'x', label: 'X', kind: entry.kind, protocol: entry.hostPoint.protocol, requests, ...(action === undefined ? {} : { action }) };
+    return { id, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [offer], bindings: [{ offer: 'x', target: targetOf(entry) }] }) };
+  };
+
+  const asking = { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep' } };
+
+  it.each(hostEntries)('says the placement as the scope key and the connection the offer asked for and was given at $placement, and nothing for any item that carries no command', async (entry) => {
+    expect(entry.scoped).toBe(false);
+    const a = new ExtensionAuthority();
+    await a.replaceSources([carrying(entry, 'asks', asking, ['connection']), carrying(entry, 'quiet', { kind: 'command' }), carrying(entry, 'told', { kind: 'info' }), carrying(entry, 'plain')]);
+    const token = a.setPlacement({}, outletAt(entry, { context: { plugin: 'unit', connection: 'west' } }))!;
+    const demand = (id: string) => a.beginDemand(token, a.eligible(token).find((binding) => binding.offer === `${id}/x`)!)!;
+    expect(a.commandScope(demand('asks'))).toEqual({ subject: HOST_OWNER, scopeKey: entry.placement, connection: 'west' });
+    // It did not ask for the connection of the tab, so it is not told which it is.
+    expect(a.commandScope(demand('quiet'))).toEqual({ subject: HOST_OWNER, scopeKey: entry.placement });
+    expect(a.commandScope(demand('told'))).toBeUndefined();
+    expect(a.commandScope(demand('plain'))).toBeUndefined();
+    // A tab with no connection has none to say.
+    const bare = a.setPlacement({}, outletAt(entry, { context: {} }))!;
+    expect(a.commandScope(a.beginDemand(bare, a.eligible(bare).find((binding) => binding.offer === 'asks/x')!)!)).toEqual({ subject: HOST_OWNER, scopeKey: entry.placement });
+    a.dispose();
+  });
+
+  it.each(hostEntries)('begins a run for the command of an item at $placement, and for no other item, and the run does not depend on the lease it was chosen at once it has begun', async (entry) => {
+    const a = new ExtensionAuthority();
+    await a.replaceSources([carrying(entry, 'runs', { kind: 'command' }), carrying(entry, 'told', { kind: 'info' })]);
+    const holder = {};
+    const token = a.setPlacement(holder, outletAt(entry))!;
+    const demand = (id: string) => a.beginDemand(token, a.eligible(token).find((binding) => binding.offer === `${id}/x`)!)!;
+    expect(a.beginRun(demand('told'))).toBeUndefined();
+    const chosen = demand('runs');
+    const run = a.beginRun(chosen)!;
+    expect(run.signal.aborted).toBe(false);
+    expect(a.current(chosen)).toBe(false); // The demand is the choice, and it ends where the run begins.
+    a.setPlacement(holder, undefined);
+    expect(run.signal.aborted).toBe(false);
+    run.end();
+    expect(run.signal.aborted).toBe(true);
+    a.dispose();
+  });
+});
+
 describe('what a host point costs', () => {
   it('costs no timer and no subscription for an item, a placement or an arrangement: it is pushed, never polled, and the catalogue is told of none of them', async () => {
     vi.useFakeTimers();

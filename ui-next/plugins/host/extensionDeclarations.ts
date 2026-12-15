@@ -1,6 +1,6 @@
 import type { ExtensionEdge } from '@omniviewdev/runtime/internal/extensions-v1';
 import { line } from '../../shell/core/notices/text';
-import type { ExtensionHostPoint, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
+import type { ExtensionHostPoint, ExtensionOffer, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
 
 // What a plugin's static extension manifest says, as plain lines (EX5b): the points it lets others add to and the offers it adds to other plugins' points. It is read from the manifest the host already decoded, so it is there without running anything of the plugin; the Extensions
 // page and the Plugins page list it. A plugin's own words (a label, a condition) go through the host's text gate.
@@ -39,6 +39,14 @@ export function actionOf(offer: PreparedEdge['offer']): OfferAction | undefined 
   }
 
   return { kind: 'command', confirm: { destructive: action.confirm.destructive === true } };
+}
+
+/** A command, with the question the host asks first when the offer declares one: what a menu item or an item of a bar does when it carries the `command` action. */
+export type CommandAction = Extract<NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>, { readonly kind: 'command' }>;
+
+/** The command an offer carries, and nothing for any other offer. A menu item's action is always there and an item's may be missing, so the offer is asked and not its action. */
+export function commandActionOf(offer: ExtensionOffer): CommandAction | undefined {
+  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'command' ? offer.action : undefined;
 }
 
 /** One point a plugin declares: a place other plugins may add to. */

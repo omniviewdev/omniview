@@ -116,7 +116,8 @@ func hostTargets() string {
 
 // CheckHostBindings applies the rules of the points the host declares to a manifest: what the catalogue publishes, an offer names and carries no definition of; an offer of
 // it asks only for the facts of its point, has an order that is a whole number of the range the catalogue gives, and an action that its placement takes; it is bound to
-// that point and to no other, once; and nothing else is bound to a point of the host. A plugin declares no point and defines no protocol under an owner the host reserves.
+// that point and to no other, once; and nothing else is bound to a point of the host. The name an item's command is exported under is the id of no other offer. A plugin
+// declares no point and defines no protocol under an owner the host reserves.
 // It reads only the members those rules need, and nothing that is not JSON it can read is refused here: the window's decoder refuses that, in its own words, and decides
 // every other rule. The error names the offer.
 func CheckHostBindings(manifest []byte) error {
@@ -140,7 +141,28 @@ func CheckHostBindings(manifest []byte) error {
 			offers[offer.ID] = found
 		}
 	}
+	if err := checkExports(decoded.Offers, offers); err != nil {
+		return err
+	}
 	return checkBindings(offers, decoded.Bindings)
+}
+
+// commandExportSuffix is what follows the id of an item in the name its command is exported under. The window's decoder makes the name (commandExportOf in wire.ts), and the cases of host bindings
+// hold the two to one rule.
+const commandExportSuffix = "Command"
+
+// checkExports applies the rule that what the role module of a manifest exports is one set of names: the command of an item has a name of its own, and no other offer has that id.
+func checkExports(list []manifestOffer, offers map[string]declared) error {
+	for i := range list {
+		offer := &list[i]
+		if offer.Kind != KindItem || offer.Action == nil || actionKind(offer.Action) != ActionCommand {
+			continue
+		}
+		if other, taken := offers[offer.ID+commandExportSuffix]; taken {
+			return refuse("id of "+other.name, "an id that is not the export of the command of "+offers[offer.ID].name)
+		}
+	}
+	return nil
 }
 
 // checkOffer applies the rules of one offer, and answers the host point it is published for when its protocol is one of the catalogue's.
@@ -194,12 +216,20 @@ func inOrderRange(raw json.RawMessage) bool {
 	return order == math.Trunc(order) && order >= OfferOrderMin && order <= OfferOrderMax
 }
 
-// takesAction reports whether the action of an offer is of a kind that the placement of its point takes.
-func takesAction(raw json.RawMessage, entry *Entry) bool {
+// actionKind reads the kind of the action of an offer, and says nothing of one that is not an object with a kind.
+func actionKind(raw json.RawMessage) string {
 	var action struct {
 		Kind string `json:"kind"`
 	}
-	return json.Unmarshal(raw, &action) == nil && entry.Takes(action.Kind)
+	if json.Unmarshal(raw, &action) != nil {
+		return ""
+	}
+	return action.Kind
+}
+
+// takesAction reports whether the action of an offer is of a kind that the placement of its point takes.
+func takesAction(raw json.RawMessage, entry *Entry) bool {
+	return entry.Takes(actionKind(raw))
 }
 
 // checkBindings applies the rules of the points the host declares to the bindings of the offers a manifest declares. A binding of an offer that nothing declares is the window's to refuse.

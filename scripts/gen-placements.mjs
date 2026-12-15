@@ -273,6 +273,9 @@ const nameOf = (id) => {
 
 const isHost = (entry) => Object.hasOwn(entry, 'hostPoint');
 
+/** The build of a catalogue, whatever the formatting of the file it is read from: the generation of the host's own source. Both languages name it, so that a native check of a command at a host point is for the build of the window that asks. */
+const generationOf = (catalogue) => createHash('sha256').update(JSON.stringify(catalogue)).digest('hex').slice(0, 16);
+
 /** The kinds the entries take, in the order they first appear. */
 const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
 
@@ -341,8 +344,7 @@ export function renderTypeScript(catalogue) {
   const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': ${frozen({ id: entry.hostPoint.protocol, published: true, kind: entry.kind, fields: entry.facts, optional: entry.optional }, 1)},`).join('\n');
   const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: Object.freeze({ owner: '${HOST_OWNER}', id: '${entry.hostPoint.id}', label: '${nameOf(entry.hostPoint.id)}', protocol: PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], placement: '${entry.placement}' } as const),`).join('\n');
   const results = hosts.map(renderResult).join('\n\n');
-  // The build of this catalogue, whatever the formatting of the file it is read from: the generation of the host's own source.
-  const generation = createHash('sha256').update(JSON.stringify(catalogue)).digest('hex').slice(0, 16);
+  const generation = generationOf(catalogue);
   return `// ${HEADER}
 
 // Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may ask for the owner's declared read (\`read\`), whether an outlet there has a scope key (\`scoped\`) and the limits that go with it.
@@ -497,6 +499,9 @@ ${block(loads.map((load) => [`Load${pascal(load)}`, load]))}
 
 // HostOwner is the owner of every point the host declares.
 const HostOwner = "${HOST_OWNER}"
+
+// HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
+const HostGeneration = "${generationOf(catalogue)}"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (

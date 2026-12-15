@@ -124,9 +124,11 @@ const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', acti
 // An item for each point the host declares: the status bar's applies wherever the window is, shows information when it is chosen and comes before the others; the top bar's asks for the plugin of the tab and has the order of an offer that gives none.
 const pulse = defineItemOffer(hostPoints.statusBar, {label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}});
 const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin']});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts}});`;
+// An item that does something when it is pressed: the status bar's second item of this contributor asks for the connection of the tab, and asks first. Its command is a second export, beside its watch, under its id and the word Command.
+const sweep = defineItemOffer(hostPoints.statusBar, {label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}});
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep}});`;
 export const features = `import type plugin from './extension.js';
-import type {CommandContextV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';
+import type {CommandContextV1, ItemCommandV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
 import { build, format } from './private.js';
 Reflect.set(globalThis, '__packagerEvaluated', true);
@@ -157,7 +159,9 @@ export async function purge(input: OfferInput<Offers['purge']>): OfferResult<Off
 }
 // An item watches: it says its value when it has one and stops when it is told to, and the host draws the answer, so the answers are the data of the bars and nothing else.
 export const pulse: ItemWatchV1<Offers['pulse']> = (input, emit) => { emit({text: \`Peer \${input.plugin ?? 'none'} (\${build})\`, tip: 'The conformance pair', tone: 'info'}); };
-export const alerts: ItemWatchV1<Offers['alerts']> = (_input, emit) => { emit({icon: 'bell', tip: 'Peer alerts', count: 2}); };`;
+export const alerts: ItemWatchV1<Offers['alerts']> = (_input, emit) => { emit({icon: 'bell', tip: 'Peer alerts', count: 2}); };
+export const sweep: ItemWatchV1<Offers['sweep']> = (input, emit) => { emit({text: \`Sweep \${input.connection ?? 'none'}\`, icon: 'trash', tip: 'The conformance pair'}); };
+export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input) => ({ok: true, message: \`Swept \${input.connection ?? 'nothing'} (\${build})\`});`;
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
 import { useConnectionReadiness, useConnections } from '${RUNTIME}';

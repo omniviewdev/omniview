@@ -138,14 +138,17 @@ describe('a command at each placement of the catalogue', () => {
     command: { kind: 'menu', action: { kind: 'command' } },
     action: { kind: 'menu', action: { kind: 'action', id: 'cache/restart' } },
   } satisfies Record<ActionKind, unknown>;
-  const offers = { ...SHAPES, card: { kind: 'section' }, view: { kind: 'view' } };
+  const offers = {
+    ...SHAPES, card: { kind: 'section' }, view: { kind: 'view' },
+    'command of an item': { kind: 'item', action: { kind: 'command' } }, 'information of an item': { kind: 'item', action: { kind: 'info' } }, 'item with no action': { kind: 'item' },
+  };
 
   it.each(Object.values(PLACEMENTS))('goes past its gate for an offer at $placement exactly where the catalogue lists the command action, whatever the offer is', async (entry) => {
     const commandHost: CommandHost = { name: () => 'peer', openPage: () => true };
     for (const [what, declaration] of Object.entries(offers)) {
       const demand = { binding: { placement: entry.placement, declaration }, signal: new AbortController().signal } as unknown as ExtensionDemand;
       const outcome = expect(runExtensionCommand(asked, demand, commandHost), `${entry.placement}: ${what}`).rejects;
-      await (what === 'command' && taking(entry) ? outcome.toBe(WENT_ON) : outcome.toThrow('Command unavailable'));
+      await ((what === 'command' || what === 'command of an item') && taking(entry) ? outcome.toBe(WENT_ON) : outcome.toThrow('Command unavailable'));
     }
   });
 });

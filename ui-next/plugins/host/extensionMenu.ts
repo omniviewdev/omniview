@@ -6,7 +6,8 @@ import type { ActionItemV1 } from './actions/types';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import { carryOutCommand, commandsOf, noticeTitle, type CommandChosen, type ExtensionCommands } from './extensionCommand';
+import { carryOutCommand, commandKey, commandsOf, noticeTitle, type CommandChosen, type ExtensionCommands } from './extensionCommand';
+import { commandActionOf } from './extensionDeclarations';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { menuDestination, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
@@ -194,15 +195,14 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   };
 
   // Local commands are busy per offer and subject. Backend actions are busy per contributor and exact action, even across offers.
-  const commandKey = (binding: ExtensionBinding) => JSON.stringify([binding.point, binding.offer, binding.contributorGeneration, subject, connection ?? null, scopeKey]);
   const actionKey = (binding: ExtensionBinding, item: ActionItemV1) => JSON.stringify([item.ref.target.pluginID, binding.contributorGeneration, item.ref.action]);
-  const commandOf = (binding: ExtensionBinding) => binding.declaration.kind === 'menu' && binding.declaration.action.kind === 'command' ? acts.command : undefined;
+  const runnerOf = (binding: ExtensionBinding) => commandActionOf(binding.declaration) === undefined ? undefined : acts.command;
   const actionItems = pinned.actions;
   const actionRuns = actionItems === undefined ? undefined : commandsOf(authority);
   const busy = (binding: ExtensionBinding) => {
     const item = actionItems?.get(binding);
     return item === undefined
-      ? commandOf(binding)?.commands.running(commandKey(binding)) === true
+      ? runnerOf(binding)?.commands.running(commandKey(binding, opening)) === true
       : actionRuns?.running(actionKey(binding, item)) === true;
   };
 
@@ -210,13 +210,13 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
   // A stale item does nothing: beginning its demand is the authority's recheck of the lease, the facts and the surface's screen, as it is for every choice.
   const choose = (binding: ExtensionBinding) => {
-    const command = commandOf(binding);
+    const command = runnerOf(binding);
     const item = actionItems?.get(binding);
     if (item?.disabledReason !== undefined) {
       return;
     }
 
-    const end = item === undefined ? command?.commands.begin(commandKey(binding)) : actionRuns?.begin(actionKey(binding, item));
+    const end = item === undefined ? command?.commands.begin(commandKey(binding, opening)) : actionRuns?.begin(actionKey(binding, item));
     if ((command !== undefined || item !== undefined) && end === undefined) {
       return;
     }

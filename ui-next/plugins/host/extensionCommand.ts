@@ -1,10 +1,11 @@
-import { placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
+import { commandExportOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 import { confirmExtensionCommand } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { copyToClipboard, type NoticesStore } from '../../shell';
 import { line } from '../../shell/core/notices/text';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand, ExtensionRun } from './extensionAuthority';
+import { commandActionOf } from './extensionDeclarations';
 import { messageOf, tell } from './extensionDiagnostics';
 import { plainAnswer } from './extensionFeature';
 import { loadExtensionFeature, type Feature } from './extensionRoleLoader';
@@ -104,9 +105,10 @@ export type CommandOutcome = CommandResultV1 & { readonly copied?: number };
 export async function runExtensionCommand(authority: ExtensionAuthority, demand: ExtensionDemand, host: CommandHost, authorize?: () => Promise<boolean>): Promise<CommandOutcome> {
   const { binding, signal } = demand;
   const { declaration } = binding;
+  const command = commandActionOf(declaration);
   // A command whose offer declares a question runs only for a demand the person answered it for: whatever calls this, the question cannot be skipped.
-  if (declaration.kind !== 'menu' || declaration.action.kind !== 'command' || !placementTakes(binding.placement, 'command') || started.has(demand) ||
-      !authority.current(demand) || (declaration.action.confirm !== undefined && !confirmed.delete(demand))) {
+  if (command === undefined || !placementTakes(binding.placement, 'command') || started.has(demand) ||
+      !authority.current(demand) || (command.confirm !== undefined && !confirmed.delete(demand))) {
     throw new Fenced();
   }
 
@@ -181,7 +183,8 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   async function invoke(): Promise<CommandResultV1> {
     let call: Feature;
     try {
-      call = await loadExtensionFeature(authority, demand, work.signal);
+      // An offer that carries a command has the export that holds it.
+      call = await loadExtensionFeature(authority, demand, commandExportOf(declaration)!, work.signal);
     } catch {
       // Withdrawn, which ends the run itself, or the contributor's code did not load: the loader recorded that, and it is the contributor's.
       recorded = true;
@@ -328,6 +331,14 @@ async function askNativeConsent(authority: ExtensionAuthority, demand: Extension
   }
 }
 
+/**
+ * What a run is recorded under in the window's record of what runs: the offer at its point, the contributor's load, and what it was chosen for. A menu says its subject, its connection and the scope key of its row or page. An item of a bar is chosen for the host alone and has
+ * none of the rest, so it runs once at a time in the window, whatever tab the person is in.
+ */
+export function commandKey(binding: ExtensionBinding, chosenFor: { readonly subject: string; readonly connection?: string | undefined; readonly scopeKey?: string | undefined }): string {
+  return JSON.stringify([binding.point, binding.offer, binding.contributorGeneration, chosenFor.subject, chosenFor.connection ?? null, chosenFor.scopeKey ?? null]);
+}
+
 /** The items currently busy in this window, including commands waiting for native consent. */
 export type ExtensionCommands = {
   /** Whether the item runs now. A key names the item and what it was chosen for (`extensionMenu.ts`). */
@@ -428,7 +439,7 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
   const { declaration } = binding;
   const contributor = contributorOf(binding);
   try {
-    if (declaration.kind === 'menu' && declaration.action.kind === 'command' && declaration.action.confirm !== undefined) {
+    if (commandActionOf(declaration)?.confirm !== undefined) {
       if (started.has(demand) || !current() || !await askNativeConsent(authority, demand, contributor, about) ||
           !current() || !authority.current(demand)) {
         return;

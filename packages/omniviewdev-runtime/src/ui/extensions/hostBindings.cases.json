@@ -16,6 +16,45 @@
     }
   },
   {
+    "name": "a status item with a command",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "sweep", "label": "Sweep", "kind": "item", "protocol": "host/status-item@1", "requests": ["connection"], "action": { "kind": "command" } }],
+      "bindings": [{ "offer": "sweep", "target": "host/status-bar" }]
+    }
+  },
+  {
+    "name": "a top item with a command and the question to ask first",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [{ "id": "sweep", "label": "Sweep", "kind": "item", "protocol": "host/top-item@1", "requests": [], "action": { "kind": "command", "confirm": { "title": "Sweep the cache", "body": "Everything the peer cached is lost.", "verb": "Sweep", "destructive": true } } }],
+      "bindings": [{ "offer": "sweep", "target": "host/top-bar" }]
+    }
+  },
+  {
+    "name": "an offer whose id is the export of another offer's command",
+    "refused": "id of offer \"sweepCommand\"",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "sweep", "label": "Sweep", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "command" } },
+        { "id": "sweepCommand", "label": "Sweep count", "kind": "item", "protocol": "host/top-item@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "sweep", "target": "host/status-bar" }, { "offer": "sweepCommand", "target": "host/top-bar" }]
+    }
+  },
+  {
+    "name": "an offer whose id ends as the export of a command does, where no offer has one",
+    "manifest": {
+      "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
+      "offers": [
+        { "id": "sweep", "label": "Sweep", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "info" } },
+        { "id": "sweepCommand", "label": "Sweep count", "kind": "item", "protocol": "host/top-item@1", "requests": [] }
+      ],
+      "bindings": [{ "offer": "sweep", "target": "host/status-bar" }, { "offer": "sweepCommand", "target": "host/top-bar" }]
+    }
+  },
+  {
     "name": "an order at either end of the range",
     "manifest": {
       "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
@@ -148,7 +187,7 @@
     "refused": "action of offer \"cost\"",
     "manifest": {
       "schemaVersion": 1, "id": "fixture-y-peer", "points": [],
-      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "command" } }],
+      "offers": [{ "id": "cost", "label": "Cost", "kind": "item", "protocol": "host/status-item@1", "requests": [], "action": { "kind": "action", "id": "cache/restart" } }],
       "bindings": [{ "offer": "cost", "target": "host/status-bar" }]
     }
   },

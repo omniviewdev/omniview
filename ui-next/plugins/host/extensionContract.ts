@@ -1,4 +1,4 @@
-import { decodeExtensionManifest, extensionOfferRole, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
+import { decodeExtensionManifest, extensionOfferRole, offerExports, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
 
 export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
@@ -80,14 +80,14 @@ function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
   return { key: JSON.stringify([definition.protocol, definition.kind, pairs(definition.fields), optional, schema, read]), fields: definition.fields, optional };
 }
 
-/** The offers whose code is the `features` module: sections, information menus and commands. */
+/** What the `features` module exports: the code of sections, information menus, commands and items (an item's `watch`, and its command when it carries one). */
 export function featureExports(manifest: ExtensionManifest): string[] {
-  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'features').map(offer => offer.id).sort();
+  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'features').flatMap(offer => offerExports(offer)).sort();
 }
 
 /** The offers whose code is the `views` module. */
 export function viewExports(manifest: ExtensionManifest): string[] {
-  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'views').map(offer => offer.id).sort();
+  return manifest.offers.filter(offer => extensionOfferRole(offer) === 'views').flatMap(offer => offerExports(offer)).sort();
 }
 
 /** Never opens an asset. The role modules are read, and checked against these names, only when a binding is selected. */

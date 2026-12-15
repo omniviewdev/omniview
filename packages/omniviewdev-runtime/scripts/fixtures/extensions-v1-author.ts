@@ -2,7 +2,7 @@
 import {
   defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer, hostPoints,
   menuOutlet, outlet, tabOutlet,
-  type CommandContextV1, type CommandResultV1, type ItemV1, type ItemWatchV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
+  type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
 import type { PLACEMENTS, PlacementOf } from '../../src/ui/extensions/placements.js';
 
@@ -67,7 +67,14 @@ const costItem = defineItemOffer(hostPoints.statusBar, {
   label: 'Cost', requests: ['plugin', 'connection'], when: [{ field: 'plugin', equals: 'aws' }], order: 20, action: { kind: 'info' },
 });
 const alertItem = defineItemOffer(hostPoints.topBar, { label: 'Alerts', requests: [] });
-const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem } });
+// An item may carry a command, with the question the host asks first when it declares one: its code is exported under the id of the offer and the word Command.
+const sweepItem = defineItemOffer(hostPoints.statusBar, {
+  label: 'Sweep', requests: ['connection'], action: { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep', destructive: true } },
+});
+const purgeItem = defineItemOffer(hostPoints.topBar, { label: 'Purge', requests: [], action: { kind: 'command' } });
+const plugin = definePlugin({
+  id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem },
+});
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
 const onTag = { field: 'tags', includes: 'on' } as const;
 const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
@@ -120,6 +127,9 @@ export type ContractChecks = [
   Assert<Same<Peer['cost-item']['targets'][0]['when'][0], { readonly field: 'plugin'; readonly equals: 'aws' }>>,
   Assert<Same<Peer['alert-item']['targets'], readonly [typeof hostPoints.topBar]>>,
   Assert<Same<Peer['cost-item']['protocol'], typeof hostPoints.statusBar.protocol>>,
+  Assert<Same<OfferInput<Peer['sweep-item']>, { readonly connection?: string }>>,
+  Assert<Same<ItemCommandV1<Peer['sweep-item']>, (input: { readonly connection?: string }, context: CommandContextV1) => Promise<CommandResultV1>>>,
+  Assert<Same<Peer['sweep-item']['action']['kind'], 'command'>>,
 ];
 
 // Whether the protocol of a point may declare a read is the catalogue's to say, placement by placement (`read`): the builder takes a point whose protocol declares one at exactly the view placements that have it, whichever they are.
@@ -144,6 +154,19 @@ export const costWatch: ItemWatchV1<Peer['cost-item']> = (input, emit) => {
 };
 export const alertWatch: ItemWatchV1<Peer['alert-item']> = (_input, emit) => {
   emit({ icon: 'bell', tip: 'Alerts', count: 3 });
+};
+// The command of an item takes the host's context, as a menu's does, and answers its outcome.
+export const sweepCommand: ItemCommandV1<Peer['sweep-item']> = async (input, context) => {
+  context.openPage('settings', { connection: input.connection ?? '' });
+  return { ok: true, message: 'Swept.' };
+};
+export const purgeCommand: ItemCommandV1<Peer['purge-item']> = async () => ({ ok: false, reason: 'Nothing to purge.' });
+// @ts-expect-error The command of an item answers an outcome: ok is a boolean.
+export const wrongOutcome: ItemCommandV1<Peer['sweep-item']> = async () => ({ ok: 'yes' });
+// @ts-expect-error The command of an item is not its watch: it is given the host's context, not the means to emit a value.
+export const watchAsCommand: ItemCommandV1<Peer['sweep-item']> = async (_input, emit: (value: ItemV1) => void) => {
+  emit({ text: 'Swept' });
+  return { ok: true };
 };
 export function presentation({ related: answer }: ViewProps<Peer['related']>) {
   if (answer.state === 'ready') return answer.rows.map((row) => row.name);
@@ -200,8 +223,12 @@ defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin', 'plu
 defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'connection', equals: 'west' }] });
 // @ts-expect-error A string fact is tested with equals, never with includes.
 defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'plugin', includes: 'aws' }] });
-// @ts-expect-error The status bar takes the actions the catalogue lists for it, and a command is not one.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'command' } });
+// @ts-expect-error The status bar takes the actions the catalogue lists for it, and a backend action, which needs a target an item has not, is not one.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'action', id: 'cache/restart' } });
+// @ts-expect-error The question of a command is declared whole: its title, its body and its verb.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'command', confirm: { title: 'Sweep' } } });
+// @ts-expect-error Only a command asks a question: information has no confirm.
+defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], action: { kind: 'info', confirm: { title: 'Sweep', body: 'Everything it holds is lost.', verb: 'Sweep' } } });
 // @ts-expect-error The order hint is a number.
 defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], order: 'first' });
 // @ts-expect-error An item offer has no targets of its own: the host point is its target.

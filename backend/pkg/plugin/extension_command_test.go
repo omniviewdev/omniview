@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -109,6 +110,125 @@ func TestResolveExtensionCommandResolvesOnlyAtThePlacementsThatTakeACommand(t *t
 			pm, request := commandPluginFixtureOwnedBy(t, owner)
 			_, ok := pm.ResolveExtensionCommand(request)
 			require.Equal(t, probe.takes, ok)
+		})
+	}
+}
+
+// hostCommandPlugin installs a contributor whose one offer is an item at a point the host declares, with a command that asks first, and answers the request that chooses it. The manager's own
+// context is the owner's life, as the host's start gives it. `change` is what a test changes of the offer.
+func hostCommandPlugin(t *testing.T, entry extplace.Entry, change func(offer map[string]any)) (*pluginManager, actions.CommandRequest, context.CancelFunc) {
+	t.Helper()
+	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
+	offer := map[string]any{
+		"id": "sweep", "label": "Sweep", "kind": entry.Kind, "protocol": entry.HostPoint.Protocol, "requests": []string{"connection"},
+		"action": map[string]any{"kind": "command", "confirm": map[string]any{"title": "Sweep the cache", "body": "Everything the peer cached is lost.", "verb": "Sweep", "destructive": true}},
+	}
+	if change != nil {
+		change(offer)
+	}
+	point := extplace.HostOwner + "/" + entry.HostPoint.ID
+	manifest, err := json.Marshal(map[string]any{"schemaVersion": 1, "id": "peer", "points": []any{}, "offers": []any{offer}, "bindings": []any{map[string]any{"offer": "sweep", "target": point}}})
+	require.NoError(t, err)
+	pm := newTestManager(t)
+	life, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	pm.ctx = life
+	_, err = pm.InstallPluginFromPath(extensionPackage(t, "peer", string(manifest)))
+	require.NoError(t, err)
+	return pm, actions.CommandRequest{
+		Point: point, Offer: "peer/sweep", OwnerGeneration: extplace.HostGeneration, ContributorGeneration: extensionGeneration(t, pm, "peer"),
+		Target: actions.CommandTarget{Subject: extplace.HostOwner, ScopeKey: entry.Placement, Connection: "west"},
+		Input:  map[string]json.RawMessage{"connection": json.RawMessage(`"west"`)},
+	}, cancel
+}
+
+// A point the host declares has no manifest of an owner: the catalogue is its definition, the build of the catalogue is its generation and the manager's own life is the owner's. Every point the catalogue gives
+// the host is tried, and a command resolves exactly where the catalogue lists the command action.
+func TestResolveExtensionCommandResolvesAnItemAtEachPointOfTheHost(t *testing.T) {
+	tried := 0
+	for _, entry := range extplace.All() {
+		if entry.HostPoint == nil {
+			continue
+		}
+		t.Run(entry.Placement, func(t *testing.T) {
+			pm, request, cancel := hostCommandPlugin(t, entry, nil)
+			contract, ok := pm.ResolveExtensionCommand(request)
+			require.Equal(t, entry.Takes(extplace.ActionCommand), ok)
+			if !ok {
+				return
+			}
+			tried++
+			require.Equal(t, "Sweep the cache", contract.Title)
+			require.Equal(t, "Everything the peer cached is lost.", contract.Body)
+			require.Equal(t, "Sweep", contract.Verb)
+			require.Equal(t, "Sweep", contract.Label)
+			require.True(t, contract.Destructive)
+			require.Equal(t, sha256.Sum256([]byte(extplace.HostGeneration)), contract.ManifestDigest[0], "a question confirmed for one build of the catalogue is not for another")
+			require.NotEqual(t, [sha256.Size]byte{}, contract.ManifestDigest[1])
+			require.NoError(t, contract.ContributorLife.Err())
+			require.NoError(t, contract.OwnerLife.Err())
+			cancel()
+			require.ErrorIs(t, contract.OwnerLife.Err(), context.Canceled, "the owner of a point the host declares lives as long as the plugin manager")
+			require.NoError(t, contract.ContributorLife.Err())
+		})
+	}
+	require.NotZero(t, tried, "no point of the host takes a command: the loop would pass for any gate")
+}
+
+func TestResolveExtensionCommandRefusesAnItemOfTheHostThatDoesNotMatchTheCatalogue(t *testing.T) {
+	entry, ok := extplace.Lookup(extplace.PlacementStatusBar)
+	require.True(t, ok)
+	other, ok := extplace.Lookup(extplace.PlacementTopBar)
+	require.True(t, ok)
+	pm, request, _ := hostCommandPlugin(t, entry, nil)
+	_, ok = pm.ResolveExtensionCommand(request)
+	require.True(t, ok)
+	for _, test := range []struct {
+		name   string
+		change func(*actions.CommandRequest)
+	}{
+		{name: "another build of the catalogue", change: func(req *actions.CommandRequest) { req.OwnerGeneration = extplace.HostGeneration + "0" }},
+		{name: "the generation of a plugin", change: func(req *actions.CommandRequest) { req.OwnerGeneration = req.ContributorGeneration }},
+		{name: "a point the host does not declare", change: func(req *actions.CommandRequest) { req.Point = "host/side-bar" }},
+		{name: "another point of the host, which the offer is not bound to", change: func(req *actions.CommandRequest) { req.Point = extplace.HostOwner + "/" + other.HostPoint.ID }},
+		{name: "a plugin that is not installed", change: func(req *actions.CommandRequest) { req.Offer = "absent/sweep" }},
+		{name: "wrong contributor generation", change: func(req *actions.CommandRequest) { req.ContributorGeneration = req.OwnerGeneration }},
+		{name: "a fact the offer did not ask for", change: func(req *actions.CommandRequest) { req.Input["plugin"] = json.RawMessage(`"aws"`) }},
+		{name: "a fact of the wrong type", change: func(req *actions.CommandRequest) { req.Input["connection"] = json.RawMessage(`7`) }},
+		{name: "a fact the point does not have", change: func(req *actions.CommandRequest) { req.Input["uid"] = json.RawMessage(`"x"`) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			probe := request
+			probe.Input = map[string]json.RawMessage{"connection": request.Input["connection"]}
+			test.change(&probe)
+			_, current := pm.ResolveExtensionCommand(probe)
+			require.False(t, current)
+		})
+	}
+	// The manager has no life of its own until it starts: nothing is asked before.
+	pm.ctx = nil
+	_, ok = pm.ResolveExtensionCommand(request)
+	require.False(t, ok)
+}
+
+func TestResolveExtensionCommandRefusesAnItemOfTheHostThatIsNotTheOfferTheHostPublishes(t *testing.T) {
+	entry, ok := extplace.Lookup(extplace.PlacementStatusBar)
+	require.True(t, ok)
+	other, ok := extplace.Lookup(extplace.PlacementTopBar)
+	require.True(t, ok)
+	for name, change := range map[string]func(map[string]any){
+		"no question to ask":           func(offer map[string]any) { offer["action"] = map[string]any{"kind": "command"} },
+		"a protocol of another point":  func(offer map[string]any) { offer["protocol"] = other.HostPoint.Protocol },
+		"facts of its own":             func(offer map[string]any) { offer["fields"] = map[string]string{"connection": "string"} },
+		"optional facts of its own":    func(offer map[string]any) { offer["optional"] = []string{"connection"} },
+		"a label that is blank":        func(offer map[string]any) { offer["label"] = " " },
+		"a schema of its own":          func(offer map[string]any) { offer["schema"] = map[string]string{"label": "string", "value": "string"} },
+		"a kind that is not the point": func(offer map[string]any) { offer["kind"] = extplace.KindMenu },
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm, request, _ := hostCommandPlugin(t, entry, change)
+			_, resolved := pm.ResolveExtensionCommand(request)
+			require.False(t, resolved)
 		})
 	}
 }

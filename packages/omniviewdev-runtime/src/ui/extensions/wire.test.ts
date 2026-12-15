@@ -2,8 +2,8 @@ import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { OFFER_ORDER, PLACEMENTS } from './placements.js';
-import { decodeExtensionManifest } from './wire.js';
+import { OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from './placements.js';
+import { commandExportOf, decodeExtensionManifest, offerExports } from './wire.js';
 
 const locator = { package: '@owner/points', version: '2.0.0-rc.1+build.003', export: 'inspectTab' };
 const factDefinition = { kind: 'section', protocol: 'owner/fact@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } };
@@ -551,6 +551,51 @@ describe('where the catalogue lets a point declare a read', () => {
 
   it.each(viewPlacements)('decodes the same point at $placement when it declares no read', ({ placement }) => {
     expect(decode({ points: [{ ...tab, placement, read: undefined }] }).points[0]?.placement).toBe(placement);
+  });
+});
+
+// What a role module exports for an offer is one rule that the packager, the host and this decoder share: an offer is exported under its id, and an item whose action is a command has a second export for it, which no other offer may be named.
+describe('what an offer exports', () => {
+  const asking = { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep' };
+  const itemAt = (placement: (typeof PLACEMENTS_BY_KIND.item)[number], id: string, extra: Record<string, unknown> = {}) => (
+    { id, label: id, kind: 'item', protocol: PLACEMENTS[placement].hostPoint.protocol, requests: [], ...extra });
+  const targetAt = (placement: (typeof PLACEMENTS_BY_KIND.item)[number]) => `host/${PLACEMENTS[placement].hostPoint.id}`;
+
+  it.each(PLACEMENTS_BY_KIND.item)('are the id of an item at %s, and the id and the name of its command for an item whose action is a command, and no other', (placement) => {
+    const offers = [itemAt(placement, 'plain'), itemAt(placement, 'told', { action: { kind: 'info' } }), itemAt(placement, 'runs', { action: { kind: 'command' } }), itemAt(placement, 'asks', { action: { kind: 'command', confirm: asking } })];
+    const decoded = decode({ offers, bindings: offers.map(({ id }) => ({ offer: id, target: targetAt(placement) })) }).offers;
+    expect(decoded.map((offer) => offerExports(offer))).toEqual([['plain'], ['told'], ['runs', 'runsCommand'], ['asks', 'asksCommand']]);
+    expect(decoded.map((offer) => commandExportOf(offer))).toEqual([undefined, undefined, 'runsCommand', 'asksCommand']);
+  });
+
+  it('are the id alone for a menu offer, whose one export is its command, for a card and for a view', () => {
+    const command = { ...menu, id: 'run', label: 'Run', requests: [], action: { kind: 'command' } };
+    const info = { ...menu, id: 'note', label: 'Note', requests: [], action: { kind: 'info' } };
+    const decoded = decode({
+      points: [tab, menuPoint, factPoint], offers: [command, info, factOffer, inspect],
+      bindings: [{ offer: 'run', target: 'owner/tools' }, { offer: 'note', target: 'owner/tools' }, { offer: 'fact', target: 'owner/fact' }, tabEdge],
+    });
+    expect(decoded.offers.map((offer) => [offer.id, offerExports(offer), commandExportOf(offer)])).toEqual([
+      ['run', ['run'], 'run'], ['note', ['note'], undefined], ['fact', ['fact'], undefined], ['inspect', ['inspect'], undefined],
+    ]);
+  });
+
+  // The two exports of an item are one set of names with the other offers' ids: the sentence names the offer that has the id and the offer whose command it would be exported for, whatever kind the first is.
+  it.each(PLACEMENTS_BY_KIND.item)('refuses an offer whose id is the name the command of an item at %s is exported under, naming both, whatever it is', (placement) => {
+    const sweep = itemAt(placement, 'sweep', { action: { kind: 'command' } });
+    const refused = 'Extension manifest id of offer "sweepCommand": expected an id that is not the export of the command of offer "sweep"';
+    const other = PLACEMENTS_BY_KIND.item.find((candidate) => candidate !== placement) ?? placement;
+    const rivals = [
+      { points: [], offers: [sweep, itemAt(other, 'sweepCommand')], bindings: [{ offer: 'sweep', target: targetAt(placement) }, { offer: 'sweepCommand', target: targetAt(other) }] },
+      { points: [factPoint], offers: [sweep, { ...factOffer, id: 'sweepCommand' }], bindings: [{ offer: 'sweep', target: targetAt(placement) }, { offer: 'sweepCommand', target: 'owner/fact' }] },
+    ];
+    for (const rival of rivals) {
+      expect(() => decode(rival), JSON.stringify(rival.offers.map(({ kind }) => kind))).toThrow(refused);
+    }
+
+    // An item that carries no command has no such export: its neighbour may have any id.
+    const told = itemAt(placement, 'sweep', { action: { kind: 'info' } });
+    expect(decode({ offers: [told, itemAt(other, 'sweepCommand')], bindings: [{ offer: 'sweep', target: targetAt(placement) }, { offer: 'sweepCommand', target: targetAt(other) }] }).offers).toHaveLength(2);
   });
 });
 

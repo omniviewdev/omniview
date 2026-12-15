@@ -164,7 +164,7 @@ export async function evaluateExtensionFeature(
   }, EXTENSION_DEADLINE_MS);
 
   async function evaluate() {
-    const call = await loadExtensionFeature(authority, demand, work.signal);
+    const call = await loadExtensionFeature(authority, demand, declaration.id, work.signal);
     check();
     // A sibling may have timed out while this caller was queued or sharing the role load.
     if (timedOut.has(binding.featureExports)) {
