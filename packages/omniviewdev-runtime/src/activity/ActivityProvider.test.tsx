@@ -243,6 +243,21 @@ describe('shared activity presentation', () => {
       .toBe('Agent · Session 1234abcd');
   });
 
+  it('names the agent alone when the host leaves its session out, as it does for a window that is not its own', async () => {
+    records = [
+      { ...record('Left out', true), actor: { kind: 'agent' } },
+      { ...record('Empty', true), actor: { kind: 'agent', sessionLabel: '' } },
+    ];
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    const center = within(await screen.findByRole('region', { name: 'Notifications' }));
+
+    for (const title of ['Left out', 'Empty']) {
+      const note = within(await center.findByRole('article', { name: title })).getByRole('note', { name: 'Started by Agent' });
+      expect(note.textContent, 'no separator and no word of a session that is not told').toBe('Agent');
+    }
+  });
+
   it('shows a denied action as terminal and needing attention, not as active work', async () => {
     const item = record('Replace disk', true);
     records = [{

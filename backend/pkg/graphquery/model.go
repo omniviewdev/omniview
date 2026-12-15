@@ -210,6 +210,8 @@ type HistoryResult struct {
 
 // ActionRun describes a run only in relation to the requested incarnation.
 type ActionRun struct {
+	// RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
+	// other caller a keyed digest of it that is the same for the same run in every read, and that names no record. It is never a key to look the run up by.
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`

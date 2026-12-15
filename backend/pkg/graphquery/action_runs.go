@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"hash"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -14,15 +15,17 @@ type Detail int
 
 // The details of an action run.
 const (
-	// DetailTrimmed lists the same runs with an empty session label and an empty parameter hash.
+	// DetailTrimmed lists the same runs with an empty session label and an empty parameter hash, and with the identifier of each run replaced by a name of the hub's:
+	// a keyed digest of it, which is the same for the same run in every read of the process and which nothing else of the host shows. The identifier of a run is the
+	// identifier of the record the host keeps of it in its activity list, which says who made the run: a caller that is shown the one must not be able to join it to the other.
 	DetailTrimmed Detail = iota
-	// DetailFull lists the runs with their session label and their parameter hash.
+	// DetailFull lists the runs as they were recorded: with their identifier, their session label and their parameter hash.
 	DetailFull
 )
 
 // ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
 // required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
-// ran, ends the read without an answer.
+// ran, ends the read without an answer. The cursor of a page is the hub's, sealed for the caller and the request it continues.
 func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail) (ActionRunsResult, error) {
 	if err := validateActionRuns(request); err != nil {
 		return ActionRunsResult{}, err
@@ -32,9 +35,13 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 		return ActionRunsResult{}, err
 	}
 	reference := *request.Target.Reference
+	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).text(string(request.From), string(request.To)))
+	if err != nil {
+		return ActionRunsResult{}, err
+	}
 	query := graphhistory.ActionRunsQuery{
 		Node: subject(c.reach.Environment, reference), Incarnation: *reference.Incarnation, Allow: c.reach.Allow,
-		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: request.Cursor,
+		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor,
 	}
 	if err = query.Validate(); err != nil {
 		return ActionRunsResult{}, c.words(ctx, err)
@@ -48,7 +55,7 @@ func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, re
 	if err != nil {
 		return ActionRunsResult{}, c.words(ctx, err)
 	}
-	result, err := projectRuns(out, query, c.target.PluginID, detail)
+	result, err := c.projectRuns(out, query, detail)
 	if err != nil {
 		return ActionRunsResult{}, err
 	}
@@ -94,16 +101,21 @@ func (c *call) stillReachable(ctx context.Context, environment graphhistory.Envi
 }
 
 // projectRuns checks a page of runs against the query and names each run in relation to the incarnation that was asked about: the link of the run that matches
-// it, and the explicit receipt of an affected resource in preference to the requested target when both match.
-func projectRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, pluginID string, detail Detail) (ActionRunsResult, error) {
+// it, and the explicit receipt of an affected resource in preference to the requested target when both match. What a caller that is not shown the whole of a run is
+// told of it is decided here, for the page, and nowhere else.
+func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
 	invalid := resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
 	if err := out.Validate(query); err != nil {
 		return ActionRunsResult{}, invalid
 	}
+	var names hash.Hash
+	if detail != DetailFull {
+		names = c.hub.rows.mac()
+	}
 	runs := make([]ActionRun, len(out.Runs))
 	for i := range out.Runs {
 		run := &out.Runs[i]
-		if run.PluginID != pluginID {
+		if run.PluginID != c.target.PluginID {
 			return ActionRunsResult{}, invalid
 		}
 		link := &run.Links[0]
@@ -113,12 +125,18 @@ func projectRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRun
 			}
 		}
 		runs[i] = ActionRun{
-			RunID: run.RunID, ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "",
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "",
 			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete,
 		}
 		if detail == DetailFull {
-			runs[i].SessionLabel, runs[i].ParamsHash = run.SessionLabel, run.ParamsHash
+			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+		} else {
+			runs[i].RunID = rowKeyOf(names, run.RunID)
 		}
 	}
-	return ActionRunsResult{Runs: runs, Next: out.Next}, nil
+	next, err := c.sealed(out.Next)
+	if err != nil {
+		return ActionRunsResult{}, err
+	}
+	return ActionRunsResult{Runs: runs, Next: next}, nil
 }

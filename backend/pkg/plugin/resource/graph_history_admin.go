@@ -35,7 +35,9 @@ type graphHistoryStore interface {
 // the same words for what failed.
 type GraphHistoryAdminService struct {
 	*GraphHistoryAdmission
-	hub           *graphquery.Hub
+	hub *graphquery.Hub
+	// presence is the host's own question of the history, which this service alone asks: it is no read for a caller and is handed to nothing that reads for a window.
+	presence      *graphquery.Presence
 	store         graphHistoryStore
 	activity      GraphHistoryActivity
 	maintenance   graphHistoryMaintenance
@@ -44,13 +46,14 @@ type GraphHistoryAdminService struct {
 }
 
 // NewGraphHistoryAdminService returns the service over the admission it shares with the service that reads the
-// graph, and the hub that tells it whether the history can be used. The activity, which may be nil, shows the long work of
-// the history in the host's activity list.
+// graph, the hub that tells it whether the history can be used, and the host's own question of the history ([graphquery.Presence]), which no service that reads for a
+// window is given. The activity, which may be nil, shows the long work of the history in the host's activity list.
 func NewGraphHistoryAdminService(
-	admission *GraphHistoryAdmission, hub *graphquery.Hub, store graphHistoryStore, activity GraphHistoryActivity, options ...GraphHistoryAdminOption,
+	admission *GraphHistoryAdmission, hub *graphquery.Hub, presence *graphquery.Presence, store graphHistoryStore, activity GraphHistoryActivity,
+	options ...GraphHistoryAdminOption,
 ) *GraphHistoryAdminService {
 	service := &GraphHistoryAdminService{
-		GraphHistoryAdmission: admission, hub: hub, store: store, activity: activity,
+		GraphHistoryAdmission: admission, hub: hub, presence: presence, store: store, activity: activity,
 		maintenance:   graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil, wake: make(chan struct{}, 1)},
 		redactTimeout: graphHistoryRedactTimeout, diskFree: nil,
 	}

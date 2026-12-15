@@ -51,5 +51,5 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	} {
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, readErr), name)
 	}
-	require.NoError(t, NewGraphHistoryAdminService(admission, hub, backend, nil).ServiceShutdown(), "shutting down a history that is not there is nothing to do")
+	require.NoError(t, NewGraphHistoryAdminService(admission, hub, graphquery.NewPresence(backend), backend, nil).ServiceShutdown(), "shutting down a history that is not there is nothing to do")
 }

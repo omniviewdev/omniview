@@ -129,6 +129,38 @@ func (u Unit) Within(environment Environment, allow []Population) bool {
 	return false
 }
 
+// AllowSet is an allow list laid out for a read that asks it about every resource of an answer. It says what [Population.Covers] and [Unit.Within] say of the list, in the
+// time of one lookup however many populations the list holds, where those read the list through for each question. It is made once for a read, and the zero value holds nothing.
+type AllowSet struct {
+	held map[Population]struct{}
+}
+
+// NewAllowSet lays out an allow list.
+func NewAllowSet(allow []Population) AllowSet {
+	held := make(map[Population]struct{}, len(allow))
+	for _, population := range allow {
+		held[population] = struct{}{}
+	}
+	return AllowSet{held: held}
+}
+
+// Within is [Unit.Within] of the list the set was made from: an entry of the environment and type with the same scope, or with every scope.
+func (s AllowSet) Within(environment Environment, unit Unit) bool {
+	if _, every := s.held[Population{Environment: environment, Type: unit.Type, Scope: ""}]; every {
+		return true
+	}
+	if unit.Scope == "" {
+		return false
+	}
+	_, scoped := s.held[Population{Environment: environment, Type: unit.Type, Scope: unit.Scope}]
+	return scoped
+}
+
+// Covers is [Population.Covers] of a population of the list the set was made from: it holds the resource when an entry has its environment and type, and its scope or every scope.
+func (s AllowSet) Covers(ref Ref) bool {
+	return s.Within(ref.Environment, Unit{Type: ref.Type, Scope: ref.Scope})
+}
+
 // ValidateUnits refuses a list of units that a coverage read may not use: more than MaxCoverageUnits, a unit with no
 // type, or text that is too long or not valid. An empty list is valid: it asks to discover.
 func ValidateUnits(units []Unit) error {

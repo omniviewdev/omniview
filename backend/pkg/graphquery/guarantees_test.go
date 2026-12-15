@@ -138,10 +138,14 @@ func TestLimits(t *testing.T) {
 		"catalog":       {MaxCatalogEntries, graphhistory.MaxCatalogEntries},
 		"allow":         {MaxAllow, graphhistory.MaxAllow},
 		"text":          {MaxText, graphhistory.MaxNameBytes},
-		"cursor":        {MaxCursorBytes, graphhistory.MaxCursorBytes},
 	} {
 		assert.Equal(t, pair[1], pair[0], name)
 	}
+	// The cursor is the one bound that is not the seam's own: a window is given the seam's longest cursor sealed, with the nonce and the tag of the cipher the hub seals it
+	// with, in base 64 without padding.
+	assert.Equal(t, sealedNonceBytes, newCursors().aead.NonceSize())
+	assert.Equal(t, sealedTagBytes, newCursors().aead.Overhead())
+	assert.Equal(t, MaxCursorBytes, cursorEncoding.EncodedLen(sealedNonceBytes+graphhistory.MaxCursorBytes+sealedTagBytes))
 	assert.Equal(t, 10_000, MaxRelated)
 	assert.Equal(t, 1_000, DefaultRelated)
 	assert.Less(t, DefaultRelated, MaxRelated)

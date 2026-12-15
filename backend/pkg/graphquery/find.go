@@ -15,7 +15,8 @@ import (
 // of an instant says whether it still exists now. A find that asks for the removed resources also returns those that did not exist at the instant and had existed
 // before it, each as its last state, with the instant that state ended. Every resource of the answer is admitted again for the caller before it is returned, and
 // the answer is held to what was asked: a resource of another type or scope, or whose name does not begin with the prefix, or a removal that does not fit the
-// request, fails the whole call.
+// request, fails the whole call. The cursor of a page is the hub's: it is sealed for the caller and for the request it continues, and a cursor that this hub did not
+// give for this caller and this request is refused as invalid.
 func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest) (Matches, error) {
 	unit, err := validateFind(request)
 	if err != nil {
@@ -28,10 +29,14 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if !reaches(c.reach, unit) {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
+	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved))
+	if err != nil {
+		return Matches{}, err
+	}
 	asked := graphhistory.FindQuery{
 		Environment: c.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
 		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At),
-		Limit: request.Limit, Cursor: request.Cursor, Allow: c.reach.Allow, IncludeRemoved: request.IncludeRemoved,
+		Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow, IncludeRemoved: request.IncludeRemoved,
 	}
 	out, err := h.reader.Find(ctx, asked)
 	if err != nil {

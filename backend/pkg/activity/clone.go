@@ -62,7 +62,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	}
 	if actor := stored.Actor; actor != nil {
 		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
-		if actor.Kind == actorAgent {
+		// The label of a session is shown to a person at a window of the host, and to no other viewer: with an action run's own identifier it is what links an
+		// agent session to the resource it acted on, and a window that is not the host's is shown the runs of actions without it.
+		if actor.Kind == actorAgent && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
 			out.Actor.SessionLabel = actor.SessionID[:8]
 		}
 	}

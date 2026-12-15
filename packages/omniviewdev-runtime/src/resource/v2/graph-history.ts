@@ -282,6 +282,7 @@ export type GraphHistoryRequest = {
 
 /** One terminal action run, described only in relation to the requested resource incarnation. */
 export type GraphActionRun = {
+  /** Names the run as a row of a list: the identifier of the host's record of it for an authenticated window of the host, and for every other caller a keyed digest of that, the same for the same run in every read. Never a key to look the run up by. */
   readonly runID: string;
   readonly actionID: string;
   readonly actorKind: 'person' | 'agent';

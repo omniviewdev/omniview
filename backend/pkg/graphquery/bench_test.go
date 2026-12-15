@@ -331,6 +331,37 @@ func BenchmarkGraphRead(b *testing.B) {
 	b.Run("Changes", e.benchChanges)
 	b.Run("Statement", e.benchStatement)
 	b.Run("ActionRuns", e.benchActionRuns)
+	b.Run("Wide", e.benchWide)
+}
+
+// widened is the estate as read by a caller whose reach holds width populations: the ones of the dataset, behind a type that holds nothing for each of the others, as the types of a
+// connection that observes a great many of them are listed. The seam reads the same resources for it, and the hub names the same ones; what differs is how many populations each is told of.
+func (e *estate) widened(tb testing.TB, width int) *estate {
+	tb.Helper()
+	wide := *e
+	wide.allow = make([]graphhistory.Population, 0, width)
+	for i := 0; len(wide.allow) < width-len(e.allow); i++ {
+		wide.allow = append(wide.allow, graphhistory.Population{Environment: e.env, Type: fmt.Sprintf("kind-%04d", i), Scope: ""})
+	}
+	wide.allow = append(wide.allow, e.allow...)
+	info, err := e.ref.Info(context.Background())
+	require.NoError(tb, err)
+	f := &fixture{env: e.env, allow: wide.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
+	wide.hub = New(Config{
+		Reader: fixedInfo{Reader: e.ref, info: info}, Reach: f.reachFunc, Admit: func(context.Context, string, Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+	})
+	return &wide
+}
+
+// benchWide reads the dataset as a caller with the widest reach reads it: one with graphhistory.MaxAllow populations, the width the plan gives a reach. It reads the neighbourhood of the
+// busiest node, a find of the pods and the statement of the relationships, which name a resource, or a reference, for every one of a few hundred answers.
+func (e *estate) benchWide(b *testing.B) {
+	wide := e.widened(b, graphhistory.MaxAllow)
+	b.Run("Neighbourhood", func(b *testing.B) { wide.hood(b, "now/depth=2", "", 2, 2) })
+	b.Run("Find", func(b *testing.B) { wide.find(b, "live", false) })
+	b.Run("Statement", func(b *testing.B) {
+		wide.statement(b, "relationships", "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+	})
 }
 
 func (e *estate) benchHistory(b *testing.B) {
@@ -352,49 +383,52 @@ func (e *estate) benchHistory(b *testing.B) {
 }
 
 func (e *estate) benchNeighbourhood(b *testing.B) {
-	hood := func(name string, at graphhistory.Instant, up, down int) {
-		b.Run(name, func(b *testing.B) {
-			both(b, func() {
-				result, err := e.ref.Neighbourhood(context.Background(), graphhistory.NeighbourhoodQuery{
-					Root: e.node, At: at, Up: up, Down: down, Relationships: nil, MaxNodes: 0, Allow: e.allow,
-				})
-				if err != nil || len(result.Nodes) < 2 {
-					b.Fatalf("the neighbourhood of the busiest node holds %d nodes: %v", len(result.Nodes), err)
-				}
-			}, func() {
-				result, err := e.hub.Neighbourhood(e.ctx, e.principal, NeighbourhoodRequest{Target: e.resource(e.node, ""), At: Instant(at), Up: up, Down: down, Relationships: nil, MaxNodes: 0})
-				if err != nil || len(result.Nodes) < 2 {
-					b.Fatalf("the neighbourhood of the busiest node holds %d nodes: %v", len(result.Nodes), err)
-				}
+	e.hood(b, "now/depth=1", "", 1, 1)
+	e.hood(b, "now/depth=2", "", 2, 2)
+	e.hood(b, "at-7d/depth=2", e.weekAgo, 2, 2)
+}
+
+// hood reads the neighbourhood of the busiest node as of an instant, from the seam and through the hub.
+func (e *estate) hood(b *testing.B, name string, at graphhistory.Instant, up, down int) {
+	b.Run(name, func(b *testing.B) {
+		both(b, func() {
+			result, err := e.ref.Neighbourhood(context.Background(), graphhistory.NeighbourhoodQuery{
+				Root: e.node, At: at, Up: up, Down: down, Relationships: nil, MaxNodes: 0, Allow: e.allow,
 			})
+			if err != nil || len(result.Nodes) < 2 {
+				b.Fatalf("the neighbourhood of the busiest node holds %d nodes: %v", len(result.Nodes), err)
+			}
+		}, func() {
+			result, err := e.hub.Neighbourhood(e.ctx, e.principal, NeighbourhoodRequest{Target: e.resource(e.node, ""), At: Instant(at), Up: up, Down: down, Relationships: nil, MaxNodes: 0})
+			if err != nil || len(result.Nodes) < 2 {
+				b.Fatalf("the neighbourhood of the busiest node holds %d nodes: %v", len(result.Nodes), err)
+			}
 		})
-	}
-	hood("now/depth=1", "", 1, 1)
-	hood("now/depth=2", "", 2, 2)
-	hood("at-7d/depth=2", e.weekAgo, 2, 2)
+	})
 }
 
 func (e *estate) benchFind(b *testing.B) {
-	for _, leaf := range []struct {
-		name    string
-		removed bool
-	}{{"live", false}, {"with-removed", true}} {
-		b.Run(leaf.name, func(b *testing.B) {
-			both(b, func() {
-				page, err := e.ref.Find(context.Background(), graphhistory.FindQuery{
-					Environment: e.env, Type: "pods", Scope: "", Prefix: "pod-0", At: "", Limit: 0, Cursor: "", Allow: e.allow, IncludeRemoved: leaf.removed,
-				})
-				if err != nil || len(page.Matches) != graphhistory.DefaultFindResults || page.Next == "" {
-					b.Fatalf("a find of pods holds %d matches, and more: %v", len(page.Matches), err)
-				}
-			}, func() {
-				page, err := e.hub.Find(e.ctx, e.principal, FindRequest{Target: e.connection(), Type: "pods", Scope: nil, Prefix: "pod-0", At: "", Limit: 0, Cursor: "", IncludeRemoved: leaf.removed})
-				if err != nil || len(page.Matches) != graphhistory.DefaultFindResults || page.Next == "" {
-					b.Fatalf("a find of pods holds %d matches, and more: %v", len(page.Matches), err)
-				}
+	e.find(b, "live", false)
+	e.find(b, "with-removed", true)
+}
+
+// find reads the first page of the pods whose name begins with pod-0, from the seam and through the hub.
+func (e *estate) find(b *testing.B, name string, removed bool) {
+	b.Run(name, func(b *testing.B) {
+		both(b, func() {
+			page, err := e.ref.Find(context.Background(), graphhistory.FindQuery{
+				Environment: e.env, Type: "pods", Scope: "", Prefix: "pod-0", At: "", Limit: 0, Cursor: "", Allow: e.allow, IncludeRemoved: removed,
 			})
+			if err != nil || len(page.Matches) != graphhistory.DefaultFindResults || page.Next == "" {
+				b.Fatalf("a find of pods holds %d matches, and more: %v", len(page.Matches), err)
+			}
+		}, func() {
+			page, err := e.hub.Find(e.ctx, e.principal, FindRequest{Target: e.connection(), Type: "pods", Scope: nil, Prefix: "pod-0", At: "", Limit: 0, Cursor: "", IncludeRemoved: removed})
+			if err != nil || len(page.Matches) != graphhistory.DefaultFindResults || page.Next == "" {
+				b.Fatalf("a find of pods holds %d matches, and more: %v", len(page.Matches), err)
+			}
 		})
-	}
+	})
 }
 
 func (e *estate) benchChanges(b *testing.B) {
@@ -426,24 +460,26 @@ func (e *estate) benchChanges(b *testing.B) {
 }
 
 func (e *estate) benchStatement(b *testing.B) {
+	e.statement(b, "names", "MATCH (p:pods {env: $env}) RETURN p.name ORDER BY p.name")
+	e.statement(b, "relationships", "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+}
+
+// statement runs a statement of the dataset, from the seam and through the hub.
+func (e *estate) statement(b *testing.B, name, text string) {
 	params := []byte(`{"env":"` + string(e.env) + `"}`)
-	statement := func(name, text string) {
-		b.Run(name, func(b *testing.B) {
-			both(b, func() {
-				result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
-				if err != nil || len(result.Envelope) == 0 {
-					b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
-				}
-			}, func() {
-				result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: params, At: "", Explain: false, MaxRows: 0})
-				if err != nil || len(result.Envelope) == 0 {
-					b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
-				}
-			})
+	b.Run(name, func(b *testing.B) {
+		both(b, func() {
+			result, err := e.ref.Statement(context.Background(), graphhistory.StatementQuery{Text: text, Params: params, At: "", Links: false, Explain: false, MaxRows: 0, Allow: e.allow})
+			if err != nil || len(result.Envelope) == 0 {
+				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
+			}
+		}, func() {
+			result, err := e.hub.Statement(e.ctx, e.principal, StatementRequest{Target: e.connection(), Text: text, Params: params, At: "", Explain: false, MaxRows: 0})
+			if err != nil || len(result.Envelope) == 0 {
+				b.Fatalf("a statement answered %d bytes: %v", len(result.Envelope), err)
+			}
 		})
-	}
-	statement("names", "MATCH (p:pods {env: $env}) RETURN p.name ORDER BY p.name")
-	statement("relationships", "MATCH (s:replicasets {env: $env})-[r]->(d) RETURN s.name, r, d.name ORDER BY s.name")
+	})
 }
 
 func (e *estate) benchActionRuns(b *testing.B) {

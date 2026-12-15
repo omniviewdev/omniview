@@ -14,15 +14,17 @@ type windowLifetime struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	current func() bool
-	// host is the marker of a window the host created itself. [ForHostWindow] sets it, and nothing else does.
-	host bool
+	// host is the realm that saw the host create the window, and the marker of a window the host created itself. [forHostWindow] sets it, and nothing else does;
+	// [WindowRealm.HostWindow] reads it, and says true only to the realm that set it, so that a realm made elsewhere cannot mark a window the services of another
+	// realm accept.
+	host *WindowRealm
 }
 
 // ForWindow issues the principal of one window of the host: a native window, or a browser page when client names it.
 // Its lifetime ends when the window's scope retires, and with a client, also when lookup stops naming the window.
 func ForWindow(lookup func(string) application.Window, client string, window application.Window) *Scope {
 	ctx, cancel := context.WithCancel(context.Background())
-	lifetime := &windowLifetime{ctx: ctx, cancel: cancel, current: nil, host: false}
+	lifetime := &windowLifetime{ctx: ctx, cancel: cancel, current: nil, host: nil}
 	if client != "" {
 		lifetime.current = func() bool { return lookup(client) == window }
 	}
@@ -31,19 +33,14 @@ func ForWindow(lookup func(string) application.Window, client string, window app
 	return scope
 }
 
-// ForHostWindow is [ForWindow] for a native window that the host created itself and that the realm saw at its creation, and it alone puts the marker
-// [Principal.HostWindow] on the principal. A browser page, a session of the audit gateway and a window the realm did not see created never carry it, whatever
-// else they are, so that what only the person's own window may do is never inferred from a caller being a window. Only [WindowRealm] calls it.
-func ForHostWindow(window application.Window) *Scope {
+// forHostWindow is [ForWindow] for a native window that the host created itself and that the realm saw at its creation, and it alone puts the realm's marker on the
+// principal. A browser page, a session of the audit gateway and a window the realm did not see created never carry it, whatever else they are, so that what only the
+// person's own window may do is never inferred from a caller being a window. Only the realm calls it, for itself, and unexported: no code outside this package can
+// mark a window.
+func forHostWindow(realm *WindowRealm, window application.Window) *Scope {
 	scope := ForWindow(nil, "", window)
-	scope.principal.window.host = true
+	scope.principal.window.host = realm
 	return scope
-}
-
-// HostWindow is true for the principal of a window the host created itself, which [ForHostWindow] issued. It is false for every other principal, including the
-// principal of every other window.
-func (p Principal) HostWindow() bool {
-	return p.kind == KindWindow && p.window != nil && p.window.host
 }
 
 // WindowLifetime is cancelled when this exact window's scope retires. Principals

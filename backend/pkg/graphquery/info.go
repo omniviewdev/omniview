@@ -2,7 +2,6 @@ package graphquery
 
 import (
 	"context"
-	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -14,6 +13,9 @@ import (
 // observes: the start of the history is told only to a connection that reaches something of it, and a connection that reaches nothing is told nothing of the
 // environment it shares. The size and the settings are those of the whole history.
 func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest) (Info, error) {
+	if err := owned(ctx, principal); err != nil {
+		return Info{}, err
+	}
 	target := Target{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	if err := ValidateTarget(target, TargetOptional); err != nil {
 		return Info{}, err
@@ -74,21 +76,4 @@ func historyStartOf(horizons []graphhistory.Horizon, environment graphhistory.En
 		}
 	}
 	return ""
-}
-
-// Holds asks whether the history holds a resource of a type of an environment, one that exists or one that was removed, as of an instant. It is the host's own
-// question, about an environment it named itself, and no caller's: it reaches no connection and shows nothing. A page with no match and a cursor is a read that
-// the bound on its work ended: it cannot rule the type out, so it counts as holding it.
-func (h *Hub) Holds(ctx context.Context, environment graphhistory.Environment, resourceType string, at graphhistory.Instant) (bool, error) {
-	result, err := h.reader.Find(ctx, graphhistory.FindQuery{
-		Environment: environment, Type: resourceType, Scope: "", Prefix: "", Name: "", Labels: nil, Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""},
-		At: at, Limit: 1, Cursor: "", Allow: []graphhistory.Population{{Environment: environment, Type: resourceType, Scope: ""}}, IncludeRemoved: true,
-	})
-	if errors.Is(err, graphhistory.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return len(result.Matches) > 0 || result.Next != "", nil
 }

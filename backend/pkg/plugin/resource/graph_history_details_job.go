@@ -99,7 +99,7 @@ func (s *GraphHistoryAdminService) askAboutTypes(ctx context.Context, details *G
 func (s *GraphHistoryAdminService) holds(ctx context.Context, probe detailsProbe) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.readTimeout)
 	defer cancel()
-	return s.hub.Holds(ctx, probe.environment, probe.typ, probe.at)
+	return s.presence.Holds(ctx, probe.environment, probe.typ, probe.at)
 }
 
 // removeDetails does the removals the person chose, one step after another, each followed by a pause, until none is left that can go

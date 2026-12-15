@@ -45,9 +45,10 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 				require.Len(t, runs.Runs, 1)
 				assert.Empty(t, runs.Runs[0].SessionLabel, "a window that is not the host's own is shown no session")
 				assert.Empty(t, runs.Runs[0].ParamsHash, "nor the hash of the parameters")
+				assert.NotEqual(t, historyActionRun(uid).RunID, runs.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which names the session that made it")
 			}
 
-			admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, fixture.backend, nil)
+			admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, graphquery.NewPresence(fixture.backend), fixture.backend, nil)
 			reads, infos := fixture.backend.readCount(), fixture.backend.infoCount()
 			for method, call := range map[string]func() error{
 				"ListClearable":    func() error { _, refusal := admin.ListClearable(transport); return refusal },
@@ -65,10 +66,36 @@ func TestOnlyAWindowTheHostCreatedIsShownFullRunsAndMayAskWhatAPersonChoosesAbou
 
 	t.Run("a window the host created", func(t *testing.T) {
 		fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: windows.WindowRealm})
-		admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, fixture.backend, nil)
+		admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, graphquery.NewPresence(fixture.backend), fixture.backend, nil)
 
 		_, err := admin.ListOlderDetails(transport)
 
 		require.NoError(t, err)
 	})
+}
+
+// What marks a window the host created is the realm that saw the host create it, and a service takes it of the realm it stands on and of no other: a realm that is made
+// elsewhere, with a creation hook, marks windows of its own, and the principal of one of them is shown no more than a page of a browser is.
+func TestAHostWindowOfARealmMadeElsewhereIsNotShownWhatTheHostsWindowsAre(t *testing.T) {
+	windows, _ := newActionTestWindows(t.Context(), t, nil)
+	elsewhere := newHostWindowRealm()
+	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0"}, realm: elsewhere})
+	WithAuthenticatedActionHistory(windows)(fixture.service)
+	fixture.backend.actionRuns = func(query graphhistory.ActionRunsQuery) (graphhistory.ActionRunsResult, error) {
+		return graphhistory.ActionRunsResult{Runs: []graphhistory.ActionRun{historyActionRun(query.Incarnation)}}, nil
+	}
+	target := historyTarget("web-0")
+	uid := "uid-web-0"
+	target.Reference.Incarnation = &uid
+
+	runs, err := fixture.service.ActionRuns(t.Context(), graphquery.HistoryRequest{Target: target})
+
+	require.NoError(t, err)
+	require.Len(t, runs.Runs, 1)
+	assert.Empty(t, runs.Runs[0].SessionLabel, "the service asks the realm it was given for the windows of the host, and that realm did not issue this one")
+	assert.Empty(t, runs.Runs[0].ParamsHash)
+
+	admin := NewGraphHistoryAdminService(fixture.admission, fixture.hub, graphquery.NewPresence(fixture.backend), fixture.backend, nil)
+	_, err = admin.ListOlderDetails(t.Context())
+	require.NoError(t, err, "the admin service stands on the same realm, which says the window is its own")
 }

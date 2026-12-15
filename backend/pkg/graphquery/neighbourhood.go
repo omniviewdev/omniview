@@ -69,14 +69,25 @@ func checkNodes(nodes []graphhistory.Node) error {
 }
 
 // neighbourhoodOf names every node of the answer in the caller's terms and admits it again, then points each edge at its nodes. An edge whose end is not among
-// the nodes breaks the contract of the history and fails the call.
+// the nodes breaks the contract of the history and fails the call. The position of a node is the one record of what was named: a node that the answer holds twice is named
+// from the first, and admitted once.
 func (c *call) neighbourhoodOf(ctx context.Context, out graphhistory.NeighbourhoodResult) (Neighbourhood, error) {
 	nodes := make([]Node, 0, len(out.Nodes))
 	position := make(map[graphhistory.Ref]int, len(out.Nodes))
-	for _, node := range out.Nodes {
-		resource, err := c.resourceOf(ctx, node.Ref, node.Incarnation)
-		if err != nil {
-			return Neighbourhood{}, err
+	for i := range out.Nodes {
+		node := &out.Nodes[i]
+		var resource Resource
+		if first, again := position[node.Ref]; again {
+			resource = nodes[first].Resource
+			resource.Reference.Incarnation = nil
+		} else {
+			var err error
+			if resource, err = c.nameOf(ctx, node.Ref); err != nil {
+				return Neighbourhood{}, err
+			}
+		}
+		if node.Incarnation != "" {
+			resource.Reference.Incarnation = &node.Incarnation
 		}
 		position[node.Ref] = len(nodes)
 		nodes = append(nodes, Node{Resource: resource, Depth: node.Depth, State: NodeState(node.State), Unresolved: node.Unresolved})

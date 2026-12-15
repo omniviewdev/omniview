@@ -16,6 +16,10 @@ import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js"
  * ActionRun describes a run only in relation to the requested incarnation.
  */
 export class ActionRun {
+    /**
+     * RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
+     * other caller a keyed digest of it that is the same for the same run in every read, and that names no record. It is never a key to look the run up by.
+     */
     "runID": string;
     "actionID": string;
     "actorKind": string;

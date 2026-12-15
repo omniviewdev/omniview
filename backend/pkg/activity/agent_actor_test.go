@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -12,10 +13,24 @@ import (
 
 const actorTestSession = "22222222-2222-4222-8222-222222222222"
 
+// hostRealm is a realm that has seen the host create one window, and what a test needs of it: the realm, the window, and the principal the realm issued for it.
+func hostRealm(t *testing.T, id uint) (*invocation.WindowRealm, application.Window, invocation.Principal) {
+	t.Helper()
+	var create func(application.Window)
+	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
+	window := batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: id}}
+	create(window)
+	scope := realm.ScopeForWindow(window)
+	require.NotNil(t, scope)
+	return realm, window, scope.Principal()
+}
+
 func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	s, root := testService(t)
-	frontend := &FrontendService{Service: s, Realm: invocation.NewScope(invocation.KindWindow)}
-	caller := frontendCaller(1)
+	realm, _, host := hostRealm(t, 1)
+	s.hostWindows = realm
+	frontend := &FrontendService{Service: s, Realm: realm}
+	caller := invocation.WithNativeWindowID(batchTestCaller(1), 1)
 	sub, err := frontend.Subscribe(caller)
 	require.NoError(t, err)
 	_, err = frontend.Attach(caller, sub.ID)
@@ -72,11 +87,62 @@ func TestFrontendActivityActorCannotBeForgedByPresentation(t *testing.T) {
 	require.NoError(t, err)
 	assertFrontendActors(t, want, next.Snapshot)
 
-	reopened, err := NewService(root, nil)
+	reopened, err := NewService(root, nil, WithHostWindows(realm))
 	require.NoError(t, err)
 	require.Nil(t, reopened.LoadFailure())
-	assertFrontendActors(t, want, reopened.Snapshot())
+	assertFrontendActors(t, want, reopened.snapshotFor(host))
 	require.Equal(t, actorTestSession, reopened.state.Records[agent.ID].Actor.SessionID)
+}
+
+// The label of an agent session is shown to a window the host created itself, and to no other viewer: a page of a browser and a session of the audit gateway read the
+// same records, and with the label and the identifier of a run of an action they could tell which session acted on which resource. A window that another realm marked
+// is not the host's, and a viewer that no window made is shown none. The kind of the actor is shown to every viewer, in a snapshot and in a change alike.
+func TestOnlyAHostWindowIsShownTheSessionLabelOfAnAgent(t *testing.T) {
+	s, root := testService(t)
+	realm, _, host := hostRealm(t, 1)
+	_, _, elsewhere := hostRealm(t, 1)
+	s.hostWindows = realm
+	gone := func(string) application.Window { return nil }
+	viewers := map[string]struct {
+		principal invocation.Principal
+		label     string
+	}{
+		"a window the host created":      {host, "22222222"},
+		"a page of a browser":            {invocation.ForWindow(gone, "page-1", nil).Principal(), ""},
+		"a session of the audit gateway": {invocation.ForWindow(gone, "audit-session-1", nil).Principal(), ""},
+		"a window another realm marked":  {elsewhere, ""},
+		"an agent":                       {invocation.ForAgent(actorTestSession).Principal(), ""},
+		"no principal":                   {invocation.Principal{}, ""},
+	}
+	topics := make(map[string]string)
+	changes := make(map[string]Change)
+	s.emit = func(topic string, change Change) { changes[topic] = change }
+	for name, viewer := range viewers {
+		sub, err := s.subscribeFor("view:"+name, viewer.principal)
+		require.NoError(t, err)
+		_, err = s.attachFor("view:"+name, sub.ID, viewer.principal, nil)
+		require.NoError(t, err)
+		topics[name] = "activity/change/" + sub.ID
+	}
+
+	agent, err := s.BeginAgentTask("native:alpha", sdk.Source{PluginID: "alpha", ConnectionID: "", Resource: nil}, "Restart", actorTestSession)
+	require.NoError(t, err)
+
+	for name, viewer := range viewers {
+		snapshot := nativeActionView(t, s.snapshotFor(viewer.principal), agent.ID)
+		require.NotNil(t, snapshot.Actor, name)
+		require.Equal(t, "agent", snapshot.Actor.Kind, name)
+		require.Equal(t, viewer.label, snapshot.Actor.SessionLabel, "%s: what a snapshot shows", name)
+		require.Contains(t, changes, topics[name], name)
+		changed := changes[topics[name]]
+		require.Len(t, changed.Records, 1, name)
+		require.Equal(t, "agent", changed.Records[0].Actor.Kind, name)
+		require.Equal(t, viewer.label, changed.Records[0].Actor.SessionLabel, "%s: what a change shows", name)
+	}
+
+	bare, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Empty(t, nativeActionView(t, bare.snapshotFor(host), agent.ID).Actor.SessionLabel, "a service that was told no realm shows no viewer a label, a window of the host included")
 }
 
 func assertFrontendActors(t *testing.T, want map[string]*Actor, snapshot Snapshot) {

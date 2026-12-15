@@ -36,8 +36,26 @@ const (
 	MaxAllow = graphhistory.MaxAllow
 	// MaxText is the longest plugin, connection, type or relationship a request names.
 	MaxText = graphhistory.MaxNameBytes
-	// MaxCursorBytes is the longest cursor.
-	MaxCursorBytes = graphhistory.MaxCursorBytes
+	// MaxCursorBytes is the longest cursor a window is given or gives back: the longest cursor of the seam, sealed by the hub (the nonce and the tag are added to it) and
+	// written in base 64 without padding. It is the one bound of the hub that is not the seam's own.
+	MaxCursorBytes = ((sealedNonceBytes+graphhistory.MaxCursorBytes+sealedTagBytes)*bitsPerByte + bitsPerCharacter - 1) / bitsPerCharacter
+)
+
+// The bits of a byte, and of a character of base 64, from which the longest cursor is counted: n bytes are written in the next whole number above 8n/6 characters.
+const (
+	bitsPerByte      = 8
+	bitsPerCharacter = 6
+)
+
+// The limits of the answer to a statement, which the seam states in words and does not bound in bytes. The hub holds an answer to them before it reads any of it.
+const (
+	// DefaultStatementRows is how many rows a statement returns when its request leaves MaxRows at zero.
+	DefaultStatementRows = 1_000
+	// MaxStatementEnvelopeBytes is the largest envelope the hub takes for one statement: a kibibyte for each of the most rows a request may ask for, which holds the rows, and
+	// the nodes and the edges that they name, of a answer of a hundred labels to a node. It is more than the page takes in.
+	MaxStatementEnvelopeBytes = MaxStatementRows * statementRowBytes
+	// statementRowBytes is how much of the envelope a row of an answer may take.
+	statementRowBytes = 1 << 10
 )
 
 // The limits of the live graph, which the seam does not bound.

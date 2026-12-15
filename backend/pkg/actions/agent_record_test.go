@@ -135,7 +135,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	require.Equal(t, "failed", records[0].Task.State)
 	require.Equal(t, "restart", records[0].Presentation.Title)
 	require.Empty(t, records[0].Presentation.Message)
-	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: "11111111"}, records[0].Actor)
+	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: ""}, records[0].Actor, "a snapshot that no window of the host asked for shows the kind and no session label")
 	require.Equal(t, sdkactivity.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}, records[0].Source)
 	persisted, err := root.ReadFile("activities.json")
 	require.NoError(t, err)

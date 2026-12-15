@@ -224,7 +224,7 @@ export const HISTORY = {
     more: 'Load more actions',
     retry: 'Retry actions',
     person: 'Person',
-    agent: (label: string): string => `Agent · ${label}`,
+    agent: (label: string): string => (label === '' ? 'Agent' : `Agent · ${label}`),
     finished: (at: string): string => `Finished ${at}`,
     target: 'Target',
     affected: 'Affected',

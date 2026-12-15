@@ -182,20 +182,22 @@ func (e *statementEnvelope) validate() error {
 	return e.validateRows()
 }
 
-// within refuses a graph that holds a resource the allow list does not, and a population that is not observed and is not in the list.
+// within refuses a graph that holds a resource the allow list does not, and a population that is not observed and is not in the list. The list is laid out once, so that
+// an answer of thousands of references is held to a list of a thousand populations in one lookup for each.
 func (e *statementEnvelope) within(allow []Population) error {
+	held := NewAllowSet(allow)
 	for _, node := range e.Graph.Nodes {
-		if !allowHolds(allow, node.Ref) {
+		if !allowHolds(held, node.Ref) {
 			return answerBroken("a node of the graph is a resource that the allow list does not hold")
 		}
 	}
 	for _, edge := range e.Graph.Edges {
-		if !allowHolds(allow, edge.SrcRef) || !allowHolds(allow, edge.DstRef) {
+		if !allowHolds(held, edge.SrcRef) || !allowHolds(held, edge.DstRef) {
 			return answerBroken("a relationship of the graph has an end that the allow list does not hold")
 		}
 	}
 	for _, population := range e.Meta.Unobserved {
-		if !(Unit{Type: population.Kind, Scope: population.Scope}).Within(Environment(population.Env), allow) {
+		if !held.Within(Environment(population.Env), Unit{Type: population.Kind, Scope: population.Scope}) {
 			return answerBroken("a population that is not observed is one that the allow list does not hold")
 		}
 	}
@@ -203,17 +205,11 @@ func (e *statementEnvelope) within(allow []Population) error {
 }
 
 // allowHolds reports whether a population of the list holds the resource a reference names. A reference that names none holds nothing.
-func allowHolds(allow []Population, ref statementRef) bool {
+func allowHolds(held AllowSet, ref statementRef) bool {
 	if ref.Env == "" || ref.Kind == "" || ref.Name == "" {
 		return false
 	}
-	resource := Ref{Environment: Environment(ref.Env), Type: ref.Kind, Scope: ref.Scope, Name: ref.Name}
-	for _, population := range allow {
-		if population.Covers(resource) {
-			return true
-		}
-	}
-	return false
+	return held.Within(Environment(ref.Env), Unit{Type: ref.Kind, Scope: ref.Scope})
 }
 
 // validateGraph refuses a node or a relationship of the graph that holds what the history does not.

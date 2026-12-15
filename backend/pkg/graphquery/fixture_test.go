@@ -16,7 +16,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The handles of the environments of the fixture are text that nothing else of an answer holds, so that a test can tell that one reached a window.
+// The fingerprints the environments of the fixture are named by. The handles the history issues for them are not these: the reference issues its own, which a test reads
+// from the fixture (fixture.env and fixture.other).
 const (
 	handleOwn   = "ENV-HANDLE-OWN"
 	handleOther = "ENV-HANDLE-OTHER"
@@ -232,6 +233,10 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 		f.outside = "secrets"
 		f.recordOutside(t)
 	}
+	// The other environment holds a listing too, as one the history lists among its environments does: the hub knows the handles of the environments the history says it holds,
+	// and the tests look for them in everything a window is sent. It is recorded last, so that nothing the caller reads is moved by it.
+	ref.Advance(time.Second)
+	listing(t, ref, graphhistory.Population{Environment: other, Type: "nodes", Scope: ""}, upsertOf("", "node-9", "1", ""))
 	f.reader = &countingReader{Reader: ref}
 	f.hub = New(Config{Reader: f.reader, Reach: f.reachFunc, Admit: f.admit, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter})
 	return f

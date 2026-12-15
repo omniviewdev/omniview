@@ -39,14 +39,19 @@ func truncationOf(in graphhistory.Truncation) Truncation {
 	return Truncation{Truncated: in.Truncated, Causes: causes}
 }
 
-// pageOf translates what every answer that pages says: the cursor, how far to trust it, which bound cut it and what it is complete up to.
+// pageOf translates what every answer that pages says: the cursor, how far to trust it, which bound cut it and what it is complete up to. The cursor the history gave is
+// sealed for the caller and the request it continues, and is never shown as it came.
 func (c *call) pageOf(next string, coverage graphhistory.Coverage, truncation graphhistory.Truncation, settled graphhistory.Instant) (Page, error) {
+	var none Page
 	covered, err := c.coverageOf(coverage)
 	if err != nil {
-		var none Page
 		return none, err
 	}
-	return Page{Next: next, Coverage: covered, Truncation: truncationOf(truncation), Settled: settledOf(settled)}, nil
+	sealed, err := c.sealed(next)
+	if err != nil {
+		return none, err
+	}
+	return Page{Next: sealed, Coverage: covered, Truncation: truncationOf(truncation), Settled: settledOf(settled)}, nil
 }
 
 // edgeSense is the one place that reads the sense of what the history returns as an edge: a window reads the relationship in the sense it has, and never has to

@@ -110,13 +110,13 @@ func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.H
 	return result, err
 }
 
-// actionDetail says how much of an action run the caller of an admitted call is shown: all of it for a window the host created itself ([invocation.Principal.HostWindow],
-// a marker the realm puts on the windows it saw the host create and on no other) when the transport authenticated that same window for the call
-// ([invocation.AuthenticatedWindows.CallerCurrent]), and the trimmed run for any other caller, a browser page and an audit session included. Without authenticated
-// windows nobody is shown the whole.
+// actionDetail says how much of an action run the caller of an admitted call is shown: all of it for a window the host created itself ([invocation.WindowRealm.HostWindow],
+// which the realm of the authenticated windows says only of the windows it saw the host create and issued a principal for) when the transport authenticated that same
+// window for the call ([invocation.AuthenticatedWindows.CallerCurrent]), and the trimmed run for any other caller, a browser page and an audit session included. Without
+// authenticated windows nobody is shown the whole.
 func (s *GraphQueryService) actionDetail(ctx context.Context) graphquery.Detail {
 	principal := principalOf(ctx)
-	if s.actionWindows.WindowRealm == nil || !principal.HostWindow() || !s.actionWindows.CallerCurrent(ctx, principal) {
+	if s.actionWindows.WindowRealm == nil || !s.actionWindows.HostWindow(principal) || !s.actionWindows.CallerCurrent(ctx, principal) {
 		return graphquery.DetailTrimmed
 	}
 	return graphquery.DetailFull

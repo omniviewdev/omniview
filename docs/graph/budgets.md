@@ -10,7 +10,7 @@ The targets are p95 on graph-store's Large dataset (30 days, about 267,000 live 
 | --- | --- |
 | Status | Local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner class. |
 | Reference machine | The GitHub-hosted `ubuntu-24.04` runner of the nightly `action-performance` job in `.github/workflows/pr.yml`, with `GOMAXPROCS=2` and 5 samples (`scripts/ci/action-benchmarks.sh`). The baselines in this file are local approximations from a 2-CPU arm64 container, to be recorded again there. |
-| Machine used for the baselines | A Docker container limited to 2 CPUs (`--cpus 2`, `GOMAXPROCS=2`) on an Apple M5 Max host, image `ci2-linux-arm64` (Go 1.27.4, linux/arm64, kernel 7.0.14-linuxkit). The host ran other work while the benchmarks ran: its load average was 6.5 during the run recorded below. |
+| Machine used for the baselines | A Docker container limited to 2 CPUs (`--cpus 2`, `GOMAXPROCS=2`) on an Apple M5 Max host, image `ci2-linux-arm64` (Go 1.27.4, linux/arm64, kernel 7.0.14-linuxkit). The host ran other work while the benchmarks ran: its load average was 19.0 when the first of the four runs that were compared began, and 4.0 when the last, which the tables below record, ended. |
 | Backend | The in-memory reference of `backend/pkg/graphhistory/graphhistorytest` (`NewReference`). Not graph-store. Store-backed baselines on the Large fixture come from graph-store's hand-run script and are not in this table. |
 | Commit | omniview `main` at `cc4ef4617`, with the working tree of the change that adds this file. Re-record after it merges. |
 | Date | 2026-12-14 |
@@ -40,13 +40,13 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 
 | Read or path | Budget (p95) | Baseline today | Measured by, or why it is not measurable today |
 | --- | --- | --- | --- |
-| Hub overhead per read (reach, locate, translate) | 2 ms, and under 10% of the read | 0.002 to 0.52 (p95 0.005 to 0.85) for the history, the neighbourhoods, the changes, the action runs and the finds; 0.79 (p95 0.69) for `Statement/names`; 6.96 (p95 8.19) for `Statement/relationships`. Local approximation, 2-CPU container on Apple arm64, median of 5. | The leaf `hub` minus the leaf `seam` of each read of `BenchmarkGraphRead` (`backend/pkg/graphquery/bench_test.go`), over the same dataset. The hub reads through `fixedInfo`: the reference's own `Info` scans the whole dataset and takes 1.02 (p95 1.25) ms (`Info/seam`), the hub asks it once for each read, and a store whose `Info` costs that much adds it to every read. Over the 2 ms: `Statement/relationships`, where the rewrite of the envelope makes 85,619 allocations against 11,447 for the read. Under 10% of the read: only the changes (5% and none). Over it: the history (13% to 15%), the neighbourhoods (37% to 40%), the finds (96% of a read that takes 0.003 ms), `Statement/names` (18%), `Statement/relationships` (89%) and the action runs (26%). Those shares are of a reference that answers in microseconds, and are not measured against a store. |
+| Hub overhead per read (reach, locate, translate) | 2 ms, and under 10% of the read | 0.003 to 0.33 (p95 0.007 to 0.46) for the history, the neighbourhoods, the action runs and the finds; none to 0.05 (p95 0.11 to 0.13) for the changes; 0.26 (p95 0.16) for `Statement/names`; 1.16 (p95 1.70) for `Statement/relationships`. Local approximation, 2-CPU container on Apple arm64, median of 5. | The leaf `hub` minus the leaf `seam` of each read of `BenchmarkGraphRead` (`backend/pkg/graphquery/bench_test.go`), over the same dataset. The hub reads through `fixedInfo`: the reference's own `Info` scans the whole dataset and takes 1.00 (p95 1.17) ms (`Info/seam`), the hub asks it once for each read, and a store whose `Info` costs that much adds it to every read. Nothing is over the 2 ms at the reach of these leaves. The largest is `Statement/relationships`: the hub holds the answer to the rules of the seam (`StatementResult.ValidateWithin`), then translates the envelope in one pass over its bytes, asking the reach once for each type of each environment of the answer and not for each reference, and makes 16,584 allocations against 11,447 for the read. At the widest reach the plan allows, 1,024 populations (the `Wide` leaves), the overhead is 1.24 (p95 1.83) for `Statement/relationships`, 0.39 (p95 0.58) for the neighbourhood and 0.12 (p95 0.16) for the find: the allow list is laid out once for a read (`graphhistory.AllowSet`), so that a resource of an answer is one lookup and not a search of the list. Under 10% of the read: the changes (none and 1%) and `Statement/names` (7%). Over it: the history (15% to 20%), the neighbourhoods (32% to 33%), the finds (96% of a read that takes 0.003 ms), `Statement/relationships` (56%) and the action runs (35%). Those shares are of a reference that answers in microseconds, and are not measured against a store. Most of what the hub adds to a neighbourhood and a find is the naming of each resource, and most of that is `resourcev2.AddressKey` of the plugin SDK, which encodes the key with `encoding/json` and allocates 21 times for each resource. |
 | Link resolution per read, up to 250 nodes | 15 ms | Not measurable today | The seam carries no keys and no links, and nothing in the host resolves one. |
-| History, one page of 50 versions | 10 ms | 0.018 (0.013) | `History/page=50/seam`, a resource of 1,000 versions. |
-| History, 1,000 versions with a field projection (check runs) | 50 ms | Not measurable today | The seam has no field projection, and a page holds at most 1,000 versions. A page of 1,000 versions without a projection takes 0.42 (0.26) in `History/page=1000/seam`. |
-| Neighbourhood, depth 2, 250 nodes, now | 50 ms | 1.28 (0.82) | `Neighbourhood/now/depth=2/seam`. Depth 1, 193 nodes, takes 0.79 (0.53) in `Neighbourhood/now/depth=1/seam`. |
-| Neighbourhood with links on | 1.3 times the same read without links | Not measurable today | The seam carries no links. The read without links is the row above: 1.28 ms. |
-| Neighbourhood at an instant 7 days back | 100 ms | 1.22 (0.83) | `Neighbourhood/at-7d/depth=2/seam`, after the week of churn described above. The reference holds its history in memory, so it does not show the extra pages that a store reads for a churny hub. |
+| History, one page of 50 versions | 10 ms | 0.020 (0.013) | `History/page=50/seam`, a resource of 1,000 versions. |
+| History, 1,000 versions with a field projection (check runs) | 50 ms | Not measurable today | The seam has no field projection, and a page holds at most 1,000 versions. A page of 1,000 versions without a projection takes 0.44 (0.25) in `History/page=1000/seam`. |
+| Neighbourhood, depth 2, 250 nodes, now | 50 ms | 0.96 (0.69) | `Neighbourhood/now/depth=2/seam`. Depth 1, 193 nodes, takes 0.78 (0.54) in `Neighbourhood/now/depth=1/seam`. |
+| Neighbourhood with links on | 1.3 times the same read without links | Not measurable today | The seam carries no links. The read without links is the row above: 0.96 ms. |
+| Neighbourhood at an instant 7 days back | 100 ms | 0.99 (0.69) | `Neighbourhood/at-7d/depth=2/seam`, after the week of churn described above. The reference holds its history in memory, so it does not show the extra pages that a store reads for a churny hub. |
 | Neighbourhood across 4 connections | 1.5 times the single-connection number | Not measurable today | A query names one root in one environment, and no read crosses environments. The single-connection number is the neighbourhood row above. |
 | Linked, 50 roots, depth 1 (list columns, extension rows) | 100 ms | Not measurable today | No read of linked resources exists. |
 | Extension linked read for one subject | 50 ms | Not measurable today | No linked read for extensions exists. |
@@ -55,9 +55,9 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Find by exclusive key / shared key, first page | 30 ms / 100 ms | Not measurable today | The seam carries no keys. |
 | Palette identifier search | 50 ms | Not measurable today | No identifier search exists. A find matches the name prefix of one type in one environment. |
 | Path, up to 6 hops / with links | 50 ms / 75 ms | Not measurable today | The seam has no Path read. |
-| Changes, 24 hours, 2 hops, first page / each next page | 200 ms / 50 ms | 10.4 (5.37) / 8.45 (4.61) | `Changes/first-page/seam` and `Changes/next-page/seam`. The next page is the sixth, asked by its cursor. The reference gathers the whole window for each page, so a later page costs about what the first does. |
+| Changes, 24 hours, 2 hops, first page / each next page | 200 ms / 50 ms | 8.72 (4.73) / 8.66 (4.65) | `Changes/first-page/seam` and `Changes/next-page/seam`. The next page is the sixth, asked by its cursor. The reference gathers the whole window for each page, so a later page costs about what the first does. |
 | Diff, 24 hours | 100 ms | Not measurable today | The seam has no Diff read. |
-| Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 7.20 (3.64) and 1.45 (0.90) | `Statement/names/seam`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
+| Statement, default caller budget | 200 ms, refused before running when the plan's cost is over budget | 6.09 (3.57) and 1.41 (0.90) | `Statement/names/seam`: the names of the pods, cut at the reference's default bound of 1,000 rows. `Statement/relationships`: replica sets with the relationships they hold. A refusal before the run is not measurable today: the seam carries no plan cost. |
 | Live fallback, neighbourhood depth 2, a 10,000-resource connection | 100 ms | Not measurable today | No live fallback read exists. |
 | Live key index at the Large estate | 48 MiB | Not measurable today | There are no keys and no index. |
 | Ingest with keys | under 5% more CPU than without | Not measurable today | Nothing derives keys at ingest, so there is no side with keys to compare with. The side without keys is timed: 2,612 ns for each member of the whole projection (`BenchmarkGraphIngest/project`, 3,200 members of the estate-eks-small shapes), in [`docs/links/BASELINE.md`](../links/BASELINE.md). |
@@ -66,7 +66,7 @@ Baselines are p95 in milliseconds with the mean in brackets, from the `Benchmark
 | Agent tool result | 32 KiB by default | Not measurable today | There is no agent tool for the graph and no output budget package. |
 | Graph page, applying a delta of 20 changes | 16 ms to re-render, 0 nodes moved | Not measured here | The benchmarks of this change are Go benchmarks. The page's vitest bench joins the existing nightly `render-bench` run when the delta is applied by the page. |
 
-One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.089 (0.051) ms in `ActionRuns/page=50/seam`.
+One read that the table has no row for is timed as well: a page of 50 action runs of a resource that has 100 takes 0.088 (0.051) ms in `ActionRuns/page=50/seam`.
 
 ## Measurements
 
@@ -74,20 +74,25 @@ The reference and the hub over it, from `BenchmarkGraphRead` in `backend/pkg/gra
 
 | Leaf | Seam mean | Seam p95 | Hub mean | Hub p95 | Overhead mean | Overhead p95 | Share of the hub's read | Hub B/op | Hub allocs/op |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `History/page=50` | 0.013 | 0.018 | 0.016 | 0.024 | 0.002 | 0.005 | 15% | 42,920 | 412 |
-| `History/page=1000` | 0.258 | 0.420 | 0.296 | 0.514 | 0.038 | 0.094 | 13% | 850,144 | 8,008 |
-| `Neighbourhood/now/depth=1` | 0.534 | 0.785 | 0.891 | 1.350 | 0.357 | 0.565 | 40% | 745,654 | 6,275 |
-| `Neighbourhood/now/depth=2` | 0.820 | 1.280 | 1.336 | 2.133 | 0.516 | 0.853 | 39% | 1,019,138 | 8,049 |
-| `Neighbourhood/at-7d/depth=2` | 0.831 | 1.220 | 1.314 | 1.992 | 0.483 | 0.771 | 37% | 1,021,334 | 8,186 |
-| `Find/live` | 0.003 | 0.005 | 0.075 | 0.117 | 0.072 | 0.112 | 96% | 87,545 | 1,423 |
-| `Find/with-removed` | 0.003 | 0.005 | 0.084 | 0.131 | 0.081 | 0.126 | 96% | 87,641 | 1,429 |
-| `Changes/first-page` | 5.367 | 10.430 | 5.650 | 11.173 | 0.283 | 0.743 | 5% | 6,413,534 | 11,210 |
-| `Changes/next-page` | 4.610 | 8.445 | 4.434 | 8.152 | none | none | none | 6,413,609 | 11,211 |
-| `Statement/names` | 3.641 | 7.200 | 4.426 | 7.885 | 0.785 | 0.685 | 18% | 9,487,655 | 28,570 |
-| `Statement/relationships` | 0.901 | 1.451 | 7.859 | 9.644 | 6.958 | 8.192 | 89% | 8,740,306 | 85,619 |
-| `ActionRuns/page=50` | 0.051 | 0.089 | 0.070 | 0.110 | 0.018 | 0.020 | 26% | 35,328 | 129 |
+| `History/page=50` | 0.013 | 0.020 | 0.016 | 0.027 | 0.003 | 0.007 | 20% | 43,880 | 441 |
+| `History/page=1000` | 0.251 | 0.438 | 0.294 | 0.557 | 0.043 | 0.119 | 15% | 850,928 | 8,034 |
+| `Neighbourhood/now/depth=1` | 0.540 | 0.783 | 0.806 | 1.157 | 0.266 | 0.374 | 33% | 674,093 | 5,878 |
+| `Neighbourhood/now/depth=2` | 0.686 | 0.960 | 1.020 | 1.422 | 0.334 | 0.462 | 33% | 896,552 | 7,536 |
+| `Neighbourhood/at-7d/depth=2` | 0.694 | 0.990 | 1.027 | 1.429 | 0.333 | 0.439 | 32% | 898,744 | 7,673 |
+| `Find/live` | 0.003 | 0.005 | 0.067 | 0.094 | 0.064 | 0.090 | 96% | 71,385 | 1,390 |
+| `Find/with-removed` | 0.003 | 0.005 | 0.066 | 0.094 | 0.063 | 0.089 | 96% | 71,481 | 1,396 |
+| `Changes/first-page` | 4.726 | 8.721 | 4.699 | 8.847 | none | 0.125 | none | 6,415,312 | 11,246 |
+| `Changes/next-page` | 4.651 | 8.660 | 4.703 | 8.769 | 0.052 | 0.108 | 1% | 6,415,544 | 11,249 |
+| `Statement/names` | 3.568 | 6.094 | 3.832 | 6.255 | 0.264 | 0.162 | 7% | 9,273,294 | 28,326 |
+| `Statement/relationships` | 0.899 | 1.413 | 2.062 | 3.113 | 1.164 | 1.699 | 56% | 2,257,817 | 16,584 |
+| `ActionRuns/page=50` | 0.051 | 0.088 | 0.079 | 0.121 | 0.028 | 0.032 | 35% | 41,313 | 318 |
+| `Wide/Neighbourhood/now/depth=2` | 2.429 | 2.686 | 2.821 | 3.267 | 0.392 | 0.581 | 14% | 1,027,223 | 7,540 |
+| `Wide/Find/live` | 0.172 | 0.181 | 0.289 | 0.336 | 0.117 | 0.155 | 41% | 202,060 | 1,394 |
+| `Wide/Statement/relationships` | 4.451 | 4.957 | 5.688 | 6.787 | 1.237 | 1.830 | 22% | 2,396,935 | 16,589 |
 
-The reference's own `Info` (`Info/seam`) takes 1.016 ms (p95 1.249) because it scans the dataset to say how large it is. The hub asks `Info` once for each read, and in these leaves it reads through `fixedInfo`, which answers from what `Info` said once.
+The `Wide` leaves read the same dataset as a caller whose reach holds 1,024 populations, the most the plan allows: the five types of the dataset behind 1,019 types that hold nothing (`widened` in `bench_test.go`). The seam reads the same resources for it, which is why its own time is higher for the statement and the neighbourhood: the reference searches the list for each resource it reads.
+
+The reference's own `Info` (`Info/seam`) takes 0.999 ms (p95 1.167) because it scans the dataset to say how large it is. The hub asks `Info` once for each read, and in these leaves it reads through `fixedInfo`, which answers from what `Info` said once.
 
 The host service that the hub replaced, as it was measured before, from `backend/pkg/plugin/resource/graph_history_read_bench_test.go` (now `graph_query_read_bench_test.go`: `BenchmarkGraphQueryNeighbourhood` and `BenchmarkGraphQueryReads`), on the same machine, the same day and the same flags, while the host load average was 4.6. These report means only.
 

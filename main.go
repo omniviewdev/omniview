@@ -29,6 +29,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -697,9 +698,10 @@ func main() {
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
+	// Only a window the realm saw the host create is shown the session of an agent that made an action: a page of a browser, and a session of the audit gateway, are not.
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
 		app.Event.Emit(topic, change)
-	})
+	}, activity.WithHostWindows(resourceUIRealm))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open activity history: %v\n", err)
 		os.Exit(1)
@@ -742,7 +744,8 @@ func main() {
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, resource.WithAuthenticatedActionHistory(authenticatedWindows))
-	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphHistoryBackend, resource.NewGraphHistoryActivity(activityService),
+	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,
+		resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)

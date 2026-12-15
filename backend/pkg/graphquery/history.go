@@ -9,7 +9,7 @@ import (
 
 // History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and one the caller may not read, are
 // answered alike. A label whose value the host withholds is a key of the version's WithheldLabels, and never of its Labels: a version says that the label
-// exists and that its value is not recorded.
+// exists and that its value is not recorded. The cursor of a page is the hub's, sealed for the caller and the request it continues.
 func (h *Hub) History(ctx context.Context, principal invocation.Principal, request HistoryRequest) (HistoryResult, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return HistoryResult{}, err
@@ -24,9 +24,13 @@ func (h *Hub) History(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return HistoryResult{}, err
 	}
+	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).text(string(request.From), string(request.To)))
+	if err != nil {
+		return HistoryResult{}, err
+	}
 	out, err := h.reader.History(ctx, graphhistory.HistoryQuery{
 		Node: subject(c.reach.Environment, *request.Target.Reference), From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To),
-		Limit: request.Limit, Cursor: request.Cursor, Allow: c.reach.Allow,
+		Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow,
 	})
 	if err != nil {
 		return HistoryResult{}, c.words(ctx, err)

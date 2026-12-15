@@ -1,10 +1,6 @@
 package invocation
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,57 +10,51 @@ import (
 
 // A window the host created itself is the one marked, and only by the realm that saw it created: a window that the realm did not see created is not admitted, a
 // realm of the server build, which creates no window, marks none, and a browser page never carries the marker, in any realm.
-func TestOnlyAWindowTheRealmSawTheHostCreateCarriesTheHostWindowMarker(t *testing.T) {
+func TestOnlyAWindowTheRealmSawTheHostCreateIsAHostWindowOfThatRealm(t *testing.T) {
 	var create func(application.Window)
 	desktop := NewWindowRealm(nil, WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
 	created := &realmWindow{id: 1}
 	create(created)
-	require.True(t, desktop.ScopeForWindow(created).Principal().HostWindow(), "a window the host created and the realm saw")
+	require.True(t, desktop.HostWindow(desktop.ScopeForWindow(created).Principal()), "a window the host created and the realm saw")
 	require.Nil(t, desktop.ScopeForWindow(&realmWindow{id: 2}), "a window that the realm did not see created is not admitted")
 
-	require.False(t, NewWindowRealm(nil).ScopeForWindow(&realmWindow{id: 3}).Principal().HostWindow(), "a realm that creates no window marks none")
+	server := NewWindowRealm(nil)
+	require.False(t, server.HostWindow(server.ScopeForWindow(&realmWindow{id: 3}).Principal()), "a realm that creates no window marks none")
 
 	sockets := newPageSockets()
 	pages := NewWindowRealm(nil, WithPageSweep(sockets.window, time.Hour), WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
 	page := &pageWindow{realmWindow: realmWindow{id: 4}, client: "page-1"}
 	sockets.connect(page)
-	require.False(t, pages.ScopeForWindow(page).Principal().HostWindow(), "a browser page, whichever realm serves it")
+	require.False(t, pages.HostWindow(pages.ScopeForWindow(page).Principal()), "a browser page, whichever realm serves it")
 
 	for _, kind := range []Kind{KindHost, KindWindow, KindAgent} {
-		require.False(t, NewScope(kind).Principal().HostWindow(), "a scope that no window made: %v", kind)
+		require.False(t, desktop.HostWindow(NewScope(kind).Principal()), "a scope that no window made: %v", kind)
 	}
-	require.False(t, ForWindow(nil, "", nil).Principal().HostWindow(), "ForWindow marks nothing")
-	require.False(t, ForWindow(sockets.window, "page-1", page).Principal().HostWindow(), "nor does it for a page")
-	require.True(t, ForHostWindow(nil).Principal().HostWindow())
+	require.False(t, desktop.HostWindow(ForWindow(nil, "", nil).Principal()), "ForWindow marks nothing")
+	require.False(t, desktop.HostWindow(ForWindow(sockets.window, "page-1", page).Principal()), "nor does it for a page")
+	require.False(t, desktop.HostWindow(Principal{}), "the zero principal is no window")
+	require.False(t, (*WindowRealm)(nil).HostWindow(desktop.ScopeForWindow(created).Principal()), "no realm says nothing of a principal")
 }
 
-// Nothing but the realm and the constructor itself makes the principal of a host's own window: a caller that could would decide for itself what is the person's own.
-func TestOnlyTheRealmMarksAHostWindow(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
-	own := []string{filepath.Join("backend", "pkg", "invocation", "recheck.go"), filepath.Join("backend", "pkg", "invocation", "window_realm.go")}
-	var callers []string
-	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		relative, _ := filepath.Rel(root, path)
-		if entry.IsDir() {
-			if top := strings.Split(relative, string(filepath.Separator))[0]; relative != "." && top != "backend" && top != "internal" && top != "cmd" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		body, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return readErr
-		}
-		if strings.Contains(string(body), "ForHostWindow(") && relative != own[0] && relative != own[1] {
-			callers = append(callers, relative)
-		}
-		return nil
-	}))
-	require.Empty(t, callers, "these make the principal of a window of the host without the realm having seen the host create it")
+// The marker belongs to the realm that issued it: a realm that is made elsewhere with a creation hook marks windows of its own, and the principal of one of them is
+// a host window of that realm and of no other. The services of the graph ask the realm they were built with, so that it cannot be made to accept what another issued.
+func TestAHostWindowIsOneOfTheRealmThatIssuedItAndOfNoOther(t *testing.T) {
+	var create, createElsewhere func(application.Window)
+	host := NewWindowRealm(nil, WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
+	elsewhere := NewWindowRealm(nil, WithNativeWindowCreation(func(fn func(application.Window)) { createElsewhere = fn }))
+	own, foreign := &realmWindow{id: 1}, &realmWindow{id: 1}
+	create(own)
+	createElsewhere(foreign)
+
+	issued := host.ScopeForWindow(own).Principal()
+	minted := elsewhere.ScopeForWindow(foreign).Principal()
+
+	require.True(t, host.HostWindow(issued))
+	require.True(t, elsewhere.HostWindow(minted), "a window of the realm that made it")
+	require.False(t, host.HostWindow(minted), "the host's realm does not take a window that another realm marked")
+	require.False(t, elsewhere.HostWindow(issued))
+
+	var asked HostWindows = host
+	require.True(t, asked.HostWindow(issued), "a service asks through the interface, and the realm answers for the principals it issued")
+	require.False(t, asked.HostWindow(minted))
 }

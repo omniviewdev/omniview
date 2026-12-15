@@ -111,6 +111,9 @@ type Service struct {
 	emit          func(string, Change)
 	loadFailure   *LoadFailure
 	stopping      bool
+	// hostWindows says which viewers are windows the host created itself, which are shown the label of the session of an agent. It is nil for a service that
+	// shows no viewer one.
+	hostWindows invocation.HostWindows
 
 	actionProgress        map[string]*pendingActionProgress
 	afterActionProgress   func(time.Duration, func()) actionProgressTimer
@@ -130,7 +133,17 @@ func (s *Service) LoadFailure() *LoadFailure {
 	return s.loadFailure
 }
 
-func NewService(root *appstate.ScopedRoot, emit func(string, Change)) (*Service, error) {
+// ServiceOption sets what the host knows of the service beyond its store.
+type ServiceOption func(*Service)
+
+// WithHostWindows names the realm whose host windows are shown the label of the agent session that made an action: the label is the start of the session's
+// identifier, and a window that shows it to a person at the host is the only one it is shown to. A page of a browser and a session of the audit gateway read the
+// same records, and read them without the label, as does every viewer that is not a window of this realm. Without this option no viewer is shown a label.
+func WithHostWindows(windows invocation.HostWindows) ServiceOption {
+	return func(s *Service) { s.hostWindows = windows }
+}
+
+func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ...ServiceOption) (*Service, error) {
 	s := &Service{
 		root:          root,
 		state:         diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}},
@@ -141,6 +154,9 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change)) (*Service,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
 		},
+	}
+	for _, option := range options {
+		option(s)
 	}
 	if err := s.load(); err != nil {
 		// A history that cannot be read must not stop the host. Move it aside

@@ -6,7 +6,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -19,9 +18,10 @@ const (
 	graphHistoryReadTimeout = 5 * time.Second
 	// graphHistoryStatementTimeout is the deadline of a statement, which may scan more than a read does.
 	graphHistoryStatementTimeout = 10 * time.Second
-	// maxGraphHistoryCalls is the number of calls that run at once. A call over it waits for a slot for at most
+	// maxGraphHistoryCalls is the number of calls that run at once, whoever makes them. A call over it waits for a slot for at most
 	// graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work behind the
-	// history's few readers.
+	// history's few readers. One principal runs no more than its kind may of them ([graphHistoryCallLimit]), so that one
+	// caller that loops does not hold the pool.
 	maxGraphHistoryCalls = 16
 	// graphHistorySlotWait is how long a call over the limit waits for a slot before it is refused. Windows that read
 	// together (the signal of a change reaches every open graph at once) hold the slots for the length of a read, which
@@ -47,6 +47,7 @@ type GraphHistoryAdmission struct {
 	readTimeout       time.Duration
 	statementTimeout  time.Duration
 	slots             chan struct{}
+	places            *graphHistoryPlaces
 }
 
 // NewGraphHistoryAdmission returns what the services of the graph history stand on. The validate function checks a
@@ -66,7 +67,7 @@ func NewGraphHistoryAdmission(
 		realm: realm, boundary: boundary, validateReference: validateReference,
 		settings: settings, ingest: ingest, clock: graphHistorySystemClock{}, log: log,
 		readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, maxGraphHistoryCalls),
+		slots: make(chan struct{}, maxGraphHistoryCalls), places: newGraphHistoryPlaces(),
 	}
 }
 
@@ -85,8 +86,8 @@ func (s *GraphHistoryAdmission) details() *GraphHistoryDetailsRecord {
 	return s.ingest.details
 }
 
-// serve runs one call: it takes a slot, admits the target and runs the call under a deadline. Whatever serve returns is in
-// the host's words.
+// serve runs one call: it admits the target, takes a place of the principal the admission made of its caller and a slot, and runs the call
+// under a deadline. Whatever serve returns is in the host's words.
 func (s *GraphHistoryAdmission) serve(
 	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration,
 	run func(context.Context, *graphHistoryCall) error,
@@ -123,13 +124,6 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target,
 	timeout time.Duration, slotted, hostOnly bool, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	if slotted {
-		release, err := s.takeSlot(ctx, timeout)
-		if err != nil {
-			return err
-		}
-		defer release()
-	}
 	if realm != nil {
 		ctx = realm.Context(ctx)
 	}
@@ -138,10 +132,19 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 		return err
 	}
 	if hostOnly {
-		if err = requireHostWindow(ctx); err != nil {
+		if err = requireHostWindow(ctx, realm); err != nil {
 			finishResource(ctx, &err)
 			return err
 		}
+	}
+	// The slot is taken for a call that was admitted, so that a target that is refused takes none, and for the principal the admission made of the caller.
+	if slotted {
+		release, slotErr := s.takeSlot(ctx, principalOf(ctx), timeout)
+		if slotErr != nil {
+			finishResource(ctx, &slotErr)
+			return slotErr
+		}
+		defer release()
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -150,11 +153,19 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	return err
 }
 
-// takeSlot takes one of the slots of the calls that run at once, and answers what gives it back. A call over the limit
-// waits for a slot for at most graphHistorySlotWait, never past the deadline it is to run under, and ends with its own
-// context; it is refused when no slot was let go in that time.
-func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, timeout time.Duration) (func(), error) {
-	release := func() { <-s.slots }
+// takeSlot takes a place of the principal, which holds it to the calls its kind may run at once, and one of the slots of the calls that run at once, and answers what
+// gives both back. A call over either limit waits for a call to end for at most graphHistorySlotWait, the same time for both, never past the deadline it is to run
+// under, and ends with its own context; it is refused when none ended in that time.
+func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, principal invocation.Principal, timeout time.Duration) (func(), error) {
+	wait := &graphHistoryWait{clock: s.clock, delay: min(graphHistorySlotWait, timeout), timer: nil}
+	place, err := s.places.take(ctx, principal, wait)
+	if err != nil {
+		return nil, err
+	}
+	release := func() {
+		<-s.slots
+		place()
+	}
 	select {
 	case s.slots <- struct{}{}:
 		return release, nil
@@ -163,10 +174,11 @@ func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, timeout time.Durat
 	select {
 	case s.slots <- struct{}{}:
 		return release, nil
-	case <-s.clock.After(min(graphHistorySlotWait, timeout)):
-		return nil, apperror.ForResource(
-			resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+	case <-wait.expired():
+		place()
+		return nil, graphHistoryBusy()
 	case <-ctx.Done():
+		place()
 		return nil, ctx.Err()
 	}
 }
@@ -237,12 +249,14 @@ func requireWindow(ctx context.Context) error {
 }
 
 // requireHostWindow refuses a caller that is not a window the host created itself: the person's own, never a page of a browser or a session of the audit gateway.
-// What marks the window is the realm that saw the host create it ([invocation.Principal.HostWindow]), and nothing about the call can say it.
-func requireHostWindow(ctx context.Context) error {
+// Only the realm that saw the host create the window can say it is one ([invocation.WindowRealm.HostWindow]), and it says it of the principals it issued: the call
+// is asked of the realm the service stands on, so that a realm made elsewhere cannot give a window that the service takes for the host's, and a service that stands on
+// no realm that can say it takes none.
+func requireHostWindow(ctx context.Context, realm invocation.ContextScope) error {
 	if err := requireWindow(ctx); err != nil {
 		return err
 	}
-	if !principalOf(ctx).HostWindow() {
+	if windows, ok := realm.(invocation.HostWindows); !ok || !windows.HostWindow(principalOf(ctx)) {
 		return resourcev2.NewError("FORBIDDEN", "The history is kept by the host's own windows only.")
 	}
 	return nil

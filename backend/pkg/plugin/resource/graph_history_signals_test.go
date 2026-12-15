@@ -17,6 +17,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
@@ -675,10 +676,11 @@ func TestGraphHistoryASlotWaitNeverOutlastsTheDeadlineOfTheCall(t *testing.T) {
 	fixture.service.clock = clock
 	fixture.service.slots = make(chan struct{}, 1)
 	fixture.service.slots <- struct{}{}
+	caller := invocation.NewScope(invocation.KindWindow).Principal()
 
 	refused := make(chan error, 1)
 	go func() {
-		_, err := fixture.service.takeSlot(context.Background(), 40*time.Millisecond)
+		_, err := fixture.service.takeSlot(context.Background(), caller, 40*time.Millisecond)
 		refused <- err
 	}()
 	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond)
@@ -692,7 +694,7 @@ func TestGraphHistoryASlotWaitNeverOutlastsTheDeadlineOfTheCall(t *testing.T) {
 	leaving, leave := context.WithCancel(context.Background())
 	gone := make(chan error, 1)
 	go func() {
-		_, err := fixture.service.takeSlot(leaving, time.Minute)
+		_, err := fixture.service.takeSlot(leaving, caller, time.Minute)
 		gone <- err
 	}()
 	require.Eventually(t, func() bool { return clock.waiting() == 1 }, 10*time.Second, time.Millisecond)

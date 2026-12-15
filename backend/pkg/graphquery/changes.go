@@ -9,7 +9,8 @@ import (
 
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a page at a time. The neighbours are those of
 // the resource as it was at the start of the window and as it was at its end: a resource linked to it only inside the window may be missing. As for a
-// neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them.
+// neighbourhood, a resource that the connection does not observe, and a relationship that reaches one, is not among them. The cursor of a page is the hub's, sealed for
+// the caller and the request it continues.
 func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, request ChangesRequest) (Changes, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Changes{}, err
@@ -27,9 +28,13 @@ func (h *Hub) Changes(ctx context.Context, principal invocation.Principal, reque
 	if err != nil {
 		return Changes{}, err
 	}
+	cursor, err := c.continues(request.Cursor, c.request().target(&request.Target).count(request.Up).count(request.Down).list(request.Relationships).text(string(request.From), string(request.To)))
+	if err != nil {
+		return Changes{}, err
+	}
 	out, err := h.reader.Changes(ctx, graphhistory.ChangesQuery{
 		Root: subject(c.reach.Environment, *request.Target.Reference), Up: request.Up, Down: request.Down, Relationships: request.Relationships, Links: false,
-		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: request.Cursor, Allow: c.reach.Allow,
+		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow,
 	})
 	if err != nil {
 		return Changes{}, c.words(ctx, err)

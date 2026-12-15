@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +26,10 @@ const updateGoldenEnv = "GRAPHQUERY_UPDATE_GOLDEN"
 func codeOf(err error) string { return apperror.ForResource(err, "").Code }
 
 // calls is every read the hub makes of a connection or one pod of the fixture, so that a property of every read is one loop.
-func calls(f *fixture) map[string]func() error {
-	p, ctx := f.principal, f.ctx
+func calls(f *fixture) map[string]func() error { return callsAs(f.ctx, f, f.principal) }
+
+// callsAs is every read of the hub made for a principal, in the context of a call.
+func callsAs(ctx context.Context, f *fixture, p invocation.Principal) map[string]func() error {
 	return map[string]func() error{
 		"info": func() error {
 			_, err := f.hub.Info(ctx, p, InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
@@ -208,15 +211,65 @@ func withoutSettled(t *testing.T, answer string) string {
 	return string(stripped)
 }
 
+// No answer of any read shows an environment handle, whatever the handle is made of: the bytes of the handles that the history issued for the two environments of the
+// fixture are looked for in everything a window is sent, on every page of the reads that page, in references, in values, in cursors and in the words of every refusal.
+// The cursor of the history names the environment, so the test has something to find if a cursor were passed on.
 func TestNoEnvironmentHandleReachesAWindow(t *testing.T) {
 	for _, outside := range []bool{false, true} {
-		for name, answer := range newFixture(t, outside).answers() {
-			assert.NotContains(t, answer, handleOwn, name)
-			assert.NotContains(t, answer, handleOther, name)
-			assert.NotContains(t, answer, `"env"`, name)
-			assert.NotContains(t, answer, `"environment"`, name)
+		t.Run(fmt.Sprintf("with a population the caller may not read: %t", outside), func(t *testing.T) {
+			f := pagedFixture(t, outside)
+			handles := []string{string(f.env), string(f.other)}
+			require.NotEqual(t, handles[0], handles[1])
+			require.Contains(t, pagedReads[0].seam(f), handles[0], "the cursor of the history names the environment: what the hub gives instead is held to it")
+
+			answers := f.answers()
+			for _, read := range pagedReads {
+				pages := pagesOf(t, f, read)
+				require.Greater(t, len(pages), 1, "%s: a page of one is followed by another", read.name)
+				for i, page := range pages {
+					answers[fmt.Sprintf("%s, page %d", read.name, i+1)] = page.body + page.next
+				}
+			}
+			for name, answer := range answers {
+				assert.NotContains(t, answer, `"env"`, name)
+				assert.NotContains(t, answer, `"environment"`, name)
+			}
+			for name, words := range errorsOf(f) {
+				answers["error: "+name] = words
+			}
+			requireNoHandle(t, answers, handles)
+		})
+	}
+}
+
+// requireNoHandle looks for each handle in each of the things a window was shown.
+func requireNoHandle(t *testing.T, shown map[string]string, handles []string) {
+	t.Helper()
+	for name, answer := range shown {
+		for _, handle := range handles {
+			assert.NotContains(t, answer, handle, name)
 		}
 	}
+}
+
+// The rows of a statement are values the history computed, and a cell of one that is a handle is a handle that a window is shown: the hub shows none, or shows no answer.
+func TestNoEnvironmentHandleReachesAWindowInTheRowOfAStatement(t *testing.T) {
+	f := newFixture(t, false)
+	f.hub.reader = &liar{Reader: f.reader, statement: statementOf(f, func(document map[string]any) {
+		rows, _ := document["rows"].([]any)
+		require.NotEmpty(t, rows, "the statement returns a row to put the handles in")
+		row, _ := rows[0].([]any)
+		require.GreaterOrEqual(t, len(row), 2)
+		row[0], row[1] = string(f.env), string(f.other)
+	})}
+
+	result, err := f.hub.Statement(f.ctx, f.principal, StatementRequest{Target: f.connection(), Text: "MATCH (p:pods)-[r]->(d) RETURN p.name, r, d.name ORDER BY p.name"})
+
+	answer := string(result.Envelope)
+	if err != nil {
+		answer = err.Error()
+	}
+	requireNoHandle(t, map[string]string{"the answer to a statement": answer}, []string{string(f.env), string(f.other)})
 }
 
 func TestTheStatementEnvelopeNamesConnectionsAndIsVersionTwo(t *testing.T) {
@@ -370,7 +423,8 @@ func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
 	require.Len(t, trimmed.Runs, 1)
 	assert.Empty(t, trimmed.Runs[0].SessionLabel)
 	assert.Empty(t, trimmed.Runs[0].ParamsHash)
-	trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
+	assert.NotEqual(t, full.Runs[0].RunID, trimmed.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which says which session made it")
+	trimmed.Runs[0].RunID, trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].RunID, full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
 	assert.Equal(t, full, trimmed, "the same runs, and nothing else differs")
 }
 
@@ -438,14 +492,15 @@ func TestWordsOfAFailureCarryNoTextOfTheHistory(t *testing.T) {
 	assert.Equal(t, "NOT_FOUND", codeOf(f.hub.Words(f.ctx, OperationHistory, graphhistory.ErrNotFound)))
 }
 
-func TestHoldsSaysWhetherTheHistoryHoldsATypeOfAnEnvironment(t *testing.T) {
+func TestPresenceSaysWhetherTheHistoryHoldsATypeOfAnEnvironment(t *testing.T) {
 	f := newFixture(t, false)
+	presence := NewPresence(f.reader)
 
-	held, err := f.hub.Holds(f.ctx, f.env, "pods", "")
+	held, err := presence.Holds(f.ctx, f.env, "pods", "")
 	require.NoError(t, err)
 	assert.True(t, held)
 
-	held, err = f.hub.Holds(f.ctx, f.env, "nothing", "")
+	held, err = presence.Holds(f.ctx, f.env, "nothing", "")
 	require.NoError(t, err)
 	assert.False(t, held)
 }
