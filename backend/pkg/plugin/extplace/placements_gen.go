@@ -64,7 +64,7 @@ func (e Entry) Takes(action string) bool {
 var catalogue = []Entry{
 	{Placement: "overview-section", Kind: "section", Actions: []string{}, Read: false, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
 	{Placement: "context-menu", Kind: "menu", Actions: []string{"info", "openView", "command", "action"}, Read: false, Scoped: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
-	{Placement: "detail-tab", Kind: "view", Actions: []string{}, Read: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
+	{Placement: "detail-tab", Kind: "view", Actions: []string{}, Read: true, Scoped: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
 	{Placement: "sidebar", Kind: "view", Actions: []string{}, Read: false, Scoped: false, Caps: Caps{Surface: 16, Contributor: 8, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 }
 

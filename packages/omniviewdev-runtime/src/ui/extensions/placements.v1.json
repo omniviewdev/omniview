@@ -31,8 +31,8 @@
       "scoped": true,
       "caps": { "surface": 4, "contributor": 3, "edgeWindow": 32 },
       "load": "visible",
-      "orderable": false,
-      "hideable": false
+      "orderable": true,
+      "hideable": true
     },
     {
       "placement": "sidebar",

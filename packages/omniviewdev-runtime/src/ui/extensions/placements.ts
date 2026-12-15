@@ -34,8 +34,8 @@ export const PLACEMENTS = Object.freeze({
     scoped: true,
     caps: Object.freeze({ surface: 4, contributor: 3, edgeWindow: 32 } as const),
     load: 'visible',
-    orderable: false,
-    hideable: false,
+    orderable: true,
+    hideable: true,
   } as const),
   'sidebar': Object.freeze({
     placement: 'sidebar',
