@@ -2,8 +2,8 @@
 
 - Agent: StorageNamespaceOverview
 - Goal: fill these detail Overviews with useful LIVE data under the rules of UB1: no derivation in the UI over lists of other objects; a fact about other objects is the plugin's Go side or the host history's to state; the gaps are recorded below.
-- Worktrees: host (this file) `~/Repos/omniviewdev/worktrees/host-storage-ns` (docs only); plugin `~/Repos/omniviewdev/worktrees/k8s-storage-ns` (branch `ui-next/storage-ns-overview`, base `origin/feature/ui-next` at NO1 `82d62cc3`).
-- Plugin PR: https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/406, merged as `` (no host code changed, so no re-vendor; the pin bump is the lead's). No SDK or runtime change.
+- Worktrees: host (this file) `~/Repos/omniviewdev/worktrees/host-storage-ns` (docs only); plugin `~/Repos/omniviewdev/worktrees/k8s-storage-ns` (branch `ui-next/storage-ns-overview`, base `origin/feature/ui-next`, rebased over NO1 (#404) and RBAC1 (#405)).
+- Plugin PR: https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/406, merged as `1e4ef8491fc9a4f6f379e93b80e34de23c5cd609` (no host code changed, so no re-vendor; the pin bump is the lead's). No SDK or runtime change.
 
 ## What was built
 
