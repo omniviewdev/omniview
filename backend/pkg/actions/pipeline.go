@@ -152,7 +152,13 @@ func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction)
 	if h.runs.Blocked(pluginID) {
 		return unavailableAction()
 	}
-	return a.Check(ctx)
+	if err := a.Check(ctx); err != nil {
+		return err
+	}
+	if a.observation.requestHash != "" {
+		return a.observation.checkRequest(a.Request)
+	}
+	return nil
 }
 
 func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, action preparedAction, prepared bool) error {
@@ -218,6 +224,11 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 	var sent bool
 	defer func() {
 		// Finish normalizes provider errors before the host attests dispatch.
+		// A VALUE instead of a dry-run reply cannot attest non-dispatch.
+		if !sent && lostPreviewReply(retErr) {
+			retErr = previewObservationLost(ctx, retErr)
+			return
+		}
 		var problem *apperror.AppError
 		if errors.As(retErr, &problem) {
 			problem.NotDispatched = !sent
@@ -497,6 +508,9 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 	launch, err = h.launchTrackedAction(ctx, pluginID, input, presentation, parentID, observer, staged, diagnostic.target)
 	if err != nil {
 		h.host.Finish(ctx, &err)
+		if lostPreviewReply(err) {
+			err = previewObservationLost(ctx, err)
+		}
 	}
 	return launch, err
 }

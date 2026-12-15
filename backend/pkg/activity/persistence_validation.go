@@ -146,6 +146,9 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 
 func validateStoredActor(v *storedRecord) error {
 	actor := v.Actor
+	if v.PreImage != nil && v.Origin == nil {
+		return errors.New("activity pre-image requires a run origin")
+	}
 	if v.Origin != nil {
 		if actor == nil || v.NativeAction.isBatch() {
 			return errors.New("activity origin requires an attributed individual run")

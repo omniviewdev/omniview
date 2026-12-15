@@ -202,6 +202,8 @@ func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action
 	if err = checkApprovalStamp(ctx, action.source, stamp); err != nil {
 		return err
 	}
+	// Refresh replaces the registry view, not the preview's request fence.
+	plan.observation.requestHash = approved.requestHash
 	action.Plan = plan
 	return h.checkStart(ctx, pluginID, *action)
 }

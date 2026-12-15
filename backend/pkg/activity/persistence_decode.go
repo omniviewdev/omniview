@@ -28,6 +28,7 @@ type savedActivityRecord struct {
 	owner        string
 	actor        *storedActor
 	origin       *access.Origin
+	preImage     *PreImage
 	nativeAction *storedNativeAction
 	record       sdk.Record
 	pin          json.RawMessage
@@ -94,7 +95,7 @@ func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
 		return storedRecord{}, err
 	}
 	entry.record.Presentation = presentation
-	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor, Origin: entry.origin, NativeAction: entry.nativeAction}, nil
+	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor, Origin: entry.origin, PreImage: entry.preImage, NativeAction: entry.nativeAction}, nil
 }
 
 func (entry *savedActivityRecord) decodePin(legacy bool) error {
@@ -133,6 +134,8 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 				return entry.decodeActor(decoder)
 			case "origin":
 				return entry.decodeOrigin(decoder)
+			case "preImage":
+				return entry.decodePreImage(decoder)
 			case "nativeAction":
 				return entry.decodeNativeAction(decoder)
 			case "record":

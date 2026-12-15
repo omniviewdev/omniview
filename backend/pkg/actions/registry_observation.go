@@ -210,15 +210,26 @@ func (o ActionObservation) checkAgainst(actual ActionObservation, id string) err
 
 // History intentionally omits private parameters. For continuity we need every
 // parameter, so hash the SDK's canonical target (including incarnation), action
-// and tagged input under a separate, registry-private key. The observation's
-// descriptor fingerprint already covers the declaration.
+// and tagged input under a separate, registry-private key. Include the actual
+// descriptor passed to the provider as well as the registry's declaration.
+// The host assigns an operation ID only after recording the previewed run.
 func (r *Registry) previewRequestHash(request resourcev2.ActionRequest) (string, error) {
-	request.ExpectedDescriptor = nil
+	request.OperationID = ""
 	encoded, err := request.MarshalJSON()
 	if err != nil {
 		return "", err
 	}
 	return r.previewKey().hash(encoded), nil
+}
+
+func (o ActionObservation) checkRequest(input resourcev2.ActionRequest) error {
+	if o.requestHash != "" {
+		hash, err := o.registry.previewRequestHash(input)
+		if err != nil || hash != o.requestHash {
+			return errRegistryChanged
+		}
+	}
+	return o.checkAgainst(o, input.Action)
 }
 
 func (r *Registry) requiredObservation(ctx context.Context, key registryType, input *resourcev2.ActionRequest) (ActionObservation, error) {
@@ -229,13 +240,7 @@ func (r *Registry) requiredObservation(ctx context.Context, key registryType, in
 	if approved.registry != r || approved.key != evidenceKey(key, approved.key.stamp) {
 		return ActionObservation{}, errRegistryChanged
 	}
-	if approved.requestHash != "" {
-		hash, err := r.previewRequestHash(*input)
-		if err != nil || hash != approved.requestHash {
-			return ActionObservation{}, errRegistryChanged
-		}
-	}
-	return approved, approved.checkAgainst(approved, input.Action)
+	return approved, approved.checkRequest(*input)
 }
 
 func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {

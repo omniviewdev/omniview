@@ -73,6 +73,12 @@ func (h actionHost) Admit(ctx context.Context, operation string, target invocati
 
 func (actionHost) Finish(ctx context.Context, err *error) { finishResource(ctx, err) }
 
+// ConsentConnectionName reads only the host's list. A person's name for a
+// connection belongs on the question, never in the provider session.
+func (h actionHost) ConsentConnectionName(pluginID, connectionID string) string {
+	return h.ctrl.connectionNameOf(pluginID, connectionID)
+}
+
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
 	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
 	if err != nil {

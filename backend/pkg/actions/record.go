@@ -283,6 +283,14 @@ func newOwnedRecording(service *hostactivity.Service, owner string, started sdka
 
 func (r *ownedRecording) ID() string { return r.id }
 
+// Both native and relay attempts bind to their existing owned row.
+func (r *ownedRecording) bindPreImage(changes []sdkaction.Change) error {
+	if err := r.service.SetActionPreImage(r.owner, r.id, changes); err != nil {
+		return resourcev2.NewError("UNAVAILABLE", "The action pre-image could not be saved.")
+	}
+	return nil
+}
+
 func (r *ownedRecording) Current() sdkactivity.Record {
 	// Completed history can be cleared or evicted before the starter reads
 	// its result. Preserve the acknowledgment without restoring the history.

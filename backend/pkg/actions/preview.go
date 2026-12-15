@@ -31,14 +31,22 @@ func (h *Hub) Preview(ctx context.Context, pluginID string, input resourcev2.Act
 	h.host.Finish(ctx, &err)
 	if err != nil {
 		if actionOutcomeUnknown(err) {
-			request, _ := invocation.FromContext(ctx)
-			problem := actionObservationLostEvent(request.ID()).Error
-			problem.Err = err
-			err = problem
+			err = previewObservationLost(ctx, err)
 		}
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	return preview, observation, nil
+}
+
+func previewObservationLost(ctx context.Context, err error) error {
+	request, _ := invocation.FromContext(ctx)
+	problem := actionObservationLostEvent(request.ID()).Error
+	problem.Err = err
+	return problem
+}
+
+func lostPreviewReply(err error) bool {
+	return err != nil && actionOutcomeUnknown(err) && unexpectedPreviewResult(err)
 }
 
 func (h *Hub) previewAdmitted(ctx context.Context, pluginID string, input resourcev2.ActionRequest) (sdkaction.Preview, ActionObservation, error) {

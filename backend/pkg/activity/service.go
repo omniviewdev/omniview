@@ -68,6 +68,7 @@ type storedRecord struct {
 	Owner        string              `json:"owner"`
 	Actor        *storedActor        `json:"actor,omitempty"`
 	Origin       *access.Origin      `json:"origin,omitempty"`
+	PreImage     *PreImage           `json:"preImage,omitempty"`
 	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
@@ -695,7 +696,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	if err != nil {
 		return r, err
 	}
-	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, Origin: cloneOrigin(origin), NativeAction: nil})
+	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, Origin: cloneOrigin(origin), PreImage: nil, NativeAction: nil})
 	if err == nil && cancel != nil {
 		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
 	}

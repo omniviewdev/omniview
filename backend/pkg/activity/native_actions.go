@@ -77,7 +77,7 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 		}
 	}
 	current := storedRecord{
-		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""}, Origin: cloneOrigin(origin),
+		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""}, Origin: cloneOrigin(origin), PreImage: nil,
 		NativeAction: &storedNativeAction{
 			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		},
@@ -250,7 +250,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 	actor := &storedActor{Kind: actorYou, SessionID: ""}
 	staged := make([]storedRecord, count)
 	staged[0] = storedRecord{
-		Record: root, Owner: owner, Actor: actor, Origin: nil,
+		Record: root, Owner: owner, Actor: actor, Origin: nil, PreImage: nil,
 		NativeAction: &storedNativeAction{
 			RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: len(children), BatchChild: false, BatchSkipped: false,
 		},
@@ -270,7 +270,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
 		}
 		r.ParentID = root.ID
-		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: nil, NativeAction: childMetadata}
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: nil, PreImage: nil, NativeAction: childMetadata}
 	}
 	var pending [maxActionBatchChildren + 1]*storedRecord
 	for i := range staged {

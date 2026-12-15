@@ -20,7 +20,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func newRecorderTestService(t *testing.T) *hostactivity.Service {
+func newRecorderTestService(t testing.TB) *hostactivity.Service {
 	t.Helper()
 	service, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), nil)
 	require.NoError(t, err)

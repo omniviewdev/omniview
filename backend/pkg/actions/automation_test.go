@@ -343,7 +343,7 @@ func TestAutomationIsRefusedWhereOnlyAWindowAsks(t *testing.T) {
 	})
 	t.Run("deletion", func(t *testing.T) {
 		rig := newAutomationRig(t, nil, allowEverything(), WithAutomation(grant))
-		_, attempt, err := rig.hub.ConfirmDelete(admit(t, "resource.Mutate", target), t.Context(), "generation", "digest", 1, resourcev2.MutationRequest{})
+		_, attempt, err := rig.hub.ConfirmDelete(admit(t, "resource.Mutate", target), t.Context(), "generation", "digest", "Object", 1, resourcev2.MutationRequest{})
 		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 		require.Nil(t, attempt)
 		require.Zero(t, rig.person.asked.Load())

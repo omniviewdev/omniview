@@ -255,7 +255,8 @@ func openActionRig(t *testing.T, person *scriptedApprover) approverRig {
 				PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, ArgumentsJSON: string(arguments),
 				Kind: string(invocation.KindWindow), SessionID: windows.owner(window), Target: actionTarget(pipelineGuardPlugin, request),
 				CatalogRevision: fixture.catalog.Stamp.Changes, Stage: "exact",
-				Title: "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
+				Subject: &access.Subject{Name: request.TypeTarget.Type, Kind: fixture.catalog.Resource.Types[0].DisplayName, Meta: request.Route.Connection},
+				Title:   "Confirm action", Message: "Check the selected scope.", Label: "Continue", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest,
 			}
 		},
@@ -324,7 +325,8 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 					Object: "", Action: first.Action, Scope: nil,
 				},
 				CatalogRevision: f.catalog.catalog.Stamp.Changes, Stage: "action-batch",
-				Title: "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
+				Subject: &access.Subject{Name: "2 resources of " + f.catalog.catalog.Resource.Types[0].DisplayName, Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
+				Title:   "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation",
 			}
 		},
@@ -425,6 +427,7 @@ func openDeleteLaneRig(t *testing.T, person *scriptedApprover) approverRig {
 					Scope: map[string]string{"resource-scope": "[]", invocationAuthority: "bound"},
 				},
 				CatalogRevision: 1, Stage: "resource-delete", Title: "Delete resource",
+				Subject: &access.Subject{Name: "opaque", Kind: "objects", Meta: "conn-1"},
 				Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete",
 				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: false, DescriptorDigest: "descriptor", Generation: "generation",
 				Incarnation: "uid",
@@ -463,7 +466,7 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 			return goOutcome(func() string { return outcomeOf(admitErr) })
 		}
 		return goOutcome(func() string {
-			_, attempt, confirmErr := hub.ConfirmDelete(admitted, t.Context(), "generation", "digest", 1, input)
+			_, attempt, confirmErr := hub.ConfirmDelete(admitted, t.Context(), "generation", "digest", "Object", 1, input)
 			if confirmErr != nil {
 				return outcomeOf(confirmErr)
 			}
@@ -496,6 +499,7 @@ func openRawDeleteRig(t *testing.T, person *scriptedApprover) approverRig {
 				SessionID: windows.owner(window), Target: target, CatalogRevision: 1, Stage: "exact", Title: "Delete resource",
 				Message: "This deletes the selected resource.", Label: "Delete", Effect: string(sdkaction.EffectDestructive),
 				DescriptorDigest: "digest", Generation: "generation", Incarnation: "delete-uid",
+				Subject: &access.Subject{Name: "object", Kind: "Object", Meta: target.Connection},
 			}
 		},
 		effects:    func() int { synctest.Wait(); return int(committed.Load()) },
@@ -566,7 +570,8 @@ func openCommandRig(t *testing.T, person *scriptedApprover) approverRig {
 					Provider: "peer", Connection: request.Target.Connection, ResourceType: "", Object: "", Action: request.Offer, Scope: nil,
 				},
 				Stage: "command", Title: contract.Title, Message: contract.Body, Label: contract.Verb,
-				Effect: string(sdkaction.EffectDestructive), ProviderDeclared: true, DescriptorDigest: hex.EncodeToString(digest.Sum(nil)),
+				Subject: &access.Subject{Name: request.Offer, Kind: "Extension command", Meta: request.Target.Connection},
+				Effect:  string(sdkaction.EffectDestructive), ProviderDeclared: true, DescriptorDigest: hex.EncodeToString(digest.Sum(nil)),
 				Generation: request.ContributorGeneration,
 			}
 		},

@@ -686,7 +686,7 @@ func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSour
 		return input, descriptor, nil, err
 	}
 	generation := source.admission.generation
-	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, stamp.Changes, input)
+	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, descriptor.DisplayName, stamp.Changes, input)
 	if err != nil {
 		return input, descriptor, nil, err
 	}
