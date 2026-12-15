@@ -182,7 +182,7 @@ func (c *devClock) ticker() (<-chan time.Time, func()) {
 	return w.ticks, func() { close(w.stopped) }
 }
 
-// watcher is the i-th watcher that was started: it exists as soon as its load does.
+// watcher waits for the i-th watcher to register its ticker. Its load can return before the goroutine runs.
 func (c *devClock) watcher(t *testing.T, i int) *devWatch {
 	t.Helper()
 	expired := time.AfterFunc(guard, c.cond.Broadcast)
@@ -818,9 +818,10 @@ func TestADisabledDevLinkKeepsNoWatcher(t *testing.T) {
 	stub := newViteStub(t)
 	stub.serve(t, true, "page-1", devAssets("v1"))
 	link := linkDevPlugin(t, stub)
+	watcher := link.clock.watcher(t, 0)
 	require.Equal(t, 1, link.clock.running(), "a link that runs is watched")
 	require.NoError(t, link.pm.UnloadPlugin("flux"))
-	link.clock.watcher(t, 0).requireStopped(t, "its load was unloaded")
+	watcher.requireStopped(t, "its load was unloaded")
 
 	// The host starts again with the plugin turned off: it is loaded from the state that was persisted, which says so.
 	_, err := link.pm.LoadPlugin("flux", &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{ID: "flux", Enabled: false, DevMode: true, DevPath: link.source}})
