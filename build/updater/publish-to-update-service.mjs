@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { buildManifest, signEnvelope } from './envelope.mjs';
+import { buildManifest, parseBuildOverrides, signEnvelope } from './envelope.mjs';
 
 const CDN = 'https://updates.omniview.dev';
 const MAX_SIZE = 1024 * 1024 * 1024;
@@ -73,6 +73,29 @@ export async function upload(target, size, bodyFactory, timeoutMs = UPLOAD_TIMEO
   }
 }
 
+// The publishing job checks out the same revision as the builds, without installing dependencies.
+export async function releaseComposition(channel, version, rawOverrides) {
+  const overrides = parseBuildOverrides(rawOverrides, channel);
+  const files = new URL('../../', import.meta.url);
+  const [source, mod, lock] = await Promise.all([
+    channel === 'stable' ? '' : readFile(new URL('internal/version/version.go', files), 'utf8'),
+    overrides.sdk ? '' : readFile(new URL('go.mod', files), 'utf8'),
+    overrides.ui || channel === 'feature-ui-next' ? '' : readFile(new URL('pnpm-lock.yaml', files), 'utf8'),
+  ]);
+  const baseline = channel === 'stable' ? version.split('+')[0]
+    : /^const sourceCompatibilityVersion = \"(\d+\.\d+\.\d+)\"/m.exec(source)?.[1];
+  const sdk = overrides.sdk || { version: /^\s*github\.com\/omniviewdev\/plugin-sdk\s+(v\S+)/m.exec(mod)?.[1] };
+  // pnpm can prepend a separate package-manager document. Read only root app dependencies.
+  const root = /^importers:\r?\n\s*  \.:\r?\n    dependencies:\r?\n((?:      .*\r?\n)*)/m.exec(lock)?.[1];
+  const ui = channel === 'feature-ui-next' ? { source: 'workspace' } : overrides.ui || {
+    version: /^      '@omniviewdev\/base-ui':\r?\n        specifier: .*\r?\n        version: ([\w.+-]+)/m.exec(root)?.[1],
+  };
+  if (!baseline || !(sdk.version || sdk.sha) || !(ui.version || ui.sha || ui.source)) {
+    throw new Error('cannot determine desktop build inputs from the release checkout');
+  }
+  return { baseline, sdk, ui };
+}
+
 async function main() {
   const args = options(process.argv.slice(2));
   const channel = args['--channel'];
@@ -89,7 +112,8 @@ async function main() {
     describeFile(dir, channel, version, 'linux', 'amd64', 'update', 'linux_amd64'),
     describeFile(dir, channel, version, 'windows', 'amd64', 'update', 'windows_amd64.exe'),
   ]);
-  const manifest = buildManifest({ channel, version, gitSha, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });
+  const composition = await releaseComposition(channel, version, process.env.BUILD_OVERRIDES);
+  const manifest = buildManifest({ channel, version, gitSha, composition, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });
   const envelope = signEnvelope(manifest, keys);
   if (envelope.length > 1024 * 1024) throw new Error('envelope exceeds 1 MiB');
   const release = await api(`${service}/v1/publish/releases`, token, 'POST', { channel, version, gitSha, ciRunUrl: args['--run-url'], artifacts: artifacts.map(({ url, ...artifact }) => artifact) });

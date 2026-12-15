@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, keyIdForPublicKey, signEnvelope } from './envelope.mjs';
 import { publicKeysCSV } from './public-keys.mjs';
-import { api, upload } from './publish-to-update-service.mjs';
+import { api, releaseComposition, upload } from './publish-to-update-service.mjs';
 
 const seed = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const publicKey = createPublicKey(createPrivateKey({ key: Buffer.from(`302e020100300506032b657004220420${seed}`, 'hex'), format: 'der', type: 'pkcs8' }));
@@ -23,6 +23,27 @@ test('cross-language signing vector', () => {
   assert.equal(keyIdForPublicKey(publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)), '56475aa75463474c');
   assert.deepEqual(envelope.signatures, [{ keyId: '56475aa75463474c', algorithm: 'ed25519', signature: 'tbxUPKBag/bumf/HzNRVzUgoOgUTL2AtTfylGBAV8vowq+qWFgHYC5vwH2iLTRQejzliGakO4yk7HwM2OOnsCg==' }]);
   assert.deepEqual(Buffer.from(envelope.payload, 'base64'), payload);
+});
+
+test('feature composition pins independent branches and keeps the source compatibility baseline', async () => {
+  const ui = { branch: 'feature/buttons', sha: 'a'.repeat(40) };
+  const sdk = { branch: 'feature/events', sha: 'b'.repeat(40) };
+  const feature = await releaseComposition('feature-work', '99.0.0-feature-work.1.1', JSON.stringify({ ui, sdk }));
+  const nightly = await releaseComposition('nightly', '0.0.0-nightly.20261215.1.1', '');
+  assert.match(nightly.baseline, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(feature, { ui, sdk, baseline: nightly.baseline });
+  const next = await releaseComposition('feature-ui-next', '1.0.0-feature-ui-next.1.1', JSON.stringify({ sdk }));
+  assert.deepEqual(next.ui, { source: 'workspace' });
+  assert.deepEqual(next.sdk, sdk);
+  const partial = await releaseComposition('feature-work', '1.0.0-feature-work.1.1', JSON.stringify({ ui }));
+  assert.deepEqual(partial.sdk, nightly.sdk);
+  assert.deepEqual(partial.ui, ui);
+  for (const channel of ['stable', 'nightly', 'feature-ui-next']) {
+    await assert.rejects(releaseComposition(channel, '1.0.0', JSON.stringify({ ui })), /invalid build override/);
+  }
+  for (const invalid of [{ ide: ui }, { ui: { ...ui, sha: 'main' } }, { sdk: { ...sdk, branch: 'feature/../bad' } }, { ui: { ...ui, url: 'other' } }, [], null]) {
+    await assert.rejects(releaseComposition('feature-work', '1.0.0', JSON.stringify(invalid)), /invalid build override/);
+  }
 });
 
 test('manifest envelope round trip and key validation', () => {
@@ -177,6 +198,9 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   assert.ok(verify(null, payload, publicKey, Buffer.from(envelope.signatures[0].signature, 'base64')));
   const manifest = JSON.parse(payload);
   assert.equal(manifest.artifacts.length, 4);
+  assert.equal(manifest.composition.baseline, '1.4.0');
+  assert.match(manifest.composition.ui.version, /^\d+\.\d+\.\d+/);
+  assert.match(manifest.composition.sdk.version, /^v\d+\.\d+\.\d+/);
   assert.equal(manifest.releaseUrl, 'https://github.com/omniviewdev/omniview/releases/tag/v1.4.0');
   for (const artifact of manifest.artifacts) {
     assert.equal(uploads.get(artifact.filename).length, artifact.size);
