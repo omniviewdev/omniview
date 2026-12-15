@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build as viteBuild, normalizePath } from 'vite';
@@ -115,13 +115,21 @@ test('the stable build output holds nothing from ui-next', async () => {
   }
 });
 
-test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output', async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-'));
-  try {
+// Inspect one production build on disk and in Rollup. The negative controls below
+// change the module graph, so each still builds in a separate process and directory.
+describe('UI Next production bundle', () => {
+  let output, bundle, files;
+  before(async () => {
+    output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-'));
     await writeFile(path.join(output, 'stale.js'), 'left behind by an earlier build');
-    const built = build('next', output, '--emptyOutDir');
-    assert.equal(built.status, 0, built.stdout + built.stderr);
-    const files = await list(output);
+    bundle = bundleOf('--out', output, '--emptyOutDir');
+    files = await list(output);
+  });
+  after(async () => {
+    if (output) await rm(output, { recursive: true, force: true });
+  });
+
+  test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output', async () => {
     // Only the shell and the isolated native consent document may sit beside assets/.
     assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
     await assertConsentAssets(output, files);
@@ -160,9 +168,25 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
       assert.deepEqual(checkStylesheet(css, layerOrder, HOST_FONT_URL), [], style);
     }
     assert.ok(files.filter(file => /^assets\/[^/]+\.woff2$/.test(file)).length >= 3, 'the three font files sit in assets/');
-  } finally {
-    await rm(output, { recursive: true, force: true });
-  }
+  });
+
+  test('the next build holds no Pods code: the list comes from the plugin\'s own bundle', async () => {
+    const assets = files.filter(name => /\.(?:html|js|css)$/.test(name));
+    assert.ok(assets.length > 0, 'the build has files to read');
+    for (const file of assets) {
+      assert.deepEqual(podsMarkersIn(await readFile(path.join(output, file), 'utf8')), [], `${file} holds the Pods list's code`);
+    }
+  });
+
+  // Sharing the runtime's whole barrel instead of the curated entry would pull in the old UI.
+  test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
+    const modules = bundle.chunks.flatMap(chunk => chunk.modules);
+    assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
+    assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
+    assert.deepEqual(oldUiModules(modules), []);
+    assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
+    assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');
+  });
 });
 
 test('builds refuse a source root or ancestor as their output even with explicit cleanup', async () => {
@@ -275,38 +299,9 @@ test('the consent graph rejects a live worker instead of dropping its script', a
 const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'No connections', 'kubectl'];
 const podsMarkersIn = content => PODS_MARKERS.filter(word => content.includes(word));
 
-test('the next build holds no Pods code: the list comes from the plugin\'s own bundle', async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-pods-'));
-  try {
-    const built = build('next', output);
-    assert.equal(built.status, 0, built.stdout + built.stderr);
-    const files = (await list(output)).filter(name => /\.(?:html|js|css)$/.test(name));
-    assert.ok(files.length > 0, 'the build has files to read');
-    for (const file of files) {
-      assert.deepEqual(podsMarkersIn(await readFile(path.join(output, file), 'utf8')), [], `${file} holds the Pods list's code`);
-    }
-  } finally {
-    await rm(output, { recursive: true, force: true });
-  }
-});
-
 test('the guard for the Pods code can fail: it names every marker it finds', () => {
   assert.deepEqual(podsMarkersIn('const s = { CrashLoopBackOff: 1 }; find("pod-name"); // run kubectl'), ['CrashLoopBackOff', 'pod-name', 'kubectl']);
   assert.deepEqual(podsMarkersIn('a host with nothing of a plugin in it'), []);
-});
-
-// The new shell does not carry the previous UI libraries (strategy R3, R4). The runtime is the one place they could come back in: its main barrel imports
-// `@omniviewdev/base-ui` and the router, and the shared list serves the runtime to plugins by a dynamic import, which keeps everything it names. The list
-// serves the curated entry (`ui/v2`), whose graph holds none of them (`packages/omniviewdev-runtime/scripts/check-ui-v2.ts` checks its source, its
-// declarations and its scripts); this checks what the host's bundle then holds, and the next test is the control that it can fail.
-test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
-  const bundle = bundleOf();
-  const modules = bundle.chunks.flatMap(chunk => chunk.modules);
-  assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
-  assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
-  assert.deepEqual(oldUiModules(modules), []);
-  assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
-  assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');
 });
 
 test('the first-screen Monaco guard finds eager core even when the editor runtime stays lazy', () => {
