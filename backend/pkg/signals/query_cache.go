@@ -12,9 +12,11 @@ import (
 // Cache entries own exactly one pair. Even a single row must not retain a coalesced provider frame's
 // other subjects, including abandoned demand. The charge is the SDK Size of the retained frames.
 type pairResult struct {
-	frames []signals.Frame
-	bytes  int
-	points int
+	frames   []signals.Frame
+	bytes    int
+	points   int
+	refused  bool
+	explicit bool
 }
 
 func (r *pairResult) add(frame signals.Frame) {
@@ -37,9 +39,11 @@ func noDataResult(kind signals.Kind, status signals.Status, message string) *pai
 }
 
 type cachedPair struct {
-	result  *pairResult
-	expires time.Time
-	order   uint64
+	result     *pairResult
+	expires    time.Time
+	order      uint64
+	reusable   bool
+	promotable bool
 }
 
 type pairCache struct {
@@ -68,29 +72,40 @@ func (c *pairCache) invalidate(key access.Key) {
 
 func (c *pairCache) lookup(p *demand, now time.Time) *pairResult {
 	entry, found := c.pairs[p.key]
-	if !found {
-		return nil
-	}
-	// Even a provider that failed to bump its epoch cannot substitute a value of another unit.
-	if !now.Before(entry.expires) || entry.result.frames[0].Fields[valueField].Unit != p.desc.Unit {
+	if found {
+		if entry.valid(p, now) {
+			return entry.result
+		}
 		c.remove(p.key)
-		return nil
 	}
-	return entry.result
+	if p.desc.RangeToCurrent && p.key.window.current.MaxSampleAge > 0 {
+		return c.promote(p, now)
+	}
+	return nil
 }
 
-func (c *pairCache) store(key pairKey, result *pairResult, now time.Time) {
+// Even a provider that failed to bump its epoch cannot substitute a value of another unit.
+func (e cachedPair) valid(p *demand, now time.Time) bool {
+	frame := &e.result.frames[0]
+	return now.Before(e.expires) && (frame.Meta.Status != signals.StatusOK || frame.Fields[valueField].Unit == p.desc.Unit)
+}
+
+func (c *pairCache) store(p *demand, result *pairResult, now time.Time) {
+	key := p.key
 	frame := &result.frames[0]
-	if frame.Meta.Status != signals.StatusOK || key.window.rows.Limit != 0 {
+	if key.window.rows.Limit != 0 || result.refused {
+		return
+	}
+	// An explicit status may settle the exact read, never an overlapping one. In particular an
+	// exact current absence takes precedence over a range. Do not cache a synthetic failure.
+	absence := key.window.kind == signals.KindNumeric && p.desc.RangeToCurrent && frame.Meta.Status == signals.StatusMissing
+	cacheStatus := result.explicit && (p.reusable() || absence)
+	if frame.Meta.Status != signals.StatusOK && !cacheStatus {
 		return
 	}
 	until := now.Add(CacheTTL)
-	if age := key.window.current.MaxSampleAge; age != 0 {
-		observed := &frame.Fields[observedAtField]
-		if observed.IsNull(0) || frame.Fields[valueField].IsNull(0) {
-			return
-		}
-		until = earlier(until, time.UnixMicro(observed.Times[0]).Add(age))
+	if age := key.window.current.MaxSampleAge; age != 0 && frame.Meta.Status == signals.StatusOK {
+		until = currentExpiry(p, frame, until)
 		if !now.Before(until) {
 			return
 		}
@@ -100,13 +115,40 @@ func (c *pairCache) store(key pairKey, result *pairResult, now time.Time) {
 	}
 	if c.pairs == nil {
 		c.pairs = make(map[pairKey]cachedPair)
+	} else if _, replaces := c.pairs[key]; replaces {
+		c.remove(key)
 	}
 	for len(c.pairs) >= CacheEntries || c.bytes+result.bytes > CacheBytes {
 		c.evict(now)
 	}
 	c.order++
-	c.pairs[key] = cachedPair{result: result, expires: until, order: c.order}
+	c.pairs[key] = cachedPair{
+		result: result, expires: until, order: c.order,
+		reusable: p.reusable(), promotable: key.window.kind == signals.KindSeries && p.desc.RangeToCurrent,
+	}
 	c.bytes += result.bytes
+}
+
+func currentExpiry(p *demand, frame *signals.Frame, until time.Time) time.Time {
+	observed := &frame.Fields[observedAtField]
+	if frame.Fields[valueField].IsNull(0) {
+		// A source can also report explicit absence as a numeric row without an observation.
+		// A stale observation, however, must not seed another read.
+		read := p.key.window.current
+		if !p.desc.RangeToCurrent || int(frame.Fields[statusField].Codes[0]) != signals.StatusMissing.Code() {
+			return time.Time{}
+		}
+		if observed.IsNull(0) {
+			return until
+		}
+		if observed.Times[0] < read.At-read.MaxSampleAge.Microseconds() {
+			return time.Time{}
+		}
+	}
+	if observed.IsNull(0) {
+		return time.Time{}
+	}
+	return earlier(until, time.UnixMicro(observed.Times[0]).Add(p.key.window.current.MaxSampleAge))
 }
 
 func (c *pairCache) evict(now time.Time) {
@@ -135,6 +177,8 @@ func (j *job) split(admitted Admitted, failure Class, more bool) map[pairKey]*pa
 		if frame.Meta.Status != signals.StatusOK {
 			if missing == nil {
 				missing = noDataResult(base.window.kind, frame.Meta.Status, frame.Meta.Message)
+				missing.refused = len(admitted.Refused) != 0
+				missing.explicit = true
 			}
 			continue
 		}
@@ -143,6 +187,13 @@ func (j *job) split(admitted Admitted, failure Class, more bool) map[pairKey]*pa
 			continue
 		}
 		addFrame(results, base, frame, more)
+	}
+	// A refused series might belong to a pair that also received good series. Those good frames
+	// can answer their original request, but are not proof of complete coverage.
+	if base.window.kind == signals.KindSeries && len(admitted.Refused) != 0 {
+		for _, result := range results {
+			result.refused = true
+		}
 	}
 	if failure != "" || len(results) == len(j.pairs) {
 		return results

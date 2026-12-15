@@ -48,6 +48,7 @@ type Hub struct {
 	lastTurn   uint64
 	catalogs   map[access.Key]*description
 	demand     map[pairKey]*demand
+	spans      map[pairKey][]*demand
 	jobs       map[*job]bool
 	cache      pairCache
 	sequence   uint64
@@ -74,6 +75,7 @@ func New(config Config) (*Hub, error) {
 	h.shares = make(map[principalKey]*share)
 	h.catalogs = make(map[access.Key]*description)
 	h.demand = make(map[pairKey]*demand)
+	h.spans = make(map[pairKey][]*demand)
 	h.jobs = make(map[*job]bool)
 	return h, nil
 }

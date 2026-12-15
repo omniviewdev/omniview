@@ -622,7 +622,7 @@ func (h *Hub) detachLocked(r *reader) {
 		delete(h.catalogs, key)
 	}
 	for i := range r.pairs {
-		if p := r.pairs[i].pending; p != nil {
+		for p := range r.pairs[i].demands {
 			h.dropLocked(r, p)
 		}
 	}

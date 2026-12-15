@@ -161,11 +161,26 @@ type pairKey struct {
 	signal  string
 }
 
-// A slot belongs to one reader. A demand belongs to all readers still waiting for the same exact pair.
+// A slot belongs to one reader. It waits for either one exact demand or the outstanding spans of
+// one range. Every demand (including a hole) has an exact key and its own cancellation links.
 type pairSlot struct {
 	provider access.Key
 	pending  *demand
+	parts    *rangePlan
+	check    *signals.Descriptor
 	result   *pairResult
+}
+
+func (s *pairSlot) demands(yield func(*demand) bool) {
+	if s.pending != nil {
+		yield(s.pending)
+	} else if s.parts != nil {
+		for _, p := range s.parts.waiting {
+			if !yield(p) {
+				return
+			}
+		}
+	}
 }
 
 type demand struct {
@@ -280,30 +295,12 @@ func (h *Hub) collect(r *reader, pairs []pairSlot) error {
 	r.pairs = pairs
 	now := time.Now()
 	for i := range r.pairs {
-		slot := &r.pairs[i]
-		if slot.pending == nil {
-			continue
+		if err := h.collectPairLocked(r, i, now); err != nil {
+			h.abortLocked(r, err)
+			h.scheduleLocked()
+			h.mu.Unlock()
+			return err
 		}
-		p := slot.pending
-		if hit := h.cache.lookup(p, now); hit != nil {
-			if err := r.accept(i, hit); err != nil {
-				h.abortLocked(r, err)
-				h.scheduleLocked()
-				h.mu.Unlock()
-				return err
-			}
-			continue
-		}
-		if shared := h.demand[p.key]; shared != nil {
-			p, slot.pending = shared, shared
-		} else {
-			p.queued, p.order = now, h.sequenceLocked()
-			p.subject.Subject = cloneSubject(p.subject.Subject)
-			p.waiters = make(map[*reader]int)
-			h.demand[p.key] = p
-		}
-		p.waiters[r] = i
-		r.missing++
 	}
 	if r.missing == 0 {
 		h.mu.Unlock()
@@ -322,11 +319,52 @@ func (h *Hub) collect(r *reader, pairs []pairSlot) error {
 	}
 }
 
+func (h *Hub) collectPairLocked(r *reader, index int, now time.Time) error {
+	slot := &r.pairs[index]
+	p := slot.pending
+	if p == nil {
+		return nil
+	}
+	if p.reusable() {
+		if used, err := h.reuseLocked(r, index, p, now); used || err != nil {
+			return err
+		}
+	} else if hit := h.cache.lookup(p, now); hit != nil {
+		slot.check = p.desc
+		return r.accept(index, hit)
+	}
+	slot.pending = h.joinLocked(r, index, p, now)
+	r.missing++
+	return nil
+}
+
+func (h *Hub) joinLocked(r *reader, index int, p *demand, now time.Time) *demand {
+	if shared := h.demand[p.key]; shared != nil {
+		p = shared
+	} else {
+		p.queued, p.order = now, h.sequenceLocked()
+		p.subject.Subject = cloneSubject(p.subject.Subject)
+		p.waiters = make(map[*reader]int)
+		h.demand[p.key] = p
+		if p.reusable() {
+			base := p.key.withoutWindow()
+			h.spans[base] = append(h.spans[base], p)
+		}
+	}
+	p.waiters[r] = index
+	return p
+}
+
 // Check the aggregate before waiting on another provider. Byte accounting for packed current rows is
 // done only after projection: charging each as a stand-alone frame would reject a valid combined frame.
 func (r *reader) accept(index int, result *pairResult) error {
-	r.pairs[index].pending = nil
-	r.pairs[index].result = result
+	slot := &r.pairs[index]
+	if previous := slot.result; previous != nil {
+		// A newly landed fragment replaces the assembly we already charged.
+		r.points -= previous.points
+		r.bytes -= previous.bytes
+	}
+	slot.pending, slot.result = nil, result
 	r.points += result.points
 	if result.frames[0].Meta.Kind != signals.KindNumeric {
 		r.bytes += result.bytes
@@ -342,7 +380,7 @@ func (h *Hub) dropLocked(r *reader, p *demand) {
 	if len(p.waiters) != 0 || h.demand[p.key] != p {
 		return
 	}
-	delete(h.demand, p.key)
+	h.unqueueLocked(p)
 	if p.job != nil {
 		p.job.needed--
 		if p.job.needed == 0 {
@@ -355,23 +393,21 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	if h.demand[p.key] != p {
 		return
 	}
-	delete(h.demand, p.key)
+	h.unqueueLocked(p)
 	if result == nil {
 		result = failureResult(p.key.window.kind, failure)
 	}
 	keep := false
 	for r, index := range p.waiters {
-		switch {
-		case r.ctx.Err() != nil:
-			h.abortLocked(r, r.ctx.Err())
-		case failure == ClassTooLarge:
-			h.abortLocked(r, NewError(ClassTooLarge))
-		default:
-			keep = true
-			if err := r.accept(index, result); err != nil {
-				h.abortLocked(r, err)
-				continue
-			}
+		if err := r.ctx.Err(); err != nil {
+			h.abortLocked(r, err)
+			continue
+		}
+		keep = true
+		done, err := h.receiveLocked(r, index, p, result, failure)
+		if err != nil {
+			h.abortLocked(r, err)
+		} else if done {
 			r.missing--
 			if r.missing == 0 {
 				close(r.ready)
@@ -380,7 +416,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 	clear(p.waiters)
 	if keep && failure == "" {
-		h.cache.store(p.key, result, time.Now())
+		h.cache.store(p, result, time.Now())
 	}
 }
 
@@ -400,8 +436,9 @@ func (h *Hub) project(r *reader, q QueryRequest) (Answer, error) {
 		} else {
 			permitted = true
 		}
-		for j := range result.frames {
-			frame := &result.frames[j]
+		frames := checkReuse(q, subject, signal, slot.check, result.frames)
+		for j := range frames {
+			frame := &frames[j]
 			switch {
 			case frame.Meta.Status != signals.StatusOK:
 				out.NoData = append(out.NoData, NoData{Frame: len(out.Frames), Subject: subject, Signal: signal})

@@ -193,9 +193,10 @@ func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
 		}
 	}
 	for i := range r.pairs {
-		p := r.pairs[i].pending
-		if p != nil && p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) {
-			*c = dispatchChoice{r.share, rank, p.order, nil, p}
+		for p := range r.pairs[i].demands {
+			if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) {
+				*c = dispatchChoice{r.share, rank, p.order, nil, p}
+			}
 		}
 	}
 }
@@ -361,7 +362,7 @@ func (h *Hub) run(j *job) {
 		h.timeoutLocked(j)
 	case j.catalog != nil:
 		h.describedLocked(j.catalog, catalog, failure)
-	case failure == ClassTooLarge && len(j.pairs) > 1:
+	case len(j.pairs) > 1 && (failure == ClassTooLarge || (failure == ClassInvalid && j.pairs[0].key.window.kind == signals.KindSeries)):
 		// A union-level refusal says nothing about any single reader. Keep the original age,
 		// waiters and cancellation links, but strictly shrink every subsequent attempt. Only a
 		// refusal of one pair, or a reader's own assembled limit, can fail that reader.
@@ -444,6 +445,11 @@ func (j *job) read() (map[pairKey]*pairResult, Class) {
 		if failure != ClassDeadline {
 			return nil, failure
 		}
+	}
+	// A refused series cannot be attributed reliably to one member of a union. Isolate it before
+	// deciding whether any reader can count a contribution as complete coverage.
+	if err == nil && len(j.pairs) > 1 && request.Window.Range != nil && len(admitted.Refused) != 0 {
+		return nil, ClassInvalid
 	}
 	return j.split(admitted, failure, response.NextCursor != ""), failure
 }
