@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { category, setting } from './testing';
-import type { HostCommit, HostSnapshot } from './types';
+import type { HostCommit, HostSnapshot, SettingsChange } from './types';
 import {
   createVisualDocumentStore, documentOf, EMPTY_VISUAL_DOCUMENT, moved, storedRule, storedRuleTexts, VISUAL_SETTING, withPack, withRule, without, type VisualRule, type VisualSettingsClient,
 } from './visualRules';
@@ -16,6 +16,7 @@ const snapshotOf = (text: string): HostSnapshot => ({
 function hostWith(initial: string) {
   let stored = initial;
   const commits: string[] = [];
+  const told = new Set<(change: SettingsChange) => void>();
   const client: VisualSettingsClient = {
     snapshot: vi.fn(async () => snapshotOf(stored)),
     commit: vi.fn(async (_scope, values): Promise<HostCommit> => {
@@ -28,11 +29,22 @@ function hostWith(initial: string) {
       stored = text;
       return { snapshot: snapshotOf(stored), applied: true, uncertain: false, message: '' };
     }),
-    onChanged: () => () => undefined,
+    onChanged: (listener) => {
+      told.add(listener);
+      return () => {
+        told.delete(listener);
+      };
+    },
   };
   return {
     client,
     commits,
+    /** The host says that settings changed. */
+    tell: (change: SettingsChange) => {
+      for (const listener of [...told]) {
+        listener(change);
+      }
+    },
     store: (text: string) => {
       stored = text;
     },
@@ -44,6 +56,33 @@ const rule = (id: string, over: Partial<VisualRule> = {}): VisualRule => ({ id, 
 // A rule the engine skips (its op is unknown), written the way the host's migration writes JSON: spaced, keys in its own order, `<` and `&` escaped.
 const SKIPPED = '{ "id": "user/old", "target": {"type":"acme:widgets","provider":"acme"}, "when": [{"field":"name","op":"matches","value":"a\\u003cb\\u0026c, [d]"}], "style": {"icon":"box"} }';
 const STORED = `{"version":2,"revision":4,"rules":[${SKIPPED},{"id":"user/a","target":{"provider":"acme","type":"acme:widgets"},"style":{"tone":"blue"},"order":1}],"packs":{"disabled":["acme/platform"]}}`;
+
+describe('the store of the visual rules', () => {
+  it('asks the host again for a commit that wrote to its category and for no other, and follows what it finds', async () => {
+    const host = hostWith(STORED);
+    const store = createVisualDocumentStore(host.client);
+    const stop = store.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().phase).toBe('ready');
+    });
+    const reads = vi.mocked(host.client.snapshot).mock.calls.length;
+    host.store(STORED.replace('"revision":4', '"revision":5'));
+    host.tell({ kind: 'host', categories: ['layout'] });
+    host.tell({ kind: 'host', categories: [] });
+    host.tell({ kind: 'plugin', pluginId: 'acme' });
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+
+    expect(vi.mocked(host.client.snapshot).mock.calls).toHaveLength(reads);
+    expect(store.getSnapshot().document.revision).toBe(4);
+    host.tell({ kind: 'host', categories: ['layout', 'resourceVisuals'] });
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().document.revision).toBe(5);
+    });
+    stop();
+  });
+});
 
 describe('the visual rules document', () => {
   it('reads each stored rule\'s text as it is written, whatever its strings and brackets hold', () => {

@@ -2,8 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,12 +14,11 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
-func layoutService(t *testing.T, store *settingsstore.Store, stateRoot string) *Service {
+func layoutService(t *testing.T, store *settingsstore.Store) *Service {
 	t.Helper()
 	service, err := Initialize(Options{
 		Store:      store,
 		Categories: []pkgsettings.Category{categories.Layout},
-		Migrations: map[string]Migration{categories.Layout.ID: categories.MigrateLayout(stateRoot)},
 		Guards:     map[string]Guard{categories.LayoutDocument: categories.GuardLayout()},
 	})
 	require.NoError(t, err)
@@ -43,7 +40,7 @@ func layoutOf(revision int, lists string) string {
 
 func TestLayoutRejectsAStaleWindowCommit(t *testing.T) {
 	store := openStore(t)
-	service := layoutService(t, store, t.TempDir())
+	service := layoutService(t, store)
 	scope := Scope{Kind: hostScopeKind}
 	first := layoutOf(1, `"kubernetes/k8s:/pods":{"columns":[{"id":"name"}]}`)
 	second := layoutOf(1, `"kubernetes/k8s:/pods":{"columns":[{"id":"age"}]}`) // Both windows read revision zero.
@@ -58,8 +55,22 @@ func TestLayoutRejectsAStaleWindowCommit(t *testing.T) {
 	require.Equal(t, first, saved["document"])
 }
 
+func TestALayoutCommitTellsEveryWindowThatOnlyTheLayoutCategoryChanged(t *testing.T) {
+	service := layoutService(t, openStore(t))
+	var told []Change
+	service.SetChangeHandler(func(change Change) { told = append(told, change) })
+	scope := Scope{Kind: hostScopeKind}
+
+	_, err := service.Commit(scope, map[string]any{categories.LayoutDocument: layoutOf(1, `"kubernetes/k8s:/pods":{"columns":[{"id":"name"}]}`)})
+	require.NoError(t, err)
+	_, err = service.Commit(scope, map[string]any{categories.LayoutDocument: layoutOf(1, "")})
+	require.Equal(t, codes.Aborted, status.Code(err))
+
+	require.Equal(t, []Change{{Scope: scope, Categories: []string{"layout"}}}, told, "a taken layout commit names the layout and nothing else; a refused one tells no one")
+}
+
 func TestLayoutRefusesADocumentOver256KiBAndKeepsWhatWasThere(t *testing.T) {
-	service := layoutService(t, openStore(t), t.TempDir())
+	service := layoutService(t, openStore(t))
 	scope := Scope{Kind: hostScopeKind}
 	kept := layoutOf(1, `"kubernetes/k8s:/pods":{"columns":[{"id":"name"}]}`)
 	_, err := service.Commit(scope, map[string]any{categories.LayoutDocument: kept})
@@ -72,7 +83,7 @@ func TestLayoutRefusesADocumentOver256KiBAndKeepsWhatWasThere(t *testing.T) {
 }
 
 func TestLayoutResetToAFreshDocumentPassesAndTheNextEditContinuesFromIt(t *testing.T) {
-	service := layoutService(t, openStore(t), t.TempDir())
+	service := layoutService(t, openStore(t))
 	scope := Scope{Kind: hostScopeKind}
 	_, err := service.Commit(scope, map[string]any{categories.LayoutDocument: layoutOf(1, `"kubernetes/k8s:/pods":{"columns":[{"id":"name"}]}`)})
 	require.NoError(t, err)
@@ -84,35 +95,10 @@ func TestLayoutResetToAFreshDocumentPassesAndTheNextEditContinuesFromIt(t *testi
 	require.NoError(t, err)
 }
 
-func TestLayoutMovesTheEarlierChoicesOnceAndPersistsThem(t *testing.T) {
-	root := t.TempDir()
-	directory := filepath.Join(root, "plugins", "kubernetes", "data")
-	require.NoError(t, os.MkdirAll(directory, 0o700))
-	earlier := `{"version":1,"lists":{"k8s:/pods":{"columns":[{"id":"name"},{"id":"status","hidden":true,"width":120}]}}}`
-	require.NoError(t, os.WriteFile(filepath.Join(directory, "host.table-layout.v1.json"), []byte(earlier), 0o600))
-	store := openStore(t)
-
-	service := layoutService(t, store, root)
-	require.Empty(t, service.RejectedSettingIDs())
-	require.JSONEq(t, `{"version":1,"revision":0,"details":{},"chrome":{},"lists":{"kubernetes/k8s:/pods":{"columns":[{"id":"name"},{"id":"status","hidden":true,"width":120}]}}}`, layoutDocument(t, service))
-	saved, err := store.LoadCategory("layout")
-	require.NoError(t, err)
-	require.Equal(t, layoutDocument(t, service), saved["document"], "the move is persisted once")
-
-	// The next start finds a document, and what the earlier places hold now is not read.
-	require.NoError(t, os.WriteFile(filepath.Join(directory, "host.table-layout.v1.json"), []byte(`{"version":1,"lists":{"k8s:/services":{"columns":[{"id":"name"}]}}}`), 0o600))
-	again := layoutService(t, store, root)
-	require.Equal(t, layoutDocument(t, service), layoutDocument(t, again))
-
-	// The first edit continues from the moved document's revision.
-	_, err = again.Commit(Scope{Kind: hostScopeKind}, map[string]any{categories.LayoutDocument: layoutOf(1, "")})
-	require.NoError(t, err)
-}
-
 func TestLayoutFallsBackToTheEmptyDocumentWhenTheStoredOneIsDamaged(t *testing.T) {
 	store := openStore(t)
 	require.NoError(t, store.SaveCategory("layout", map[string]any{"document": `{"version":1,"revision":`}))
-	service := layoutService(t, store, t.TempDir())
+	service := layoutService(t, store)
 	require.Equal(t, []string{categories.LayoutDocument}, service.RejectedSettingIDs())
 	require.JSONEq(t, `{"version":1,"revision":0,"lists":{},"details":{},"chrome":{}}`, layoutDocument(t, service))
 

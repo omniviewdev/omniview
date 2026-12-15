@@ -56,21 +56,30 @@ describe('settings transport', () => {
     expect(transport.commit).toHaveBeenCalledWith(scope, patch);
   });
 
-  it('dispatches scoped changes, ignores malformed events, and removes transport listeners on close', () => {
+  it('dispatches scoped changes with the categories a commit wrote to, ignores malformed events, and removes transport listeners on close', () => {
     const client = runtimeClient();
     const changed = vi.fn();
     const inventory = vi.fn();
     const stop = client.onChanged(changed);
     const stopInventory = client.onInventoryChanged(inventory);
     const send = (name: string, data: unknown) => transport.listeners.get(name)?.({ data });
-    for (const data of [null, {}, { kind: 'plugin' }, { kind: 'plugin', pluginId: '' }, { kind: 'host', pluginId: 'example' }]) {
+    for (const data of [null, {}, { kind: 'plugin' }, { kind: 'plugin', pluginId: '' }, { kind: 'host', pluginId: 'example' }, { kind: 'connection', pluginId: 'example' }, 'host']) {
       send('settings/changed', data);
     }
 
     expect(changed).not.toHaveBeenCalled();
     send('settings/changed', { kind: 'plugin', pluginId: 'example' });
+    send('settings/changed', { kind: 'host', categories: ['layout', 'developer'] });
+    send('settings/changed', { kind: 'host', categories: ['layout', 4, null] });
     send('settings/changed', { kind: 'host' });
-    expect(changed.mock.calls).toEqual([[{ kind: 'plugin', pluginId: 'example' }], [{ kind: 'host' }]]);
+    send('settings/changed', { kind: 'host', categories: 'layout' });
+    expect(changed.mock.calls).toEqual([
+      [{ kind: 'plugin', pluginId: 'example' }],
+      [{ kind: 'host', categories: ['layout', 'developer'] }],
+      [{ kind: 'host', categories: ['layout'] }],
+      [{ kind: 'host', categories: [] }],
+      [{ kind: 'host', categories: [] }],
+    ]);
     send('plugin/state_change', { pluginID: 'example', to: 'Starting' });
     send('plugin/state_change', { to: 'Running' });
     expect(inventory).not.toHaveBeenCalled();

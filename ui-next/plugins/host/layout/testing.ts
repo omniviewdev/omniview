@@ -3,7 +3,7 @@ import type { HostDocumentClient } from '../../../shell/settings/hostDocument';
 
 // The host's settings service as far as the layout document goes, kept in memory, for the tests of the window's layout and for the probes that draw the host's own tables with the person's choices. It decides a commit as the host's guard does
 // (`internal/settings/layout.go`): a JSON object of version 1 whose revision is the stored one plus one and that is at most 256 KiB, and a refusal reaches the window as a rejected commit with no code, as it does there. Every window is a
-// `client()`; a commit is told to every window's `onChanged`, the one that wrote it too, as the host's `settings/changed` is.
+// `client()`; a commit is told to every window's `onChanged`, the one that wrote it too, as the host's `settings/changed` is, with the category it wrote to.
 
 /** What the host answers to a refused commit: the words of the real one, which carry no code. */
 export const REFUSED = 'Settings could not be saved. Check the values and try again.';
@@ -19,6 +19,10 @@ export type MemoryLayoutHost = {
   readonly commits: readonly unknown[];
   /** The commits asked for, taken or refused. */
   readonly attempts: () => number;
+  /** The reads of the host's snapshot, in every window. */
+  readonly reads: () => number;
+  /** A commit that wrote to other categories than the layout's: every window is told, as the host tells them. */
+  readonly elsewhere: (categories: readonly string[]) => void;
   /** Another window's write, taken as it is: the host's own revision + 1 is set on `value`. */
   readonly remote: (value: Record<string, unknown>) => void;
   /** From now on the host tells no window that its settings changed, until `release`: a window that does not hear is a window that writes on what it last read. */
@@ -35,12 +39,21 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
   let missed = false;
   let failing = 0;
   let attempts = 0;
+  let reads = 0;
   const commits: unknown[] = [];
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(categories: readonly string[]) => void>();
 
   const snapshot = (): HostSnapshot => ({
     categories: { layout: { id: 'layout', label: 'Layout', description: '', icon: '', settings: { document: { id: 'document', label: 'Layout', description: '', type: 'text', value: text } } } },
   });
+
+  const say = (categories: readonly string[]): void => {
+    queueMicrotask(() => {
+      for (const listener of [...listeners]) {
+        listener(categories);
+      }
+    });
+  };
 
   const tell = (): void => {
     if (muted) {
@@ -48,11 +61,7 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
       return;
     }
 
-    queueMicrotask(() => {
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    });
+    say(['layout']);
   };
 
   const revisionOf = (value: string): number => {
@@ -89,6 +98,7 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
   return {
     client: () => ({
       snapshot: async () => {
+        reads += 1;
         unreachable();
         return snapshot();
       },
@@ -111,6 +121,8 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
     document: () => JSON.parse(text),
     commits,
     attempts: () => attempts,
+    reads: () => reads,
+    elsewhere: say,
     remote: (value) => {
       text = JSON.stringify({ ...value, revision: revisionOf(text) + 1 });
       tell();

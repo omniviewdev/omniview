@@ -4,9 +4,10 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { isNativeWindow } from '../core/native';
 import { MAIN_WINDOW } from '../session/window';
+import { changeOf, SETTINGS_CHANGED } from './changes';
 import { pageClock } from './clock';
 import { createSettingsSession, type SettingsSession } from './model/session';
-import { HOST_SCOPE, type SettingsClient, type SettingsRequest, type SettingsWindowClient } from './model/types';
+import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
 import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
 
 // PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
@@ -36,16 +37,10 @@ export function runtimeClient(): SettingsClient {
     },
     onReconnect: (listener) => onEventsReconnect(listener),
     onChanged: (listener) =>
-      Events.On('settings/changed', (event) => {
-        const scope: unknown = event.data;
-        if (typeof scope !== 'object' || scope === null || !('kind' in scope)) {
-          return;
-        }
-
-        if (scope.kind === 'host' && (!('pluginId' in scope) || scope.pluginId === '')) {
-          listener(HOST_SCOPE);
-        } else if (scope.kind === 'plugin' && 'pluginId' in scope && typeof scope.pluginId === 'string' && scope.pluginId !== '') {
-          listener({ kind: 'plugin', pluginId: scope.pluginId });
+      Events.On(SETTINGS_CHANGED, ({ data }) => {
+        const change = changeOf(data);
+        if (change !== undefined) {
+          listener(change);
         }
       }),
   };

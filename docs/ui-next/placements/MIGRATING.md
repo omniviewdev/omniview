@@ -110,13 +110,27 @@ Every arrangement a person makes of a kind of resource is one host-owned documen
 
 `ColumnLayoutStore`, `ColumnLayoutBinding`, `useColumnLayout`, `useHostColumns`, `ColumnLayoutsContext`, `layoutScope`, `ColumnLayoutsHostV1` and `CustomPageContextV1.columns` keep their members. The same document holds the tabs and sections of detail pages (`details`) and the order of the bars' items (`chrome`); a later phase adds members by id with no version change.
 
+### What it costs
+
+`SettingsService.GetSnapshot` of the host scope is 38,958 B with the default document and 301,048 B with a full 256 KiB document. The app entry grows by 4,728 B, 1,608 B gzip. Both were measured on main 4f3aaf529 against this change.
+
+Every column choice is a commit of the host's settings, so `settings/changed` names the categories a commit wrote to (`{ kind: 'host', categories: ['layout'] }`), and a reader of the host's settings asks the host again only for the categories it reads: for example the Plugins page and the registry cache for `developer`, the extension switches for `extensions`, the terminal for `terminal`, the layout store for `layout`, and Settings for the categories it draws a setting of. A change of a plugin's settings, or of a connection's, names none. A commit to a category this change does not know, such as a later `keymap`, reaches only the readers of that category.
+
 ### Choices people already made
 
-Moved once, in Go, and never read from the old places again. `MigrateLayout` is a migration of the `layout` category. The settings service runs it at startup, before any window reads, and only while `layout.document` holds no document. It reads `<state root>/plugins/<id>/data/host.table-layout.v1.json` of every plugin directory and the `columns` slot of the main window in `<state root>/windows.json`, files every list under `<owner>/<scope>` (the plugin id, or `host:tables`), and writes the new document, so after the first start the category holds a document whether or not anything was moved. It deletes nothing: the old key and the slot stay, unread. No TypeScript reads either. If the owner prefers to drop the choices made since Dec 14 instead of moving them, remove `MigrateLayout` from the `Migrations` map in `main.go` (and delete `internal/settings/layout_move.go`) and say so here: every column choice made on a build from `main` would reset.
+Not carried over. Nothing moves the choices of the interim stores into the layout document: it starts empty, and a person arranges their lists again.
+
+Nothing reads the places those stores wrote to. They stay on disk until someone deletes them by hand (`<state root>` is the host's state directory):
+
+- `<state root>/plugins/<plugin id>/data/host.table-layout.v1.json`, one file for each plugin whose lists a person arranged: the key `host.table-layout.v1` of the plugin's saved data;
+- the `columns` slot of the main window in `<state root>/windows.json` (`states.main.columns`): the host's own tables' choices. The rest of the file belongs to the window service and stays;
+- where there is one, `<state root>/plugins/kubernetes/data/table.v1.json`: the key `table.v1` of the Kubernetes plugin's saved data, the connections table's own saved columns.
 
 ### Breaking: what is dropped
 
-- The Kubernetes connections table's own saved columns, `table.v1`, are not read. The plan decides this (placements plan Q24: people choose its columns again); Kubernetes #396, merged after the plan, carried `table.v1` into the host store, and that carry-over is deleted. A person whose choice #396 already carried keeps it: it is in the host store, and moves with the rest.
-- A document of another version is not converted.
-- A column or scope the document's rules refuse is dropped, as the store drops it when it reads: more than 512 columns in a list, an id over 256 characters, a scope over 1,100 characters, a repeated id, a width that is not a positive whole number (a width over 8,192 is cut to it).
-- The moved document is at most 256 KiB: a list that does not fit is dropped, the last key first.
+- Every column choice made since Dec 14 in the interim stores (host #1121 to #1128, Kubernetes #396), as above.
+- The Kubernetes connections table's own saved columns, `table.v1`, are not read (placements plan Q24: people choose its columns again). Kubernetes #396, merged after the plan, carried them into the interim store, and that carry-over is dropped with the store.
+
+### Until the Kubernetes change lands
+
+Reset all does not stick for the Kubernetes landing table until the Kubernetes plugin's own column store is deleted in its paired change: the table keeps the choices of that store, which a reset of the layout document does not touch.

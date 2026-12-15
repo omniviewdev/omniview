@@ -5,7 +5,7 @@ import { arrangeItems, deriveDetailModel, overviewColumns } from './detailView';
 // What a person arranged for a kind of detail page: the owner's tabs and sections in their order, hidden ones left out, the first tab fixed. The arrangement is plain data (`columnLayout`), so the decisions are tested as functions.
 
 const tab = (id: string) => ({ id, label: id.toUpperCase() });
-const definition = { kind: 'Pod', title: 'Pod', identity: { name: 'name' }, tile: { icon: 'box' }, tabs: [tab('overview'), tab('logs'), tab('events'), tab('yaml')] } as unknown as DetailPageDefinition;
+const definition = { kind: 'Widget', title: 'Widget', identity: { name: 'name' }, tile: { icon: 'box' }, tabs: [tab('overview'), tab('logs'), tab('events'), tab('yaml')] } as unknown as DetailPageDefinition;
 const source = { state: { kind: 'ready' }, view: { tabs: { overview: { kind: 'custom', content: null }, logs: { kind: 'custom', content: null }, events: { kind: 'custom', content: null }, yaml: { kind: 'custom', content: null }, extra: { kind: 'custom', content: null } }, extraTabs: [{ id: 'extra', label: 'Extra' }] }, refresh: async () => undefined, refreshing: false } as unknown as DetailSource;
 type Identified = { readonly id: string };
 const ids = (tabs: readonly Identified[]) => tabs.map(({ id }) => id);

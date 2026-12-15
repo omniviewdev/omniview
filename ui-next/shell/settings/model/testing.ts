@@ -1,6 +1,6 @@
 import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
-import { HOST_SCOPE, type HostCategory, type HostCommit, type HostOption, type HostSetting, type HostSettingType, type HostSnapshot, type HostValidation, type SettingsClient, type SettingsPlugin, type SettingsRequest, type SettingsScope, type SettingsWindowClient } from './types';
+import type { HostCategory, HostCommit, HostOption, HostSetting, HostSettingType, HostSnapshot, HostValidation, SettingsChange, SettingsClient, SettingsPlugin, SettingsRequest, SettingsWindowClient } from './types';
 
 // Test support only: nothing in the model imports this file. A host snapshot built as plain data, with the host's own categories as the Go side declares them today (`internal/settings/{general,appearance,terminal,
 // editor,developer,telemetry}.go`: ids, types, labels, descriptions, options and defaults), and a client that answers from memory, the way the host's settings service does (`backend/pkg/settings/service.go`).
@@ -194,11 +194,14 @@ export type FakeHost = {
   readonly pendingRestart: Set<string>;
 };
 
-/** A host settings service in memory: the snapshot reflects every commit, a validation answers valid unless a test says otherwise, and `change` notifies as the real host's `settings/changed` does. */
+/** The categories of the ids a commit takes (`category.setting`), each once: what the host's `settings/changed` names. */
+const categoriesOf = (ids: readonly string[]): string[] => [...new Set(ids.map((id) => id.split('.')[0] ?? ''))];
+
+/** A host settings service in memory: the snapshot reflects every commit, a validation answers valid unless a test says otherwise, and `change` notifies as the real host's `settings/changed` does, with the categories of what was written. */
 export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored: Readonly<Record<string, boolean>> = {}): FakeHost {
   const values = new Map<string, unknown>(Object.entries(initial));
   const secrets = new Map<string, boolean>(Object.entries(stored));
-  const listeners = new Set<(scope: SettingsScope) => void>();
+  const listeners = new Set<(change: SettingsChange) => void>();
   const inventoryListeners = new Set<() => void>();
   const installed = new Map<string, { plugin: SettingsPlugin; schema: HostCategory; values: Map<string, unknown> }>();
   const pluginCalls: FakeHost['pluginCalls'] = { inventory: 0, snapshot: [], validate: [], commit: [] };
@@ -285,7 +288,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
         }
 
         for (const listener of listeners) {
-          listener(scope);
+          listener({ kind: 'plugin', pluginId: scope.pluginId });
         }
 
         return { snapshot: pluginSnapshot(scope.pluginId), applied: true, uncertain: false, message: '' };
@@ -311,7 +314,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
       }
 
       for (const listener of [...listeners]) {
-        listener(HOST_SCOPE);
+        listener({ kind: 'host', categories: categoriesOf(Object.keys(given)) });
       }
 
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
@@ -351,7 +354,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
     change: (id, value) => {
       values.set(id, value);
       for (const listener of [...listeners]) {
-        listener(HOST_SCOPE);
+        listener({ kind: 'host', categories: categoriesOf([id]) });
       }
     },
     listeners: () => listeners.size,

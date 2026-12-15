@@ -25,11 +25,11 @@ describe('readDocument', () => {
 
   it('reads the tabs and sections of each detail page and the items of the bars, the same way: an id, and hidden when it is true', () => {
     const read = readDocument(doc({}, {
-      details: { 'acme/pods': { tabs: [{ id: 'logs' }, { id: 'events', hidden: true, width: 90 }], sections: [{ id: 'labels', hidden: true }] }, 'acme/nodes': { sections: [{ id: 'taints' }] } },
+      details: { 'acme/widgets': { tabs: [{ id: 'logs' }, { id: 'events', hidden: true, width: 90 }], sections: [{ id: 'labels', hidden: true }] }, 'acme/nodes': { sections: [{ id: 'taints' }] } },
       chrome: { statusBar: [{ id: 'clock' }, { id: 'sync', hidden: 'yes' }], topBar: [] },
     }));
     expect(read.dropped).toBe(0);
-    expect(read.details.get('acme/pods')).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels', hidden: true }] });
+    expect(read.details.get('acme/widgets')).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels', hidden: true }] });
     expect(read.details.get('acme/nodes')).toEqual({ sections: [{ id: 'taints' }] });
     expect(read.chrome).toEqual({ statusBar: [{ id: 'clock' }, { id: 'sync' }] });
   });

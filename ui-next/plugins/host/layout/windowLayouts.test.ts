@@ -7,8 +7,8 @@ import { EMPTY_DOCUMENT, memoryLayoutHost, REFUSED, type MemoryLayoutHost } from
 // Two windows over ONE settings service, as two windows of the host are: the layout store of each over the host's document, the document written as the host's guard takes it (the revision after the one that was read, at most 256 KiB).
 // The host's `settings/changed` is what tells the other window; nothing here reloads a window.
 
-const PODS = 'type:acme/res:/pods';
-const FIRST = { version: 1, revision: 0, lists: { [`acme/${PODS}`]: { columns: [{ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'ghost' }] } }, details: {}, chrome: {}, panelsOpen: ['logs'] };
+const WIDGETS = 'type:acme/res:/widgets';
+const FIRST = { version: 1, revision: 0, lists: { [`acme/${WIDGETS}`]: { columns: [{ id: 'name' }, { id: 'age', hidden: true }, { id: 'status', width: 140 }, { id: 'ghost' }] } }, details: {}, chrome: {}, panelsOpen: ['logs'] };
 
 type Window = { readonly layouts: ColumnLayouts; readonly report: ReturnType<typeof vi.fn> };
 
@@ -43,17 +43,32 @@ afterEach(() => {
 describe('two windows over one settings service', () => {
   it('shows a choice made in one in the other, with no reload: order, visibility and width', async () => {
     const { host, one, two } = await twoWindows(FIRST);
-    expect(two.layouts.of('acme').snapshot(PODS).layout).toEqual({ order: ['name', 'age', 'status', 'ghost'], hidden: ['age'], widths: { status: 140 } });
-    one.layouts.of('acme').writer(PODS)({ order: ['status', 'name', 'age', 'ghost'], hidden: ['name'], widths: { status: 200, name: 90 } });
+    expect(two.layouts.of('acme').snapshot(WIDGETS).layout).toEqual({ order: ['name', 'age', 'status', 'ghost'], hidden: ['age'], widths: { status: 140 } });
+    one.layouts.of('acme').writer(WIDGETS)({ order: ['status', 'name', 'age', 'ghost'], hidden: ['name'], widths: { status: 200, name: 90 } });
     await settle(SAVE_DELAY_MS);
     expect(host.commits).toHaveLength(1);
-    expect(two.layouts.of('acme').snapshot(PODS).layout).toEqual({ order: ['status', 'name', 'age', 'ghost'], hidden: ['name'], widths: { status: 200, name: 90 } });
-    expect(one.layouts.of('acme').snapshot(PODS)).toEqual(two.layouts.of('acme').snapshot(PODS));
+    expect(two.layouts.of('acme').snapshot(WIDGETS).layout).toEqual({ order: ['status', 'name', 'age', 'ghost'], hidden: ['name'], widths: { status: 200, name: 90 } });
+    expect(one.layouts.of('acme').snapshot(WIDGETS)).toEqual(two.layouts.of('acme').snapshot(WIDGETS));
+  });
+
+  it('follows the layout category and no other: a commit that wrote to other settings is no reason to read the document again', async () => {
+    const { host, one, two } = await twoWindows(FIRST);
+    const reads = host.reads();
+    host.elsewhere(['developer']);
+    host.elsewhere(['terminal', 'appearance']);
+    host.elsewhere([]);
+    await settle();
+    expect(host.reads()).toBe(reads);
+    host.remote({ ...FIRST, lists: { 'acme/page:other': { columns: [{ id: 'status' }] } } });
+    await settle();
+    expect(host.reads()).toBe(reads + 2);
+    expect(one.layouts.of('acme').snapshot('page:other').layout).toEqual({ order: ['status'] });
+    expect(two.layouts.of('acme').snapshot('page:other').layout).toEqual({ order: ['status'] });
   });
 
   it('writes the revision after the one it read, and the echo of its own write makes no second commit', async () => {
     const { host, one } = await twoWindows(FIRST);
-    one.layouts.of('acme').writer(PODS)({ order: ['name'] });
+    one.layouts.of('acme').writer(WIDGETS)({ order: ['name'] });
     await settle(SAVE_DELAY_MS);
     await settle(SAVE_DELAY_MS);
     expect(host.commits).toHaveLength(1);
@@ -63,16 +78,16 @@ describe('two windows over one settings service', () => {
 
   it('writes a burst of choices once, and keeps what it does not own: ids nothing offers, members and scopes of others', async () => {
     const { host, one } = await twoWindows(FIRST);
-    one.layouts.of('acme').writer(PODS)({ order: ['status', 'name'], hidden: ['name'] });
+    one.layouts.of('acme').writer(WIDGETS)({ order: ['status', 'name'], hidden: ['name'] });
     one.layouts.of('acme').writer('page:other')({ order: ['x'] });
-    one.layouts.detailsOf('acme').writer(PODS)({ tabs: [{ id: 'events' }, { id: 'logs', hidden: true }], sections: [] });
+    one.layouts.detailsOf('acme').writer(WIDGETS)({ tabs: [{ id: 'events' }, { id: 'logs', hidden: true }], sections: [] });
     one.layouts.chrome.writer()({ statusBar: [{ id: 'clock', hidden: true }], topBar: [] });
     await settle(SAVE_DELAY_MS);
     expect(host.commits).toEqual([{
       version: 1,
       revision: 1,
-      lists: { [`acme/${PODS}`]: { columns: [{ id: 'status' }, { id: 'name', hidden: true }] }, 'acme/page:other': { columns: [{ id: 'x' }] } },
-      details: { [`acme/${PODS}`]: { tabs: [{ id: 'events' }, { id: 'logs', hidden: true }] } },
+      lists: { [`acme/${WIDGETS}`]: { columns: [{ id: 'status' }, { id: 'name', hidden: true }] }, 'acme/page:other': { columns: [{ id: 'x' }] } },
+      details: { [`acme/${WIDGETS}`]: { tabs: [{ id: 'events' }, { id: 'logs', hidden: true }] } },
       chrome: { statusBar: [{ id: 'clock', hidden: true }] },
       panelsOpen: ['logs'],
     }]);
@@ -91,7 +106,7 @@ describe('two windows over one settings service', () => {
     expect(host.attempts()).toBe(3);
     expect(host.document()).toMatchObject({
       revision: 2,
-      lists: { [`acme/${PODS}`]: FIRST.lists[`acme/${PODS}`], 'acme/page:one': { columns: [{ id: 'a' }] }, 'acme/page:two': { columns: [{ id: 'b' }] } },
+      lists: { [`acme/${WIDGETS}`]: FIRST.lists[`acme/${WIDGETS}`], 'acme/page:one': { columns: [{ id: 'a' }] }, 'acme/page:two': { columns: [{ id: 'b' }] } },
     });
     expect(one.layouts.of('acme').snapshot('page:two').layout).toEqual({ order: ['b'] });
     expect(two.layouts.of('acme').snapshot('page:one').layout).toEqual({ order: ['a'] });
@@ -133,24 +148,24 @@ describe('two windows over one settings service', () => {
 
   it('removes a scope with a reset: the layout that says nothing is no entry, and the other scopes stay', async () => {
     const { host, one, two } = await twoWindows({ ...FIRST, lists: { ...FIRST.lists, 'acme/page:other': { columns: [{ id: 'x' }] } } });
-    one.layouts.of('acme').writer(PODS)({});
+    one.layouts.of('acme').writer(WIDGETS)({});
     await settle(SAVE_DELAY_MS);
     expect(host.document()).toMatchObject({ revision: 1, lists: { 'acme/page:other': { columns: [{ id: 'x' }] } } });
-    expect(host.document()).not.toMatchObject({ lists: { [`acme/${PODS}`]: expect.anything() as unknown } });
-    expect(two.layouts.of('acme').snapshot(PODS).layout).toBeUndefined();
+    expect(host.document()).not.toMatchObject({ lists: { [`acme/${WIDGETS}`]: expect.anything() as unknown } });
+    expect(two.layouts.of('acme').snapshot(WIDGETS).layout).toBeUndefined();
     expect(two.layouts.of('acme').snapshot('page:other').layout).toEqual({ order: ['x'] });
   });
 
   it('keeps a plugin\'s view to its own keys: it reads none of another plugin\'s and files what it writes under its own name', async () => {
     const { host, one } = await twoWindows(FIRST);
-    expect(one.layouts.of('bolt').snapshot(PODS).layout).toBeUndefined();
-    one.layouts.of('bolt').writer(PODS)({ order: ['id'] });
+    expect(one.layouts.of('bolt').snapshot(WIDGETS).layout).toBeUndefined();
+    one.layouts.of('bolt').writer(WIDGETS)({ order: ['id'] });
     // An owner that is a path into another's keys reaches none of them, and writes nothing.
-    one.layouts.of('acme/type:acme').writer('res:/pods')({ order: ['hijack'] });
-    expect(one.layouts.of('acme/type:acme').snapshot('res:/pods').layout).toBeUndefined();
+    one.layouts.of('acme/type:acme').writer('res:/widgets')({ order: ['hijack'] });
+    expect(one.layouts.of('acme/type:acme').snapshot('res:/widgets').layout).toBeUndefined();
     await settle(SAVE_DELAY_MS);
     expect(host.commits).toHaveLength(1);
-    expect(host.document()).toMatchObject({ lists: { [`acme/${PODS}`]: FIRST.lists[`acme/${PODS}`], [`bolt/${PODS}`]: { columns: [{ id: 'id' }] } } });
+    expect(host.document()).toMatchObject({ lists: { [`acme/${WIDGETS}`]: FIRST.lists[`acme/${WIDGETS}`], [`bolt/${WIDGETS}`]: { columns: [{ id: 'id' }] } } });
     expect(JSON.stringify(host.document())).not.toContain('hijack');
   });
 
@@ -166,17 +181,17 @@ describe('two windows over one settings service', () => {
     expect(layouts.of('acme').waiting()).toBe(true);
     await settle(FIRST_READ_MS);
     expect(layouts.of('acme').waiting()).toBe(false);
-    expect(layouts.of('acme').snapshot(PODS)).toEqual({ layout: undefined, writable: false });
+    expect(layouts.of('acme').snapshot(WIDGETS)).toEqual({ layout: undefined, writable: false });
     release();
     await settle();
-    expect(layouts.of('acme').snapshot(PODS).writable).toBe(true);
-    expect(layouts.of('acme').snapshot(PODS).layout?.order).toEqual(['name', 'age', 'status', 'ghost']);
+    expect(layouts.of('acme').snapshot(WIDGETS).writable).toBe(true);
+    expect(layouts.of('acme').snapshot(WIDGETS).layout?.order).toEqual(['name', 'age', 'status', 'ghost']);
   });
 
   it('is unreadable, and writes nothing, when the host holds no layout setting or holds a document of a later version', async () => {
     const later = await twoWindows({ version: 2, revision: 5, lists: {} });
     expect(later.one.layouts.of('acme').unreadable()).toBe(true);
-    later.one.layouts.of('acme').writer(PODS)({ order: ['name'] });
+    later.one.layouts.of('acme').writer(WIDGETS)({ order: ['name'] });
     await settle(SAVE_DELAY_MS);
     expect(later.host.attempts()).toBe(0);
 
@@ -185,7 +200,7 @@ describe('two windows over one settings service', () => {
     const without = windowOn(host, missing);
     await settle(FIRST_READ_MS);
     expect(without.layouts.of('acme').unreadable()).toBe(true);
-    expect(without.layouts.of('acme').snapshot(PODS).writable).toBe(false);
+    expect(without.layouts.of('acme').snapshot(WIDGETS).writable).toBe(false);
   });
 
   it('says what the host\'s guard refused in words that carry no code: a different revision is another window\'s write, the same one is a failure', () => {

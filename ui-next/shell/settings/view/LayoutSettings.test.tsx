@@ -22,8 +22,8 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const ARRANGED = {
   version: 1,
   revision: 6,
-  lists: { 'acme/type:acme/res:/pods': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } },
-  details: { 'acme/type:acme/res:/pods': { tabs: [{ id: 'logs' }], sections: [] } },
+  lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } },
+  details: { 'acme/type:acme/res:/widgets': { tabs: [{ id: 'logs' }], sections: [] } },
   chrome: { statusBar: [{ id: 'clock', hidden: true }] },
 };
 

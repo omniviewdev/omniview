@@ -440,7 +440,7 @@ describe('what the store writes to the host', () => {
 });
 
 describe('the store of the app', () => {
-  it('asks the host for its own settings, listens to its changes and to no plugin\u2019s, and writes in the host\u2019s scope', async () => {
+  it('asks the host for its own settings, listens to the commits of its extensions category and to no plugin\u2019s nor any other category\u2019s, and writes in the host\u2019s scope', async () => {
     runtime.snapshot.mockResolvedValue(view({ enabled: false, disabled: '[]' }));
     runtime.commit.mockResolvedValue({ snapshot: view({ enabled: true, disabled: '[]' }), applied: true, uncertain: false, message: '' });
     runtime.on.mockReturnValue(() => undefined);
@@ -454,14 +454,14 @@ describe('the store of the app', () => {
     const [name, heard] = runtime.on.mock.calls[0];
     expect(name).toBe('settings/changed');
     runtime.snapshot.mockClear();
-    for (const data of [{ kind: 'plugin', pluginId: 'acme' }, { kind: 'host', pluginId: 'acme' }, { kind: 'other' }, 'host', null, undefined]) {
+    for (const data of [{ kind: 'plugin', pluginId: 'acme' }, { kind: 'host', pluginId: 'acme', categories: ['extensions'] }, { kind: 'other' }, 'host', null, undefined, { kind: 'host' }, { kind: 'host', categories: [] }, { kind: 'host', categories: ['layout', 'developer'] }, { kind: 'host', categories: 'extensions' }]) {
       heard({ data });
     }
 
     await flush();
     expect(runtime.snapshot).not.toHaveBeenCalled();
-    heard({ data: { kind: 'host' } });
-    heard({ data: { kind: 'host', pluginId: '' } });
+    heard({ data: { kind: 'host', categories: ['extensions'] } });
+    heard({ data: { kind: 'host', pluginId: '', categories: ['layout', 'extensions'] } });
     await flush();
     expect(runtime.snapshot).toHaveBeenCalledTimes(2);
     await store.setEnabled(true);

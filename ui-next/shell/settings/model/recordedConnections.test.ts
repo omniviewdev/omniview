@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ENABLED_SETTING, EXCLUDED_SETTING, NOTICED_SETTING, RECORDED_SETTING, RECORD_SETTING, createRecordedStore, isListed, recordedOf, recordedText, recordsConnection, withListed, type RecordedClient, type RecordedConnection } from './recordedConnections';
 import { category, setting } from './testing';
-import type { HostCommit, HostSnapshot } from './types';
+import type { HostCommit, HostSnapshot, SettingsChange } from './types';
 
 // Which connections are recorded is three settings the host validates: the mode, and one list for each mode, a text of at most 1024 distinct `{plugin, connection}` entries. The page edits the list the mode uses a switch at a time over
 // what the host holds when the write begins, so that a switch pressed in another window is not undone. A switch means "record this one" in both modes. Invented names (Acme, east, west).
@@ -24,6 +24,8 @@ type Held = {
 function hostWith(initial: Held) {
   const held: Held = { ...initial };
   const commits: Array<Readonly<Record<string, unknown>>> = [];
+  const told = new Set<(change: SettingsChange) => void>();
+  let reads = 0;
   const snapshot = (): HostSnapshot => ({
     categories: {
       graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
@@ -37,7 +39,10 @@ function hostWith(initial: Held) {
     },
   });
   const client: RecordedClient = {
-    snapshot: async () => snapshot(),
+    snapshot: async () => {
+      reads += 1;
+      return snapshot();
+    },
     commit: async (_scope, values): Promise<HostCommit> => {
       commits.push(values);
       for (const [id, value] of Object.entries(values)) {
@@ -56,11 +61,24 @@ function hostWith(initial: Held) {
 
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
-    onChanged: () => () => undefined,
+    onChanged: (listener) => {
+      told.add(listener);
+      return () => {
+        told.delete(listener);
+      };
+    },
   };
   return {
     client,
     commits,
+    /** The questions of the host's snapshot that the store has put. */
+    reads: () => reads,
+    /** The host says that settings changed. */
+    tell: (change: SettingsChange) => {
+      for (const listener of [...told]) {
+        listener(change);
+      }
+    },
     /** Another window changed what the host holds. */
     elsewhere: (change: Partial<Held>) => {
       Object.assign(held, change);
@@ -93,6 +111,33 @@ describe('a list of connections', () => {
     expect(withListed(list, entry('acme', 'west'), true)).toEqual([entry('acme', 'east'), entry('acme', 'west')]);
     expect(withListed(list, entry('other', 'east'), true)).toEqual([entry('acme', 'east'), entry('other', 'east')]);
     expect(withListed(list, entry('acme', 'east'), false)).toEqual([]);
+  });
+});
+
+describe('the store of the record', () => {
+  it('asks the host again for a commit that wrote to its category and for no other, and follows what it finds', async () => {
+    const host = hostWith({ connections: EAST });
+    const store = createRecordedStore(host.client);
+    const stop = store.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().phase).toBe('ready');
+    });
+    const reads = host.reads();
+    host.tell({ kind: 'host', categories: ['layout'] });
+    host.tell({ kind: 'host', categories: [] });
+    host.tell({ kind: 'plugin', pluginId: 'acme' });
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+
+    expect(host.reads()).toBe(reads);
+    host.elsewhere({ connections: WEST });
+    host.tell({ kind: 'host', categories: ['layout', 'graphHistory'] });
+    await vi.waitFor(() => {
+      expect(store.getSnapshot().chosen).toEqual([entry('acme', 'west')]);
+    });
+    expect(host.reads()).toBe(reads + 1);
+    stop();
   });
 });
 

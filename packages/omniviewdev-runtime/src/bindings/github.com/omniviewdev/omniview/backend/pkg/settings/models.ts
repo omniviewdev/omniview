@@ -160,6 +160,39 @@ export class AppearanceSnapshot {
     }
 }
 
+/**
+ * Change is the payload of the settings/changed event: whose settings changed and, for the host's, the ids of the
+ * categories the commit changed, so that a window asks again only for the categories it reads. It carries no value:
+ * setting values can contain credentials. A plugin's setting ids are its own, not a host category's: a change of a
+ * plugin's settings, or of a connection's, names no category.
+ */
+export class Change {
+    "kind": string;
+    "pluginId"?: string;
+    "categories"?: string[];
+
+    /** Creates a new Change instance. */
+    constructor($$source: Partial<Change> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Change instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Change {
+        const $$createField2_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("categories" in $$parsedSource) {
+            $$parsedSource["categories"] = $$createField2_0($$parsedSource["categories"]);
+        }
+        return new Change($$parsedSource as Partial<Change>);
+    }
+}
+
 export class CommitResult {
     "snapshot": Snapshot;
     "applied": boolean;
@@ -188,7 +221,7 @@ export class CommitResult {
      * Creates a new CommitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): CommitResult {
-        const $$createField0_0 = $$createType2;
+        const $$createField0_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField0_0($$parsedSource["snapshot"]);
@@ -231,8 +264,8 @@ export class ConnectionResult {
      * Creates a new ConnectionResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionResult {
-        const $$createField0_0 = $$createType4;
-        const $$createField5_0 = $$createType5;
+        const $$createField0_0 = $$createType5;
+        const $$createField5_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("settings" in $$parsedSource) {
             $$parsedSource["settings"] = $$createField0_0($$parsedSource["settings"]);
@@ -330,9 +363,9 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType7;
-        const $$createField2_0 = $$createType10;
+        const $$createField0_0 = $$createType7;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField0_0($$parsedSource["scope"]);
@@ -392,17 +425,18 @@ export class ThemeSelection {
 // Private type creation functions
 const $$createType0 = AppearancePreferences.createFrom;
 const $$createType1 = AppearanceMaterial.createFrom;
-const $$createType2 = Snapshot.createFrom;
-const $$createType3 = ConnectionSetting.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Map($Create.Any, $Create.Any);
-const $$createType6 = Scope.createFrom;
-var $$createType7 = (function $$initCreateType7(...args: any[]): any {
-    if ($$createType7 === $$initCreateType7) {
-        $$createType7 = $$createType9;
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = Snapshot.createFrom;
+const $$createType4 = ConnectionSetting.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = Scope.createFrom;
+var $$createType8 = (function $$initCreateType8(...args: any[]): any {
+    if ($$createType8 === $$initCreateType8) {
+        $$createType8 = $$createType10;
     }
-    return $$createType7(...args);
+    return $$createType8(...args);
 });
-const $$createType8 = settings$0.Category.createFrom;
-const $$createType9 = $Create.Map($Create.Any, $$createType8);
-const $$createType10 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = settings$0.Category.createFrom;
+const $$createType10 = $Create.Map($Create.Any, $$createType9);
+const $$createType11 = $Create.Map($Create.Any, $Create.Any);

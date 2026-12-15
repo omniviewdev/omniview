@@ -1145,7 +1145,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const view = page.usePage(context);
   const { frame } = view;
   const source = view.source;
-  // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The store was started when the plugin came up, so it is reading, or has read, by now.
+  // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The window's store was started with the window (`PluginHostScreen`), so it is reading, or has read, by now.
   const layouts = useContext(ColumnLayoutsContext);
   const columnLayout = useMemo<ColumnLayoutBinding | undefined>(
     () => layouts === undefined ? undefined : { store: layouts.of(entry.id), scope: layoutScope(page.resourceType, pageId) },

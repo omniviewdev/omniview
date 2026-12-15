@@ -10,7 +10,7 @@ import { ColumnLayoutsContext, useColumnLayout, useColumnLayoutUnreadable, useCo
 
 /**
  * The owner of the host's own tables in the window's stores (`ColumnLayouts.of`). A plugin's id is made of letters, digits, dots, hyphens and underscores (the host refuses any other, `ValidateComponent`), so an owner with a colon is never a
- * plugin's: no plugin's list reads or writes the host's, and the host's store is not in a plugin's saved data (`plugins/host/windowColumnLayout.ts` is where it is).
+ * plugin's: no plugin's list reads or writes the host's, whose choices are filed in the window's layout document like every other owner's (`plugins/host/layout/windowLayouts.ts`).
  */
 export const HOST_OWNER = 'host:tables';
 

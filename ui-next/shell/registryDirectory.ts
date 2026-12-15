@@ -8,6 +8,8 @@ export const REGISTRY_DIRECTORY_KEY = ['registry-directory'] as const;
 export const REGISTRIES_CHANGED = 'plugin/registries_changed';
 export const DEFAULT_REGISTRY_ID = 'registry';
 export const REGISTRY_SETTINGS_TARGET = '/settings?category=extensions';
+/** The category of the host's settings that says where the registry is, which key signs what it lists and which channels it offers (`registry_url`, `registry_public_key`, `show_feature_channels`: `syncRegistryURL` in `backend/pkg/plugin/manager.go`). A commit that wrote to it is what makes the window's registry reads stale; a commit to another category is none of their business. */
+export const REGISTRY_SETTINGS_CATEGORY = 'developer';
 
 export const readRegistryDirectory = RegistryService.ListRegistries;
 

@@ -9,7 +9,8 @@ import type { EventSource } from '../../plugins/host/lifecycle';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { openExternal } from '../../plugins/host/openExternal';
 import { useNotices } from '../notices/context';
-import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
+import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_CATEGORY, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
+import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
 import { capabilityWord } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
@@ -236,11 +237,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     };
 
     const stopRegistries = deps.events.On(REGISTRIES_CHANGED, clearRelease);
-    const stopSettings = deps.events.On('settings/changed', ({ data }) => {
-      if (typeof data === 'object' && data !== null && 'kind' in data && data.kind === 'host') {
-        clearRelease();
-      }
-    });
+    const stopSettings = onHostCategories(deps.events, [REGISTRY_SETTINGS_CATEGORY], clearRelease);
     return () => {
       stopRegistries();
       stopSettings();

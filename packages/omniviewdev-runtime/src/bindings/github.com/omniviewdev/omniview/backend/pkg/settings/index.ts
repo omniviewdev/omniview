@@ -10,6 +10,7 @@ export {
     AppearanceMaterial,
     AppearancePreferences,
     AppearanceSnapshot,
+    Change,
     CommitResult,
     ConnectionResult,
     ConnectionSetting,

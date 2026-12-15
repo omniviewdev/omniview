@@ -1,5 +1,6 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import { ExecClient } from '@omniviewdev/runtime/api';
+import { touches } from '../../settings/model/types';
 
 // The shells of this machine as the Terminal tool offers them (#695 step 2). The host finds them (`ListTerminalShells`: bash, zsh, fish and pwsh in the usual directories, and the default shell wherever it is) and says which one
 // starts when no shell is named, which is the setting `terminal.defaultShell` where it names a shell the host starts and the host's own order where it does not: the page never works out the default, it is the producer's fact
@@ -146,7 +147,7 @@ export function shellMenu(choices: readonly ShellChoice[], open: (profile: Termi
 }
 
 /**
- * The list of the app: the host's `ListTerminalShells`, asked again when the host says its settings changed. The settings' own client is a lazy chunk (the sheet's), so it is loaded when the first listener comes. A chunk that cannot be loaded is one warning for a
+ * The list of the app: the host's `ListTerminalShells`, asked again when the host says its terminal settings changed (the default shell is one of them). The settings' own client is a lazy chunk (the sheet's), so it is loaded when the first listener comes. A chunk that cannot be loaded is one warning for a
  * listener that still waits for it and never an unhandled rejection (the list is then the one the host answered first); a listener that left before it arrived has nobody to say it to, as when a test's module runner closes under a load still on its way.
  */
 export function appShellList(): ShellList {
@@ -157,8 +158,8 @@ export function appShellList(): ShellList {
       let left = false;
       void import('../../settings/runtime').then(({ runtimeClient }) => {
         if (!left) {
-          stop = runtimeClient().onChanged((scope) => {
-            if (scope.kind === 'host') {
+          stop = runtimeClient().onChanged((change) => {
+            if (touches(change, 'terminal')) {
               listener();
             }
           });

@@ -38,6 +38,17 @@ export type HostCategory = {
 export type SettingsScope = { readonly kind: 'host' } | { readonly kind: 'plugin'; readonly pluginId: string };
 export const HOST_SCOPE = { kind: 'host' } as const;
 
+/**
+ * What the host says when settings changed (the event `settings/changed`, `backend/pkg/settings` `Change`): a commit of the host's settings, with the ids of the categories it wrote to, or a change of one plugin's settings, which are
+ * no host category's and name none. A change of a connection's settings is not a setting of the window's and is left out. A reader follows the categories it reads and no others (`touches`).
+ */
+export type SettingsChange = { readonly kind: 'host'; readonly categories: readonly string[] } | { readonly kind: 'plugin'; readonly pluginId: string };
+
+/** Whether a change is a commit of the host's settings that wrote to one of `categories`. */
+export function touches(change: SettingsChange, ...categories: readonly string[]): boolean {
+  return change.kind === 'host' && categories.some((id) => change.categories.includes(id));
+}
+
 /** Display metadata for an installed plugin whose backend has a settings provider: `icon` is the SDK's glyph name, `iconUrl` where the host serves the image the plugin ships (absent when it ships none). */
 export type SettingsPlugin = { readonly id: string; readonly name: string; readonly description: string; readonly icon: string; readonly iconUrl?: string | undefined };
 
@@ -60,7 +71,7 @@ export type SettingsClient = {
   readonly commit: (scope: SettingsScope, values: Readonly<Record<string, unknown>>) => Promise<HostCommit>;
   readonly inventory: () => Promise<readonly SettingsPlugin[]>;
   readonly onInventoryChanged: (listener: () => void) => () => void;
-  readonly onChanged: (listener: (scope: SettingsScope) => void) => () => void;
+  readonly onChanged: (listener: (change: SettingsChange) => void) => () => void;
   /** Listens for the page's events connection coming back after it dropped (server mode: nothing that was told while it was down is replayed). Absent where there is no such connection. Answers the function that stops it. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };

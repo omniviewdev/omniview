@@ -1,4 +1,4 @@
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient } from '../../settings/model/types';
+import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from '../../settings/model/types';
 
 // The terminal's settings as the page reads them (#697 step 1, docs/ui-next/status/T6-settings.md). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
 // decide a default or a bound of its own that the host does not state, and it still reads every value as one inside those bounds, because a snapshot may carry a value an older host or a file edited by hand let in.
@@ -147,7 +147,7 @@ export const DEFAULT_PREFERENCES_SOURCE: PreferencesSource = Object.freeze({
 export type PreferencesSourceOptions = {
   /** The host's snapshot of its own settings. */
   readonly snapshot: () => Promise<HostSnapshot>;
-  /** Listens for a change of the HOST's settings (a plugin's are not the terminal's). Answers the function that stops it. */
+  /** Listens for a change of the HOST's `terminal` settings (a plugin's, and the other categories', are not the terminal's). Answers the function that stops it. */
   readonly onChanged: (listener: () => void) => () => void;
   readonly onReconnect?: SettingsClient['onReconnect'];
   /** False while the host's events could not be registered for a listener that is waiting for them: `settled()` then asks again, which is how the registration is tried again. Default: always true. */
@@ -288,8 +288,8 @@ export function appTerminalPreferences(load: () => Promise<SettingsClient> = asy
       // Gone, or registered by another turn, while the client loaded.
       if (wanted === want && !registered()) {
         stops = [
-          settings.onChanged((scope) => {
-            if (scope.kind === 'host') {
+          settings.onChanged((change) => {
+            if (touches(change, 'terminal')) {
               want();
             }
           }),

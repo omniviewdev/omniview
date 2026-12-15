@@ -488,6 +488,31 @@ describe('a change made elsewhere while the sheet is open', () => {
     expect(session.elsewhere.getSnapshot()).toEqual({});
   });
 
+  it('does not ask the host again for a commit that wrote only to categories it draws no setting of: the layout page is one command, and the layout document is the window\'s own', async () => {
+    const layout = category('layout', 'Layout', '', 'LuLayoutTemplate', [setting('document', 'text', 'Layout', '', '{"version":1,"revision":0}')]);
+    const host = fakeHost();
+    const clock = manualClock();
+    const client: SettingsClient = { ...host.client, snapshot: async (scope) => {
+      const answer = await host.client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, layout } } : answer;
+    } };
+    const session = createSettingsSession({ client, scheduler: clock.scheduler });
+    await clock.flush();
+    expect(ready(session).model.pages.map((page) => page.id)).toContain('layout');
+    expect(host.calls.snapshot).toBe(1);
+
+    host.change('layout.document', '{"version":1,"revision":1}');
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(1);
+    host.change('editor.fontSize', 16);
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(2);
+    await host.client.commit(HOST_SCOPE, { 'layout.document': '{"version":1,"revision":2}', 'terminal.fontSize': 18 });
+    await clock.flush();
+    expect(host.calls.snapshot).toBe(3);
+    expect(fieldOf(session, 'editor.fontSize')).toMatchObject({ value: 16, dirty: false });
+  });
+
   it('leaves a field that has a draft as the person typed it, and says it changed', async () => {
     const { session, host, clock } = await rig();
     const { form } = ready(session);

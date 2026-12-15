@@ -25,6 +25,15 @@ type Scope struct {
 	Kind     string `json:"kind"`
 	PluginID string `json:"pluginId,omitempty"`
 }
+
+// Change is the payload of the settings/changed event: whose settings changed and, for the host's, the ids of the
+// categories the commit changed, so that a window asks again only for the categories it reads. It carries no value:
+// setting values can contain credentials. A plugin's setting ids are its own, not a host category's: a change of a
+// plugin's settings, or of a connection's, names no category.
+type Change struct {
+	Scope
+	Categories []string `json:"categories,omitempty"`
+}
 type Snapshot struct {
 	Scope      Scope             `json:"scope"`
 	Categories pkgsettings.Store `json:"categories"`
@@ -113,7 +122,7 @@ type Service struct {
 	hostCommitMu sync.Mutex
 	plugins      Plugins
 	apply        func(string, map[string]any) error
-	changed      func(Scope)
+	changed      func(Change)
 	appearance   *appearanceProjection
 	guards       map[string]Guard
 }
@@ -244,7 +253,7 @@ func (s *Service) SetApplyHandler(fn func(string, map[string]any) error) {
 	s.apply = fn
 	s.mu.Unlock()
 }
-func (s *Service) SetChangeHandler(fn func(Scope)) { s.mu.Lock(); s.changed = fn; s.mu.Unlock() }
+func (s *Service) SetChangeHandler(fn func(Change)) { s.mu.Lock(); s.changed = fn; s.mu.Unlock() }
 
 // ConnectionChanged tells every window that a plugin's connection settings may have changed.
 func (s *Service) ConnectionChanged(pluginID string) {
@@ -252,7 +261,7 @@ func (s *Service) ConnectionChanged(pluginID string) {
 	changed := s.changed
 	s.mu.RUnlock()
 	if changed != nil {
-		changed(Scope{Kind: "connection", PluginID: pluginID})
+		changed(Change{Scope: Scope{Kind: "connection", PluginID: pluginID}, Categories: nil})
 	}
 }
 
@@ -356,6 +365,7 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 	s.mu.RLock()
 	p, apply, changed := s.plugins, s.apply, s.changed
 	s.mu.RUnlock()
+	categories := commitCategories(scope, values)
 	var committed pkgsettings.CommitResult
 	var err error
 	if scope.Kind == pluginScopeKind {
@@ -381,7 +391,7 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 	result.Applied = committed.Applied
 	result.Uncertain = committed.Uncertain
 	if scope.Kind == hostScopeKind && committed.Committed && apply != nil {
-		if !s.applyHostChanges(values, apply) {
+		if !s.applyHostChanges(categories, apply) {
 			result.Applied = false
 		}
 	}
@@ -394,9 +404,28 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 		result.Message = "Settings were saved, but the current settings view is unavailable."
 	}
 	if changed != nil {
-		changed(scope)
+		changed(Change{Scope: scope, Categories: categories})
 	}
 	return result, nil
+}
+
+// commitCategories lists the categories a host commit wrote to, each once and sorted: the part of each id before its first
+// dot. A plugin's setting ids are its own, so a plugin's commit lists none.
+func commitCategories(scope Scope, values map[string]any) []string {
+	if scope.Kind != hostScopeKind {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	for id := range values {
+		category, _, _ := strings.Cut(id, ".")
+		seen[category] = struct{}{}
+	}
+	categories := make([]string, 0, len(seen))
+	for category := range seen {
+		categories = append(categories, category)
+	}
+	sort.Strings(categories)
+	return categories
 }
 
 // guard runs the guard of every proposed host setting that has one, in commit id order.
@@ -420,14 +449,9 @@ func (s *Service) guard(values map[string]any) error {
 	return nil
 }
 
-func (s *Service) applyHostChanges(values map[string]any, apply func(string, map[string]any) error) bool {
-	categories := make(map[string]bool)
-	for id := range values {
-		cat, _, _ := strings.Cut(id, ".")
-		categories[cat] = true
-	}
+func (s *Service) applyHostChanges(categories []string, apply func(string, map[string]any) error) bool {
 	applied := true
-	for cat := range categories {
+	for _, cat := range categories {
 		if applyErr := apply(cat, s.CategoryValues(cat)); applyErr != nil {
 			applied = false
 		}

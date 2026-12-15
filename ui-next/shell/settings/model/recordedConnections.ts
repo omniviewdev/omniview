@@ -1,4 +1,4 @@
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient } from './types';
+import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from './types';
 
 // Which connections the host records (`internal/settings/graph_history.go`). Every connection is recorded while it is connected (`all`, the default), except the ones a person left out; or only the ones a person chose (`chosen`, what recording was before it
 // had a mode). Each mode has a list of its own, a JSON list of `{plugin, connection}`, and a mode keeps the list of the other. The page never shows the text; it draws one switch for each connection, which means "record this one" in both modes, and
@@ -18,6 +18,9 @@ export const NOTICED_SETTING = 'graphHistory.noticed';
 
 /** The commit id of the switch of the whole history, which is on until a person turns it off. */
 export const ENABLED_SETTING = 'graphHistory.enabled';
+
+/** The category of the host's settings that holds all of it: the store asks the host again for a commit that wrote to it, and for none other. */
+const CATEGORY = 'graphHistory';
 
 /** How many connections the host's lists can name. */
 export const MAX_RECORDED_CONNECTIONS = 1024;
@@ -241,8 +244,8 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
         };
 
         stops = [
-          client.onChanged((scope) => {
-            if (scope.kind === 'host') {
+          client.onChanged((change) => {
+            if (touches(change, CATEGORY)) {
               changed();
             }
           }),

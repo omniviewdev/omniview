@@ -5,10 +5,12 @@ import { runtimeClient } from './runtime';
 
 // The window's client of ONE document that a host settings category keeps as a text setting (`internal/settings/layout.go` is the model: a JSON object with a `version` and a `revision`, and a commit guard that accepts only the next revision).
 // It knows no member of the document but its `revision`: what the document holds is the caller's. The read is the host's snapshot (`SettingsService.GetSnapshot`), the write a commit of the whole text (`Commit`), and the window follows
-// the document through the host's `settings/changed` and the events connection coming back (nothing told while it was down is replayed). A question that fails is asked again after a wait, while somebody listens.
+// the document through the host's `settings/changed`, for the commits that wrote to its category and no others, and the events connection coming back (nothing told while it was down is replayed). A question that fails is asked again after a
+// wait, while somebody listens.
 //
 // A SNAPSHOT is published when its phase or its revision changes, and not for an answer that says what the client holds already: the echo of this window's own write tells nobody. The revision is the document's own, so two reads that found the
-// same revision found the same document.
+// same revision found the same document, and it only goes up: an answer with a lower one than the client holds is an old answer that came late (a question the host took before a write, the commit's own answer after another window's write), and is
+// dropped. An answer is published when its question is the newest asked, and, whichever question it answers, when it holds a higher revision than the client does: that is news, and the newest question brings it or a later one.
 //
 // A WRITE is made on the revision that was read: the document written is the caller's with `revision + 1`. The guard refuses a stale window and a document it will not keep, and a refusal reaches the window as a rejected commit with no usable
 // code (`CommitError` says only that the settings could not be saved), so a rejection is followed by a read: another revision is another window's write (`conflict`), the same one is a failure of this write (`failed`).
@@ -22,8 +24,8 @@ export type HostDocumentClient = {
   readonly snapshot: () => Promise<HostSnapshot>;
   /** Commits values by `category.setting`, as the settings service takes them. */
   readonly commit: (values: Readonly<Record<string, unknown>>) => Promise<HostCommit>;
-  /** Listens for a change of the HOST's settings (a plugin's are not the document's). Answers the function that stops it. */
-  readonly onChanged: (listener: () => void) => () => void;
+  /** Listens for a commit of the HOST's settings (a plugin's are not the document's), and tells the listener the ids of the categories it wrote to. Answers the function that stops it. */
+  readonly onChanged: (listener: (categories: readonly string[]) => void) => () => void;
   /** Listens for the page's events connection coming back after it dropped. Answers the function that stops it. */
   readonly onReconnect: (listener: () => void) => () => void;
 };
@@ -58,8 +60,14 @@ export type HostDocument = {
 
 const LOADING: HostDocumentSnapshot = { phase: 'loading', value: undefined, revision: '' };
 
-/** The document a snapshot holds: its text parsed, and its revision. Nothing for a host that declares no such setting, a text that is not a JSON object, or a document with no revision. */
-function documentOf(snapshot: HostSnapshot, { category, setting }: HostDocumentId): { readonly value: Record<string, unknown>; readonly revision: string } | undefined {
+/** A revision to compare by: the empty one, before the first answer, is below every revision. */
+const rank = (revision: string): number => (revision === '' ? -1 : Number(revision));
+
+/** A document as a snapshot holds it: its text parsed, and its revision. */
+type Read = { readonly value: Record<string, unknown>; readonly revision: string };
+
+/** The document a snapshot holds. Nothing for a host that declares no such setting, a text that is not a JSON object, or a document with no revision. */
+function documentOf(snapshot: HostSnapshot, { category, setting }: HostDocumentId): Read | undefined {
   const held = snapshot.categories[category]?.settings[setting];
   const text = held?.value ?? held?.default;
   if (typeof text !== 'string') {
@@ -84,14 +92,14 @@ function documentOf(snapshot: HostSnapshot, { category, setting }: HostDocumentI
 export function createHostDocument(client: HostDocumentClient, id: HostDocumentId): HostDocument {
   const listeners = new Set<() => void>();
   let current = LOADING;
-  /** The questions asked and the writes made: an answer that is not the newest is stale, and is not published. */
+  /** The questions asked and the writes begun, in order: the answer to one that is not the newest may hold less than a newer one will. */
   let asked = 0;
   let stops: Array<() => void> = [];
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
   const publish = (next: HostDocumentSnapshot): void => {
-    if (next.phase === current.phase && next.revision === current.revision) {
+    if (rank(next.revision) < rank(current.revision) || (next.phase === current.phase && next.revision === current.revision)) {
       return;
     }
 
@@ -103,11 +111,28 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
     }
   };
 
-  /** What the host said: the document it holds, or that it holds none this window can read. Answers whether it held one. */
-  const hear = (snapshot: HostSnapshot): boolean => {
+  /** The document the host held at an answer: published when the question it answers is the newest, and, whichever it is, when its revision is higher than the one held. Answers the document. */
+  const take = (read: Read, newest: boolean): HostDocumentSnapshot => {
+    const document: HostDocumentSnapshot = { phase: 'ready', ...read };
+    if (newest || rank(document.revision) > rank(current.revision)) {
+      publish(document);
+    }
+
+    return document;
+  };
+
+  /** What the host said to a question: the document it holds, or `undefined` when it holds none this window can read, which the newest question says as an error. */
+  const hear = (snapshot: HostSnapshot, newest: boolean): HostDocumentSnapshot | undefined => {
     const read = documentOf(snapshot, id);
-    publish(read === undefined ? { ...current, phase: 'error' } : { phase: 'ready', ...read });
-    return read !== undefined;
+    if (read === undefined) {
+      if (newest) {
+        publish({ ...current, phase: 'error' });
+      }
+
+      return undefined;
+    }
+
+    return take(read, newest);
   };
 
   const ask = async (): Promise<void> => {
@@ -118,8 +143,9 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
       const snapshot = await client.snapshot();
       if (mine === asked) {
         failures = 0;
-        hear(snapshot);
       }
+
+      hear(snapshot, mine === asked);
     } catch {
       if (mine !== asked) {
         return;
@@ -136,12 +162,17 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
     }
   };
 
-  /** The host's document as it is now, for a write that was refused or a reader that asks: `undefined` when it cannot be read. */
+  /** The host's document as it is now, for a write that was refused or a reader that asks: the document it held, `undefined` when it cannot be read. It is published as any answer is. */
   const readAgain = async (): Promise<HostDocumentSnapshot | undefined> => {
     asked += 1;
+    const mine = asked;
     try {
-      return hear(await client.snapshot()) ? current : undefined;
+      return hear(await client.snapshot(), mine === asked);
     } catch {
+      if (mine === asked) {
+        publish({ ...current, phase: 'error' });
+      }
+
       return undefined;
     }
   };
@@ -155,7 +186,14 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
           void ask();
         };
 
-        stops = [client.onChanged(again), client.onReconnect(again)];
+        stops = [
+          client.onChanged((categories) => {
+            if (categories.includes(id.category)) {
+              again();
+            }
+          }),
+          client.onReconnect(again),
+        ];
         failures = 0;
         void ask();
       }
@@ -173,11 +211,7 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
       };
     },
     read: async () => {
-      const fresh = await readAgain();
-      if (fresh === undefined) {
-        publish({ ...current, phase: 'error' });
-      }
-
+      await readAgain();
       return current;
     },
     swap: async (expectedRevision, value) => {
@@ -186,13 +220,18 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
         return { kind: 'failed', error: new Error('The document has not been read, so it is not written.') };
       }
 
+      // A question asked before the write took the document as it was before it.
       asked += 1;
+      const mine = asked;
       try {
         const answer = await client.commit({ [`${id.category}.${id.setting}`]: JSON.stringify({ ...value, revision: revision + 1 }) });
-        // The newest answer: a question asked before it can no longer publish. The commit's own snapshot is the document as it is now; one that holds none (the host could not make it) is read again.
-        asked += 1;
-        if (!hear(answer.snapshot)) {
+        // The commit's snapshot is the document as the host took it with this write: the revision after the one that was read, unless another window has written since. A question asked while the write was out is not dropped (the event of
+        // another window's write asks one): its answer brings this revision or a later one. A snapshot that holds no document (the host could not make it) is asked for again.
+        const read = documentOf(answer.snapshot, id);
+        if (read === undefined) {
           await ask();
+        } else {
+          take(read, mine === asked);
         }
 
         return { kind: 'swapped' };
@@ -209,9 +248,9 @@ export function runtimeHostDocumentClient(settings: SettingsClient = runtimeClie
   return {
     snapshot: async () => settings.snapshot(HOST_SCOPE),
     commit: async (values) => settings.commit(HOST_SCOPE, values),
-    onChanged: (listener) => settings.onChanged((scope) => {
-      if (scope.kind === 'host') {
-        listener();
+    onChanged: (listener) => settings.onChanged((change) => {
+      if (change.kind === 'host') {
+        listener(change.categories);
       }
     }),
     onReconnect: (listener) => onEventsReconnect(listener),

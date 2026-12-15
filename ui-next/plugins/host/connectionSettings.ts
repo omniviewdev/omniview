@@ -26,7 +26,8 @@ export function connectionSettingsOf(connections: (plugin: string) => Connection
       read: async (key) => ask(key, async () => SettingsService.GetConnectionSettings(plugin, key)),
       write: async (key, { set, clear, clearAll }) => ask(key, async () => SettingsService.CommitConnectionSettings(plugin, key, set ?? {}, [...(clear ?? [])], clearAll === true)),
       resetAll: async () => SettingsService.ResetConnectionSettings(plugin).then(resetOf, failed),
-      // The host tells every window once, for the plugin; an event missed while the events connection was down is made up for when it comes back. The listener is the page's: one that throws does not stop the others, and two subscriptions of one function are two.
+      // The host tells every window once, for the plugin; an event missed while the events connection was down is made up for when it comes back. Every change told for the plugin is the page's, whatever it wrote: a connection holds no value but its own
+      // and the plugin's (the one it inherits), and a plugin's settings name no host category to tell them apart by. The host's own changes are none of it. The listener is the page's: one that throws does not stop the others, and two subscriptions of one function are two.
       subscribe: (listener) => {
         const told = () => {
           try {
