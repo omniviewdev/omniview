@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -81,7 +82,8 @@ func newClearReachRig(t *testing.T, root *appstate.ScopedRoot) *clearReachRig {
 	rig.ingest.details = details
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
-	rig.service, rig.admin = NewGraphQueryService(admission, NewGraphHub(history, admission)), adminOver(admission, history, nil)
+	policy := access.New(rig.ingest)
+	rig.service, rig.admin = NewGraphQueryService(admission, NewGraphHub(history, admission, policy), policy), adminOver(admission, history, nil)
 	return &clearReachRig{reachRig: rig, history: history, details: details}
 }
 

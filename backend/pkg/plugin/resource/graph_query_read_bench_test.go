@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -77,7 +78,8 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 		return read, nil
 	}
 	admission := NewGraphHistoryAdmission(rig.ingest.ValidateReference, invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
-	rig.service = NewGraphQueryService(admission, NewGraphHub(rig.history, admission))
+	policy := access.New(rig.ingest)
+	rig.service = NewGraphQueryService(admission, NewGraphHub(rig.history, admission, policy), policy)
 
 	rig.ingest.connectionReady("p1", reachFull)
 	nodeSession, podSession := rig.session(tb, reachFull, "nodes"), rig.session(tb, reachFull, "pods")
@@ -96,10 +98,12 @@ func newReadBench(tb testing.TB, size readBenchSize) *readBench {
 	rig.observes(tb, reachFull, "pods")
 
 	bench.connection = reachTarget(reachFull)
-	reach, err := rig.ingest.reach(testInvocationContext(), ingestAdmitAll(), bench.connection)
+	reach, err := policy.Reach(testInvocationContext(), ingestWindow(), ingestNamed(reachFull))
 	require.NoError(tb, err)
+	require.NotEmpty(tb, reach.Allow())
+	environment := reach.Allow()[0].Environment
 	named := func(typ, scope, name string) graphquery.Target {
-		location, found := reach.Locate(graphhistory.Ref{Environment: reach.Environment, Type: typ, Scope: scope, Name: name})
+		location, found := reach.Locate(graphhistory.Ref{Environment: environment, Type: typ, Scope: scope, Name: name})
 		require.True(tb, found)
 		return graphquery.Target{PluginID: location.PluginID, Route: location.Route, Reference: &location.Reference}
 	}

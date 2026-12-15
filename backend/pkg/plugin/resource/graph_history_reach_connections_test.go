@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -50,8 +51,9 @@ func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string
 	})
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
+	policy := access.New(rig.ingest)
 	return &reachRig{
-		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission)), admin: adminOver(admission, history, nil),
+		ingestRig: rig, history: history, service: NewGraphQueryService(admission, NewGraphHub(history, admission, policy), policy), admin: adminOver(admission, history, nil),
 		sessions: make(map[string]scriptedSourceOpen),
 	}
 }

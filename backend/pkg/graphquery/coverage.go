@@ -12,37 +12,63 @@ import (
 // Coverage says, for the populations a request names, or for those it finds when it names none, since when each has been observed and when it was not within a
 // window, so that a view never draws what nobody saw as what did not change. A population that is named must be one the caller may read, and its answer is held
 // to what was named. The populations it finds are those the connection observes, and no other the environment holds.
-func (h *Hub) Coverage(ctx context.Context, principal invocation.Principal, request CoverageRequest) (CoverageResult, error) {
+//
+// A request that reaches several environments is asked of each, in ascending order of the environment: a unit it names is asked of the environments that hold it, and one that
+// discovers is asked of them all. What is found is the populations of every environment together.
+func (h *Hub) Coverage(ctx context.Context, principal invocation.Principal, request CoverageRequest, opts ...Option) (CoverageResult, error) {
 	units, err := validateCoverage(request)
 	if err != nil {
 		return CoverageResult{}, err
 	}
-	c, err := h.open(ctx, OperationCoverage, principal, request.Target)
+	c, err := h.open(ctx, OperationCoverage, principal, request.Target, opts)
 	if err != nil {
 		return CoverageResult{}, err
 	}
+	allow := c.reach.Allow()
+	environments := environmentsWhere(allow, func(population graphhistory.Population) bool {
+		return len(units) == 0 || slices.ContainsFunc(units, func(unit graphhistory.Unit) bool { return unit.Within(population.Environment, allow) })
+	})
 	for _, unit := range units {
-		if !unit.Within(c.reach.Environment, c.reach.Allow) {
+		if !slices.ContainsFunc(environments, func(environment graphhistory.Environment) bool { return unit.Within(environment, allow) }) {
 			return CoverageResult{}, c.words(ctx, graphhistory.ErrNotFound)
 		}
 	}
-	out, err := h.reader.Coverage(ctx, graphhistory.CoverageQuery{
-		Environment: c.reach.Environment, Units: units, Type: request.Type, From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Allow: c.reach.Allow,
-	})
-	if err != nil {
-		return CoverageResult{}, c.words(ctx, err)
+	var covered []graphhistory.PopulationCoverage
+	var said trust
+	for _, environment := range environments {
+		asked := units
+		if len(units) > 0 {
+			asked = slices.DeleteFunc(slices.Clone(units), func(unit graphhistory.Unit) bool { return !unit.Within(environment, allow) })
+		}
+		out, readErr := h.reader.Coverage(ctx, graphhistory.CoverageQuery{
+			Environment: environment, Units: asked, Type: request.Type, From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Allow: allow,
+		})
+		if readErr != nil {
+			return CoverageResult{}, c.words(ctx, readErr)
+		}
+		maximum := MaxAllow
+		if len(asked) > 0 {
+			maximum = len(asked)
+		}
+		if err = checkBounds(len(out.Populations), maximum, out.Coverage, allow); err != nil {
+			return CoverageResult{}, err
+		}
+		if err = checkPopulations(out.Populations, environment, asked, allow); err != nil {
+			return CoverageResult{}, err
+		}
+		covered = joinedCoverage(covered, out.Populations)
+		said.add(out.Coverage, out.Truncation, out.Settled)
 	}
-	maximum := MaxAllow
-	if len(units) > 0 {
-		maximum = len(units)
+	return c.coverageResultOf(covered, &said)
+}
+
+// joinedCoverage is the populations of the reads so far with the ones of the read that followed. The first read's own list is kept as it is, and a list of more is made
+// new: what a read returned is never changed.
+func joinedCoverage(covered, more []graphhistory.PopulationCoverage) []graphhistory.PopulationCoverage {
+	if covered == nil {
+		return more
 	}
-	if err = checkBounds(len(out.Populations), maximum, out.Coverage, c.reach.Allow); err != nil {
-		return CoverageResult{}, err
-	}
-	if err = checkPopulations(out.Populations, c.reach, units); err != nil {
-		return CoverageResult{}, err
-	}
-	return c.coverageResultOf(out)
+	return slices.Concat(covered, more)
 }
 
 func validateCoverage(request CoverageRequest) ([]graphhistory.Unit, error) {
@@ -68,13 +94,13 @@ func validateCoverage(request CoverageRequest) ([]graphhistory.Unit, error) {
 // checkPopulations refuses an answer that holds a population that was not named, when units were named, one the caller may not read, whether the read named units
 // or discovered them, and one that puts a gap or an observation before the population was first observed: the time before that is before the history of the
 // population, which is never a gap. The history is not trusted to have kept to what it was asked or allowed.
-func checkPopulations(populations []graphhistory.PopulationCoverage, reach Reach, units []graphhistory.Unit) error {
+func checkPopulations(populations []graphhistory.PopulationCoverage, environment graphhistory.Environment, units []graphhistory.Unit, allow []graphhistory.Population) error {
 	broken := resourcev2.NewError("INTERNAL", "Graph history returned a population that breaks what was asked.")
 	for i := range populations {
 		population := &populations[i]
 		unit := graphhistory.Unit{Type: population.Population.Type, Scope: population.Population.Scope}
-		named := len(units) == 0 || (population.Population.Environment == reach.Environment && slices.Contains(units, unit))
-		if !named || !unit.Within(population.Population.Environment, reach.Allow) || !observedInOrder(population) {
+		named := len(units) == 0 || (population.Population.Environment == environment && slices.Contains(units, unit))
+		if !named || !unit.Within(population.Population.Environment, allow) || !observedInOrder(population) {
 			return broken
 		}
 	}
@@ -104,10 +130,10 @@ func observedInOrder(population *graphhistory.PopulationCoverage) bool {
 	return true
 }
 
-func (c *call) coverageResultOf(out graphhistory.CoverageResult) (CoverageResult, error) {
-	populations := make([]PopulationCoverage, len(out.Populations))
-	for i := range out.Populations {
-		covered := &out.Populations[i]
+func (c *call) coverageResultOf(found []graphhistory.PopulationCoverage, said *trust) (CoverageResult, error) {
+	populations := make([]PopulationCoverage, len(found))
+	for i := range found {
+		covered := &found[i]
 		population, err := c.populationOf(covered.Population)
 		if err != nil {
 			return CoverageResult{}, err
@@ -118,7 +144,7 @@ func (c *call) coverageResultOf(out graphhistory.CoverageResult) (CoverageResult
 		}
 		populations[i] = PopulationCoverage{Population: population, FirstObserved: Instant(covered.FirstObserved), ObservedSince: Instant(covered.ObservedSince), Gaps: gaps}
 	}
-	page, err := c.pageOf("", out.Coverage, out.Truncation, out.Settled)
+	page, err := c.pageOf("", said.coverage, said.truncation, said.settled)
 	if err != nil {
 		return CoverageResult{}, err
 	}

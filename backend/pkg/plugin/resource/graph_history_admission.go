@@ -124,56 +124,55 @@ func (s *GraphHistoryAdmission) details() *GraphHistoryDetailsRecord {
 	return s.ingest.details
 }
 
+// callerRule refuses a caller that a service does not serve, after the boundary admitted the call and before anything else is done for it. A service that serves every kind
+// of caller passes none: what the caller may read is then the rules of its kind in the reach, and what it may do is the boundary's.
+type callerRule func(ctx context.Context) error
+
 // serve runs one call: it admits the target, takes a place of the principal the admission made of its caller and a slot, and runs the call
 // under a deadline. Whatever serve returns is in the host's words.
 func (s *GraphHistoryAdmission) serve(
 	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration,
 	run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, timeout, true, false, run)
+	return s.serveWith(ctx, s.realm, operation, target, timeout, true, nil, run)
 }
 
 // serveFree runs a call that answers from what the host holds in memory and waits for no plugin and no backend: it is
 // admitted as every call is and runs under the read deadline, but takes no slot. The slots bound the work that reads
 // the history, and a call that only takes or lets go of an interest must not queue behind a read that is slow: a
 // window that cannot ask to be told, or cannot let go of what it asked, has no other way to learn that the history
-// changed, and a refusal for want of a slot says nothing of the history.
+// changed, and a refusal for want of a slot says nothing of the history. An interest is no read, so no reach says who may take one:
+// only a window of the host does.
 func (s *GraphHistoryAdmission) serveFree(
 	ctx context.Context, operation string, target graphquery.Target, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, s.readTimeout, false, false, run)
+	return s.serveWith(ctx, s.realm, operation, target, s.readTimeout, false, requireWindow, run)
 }
 
-// serveWith is serve with its two choices made by its caller: whether the call takes a slot, and whether only a window the host created itself may make it.
+// serveWith is serve with its two choices made by its caller: whether the call takes a slot, and which callers the service serves.
 func (s *GraphHistoryAdmission) serveWith(
 	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target,
-	timeout time.Duration, slotted, hostOnly bool, run func(context.Context, *graphHistoryCall) error,
+	timeout time.Duration, slotted bool, caller callerRule, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
-	err := s.serveAdmitted(ctx, realm, operation, target, timeout, slotted, hostOnly, run)
+	err := s.serveAdmitted(ctx, realm, operation, target, timeout, slotted, caller, run)
 	end(&err)
 	return err
 }
 
 func (s *GraphHistoryAdmission) serveAdmitted(
 	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target,
-	timeout time.Duration, slotted, hostOnly bool, run func(context.Context, *graphHistoryCall) error,
+	timeout time.Duration, slotted bool, caller callerRule, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	if realm != nil {
 		ctx = realm.Context(ctx)
 	}
-	ctx, err := s.admitTarget(ctx, operation, target)
+	ctx, err := s.admitTarget(ctx, operation, target, caller)
 	if err != nil {
 		return err
-	}
-	if hostOnly {
-		if err = requireHostWindow(ctx, realm); err != nil {
-			finishResource(ctx, &err)
-			return err
-		}
 	}
 	// The slot is taken for a call that was admitted, so that a target that is refused takes none, and for the principal the admission made of the caller.
 	if slotted {
@@ -230,12 +229,12 @@ func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, principal invocati
 
 // admitTarget admits what a call names, as the graph service admits the root of a read: a resource is admitted and
 // checked against its route's catalog and authority, and a connection, or nothing at all, is admitted as a target
-// without an object. Only a window of the host may ask.
+// without an object. The caller rule of the service refuses a caller it does not serve.
 func (s *GraphHistoryAdmission) admitTarget(
-	ctx context.Context, operation string, target graphquery.Target,
+	ctx context.Context, operation string, target graphquery.Target, caller callerRule,
 ) (context.Context, error) {
 	if target.Reference != nil {
-		return s.admitReference(ctx, operation, target.PluginID, target.Route, *target.Reference)
+		return s.admitReference(ctx, operation, target.PluginID, target.Route, *target.Reference, caller)
 	}
 	admitted, err := s.boundary.Admit(ctx, operation, invocation.Target{
 		Provider: target.PluginID, Connection: target.Route.Connection, ResourceType: "", Object: "", Action: "", Scope: nil,
@@ -243,31 +242,35 @@ func (s *GraphHistoryAdmission) admitTarget(
 	if err != nil {
 		return admitted, err
 	}
-	err = requireWindow(admitted)
+	if caller != nil {
+		err = caller(admitted)
+	}
 	finishResource(admitted, &err)
 	return admitted, err
 }
 
-// admitReference admits one resource for an operation: the boundary admits the target, the address must be valid, a
-// connection is required and the route's catalog and authority must be current. What the boundary refuses it says in
-// its own words, and what fails after it is classed with the request's ID.
+// admitReference admits one resource for an operation: the boundary admits the target, the caller rule refuses a caller the service does not serve, the address must be
+// valid, a connection is required and the route's catalog and authority must be current. What the boundary refuses it says in its own words, and what fails after it is
+// classed with the request's ID.
 func (s *GraphHistoryAdmission) admitReference(
-	ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
+	ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, caller callerRule,
 ) (context.Context, error) {
 	admitted, err := s.boundary.Admit(ctx, operation, referenceTarget(pluginID, route, reference))
 	if err != nil {
 		return admitted, err
 	}
-	err = s.checkReference(admitted, pluginID, route, reference)
+	err = s.checkReference(admitted, pluginID, route, reference, caller)
 	finishResource(admitted, &err)
 	return admitted, err
 }
 
 func (s *GraphHistoryAdmission) checkReference(
-	admitted context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
+	admitted context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, caller callerRule,
 ) error {
-	if err := requireWindow(admitted); err != nil {
-		return err
+	if caller != nil {
+		if err := caller(admitted); err != nil {
+			return err
+		}
 	}
 	if err := resourcev2.ValidateAddress(reference.Address); err != nil {
 		return err
@@ -278,13 +281,15 @@ func (s *GraphHistoryAdmission) checkReference(
 	return s.validateReference(admitted, pluginID, route, reference)
 }
 
-// admitLocation is what the hub asks to admit a resource of an answer again: the same admission a resource of a call gets.
-func (s *GraphHistoryAdmission) admitLocation(ctx context.Context, operation string, location graphquery.Location) error {
-	_, err := s.admitReference(ctx, operation, location.PluginID, location.Route, location.Reference)
+// admitLocation is what the hub asks to admit a resource of an answer again: the same admission a resource of a call gets, for the kind of caller the hub was asked for.
+// The hub is read by every kind of caller, so it passes no caller rule: the boundary admits the resource, and the reach decided what the caller may read.
+func (s *GraphHistoryAdmission) admitLocation(ctx context.Context, operation string, location access.Location) error {
+	_, err := s.admitReference(ctx, operation, location.PluginID, location.Route, location.Reference, nil)
 	return err
 }
 
-// requireWindow refuses a caller that is not a window of the host that owns the call.
+// requireWindow refuses a caller that is not a window of the host that owns the call. The service that a person maintains the history with passes it, through
+// [requireHostWindow], as its caller rule: only a window of the host chooses what the history keeps.
 func requireWindow(ctx context.Context) error {
 	request, admitted := invocation.FromContext(ctx)
 	if !admitted || request.Principal().Kind() != invocation.KindWindow || !request.OwnedBy(ctx) {

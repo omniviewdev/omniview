@@ -47,7 +47,7 @@ func (g *GraphIngest) Observe(ctx context.Context, pluginID, connection string) 
 	}
 	plan, _, sources := held.decided()
 	observed := g.observedBy(held, sources)
-	unobserved := unobservedTypes(plan, observed)
+	unobserved := unobservedTypes(plan, observed, sources)
 	if len(observed) == 0 {
 		return access.Observation{Provider: "", Types: nil, Unobserved: unobserved}, nil
 	}
@@ -58,13 +58,19 @@ func (g *GraphIngest) Observe(ctx context.Context, pluginID, connection string) 
 	return access.Observation{Provider: binding.provider, Types: boundTypes(binding, observed), Unobserved: unobserved}, nil
 }
 
-// unobservedTypes lists the types of a plan that the connection does not observe now.
-func unobservedTypes(plan ingestPlan, observed []ingestReached) []string {
-	var unobserved []string
+// unobservedTypes lists the types of a plan that the connection does not observe now, each with why, from the last end of the source that follows it: a type
+// whose source the plugin refused is refused, and any other is pending.
+func unobservedTypes(plan ingestPlan, observed []ingestReached, sources map[string]*ingestSource) []access.Unobserved {
+	var unobserved []access.Unobserved
 	for _, planned := range plan.types {
-		if !slices.ContainsFunc(observed, func(reached ingestReached) bool { return reached.typ == planned.typ }) {
-			unobserved = append(unobserved, planned.typ)
+		if slices.ContainsFunc(observed, func(reached ingestReached) bool { return reached.typ == planned.typ }) {
+			continue
 		}
+		reason := access.Pending
+		if source := sources[planned.typ]; source != nil && source.refused.Load() {
+			reason = access.Refused
+		}
+		unobserved = append(unobserved, access.Unobserved{Type: planned.typ, Reason: reason})
 	}
 	return unobserved
 }

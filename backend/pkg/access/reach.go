@@ -1,6 +1,8 @@
 package access
 
 import (
+	"slices"
+
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,12 +24,18 @@ const (
 	NotPermitted Reason = "notPermitted"
 	// Capped says that the call passed a bound before it came to the connection, or with it: the call read no more.
 	Capped Reason = "capped"
+	// Unlisted says that the connection observes the type of a resource and did not list its scope, so that it cannot name it.
+	// It is the answer of [Reach.Ref] alone: no connection is listed with it.
+	Unlisted Reason = "unlisted"
 )
 
 // Connection is a connection a [Reach] asked about or expanded, and why it reads nothing when it reads nothing.
 type Connection struct {
 	Key
 	Reason Reason
+	// Unobserved lists the types of the connection's plan that it does not observe now, each with why, when the host was asked
+	// about the connection: a connection that reads some of its types and not others lists the others. It must not be changed.
+	Unobserved []Unobserved
 }
 
 // Location names a recorded resource in the host's terms: the plugin, the route and the address of the connection that
@@ -65,32 +73,61 @@ func (r Reach) Connections() []Connection { return r.connections }
 
 // Ref names a resource in the history's terms, as the connection of the route observes its type: the environment the
 // history recorded it in, the type, the scope key and the ID of the address. The authority and the provider belong to the
-// connection and the history never sees them. It reports false for a resource outside what the connection reads: a
-// connection that does not read, a type it does not observe, or a scope it did not list.
+// connection and the history never sees them. It answers [Reads] with the name, and otherwise says why it cannot name a
+// resource outside what the connection reads: the reason of a connection that does not read, [NotPermitted] for one the call
+// did not ask about, [NotObserved] for a type of the connection's plan that it does not observe now, [NeverRecorded] for any
+// other type it does not observe, and [Unlisted] for a scope it did not list.
 func (r Reach) Ref(
 	plugin string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference,
-) (graphhistory.Ref, bool) {
+) (graphhistory.Ref, Reason) {
 	var none graphhistory.Ref
+	key := Key{Plugin: plugin, Connection: route.Connection}
+	asked := r.asked(key)
+	if asked == nil {
+		return none, NotPermitted
+	}
 	address := reference.Address
-	var scope string
-	scoped := false
+	if asked.Reason != Reads {
+		if asked.Reason == NeverRecorded && asked.plans(address.Type) {
+			return none, NotObserved
+		}
+		return none, asked.Reason
+	}
 	for i := range r.readers {
 		reader := &r.readers[i]
-		if reader.key.Plugin != plugin || reader.key.Connection != route.Connection {
+		if reader.key != key {
 			continue
 		}
 		observed := reader.observed(address.Type)
 		if observed == nil {
 			continue
 		}
-		if !scoped {
-			scope, scoped = graphhistory.ScopeKey(scopeEntries(address.Scope)), true
+		scope := ScopeKey(address.Scope)
+		if !observed.covers(scope) {
+			return none, Unlisted
 		}
-		if observed.covers(scope) {
-			return graphhistory.Ref{Environment: observed.Environment, Type: address.Type, Scope: scope, Name: address.ID}, true
+		return graphhistory.Ref{Environment: observed.Environment, Type: address.Type, Scope: scope, Name: address.ID}, Reads
+	}
+	if asked.plans(address.Type) {
+		return none, NotObserved
+	}
+	return none, NeverRecorded
+}
+
+// asked returns the connection of the call that has the key, the first of them when the call named it more than once, and nil
+// for one the call did not ask about.
+func (r Reach) asked(key Key) *Connection {
+	for i := range r.connections {
+		if r.connections[i].Key == key {
+			return &r.connections[i]
 		}
 	}
-	return none, false
+	return nil
+}
+
+// plans says whether the connection's plan holds a type that it does not observe now.
+func (c *Connection) plans(typ string) bool {
+	return slices.ContainsFunc(c.Unobserved, func(unobserved Unobserved) bool { return unobserved.Type == typ })
 }
 
 // Locate names a recorded resource in the host's terms through the first connection, in the order of the targets, that
@@ -146,6 +183,11 @@ func (o *Observed) covers(scope string) bool {
 		}
 	}
 	return false
+}
+
+// ScopeKey is the canonical text of the identity dimensions of an address, which is how the history keys a scope.
+func ScopeKey(scope []resourcev2.ScopeEntry) string {
+	return graphhistory.ScopeKey(scopeEntries(scope))
 }
 
 func scopeEntries(scope []resourcev2.ScopeEntry) []graphhistory.ScopeEntry {

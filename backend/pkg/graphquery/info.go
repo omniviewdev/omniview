@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -12,7 +13,7 @@ import (
 // unavailable history is an answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that connection
 // observes: the start of the history is told only to a connection that reaches something of it, and a connection that reaches nothing is told nothing of the
 // environment it shares. The size and the settings are those of the whole history.
-func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest) (Info, error) {
+func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request InfoRequest, opts ...Option) (Info, error) {
 	if err := owned(ctx, principal); err != nil {
 		return Info{}, err
 	}
@@ -37,10 +38,9 @@ func (h *Hub) Info(ctx context.Context, principal invocation.Principal, request 
 		Available: true, Reason: "", Version: info.Version, Usage: usageOf(info.Usage), HistoryStart: "", Settings: settingsOf(info.Settings),
 		Promptness: string(info.Promptness), NeighbourhoodDepth: h.depth(),
 	}
-	if target.Route.Connection != "" {
-		c := h.begin(OperationInfo, principal, target)
+	if c := h.begin(OperationInfo, principal, target, opts); len(c.targets()) > 0 {
 		if c.reachOf(ctx) == nil {
-			result.HistoryStart = historyStartOf(info.Horizons, c.reach.Environment)
+			result.HistoryStart = historyStartOf(info.Horizons, c.reach.Allow())
 		} else {
 			// A connection that reaches nothing is told nothing of when the history it shares began, in whichever field: with one environment the usage says it
 			// too. The sizes stay.
@@ -69,11 +69,14 @@ func settingsOf(settings []graphhistory.Setting) []Setting {
 	return listed
 }
 
-func historyStartOf(horizons []graphhistory.Horizon, environment graphhistory.Environment) Instant {
+// historyStartOf is the instant the history answers from for every environment that the reach holds, which is the latest of their starts: the environments that hold nothing yet
+// have none. It is empty when none has one.
+func historyStartOf(horizons []graphhistory.Horizon, allow []graphhistory.Population) Instant {
+	var start graphhistory.Instant
 	for _, horizon := range horizons {
-		if horizon.Environment == environment {
-			return Instant(horizon.HistoryStart)
+		if slices.ContainsFunc(allow, func(population graphhistory.Population) bool { return population.Environment == horizon.Environment }) {
+			start = latest(start, horizon.HistoryStart)
 		}
 	}
-	return ""
+	return Instant(start)
 }

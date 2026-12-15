@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -117,7 +119,7 @@ func newEstate(tb testing.TB) *estate {
 	require.NoError(tb, err)
 	f := &fixture{env: env, allow: e.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
 	e.hub = New(Config{
-		Reader: fixedInfo{Reader: ref, info: info}, Reach: f.reachFunc, Admit: func(context.Context, string, Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		Reader: fixedInfo{Reader: ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	scope := invocation.NewScope(invocation.KindWindow)
 	e.principal = scope.Principal()
@@ -332,6 +334,42 @@ func BenchmarkGraphRead(b *testing.B) {
 	b.Run("Statement", e.benchStatement)
 	b.Run("ActionRuns", e.benchActionRuns)
 	b.Run("Wide", e.benchWide)
+	b.Run("Connections", e.benchConnections)
+}
+
+// benchConnections reads the neighbourhood of the busiest node through one connection and through four: the connection of the dataset, and three that observe the five types of
+// three other environments, each holding a few resources of every type. The read of four is rooted in the first, as a window's would be, and the others are in its reach: it reads
+// the component of the root and nothing of the others. The budget is that four connections cost at most 1.5 times one.
+func (e *estate) benchConnections(b *testing.B) {
+	types := []string{"nodes", "deployments", "replicasets", "pods", "configmaps"}
+	connections := []accesstest.Connection{accesstest.Observing("kubernetes", "c1", e.env, types...)}
+	for i := 2; i <= 4; i++ {
+		environment, err := e.ref.EnsureEnvironment(context.Background(), graphhistory.EnvironmentSpec{
+			Fingerprints: []graphhistory.Fingerprint{{Scheme: "bench.target", Value: "estate-" + strconv.Itoa(i), Strong: true, Exclusive: false}}, DisplayName: "estate-" + strconv.Itoa(i),
+		})
+		require.NoError(b, err)
+		for _, typ := range types {
+			e.listing(b, graphhistory.Population{Environment: environment, Type: typ, Scope: ""}, []graphhistory.Upsert{benchUpsert("", typ+"-0", "1"), benchUpsert("", typ+"-1", "1")})
+		}
+		connections = append(connections, accesstest.Observing("kubernetes", "c"+strconv.Itoa(i), environment, types...))
+	}
+	info, err := e.ref.Info(context.Background())
+	require.NoError(b, err)
+	gate := &scriptedGate{}
+	hub := New(Config{
+		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: access.New(accesstest.NewSources(connections...)), Admit: func(context.Context, string, access.Location) error { return nil },
+		Gate: gate, Depth: func() int { return 2 }, Report: &recordedFailures{},
+	})
+	request := NeighbourhoodRequest{Target: e.resource(e.node, ""), At: "", Up: 2, Down: 2, Relationships: nil, MaxNodes: 0}
+	read := func(b *testing.B, opts ...Option) {
+		result, readErr := hub.Neighbourhood(e.ctx, e.principal, request, opts...)
+		if readErr != nil || len(result.Nodes) < 2 || len(result.Coverage.Skipped) != 0 {
+			b.Fatalf("the neighbourhood of the busiest node holds %d nodes and skips %d connections: %v", len(result.Nodes), len(result.Coverage.Skipped), readErr)
+		}
+	}
+	others := WithTargets(alsoTarget("c2", ""), alsoTarget("c3", ""), alsoTarget("c4", ""))
+	b.Run("Neighbourhood/now/depth=2/connections=1", func(b *testing.B) { measure(b, func() { read(b) }) })
+	b.Run("Neighbourhood/now/depth=2/connections=4", func(b *testing.B) { measure(b, func() { read(b, others) }) })
 }
 
 // widened is the estate as read by a caller whose reach holds width populations: the ones of the dataset, behind a type that holds nothing for each of the others, as the types of a
@@ -348,7 +386,7 @@ func (e *estate) widened(tb testing.TB, width int) *estate {
 	require.NoError(tb, err)
 	f := &fixture{env: e.env, allow: wide.allow, gate: &scriptedGate{}, reporter: &recordedFailures{}, denied: map[string]bool{}}
 	wide.hub = New(Config{
-		Reader: fixedInfo{Reader: e.ref, info: info}, Reach: f.reachFunc, Admit: func(context.Context, string, Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
+		Reader: fixedInfo{Reader: e.ref, info: info}, Policy: access.New(f), Admit: func(context.Context, string, access.Location) error { return nil }, Gate: f.gate, Depth: func() int { return 2 }, Report: f.reporter,
 	})
 	return &wide
 }

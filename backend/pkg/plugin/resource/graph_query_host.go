@@ -3,22 +3,20 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// NewGraphHub returns the hub that reads the history for the host, over the admission its services share: what the caller may read is what the sources of the
-// connection observe (the ingest's reach), every resource of an answer is admitted again as a resource of a call is, and the history is open to a call when the person
-// has it on and records the connection and no clearing of it is under way.
-func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission) *graphquery.Hub {
+// NewGraphHub returns the hub that reads the history for the host, over the admission its services share: what the caller may read is what the policy says of the
+// connections the ingest observes, every resource of an answer is admitted again as a resource of a call is, and the history is open to a call when the person has it
+// on and records the connection and no clearing of it is under way.
+func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy) *graphquery.Hub {
 	return graphquery.New(graphquery.Config{
 		Reader: reader,
-		Reach: func(ctx context.Context, _ invocation.Principal, target graphquery.Target) (graphquery.Reach, error) {
-			return admission.ingest.reach(ctx, admission.boundary, target)
-		},
+		Policy: policy,
 		Admit:  admission.admitLocation,
 		Gate:   graphQueryGate{settings: admission.settings, ingest: admission.ingest},
 		Depth:  admission.settings.NeighbourhoodDepth,

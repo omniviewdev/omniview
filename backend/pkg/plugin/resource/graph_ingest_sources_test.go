@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,32 +25,25 @@ func ingestNamed(connections ...string) []invocation.Target {
 	return named
 }
 
-// requireTheReachOfBefore holds the policy over the ingest to what the ingest's own reach reads of a connection: the same
-// populations, and the same name for a resource of each of them. The locator of the ingest names a resource of a type it
-// observes in any scope and leaves the scopes to the service; the policy names a resource only in a scope its connection
-// listed, so for a resource outside the populations it must name nothing.
-func requireTheReachOfBefore(t *testing.T, ingest *GraphIngest, connection string, refs ...graphhistory.Ref) {
+// requireTheNamesOf holds the policy over the ingest to what a connection names: a resource of the populations it observes is named through the connection, with the
+// provider and the authority of its route, and a resource outside them is named by none.
+func requireTheNamesOf(t *testing.T, ingest *GraphIngest, connection string, named []graphhistory.Ref, unnamed ...graphhistory.Ref) {
 	t.Helper()
-	ctx := testInvocationContext()
-	before, err := ingest.reach(ctx, ingestAdmitAll(), reachTarget(connection))
+	reach, err := access.New(ingest).Reach(testInvocationContext(), ingestWindow(), ingestNamed(connection))
 	require.NoError(t, err)
-
-	reach, err := access.New(ingest).Reach(ctx, ingestWindow(), ingestNamed(connection))
-
-	require.NoError(t, err)
-	assert.ElementsMatch(t, before.Allow, reach.Allow(), "the policy reads the populations the ingest's reach reads")
-	allowed := graphhistory.NewAllowSet(before.Allow)
-	for _, ref := range refs {
+	for _, ref := range named {
 		located, isLocated := reach.Locate(ref)
-		if !allowed.Covers(ref) {
-			assert.False(t, isLocated, "%v is outside the populations it reads", ref)
-			continue
-		}
-		was, wasLocated := before.Locate(ref)
-		require.Equal(t, wasLocated, isLocated, "%v", ref)
-		assert.Equal(t, was.PluginID, located.PluginID)
-		assert.Equal(t, was.Route, located.Route)
-		assert.Equal(t, was.Reference, located.Reference)
+		require.True(t, isLocated, "%v", ref)
+		assert.Equal(t, "p1", located.PluginID)
+		assert.Equal(t, connection, located.Route.Connection)
+		assert.Equal(t, "p1", located.Reference.Address.Provider)
+		assert.NotEmpty(t, located.Reference.Address.Authority)
+		assert.Equal(t, ref.Type, located.Reference.Address.Type)
+		assert.Equal(t, ref.Name, located.Reference.Address.ID)
+	}
+	for _, ref := range unnamed {
+		_, isLocated := reach.Locate(ref)
+		assert.False(t, isLocated, "%v is outside the populations it reads", ref)
 	}
 }
 
@@ -98,8 +92,8 @@ func TestIngestSourcesSaysWhatAConnectionObservesNowAndNamesTheResourcesOfIt(t *
 	_, found = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "not a scope key=%zz", Name: "pod-1"})
 	assert.False(t, found)
 
-	requireTheReachOfBefore(t, rig.ingest, "conn-1", graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "pod-1"},
-		graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"}, graphhistory.Ref{Environment: "env-other", Type: "pods", Scope: "", Name: "pod-1"})
+	requireTheNamesOf(t, rig.ingest, "conn-1", []graphhistory.Ref{{Environment: "env-1", Type: "pods", Scope: "", Name: "pod-1"}, {Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"}},
+		graphhistory.Ref{Environment: "env-other", Type: "pods", Scope: "", Name: "pod-1"})
 }
 
 func TestIngestSourcesSaysWhyAConnectionReadsNothing(t *testing.T) {
@@ -125,7 +119,8 @@ func TestIngestSourcesSaysWhyAConnectionReadsNothing(t *testing.T) {
 	observation, err := rig.ingest.Observe(context.Background(), "p1", "conn-1")
 	require.NoError(t, err)
 	assert.Empty(t, observation.Types)
-	assert.ElementsMatch(t, []string{"nodes", "pods"}, observation.Unobserved)
+	assert.ElementsMatch(t, []access.Unobserved{{Type: "nodes", Reason: access.Pending}, {Type: "pods", Reason: access.Pending}}, observation.Unobserved,
+		"a type whose listing is not taken yet is pending")
 	assert.Equal(t, access.NotObserved, ask("pods"), "a kind of the plan that is not listed yet is to be asked again")
 	assert.Equal(t, access.NeverRecorded, ask("events"), "a kind that is in no plan was never recorded")
 	assert.Equal(t, access.NeverRecorded, ask(""), "and so is a connection that observes none of its kinds")
@@ -150,12 +145,16 @@ func TestIngestSourcesNamesTheTypesAConnectionDoesNotObserveNow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, observation.Types, 1)
 	assert.Equal(t, "pods", observation.Types[0].Type, "the pods its credential reads")
-	assert.Equal(t, []string{"nodes"}, observation.Unobserved, "and the nodes it was refused are of its plan, and it does not observe them")
+	require.Eventually(t, func() bool {
+		observation, err = rig.ingest.Observe(context.Background(), "p1", reachRestricted)
+		return err == nil && slices.Contains(observation.Unobserved, access.Unobserved{Type: "nodes", Reason: access.Refused})
+	}, 10*time.Second, time.Millisecond, "the nodes it was refused are of its plan, and it does not observe them: the plugin answered FORBIDDEN, which is told as refused")
+	assert.Len(t, observation.Unobserved, 1)
 	reach, err := access.New(rig.ingest).Reach(testInvocationContext(), ingestWindow(), ingestNamed(reachFull, reachRestricted))
 	require.NoError(t, err)
 	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "nodes", Scope: ""}, {Environment: "env-1", Type: "pods", Scope: ""}}, reach.Allow(),
 		"two connections to one cluster are one copy of each population")
-	requireTheReachOfBefore(t, rig.ingest, reachRestricted, graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "pod-1"},
+	requireTheNamesOf(t, rig.ingest, reachRestricted, []graphhistory.Ref{{Environment: "env-1", Type: "pods", Scope: "", Name: "pod-1"}},
 		graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"})
 }
 
@@ -186,6 +185,6 @@ func TestIngestSourcesNamesTheScopesATypeListed(t *testing.T) {
 	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: inA}}, reach.Allow())
 	_, found := reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: inB, Name: "pod-b"})
 	assert.False(t, found, "a scope the connection did not list is not named, though another connection may have recorded it")
-	requireTheReachOfBefore(t, rig.ingest, reachRestricted, graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: inA, Name: "pod-a"},
+	requireTheNamesOf(t, rig.ingest, reachRestricted, []graphhistory.Ref{{Environment: "env-1", Type: "pods", Scope: inA, Name: "pod-a"}},
 		graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: inB, Name: "pod-b"})
 }

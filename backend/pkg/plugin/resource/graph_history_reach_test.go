@@ -8,78 +8,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
-	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func ingestAdmitAll() *invocation.Boundary {
 	return invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
-}
-
-func ingestConnectionTarget() graphquery.Target {
-	return graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}, Reference: nil}
-}
-
-func TestIngestReachNamesTheTypesOfAConnectedConnectionAndNothingElse(t *testing.T) {
-	rig := newIngestRig(t, resourcev2.QueryScope{})
-	ingestBaselineOfBoth(t, rig)
-
-	reach, err := rig.ingest.reach(testInvocationContext(), ingestAdmitAll(), ingestConnectionTarget())
-
-	require.NoError(t, err)
-	assert.Equal(t, graphhistory.Environment("env-1"), reach.Environment)
-	assert.ElementsMatch(t, []graphhistory.Population{{Environment: "env-1", Type: "nodes", Scope: ""}, {Environment: "env-1", Type: "pods", Scope: ""}}, reach.Allow)
-	located, found := reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "pod-1"})
-	require.True(t, found)
-	assert.Equal(t, "p1", located.PluginID)
-	assert.Equal(t, "conn-1", located.Route.Connection)
-	assert.Equal(t, "pod-1", located.Reference.Address.ID)
-	assert.Equal(t, "pods", located.Reference.Address.Type)
-	assert.Equal(t, "p1", located.Reference.Address.Provider)
-	assert.NotEmpty(t, located.Reference.Address.Authority, "the authority of the connection's own session names the resource")
-	_, found = reach.Locate(graphhistory.Ref{Environment: "env-other", Type: "pods", Scope: "", Name: "pod-1"})
-	assert.False(t, found, "a resource of another environment is not named")
-	_, found = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "events", Scope: "", Name: "e"})
-	assert.False(t, found, "nor one of a type that was not reached")
-	_, found = reach.Locate(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "not a scope key=%zz", Name: "pod-1"})
-	assert.False(t, found)
-}
-
-func TestIngestReachLeavesOutATypeTheBoundaryRefuses(t *testing.T) {
-	rig := newIngestRig(t, resourcev2.QueryScope{})
-	ingestBaselineOfBoth(t, rig)
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
-		if target.ResourceType == "nodes" {
-			return errors.New("denied")
-		}
-		return nil
-	}))
-
-	reach, err := rig.ingest.reach(testInvocationContext(), boundary, ingestConnectionTarget())
-
-	require.NoError(t, err)
-	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}, reach.Allow, "the caller may read the pods and not the nodes")
-}
-
-func TestIngestReachSaysWhyAConnectionHasNoHistory(t *testing.T) {
-	rig := newIngestRig(t, resourcev2.QueryScope{})
-	boundary := ingestAdmitAll()
-
-	_, err := rig.ingest.reach(testInvocationContext(), boundary, ingestConnectionTarget())
-	assert.Equal(t, "UNAVAILABLE", ingestErrorCode(err), "a connection that is not connected is read by nobody")
-
-	ingestBaselineOfBoth(t, rig)
-	events := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "p1", Authority: "a", Type: "events", Scope: nil, ID: "e"}, Incarnation: nil}
-	target := ingestConnectionTarget()
-	target.Reference = &events
-	_, err = rig.ingest.reach(testInvocationContext(), boundary, target)
-	assert.Equal(t, "NOT_FOUND", ingestErrorCode(err), "a type that was not recorded has no history")
-
-	var inert *GraphIngest
-	_, err = inert.reach(testInvocationContext(), boundary, ingestConnectionTarget())
-	assert.Equal(t, "NOT_FOUND", ingestErrorCode(err), "a host without an ingest records nothing")
 }
 
 func ingestErrorCode(err error) string {

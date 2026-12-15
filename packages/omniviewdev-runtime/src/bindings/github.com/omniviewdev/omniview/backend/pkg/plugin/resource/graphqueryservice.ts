@@ -14,7 +14,7 @@
  * draw on the same slots.
  * 
  * The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
- * of a run, and every other window the same runs without them.
+ * of a run, and every other caller the same runs without them.
  * @module
  */
 

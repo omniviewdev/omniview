@@ -49,7 +49,7 @@ func agent() invocation.Principal { return invocation.ForAgent("session-1").Prin
 // p1 that observes nothing but has a type of its plan that it does not observe now.
 func estate() *accesstest.Sources {
 	idle := accesstest.Observing("p1", "idle", "env-1")
-	idle.Unobserved = []string{"jobs"}
+	idle.Unobserved = []access.Unobserved{{Type: "jobs", Reason: access.Pending}}
 	return accesstest.NewSources(
 		accesstest.Observing("p2", "c", "env-2", "deployments"),
 		accesstest.Observing("p1", "b", "env-1", "pods", "nodes"),

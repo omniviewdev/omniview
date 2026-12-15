@@ -18,20 +18,20 @@ import (
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor can show what is wrong beside the text,
 // whether the statement was to run or to be explained. Any other failure is told by its class and nothing else.
-func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest) (StatementResult, error) {
+func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, request StatementRequest, opts ...Option) (StatementResult, error) {
 	if err := ValidateTarget(request.Target, TargetOptional); err != nil {
 		return StatementResult{}, err
 	}
 	if err := validateStatement(request); err != nil {
 		return StatementResult{}, err
 	}
-	c, err := h.open(ctx, OperationStatement, principal, request.Target)
+	c, err := h.open(ctx, OperationStatement, principal, request.Target, opts)
 	if err != nil {
 		return StatementResult{}, err
 	}
 	c.maxRows = request.MaxRows
 	out, err := h.reader.Statement(ctx, graphhistory.StatementQuery{
-		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow,
+		Text: request.Text, Params: request.Params, At: graphhistory.Instant(request.At), Links: false, Explain: request.Explain, MaxRows: request.MaxRows, Allow: c.reach.Allow(),
 	})
 	if diagnostic, refused := diagnosticOf(request.Text, err); refused {
 		return StatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: ""}, nil
@@ -43,7 +43,7 @@ func (h *Hub) Statement(ctx context.Context, principal invocation.Principal, req
 		h.report.Broke(ctx, c.operation, err)
 		return StatementResult{}, err
 	}
-	if err = out.ValidateWithin(c.reach.Allow); err != nil {
+	if err = out.ValidateWithin(c.reach.Allow()); err != nil {
 		// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
 		h.report.Broke(ctx, c.operation, err)
 		return StatementResult{}, resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")

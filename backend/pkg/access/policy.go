@@ -40,10 +40,29 @@ type Observation struct {
 	Provider string
 	// Types lists the types the connection observes now, one entry for each type.
 	Types []Observed
-	// Unobserved lists the types of the connection's plan that it does not observe now: they are told as ones to ask
-	// about again, where a type that is in neither list was never recorded.
-	Unobserved []string
+	// Unobserved lists the types of the connection's plan that it does not observe now, each with why: they are told as
+	// ones to ask about again, where a type that is in neither list was never recorded.
+	Unobserved []Unobserved
 }
+
+// Unobserved is a type of a connection's plan that the connection does not observe now, and why.
+type Unobserved struct {
+	Type   string
+	Reason TypeReason
+}
+
+// TypeReason says why a type of a connection's plan is not observed now. It tells a type that nobody reads for the connection
+// apart from one that the connection cannot list.
+type TypeReason string
+
+const (
+	// Pending says that the type is not read yet or not just now: its listing is not taken, it is tried again after an
+	// interruption, it was listed in part, or its connection stopped.
+	Pending TypeReason = "pending"
+	// Refused says that the provider answered the request to read the type with FORBIDDEN or UNAUTHORIZED: the connection
+	// cannot list it, and the host does not try again until the connection is planned again.
+	Refused TypeReason = "refused"
+)
 
 // Observed is a type a connection observes now.
 type Observed struct {

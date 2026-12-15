@@ -34,6 +34,8 @@ const (
 	MaxCatalogEntries = graphhistory.MaxCatalogEntries
 	// MaxAllow is the most populations a caller may read in one call.
 	MaxAllow = graphhistory.MaxAllow
+	// MaxEnvironments is the most environments one call reaches: a population is in one environment, and a call reads at most MaxAllow populations.
+	MaxEnvironments = MaxAllow
 	// MaxText is the longest plugin, connection, type or relationship a request names.
 	MaxText = graphhistory.MaxNameBytes
 	// MaxCursorBytes is the longest cursor a window is given or gives back: the longest cursor of the seam, sealed by the hub (the nonce and the tag are added to it) and

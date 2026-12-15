@@ -17,36 +17,88 @@ import (
 // the answer is held to what was asked: a resource of another type or scope, or whose name does not begin with the prefix, or a removal that does not fit the
 // request, fails the whole call. The cursor of a page is the hub's: it is sealed for the caller and for the request it continues, and a cursor that this hub did not
 // give for this caller and this request is refused as invalid.
-func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest) (Matches, error) {
+//
+// A find of a type that the connections it reaches hold in several environments reads them in the order the history lists them, one environment after another, and a page
+// goes on in the next environment when the one before it ends: its cursor says which. Two connections to one cluster are one environment, and one read.
+func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request FindRequest, opts ...Option) (Matches, error) {
 	unit, err := validateFind(request)
 	if err != nil {
 		return Matches{}, err
 	}
-	c, cursor, err := h.openPage(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
+	c, position, cursor, err := h.openPageAt(ctx, OperationFind, principal, request.Target, request.Cursor, func(f *fields) *fields {
 		return f.target(&request.Target).scope(request.Scope).text(request.Type, request.Prefix, string(request.At)).flag(request.IncludeRemoved)
-	})
+	}, opts, true)
 	if err != nil {
 		return Matches{}, err
 	}
-	if !reaches(c.reach, unit) {
+	environments := environmentsWhere(c.reach.Allow(), func(population graphhistory.Population) bool {
+		return population.Type == unit.Type && (unit.Scope == "" || unit.Within(population.Environment, c.reach.Allow()))
+	})
+	if len(environments) == 0 {
 		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
 	}
-	asked := graphhistory.FindQuery{
-		Environment: c.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
-		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At),
-		Limit: request.Limit, Cursor: cursor, Allow: c.reach.Allow, IncludeRemoved: request.IncludeRemoved,
+	if position >= len(environments) {
+		return Matches{}, refusedCursor()
 	}
-	out, err := h.reader.Find(ctx, asked)
-	if err != nil {
-		return Matches{}, c.words(ctx, err)
+	return c.findIn(ctx, request, unit, environments, position, cursor)
+}
+
+// findIn reads the environments of a find from the one a page goes on in, until the page holds what its limit allows or the environments end, and names what it found in the
+// caller's terms.
+func (c *call) findIn(ctx context.Context, request FindRequest, unit graphhistory.Unit, environments []graphhistory.Environment, position int, cursor string) (Matches, error) {
+	limit := request.Limit
+	if limit == 0 {
+		limit = graphhistory.DefaultFindResults
 	}
-	if err = checkBounds(len(out.Matches), MaxFindResults, out.Coverage, c.reach.Allow); err != nil {
-		return Matches{}, err
+	var found []graphhistory.Match
+	var said trust
+	next, more := "", false
+	for ; position < len(environments); position++ {
+		asked := graphhistory.FindQuery{
+			Environment: environments[position], Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, Name: "", Labels: nil,
+			Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: graphhistory.Instant(request.At),
+			Limit: limit - len(found), Cursor: cursor, Allow: c.reach.Allow(), IncludeRemoved: request.IncludeRemoved,
+		}
+		out, err := c.hub.reader.Find(ctx, asked)
+		if err != nil {
+			return Matches{}, c.words(ctx, err)
+		}
+		if err = checkBounds(len(out.Matches), MaxFindResults, out.Coverage, c.reach.Allow()); err != nil {
+			return Matches{}, err
+		}
+		if err = checkFound(out.Matches, &asked); err != nil {
+			return Matches{}, err
+		}
+		found = joined(found, out.Matches)
+		said.add(out.Coverage, out.Truncation, out.Settled)
+		cursor = ""
+		if out.Next != "" {
+			next, more = out.Next, true
+			break
+		}
+		if len(found) >= limit && position+1 < len(environments) {
+			position++
+			more = true
+			break
+		}
 	}
-	if err = checkFound(out.Matches, &asked); err != nil {
-		return Matches{}, err
+	sealed := ""
+	if more {
+		var err error
+		if sealed, err = c.sealedAt(next, position); err != nil {
+			return Matches{}, err
+		}
 	}
-	return c.matchesOf(ctx, out)
+	return c.matchesOf(ctx, found, sealed, &said)
+}
+
+// joined is the matches of the reads so far with the ones of the read that followed. The first read's own list is kept as it is, and a list of more is made new: what a
+// read returned is never changed.
+func joined(found, more []graphhistory.Match) []graphhistory.Match {
+	if found == nil {
+		return more
+	}
+	return slices.Concat(found, more)
 }
 
 // validateFind checks what a find asks before the host is asked about it, and returns the population it looks in: the type, and the key of the scope that was
@@ -65,21 +117,14 @@ func validateFind(request FindRequest) (graphhistory.Unit, error) {
 	if err = validateInstant(request.At); err != nil {
 		return graphhistory.Unit{}, err
 	}
-	if err = validatePage(request.Limit, MaxFindResults, request.Cursor); err != nil {
+	_, sealed, written := positionOf(request.Cursor)
+	if !written {
+		return graphhistory.Unit{}, refusedCursor()
+	}
+	if err = validatePage(request.Limit, MaxFindResults, sealed); err != nil {
 		return graphhistory.Unit{}, err
 	}
 	return units[0], nil
-}
-
-// reaches reports whether a find may look in a unit. A unit that names a scope is read when the caller may read that scope. A unit of every scope is read when the
-// caller may read some scope of its type, and the history leaves out the scopes it may not: the allow list is permission, and never selection.
-func reaches(reach Reach, unit graphhistory.Unit) bool {
-	if unit.Scope != "" {
-		return unit.Within(reach.Environment, reach.Allow)
-	}
-	return slices.ContainsFunc(reach.Allow, func(population graphhistory.Population) bool {
-		return population.Environment == reach.Environment && population.Type == unit.Type
-	})
 }
 
 // checkFound refuses an answer to a find that holds what was not asked about: a resource of another environment or type, outside the scope that was named, or
@@ -117,17 +162,17 @@ func removalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool 
 	return err == nil && gap <= removedAt
 }
 
-// matchesOf names every match of the answer in the caller's terms and admits each of them again.
-func (c *call) matchesOf(ctx context.Context, out graphhistory.FindResult) (Matches, error) {
-	matches := make([]Match, 0, len(out.Matches))
-	for _, match := range out.Matches {
+// matchesOf names every match of the answer in the caller's terms and admits each of them again. The cursor is the one a window is given, sealed.
+func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next string, said *trust) (Matches, error) {
+	matches := make([]Match, 0, len(found))
+	for _, match := range found {
 		resource, err := c.resourceOf(ctx, match.Ref, "")
 		if err != nil {
 			return Matches{}, err
 		}
 		matches = append(matches, Match{Resource: resource, State: NodeState(match.State), Removed: match.Removed, RemovedAt: Instant(match.RemovedAt), RemovedGap: Instant(match.RemovedGap)})
 	}
-	page, err := c.pageOf(out.Next, out.Coverage, out.Truncation, out.Settled)
+	page, err := c.pageOfSealed(next, said.coverage, said.truncation, said.settled)
 	if err != nil {
 		return Matches{}, err
 	}

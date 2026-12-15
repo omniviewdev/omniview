@@ -509,6 +509,11 @@ export class Coverage {
      */
     "beforeHistoryStart": boolean;
 
+    /**
+     * Skipped lists the connections the read reached for and did not read, each with why: it is empty when every connection was read. It is never null.
+     */
+    "skipped": Skipped[];
+
     /** Creates a new Coverage instance. */
     constructor($$source: Partial<Coverage> = {}) {
         if (!("partial" in $$source)) {
@@ -526,6 +531,9 @@ export class Coverage {
         if (!("beforeHistoryStart" in $$source)) {
             this["beforeHistoryStart"] = false;
         }
+        if (!("skipped" in $$source)) {
+            this["skipped"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -535,9 +543,13 @@ export class Coverage {
      */
     static createFrom($$source: any = {}): Coverage {
         const $$createField1_0 = $$createType13;
+        const $$createField5_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unobserved" in $$parsedSource) {
             $$parsedSource["unobserved"] = $$createField1_0($$parsedSource["unobserved"]);
+        }
+        if ("skipped" in $$parsedSource) {
+            $$parsedSource["skipped"] = $$createField5_0($$parsedSource["skipped"]);
         }
         return new Coverage($$parsedSource as Partial<Coverage>);
     }
@@ -595,7 +607,7 @@ export class CoverageRequest {
      */
     static createFrom($$source: any = {}): CoverageRequest {
         const $$createField0_0 = $$createType2;
-        const $$createField1_0 = $$createType15;
+        const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -648,7 +660,7 @@ export class CoverageResult {
     static createFrom($$source: any = {}): CoverageResult {
         const $$createField1_0 = $$createType3;
         const $$createField2_0 = $$createType4;
-        const $$createField4_0 = $$createType17;
+        const $$createField4_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -767,7 +779,7 @@ export class Edge {
      * Creates a new Edge instance from a string or object.
      */
     static createFrom($$source: any = {}): Edge {
-        const $$createField6_0 = $$createType19;
+        const $$createField6_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("via" in $$parsedSource) {
             $$parsedSource["via"] = $$createField6_0($$parsedSource["via"]);
@@ -832,9 +844,9 @@ export class EdgeChange {
      * Creates a new EdgeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): EdgeChange {
-        const $$createField3_0 = $$createType20;
-        const $$createField4_0 = $$createType20;
-        const $$createField9_0 = $$createType19;
+        const $$createField3_0 = $$createType22;
+        const $$createField4_0 = $$createType22;
+        const $$createField9_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField3_0($$parsedSource["source"]);
@@ -961,7 +973,7 @@ export class FindRequest {
      */
     static createFrom($$source: any = {}): FindRequest {
         const $$createField0_0 = $$createType2;
-        const $$createField2_0 = $$createType22;
+        const $$createField2_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1102,7 +1114,7 @@ export class HistoryResult {
     static createFrom($$source: any = {}): HistoryResult {
         const $$createField1_0 = $$createType3;
         const $$createField2_0 = $$createType4;
-        const $$createField4_0 = $$createType24;
+        const $$createField4_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1141,7 +1153,7 @@ export class InfoRequest {
      * Creates a new InfoRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoRequest {
-        const $$createField1_0 = $$createType25;
+        const $$createField1_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1204,7 +1216,7 @@ export class Match {
      * Creates a new Match instance from a string or object.
      */
     static createFrom($$source: any = {}): Match {
-        const $$createField0_0 = $$createType20;
+        const $$createField0_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1254,7 +1266,7 @@ export class Matches {
     static createFrom($$source: any = {}): Matches {
         const $$createField1_0 = $$createType3;
         const $$createField2_0 = $$createType4;
-        const $$createField4_0 = $$createType27;
+        const $$createField4_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1314,8 +1326,8 @@ export class Neighbourhood {
     static createFrom($$source: any = {}): Neighbourhood {
         const $$createField1_0 = $$createType3;
         const $$createField2_0 = $$createType4;
-        const $$createField4_0 = $$createType29;
-        const $$createField5_0 = $$createType31;
+        const $$createField4_0 = $$createType31;
+        const $$createField5_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField1_0($$parsedSource["coverage"]);
@@ -1450,7 +1462,7 @@ export class Node {
      * Creates a new Node instance from a string or object.
      */
     static createFrom($$source: any = {}): Node {
-        const $$createField0_0 = $$createType20;
+        const $$createField0_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
@@ -1495,7 +1507,7 @@ export class NodeChange {
      * Creates a new NodeChange instance from a string or object.
      */
     static createFrom($$source: any = {}): NodeChange {
-        const $$createField3_0 = $$createType20;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
@@ -1631,7 +1643,7 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType12;
-        const $$createField3_0 = $$createType33;
+        const $$createField3_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
@@ -1707,9 +1719,9 @@ export class Resource {
      * Creates a new Resource instance from a string or object.
      */
     static createFrom($$source: any = {}): Resource {
-        const $$createField1_0 = $$createType25;
-        const $$createField2_0 = $$createType35;
-        const $$createField3_0 = $$createType37;
+        const $$createField1_0 = $$createType27;
+        const $$createField2_0 = $$createType37;
+        const $$createField3_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1777,6 +1789,76 @@ export class Setting {
     static createFrom($$source: any = {}): Setting {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Setting($$parsedSource as Partial<Setting>);
+    }
+}
+
+/**
+ * SkipReason says why a read did not read a connection it was asked to: the word a window chooses its sentence from. They are the reasons of the caller's reach.
+ */
+export enum SkipReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons a connection is skipped. They are declared together, in one block of one file.
+     *
+     * SkipNotConnected means the host does not have the connection open.
+     */
+    SkipNotConnected = "notConnected",
+
+    /**
+     * SkipNotObserved means the connection is open and what was asked of it is not being read just now: ask again.
+     */
+    SkipNotObserved = "notObserved",
+
+    /**
+     * SkipNeverRecorded means nothing was recorded of what was asked of the connection.
+     */
+    SkipNeverRecorded = "neverRecorded",
+
+    /**
+     * SkipNotPermitted means the caller may not read the connection.
+     */
+    SkipNotPermitted = "notPermitted",
+
+    /**
+     * SkipCapped means the read reached the most connections or populations it covers before it came to the connection: it was not read, and nor was any after it.
+     */
+    SkipCapped = "capped",
+};
+
+/**
+ * Skipped is a connection a read did not read, and why. A read that reaches several connections says which it left out, so that an answer is never taken for the whole of
+ * what the caller may read.
+ */
+export class Skipped {
+    "plugin": string;
+    "connection": string;
+    "reason": SkipReason;
+
+    /** Creates a new Skipped instance. */
+    constructor($$source: Partial<Skipped> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = SkipReason.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Skipped instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Skipped {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Skipped($$parsedSource as Partial<Skipped>);
     }
 }
 
@@ -1895,7 +1977,7 @@ export class StatementResult {
      * Creates a new StatementResult instance from a string or object.
      */
     static createFrom($$source: any = {}): StatementResult {
-        const $$createField2_0 = $$createType39;
+        const $$createField2_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diagnostic" in $$parsedSource) {
             $$parsedSource["diagnostic"] = $$createField2_0($$parsedSource["diagnostic"]);
@@ -1933,8 +2015,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField1_0 = $$createType25;
-        const $$createField2_0 = $$createType35;
+        const $$createField1_0 = $$createType27;
+        const $$createField2_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1969,7 +2051,7 @@ export class Truncation {
      * Creates a new Truncation instance from a string or object.
      */
     static createFrom($$source: any = {}): Truncation {
-        const $$createField1_0 = $$createType40;
+        const $$createField1_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("causes" in $$parsedSource) {
             $$parsedSource["causes"] = $$createField1_0($$parsedSource["causes"]);
@@ -2005,7 +2087,7 @@ export class Unit {
      * Creates a new Unit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unit {
-        const $$createField1_0 = $$createType22;
+        const $$createField1_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
@@ -2153,7 +2235,7 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField5_0 = $$createType41;
+        const $$createField5_0 = $$createType43;
         const $$createField6_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
@@ -2217,31 +2299,33 @@ const $$createType10 = $Create.Array($$createType9);
 const $$createType11 = $Create.Array($Create.Any);
 const $$createType12 = Population.createFrom;
 const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = Unit.createFrom;
+const $$createType14 = Skipped.createFrom;
 const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = PopulationCoverage.createFrom;
+const $$createType16 = Unit.createFrom;
 const $$createType17 = $Create.Array($$createType16);
-const $$createType18 = Via.createFrom;
-const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = Resource.createFrom;
-const $$createType21 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = Version.createFrom;
+const $$createType18 = PopulationCoverage.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = Via.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = Resource.createFrom;
+const $$createType23 = resourcev2$0.ScopeEntry.createFrom;
 const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = resourcev2$0.AccessRoute.createFrom;
-const $$createType26 = Match.createFrom;
-const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = Node.createFrom;
+const $$createType25 = Version.createFrom;
+const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = resourcev2$0.AccessRoute.createFrom;
+const $$createType28 = Match.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = Edge.createFrom;
+const $$createType30 = Node.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = Gap.createFrom;
+const $$createType32 = Edge.createFrom;
 const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = resourcev2$0.ResourceReference.createFrom;
-const $$createType35 = $Create.Nullable($$createType34);
-const $$createType36 = resourcev2$0.Part.createFrom;
+const $$createType34 = Gap.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = resourcev2$0.ResourceReference.createFrom;
 const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = Diagnostic.createFrom;
+const $$createType38 = resourcev2$0.Part.createFrom;
 const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = $Create.Array($Create.Any);
-const $$createType41 = $Create.Map($Create.Any, $Create.Any);
+const $$createType40 = Diagnostic.createFrom;
+const $$createType41 = $Create.Nullable($$createType40);
+const $$createType42 = $Create.Array($Create.Any);
+const $$createType43 = $Create.Map($Create.Any, $Create.Any);

@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -27,8 +28,20 @@ func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
 	}
 	return Coverage{
 		Partial: in.Partial, Unobserved: unobserved, UnobservedTotal: in.UnobservedTotal,
-		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart,
+		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart, Skipped: c.skipped(),
 	}, nil
+}
+
+// skipped lists the connections the call reached for and did not read, each with why, in the order the call named them. A connection that reads is not one of them.
+func (c *call) skipped() []Skipped {
+	connections := c.reach.Connections()
+	skipped := []Skipped{}
+	for i := range connections {
+		if connection := &connections[i]; connection.Reason != access.Reads {
+			skipped = append(skipped, Skipped{Plugin: connection.Plugin, Connection: connection.Connection, Reason: SkipReason(connection.Reason)})
+		}
+	}
+	return skipped
 }
 
 func truncationOf(in graphhistory.Truncation) Truncation {
@@ -42,13 +55,19 @@ func truncationOf(in graphhistory.Truncation) Truncation {
 // pageOf translates what every answer that pages says: the cursor, how far to trust it, which bound cut it and what it is complete up to. The cursor the history gave is
 // sealed for the caller and the request it continues, and is never shown as it came.
 func (c *call) pageOf(next string, coverage graphhistory.Coverage, truncation graphhistory.Truncation, settled graphhistory.Instant) (Page, error) {
-	var none Page
-	covered, err := c.coverageOf(coverage)
-	if err != nil {
-		return none, err
-	}
 	sealed, err := c.sealed(next)
 	if err != nil {
+		var none Page
+		return none, err
+	}
+	return c.pageOfSealed(sealed, coverage, truncation, settled)
+}
+
+// pageOfSealed is pageOf for a cursor that is already the one a window is given.
+func (c *call) pageOfSealed(sealed string, coverage graphhistory.Coverage, truncation graphhistory.Truncation, settled graphhistory.Instant) (Page, error) {
+	covered, err := c.coverageOf(coverage)
+	if err != nil {
+		var none Page
 		return none, err
 	}
 	return Page{Next: sealed, Coverage: covered, Truncation: truncationOf(truncation), Settled: settledOf(settled)}, nil

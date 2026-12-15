@@ -13,26 +13,26 @@ import (
 // resource of the answer is admitted again for the caller before it is returned. A resource of a type, or of a scope, that the connection does not observe is not
 // returned, and nor is a relationship that reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
 // observe is answered as a resource of a type that was never recorded.
-func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal, request NeighbourhoodRequest) (Neighbourhood, error) {
+func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal, request NeighbourhoodRequest, opts ...Option) (Neighbourhood, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
 		return Neighbourhood{}, err
 	}
 	if err := validateNeighbourhood(request); err != nil {
 		return Neighbourhood{}, err
 	}
-	c, err := h.open(ctx, OperationNeighbourhood, principal, request.Target)
+	c, err := h.open(ctx, OperationNeighbourhood, principal, request.Target, opts)
 	if err != nil {
 		return Neighbourhood{}, err
 	}
-	root := subject(c.reach.Environment, *request.Target.Reference)
+	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow,
+		Relationships: request.Relationships, Links: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
 	})
 	if err != nil {
 		return Neighbourhood{}, c.words(ctx, err)
 	}
-	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.reach.Allow); err != nil {
+	if err = checkBounds(len(out.Nodes), MaxNeighbourhoodNodes, out.Coverage, c.reach.Allow()); err != nil {
 		return Neighbourhood{}, err
 	}
 	if err = checkNodes(out.Nodes); err != nil {

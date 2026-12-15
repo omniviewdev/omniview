@@ -6,6 +6,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -40,7 +41,7 @@ func adminOver[H interface {
 	if scope, ok := admission.realm.(*invocation.Scope); ok && scope.Principal().Kind() == invocation.KindWindow {
 		admission.realm = newHostWindowRealm()
 	}
-	return NewGraphHistoryAdminService(admission, NewGraphHub(history, admission), graphquery.NewPresence(history), history, activity)
+	return NewGraphHistoryAdminService(admission, NewGraphHub(history, admission, access.New(admission.ingest)), graphquery.NewPresence(history), history, activity)
 }
 
 // codeOfOrEmpty is the class of an error a window would be shown, and empty for no error.

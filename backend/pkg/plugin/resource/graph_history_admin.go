@@ -86,7 +86,12 @@ func (s *GraphHistoryAdminService) ServiceShutdown() error {
 func (s *GraphHistoryAdminService) serve(
 	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, timeout, true, true, run)
+	return s.serveWith(ctx, s.realm, operation, target, timeout, true, s.requireHost, run)
+}
+
+// requireHost is the caller rule of the service: only a window the host created itself may ask.
+func (s *GraphHistoryAdminService) requireHost(ctx context.Context) error {
+	return requireHostWindow(ctx, s.realm)
 }
 
 // open says whether the history can be used by what keeps it: the hub says whether it is on and open.

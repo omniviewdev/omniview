@@ -53,7 +53,7 @@ const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
 const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart');
 
 function readsAsCoverage(coverage: unknown): void {
-  readsAs(coverage, coverageKeys);
+  readsAs(coverage, coverageKeys, [], ['skipped']);
   for (const population of (coverage as { unobserved: unknown[] }).unobserved) {
     readsAs(population, populationKeys, [], ['connection']);
   }

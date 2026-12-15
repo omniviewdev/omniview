@@ -70,9 +70,12 @@ type ingestSource struct {
 	mu         sync.Mutex
 	stopReason graphhistory.ResetReason
 
-	// What a source tells the others that ask: whether it is trying again after an interruption, and what it observes now (see
-	// [ingestObserved]). They are the only fields besides the ones above that another goroutine reads.
+	// What a source tells the others that ask: whether it is trying again after an interruption, whether the plugin refused it, and what it
+	// observes now (see [ingestObserved]). They are the only fields besides the ones above that another goroutine reads.
 	retrying atomic.Bool
+	// refused says that the last end of the source was the plugin's refusal to let the host read the type: it answered FORBIDDEN or UNAUTHORIZED, or the
+	// access was retired. A source that ended for any other reason, or that has not ended, is not refused.
+	refused  atomic.Bool
 	watching sync.Mutex
 	observed ingestObserved
 
@@ -110,6 +113,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		done: make(chan struct{}), relist: make(chan struct{}, 1), mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
+		refused: atomic.Bool{},
 	}
 }
 
@@ -811,6 +815,7 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 // finish resets what the source wrote, for the reason it ended, and says what to do next.
 func (s *ingestSource) finish(err error) ingestAction {
 	reason, action := s.classify(err)
+	s.refused.Store(reason == graphhistory.ResetAccessLost)
 	s.reset(reason)
 	switch {
 	case s.ctx.Err() != nil:

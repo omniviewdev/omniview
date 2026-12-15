@@ -11,6 +11,7 @@ import (
 	"hash"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -91,18 +92,53 @@ func (k cursors) open(sealed string, bound *binding) (string, bool) {
 // refusedCursor is the answer to a cursor that does not open, whatever the reason.
 func refusedCursor() error { return Invalid("The cursor is not one this call gave.") }
 
-// continues opens the cursor of a page that continues an answer, for the caller, the operation and the request that bind names, and binds every cursor the read gives to
-// the same. The cursor of a first page is empty, and opens to the empty cursor.
-func (c *call) continues(sealed string, bind func(*fields) *fields) (string, error) {
+// continuesAt opens the cursor of a page that continues an answer, for the caller, the operation and the request that bind names, and binds every cursor the read gives to
+// the same. The cursor of a first page is empty, and opens to the empty cursor. A read that spans environments may go on in the n-th of the environments it reaches, and
+// then the cursor is written "n." and the sealed cursor, bound to that position as well as to the request, so that a window cannot move it to another environment: the
+// position is returned with the cursor of the seam, and a cursor that names none is at the first. A read that does not span environments refuses one that does.
+func (c *call) continuesAt(sealed string, bind func(*fields) *fields, spans bool) (int, string, error) {
+	position, text, written := positionOf(sealed)
 	c.bound = bind(c.request()).digest()
+	if !written || (position != 0 && !spans) {
+		return 0, "", refusedCursor()
+	}
 	if sealed == "" {
-		return "", nil
+		return 0, "", nil
 	}
-	seam, ok := c.hub.cursors.open(sealed, &c.bound)
+	bound := c.bound.at(position)
+	seam, ok := c.hub.cursors.open(text, &bound)
 	if !ok {
-		return "", refusedCursor()
+		return 0, "", refusedCursor()
 	}
-	return seam, nil
+	return position, seam, nil
+}
+
+// positionOf splits the position of an environment off the cursor a window sent: "n." before the sealed cursor, for n from one, and no position for a cursor that has
+// none, which is the first. It says false for a position that is not written in its canonical form, which no cursor of the hub has.
+func positionOf(cursor string) (int, string, bool) {
+	written, sealed, named := strings.Cut(cursor, ".")
+	if !named {
+		return 0, cursor, true
+	}
+	position, err := strconv.Atoi(written)
+	if err != nil || position < 1 || position > MaxEnvironments || strconv.Itoa(position) != written {
+		return 0, "", false
+	}
+	return position, sealed, true
+}
+
+// at is the binding of the cursors that continue in the n-th environment of a read that spans them: the binding of the request, and for any position after the first, the
+// position.
+func (b binding) at(position int) binding {
+	if position == 0 {
+		return b
+	}
+	sum := sha256.New()
+	_, _ = sum.Write(b[:])
+	_, _ = sum.Write(strconv.AppendInt(nil, int64(position), decimal))
+	var bound binding
+	sum.Sum(bound[:0])
+	return bound
 }
 
 // sealed turns the cursor the history returned for the next page into the cursor a window is given.
@@ -111,6 +147,17 @@ func (c *call) sealed(next string) (string, error) {
 		return "", nil
 	}
 	return c.hub.cursors.seal(next, &c.bound)
+}
+
+// sealedAt turns the cursor the history returned for the page that goes on in the n-th environment of a read that spans them into the cursor a window is given: it is the
+// cursor of the seam sealed for that position, and written with it for any position after the first. The cursor of the seam is empty for a page that begins the environment.
+func (c *call) sealedAt(seam string, position int) (string, error) {
+	bound := c.bound.at(position)
+	sealed, err := c.hub.cursors.seal(seam, &bound)
+	if err != nil || position == 0 {
+		return sealed, err
+	}
+	return strconv.Itoa(position) + "." + sealed, nil
 }
 
 // fields is the digest of what a cursor is bound to, written one field at a time so that no two requests write the same bytes: each text is written with its
