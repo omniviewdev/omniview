@@ -193,6 +193,31 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	return err
 }
 
+// GraphReadPool runs the reads of the live graph that no service of the history makes, as the related tool of an agent does, in the pool that the services share: it takes the place of the
+// principal of the call and a slot of the pool, waits for them as the call of a service does and is refused when it finds none, and runs under the deadline of a read. What an agent reads then
+// holds no more of the host than the read of a window does, and the agents' reads together hold the guests' half of the pool. It admits nothing: the caller has admitted what it reads, and the
+// reach of the call is what it was. It is a type of its own because the services embed the admission, and every exported method the admission had would be one a window could call.
+type GraphReadPool struct {
+	admission *GraphHistoryAdmission
+}
+
+// NewGraphReadPool returns the pool of the reads that no service makes, over the admission the services share.
+func NewGraphReadPool(admission *GraphHistoryAdmission) *GraphReadPool {
+	return &GraphReadPool{admission: admission}
+}
+
+// Run runs one read in the pool, under the deadline of a read.
+func (p *GraphReadPool) Run(ctx context.Context, run func(context.Context) error) error {
+	release, err := p.admission.takeSlot(ctx, principalOf(ctx), p.admission.readTimeout)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, p.admission.readTimeout)
+	defer cancel()
+	return run(ctx)
+}
+
 // takeSlot takes a place of the principal, which holds it to the calls its kind may run at once, and one of the slots of the calls that run at once, and answers what
 // gives both back. A call over either limit waits for a call to end for at most graphHistorySlotWait, the same time for both, never past the deadline it is to run
 // under, and ends with its own context; it is refused when none ended in that time.

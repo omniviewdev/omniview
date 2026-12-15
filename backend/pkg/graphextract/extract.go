@@ -62,6 +62,9 @@ type Member struct {
 	Body []byte
 	// Links are the links the member carries.
 	Links []derived.Link
+	// Keep says whether the edges to the resources of a type, in the scope that a key names, are made: nil makes every edge. An edge it refuses is not made and counts toward no limit, so
+	// that what a reader may not be shown neither fills the limit of a member nor is told by the edges that were cut.
+	Keep func(typ, scope string) bool
 }
 
 // Result is what a member holds.
@@ -88,7 +91,7 @@ func (r Reader) Read(environment graphhistory.Environment, member Member, index 
 			if rule.Selecting() {
 				edges = rule.selected(environment, member, index, limit, edges, &result)
 			} else {
-				edges = rule.referenced(environment, member.Body, edges)
+				edges = rule.referenced(environment, member.Body, member.Keep, edges)
 			}
 		}
 	}
@@ -118,7 +121,7 @@ func (r *Rule) edge(target graphhistory.Ref) graphhistory.Edge {
 }
 
 // referenced reads the edges of a field path: the resources of the environment that the body names.
-func (r *Rule) referenced(environment graphhistory.Environment, body []byte, into []graphhistory.Edge) []graphhistory.Edge {
+func (r *Rule) referenced(environment graphhistory.Environment, body []byte, keep func(typ, scope string) bool, into []graphhistory.Edge) []graphhistory.Edge {
 	reading := Read(r.Descriptor, body)
 	if len(reading.Names) == 0 {
 		return into
@@ -128,6 +131,9 @@ func (r *Rule) referenced(environment graphhistory.Environment, body []byte, int
 		return into
 	}
 	key := graphhistory.ScopeKey(scope)
+	if keep != nil && !keep(r.Target, key) {
+		return into
+	}
 	for _, name := range reading.Names {
 		target := graphhistory.Ref{Environment: environment, Type: r.Target, Scope: key, Name: name}
 		if target.Validate() != nil {
@@ -151,6 +157,12 @@ func (r *Rule) selected(environment graphhistory.Environment, member Member, ind
 		return into
 	}
 	key := graphhistory.ScopeKey(scope)
+	if member.Keep != nil && !member.Keep(r.Target, key) {
+		if index != nil {
+			index.Unselect(member.Holder, r.Origin)
+		}
+		return into
+	}
 	var names []string
 	var total int
 	covered := false
@@ -182,7 +194,7 @@ func (l *Links) edges(environment graphhistory.Environment, member Member, into 
 			continue
 		}
 		key, named := seen.of(link.Target, identity)
-		if !named {
+		if !named || (member.Keep != nil && !member.Keep(link.Target.Type, key)) {
 			continue
 		}
 		edge := graphhistory.Edge{

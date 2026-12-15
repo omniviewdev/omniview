@@ -18,7 +18,6 @@ export * from './resource/v2/authoringSession';
 export * from './resource/v2/value';
 export * from './resource/v2/host';
 export * from './resource/v2/sourceView';
-export { sameGraphNode } from './resource/v2/graph';
 export { useResolvedResourceTarget } from './hooks/resource/useResolvedResourceTarget';
 // Host-only: the host mounts reads ahead of a page under it. Not on `ui/v2`: a plugin never scopes its own reads.
 export { ResourcePrefetchScope } from './hooks/resource/prefetchScope';

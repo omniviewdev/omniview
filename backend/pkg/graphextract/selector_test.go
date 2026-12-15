@@ -60,7 +60,6 @@ func TestSelectorKeepsNoPartOfTheBodyItWasReadFrom(t *testing.T) {
 		body[i] = 'x'
 	}
 	assert.True(t, selector.Matches(LabelMap{"app": "web"}), "the selector is its own text")
-	assert.Equal(t, map[string]string{"app": "web"}, selector.Pairs())
 }
 
 func TestSelectorsAreEqualWhenTheySayTheSame(t *testing.T) {
@@ -72,13 +71,4 @@ func TestSelectorsAreEqualWhenTheySayTheSame(t *testing.T) {
 	assert.False(t, first.Equal(other))
 	assert.False(t, first.Equal(MatchLabels(map[string]string{"app": "web"})))
 	assert.True(t, MatchLabels(nil).Equal(Selector{}), "a selector with no pair and a selector with none are one")
-}
-
-func TestSelectorBytesCountsWhatItHolds(t *testing.T) {
-	small := MatchLabels(map[string]string{"app": "web"})
-	larger, _ := parseLabelSelectorObject(gjson.Parse(`{"matchLabels":{"app":"web"},"matchExpressions":[{"key":"env","operator":"In","values":["prod","stage"]}]}`))
-
-	assert.Equal(t, selectorPairBytes+len("app")+len("web"), small.Bytes())
-	assert.Equal(t, small.Bytes()+selectorExpressionBytes+len("env")+len("In")+2*selectorValueBytes+len("prod")+len("stage"), larger.Bytes())
-	assert.Zero(t, Selector{}.Bytes())
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -92,6 +91,10 @@ const (
 	metricShapeCurrent      = "current"
 	metricShapeTimeseries   = "timeseries"
 )
+
+// resourceIncarnationMaxLength is the most bytes an incarnation of a reference holds: the token that a plugin gives a resource it observed is a few dozen bytes, and a reference is repeated
+// in every edge it is in.
+const resourceIncarnationMaxLength = 1 << 10
 
 func isReadLane(operation string) bool {
 	switch operation {
@@ -581,7 +584,7 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 	case opGetResourceEvents:
 		properties["limit"] = map[string]any{schemaType: schemaIntegerType, schemaMinimum: 1, schemaMaximum: eventLimitMax}
 	case opGraphRelated:
-		properties["direction"] = map[string]any{schemaType: schemaStringType, schemaEnum: []string{"outgoing", "incoming", "both"}}
+		properties["direction"] = map[string]any{schemaType: schemaStringType, schemaEnum: []string{relatedOutgoing, relatedIncoming, relatedBoth}}
 		properties["relationshipType"] = map[string]any{schemaType: schemaStringType}
 		required = append(required, "direction")
 	case opMetricQuery:
@@ -690,7 +693,7 @@ func routeReferenceSchema(binding ResourceBinding) map[string]any {
 	}
 	return map[string]any{
 		schemaType:                 schemaObjectType,
-		schemaProperties:           map[string]any{"address": address, "incarnation": map[string]any{schemaType: schemaStringType}},
+		schemaProperties:           map[string]any{"address": address, "incarnation": map[string]any{schemaType: schemaStringType, "maxLength": resourceIncarnationMaxLength}},
 		schemaRequired:             []string{"address"},
 		schemaAdditionalProperties: false,
 	}
@@ -722,6 +725,9 @@ func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resour
 		return args, resourcev2.ReadTarget{}, resourcev2.NewError(codeInvalidRequest, "Arguments do not match the resource tool's schema.")
 	}
 	target, descriptor, resourceType := binding.Target, binding.Descriptor, binding.Type
+	if args.Reference != nil && args.Reference.Incarnation != nil && len(*args.Reference.Incarnation) > resourceIncarnationMaxLength {
+		return args, resourcev2.ReadTarget{}, resourcev2.NewError(codeInvalidRequest, "Reference incarnation is too long.")
+	}
 	needsReference := binding.Types != nil || binding.requiresReference()
 	if needsReference && args.Reference == nil {
 		return args, target, resourcev2.NewError(codeInvalidRequest, "reference required")
@@ -962,9 +968,9 @@ func dispatchRouteLane(
 		if binding.Graph == nil {
 			return nil, errors.New("resource graph unavailable")
 		}
-		result, err := binding.Graph.GetRelated(ctx, graph.RelatedRequest{
+		result, err := binding.Graph.GetRelated(ctx, RelatedRequest{
 			PluginID: binding.PluginID, Reference: *args.Reference, Route: binding.Route,
-			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated,
+			Direction: args.Direction, RelationshipType: args.RelationshipType, Limit: graphquery.DefaultRelated, Types: binding.Types,
 		})
 		if err != nil {
 			return nil, err

@@ -2,138 +2,15 @@ package resource
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
-
-func TestGraphObservationCloseBeforeOpenCannotResurrectDemand(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	root := sourceTestRecord(target.Target, "pod", "")
-	service := NewGraphService(ctrl, nil, nil)
-	token := uuid.NewString()
-	require.NoError(t, service.closeObservation(testInvocationContext(), token))
-	_, err := service.openObservation(testInvocationContext(), context.Background(), HostGraphObservationRequest{ClientToken: token, PluginID: "p1", Route: target.Target.Route, Reference: root.Reference, Kind: "related", Direction: "outgoing"}, func(HostGraphObservationSnapshot) {})
-	require.Error(t, err)
-	require.Empty(t, provider.opens)
-}
-
-func TestGraphDemandPopulationUsesOriginalOperationAndRejectsDeniedScope(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
-		if typ != "native::Pod" {
-			return nil, nil
-		}
-		return []resourcev2.RelationshipDescriptor{{Type: resourcev2.RelUses, TargetType: "native::Peer", Extractor: &resourcev2.RelationshipExtractor{Method: "labelSelector", FieldPath: "spec.selector"}}}, nil
-	}
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := sourceTestRecord(target.Target, "pod", "")
-	original := invocation.NewScope(invocation.KindWindow)
-	seen := false
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
-		require.Equal(t, original.Principal(), p)
-		require.NotEqual(t, "resource.OpenSourceView", operation)
-		if target.ResourceType == "native::Peer" {
-			seen = true
-			require.Equal(t, "graph.GetRelated", operation)
-			return errors.New("peer denied")
-		}
-		return nil
-	}))
-	ctrl.boundary = boundary
-	service := NewGraphService(ctrl, nil, boundary)
-	result, err := service.GetRelated(original.Context(context.Background()), graph.RelatedRequest{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Direction: "outgoing"})
-	require.Error(t, err)
-	require.Empty(t, result.Edges)
-	require.True(t, seen)
-	require.Empty(t, provider.opens, "denied plan must not start any populations")
-}
-
-func TestGraphObservationRetainsSelectedSourceUntilIndependentClose(t *testing.T) {
-	ctrl, events := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = demandFieldRelationships
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	view := sourceTestOpen(t, ctrl, target)
-	open := sourceNextOpen(t, provider.scriptedSourceProvider)
-	record := sourceTestRecord(target.Target, "pod", "incarnation")
-	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
-	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
-		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
-	})
-	service := NewGraphService(ctrl, nil, nil)
-	life, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	snapshots := make(chan HostGraphObservationSnapshot, 16)
-	request := HostGraphObservationRequest{ClientToken: uuid.NewString(), PluginID: "p1", Route: target.Target.Route, Reference: record.Reference, Kind: "related", Direction: "outgoing"}
-	observation, err := service.openObservation(testInvocationContext(), life, request, func(snapshot HostGraphObservationSnapshot) { snapshots <- snapshot })
-	require.NoError(t, err)
-	require.NoError(t, service.syncObservation(testInvocationContext(), observation.ObservationID))
-	for {
-		select {
-		case snapshot := <-snapshots:
-			if snapshot.State == "ready" {
-				goto ready
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("graph observation did not reach complete boundary")
-		}
-	}
-ready:
-	require.Empty(t, provider.opens, "same-owner exact graph population must share selected source")
-	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
-	select {
-	case <-open.stream.closed:
-		t.Fatal("view close stopped graph-owned population")
-	default:
-	}
-	require.NoError(t, service.closeObservation(testInvocationContext(), observation.ObservationID))
-	select {
-	case <-open.stream.closed:
-	case <-time.After(time.Second):
-		t.Fatal("final graph close did not stop source")
-	}
-}
-
-func TestGraphDemandAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
-	ctrl, events := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = demandFieldRelationships
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	view := sourceTestOpen(t, ctrl, target)
-	defer ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID)
-	open := sourceNextOpen(t, provider.scriptedSourceProvider)
-	record := sourceTestRecord(target.Target, "pod", "")
-	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
-	sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
-		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
-	})
-	require.True(t, ctrl.graphRetained.reserve(maxGraphAggregateRetainedBytes))
-	service := NewGraphService(ctrl, nil, nil)
-	result, err := service.GetRelated(testInvocationContext(), graph.RelatedRequest{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Direction: "outgoing"})
-	require.Error(t, err)
-	require.Empty(t, result.Edges)
-	ctrl.graphRetained.release(maxGraphAggregateRetainedBytes)
-	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(sourceTestRecord(target.Target, "next", ""))}}}}})
-	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool { return event.Kind == "changes" && len(event.Upserts) == 1 })
-}
 
 func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
@@ -206,55 +83,6 @@ func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testin
 	case <-time.After(time.Second):
 		t.Fatal("final connection-policy release did not stop native source")
 	}
-}
-
-func TestGraphObservationOtherOwnerCannotActivateOrClose(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := sourceTestRecord(target.Target, "pod", "")
-	service := NewGraphService(ctrl, nil, nil)
-	request := HostGraphObservationRequest{ClientToken: uuid.NewString(), PluginID: "p1", Route: target.Target.Route, Reference: record.Reference, Kind: "related", Direction: "outgoing"}
-	opened, err := service.openObservation(testInvocationContext(), context.Background(), request, func(HostGraphObservationSnapshot) {})
-	require.NoError(t, err)
-	other := invocation.NewScope(invocation.KindWindow).Context(context.Background())
-	require.Error(t, service.syncObservation(other, opened.ObservationID))
-	require.NoError(t, service.closeObservation(other, opened.ObservationID))
-	service.mu.Lock()
-	require.Len(t, service.observations, 1)
-	service.mu.Unlock()
-	require.NoError(t, service.closeObservation(testInvocationContext(), opened.ObservationID))
-	require.Empty(t, provider.opens)
-}
-
-func TestGraphObservationAggregateReservationPressureStartsNoSource(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := sourceTestRecord(target.Target, "pod", "")
-	service := NewGraphService(ctrl, nil, nil)
-	require.True(t, ctrl.graphMetadata.reserveLimit(maxGraphAggregateMetadataBytes, maxGraphAggregateMetadataBytes))
-	_, err := service.openObservation(testInvocationContext(), context.Background(), HostGraphObservationRequest{ClientToken: uuid.NewString(), PluginID: "p1", Route: target.Target.Route, Reference: record.Reference, Kind: "related", Direction: "outgoing"}, func(HostGraphObservationSnapshot) {})
-	require.Error(t, err)
-	ctrl.graphMetadata.release(maxGraphAggregateMetadataBytes)
-	require.Empty(t, provider.opens)
-}
-
-func TestGraphKnownNoDeclarationsDoesNotAcquireObjectInventory(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
-		return nil, nil
-	}
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := sourceTestRecord(target.Target, "pod", "")
-	result, err := NewGraphService(ctrl, nil, nil).GetRelated(testInvocationContext(), graph.RelatedRequest{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Direction: "both"})
-	require.NoError(t, err)
-	require.Empty(t, result.Edges)
-	require.Empty(t, provider.opens, "positive empty declaration metadata does not need object acquisition")
 }
 
 func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T) {

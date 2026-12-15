@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -10,12 +11,11 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The bounds and the ownership of what a live walk reads are held here, as they were held of the walk of the live graph that this one replaces: what it acquires is what the
-// walk needs and no more, what it retains is charged to the limits of the live graph, and what it holds is released when it ends or is cancelled.
+// The bounds and the ownership of what a live walk reads are held here: what it acquires is what the walk needs and no more, what it retains is charged to the limits of the live
+// graph, and what it holds is released when it ends or is cancelled.
 
 func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	ctrl, events := newTestControllerWithEmitter(t)
@@ -34,7 +34,7 @@ func TestGraphLiveAggregateRetentionPressureFailsOnlyGraph(t *testing.T) {
 	})
 	require.True(t, ctrl.graphRetained.reserve(maxGraphAggregateRetainedBytes))
 
-	edges, err := liveRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	edges, err := liveRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 
 	require.Error(t, err)
 	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err))
@@ -117,7 +117,7 @@ func TestGraphLiveWalkSharesThePersonsSessionWithAnotherWindowsViewAndLeavingKee
 	demandSnapshot(open, record)
 	require.NoError(t, ctrl.SyncSourceView(bctx, "p1", view.ViewID))
 
-	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(a.Context(t.Context()), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	require.Len(t, demandRelatedDone(t, done), 1)
 	require.Empty(t, provider.opens, "the walk of one window reads the session of the person: no second upstream opens")
 	ctrl.sources.mu.Lock()
@@ -139,7 +139,7 @@ func TestGraphLiveTwoOwnersReleaseIndependently(t *testing.T) {
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	record := demandRecord(t, target.Target, "pod", "peer")
 	live := NewGraphLive(ctrl, nil)
-	root := graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
+	root := relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}
 	first, cancel := context.WithCancel(invocation.NewScope(invocation.KindWindow).Context(context.Background()))
 	second := invocation.NewScope(invocation.KindWindow).Context(context.Background())
 	canceled := demandRelated(first, live, root, "outgoing")
@@ -186,4 +186,65 @@ func TestGraphLiveSaysWhichTypesThePluginRefusedToListAndWalksWhatItCan(t *testi
 	require.Len(t, answer.Nodes, 1)
 	require.Empty(t, answer.Edges)
 	require.Equal(t, []graphquery.Unread{{Connection: "conn-1", Type: "native::Pod", Reason: graphquery.UnreadRefused}}, answer.Unread)
+}
+
+// Every population a walk reads is admitted again for the operation of the call, as the principal that made the call, and not as the host: a type the caller may not read stops the walk
+// before it starts a source.
+func TestGraphLivePopulationUsesOriginalOperationAndRejectsDeniedScope(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if typ != "native::Pod" {
+			return nil, nil
+		}
+		return []resourcev2.RelationshipDescriptor{{Type: resourcev2.RelUses, TargetType: "native::Peer", Extractor: &resourcev2.RelationshipExtractor{Method: "labelSelector", FieldPath: "spec.selector"}}}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := sourceTestRecord(target.Target, "pod", "")
+	original := invocation.NewScope(invocation.KindWindow)
+	seen := false
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
+		require.Equal(t, original.Principal(), p)
+		require.NotEqual(t, "resource.OpenSourceView", operation)
+		if target.ResourceType == "native::Peer" {
+			seen = true
+			require.Equal(t, graphquery.OperationNeighbourhood, operation)
+			return errors.New("peer denied")
+		}
+		return nil
+	}))
+	ctrl.boundary = boundary
+
+	answer, err := NewGraphLive(ctrl, boundary).Neighbourhood(original.Context(context.Background()), graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &record.Reference}, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	})
+
+	require.Error(t, err)
+	require.Empty(t, answer.Edges)
+	require.True(t, seen)
+	require.Empty(t, provider.opens, "a denied plan must not start any populations")
+}
+
+// A connection whose types declare no relationships has nothing for a walk to read: it acquires no population, and says so with an answer of the resource alone.
+func TestGraphLiveKnownNoDeclarationsDoesNotAcquireObjectInventory(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := demandOwnershipTestProvider()
+	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
+		return nil, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	record := sourceTestRecord(target.Target, "pod", "")
+
+	answer, err := NewGraphLive(ctrl, nil).Neighbourhood(testInvocationContext(), graphquery.LiveRequest{
+		Operation: graphquery.OperationNeighbourhood, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &record.Reference}, Up: 1, Down: 1,
+		MaxNodes: graphquery.MaxNeighbourhoodNodes,
+	})
+
+	require.NoError(t, err)
+	require.Len(t, answer.Nodes, 1)
+	require.Empty(t, answer.Edges)
+	require.Empty(t, provider.opens, "positive empty declaration metadata does not need object acquisition")
 }

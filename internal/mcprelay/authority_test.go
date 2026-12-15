@@ -663,12 +663,22 @@ func routeLaneBound(t *testing.T, operation string) (*Authority, context.Context
 	a, _, _, ctx := authorityFixture(t)
 	descriptor := resourcev2.ResourceType{
 		Type: "items", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
+		Capabilities: []resourcev2.Capability{{Operation: resourcev2.OperationGet}, {Operation: resourcev2.OperationEnumerate}},
 	}
 	readTarget := resourcev2.ReadTarget{Provider: "native", Authority: "auth", Type: "items"}
 	routeType := RouteType{Descriptor: descriptor, Target: readTarget}
+	allowed := []string{"a"}
+	narrow := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &allowed}}
+	scoped := resourcev2.ResourceType{
+		Type: "scoped", IdentityDimensions: []resourcev2.Dimension{{Name: "namespace"}}, QueryDimensions: []resourcev2.Dimension{{Name: "namespace"}},
+		Capabilities: []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: narrow}, {Operation: resourcev2.OperationEnumerate, Scope: narrow}},
+	}
 	binding := &ResourceBinding{
 		PluginID: "plugin", Route: resourcev2.AccessRoute{Connection: "conn"}, Operation: operation,
-		Types: map[string]RouteType{"items": routeType},
+		Types: map[string]RouteType{
+			"items":  routeType,
+			"scoped": {Descriptor: scoped, Target: resourcev2.ReadTarget{Provider: "native", Authority: "auth", Type: "scoped"}},
+		},
 	}
 	tool := ToolInfo{
 		MCPName: "resource_lane", PluginID: "plugin", Name: "lane", Scope: ScopeConnection, Status: StatusOK,
@@ -717,7 +727,7 @@ func TestAuthorityGraphCitationsStayOnBoundConnection(t *testing.T) {
 		_, err := boundary.Admit(ctx, "graph.GetRelated", target)
 		require.NoError(t, err)
 		cited := invocation.Target{
-			Provider: "plugin", Connection: "conn", ResourceType: "other", Object: "x",
+			Provider: "plugin", Connection: "conn", ResourceType: "items", Object: "x",
 			Scope: map[string]string{"resource-scope": "[]", "authority": "auth"},
 		}
 		_, err = boundary.Admit(ctx, "graph.GetRelated", cited)
@@ -732,6 +742,52 @@ func TestAuthorityGraphCitationsStayOnBoundConnection(t *testing.T) {
 		require.Error(t, err)
 		_, err = boundary.Admit(ctx, "resource.Get", target)
 		require.Error(t, err)
+		return nil
+	}))
+}
+
+// After the resource a related call names is admitted, it may cite and list only what the get tool of its lane would read: the types the lane advertises, in the scopes of the capability, of the
+// authority it is bound to. Policy is per tool and connection, so the type and the scope are what is left to decide, and a plugin and a connection that match are not enough.
+func TestAuthorityRelatedAdmitsOnlyWhatTheLanesGetToolWouldRead(t *testing.T) {
+	a, bound, target := routeLaneBound(t, opGraphRelated)
+	require.NoError(t, a.Dispatch(bound, func(ctx context.Context) error {
+		boundary := invocation.NewBoundary(a)
+		_, err := boundary.Admit(ctx, opGraphRelated, target)
+		require.NoError(t, err)
+		resourceOf := func(typ, namespace, authority string) invocation.Target {
+			scope := "[]"
+			if namespace != "" {
+				scope = `[{"dimension":"namespace","value":"` + namespace + `"}]`
+			}
+			return invocation.Target{Provider: "plugin", Connection: "conn", ResourceType: typ, Object: "x", Scope: map[string]string{"resource-scope": scope, "authority": authority}}
+		}
+		populationOf := func(typ, scope string) invocation.Target {
+			return invocation.Target{Provider: "plugin", Connection: "conn", ResourceType: typ, Scope: map[string]string{"query-scope": scope, "authority": "auth"}}
+		}
+		admitted := func(target invocation.Target, why string) {
+			t.Helper()
+			_, admitErr := boundary.Admit(ctx, opGraphRelated, target)
+			require.NoError(t, admitErr, why)
+		}
+		refused := func(target invocation.Target, why string) {
+			t.Helper()
+			_, admitErr := boundary.Admit(ctx, opGraphRelated, target)
+			require.Error(t, admitErr, why)
+		}
+
+		admitted(resourceOf("items", "", "auth"), "a resource of a type the lane advertises")
+		refused(resourceOf("secrets", "", "auth"), "a resource of a type the lane does not advertise")
+		admitted(resourceOf("scoped", "a", "auth"), "a resource in the scope of the capability")
+		refused(resourceOf("scoped", "b", "auth"), "a resource in a scope that the capability does not cover")
+		refused(resourceOf("scoped", "", "auth"), "a resource whose address does not name the identity of its type")
+		refused(resourceOf("items", "", "elsewhere"), "a resource of another authority")
+		admitted(populationOf("items", "[]"), "the population of a type the lane advertises")
+		refused(populationOf("secrets", "[]"), "the population of a type the lane does not advertise")
+		refused(populationOf("scoped", `[{"dimension":"namespace","match":"any"}]`), "every scope of a type that is readable in one")
+		admitted(populationOf("scoped", `[{"dimension":"namespace","match":"oneOf","values":["a"]}]`), "the scope that the capability covers")
+		refused(populationOf("scoped", "not json"), "a scope that is not one")
+		admitted(invocation.Target{Provider: "plugin", Connection: "conn", ResourceType: "secrets"}, "what the plugin declares of a type holds no resource")
+		refused(invocation.Target{Provider: "plugin", Connection: "conn", ResourceType: "secrets", Object: "x"}, "an object that is named with no scope")
 		return nil
 	}))
 }

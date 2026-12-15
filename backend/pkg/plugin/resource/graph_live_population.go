@@ -1,0 +1,110 @@
+package resource
+
+import (
+	"context"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The limits of the live graph. A walk reads at most maxGraphPopulations populations and holds at most maxGraphMetadataBytes of metadata and maxGraphProjectionRetainedBytes of
+// retained members; every walk together holds at most maxGraphAggregateRetainedBytes of retained members, maxGraphAggregateMetadataBytes of metadata, maxGraphAggregateScratchBytes
+// of scratch and maxGraphAggregateResultBytes of results. A walk reaches at most maxGraphResultItems resources, and answers within maxGraphResultBytes.
+const (
+	maxGraphPopulations             = 64
+	maxGraphResultItems             = graphquery.MaxRelated
+	maxGraphResultBytes             = 8 << 20
+	maxGraphMetadataBytes           = 128 << 20
+	maxGraphProjectionRetainedBytes = 128 << 20
+	maxGraphAggregateRetainedBytes  = 256 << 20
+	maxGraphAggregateScratchBytes   = 128 << 20
+	maxGraphAggregateMetadataBytes  = 128 << 20
+	maxGraphAggregateResultBytes    = 32 << 20
+)
+
+type graphPopulation struct {
+	interest  *sourceInterest
+	watermark sourceReadWatermark
+	target    resourcev2.ReadTarget
+	binding   sourceBinding
+	mode      string
+	changed   <-chan struct{}
+	ledger    *sourceMemberLedger
+	aggregate *sourceMemberLedger
+	retained  int
+}
+
+func (p *graphPopulation) release() {
+	if p.ledger != nil {
+		p.ledger.release(p.retained)
+	}
+	if p.aggregate != nil {
+		p.aggregate.release(p.retained)
+	}
+	p.retained = 0
+}
+
+func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sourceInterest, visit func(sourceMember) error) (graphPopulation, error) {
+	var population graphPopulation
+	population.interest, population.changed = interest, interest.changes()
+	for {
+		pending := false
+		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
+			population.watermark = snapshot.revision()
+			pending = snapshot.state == sourceStateOpening || snapshot.state == sourceStateSnapshotting
+			if pending {
+				return nil
+			}
+			return population.consume(ctx, snapshot, visit)
+		})
+		if err != nil || !pending {
+			return population, err
+		}
+		select {
+		case <-ctx.Done():
+			return population, ctx.Err()
+		case _, ok := <-population.changed:
+			if !ok {
+				return population, interest.readEnd()
+			}
+		}
+	}
+}
+
+func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnapshot, visit func(sourceMember) error) error {
+	if err := snapshot.err(); err != nil {
+		return err
+	}
+	if !snapshot.freshness().synchronized || snapshot.coverage().state != readCoverageComplete {
+		return resourcev2.NewError(sourceReadUnavailableCode, "Graph population has no complete committed boundary.")
+	}
+	s := p.interest.session
+	s.mu.Lock()
+	if err := snapshot.checkLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	p.target = p.interest.target
+	p.binding, _ = s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	p.mode = snapshot.freshness().mode
+	s.mu.Unlock()
+	return snapshot.rangeMembers(ctx, func(row sourceReadMember) error {
+		if row.stale {
+			return nil
+		}
+		return visit(row.member)
+	})
+}
+
+func (sc *sourceCoordinator) graphPopulationCurrent(p graphPopulation) error {
+	s := p.interest.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := p.interest.readAccessLocked(); err != nil {
+		return err
+	}
+	if p.watermark != s.readWatermarkLocked() {
+		return resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current.")
+	}
+	return nil
+}

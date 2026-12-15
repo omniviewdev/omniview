@@ -155,7 +155,6 @@ func boundServiceTypes() []any {
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
-		(*resource.GraphService)(nil),
 		(*resource.GraphQueryService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
@@ -714,9 +713,6 @@ func main() {
 			"file", "activities.json", "quarantine", failure.Quarantine,
 			"errorClass", telemetryutil.ErrorClass(failure.Cause), "errorType", fmt.Sprintf("%T", failure.Cause))
 	}
-	graphService := resource.NewGraphService(resourceController, resourceUIRealm, resourceBoundary)
-	// A nil realm keeps the agent principal from ctx at the boundary.
-	relayGraph := resource.NewGraphService(resourceController, nil, resourceBoundary)
 
 	// graph-history: remove at publication
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
@@ -748,7 +744,8 @@ func main() {
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
 		access.WithHostWindows(authenticatedWindows))
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
-	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, resource.NewGraphLive(resourceController, resourceBoundary))
+	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
+	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission, graphAccess, graphLive)
 	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, graphAccess)
 	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,
 		resource.NewGraphHistoryActivity(activityService),
@@ -1035,6 +1032,7 @@ func main() {
 	}
 	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
 	agentRecorder.SetTraceStageFilter(actionTraceFilter)
+	// The agent's related tool reads the live graph, under the operation its call is bound to, and not through the hub: the hub answers an agent nothing until the access policy has a rule for one.
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,
@@ -1047,7 +1045,7 @@ func main() {
 		Logs:                logsController,
 		LogsV2:              logsV2Controller,
 		Metrics:             metricController,
-		Graph:               relayGraph,
+		Graph:               mcprelay.NewLiveRelated(graphLive, resourceBoundary, resourceController.ValidateReference, resource.NewGraphReadPool(graphHistoryAdmission)),
 		Facts:               visualEngine,
 		Broker:              broker,
 		Recorder:            agentRecorder,
@@ -1097,7 +1095,6 @@ func main() {
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),
-		application.NewService(graphService),
 		application.NewService(resourceVisuals),
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),

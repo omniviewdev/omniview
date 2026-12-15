@@ -20,7 +20,6 @@ import type {
 import type {
   FeatureSet,
   RelationshipDescriptor,
-  ResolvedRelationship,
   ResourceDefinition,
   ResourceEvent,
   ResourceGroup,
@@ -153,8 +152,6 @@ export const ResolveTargetEditorSchema = (pluginID: string, request: TargetEdito
   invoke<TargetEditorSchemaResult>('ResolveTargetEditorSchema', pluginID, request);
 export const GetRelationships = (pluginID: string, route: AccessRoute, type: string) =>
   invoke<RelationshipDescriptor[]>('GetRelationships', pluginID, route, type);
-export const ResolveRelationships = (pluginID: string, request: GetRequest) =>
-  invoke<ResolvedRelationship[]>('ResolveRelationships', pluginID, request);
 export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
   invoke<ResourceHealth | null>(
     'GetHealth',

@@ -198,71 +198,6 @@ func (c *controller) GetRelationships(ctx context.Context, pluginID string, rout
 	return ancillaryResult(c, sessionCtx, pluginID, generation, out, err)
 }
 
-func (c *controller) ResolveRelationships(ctx context.Context, pluginID string, request resourcev2.GetRequest) (out []resourcev2.ResolvedRelationship, retErr error) {
-	ctx, end := h3StartOperation(ctx, "resource.ResolveRelationships",
-		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
-		attribute.String("resource_type", request.Reference.Address.Type),
-	)
-	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.ResolveRelationships", ancillaryTarget(pluginID, request.Route, request.Reference.Address.Type, request.Reference, ""))
-	if err != nil {
-		return out, err
-	}
-	defer finishResource(ctx, &retErr)
-	if err := resourcev2.ValidateGetRequest(request); err != nil {
-		return out, err
-	}
-	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
-	if err != nil {
-		return out, err
-	}
-	defer cleanup()
-	ancillary, ok := provider.(resourcev2.RelationshipProvider)
-	if !ok {
-		return out, ancillaryUnsupported()
-	}
-	sessionCtx, admission, err := c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, request.Route, request.Reference.Address.Type, &request.Reference)
-	if err != nil {
-		return out, err
-	}
-	catalog := admission.catalog
-	resolution, err := c.relationshipRequest(sessionCtx, pluginID, catalog, generation, ancillary, request)
-	if err != nil {
-		return nil, err
-	}
-	if err := resourcev2.ValidateRelationshipResolutionRequest(resolution); err != nil {
-		return nil, err
-	}
-	for _, target := range resolution.Targets {
-		if target.Route != request.Route || target.Provider != catalog.Provider {
-			return nil, resourcev2.NewError("UNSUPPORTED", "Cross-route relationship targets require their own catalog admission.")
-		}
-	}
-	// All current bindings share this complete catalog. Attach its qualified
-	// observation once, never copy a source token onto an unobserved route.
-	sessionCtx = resourcev2.WithCatalogRevisionForRoute(sessionCtx, catalog.Provider, request.Route, catalog.Revision)
-	out, err = ancillary.ResolveRelationships(sessionCtx, resolution)
-	if err != nil {
-		return nil, err
-	}
-	if err := resourcev2.ValidateRelationshipResolutionResult(resolution, out); err != nil {
-		return nil, err
-	}
-	for _, relationship := range out {
-		for _, target := range relationship.Targets {
-			targetCtx, err := c.admit(sessionCtx, "resource.ResolveRelationships", referenceTarget(pluginID, target.Route, target.Reference))
-			if err != nil {
-				return nil, err
-			}
-			if err := c.validateReference(targetCtx, pluginID, target.Route, target.Reference); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return ancillaryResult(c, sessionCtx, pluginID, generation, out, nil)
-}
-
 func (c *controller) GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, value resourcev2.Value) (out *resourcev2.ResourceHealth, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetHealth",
 		attribute.String("plugin_id", pluginID),
@@ -411,20 +346,4 @@ func ancillaryResult[T any](c *controller, ctx context.Context, pluginID string,
 		return zero, err
 	}
 	return value, nil
-}
-
-func (c *controller) relationshipRequest(ctx context.Context, pluginID string, catalog resourcev2.Catalog, generation *pluginState, ancillary resourcev2.RelationshipProvider, source resourcev2.GetRequest) (resourcev2.RelationshipResolutionRequest, error) {
-	request := resourcev2.RelationshipResolutionRequest{Source: source, Targets: []resourcev2.ReadTarget{}}
-	if catalog.Coverage.Kind != "complete" {
-		return request, resourcev2.NewError("UNSUPPORTED", "Relationship target binding requires a complete route catalog.")
-	}
-	descriptors, err := ancillary.GetRelationships(ctx, source.Route, source.Reference.Address.Type)
-	if err != nil {
-		return request, err
-	}
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return request, err
-	}
-	request.Targets, err = c.relationshipTargets(ctx, pluginID, source.Route, catalog, captureCatalogAdmission(ctx, generation), descriptors, "resource.ResolveRelationships")
-	return request, err
 }

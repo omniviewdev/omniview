@@ -2,18 +2,14 @@ package resource
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -24,13 +20,27 @@ func demandFieldRelationships(_ context.Context, _ resourcev2.AccessRoute, typ s
 	return []resourcev2.RelationshipDescriptor{{Type: resourcev2.RelUses, TargetType: "native::Peer", TargetScope: []resourcev2.ScopeEntry{}, Label: "uses", Extractor: &resourcev2.RelationshipExtractor{Method: "fieldPath", FieldPath: "name"}}}, nil
 }
 
+// relatedNode is a resource of the answer of a live walk, as these tests read it: the plugin that serves it, its reference and the route it was read on.
+type relatedNode struct {
+	PluginID  string
+	Reference resourcev2.ResourceReference
+	Route     resourcev2.AccessRoute
+}
+
+// relatedEdge is an edge of the answer of a live walk, between the resource it reads from and the one it reads to.
+type relatedEdge struct {
+	Source, Target relatedNode
+	Type           resourcev2.RelationshipType
+	Label          string
+}
+
 type demandRelatedResult struct {
-	edges []graph.GraphEdge
+	edges []relatedEdge
 	err   error
 }
 
 // liveRelated walks the edges that read from the root (outgoing) or to it (incoming), one step, with the live graph, and returns them as the edges of their nodes.
-func liveRelated(ctx context.Context, live *GraphLive, root graph.GraphNode, direction string) ([]graph.GraphEdge, error) {
+func liveRelated(ctx context.Context, live *GraphLive, root relatedNode, direction string) ([]relatedEdge, error) {
 	request := graphquery.LiveRequest{
 		Operation: "graph.GetRelated", Target: graphquery.Target{PluginID: root.PluginID, Route: root.Route, Reference: &root.Reference}, Up: 0, Down: 0,
 		Relationships: nil, MaxNodes: graphquery.MaxNeighbourhoodNodes,
@@ -44,18 +54,18 @@ func liveRelated(ctx context.Context, live *GraphLive, root graph.GraphNode, dir
 	if err != nil {
 		return nil, err
 	}
-	node := func(position int) graph.GraphNode {
+	node := func(position int) relatedNode {
 		resource := answer.Nodes[position].Resource
-		return graph.GraphNode{PluginID: resource.PluginID, Reference: *resource.Reference, Route: resource.Route}
+		return relatedNode{PluginID: resource.PluginID, Reference: *resource.Reference, Route: resource.Route}
 	}
-	edges := make([]graph.GraphEdge, 0, len(answer.Edges))
+	edges := make([]relatedEdge, 0, len(answer.Edges))
 	for _, edge := range answer.Edges {
-		edges = append(edges, graph.GraphEdge{Source: node(edge.Source), Target: node(edge.Target), Type: graph.RelationshipType(edge.Type), Label: edge.Label})
+		edges = append(edges, relatedEdge{Source: node(edge.Source), Target: node(edge.Target), Type: resourcev2.RelationshipType(edge.Type), Label: edge.Label})
 	}
 	return edges, nil
 }
 
-func demandRelated(ctx context.Context, live *GraphLive, root graph.GraphNode, direction string) <-chan demandRelatedResult {
+func demandRelated(ctx context.Context, live *GraphLive, root relatedNode, direction string) <-chan demandRelatedResult {
 	done := make(chan demandRelatedResult, 1)
 	go func() {
 		edges, err := liveRelated(ctx, live, root, direction)
@@ -64,7 +74,7 @@ func demandRelated(ctx context.Context, live *GraphLive, root graph.GraphNode, d
 	return done
 }
 
-func demandRelatedDone(t *testing.T, done <-chan demandRelatedResult) []graph.GraphEdge {
+func demandRelatedDone(t *testing.T, done <-chan demandRelatedResult) []relatedEdge {
 	t.Helper()
 	select {
 	case result := <-done:
@@ -95,7 +105,7 @@ func TestIntegrationDemandFieldPathDoesNotAcquireTargetInventory(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	record := demandRecord(t, target.Target, "pod", "worker/one")
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	require.Equal(t, "native::Pod", open.request.Target.Type)
 	demandSnapshot(open, record)
@@ -122,7 +132,7 @@ func TestIntegrationDemandIncomingAcquiresDeclaringPopulationOnly(t *testing.T) 
 	registerMockPlugin(ctrl, "p1", provider)
 	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	root := sourceTestRecord(peer.Target, "worker", "").Reference
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: root, Route: peer.Target.Route}, "incoming")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: root, Route: peer.Target.Route}, "incoming")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	require.Equal(t, "native::Pod", open.request.Target.Type)
 	record := demandRecord(t, open.request.Target, "pod", "worker")
@@ -148,7 +158,7 @@ func TestIntegrationDemandOwnershipReversesDeclaringEdge(t *testing.T) {
 	registerMockPlugin(ctrl, "p1", provider)
 	peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
 	root := sourceTestRecord(peer.Target, "parent", "").Reference
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: root, Route: peer.Target.Route}, "outgoing")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: root, Route: peer.Target.Route}, "outgoing")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	record := demandRecord(t, open.request.Target, "child", "parent")
 	demandSnapshot(open, record)
@@ -168,7 +178,7 @@ func TestIntegrationDemandFiniteCancellationReleasesNativeWorkAndPools(t *testin
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	record := demandRecord(t, target.Target, "pod", "peer")
 	ctx, cancel := context.WithCancel(testInvocationContext())
-	done := demandRelated(ctx, NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(ctx, NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	cancel()
 	select {
@@ -217,7 +227,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	old := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	oldRecord := demandRecord(t, old.Target, "pod", "peer")
 	live := NewGraphLive(ctrl, nil)
-	oldDone := demandRelated(testInvocationContext(), live, graph.GraphNode{PluginID: "p1", Reference: oldRecord.Reference, Route: old.Target.Route}, "outgoing")
+	oldDone := demandRelated(testInvocationContext(), live, relatedNode{PluginID: "p1", Reference: oldRecord.Reference, Route: old.Target.Route}, "outgoing")
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
@@ -233,7 +243,7 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
-	edges, err := liveRelated(testInvocationContext(), live, graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")
+	edges, err := liveRelated(testInvocationContext(), live, relatedNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")
 	require.NoError(t, err)
 	require.Len(t, edges, 1)
 	require.Equal(t, "new", edges[0].Label)
@@ -245,71 +255,10 @@ func TestIntegrationDemandBlockedDeclarationsCannotPublishAfterReset(t *testing.
 	case <-time.After(time.Second):
 		t.Fatal("retired declaration call did not return")
 	}
-	edges, err = liveRelated(testInvocationContext(), live, graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")
+	edges, err = liveRelated(testInvocationContext(), live, relatedNode{PluginID: "p1", Reference: record.Reference, Route: current.Target.Route}, "outgoing")
 	require.NoError(t, err)
 	require.Len(t, edges, 1)
 	require.Equal(t, "new", edges[0].Label)
-}
-
-func TestIntegrationDemandTwoOwnersReleaseIndependently(t *testing.T) {
-	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := demandOwnershipTestProvider()
-	provider.GetRelationshipsFunc = demandFieldRelationships
-	registerMockPlugin(ctrl, "p1", provider)
-	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	record := demandRecord(t, target.Target, "pod", "peer")
-	service := NewGraphService(ctrl, nil, nil)
-	owners := []context.Context{invocation.NewScope(invocation.KindWindow).Context(context.Background()), invocation.NewScope(invocation.KindWindow).Context(context.Background())}
-	snapshots := []chan HostGraphObservationSnapshot{make(chan HostGraphObservationSnapshot, 16), make(chan HostGraphObservationSnapshot, 16)}
-	opened := make([]HostGraphObservationOpened, 2)
-	for i := range owners {
-		index := i
-		request := HostGraphObservationRequest{ClientToken: uuid.NewString(), PluginID: "p1", Reference: record.Reference, Route: target.Target.Route, Kind: "related", Direction: "outgoing"}
-		var err error
-		opened[i], err = service.openObservation(owners[i], context.Background(), request, func(snapshot HostGraphObservationSnapshot) { snapshots[index] <- snapshot })
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = service.closeObservation(owners[index], opened[index].ObservationID) })
-		require.NoError(t, service.syncObservation(owners[i], opened[i].ObservationID))
-	}
-	// The two windows are one audience: one upstream serves both observations.
-	open := sourceNextOpen(t, provider.scriptedSourceProvider)
-	demandSnapshot(open, record)
-	for _, updates := range snapshots {
-		for {
-			select {
-			case snapshot := <-updates:
-				if snapshot.State == "ready" {
-					require.Len(t, snapshot.Edges, 1)
-					goto ready
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("graph owner did not become ready")
-			}
-		}
-	ready:
-	}
-	require.NoError(t, service.closeObservation(owners[0], opened[0].ObservationID))
-	select {
-	case <-open.stream.closed:
-		t.Fatal("the first owner's release closed the upstream the other owner still reads")
-	default:
-	}
-	updated := demandRecord(t, target.Target, "pod", "updated-peer")
-	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
-	for ready := false; !ready; {
-		select {
-		case snapshot := <-snapshots[1]:
-			ready = snapshot.State == "ready" && len(snapshot.Edges) == 1 && snapshot.Edges[0].Target.Reference.Address.ID == "updated-peer"
-		case <-time.After(5 * time.Second):
-			t.Fatal("remaining graph owner lost live population")
-		}
-	}
-	require.NoError(t, service.closeObservation(owners[1], opened[1].ObservationID))
-	select {
-	case <-open.stream.closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the last owner's release did not close the upstream")
-	}
 }
 
 func TestIntegrationDemandIncomingSameTypeDoesNotNarrowDeclaringScope(t *testing.T) {
@@ -332,7 +281,7 @@ func TestIntegrationDemandIncomingSameTypeDoesNotNarrowDeclaringScope(t *testing
 	require.NoError(t, err)
 	root := sourceTestRecord(target.Target, "root", "").Reference
 	root.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "wanted"}}
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: root, Route: target.Target.Route}, "incoming")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: root, Route: target.Target.Route}, "incoming")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	require.Equal(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}, open.request.Target.Scope)
 	foreign := sourceTestRecord(open.request.Target, "foreign-source", "foreign-incarnation")
@@ -355,7 +304,7 @@ func TestIntegrationDemandRejectsReplacedRootIncarnation(t *testing.T) {
 	old := record.Reference
 	oldToken := "retired-incarnation"
 	old.Incarnation = &oldToken
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: old, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: old, Route: target.Target.Route}, "outgoing")
 	open := sourceNextOpen(t, provider.scriptedSourceProvider)
 	demandSnapshot(open, record)
 	select {
@@ -393,7 +342,7 @@ func TestIntegrationDemandSelectorAcquiresMappedCandidateScope(t *testing.T) {
 	record := sourceTestRecord(target.Target, "pod", "pod-incarnation")
 	record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "selected"}}
 	record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"candidateNamespace": {Kind: "string", String: "candidates"}, "selector": {Kind: "map", Map: map[string]resourcev2.Value{"app": {Kind: "string", String: "web"}}}}}
-	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), graph.GraphNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
+	done := demandRelated(testInvocationContext(), NewGraphLive(ctrl, nil), relatedNode{PluginID: "p1", Reference: record.Reference, Route: target.Target.Route}, "outgoing")
 	source := sourceNextOpen(t, provider.scriptedSourceProvider)
 	require.Equal(t, target.Target.Scope, source.request.Target.Scope)
 	demandSnapshot(source, record)
@@ -409,77 +358,4 @@ func TestIntegrationDemandSelectorAcquiresMappedCandidateScope(t *testing.T) {
 	require.Len(t, edges, 1)
 	require.Equal(t, peer.Reference, edges[0].Target.Reference)
 	require.Empty(t, provider.opens)
-}
-
-func TestIntegrationDemandBoundedRelatedPreservesCompleteNative20KCorpus(t *testing.T) {
-	for _, scenario := range []struct {
-		name     string
-		limit    int
-		deny     bool
-		wantCode string
-	}{
-		{name: "bounded", limit: 1000},
-		{name: "whole", wantCode: "RESOURCE_LIMIT"},
-		{name: "deniedOmittedCitation", limit: 1000, deny: true, wantCode: "FORBIDDEN"},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			ctrl, _ := newTestControllerWithEmitter(t)
-			provider := demandOwnershipTestProvider()
-			provider.GetRelationshipsFunc = demandFieldRelationships
-			registerMockPlugin(ctrl, "p1", provider)
-			peer := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Peer")
-			root := sourceTestRecord(peer.Target, "worker", "").Reference
-			boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
-				if scenario.deny && operation == "graph.GetRelated" && target.Object == "pod-19999" {
-					return resourcev2.NewError("FORBIDDEN", "omitted citation denied")
-				}
-				return nil
-			}))
-			ctrl.boundary = boundary
-			service := NewGraphService(ctrl, nil, boundary)
-			type result struct {
-				related graph.RelatedResult
-				err     error
-			}
-			done := make(chan result, 1)
-			go func() {
-				related, err := service.GetRelated(testInvocationContext(), graph.RelatedRequest{PluginID: "p1", Reference: root, Route: peer.Target.Route, Direction: "incoming", Limit: scenario.limit})
-				done <- result{related, err}
-			}()
-			open := sourceNextOpen(t, provider.scriptedSourceProvider)
-			require.Equal(t, "native::Pod", open.request.Target.Type)
-			for start := 0; start < 20000; start += 16 {
-				observations := make([]resourcev2.SourceObservation, 0, 16)
-				for id := start; id < start+16; id++ {
-					record := demandRecord(t, open.request.Target, fmt.Sprintf("pod-%05d", id), "worker")
-					observations = append(observations, resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)})
-				}
-				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
-			}
-			sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
-			select {
-			case outcome := <-done:
-				if scenario.wantCode != "" {
-					require.Error(t, outcome.err)
-					require.Equal(t, scenario.wantCode, requireAppError(t, outcome.err).Code)
-					require.Empty(t, outcome.related.Edges)
-				} else {
-					require.NoError(t, outcome.err)
-					require.Len(t, outcome.related.Edges, 1000)
-					require.True(t, outcome.related.Truncated)
-					for _, edge := range outcome.related.Edges {
-						require.Equal(t, root.Address, edge.Target.Reference.Address)
-					}
-				}
-			case <-time.After(30 * time.Second):
-				t.Fatal("complete native 20k graph query did not settle")
-			}
-			require.Empty(t, provider.opens, "field relationships must not acquire target inventory")
-			select {
-			case <-open.stream.closed:
-			case <-time.After(time.Second):
-				t.Fatal("finite graph retained native work")
-			}
-		})
-	}
 }

@@ -1,5 +1,5 @@
 // Handwritten projection of plugin-sdk/pkg/resource/v2/ancillary_types.go.
-import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
+import type { ScopeEntry } from './domain';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 
 /** Ancillary transport traits; finite support comes only from the qualified catalog. */
@@ -128,13 +128,4 @@ export interface RelationshipDescriptor {
   extractor?: RelationshipExtractor;
   targetScope: readonly ScopeEntry[];
   scopeExtractors: readonly ScopeExtractor[];
-}
-export interface RelationshipTarget {
-  reference: ResourceReference;
-  route: AccessRoute;
-  displayName?: string;
-}
-export interface ResolvedRelationship {
-  descriptor: RelationshipDescriptor;
-  targets: readonly RelationshipTarget[];
 }

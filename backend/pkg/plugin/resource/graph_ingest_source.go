@@ -725,7 +725,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 	if member.header.coverage.Kind != readCoverageComplete {
 		return nil
 	}
-	read := graphextract.Member{Holder: graphextract.Holder{Type: s.typ.typ, Key: member.header.key}, Provider: member.header.reference.Address.Provider, Body: nil, Links: nil}
+	read := graphextract.Member{Holder: graphextract.Holder{Type: s.typ.typ, Key: member.header.key}, Provider: member.header.reference.Address.Provider, Body: nil, Links: nil, Keep: nil}
 	if member.facts != nil {
 		read.Links = member.facts.Links()
 	}

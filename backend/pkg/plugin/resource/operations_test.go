@@ -459,7 +459,6 @@ func TestAncillaryOptionalAbsenceReturnsUnsupported(t *testing.T) {
 			_, err := ctrl.GetRelationships(testInvocationContext(), "p1", route, "pods")
 			return err
 		}},
-		{"resolved", func() error { _, err := ctrl.ResolveRelationships(testInvocationContext(), "p1", get); return err }},
 		{"health", func() error {
 			_, err := ctrl.GetHealth(testInvocationContext(), "p1", get, resource.Value{Kind: "null"})
 			return err
