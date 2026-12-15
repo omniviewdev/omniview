@@ -27,7 +27,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	root := c.root
 	out, err := h.reader.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
 		Root: root, At: graphhistory.Instant(request.At), Up: request.Up, Down: request.Down,
-		Relationships: request.Relationships, Links: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
+		Relationships: request.Relationships, Links: false, Beyond: false, MaxNodes: request.MaxNodes, Allow: c.reach.Allow(),
 	})
 	if err != nil {
 		return Neighbourhood{}, c.words(ctx, err)

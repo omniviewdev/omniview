@@ -146,8 +146,11 @@ type edge struct {
 	relationship, label, origin string
 	sense                       graphhistory.Sense
 	from, to                    int64
-	// via says what joined the two resources of an edge that keys made, and is nil for one that a resource declared.
-	via *graphhistory.LinkVia
+	// via says what joined the two resources of an edge that keys made, and is nil for one that a resource declared. join says which join of a rule made it, and is
+	// empty for one that a resource declared; conflict is whether the two resources of an edge that a rule of holders made disagree on another exclusive key.
+	via      *graphhistory.LinkVia
+	join     graphhistory.KeyJoin
+	conflict bool
 }
 
 // edgeKey is what makes two edges of one holder the same edge: where it points, the relationship, the label, and the sense the relationship
@@ -370,7 +373,7 @@ func (g *graph) edges(res *resource, u *graphhistory.Upsert, stamp int64) bool {
 		}
 		opening := &edge{
 			holder: res.ref, target: key.target, relationship: key.relationship, label: key.label, origin: wanted[key].Origin,
-			sense: wanted[key].Sense, from: stamp, to: 0,
+			sense: wanted[key].Sense, from: stamp, to: 0, via: nil, join: "", conflict: false,
 		}
 		set.all = append(set.all, opening)
 		set.live[key] = opening

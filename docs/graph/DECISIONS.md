@@ -35,20 +35,60 @@ Tested by the sentences that begin `cap:` (`graphhistorytest/kit_cap.go`, and `k
 (`backend/pkg/plugin/resource/graph_history_cap_proof_test.go`), which drives the host's ingest and hub over a history through `proveTheCapPath`, so that a provider that a build links
 runs the same proof from a test file of its own in the package `resource`.
 
-## `LinkVia` names one key: proposed
+## `LinkVia` names one key, and the second key of a pair: decided (G5b)
 
-**Rule.** `Link.Via` is `LinkVia{Kind, Value, Rule, Strength}`: the one key kind and value that joined the two ends of a link that a rule of keys made, the rule that
-made it and its strength. It is nil on an edge that a resource declared.
+**Rule.** `Link.Via` is `LinkVia{Kind, Value, Rule, Strength, With}`: the key kind and value that joined the two ends of a link that a rule of keys made, the rule that
+made it and its strength, and, for a link that a rule of a pair made, the second key as `With *LinkKey{Kind, Value}`. `With` is nil on every link that one key made and on an edge
+that a resource declared. The envelope of a statement says the same optional member, `via.with`, and the host reads its two members by their names as it reads every other
+(`graphhistory.EnvelopeKey`, `statementKey`).
 
-**Why one key is enough now.** Every rule of this phase joins a reference to the holders of the same kind and value, so that the evidence of a link is one value that both of its
-ends carry: the value of the reference key is the value of the holder key. A window that draws the link, a watch that filters by strength and the feed of keys that
-wakes it need that value and the rule, and nothing else. A link that rests on two keys has no rule yet: rules over pairs of keys and rules that join two holders are
-left to the phase that has their first use (see "Not done in this change").
+**Why.** A rule that joins a reference to a holder rests on one value that both ends carry, so the evidence of such a link is that value and the rule. A rule of a pair rests on
+two keys, and a link that names only one of them would tell a person less than the history knew. `With` is an optional second member, so that a caller that reads `Kind` and `Value`
+goes on reading the first key and ignores the field, and a Wails binding gains an optional member and nothing else changes.
 
-**How pair evidence would be added.** As a second optional field of `LinkVia`, for example `With *LinkKey{Kind, Value}`, nil for every link that one key made, and set when
-a rule over pairs joined two resources on two keys, the first in `Kind` and `Value` and the other in `With`. A caller that reads `Kind` and `Value` goes on reading the first
-key and ignores the field, and a Wails binding gains an optional member, so no caller breaks. The envelope of a statement gains the same optional member of `via`, which a
-reader that does not know it ignores.
+Tested by `rules: a pair of kinds links two resources only where both kinds match, and says the second key`, with `mutPairNoSecondKey` and, for the envelope, `mutStatementLinkNoVia`; the
+exact names of the envelope by `TestEveryMemberTheHostReadsIsHeldToItsSpellingWhereverItStands`.
+
+## Rules that join holders and pairs, and what marks and bounds their links: decided (G5b)
+
+**Rule.** `KeyLinkRule.Join` is required and is one of three. `reference` is the join that the seam had: a reference to the holders of its value. `holders` says that two resources that
+hold one value of an exclusive kind are one thing seen from two places: the link is of the relationship the rule names (`same_resource` is the vocabulary's word), reads both ways,
+is held by the resource whose reference sorts first and is returned once. `pair` says that two resources that hold the same value of each of two kinds, `Kind` and `With`, are one
+thing: the link exists only where both match, lasts while the four keys are held together and says the second key in `LinkVia.With`. A rule of holders or of a pair reads both ways
+(`SenseSymmetric` is required). No link is ever made between a resource and itself, and no link is ever written.
+
+**Which kinds are exclusive.** The history knows a kind as text, and a kind is exclusive or shared by the host's table. A rule of holders names the other exclusive kinds, `Agree`, that
+two holders of a value are compared on, so that the history needs no table. A set of rules is refused when it makes a kind both exclusive (the kind of a rule of holders, or a kind it
+compares on) and shared (a kind of a pair, which many resources hold a value of): that is how a rule of holders on a shared kind is refused by what the seam knows.
+
+**Conflict.** When two holders of one value disagree on another exclusive kind of `Agree` (each holds a value of it and they share none), the link of the pair says `Conflict`, and
+neither resource is hidden. It is judged with the keys that the two held when the link began, so that it is a property of the link and not of the read: it is the same in a
+neighbourhood, a path, the changes and the diff that tell the link, and a key that begins later marks no link that was made before it. Only a rule of holders marks a conflict.
+
+**The cap.** A reference joins at most `MaxLinksPerReference` (8) holders. The holders it joins are the first in the order of their references, among those that the read may see and that held the
+value at the instant of the read, so that the same read returns the same holders and what lies outside the allow list never changes the cut. The read says how many it left out (`LinkCut{Rule,
+Count}`, summed by rule over the references that it followed) and names `CauseFanOut`. The reverse side is not capped: a resource that holds a value is linked to every resource that refers to it,
+as far as the bounds of the read allow, which is how the holder that the cap leaves out of one resource is still reached from itself, and a page of the changes around it holds all of them once, in an order
+that does not move. A reference is counted only when the read follows it: a resource at the last level of a walk, which a walk looks at to see whether the depth cut it, tells no cut. A path, the neighbourhoods
+that scope a window and a statement follow the cap as a neighbourhood does, and say it (`LinkCuts` of each result, and `fan_out` in the meta of a statement). The links between two resources that a window already holds are
+not cut: the cap bounds what a walk reaches, and a window reads what happened between the resources that the walks reached.
+
+**What lies beyond the allow list.** `NeighbourhoodQuery.Beyond`, with `Links`, asks for the links that keys made between a resource of the walk and one that the list leaves out. Each is a
+`BeyondLink`: the resource of the walk, the relationship, the sense, whether the resource of the walk holds the link, the kind of the key and the rule that joined the two, the strength, and the
+environment and the type of the far end, and nothing else: no name, no value, no second key. The far end is not a node and no link of the answer names it. A relationship that a resource declared to such a resource is never one, and a read that does not ask never meets
+it: its answer is the same whether the resource exists or not. The hub turns each into a stub, and names the plugin from the environment (G5b-8). Only a neighbourhood has it: a path cannot end at, or cross, a
+resource that the caller may not read; and a window or a diff that told when a link to such a resource opened would tell when it changed, which the caller may not know. A stub is a state, and the Relationships section reads the state.
+
+**Dangling.** `Coverage.Dangling` counts, by kind, the references of the resources of a neighbourhood that crosses links that a rule joins and that no resource the read may see holds the value of at
+the instant. It names no value and no resource. A holder that lies outside the list counts as none, unless the read asked to be told of what lies beyond it, as a resource that does not exist does not. A reference of a
+kind that no rule joins is not counted: it is a reference that no rule can match, which is a different fault.
+
+**Values are compared byte for byte.** A value that the host sends as a keyed hash of a sensitive value joins as any other, and two values that differ in case or in a space are two values.
+
+Tested by the sentences `rules: two resources that hold one value of an exclusive kind are one thing ...`, `rules: a pair of kinds links two resources only where both kinds match ...`, `rules: two holders of one
+value that disagree on another exclusive key are marked ...`, `rules: a reference joins at most eight holders ...`, `reach: a link to what lies outside the list is told only when asked ...`, `coverage: a reference to a value that
+nothing holds is counted by kind ...`, `keys: a resource carries at most the bound ...`, `keys: a link writes no key ...` and `keys: a value is compared byte for byte ...`, each with the mutations of the table of the kit that break it
+(`mutHolders...`, `mutPair...`, `mutConflict...`, `mutFanOut...`, `mutBeyond...`, `mutDangling...`, `mutKeysUnbounded`, `mutKeysFoldValues`); the validation of the rules by `TestARuleJoinsReferencesHoldersOrAPairAndSaysWhatItNeedsOfEach`.
 
 ## `Harness.Reopen` is optional: proposed
 
@@ -108,9 +148,9 @@ kit); in the hub by `TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTh
 | Concept                    | Shape                                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Key                        | `Key{Kind, Value, Relationship}`: an empty relationship holds the value, a name refers to it                                                            |
-| Key link rule              | `KeyLinkRule{Name, Kind, Relationship, Sense, Strength}`: reference to holder only; the set replaces the whole set; a kind and a relationship have one   |
-| Link provenance            | `Link.Via{Kind, Value, Rule, Strength}`, nil for a relationship a provider declared                                                                    |
-| Links in reads             | a `Links` option on neighbourhood, changes, path and diff; the feed of a population never holds a link that keys made                                  |
+| Key link rule              | `KeyLinkRule{Name, Join, Kind, With, Agree, Relationship, Sense, Strength}`: `reference`, `holders` or `pair`; the set replaces the whole set; each join has one rule for what it joins |
+| Link provenance            | `Link.Via{Kind, Value, Rule, Strength, With}`, nil for a relationship a provider declared; `Link.Conflict` on a link of two holders that disagree                      |
+| Links in reads             | a `Links` option on neighbourhood, changes, path and diff; the feed of a population never holds a link that keys made; `Beyond` and `Coverage.Dangling` on a neighbourhood; `LinkCuts` on the walks |
 | Path                       | `PathQuery{From, To, Direction down\|any, At, MaxHops ≤ 6, Relationships, Links}`; shortest chain; not found says whether a bound cut the search          |
 | Diff                       | `DiffQuery{Root, Up, Down, Relationships, Links, From (required), To}`; the net of the changes between two instants; entries are those of changes      |
 | Population feed            | `PopulationChangesQuery{Populations, From, To, Limit, Cursor}`; the result is a `ChangesResult`; window `(From, To]`                                    |
@@ -124,6 +164,10 @@ kit); in the hub by `TestARowThatHoldsTheHandleOfAnEnvironmentTheHubKnowsFailsTh
 
 ## Not done in this change
 
-Rules that join two holders (same resource, exclusive holder), rules over pairs of keys, conflict marks, and a cap on how many holders one reference may
-fan out to are left to the phase that has their first use. The seam carries no field for the direction of a catalog entry: the `inverse` column of the
+The seam carries no field for the direction of a catalog entry: the `inverse` column of the
 statement catalog facet is the provider's, and the store that replaces the file changes its source.
+
+Keys v3 (G5b) leaves three things to the phases that have their first use. `Beyond` is on a neighbourhood alone, and `Coverage.Dangling` is told by a neighbourhood that crosses links alone: the hub builds the
+stub and the dangling count of the reads it adds on those (`Linked`, `Explain`), and says what it does not tell for a path, the changes and a diff. The table of kinds, and so the kinds that a rule of holders
+compares on, is the host's: the history is told them in `Agree`, and the host derives them from the SDK's table when it admits a catalog. The live ends, which no history holds, are joined by the hub from the live key
+index, never by the seam.

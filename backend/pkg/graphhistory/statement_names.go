@@ -30,6 +30,8 @@ const (
 	EnvelopeRef
 	// EnvelopeVia is what joined the two ends of an edge that keys made.
 	EnvelopeVia
+	// EnvelopeKey is the second key that a relationship rests on, when a rule of a pair of keys made it: the "with" of what joined its ends.
+	EnvelopeKey
 )
 
 // readNames are the members of each object of the envelope that the host reads, by the names the seam writes them. A member that the host does not read, such as the "attrs" of a node,
@@ -44,7 +46,8 @@ var readNames = [...][]string{
 	EnvelopeNode:   {"ref", "labels", "withheld_labels", "valid_from", "valid_to", "valid_from_gap", "valid_to_gap"},
 	EnvelopeEdge:   {"label", "inverse", "sense", "via", "src_ref", "dst_ref", "valid_from", "valid_to", "valid_from_gap", "valid_to_gap"},
 	EnvelopeRef:    {"env", "kind", "scope", "name"},
-	EnvelopeVia:    {"kind", "value", "rule", "strength"},
+	EnvelopeVia:    {"kind", "value", "rule", "strength", "with"},
+	EnvelopeKey:    {"kind", "value"},
 }
 
 // MisspellsMember reports whether a member of an object of the envelope is named as one of the members that the host reads of the object, in another spelling than the seam

@@ -259,6 +259,29 @@ const (
 	mutRulesForgottenOnReopen
 	mutCapForgottenOnReopen
 
+	// The mutations of the joins that keys v3 adds: two holders of one exclusive value, a pair of kinds, the conflict of two holders, the cap on what a reference joins, the
+	// links to what lies outside the list, the references that nothing holds, and the keys that a resource may carry.
+	mutHoldersIgnored
+	mutHoldersBothWays
+	mutHoldersWriteKeys
+	mutPairEitherKind
+	mutPairNoSecondKey
+	mutConflictNeverMarked
+	mutConflictAlwaysMarked
+	mutConflictHidesTheLink
+	mutFanOutUncapped
+	mutFanOutLastHolders
+	mutFanOutCapsTheReverse
+	mutFanOutNoCount
+	mutFanOutNoCause
+	mutBeyondUnasked
+	mutBeyondIgnored
+	mutBeyondDeclaredEdges
+	mutDanglingNotCounted
+	mutDanglingIgnoresReach
+	mutKeysUnbounded
+	mutKeysFoldValues
+
 	// mutCount is the number of mutations, which the test that holds the table to them reads: a mutation is added above it.
 	mutCount
 )

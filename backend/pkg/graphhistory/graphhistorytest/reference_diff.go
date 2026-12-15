@@ -42,7 +42,7 @@ func (r *Reference) Diff(ctx context.Context, query graphhistory.DiffQuery) (gra
 	}
 	farStart, farReached := r.linkStartLocked(query.Links, allow, start, asked)
 	request := &changesRequest{
-		root: query.Root, up: query.Up, down: query.Down, relationships: query.Relationships, links: query.Links, cache: newLinkCache(),
+		root: query.Root, up: query.Up, down: query.Down, relationships: query.Relationships, links: query.Links, cache: newLinkCache(), report: newLinkReport(),
 		from: from, to: to, floor: environment.cut, limit: graphhistory.MaxChangeEntries, after: changeKey{at: 0, class: 0, kind: 0, tie: 0}, cursorEnd: 0,
 		allow: allow, depths: nil, inclusive: false,
 	}
@@ -74,6 +74,7 @@ func (r *Reference) Diff(ctx context.Context, query graphhistory.DiffQuery) (gra
 		swapDiff(&result)
 	}
 	result.Truncation = causes.truncation()
+	result.LinkCuts = request.report.linkCuts(r)
 	depends := make([]graphhistory.Population, 0, len(members))
 	for ref := range members {
 		depends = append(depends, r.populationOfLocked(ref))

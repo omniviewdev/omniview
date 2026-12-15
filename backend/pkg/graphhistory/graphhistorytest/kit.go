@@ -201,6 +201,15 @@ func Sentences() []Sentence {
 		{"reach: what an answer says of where the history starts, and of reaching before it, is that of what the list holds, whatever a population outside it began recording since", sentenceReachStarts},
 		{"rules: the rules that join keys are kept with the history, so that a history that is opened again joins keys with them, and the same set sent again is no change", sentenceRulesAreKept},
 		{"cap: the cap of an environment is kept with the history, and the history of the environment gives way to it after the history is opened again", sentenceCapIsKept},
+		{"rules: two resources that hold one value of an exclusive kind are one thing, which reads both ways, is returned once, and is never a resource with itself", sentenceRulesJoinHoldersOfOneValue},
+		{"rules: a pair of kinds links two resources only where both kinds match, and says the second key", sentenceRulesJoinAPairOfKinds},
+		{"rules: two holders of one value that disagree on another exclusive key are marked, and neither is hidden", sentenceRulesMarkTheDisagreementOfTwoHolders},
+		{"rules: a reference joins at most eight holders, the first by reference, and says how many it left out, while the reverse side is not capped", sentenceRulesCapWhatAReferenceJoins},
+		{"reach: a link to what lies outside the list is told only when asked, as the environment and the type of its far end", sentenceReachTellsWhatLiesBeyondTheListOnlyWhenAsked},
+		{"coverage: a reference to a value that nothing holds is counted by kind, and never named", sentenceCoverageCountsTheReferencesNothingHolds},
+		{"keys: a resource carries at most the bound, and an upsert of more is not valid and changes nothing", sentenceKeysAResourceCarriesAtMostTheBound},
+		{"keys: a link writes no key: reading the links of two holders adds no key to either", sentenceKeysALinkWritesNoKey},
+		{"keys: a value is compared byte for byte, so that a keyed hash joins as any value does", sentenceKeysAreComparedByteForByte},
 	}
 }
 

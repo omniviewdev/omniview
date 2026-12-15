@@ -71,6 +71,9 @@ type DiffResult struct {
 	// Truncation names the bounds that cut either neighbourhood, as that of [ChangesResult] does, and [CauseRows] when the differences are more
 	// than MaxChangeEntries: the entries that are held are the first in order of time.
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts says, by rule, how many holders the cap on a reference left out of the neighbourhoods that scope the diff: see [NeighbourhoodResult.LinkCuts]. It is absent from the
+	// encoding when none was.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`

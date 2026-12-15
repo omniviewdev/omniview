@@ -290,7 +290,7 @@ func (r *Reference) BeginSnapshot(population graphhistory.Population) error {
 // SnapshotPart commits the resources of a part as a frame of their own, in the order of the frames before and after it, and names them for
 // the listing. A part of a listing that is not open is not recorded.
 func (r *Reference) SnapshotPart(population graphhistory.Population, upserts []graphhistory.Upsert) error {
-	if err := validateUpserts(upserts); err != nil {
+	if err := r.validateUpserts(upserts); err != nil {
 		return err
 	}
 	if err := r.inScope(population, upserts, nil); err != nil {
@@ -336,7 +336,7 @@ func (r *Reference) EndSnapshot(population graphhistory.Population, complete boo
 }
 
 func (r *Reference) Update(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
-	if err := validateUpserts(upserts); err != nil {
+	if err := r.validateUpserts(upserts); err != nil {
 		return err
 	}
 	for _, remove := range removes {
@@ -366,9 +366,14 @@ func (r *Reference) Reset(population graphhistory.Population, _ graphhistory.Res
 	})
 }
 
-func validateUpserts(upserts []graphhistory.Upsert) error {
+func (r *Reference) validateUpserts(upserts []graphhistory.Upsert) error {
 	for i := range upserts {
-		if err := upserts[i].Validate(); err != nil {
+		checked := upserts[i]
+		if r.is(mutKeysUnbounded) {
+			// A reference that is broken to carry as many keys as it is given reads none of the keys of a resource, and so holds no bound on them.
+			checked.Keys = nil
+		}
+		if err := checked.Validate(); err != nil {
 			return err
 		}
 	}

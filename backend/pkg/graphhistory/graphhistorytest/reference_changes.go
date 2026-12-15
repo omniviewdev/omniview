@@ -99,9 +99,11 @@ type changesRequest struct {
 	root          graphhistory.Ref
 	up, down      int
 	relationships []string
-	// links says that the scope crosses the links that keys make and the result holds their changes, which cache holds as edges for the one read.
+	// links says that the scope crosses the links that keys make and the result holds their changes, which cache holds as edges for the one read, and report is where the
+	// walks that scope it tell what the cap on a reference left out.
 	links    bool
 	cache    *linkCache
+	report   *linkReport
 	from, to int64
 	floor    int64
 	limit    int
@@ -153,7 +155,7 @@ func checkChanges(q *graphhistory.ChangesQuery) (changesRequest, error) {
 	}
 	after, end, err := parseChangeKey(q.Cursor)
 	return changesRequest{
-		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(), from: from, to: to, floor: 0,
+		root: q.Root, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, cache: newLinkCache(), report: newLinkReport(), from: from, to: to, floor: 0,
 		limit: limit, after: after, cursorEnd: end, allow: q.Allow, depths: nil, inclusive: false,
 	}, err
 }
@@ -234,6 +236,7 @@ func (r *Reference) Changes(ctx context.Context, query graphhistory.ChangesQuery
 		reached || (request.from != 0 && request.from < start),
 	)
 	result.Settled = settled
+	result.LinkCuts = request.report.linkCuts(r)
 	return result, nil
 }
 
@@ -255,7 +258,8 @@ func (r *Reference) membersLocked(request *changesRequest, start int64) (map[gra
 	for _, at := range instants {
 		spec := &walkSpec{
 			root: request.root, at: at, up: request.up, down: request.down, relationships: request.relationships,
-			links: request.links && !r.is(mutChangesLinksIgnored), cache: request.cache, capNodes: graphhistory.MaxNeighbourhoodNodes, allow: request.allow,
+			links: request.links && !r.is(mutChangesLinksIgnored), beyond: false, cache: request.cache, report: request.report, capNodes: graphhistory.MaxNeighbourhoodNodes,
+			allow: request.allow, peek: false,
 		}
 		found := r.walkLocked(spec)
 		refs, _, cut := found.finish(request.root, spec.capNodes)

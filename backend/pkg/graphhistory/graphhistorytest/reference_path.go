@@ -52,8 +52,8 @@ func (r *Reference) Path(ctx context.Context, query graphhistory.PathQuery) (gra
 		return emptyPath(settled, emptyCoverage(start, true), 0), nil
 	}
 	spec := &walkSpec{
-		root: query.From, at: at, up: 0, down: 0, relationships: query.Relationships, links: query.Links && !r.is(mutPathIgnoresLinks),
-		cache: newLinkCache(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow,
+		root: query.From, at: at, up: 0, down: 0, relationships: query.Relationships, links: query.Links && !r.is(mutPathIgnoresLinks), beyond: false,
+		cache: newLinkCache(), report: newLinkReport(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow, peek: false,
 	}
 	if r.is(mutPathIgnoresRelationships) {
 		spec.relationships = nil
@@ -68,7 +68,9 @@ func (r *Reference) Path(ctx context.Context, query graphhistory.PathQuery) (gra
 	search := &pathSearch{
 		spec: spec, either: query.Direction == graphhistory.PathAny || r.is(mutPathIgnoresSense), maxHops: maxHops, reached: make(map[graphhistory.Ref]reach), causes: 0,
 	}
-	return r.pathLocked(search, &query, settled, start), nil
+	result := r.pathLocked(search, &query, settled, start)
+	result.LinkCuts = spec.report.linkCuts(r)
+	return result, nil
 }
 
 // unboundedHops is the number of relationships that a reference that is broken to ignore the bound on a path lets it cross.
@@ -85,6 +87,7 @@ func (r *Reference) pathLocked(search *pathSearch, query *graphhistory.PathQuery
 		return emptyPath(settled, r.coverageLocked(spec.allow, depends, judging, start, reached), 0)
 	}
 	chain, found := r.searchLocked(search, query.From, query.To)
+	search.causes |= spec.report.cause(r)
 	if !found {
 		depends := []graphhistory.Population{r.populationOfLocked(query.From), r.populationOfLocked(query.To)}
 		for ref := range search.reached {

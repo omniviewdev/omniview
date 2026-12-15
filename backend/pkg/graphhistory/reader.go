@@ -141,6 +141,11 @@ type Coverage struct {
 	// the resources that were removed ([FindQuery.IncludeRemoved]) reaches back without a bound, so it is true of it whenever
 	// the retention has deleted history, whether or not a removed resource was left out.
 	BeforeHistoryStart bool `json:"beforeHistoryStart"`
+	// Dangling counts, by kind, the references of the resources of a neighbourhood that crosses links ([NeighbourhoodQuery.Links]) that no resource the caller may read
+	// holds the value of, at the instant of the read: a reference of a kind and a relationship that a rule joins, and a value that nothing holds, or that only a resource
+	// outside the allow list does and the read did not ask for it ([NeighbourhoodQuery.Beyond]). The value is never named. It is empty, and absent from the
+	// encoding, when none is, and for every read but a neighbourhood that crosses links.
+	Dangling []DanglingCount `json:"dangling,omitempty"`
 }
 
 // Cause is a bound that cut a result.
@@ -154,7 +159,8 @@ const (
 	CauseNodes Cause = "nodes"
 	// CauseEdges means the cap on links withheld a link.
 	CauseEdges Cause = "edges"
-	// CauseFanOut means a resource had more links in a direction than the implementation follows.
+	// CauseFanOut means a resource had more links in a direction than the implementation follows, or a reference joined more holders than [MaxLinksPerReference]
+	// ([LinkCut] says how many were left out).
 	CauseFanOut Cause = "fanOut"
 	// CauseRows means the cap on rows or entries of the page was reached.
 	CauseRows Cause = "rows"
@@ -293,6 +299,11 @@ type NeighbourhoodQuery struct {
 	// on the start of the history of every environment that Allow holds, and not on their root's alone, so that they say [Coverage.BeforeHistoryStart] for an instant before
 	// the latest of them. See [KeyLinkRule].
 	Links bool `json:"links"`
+	// Beyond asks, with Links, for the links that keys made to resources that Allow leaves out: the result tells each as a [BeyondLink], which holds the resource of the
+	// walk that it joins, the relationship, and the environment and the type of the far end, and nothing else. Such a resource is not a node, no link of the result names it,
+	// the walk does not go on through it and the answer names no resource, value or rule of it. Without Beyond it does not exist for the read, as every resource outside Allow
+	// does not, and the answer is the same whether it exists or not. A link that a resource declared as an edge to a resource outside Allow is never a [BeyondLink].
+	Beyond bool `json:"beyond"`
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
 	// value is lowered to it.
 	MaxNodes int `json:"maxNodes"`
@@ -371,6 +382,9 @@ type Link struct {
 	To   Instant `json:"to"`
 	// Via is set on a link that keys made, and says what joined the two resources. It is nil on an edge that a resource declared.
 	Via *LinkVia `json:"via"`
+	// Conflict is true on a link that a rule of holders made between two resources that disagree on another exclusive key: see [KeyLinkRule]. It is false, and absent from
+	// the encoding, on every other link.
+	Conflict bool `json:"conflict,omitempty"`
 }
 
 // NeighbourhoodResult is the resources around a root and the links between them.
@@ -381,6 +395,12 @@ type NeighbourhoodResult struct {
 	Links      []Link     `json:"links"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts says, by rule, how many holders the cap on a reference left out ([MaxLinksPerReference]), and the truncation names [CauseFanOut] then. It is empty, and
+	// absent from the encoding, when no reference was cut.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
+	// Beyond are the links that keys made to resources that Allow leaves out, when the query asked for them ([NeighbourhoodQuery.Beyond]): each once, in order, at most
+	// [MaxBeyondLinks], and the truncation names [CauseEdges] when more were left out. It is empty, and absent from the encoding, otherwise.
+	Beyond []BeyondLink `json:"beyond,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`
@@ -603,6 +623,9 @@ type ChangesResult struct {
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// LinkCuts says, by rule, how many holders the cap on a reference left out of the neighbourhoods that scope a read of [ChangesQuery]: see [NeighbourhoodResult.LinkCuts]. It
+	// is absent from the encoding when none was, and for a feed.
+	LinkCuts []LinkCut `json:"linkCuts,omitempty"`
 	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
 	// to" in the package documentation. Empty when the implementation cannot say.
 	Settled Instant `json:"settled,omitempty"`

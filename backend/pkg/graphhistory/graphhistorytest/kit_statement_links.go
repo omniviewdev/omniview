@@ -65,7 +65,7 @@ func wantOneMadeAndOneDeclared(t T, doc document, rule graphhistory.KeyLinkRule)
 		switch {
 		case edge.Via == nil:
 			declared++
-		case *edge.Via == documentVia{Kind: kindID, Value: valueV1, Rule: rule.Name, Strength: string(rule.Strength)}:
+		case *edge.Via == documentVia{Kind: kindID, Value: valueV1, Rule: rule.Name, Strength: string(rule.Strength), With: nil}:
 			made++
 		default:
 			t.Errorf("a relationship that a key made says it was joined by %+v, and not by the key and the rule that made it", *edge.Via)

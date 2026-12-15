@@ -40,6 +40,7 @@ func TestTheNamesThatAreHeldExactAreTheNamesTheHostDecodesTheEnvelopeUnder(t *te
 		EnvelopeEdge:   reflect.TypeOf(statementEdge{}),
 		EnvelopeRef:    reflect.TypeOf(statementRef{}),
 		EnvelopeVia:    reflect.TypeOf(statementVia{}),
+		EnvelopeKey:    reflect.TypeOf(statementKey{}),
 	}
 
 	require.Len(t, decoded, len(readNames), "every object of the envelope has the struct it is decoded into here")

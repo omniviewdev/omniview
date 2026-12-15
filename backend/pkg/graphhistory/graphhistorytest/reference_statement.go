@@ -19,6 +19,9 @@ const defaultStatementRows = 1000
 // envelopeInstantLayout is the canonical form of an instant of the envelope: UTC, with six fractional digits.
 const envelopeInstantLayout = "2006-01-02T15:04:05.000000Z"
 
+// envFanOut is how the meta of an envelope names the bound that cut the holders of a reference.
+const envFanOut = "fan_out"
+
 // The members of the envelope of a statement, as the seam describes it.
 type (
 	envelope struct {
@@ -75,10 +78,15 @@ type (
 		ValidToGap   *string `json:"valid_to_gap,omitempty"`
 	}
 	envVia struct {
-		Kind     string `json:"kind"`
-		Value    string `json:"value"`
-		Rule     string `json:"rule"`
-		Strength string `json:"strength"`
+		Kind     string  `json:"kind"`
+		Value    string  `json:"value"`
+		Rule     string  `json:"rule"`
+		Strength string  `json:"strength"`
+		With     *envKey `json:"with,omitempty"`
+	}
+	envKey struct {
+		Kind  string `json:"kind"`
+		Value string `json:"value"`
 	}
 	envMeta struct {
 		AsOf            string          `json:"as_of"`
@@ -103,16 +111,18 @@ type statementRequest struct {
 	at      int64
 	maxRows int
 	allow   []graphhistory.Population
-	// links says that the relationships of the pattern may be the links that keys make, which cache holds as edges for the one read.
-	links bool
-	cache *linkCache
+	// links says that the relationships of the pattern may be the links that keys make, which cache holds as edges for the one read, and report is where the cap on a
+	// reference tells what it left out.
+	links  bool
+	cache  *linkCache
+	report *linkReport
 	// reads are the nodes of the pattern, which the answer depends on whatever rows it has: the populations that they name are read, and a pattern that no row
 	// matches has read them all the same.
 	reads []pattern
 }
 
 func checkStatement(q *graphhistory.StatementQuery) (statementRequest, error) {
-	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow, links: q.Links, cache: newLinkCache(), reads: nil}
+	request := statementRequest{params: nil, at: 0, maxRows: 0, allow: q.Allow, links: q.Links, cache: newLinkCache(), report: newLinkReport(), reads: nil}
 	if q.Text == "" || len(q.Text) > graphhistory.MaxStatementBytes || !strings.ContainsFunc(q.Text, func(r rune) bool { return r > ' ' }) {
 		return request, invalid("a statement is text of at most 16 KiB")
 	}
@@ -504,7 +514,8 @@ func (r *Reference) relateLocked(rows []row, from graphhistory.Ref, rel *relPatt
 	// A statement crosses the links that keys make only when it is asked to, as every read does, and finds them in the direction they are held in, from the resource that
 	// refers to the one that holds the value.
 	if (request.links || r.is(mutStatementLinksUnasked)) && !r.is(mutStatementLinksIgnored) {
-		for _, e := range r.keyLinksLocked(request.cache, from) {
+		scope := linkScope{at: request.at, allow: request.allow, relationships: relationshipsOf(rel.typ), report: request.report}
+		for _, e := range r.capLinksLocked(scope, from, r.keyLinksLocked(request.cache, from)) {
 			if e.holder == from && rel.direction != directionBackward {
 				consider(e, e.target)
 			} else if e.target == from && rel.direction != directionForward {
@@ -545,6 +556,9 @@ func (r *Reference) answerLocked(parsed *statementText, request *statementReques
 		built.rows = rows
 		rows = r.boundRows(parsed, rows, request, &doc.Meta)
 		built.project(parsed, rows, &doc)
+		if request.report.cause(r) != 0 {
+			doc.Meta.Truncated = append(doc.Meta.Truncated, envFanOut)
+		}
 	}
 	built.finish(&doc)
 	if r.is(mutStatementNoticeNamesEnvironment) {
@@ -827,7 +841,10 @@ func (b *envelopeBuilder) edgeOf(position int, e *edge) envEdge {
 		ValidFromGap: nil, ValidToGap: nil,
 	}
 	if e.via != nil && !r.is(mutStatementLinkNoVia) {
-		out.Via = &envVia{Kind: e.via.Kind, Value: e.via.Value, Rule: e.via.Rule, Strength: string(e.via.Strength)}
+		out.Via = &envVia{Kind: e.via.Kind, Value: e.via.Value, Rule: e.via.Rule, Strength: string(e.via.Strength), With: nil}
+		if with := e.via.With; with != nil {
+			out.Via.With = &envKey{Kind: with.Kind, Value: with.Value}
+		}
 	}
 	marked := !r.is(mutStatementEdgesUnmarked)
 	if marked {
