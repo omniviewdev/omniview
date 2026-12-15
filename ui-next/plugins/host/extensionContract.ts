@@ -1,7 +1,6 @@
-import { decodeExtensionManifest, extensionOfferRole, type ExtensionEdge, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
-import { utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+import { decodeExtensionManifest, extensionOfferRole, PUBLISHED_PROTOCOLS, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
 
-export type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 /** One load of one installed plugin. Only the native inventory adapter constructs these rows; a generation string alone is not evidence of a load. */
@@ -23,7 +22,8 @@ export type ExtensionSource = {
 
 export type DeclaredExtensionPoint = {
   readonly point: string;
-  readonly declaration: ExtensionPoint;
+  /** A plugin's point, with the contract package it is exported from, or one the host declares, whose contract is the catalogue. */
+  readonly declaration: ExtensionPoint | ExtensionHostPoint;
   readonly sourceGeneration: string;
   /** The ID of the owner's declared read; not permission to read. */
   readonly read?: string;
@@ -59,13 +59,25 @@ function pairs(fields: ExtensionFields) {
   return Object.keys(fields).sort().map(name => [name, fields[name]] as const);
 }
 
+// The protocols the host publishes, by id, as the authority holds them: the catalogue is their definition.
+const PUBLISHED: Readonly<Record<string, PublishedProtocol>> = PUBLISHED_PROTOCOLS;
+
+/** What a protocol the host publishes is to the authority. An offer built for it and the point the host declares for it have this one definition. */
+export function publishedProtocolOf(published: PublishedProtocol): Protocol {
+  const optional = [...published.optional].sort();
+  return { key: JSON.stringify([published.id, published.kind, pairs(published.fields), optional, null, null]), fields: published.fields, optional };
+}
+
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
-  // The decoder permits an omitted definition only for the SDK publication and forbids overriding its fields or result.
-  const fields = definition.fields ?? utilizationV1.fields;
+  // The decoder permits an omitted definition only for what the host publishes, and forbids overriding it: the catalogue holds that definition, not the manifest.
+  if (definition.kind === 'item') {
+    return publishedProtocolOf(PUBLISHED[definition.protocol]);
+  }
+
   const optional = [...definition.optional ?? []].sort();
-  const schema = definition.kind === 'section' ? pairs(definition.schema ?? utilizationV1.schema) : null;
+  const schema = definition.kind === 'section' ? pairs(definition.schema) : null;
   const read = definition.kind === 'view' && definition.read ? [definition.read.id, pairs(definition.read.row)] : null;
-  return { key: JSON.stringify([definition.protocol, definition.kind, pairs(fields), optional, schema, read]), fields, optional };
+  return { key: JSON.stringify([definition.protocol, definition.kind, pairs(definition.fields), optional, schema, read]), fields: definition.fields, optional };
 }
 
 /** The offers whose code is the `features` module: sections, information menus and commands. */
@@ -79,7 +91,7 @@ export function viewExports(manifest: ExtensionManifest): string[] {
 }
 
 /** Never opens an asset. The role modules are read, and checked against these names, only when a binding is selected. */
-export async function prepareExtensionSource(source: ExtensionSource): Promise<PreparedSource> {
+export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' | 'generation' | 'manifest'>): Promise<PreparedSource> {
   const manifest = decodeExtensionManifest(source.id, source.manifest);
   freezeManifest(manifest);
   const offers = new Map<string, ExtensionOffer>(manifest.offers.map(offer => [offer.id, offer]));

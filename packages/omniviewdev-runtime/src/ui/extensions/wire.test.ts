@@ -1,12 +1,14 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PLACEMENTS } from './placements.js';
+import { OFFER_ORDER, PLACEMENTS } from './placements.js';
 import { decodeExtensionManifest } from './wire.js';
 
 const locator = { package: '@owner/points', version: '2.0.0-rc.1+build.003', export: 'inspectTab' };
-const published = { kind: 'section', protocol: 'visuals/utilization@1' };
-const factPoint = { ...published, id: 'fact', label: 'Fact', placement: 'overview-section', contract: { ...locator, export: 'fact' } };
-const factOffer = { ...published, id: 'fact', label: 'Fact', requests: ['used'] };
+const factDefinition = { kind: 'section', protocol: 'owner/fact@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } };
+const factPoint = { ...factDefinition, id: 'fact', label: 'Fact', placement: 'overview-section', contract: { ...locator, export: 'fact' } };
+const factOffer = { ...factDefinition, id: 'fact', label: 'Fact', requests: ['used'] };
 const view = {
   kind: 'view', protocol: 'owner/inspect@2', fields: { kind: 'string', count: 'number', tag: 'string' }, optional: ['tag', 'count'],
   read: { id: 'owner/neighbors@1', row: { name: 'string', rank: 'number' } },
@@ -32,6 +34,7 @@ describe('extension manifest decoder', () => {
   it('returns plain wire data, without materializing published shapes, defaults or discovery state', () => {
     const section = { kind: 'section', protocol: 'owner/other@8', fields: { count: 'number' }, schema: { label: 'string', value: 'string' } };
     const emptyView = { kind: 'view', protocol: 'owner/empty@1', fields: {} };
+    const status = { id: 'status', label: 'Status', kind: 'item', protocol: 'host/status-item@1', requests: ['plugin'] };
     const data = {
       points: [
         tab, menuPoint, factPoint,
@@ -46,18 +49,20 @@ describe('extension manifest decoder', () => {
         { ...section, id: 'another', label: 'Inspector', requests: [] },
         { ...open, id: 'info', action: { kind: 'info' } },
         { ...emptyView, id: 'empty', label: 'Inspector', requests: [] },
+        status,
       ],
       bindings: [
         { ...openEdge, offer: 'default', when: [{ field: 'tag', equals: '' }, { field: 'count', equals: 0 }] },
         { ...tabEdge, when: [{ field: 'count', equals: -12.5 }] },
-        { offer: 'fact-1', target: 'owner/fact' }, { offer: 'fact-1', target: 'other/fact' },
+        { offer: 'fact-1', target: 'owner/fact' },
         { offer: 'another', target: 'owner/another' }, { ...openEdge, offer: 'info' }, { offer: 'empty', target: 'owner/empty' },
+        { offer: 'status', target: 'host/status-bar' },
       ],
     };
     const text = JSON.stringify(document(data));
     const decoded = decodeExtensionManifest('owner', text);
     expect(JSON.stringify(decoded)).toBe(text);
-    expect(decoded.points[2]).not.toHaveProperty('fields');
+    expect(decoded.offers[6]).not.toHaveProperty('fields');
   });
 
   it('admits external edges without installing their target or evaluating any code', () => {
@@ -163,12 +168,12 @@ describe('closed wire vocabulary', () => {
     ['unknown read member', { ...tab, read: { ...view.read, dispatch: 'x' } }], ['empty read row', { ...tab, read: { ...view.read, row: {} } }],
     ['read row type', { ...tab, read: { ...view.read, row: { rank: { type: 'number' } } } }], ['foreign read', { ...tab, read: { ...view.read, id: 'other/read@1' } }],
     ['foreign point protocol', { ...tab, protocol: 'other/view@1' }], ['reserved protocol', { ...tab, protocol: 'navigation/view@1' }],
-    ['unknown publication', { ...factPoint, protocol: 'visuals/utilization@2' }], ['published kind', { ...tab, protocol: published.protocol }],
-    ['inline publication', { ...factPoint, fields: { used: 'number', capacity: 'number' } }], ['published optional', { ...factPoint, optional: [] }],
-    ['published schema', { ...factPoint, schema: { label: 'string', value: 'string' } }],
-    ['private section schema', { ...factPoint, protocol: 'owner/fact@1', fields: {} }],
-    ['extra result tag', { ...factPoint, protocol: 'owner/fact@1', fields: {}, schema: { label: 'string', value: 'string', unit: 'string' } }],
-    ['wrong result tag', { ...factPoint, protocol: 'owner/fact@1', fields: {}, schema: { label: 'string', value: 'number' } }],
+    ['protocol of another reserved owner', { ...factPoint, protocol: 'visuals/utilization@1' }], ['a protocol the host publishes', { ...tab, protocol: 'host/status-item@1' }],
+    ['a point of the host', { ...factPoint, kind: 'item', placement: 'status-bar', protocol: 'host/status-item@1' }],
+    ['private section without a schema', { ...factPoint, schema: undefined }],
+    ['extra result tag', { ...factPoint, schema: { label: 'string', value: 'string', unit: 'string' } }],
+    ['wrong result tag', { ...factPoint, schema: { label: 'string', value: 'number' } }],
+    ['private item', { ...factPoint, kind: 'item', placement: 'status-bar' }],
   ] as const)('rejects %s', (_name, bad) => {
     expect(() => decode({ points: [bad] })).toThrow();
   });
@@ -216,7 +221,7 @@ describe('closed wire vocabulary', () => {
     ['new action', { ...open, action: { kind: 'execute' } }], ['mixed info action', { ...open, action: { ...open.action, kind: 'info' } }],
     ['surplus action field', { ...open, action: { ...open.action, params: {} } }], ['qualified destination offer', { ...open, action: { ...open.action, offer: 'owner/inspect' } }],
     ['unqualified destination point', { ...open, action: { ...open.action, point: 'inspect' } }],
-    ['inline published fields', { ...factOffer, fields: {} }], ['published read request', { ...factOffer, requestRead: true }],
+    ['fields that do not hold what is requested', { ...factOffer, fields: {} }], ['read request on a section', { ...factOffer, requestRead: true }],
   ] as const)('refuses %s before checking edges', (_name, bad) => {
     expect(() => decode({ offers: [bad] })).toThrow(/offers\[0\]\./);
   });
@@ -278,8 +283,10 @@ describe('protocol and edge consistency within a source', () => {
 
 describe('declaration budgets', () => {
   it('enforces N and N+1 for each declaration list, independent of bytes and duplicate IDs', () => {
-    const points = Array.from({ length: 1024 }, (_, i) => ({ ...factPoint, id: `p${i}`, contract: { ...locator, package: 'p', version: '0.0.0', export: `p${i}` } }));
-    const offers = Array.from({ length: 1024 }, (_, i) => ({ ...factOffer, id: `o${i}` }));
+    // The smallest declarations there are, so that it is the count and not the bytes that a list of 1,025 breaks.
+    const lean = { kind: 'section', fields: {}, schema: factDefinition.schema };
+    const points = Array.from({ length: 1024 }, (_, i) => ({ ...lean, protocol: 'owner/f@1', id: `p${i}`, label: 'F', placement: 'overview-section', contract: { ...locator, package: 'p', version: '0.0.0', export: `p${i}` } }));
+    const offers = Array.from({ length: 1024 }, (_, i) => ({ ...lean, protocol: 'external/f@1', id: `o${i}`, label: 'F', requests: [] }));
     const bindings = offers.map(({ id }) => ({ offer: id, target: 'external/fact' }));
     expect(decode({ points }).points).toHaveLength(1024);
     expect(decode({ offers, bindings }).bindings).toHaveLength(1024);
@@ -326,7 +333,7 @@ describe('list facts and conditions on every kind of binding', () => {
         { offer: 'card', target: 'owner/tagged', when: on }, { offer: 'act', target: 'owner/actions', when: on },
         { offer: 'tool', target: 'owner/capable', when: [{ field: 'capabilities', includes: 'logs' }] },
         { offer: 'gated', target: 'owner/labelled', when: [...on, { field: 'count', equals: 0 }] },
-        { offer: 'used', target: 'owner/fact', when: [{ field: 'used', equals: 0 }] }, // The published section has no inline fields to read the type from.
+        { offer: 'used', target: 'owner/fact', when: [{ field: 'used', equals: 0 }] },
       ],
     };
     const text = JSON.stringify(document(data));
@@ -375,9 +382,106 @@ describe('optional facts of a section', () => {
     expect(() => decode(bound({ offers: [{ ...card, optional: undefined }] }))).toThrow(/offers\[0\]\.protocol: expected one complete definition per versioned protocol ID/);
     expect(decode(bound({ offers: [{ ...card, optional: ['node', 'restarts'] }] })).offers).toHaveLength(1); // The order of the tuple is no part of the definition.
   });
+});
 
-  it('still refuses optional facts on the published utilization section, whose facts are always known', () => {
-    expect(() => decode({ points: [{ ...factPoint, optional: ['used'] }] })).toThrow(/points\[0\]\.optional: expected this member to be omitted/);
+// What the host publishes is the catalogue's alone: each of these is checked for every point the catalogue gives the host, so that a point added to it is covered without a new test.
+describe('offers at the points the host declares', () => {
+  const hostEntries = Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry);
+  type HostEntry = (typeof hostEntries)[number];
+  const targetOf = (entry: HostEntry) => `host/${entry.hostPoint.id}`;
+  const offerAt = (entry: HostEntry, changes: Record<string, unknown> = {}) => ({ id: 'cost', label: 'Cost', kind: entry.kind, protocol: entry.hostPoint.protocol, requests: Object.keys(entry.facts), ...changes });
+  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...edge }] });
+  const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
+
+  it('has host points to hold these to', () => {
+    expect(hostEntries.length).toBeGreaterThan(0);
+  });
+
+  it.each(hostEntries)('decodes an offer at $placement that requests every fact, has a condition, an order at either end of the range and each action the placement takes, unchanged', (entry) => {
+    const facts = Object.entries(entry.facts);
+    const tag: string | undefined = facts[0]?.[1];
+    const test = facts[0] === undefined ? [] : [{ field: facts[0][0], ...(tag === 'list' ? { includes: 'x' } : { equals: tag === 'number' ? 1 : 'x' }) }];
+    for (const order of [OFFER_ORDER.min, OFFER_ORDER.max, undefined]) {
+      for (const action of [undefined, ...entry.actions.map((kind) => ({ kind }))]) {
+        const data = bindAt(entry, offerAt(entry, { order, action }), test.length === 0 ? {} : { when: test });
+        const text = JSON.stringify(document(data));
+        expect(JSON.stringify(decodeExtensionManifest('peer', text))).toBe(text);
+      }
+    }
+  });
+
+  it.each(hostEntries)('carries nothing the catalogue defines for $placement: the decoded offer has no fields, optional facts, schema or read', (entry) => {
+    const [offer] = decodePeer(bindAt(entry, offerAt(entry))).offers;
+    for (const member of ['fields', 'optional', 'schema', 'read']) {
+      expect(offer).not.toHaveProperty(member);
+    }
+  });
+
+  it.each(hostEntries.flatMap((entry) => ['fields', 'optional', 'schema', 'read'].map((member) => [entry, member] as const)))('refuses a definition of its own on the protocol of $0.placement: %#', (entry, member) => {
+    const own = { fields: {}, optional: [], schema: { label: 'string', value: 'string' }, read: { id: 'peer/read@1', row: { a: 'string' } } }[member];
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { [member]: own })))).toThrow(`Extension manifest ${member} of offer "cost": expected this member to be omitted`);
+  });
+
+  it.each(hostEntries)('refuses a request outside the facts of $placement, and a fact asked for twice', (entry) => {
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { requests: ['absent'] })))).toThrow('Extension manifest requests of offer "cost": expected distinct keys declared in fields');
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { requests: ['a', 'a'].map(() => Object.keys(entry.facts)[0]) })))).toThrow('Extension manifest requests of offer "cost"');
+  });
+
+  it.each(hostEntries.flatMap((entry) => [OFFER_ORDER.min - 1, OFFER_ORDER.max + 1, 1.5, '10', null, [], {}].map((order) => [entry, order] as const)))('refuses the order %#, which is not a whole number of the catalogue\'s range, at $0.placement', (entry, order) => {
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { order })))).toThrow(`Extension manifest order of offer "cost": expected a whole number from ${OFFER_ORDER.min} to ${OFFER_ORDER.max}`);
+  });
+
+  it.each(hostEntries)('refuses an action that $placement does not take, whatever its shape', (entry) => {
+    const actions = [{ kind: 'info' }, { kind: 'openView', point: 'peer/tabs', offer: 'view' }, { kind: 'command' }, { kind: 'action', id: 'restart' }];
+    for (const action of actions.filter(({ kind }) => !(entry.actions as readonly string[]).includes(kind))) {
+      expect(() => decodePeer(bindAt(entry, offerAt(entry, { action })))).toThrow('Extension manifest action of offer "cost": expected a kind that');
+    }
+  });
+
+  it.each(hostEntries)('refuses an action that is not one: $placement', (entry) => {
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { action: { kind: 'execute' } })))).toThrow(/action\.kind: expected info, openView, command or action/);
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { action: null })))).toThrow(/action: expected an object/);
+  });
+
+  it.each(hostEntries.flatMap((entry) => ['absent/point', 'host/absent', 'owner/fact', `${targetOf(entry)}/x`].concat(hostEntries.filter((other) => other !== entry).map(targetOf)).map((target) => [entry, target] as const)))('refuses the protocol of $0.placement at any point but its own: %#', (entry, target) => {
+    expect(() => decodePeer({ ...bindAt(entry, offerAt(entry)), bindings: [{ offer: 'cost', target }] })).toThrow(/target of the binding of offer "cost"/);
+  });
+
+  it.each(hostEntries)('refuses the same offer bound twice to $placement', (entry) => {
+    const bound = bindAt(entry, offerAt(entry));
+    expect(() => decodePeer({ ...bound, bindings: [...bound.bindings, { ...bound.bindings[0], when: [] }] })).toThrow(`Extension manifest binding of offer "cost" to ${targetOf(entry)}: expected a unique (target, offer) pair`);
+  });
+
+  it.each(hostEntries)('refuses a condition at $placement on a fact the offer does not request', (entry) => {
+    const [fact] = Object.keys(entry.facts);
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { requests: [] }), { when: [{ field: fact, equals: 'x' }] }))).toThrow(/condition 1 of offer "cost"/);
+  });
+
+  it.each(hostEntries)('refuses a protocol of the host that it does not publish and a kind that is not $placement\'s', (entry) => {
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { protocol: entry.hostPoint.protocol.replace(/@\d+$/, '@9') })))).toThrow('Extension manifest protocol of offer "cost"');
+    expect(() => decodePeer(bindAt(entry, offerAt(entry, { kind: 'menu', action: { kind: 'info' } })))).toThrow(`Extension manifest kind of offer "cost": expected ${entry.kind}, the kind of ${entry.hostPoint.protocol}`);
+  });
+
+  it('refuses an offer a plugin defines, of any kind, at a point of the host, and an order or a definition of the host that it makes its own', () => {
+    const [entry] = hostEntries;
+    const own = { id: 'cost', label: 'Cost', protocol: 'peer/mine@1', requests: [] };
+    const where = { target: targetOf(entry as HostEntry) };
+    for (const offer of [
+      { ...own, kind: 'menu', fields: {}, action: { kind: 'info' } }, { ...own, kind: 'view', fields: {} }, { ...own, kind: 'section', fields: {}, schema: { label: 'string', value: 'string' } },
+    ]) {
+      expect(() => decodePeer({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', ...where }] })).toThrow(`Extension manifest target of the binding of offer "cost": expected a point of peer, the owner of its protocol`);
+    }
+
+    const section = { ...own, kind: 'section', fields: {}, schema: { label: 'string', value: 'string' }, order: 5 };
+    expect(() => decodePeer({ id: 'peer', offers: [section], bindings: [{ offer: 'cost', target: 'peer/other' }] })).toThrow('Extension manifest order of offer "cost": expected this member to be omitted');
+    expect(() => decodePeer({ id: 'peer', offers: [{ ...own, kind: 'item', fields: {} }], bindings: [{ offer: 'cost', ...where }] })).toThrow(/offers\[0\]\.kind: expected one of section, menu, view/);
+  });
+
+  it.each(hostEntries)('refuses a plugin that declares a point or a protocol of the host: $placement', (entry) => {
+    const point = { id: 'bar', label: 'Bar', kind: entry.kind, protocol: entry.hostPoint.protocol, placement: entry.placement, contract: locator };
+    expect(() => decodePeer({ id: 'peer', points: [point] })).toThrow('Extension manifest protocol of point "bar"');
+    expect(() => decodePeer({ id: 'peer', points: [{ ...tab, id: 'bar', protocol: 'host/mine@1' }] })).toThrow('Extension manifest protocol of point "bar"');
+    expect(() => decodePeer({ id: 'peer', offers: [{ ...inspect, protocol: 'host/mine@1' }], bindings: [{ offer: 'inspect', target: 'host/status-bar' }] })).toThrow('Extension manifest protocol of offer "inspect"');
   });
 });
 
@@ -447,5 +551,19 @@ describe('where the catalogue lets a point declare a read', () => {
 
   it.each(viewPlacements)('decodes the same point at $placement when it declares no read', ({ placement }) => {
     expect(decode({ points: [{ ...tab, placement, read: undefined }] }).points[0]?.placement).toBe(placement);
+  });
+});
+
+// The cases of `hostBindings.cases.json` are Go's as well (`backend/pkg/plugin/extplace/hostbindings_test.go`): a manifest that one language refuses and the other admits is a manifest that the host publishes and the window then refuses, or the other way round.
+describe('the cases of host bindings that both languages decide alike', () => {
+  const cases = JSON.parse(readFileSync(path.join(import.meta.dirname, 'hostBindings.cases.json'), 'utf8')) as ReadonlyArray<{ readonly name: string; readonly manifest: { readonly id: string }; readonly refused?: string }>;
+
+  it.each(cases)('$name', ({ manifest, refused }) => {
+    const text = JSON.stringify(manifest);
+    if (refused === undefined) {
+      expect(JSON.stringify(decodeExtensionManifest(manifest.id, text))).toBe(text);
+    } else {
+      expect(() => decodeExtensionManifest(manifest.id, text)).toThrow(`Extension manifest ${refused}: expected `);
+    }
   });
 });

@@ -201,7 +201,7 @@ describe('what a person hid', () => {
     watched.mockClear();
     a.setArrangement(place, arrange(['bbb/y2'], [first.offer]));
     expect(shown(a, token)).not.toContain(first.offer);
-    expect(a.catalogue().points[0].entries.find(entry => entry.offer === first.offer)).toMatchObject({ state: 'active', sentence: '' });
+    expect(a.catalogue().points.find((point) => point.owner !== 'host')!.entries.find(entry => entry.offer === first.offer)).toMatchObject({ state: 'active', sentence: '' });
     a.setArrangement(place, undefined);
     expect(a.eligible(token)[0]).toBe(first);
     expect(a.beginDemand(token, first)).toBeDefined();
@@ -284,7 +284,7 @@ describe('what a placement lists and what it lets begin', () => {
   it('is told the same by the catalogue whatever a person arranged: the catalogue is made for no one place, in the host\'s order', async () => {
     const { a, token } = await placed(contributor('peer', ['x0', 'x1', 'x2', 'x3']));
     const catalogue = a.catalogue();
-    const entries = () => a.catalogue().points[0].entries.map(entry => [entry.offer, entry.state, entry.sentence]);
+    const entries = () => a.catalogue().points.find((point) => point.owner !== 'host')!.entries.map(entry => [entry.offer, entry.state, entry.sentence]);
     const before = entries();
     expect(before.map(([name, state]) => [name, state])).toEqual([['peer/x0', 'active'], ['peer/x1', 'active'], ['peer/x2', 'active'], ['peer/x3', 'over']]);
     a.setArrangement(place, arrange(['peer/x3'], ['peer/x0']));
@@ -296,8 +296,9 @@ describe('what a placement lists and what it lets begin', () => {
 });
 
 describe('what the catalogue lets a person arrange', () => {
-  type Entry = (typeof PLACEMENTS)[Placement];
-  const entries: readonly Entry[] = Object.values(PLACEMENTS);
+  // The placements of the plugins; the points the host declares have no owner to declare them, and are held to the same rules in extensionAuthority.host.test.ts.
+  type Entry = Exclude<(typeof PLACEMENTS)[Placement], { readonly hostPoint: unknown }>;
+  const entries = Object.values(PLACEMENTS).filter((entry): entry is Entry => !('hostPoint' in entry));
 
   /** The owner's point at a placement and a contributor's offer to it, in the smallest shape of the kind the placement takes. A kind that has no shape here fails tsc. */
   function shapeOf(entry: Entry): { readonly point: Record<string, unknown>; readonly offer: Record<string, unknown> } {
@@ -346,7 +347,7 @@ describe('what the catalogue lets a person arrange', () => {
     const { a, here } = await authorityAt(entry);
     const token = a.setPlacement({}, here())!;
     const free = a.setPlacement({}, here({ place: undefined }))!;
-    const catalogue = () => a.catalogue().points[0].entries.map(row => row.offer);
+    const catalogue = () => a.catalogue().points.find((point) => point.owner !== 'host')!.entries.map(row => row.offer);
     // The offers that a demand can begin for, which the host lists in its own order: what is asked is whether they are the offers that are shown.
     const begun = () => a.point('owner/where').filter(binding => {
       const demand = a.beginDemand(token, binding);

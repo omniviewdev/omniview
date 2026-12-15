@@ -11,6 +11,8 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   'overview-section': 'Overview section',
   'context-menu': 'Menu',
   sidebar: 'Sidebar view',
+  'status-bar': 'Status bar item',
+  'top-bar': 'Top bar item',
 };
 
 /** What a point accepts: the host's closed set of kinds. */
@@ -18,6 +20,7 @@ export const KIND_WORD: Readonly<Record<PointKind, string>> = {
   section: 'Section',
   view: 'View',
   menu: 'Menu item',
+  item: 'Item',
 };
 
 /** The state of an extension, in a word. */

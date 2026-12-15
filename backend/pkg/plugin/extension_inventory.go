@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/extplace"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -55,13 +56,17 @@ type extensionInstall struct {
 	readsOnce sync.Once
 	reads     map[string]declaredRead // local point ID -> declared read; decoded once per generation
 	readsErr  error
+
+	// The rules of the points the host declares, applied to the manifest this load pinned. The pin is one manifest for the life of the load, so they are applied once.
+	bindingsOnce sync.Once
+	bindingsErr  error
 }
 
 func newExtensionInstall(id string, machine *lifecycle.PluginStateMachine, snapshot *devExtension, devSource string) *extensionInstall {
 	life, cancel := context.WithCancel(context.Background())
 	return &extensionInstall{
 		id: id, machine: machine, generation: rand.Text(), life: life, cancel: cancel, snapshot: snapshot, devSource: devSource,
-		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, readsOnce: sync.Once{}, reads: nil, readsErr: nil,
+		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, readsOnce: sync.Once{}, reads: nil, readsErr: nil, bindingsOnce: sync.Once{}, bindingsErr: nil,
 	}
 }
 
@@ -83,7 +88,7 @@ func extensionSegment(id string) bool {
 
 // extensionOwnerID reports whether an ID can name an extension source: a segment that is none of the identities the host reserves.
 func extensionOwnerID(id string) bool {
-	return id != "host" && id != "visuals" && id != "navigation" && extensionSegment(id)
+	return !extplace.ReservedOwner(id) && extensionSegment(id)
 }
 
 // publishesExtensions reports whether a plugin can have extension points and offers: a user-installed plugin with a UI
@@ -264,12 +269,18 @@ func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
 	info.Extension = s.extensionSource(data, err)
 }
 
-// extensionSource is the source of a load from what reading its manifest answered.
+// extensionSource is the source of a load from what reading its manifest answered. A manifest that offers to the points the host declares against the rules of the
+// catalogue is published as its sentence, after its digest is pinned as any other is: the window refuses the source with it and does not decode the manifest.
 func (s *extensionInstall) extensionSource(manifest []byte, err error) *plugintypes.ExtensionSource {
 	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
 	switch {
 	case err == nil && s.pinManifest(sha256.Sum256(manifest)):
-		source.Manifest = string(manifest)
+		s.bindingsOnce.Do(func() { s.bindingsErr = extplace.CheckHostBindings(manifest) })
+		if s.bindingsErr != nil {
+			source.Error = s.bindingsErr.Error()
+		} else {
+			source.Manifest = string(manifest)
+		}
 	case err == nil:
 		source.Error = "extensions.v1.json changed. Reload the plugin to publish it."
 	case errors.Is(err, errExtensionTooLarge):

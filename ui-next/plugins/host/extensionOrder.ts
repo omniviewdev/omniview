@@ -1,3 +1,5 @@
+import { OFFER_ORDER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v1';
+
 // The order of what contributors offer at one place, and what a person did to it. The authority counts every cap in this order (`extensionAuthority.ts`: what a placement lists, what a demand may begin, what the catalogue says of a crowd), so that none of them can disagree about
 // which offer comes first.
 
@@ -7,8 +9,14 @@ export type Arrangement = { readonly order: readonly string[]; readonly hidden: 
 /** An arrangement as the authority holds it: copied, each ID once, with the place of each ordered ID. */
 export type Arranged = Arrangement & { readonly rank: ReadonlyMap<string, number> };
 
-/** The host's order of offers: ascending by qualified ID in UTF-16 units, as the default `sort()` does. Never by label, locale, install order or completion time. */
-export const hostOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** What an offer gives of its place among the others: its qualified ID and its `order` hint. */
+export type Ranked = { readonly id: string; readonly hint: number };
+
+/** The hint of an offer: the one it gives, within the range the catalogue gives (`OFFER_ORDER`), and the default of the range for an offer that gives none. Only an offer at a point the host declares gives one. */
+export const hintOf = (offer: ExtensionOffer): number => (offer.kind === 'item' ? offer.order ?? OFFER_ORDER.default : OFFER_ORDER.default);
+
+/** The host's order of offers: ascending by their hint, and by qualified ID in UTF-16 units where hints are equal, as the default `sort()` does. Never by label, locale, install order or completion time. */
+export const hostOrder = (a: Ranked, b: Ranked): number => a.hint - b.hint || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** What a person arranged, as the authority holds it. An arrangement that orders and hides nothing is none. */
 export function arranged(next: Arrangement | undefined): Arranged | undefined {

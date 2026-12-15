@@ -47,7 +47,7 @@ function pack(base: string, root: string, name: string): void {
   execFileSync('tar', ['-xzf', path.join(base, packed[0].filename), '-C', target, '--strip-components=1']);
 }
 
-const declarations = (legacy: Legacy) => `import { defineRead, defineProtocol, definePoint, utilizationV1 } from '${SDK}';
+const declarations = (legacy: Legacy) => `import { defineRead, defineProtocol, definePoint } from '${SDK}';
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
 export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
@@ -57,7 +57,8 @@ export const side = definePoint('${OWNER}', 'sidebar', defineProtocol('${OWNER}/
 const related = defineRead('${OWNER}/edges@1', {row: {name: 'string'}});
 export const tab = definePoint('${OWNER}', 'tabs', defineProtocol('${OWNER}/details@1', {kind: 'view', ...workload, read: related}), {
   label: 'Detail tabs', placement: 'detail-tab' });
-export const cpu = definePoint('${OWNER}', 'cpu', utilizationV1, {label: 'CPU', placement: 'overview-section'});
+export const cpu = definePoint('${OWNER}', 'cpu', defineProtocol('${OWNER}/cpu@1', { kind: 'section',
+  fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }), {label: 'CPU', placement: 'overview-section'});
 export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}/legacy@1', { kind: 'section',
   fields: { used: 'number'${legacy === 'widened' ? ", unit: 'string'" : ''} }, schema: { label: 'string', value: 'string' } }), {
   label: 'Legacy', placement: 'overview-section' });
@@ -97,7 +98,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
   rmSync(publisher, { recursive: true });
 }
 
-export const peerDescriptor = `import { definePlugin, defineOffer, defineMenuOffer, defineViewOffer } from '${SDK}';
+export const peerDescriptor = `import { definePlugin, defineOffer, defineItemOffer, defineMenuOffer, defineViewOffer, hostPoints } from '${SDK}';
 import { cpu, details, legacy, terminal as menu, sidebar, where } from '${POINTS}';
 const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}] as const;
 const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
@@ -120,9 +121,12 @@ const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'k
 const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
 const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
 const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare}});`;
+// An item for each point the host declares: the status bar's applies wherever the window is, shows information when it is chosen and comes before the others; the top bar's asks for the plugin of the tab and has the order of an offer that gives none.
+const pulse = defineItemOffer(hostPoints.statusBar, {label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}});
+const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin']});
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts}});`;
 export const features = `import type plugin from './extension.js';
-import type {CommandContextV1, OfferInput, OfferResult} from '${SDK}';
+import type {CommandContextV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
 import { build, format } from './private.js';
 Reflect.set(globalThis, '__packagerEvaluated', true);
@@ -150,7 +154,10 @@ export async function purge(input: OfferInput<Offers['purge']>): OfferResult<Off
   Reflect.set(globalThis, '__purgeSeen', Number(Reflect.get(globalThis, '__purgeSeen') ?? 0) + 1); // A check reads that a command whose question was not confirmed never began.
   const own = await listConnections({});
   return {ok: true, message: \`Purged \${input.manager ?? 'nothing'}: \${String(own.length)} connection stays with its own backend\`};
-}`;
+}
+// An item watches: it says its value when it has one and stops when it is told to, and the host draws the answer, so the answers are the data of the bars and nothing else.
+export const pulse: ItemWatchV1<Offers['pulse']> = (input, emit) => { emit({text: \`Peer \${input.plugin ?? 'none'} (\${build})\`, tip: 'The conformance pair', tone: 'info'}); };
+export const alerts: ItemWatchV1<Offers['alerts']> = (_input, emit) => { emit({icon: 'bell', tip: 'Peer alerts', count: 2}); };`;
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
 import { useConnectionReadiness, useConnections } from '${RUNTIME}';

@@ -5,16 +5,39 @@ import { describe, expect, it } from 'vitest';
 import * as sdk from './v1.js';
 
 describe('@omniviewdev/runtime/ui/extensions/v1', () => {
-  it('exports only literal author builders, the publication and the outlet presenters', () => {
+  it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
-      'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineRead', 'defineViewOffer',
-      'menuOutlet', 'outlet', 'tabOutlet', 'utilizationV1',
+      'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineRead', 'defineViewOffer',
+      'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet',
     ]);
-    expect(sdk.utilizationV1).toEqual({
-      id: 'visuals/utilization@1', published: true, kind: 'section',
-      fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' },
+  });
+
+  it('declares one reference for each point of the host, with the protocol the catalogue publishes for it', () => {
+    expect(sdk.hostPoints).toEqual({
+      statusBar: {
+        owner: 'host', id: 'status-bar', label: 'Status bar', placement: 'status-bar',
+        protocol: { id: 'host/status-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
+      },
+      topBar: {
+        owner: 'host', id: 'top-bar', label: 'Top bar', placement: 'top-bar',
+        protocol: { id: 'host/top-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
+      },
     });
-    for (const value of [sdk.utilizationV1, sdk.utilizationV1.fields, sdk.utilizationV1.schema]) expect(Object.isFrozen(value)).toBe(true);
+    for (const point of Object.values(sdk.hostPoints)) {
+      expect([point, point.protocol, point.protocol.fields, point.protocol.optional].every(Object.isFrozen)).toBe(true);
+    }
+  });
+
+  it('binds an item offer to its host point alone, with the condition on that one binding and the rest of its options as written', () => {
+    const when = [{ field: 'plugin', equals: 'aws' }] as const;
+    const narrowed = sdk.defineItemOffer(sdk.hostPoints.statusBar, { label: 'Cost', requests: ['plugin'], when, order: 10, action: { kind: 'info' } });
+    expect(narrowed).toEqual({
+      protocol: sdk.hostPoints.statusBar.protocol, targets: [{ point: sdk.hostPoints.statusBar, when }], label: 'Cost', requests: ['plugin'], order: 10, action: { kind: 'info' },
+    });
+    expect(Object.keys(narrowed)).not.toContain('when');
+    expect(sdk.defineItemOffer(sdk.hostPoints.topBar, { label: 'Alerts', requests: [] })).toEqual({
+      protocol: sdk.hostPoints.topBar.protocol, targets: [sdk.hostPoints.topBar], label: 'Alerts', requests: [],
+    });
   });
 
   it('preserves read, protocol, point, offer and descriptor data without registering anything', () => {
@@ -41,7 +64,9 @@ describe('@omniviewdev/runtime/ui/extensions/v1', () => {
     const actions = sdk.definePoint('owner', 'actions', sdk.defineProtocol('owner/menu@1', { kind: 'menu', fields, optional: ['count'] }), {
       label: 'Actions', placement: 'context-menu',
     });
-    const section = sdk.definePoint('owner', 'usage', sdk.utilizationV1, { label: 'Usage', placement: 'overview-section' });
+    const section = sdk.definePoint('owner', 'usage', sdk.defineProtocol('owner/usage@1', { kind: 'section', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }), {
+      label: 'Usage', placement: 'overview-section',
+    });
     const usage = { used: 0, capacity: 1 };
     expect(sdk.outlet(section, usage)).toEqual({ point: 'usage', context: usage });
     for (const [placed, id] of [[sdk.tabOutlet(tabs, context), 'tabs'], [sdk.menuOutlet(actions, context), 'actions']] as const) {

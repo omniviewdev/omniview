@@ -1,5 +1,7 @@
 {
   "schemaVersion": 1,
+  "reservedOwners": ["host", "visuals", "navigation"],
+  "offerOrder": { "min": 0, "max": 100, "default": 50 },
   "placements": [
     {
       "placement": "overview-section",
@@ -44,6 +46,53 @@
       "load": "chosen",
       "orderable": false,
       "hideable": false
+    },
+    {
+      "placement": "status-bar",
+      "kind": "item",
+      "hostPoint": { "id": "status-bar", "protocol": "host/status-item@1" },
+      "facts": { "plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string" },
+      "optional": ["plugin", "connection", "resourceType", "resourceKey"],
+      "result": {
+        "name": "ItemV1",
+        "members": {
+          "text": { "type": "text", "max": 48 },
+          "icon": { "vocabulary": "icon", "optional": true },
+          "tone": { "vocabulary": "tone", "optional": true },
+          "tip": { "type": "text", "max": 256, "optional": true },
+          "busy": { "type": "flag", "optional": true }
+        }
+      },
+      "actions": ["info"],
+      "read": false,
+      "scoped": false,
+      "caps": { "surface": 8, "contributor": 2, "edgeWindow": 32 },
+      "load": "idle-after-paint",
+      "orderable": true,
+      "hideable": true
+    },
+    {
+      "placement": "top-bar",
+      "kind": "item",
+      "hostPoint": { "id": "top-bar", "protocol": "host/top-item@1" },
+      "facts": { "plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string" },
+      "optional": ["plugin", "connection", "resourceType", "resourceKey"],
+      "result": {
+        "name": "TopItemV1",
+        "members": {
+          "icon": { "vocabulary": "icon" },
+          "tip": { "type": "text", "max": 256 },
+          "tone": { "vocabulary": "tone", "optional": true },
+          "count": { "type": "whole", "min": 0, "max": 99, "optional": true }
+        }
+      },
+      "actions": ["info"],
+      "read": false,
+      "scoped": false,
+      "caps": { "surface": 4, "contributor": 1, "edgeWindow": 32 },
+      "load": "idle-after-paint",
+      "orderable": true,
+      "hideable": true
     }
   ]
 }

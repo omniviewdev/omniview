@@ -1,6 +1,6 @@
-import { decodeExtensionManifest, extensionOfferRole } from '@omniviewdev/runtime/internal/extensions-v1';
-import { utilizationV1 } from '@omniviewdev/runtime/ui/extensions/v1';
-import { closed, equal, fail, list, object, text, type Data, type DataObject, type Role } from './data';
+import { decodeExtensionManifest, extensionOfferRole, publishedProtocol } from '@omniviewdev/runtime/internal/extensions-v1';
+import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v1';
+import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
 import type { StaticGraph } from './static';
 
 /** Shared consts form a DAG. Stop an oversized expansion before JSON.stringify materializes it.
@@ -29,7 +29,9 @@ function protocol(value: Data): DataObject {
   closed(p, 'protocol', ['id', 'kind', 'published', 'fields', 'schema', 'optional', 'read']);
   const { id, kind, published, ...definition } = p;
   if (published === true) {
-    if (!equal(p, utilizationV1)) {
+    // What the host publishes is the catalogue's: the data must be the SDK's own, and the wire form is its id and kind, since the host holds the definition.
+    const known = typeof id === 'string' ? publishedProtocol(id) : undefined;
+    if (known === undefined || !equal(p, sdkData(known))) {
       fail('protocol: unknown SDK publication');
     }
 
@@ -49,6 +51,16 @@ function protocol(value: Data): DataObject {
 
 function comparable(p: DataObject): DataObject {
   return Array.isArray(p.optional) ? { ...p, optional: [...p.optional].sort() } : p;
+}
+
+/** The builder of the offers of each kind of protocol. */
+const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
+
+/** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
+function hostPointRef(p: DataObject): { ref: string; shape: DataObject } | undefined {
+  return Object.values(hostPoints).some(known => equal(p, sdkData(known)))
+    ? { ref: `${text(p.owner, 'point.owner')}/${text(p.id, 'point.id')}`, shape: protocol(p.protocol) }
+    : undefined;
 }
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
@@ -91,6 +103,11 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     return { ref, wire, shape };
   }
 
+  /** The point an offer is bound to: one the host declares, or one of a contract package. */
+  function reference(value: Data): { ref: string; shape: DataObject } {
+    return hostPointRef(object(value, 'point')) ?? point(value);
+  }
+
   for (const imported of graph.importedPoints) {
     point(imported);
   }
@@ -110,12 +127,12 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     const offer = object(value, 'offer');
     const shape = protocol(offer.protocol);
     const { targets, protocol: _protocol, action, ...options } = offer;
-    const expected = shape.kind === 'section' ? 'defineOffer' : shape.kind === 'view' ? 'defineViewOffer' : 'defineMenuOffer';
-    if (graph.built.get(offer) !== expected) {
-      fail(`offer: expected ${expected} for this protocol`);
+    const expected = typeof shape.kind === 'string' ? BUILDERS[shape.kind] : undefined;
+    if (expected === undefined || graph.built.get(offer) !== expected) {
+      fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'requestRead', 'action']);
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'requestRead', 'action', 'order']);
     const wire: DataObject = { id, ...options, ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
@@ -141,7 +158,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
         }
       }
 
-      const p = point(wrapper ? target.point : target);
+      const p = reference(wrapper ? target.point : target);
       if (!equal(comparable(p.shape), comparable(shape))) {
         fail('target.protocol must match the complete offer protocol');
       }

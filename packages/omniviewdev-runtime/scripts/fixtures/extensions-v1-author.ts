@@ -1,8 +1,8 @@
 // Type-check only. These local values exercise the SDK's declarations, not the packager's package-provenance checks.
 import {
-  defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer,
-  menuOutlet, outlet, tabOutlet, utilizationV1,
-  type CommandContextV1, type CommandResultV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type ViewProps,
+  defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineRead, defineViewOffer, hostPoints,
+  menuOutlet, outlet, tabOutlet,
+  type CommandContextV1, type CommandResultV1, type ItemV1, type ItemWatchV1, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
 } from '../../src/ui/extensions/v1.js';
 import type { PLACEMENTS, PlacementOf } from '../../src/ui/extensions/placements.js';
 
@@ -20,7 +20,9 @@ const read = defineRead('owner/neighbors@1', { row: { name: 'string', weight: 'n
 const neighbors = definePoint('owner', 'neighbors', defineProtocol('owner/neighbors@1', { kind: 'view', fields: {}, read }), {
   placement: 'detail-tab', label: 'Neighbors',
 });
-const section = definePoint('owner', 'usage', utilizationV1, { placement: 'overview-section', label: 'Usage' });
+const section = definePoint('owner', 'usage', defineProtocol('owner/usage@1', { kind: 'section', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' } }), {
+  placement: 'overview-section', label: 'Usage',
+});
 const privateFact = defineProtocol('owner/fact@1', { kind: 'section', fields: { name: 'string' }, schema: { label: 'string', value: 'string' } });
 const privateSection = definePoint('owner', 'fact', privateFact, { placement: 'overview-section', label: 'Fact' });
 // Facts that are lists of strings, on every kind of point: a tab, a menu, a section and a sidebar, which may publish facts but never a read.
@@ -60,7 +62,12 @@ const backendAction = { kind: 'action', id: 'cache/restart' } as const satisfies
 const restart = defineMenuOffer(menu.protocol, { ...menuOpts, action: backendAction });
 const usage = defineOffer(section.protocol, { label: 'Usage', requests: ['used', 'capacity'], targets: [section] });
 const fact = defineOffer(privateFact, { label: 'Fact', requests: ['name'], targets: [privateSection] });
-const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact } });
+// An item is offered to a point the host declares: the point gives the protocol and the one binding, `when` narrows it, and the action is one the placement takes.
+const costItem = defineItemOffer(hostPoints.statusBar, {
+  label: 'Cost', requests: ['plugin', 'connection'], when: [{ field: 'plugin', equals: 'aws' }], order: 20, action: { kind: 'info' },
+});
+const alertItem = defineItemOffer(hostPoints.topBar, { label: 'Alerts', requests: [] });
+const plugin = definePlugin({ id: 'peer', offers: { 'open-tool': tool, inspected, related, withoutRead, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem } });
 // A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
 const onTag = { field: 'tags', includes: 'on' } as const;
 const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
@@ -105,6 +112,14 @@ export type ContractChecks = [
   Assert<Same<OfferInput<typeof measuring.offers.node>, { readonly name?: string; readonly node?: string }>>,
   Assert<Same<OfferInput<typeof gated.offers.gatedTab>, { readonly tags?: readonly string[] }>>,
   Assert<Same<ViewProps<typeof gated.offers.gatedTool>['input'], { readonly capabilities?: readonly string[] }>>,
+  Assert<Same<OfferInput<Peer['cost-item']>, { readonly plugin?: string; readonly connection?: string }>>,
+  Assert<Same<OfferInput<Peer['alert-item']>, {}>>,
+  Assert<Same<Parameters<ItemWatchV1<Peer['cost-item']>>[1], (value: ItemV1 | undefined) => void>>,
+  Assert<Same<Parameters<ItemWatchV1<Peer['alert-item']>>[1], (value: TopItemV1 | undefined) => void>>,
+  Assert<Same<Peer['cost-item']['targets'][0]['point'], typeof hostPoints.statusBar>>,
+  Assert<Same<Peer['cost-item']['targets'][0]['when'][0], { readonly field: 'plugin'; readonly equals: 'aws' }>>,
+  Assert<Same<Peer['alert-item']['targets'], readonly [typeof hostPoints.topBar]>>,
+  Assert<Same<Peer['cost-item']['protocol'], typeof hostPoints.statusBar.protocol>>,
 ];
 
 // Whether the protocol of a point may declare a read is the catalogue's to say, placement by placement (`read`): the builder takes a point whose protocol declares one at exactly the view placements that have it, whichever they are.
@@ -122,6 +137,14 @@ export const runCommand = async (input: OfferInput<Peer['run']>, context: Comman
   return { ok: true };
 };
 export const wipeCommand = async (): OfferResult<Peer['wipe']> => ({ ok: true, message: 'Wiped.' });
+// The feature of an item watches: it emits its value when that changes, and nothing to hide the item. What it may emit is the point's result.
+export const costWatch: ItemWatchV1<Peer['cost-item']> = (input, emit) => {
+  emit({ text: input.plugin ?? 'Unknown', icon: 'cloud', tone: 'info', tip: 'The month so far.', busy: false });
+  emit(undefined);
+};
+export const alertWatch: ItemWatchV1<Peer['alert-item']> = (_input, emit) => {
+  emit({ icon: 'bell', tip: 'Alerts', count: 3 });
+};
 export function presentation({ related: answer }: ViewProps<Peer['related']>) {
   if (answer.state === 'ready') return answer.rows.map((row) => row.name);
   // @ts-expect-error Data is absent while unavailable, loading or failed.
@@ -160,6 +183,35 @@ export function erased(point: PointRef) {
   // @ts-expect-error A widened point cannot establish a detail outlet contract.
   return tabOutlet(point, {});
 }
+
+// @ts-expect-error A status item answers a text; an icon alone is a top item's answer.
+export const wrongResult: ItemWatchV1<Peer['cost-item']> = (_input, emit) => { emit({ icon: 'bell', tip: 'Alerts' }); };
+// @ts-expect-error A top item has an icon and a tip, and no text.
+export const missingTip: ItemWatchV1<Peer['alert-item']> = (_input, emit) => { emit({ icon: 'bell' }); };
+// @ts-expect-error A feature that asks the status bar for a fact it was not given as required does not compile.
+export const needsPlugin: ItemWatchV1<Peer['cost-item']> = (input: { plugin: string }, emit) => { emit({ text: input.plugin }); };
+// @ts-expect-error An item is offered to a point the host declares, not to a point a plugin declares.
+defineItemOffer(menu, { label: 'Item', requests: [] });
+// @ts-expect-error A request cannot widen the facts the host point supplies.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['uid'] });
+// @ts-expect-error A fact is requested once.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin', 'plugin'] });
+// @ts-expect-error A condition can only test a fact the offer requests.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'connection', equals: 'west' }] });
+// @ts-expect-error A string fact is tested with equals, never with includes.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'plugin', includes: 'aws' }] });
+// @ts-expect-error The status bar takes the actions the catalogue lists for it, and a command is not one.
+defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'command' } });
+// @ts-expect-error The order hint is a number.
+defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], order: 'first' });
+// @ts-expect-error An item offer has no targets of its own: the host point is its target.
+defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], targets: [hostPoints.statusBar] });
+// @ts-expect-error A protocol of kind item is the host's: a plugin cannot define one.
+defineProtocol('owner/item@1', { kind: 'item', fields: {} });
+// @ts-expect-error A plugin cannot declare a point with a protocol the host publishes.
+definePoint('owner', 'bar', hostPoints.statusBar.protocol, { placement: 'status-bar', label: 'Bar' });
+// @ts-expect-error A descriptor cannot claim a point of the host.
+definePlugin({ id: 'peer', points: [hostPoints.statusBar] });
 
 const extraDefinition = { kind: 'menu', fields: {}, hint: 'overview' } as const;
 // @ts-expect-error Definitions are closed even through a variable.

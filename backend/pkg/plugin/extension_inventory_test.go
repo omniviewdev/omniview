@@ -309,6 +309,37 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.Len(t, exact.Extension.Manifest, extensionManifestLimit)
 }
 
+// A manifest that offers to the points the host declares against the rules of the catalogue is published as the sentence that says so, as one that is too large is: the
+// window refuses the source with it and decodes nothing. The digest it pinned stays pinned, so other bytes under the same load are no manifest either.
+func TestAManifestThatOffersWronglyToTheHostIsPublishedAsItsSentence(t *testing.T) {
+	pm := newTestManager(t)
+	item := func(id, more string) string {
+		return `{"schemaVersion":1,"id":"` + id + `","points":[],"offers":[{"id":"cost","kind":"item","label":"Cost","protocol":"host/status-item@1","requests":["plugin"]` + more +
+			`}],"bindings":[{"offer":"cost","target":"host/status-bar"}]}`
+	}
+	for id, manifest := range map[string]string{"good": item("good", `,"order":10`), "bad": item("bad", `,"order":101`)} {
+		_, err := pm.InstallPluginFromPath(extensionPackage(t, id, manifest))
+		require.NoError(t, err)
+	}
+
+	good := listedPlugin(t, pm, "good")
+	require.NotNil(t, good.Extension)
+	require.Empty(t, good.Extension.Error)
+	require.Equal(t, item("good", `,"order":10`), good.Extension.Manifest)
+
+	bad := listedPlugin(t, pm, "bad")
+	require.NotNil(t, bad.Extension)
+	require.NotEmpty(t, bad.Extension.Generation)
+	require.Empty(t, bad.Extension.Manifest)
+	require.Equal(t, `Extension manifest order of offer "cost": expected a whole number from 0 to 100`, bad.Extension.Error)
+
+	require.NoError(t, pm.pluginsRoot.WriteFile("bad/assets/extensions.v1.json", []byte(item("bad", "")), 0644))
+	changed := listedPlugin(t, pm, "bad")
+	require.NotNil(t, changed.Extension)
+	require.Empty(t, changed.Extension.Manifest)
+	require.Equal(t, "extensions.v1.json changed. Reload the plugin to publish it.", changed.Extension.Error)
+}
+
 func TestExtensionAssetReadIsBoundedAndContained(t *testing.T) {
 	fresh := func(t *testing.T) (*pluginManager, string) {
 		t.Helper()

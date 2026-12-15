@@ -1,4 +1,6 @@
-import type { Placement, PLACEMENTS, PlacementOf } from './placements.js';
+import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
+
+export type { ItemV1, TopItemV1 } from './placements.js';
 
 /** Pure authoring data. These builders do not register, discover or authorize anything. */
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
@@ -11,22 +13,16 @@ type FactSchema = { readonly label: 'string'; readonly value: 'string' };
 type Versioned = `${string}/${string}@${number}`;
 type ReadRef = { readonly id: string; readonly row: RowFields };
 
-type Definition =
+// What an owner defines for the points it declares. A protocol of kind `item` is the host's alone: it is published (`PUBLISHED_PROTOCOLS`), and an owner has no `defineProtocol` of that kind.
+type OwnerDefinition =
   | { readonly kind: 'section'; readonly fields: Fields; readonly optional?: readonly string[]; readonly schema: FactSchema }
   | { readonly kind: 'menu'; readonly fields: Fields; readonly optional?: readonly string[] }
   | { readonly kind: 'view'; readonly fields: Fields; readonly optional?: readonly string[]; readonly read?: ReadRef };
+type Definition = OwnerDefinition | { readonly kind: 'item'; readonly fields: Fields; readonly optional?: readonly string[] };
 
-/** Used and capacity refer to the same unit. Missing or invalid capacity is not zero utilization. */
-export const utilizationV1 = Object.freeze({
-  id: 'visuals/utilization@1',
-  published: true,
-  kind: 'section',
-  fields: Object.freeze({ used: 'number', capacity: 'number' } as const),
-  schema: Object.freeze({ label: 'string', value: 'string' } as const),
-} as const);
-
-/** The SDK publication or the complete definition of a private protocol. Preserve literals in named point exports. */
-export type Protocol = typeof utilizationV1 | (Definition & { readonly id: string; readonly published: false });
+/** A protocol the host publishes (the catalogue is its definition), or the complete definition of a private protocol. Preserve literals in named point exports. */
+export type Protocol = PublishedProtocol | (OwnerDefinition & { readonly id: string; readonly published: false });
+type OwnerProtocol = Extract<Protocol, { readonly kind: OwnerDefinition['kind'] }>;
 type Kind = Protocol['kind'];
 type ProtocolOf<K extends Kind> = Extract<Protocol, { readonly kind: K }>;
 // Where each kind of protocol can be placed is the catalogue's (`placements.v1.json`), not a list of this file's.
@@ -46,7 +42,7 @@ type ClosedMap<M> = string extends keyof M ? never
 type Row<F extends Fields> = keyof F extends never ? never : ClosedMap<F>;
 type Literal<S extends string> = string extends S ? never : S;
 type ConcreteProtocol<P extends Protocol> = { readonly id: Literal<P['id']> } & CheckedDefinition<P, 'id' | 'published'>
-  & (P extends typeof utilizationV1 ? { readonly fields: Declaration<P['fields'], keyof typeof utilizationV1.fields> } : unknown);
+  & (P extends PublishedProtocol ? { readonly fields: Declaration<P['fields'], keyof P['fields']> } : unknown);
 type Distinct<Tuple extends readonly string[], Seen extends string = never> = number extends Tuple['length'] ? never
   : Tuple extends readonly [infer First extends string, ...infer Rest extends readonly string[]]
     ? First extends Seen ? never : Distinct<Rest, Seen | First>
@@ -67,7 +63,7 @@ type CheckedDefinition<D extends Definition, Extra extends PropertyKey = never> 
   & (D extends { readonly read: infer R extends ReadRef }
     ? { readonly read: Declaration<R, keyof ReadRef> & { readonly row: Row<R['row']> } } : unknown);
 
-export function defineProtocol<const Id extends Versioned, const D extends Definition>(
+export function defineProtocol<const Id extends Versioned, const D extends OwnerDefinition>(
   id: Id, definition: D & CheckedDefinition<NoInfer<D>>,
 ): D & { readonly id: Id; readonly published: false } {
   return { ...definition, id, published: false };
@@ -80,7 +76,7 @@ type ReadCheck<P extends Protocol, At extends string> = [Extract<ReadFree, At>] 
   : 'read' extends keyof P ? never : unknown;
 
 export function definePoint<
-  const Owner extends string, const Id extends string, const P extends Protocol, const A extends PointOptions<NoInfer<P>>,
+  const Owner extends string, const Id extends string, const P extends OwnerProtocol, const A extends PointOptions<NoInfer<P>>,
 >(
   owner: Owner & Literal<NoInfer<Owner>>, id: Id & Literal<NoInfer<Id>>, protocol: P & ConcreteProtocol<NoInfer<P>>,
   options: A & Declaration<NoInfer<A>, keyof PointOptions<NoInfer<P>>> & ReadCheck<NoInfer<P>, NoInfer<A['placement']>>,
@@ -132,12 +128,15 @@ export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
   | MenuActionItemV1;
+// The kinds of action an item may carry are the catalogue's (`actions`) at the point its protocol is published for.
+type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, { readonly kind: (typeof PLACEMENTS)[Extract<HostPoint, { readonly protocol: P }>['placement']]['actions'][number] }>;
 type Options<P extends Protocol> = {
   readonly label: string;
   readonly requests: readonly Key<P['fields']>[];
   readonly targets: NonEmpty<Target<P, Key<P['fields']>>>;
 } & (P extends ProtocolOf<'menu'> ? { readonly action: MenuAction }
   : P extends ProtocolOf<'view'> ? { readonly requestRead?: P extends { readonly read: ReadRef } ? true : never }
+  : P extends ProtocolOf<'item'> ? { readonly order?: number; readonly action?: ItemAction<P> }
   : unknown);
 
 type CheckedPoint<T extends PointRef> = ConcretePoint<T> & ReadCheck<T['protocol'], T['placement']>
@@ -177,6 +176,40 @@ export const defineOffer: OfferBuilder<ProtocolOf<'section'>> = offer;
 export const defineViewOffer: OfferBuilder<ProtocolOf<'view'>> = offer;
 export const defineMenuOffer: OfferBuilder<ProtocolOf<'menu'>> = offer;
 
+/** The points the host declares, which an item offer binds to (`defineItemOffer(hostPoints.statusBar, …)`). Generated from the catalogue, so a point added there is here. A plugin declares none of them. */
+export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: PointRef<ProtocolOf<'item'>> };
+
+type ItemOptions<P extends ProtocolOf<'item'>> = {
+  readonly label: string;
+  readonly requests: readonly Key<P['fields']>[];
+  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>>>;
+  /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
+  readonly order?: number;
+  readonly action?: ItemAction<P>;
+};
+// Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
+type CheckItem<P extends ProtocolOf<'item'>, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
+  & (A extends { readonly when: infer W extends readonly unknown[] }
+    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>>> } & Distinct<MatchFields<W>>
+    : unknown)
+  & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
+type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
+  readonly protocol: T['protocol'];
+  readonly targets: readonly [A extends { readonly when: infer W } ? { readonly point: T; readonly when: W } : T];
+};
+
+/**
+ * An offer of an item at a point the host declares. The point gives it its protocol and its one binding, so there is nothing to name twice; `when` narrows what the offer applies to, as a target's does.
+ * Its feature is exported under its id and is an `ItemWatchV1`.
+ */
+export function defineItemOffer<const T extends HostPoint, const A extends ItemOptions<NoInfer<T>['protocol']>>(
+  point: T,
+  options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>,
+): ItemOffer<T, A> {
+  const { when, ...rest } = options;
+  return { protocol: point.protocol, targets: [when === undefined ? point : { point, when }], ...rest } as unknown as ItemOffer<T, A>;
+}
+
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };
 type Offers = Readonly<Record<string, Offer>>;
 type Plugin = { readonly id: string; readonly points?: readonly PointRef[]; readonly offers?: Offers };
@@ -195,6 +228,13 @@ type CheckPlugin<D extends Plugin> = { readonly id: Literal<D['id']> }
 export function definePlugin<const D extends Plugin>(descriptor: D & Declaration<NoInfer<D>, keyof Plugin> & CheckPlugin<NoInfer<D>>): D {
   return descriptor;
 }
+
+/**
+ * What the feature of an item offer is: it calls `emit` with its value whenever that changes (`undefined` hides the item) and stops when `signal` aborts. The host runs it only while the item is drawn, and checks what it emits against the `result` of the point in the catalogue.
+ */
+export type ItemWatchV1<O extends Offer> = (
+  input: OfferInput<O>, emit: (value: (O['protocol'] extends PublishedProtocol ? ResultOf<O['protocol']> : never) | undefined) => void, signal: Signal,
+) => void;
 
 /** The host can grant any subset of the requested fields. A match does not make a prop required. */
 export type OfferInput<O extends Offer> = Partial<Pick<Values<O['protocol']['fields']>, Extract<O['requests'][number], keyof O['protocol']['fields']>>>;

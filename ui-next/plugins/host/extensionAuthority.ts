@@ -1,11 +1,12 @@
-import { isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v1';
 import {
-  prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer, type ExtensionPoint,
+  prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
 } from './extensionContract';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
 import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit';
-import { arranged, arrangedView, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
+import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
+import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
@@ -25,7 +26,7 @@ export type ExtensionBinding = ExtensionPair & {
   /** New on every admission, even for the same generations and effective fields. */
   readonly generation: number;
   readonly declaration: ExtensionOffer;
-  readonly placement: ExtensionPoint['placement'];
+  readonly placement: PointPlacement;
   readonly fields: readonly string[];
   /** Present only when the offer requested the owner's declared read. Not native authority to execute it. */
   readonly read?: string;
@@ -35,7 +36,7 @@ export type ExtensionBinding = ExtensionPair & {
 export type ExtensionOutlet = {
   readonly owner: string;
   readonly point: string;
-  readonly placement: ExtensionPoint['placement'];
+  readonly placement: PointPlacement;
   readonly visible: boolean;
   readonly ready: boolean;
   readonly visit: Record<string, unknown>;
@@ -61,7 +62,12 @@ export type ExtensionDemand = {
 export const EXTENSION_INPUT_CHANGED = Symbol('extension input changed');
 
 type Source = {
-  readonly row: ExtensionSource;
+  /** Who the source is and how this load of it came, as the inventory says. */
+  readonly row: Omit<ExtensionSource, 'manifest'>;
+  /** The manifest this load was read from, and whether it still is the one the inventory lists. The host's own source has none: it is built from the catalogue. */
+  readonly manifest?: string;
+  /** The host's own source: the inventory neither lists it nor withdraws it, and it is withdrawn with the authority and not before. */
+  readonly builtin?: true;
   ordinaryReady: boolean;
   refused: boolean;
   /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
@@ -224,6 +230,24 @@ const ALL_OFF = 'All extensions are turned off.';
 const said = (text: string): string => line(text, 256);
 const nameOf = (source: Source): string => said(source.row.name ?? source.row.id);
 
+/**
+ * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
+ * catalogue is a decision here and never a foreground choice by default.
+ */
+function isForeground(offer: ExtensionOffer): boolean {
+  switch (offer.kind) {
+    case 'section':
+    case 'item':
+      return false;
+    case 'view':
+      return true;
+    case 'menu':
+      return offer.action.kind === 'info' || offer.action.kind === 'openView';
+  }
+
+  return offer satisfies never;
+}
+
 function accepted(binding: ExtensionBinding, screen: MenuScreen | undefined): boolean {
   if (!screen) {
     return true;
@@ -297,6 +321,15 @@ export class ExtensionAuthority {
     if (options.awaitSwitches === true) {
       this.#switches = undefined;
     }
+
+    // The host is a source like any plugin, through the same index. It is ready by construction: it has no pages to draw, so none of its points is ever waiting.
+    const prepared = hostSource();
+    const host: Source = {
+      row: { id: HOST_OWNER, generation: HOST_GENERATION, ordinaryReady: true, backend: false }, builtin: true, ordinaryReady: true, refused: false, prepared,
+      life: new AbortController(), calls: { calls: 0, failed: 0 },
+    };
+    this.#sources.set(HOST_OWNER, host);
+    this.#index(host, prepared);
   }
 
   /** Replace the complete Running set. A source with another generation, or none, is withdrawn with everything bound to it before anything is awaited, and so is one whose replacement does not decode. */
@@ -307,7 +340,8 @@ export class ExtensionAuthority {
 
     const inventory = new Map<string, ExtensionSource | undefined>();
     for (const row of rows) {
-      const valid = !inventory.has(row.id) && typeof row.generation === 'string' && row.generation !== '' &&
+      // An ID the host keeps to itself is no installed plugin's: the host's own source is not one of the inventory.
+      const valid = !inventory.has(row.id) && isExtensionOwnerId(row.id) && typeof row.generation === 'string' && row.generation !== '' &&
         typeof row.manifest === 'string' && row.manifest.length <= 256 * 1024;
       inventory.set(row.id, valid ? row : undefined);
     }
@@ -316,13 +350,17 @@ export class ExtensionAuthority {
     const reads: Array<Promise<void>> = [];
     let changed = false;
     for (const [id, source] of this.#sources) {
+      if (source.builtin) {
+        continue;
+      }
+
       const next = inventory.get(id);
       if (next?.generation !== source.row.generation) {
         // A reload, an update or a rebuild is another load of the plugin: everything bound to the old one goes with it.
         this.#withdraw(source, dirty);
         this.#sources.delete(id);
         changed = true;
-      } else if (next.manifest !== source.row.manifest) {
+      } else if (next.manifest !== source.manifest) {
         // Other bytes under the same generation can never become a new authority.
         this.#withdraw(source, dirty);
         source.refused = true;
@@ -345,10 +383,11 @@ export class ExtensionAuthority {
           }
         }
       } else {
-        source = { row: { ...row }, ordinaryReady: row.ordinaryReady, refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
+        const { manifest, ...identity } = row;
+        source = { row: identity, manifest, ordinaryReady: row.ordinaryReady, refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
         this.#sources.set(row.id, source);
         if (row.error === undefined) {
-          source.pending = this.#prepare(source);
+          source.pending = this.#prepare(source, manifest);
         } else {
           source.refused = true;
           source.refusal = row.error;
@@ -383,17 +422,7 @@ export class ExtensionAuthority {
   }
 
   clearSources(): void {
-    const dirty = new Set<string>();
-    for (const source of this.#sources.values()) {
-      this.#withdraw(source, dirty);
-    }
-
-    this.#sources.clear();
-    this.#refresh(dirty);
-    // What the window knew of the plugins it lists apart goes with what it knew of those that are read: a read that failed says nothing of either.
-    this.#notRunning = [];
-    this.#notRead = [];
-    this.#changed();
+    this.#clear(false);
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -876,7 +905,7 @@ export class ExtensionAuthority {
     }
 
     // A committed Body, command or backend action does not displace another foreground choice.
-    const foreground = binding.declaration.kind !== 'section' && kind !== 'command' && kind !== 'action' && !update?.committed;
+    const foreground = isForeground(binding.declaration) && !update?.committed;
     if (foreground && this.#foreground) {
       this.#retire(this.#foreground, abort);
     }
@@ -1000,7 +1029,7 @@ export class ExtensionAuthority {
 
   dispose(): void {
     this.#disposed = true;
-    this.clearSources();
+    this.#clear(true);
     this.#arrangements.clear();
     this.#listeners.clear();
     this.#cache.clear();
@@ -1032,10 +1061,10 @@ export class ExtensionAuthority {
     return false;
   }
 
-  async #prepare(source: Source): Promise<void> {
+  async #prepare(source: Source, manifest: string): Promise<void> {
     let prepared: PreparedSource;
     try {
-      prepared = await prepareExtensionSource(source.row);
+      prepared = await prepareExtensionSource({ id: source.row.id, generation: source.row.generation, manifest });
     } catch (error) {
       source.refused = true;
       source.refusal = error instanceof Error ? error.message : 'Its extension manifest could not be read.';
@@ -1050,6 +1079,11 @@ export class ExtensionAuthority {
     }
 
     source.prepared = prepared;
+    this.#refresh(this.#index(source, prepared));
+  }
+
+  /** Enters what a source declares and offers in the index of points and edges, and answers the points whose rows may have changed. */
+  #index(source: Source, prepared: PreparedSource): Set<string> {
     const dirty = new Set<string>();
     for (const point of prepared.points) {
       dirty.add(point.info.point);
@@ -1066,7 +1100,24 @@ export class ExtensionAuthority {
       byOffer.set(edge.name, { edge, source });
     }
 
+    return dirty;
+  }
+
+  /** Withdraws every source the inventory lists, and the host's own too when the authority is going. */
+  #clear(host: boolean): void {
+    const dirty = new Set<string>();
+    for (const [id, source] of this.#sources) {
+      if (host || !source.builtin) {
+        this.#withdraw(source, dirty);
+        this.#sources.delete(id);
+      }
+    }
+
     this.#refresh(dirty);
+    // What the window knew of the plugins it lists apart goes with what it knew of those that are read: a read that failed says nothing of either.
+    this.#notRunning = [];
+    this.#notRead = [];
+    this.#changed();
   }
 
   #withdraw(source: Source, dirty: Set<string>): void {
@@ -1112,7 +1163,7 @@ export class ExtensionAuthority {
     const declared = this.#points.get(point);
     const owner = declared?.source.ordinaryReady ? declared : undefined;
     const byOffer = this.#edges.get(point);
-    const rows = new Map<string, Row>();
+    const made: Array<readonly [string, Row]> = [];
     const taken = new Map<Source, number>();
     const limited = new Set<string>();
     const switches = this.#switches;
@@ -1148,7 +1199,7 @@ export class ExtensionAuthority {
 
         const previous = before.rows.get(name);
         if (previous?.owner === owner && previous.peer === peer) {
-          rows.set(name, previous); // The same prepared owner and contributor give the same fields and read.
+          made.push([name, previous]); // The same prepared owner and contributor give the same fields and read.
         } else {
           const read = offer.kind === 'view' && offer.requestRead ? info.read : undefined;
           const fields = Object.freeze(effective);
@@ -1157,11 +1208,14 @@ export class ExtensionAuthority {
           const binding: ExtensionBinding = Object.freeze({ point, offer: name, ownerGeneration: info.sourceGeneration,
             contributorGeneration: peer.source.row.generation, viewExports: views, featureExports: features, generation,
             declaration: offer, placement: info.declaration.placement, fields, ...(read === undefined ? {} : { read }) });
-          rows.set(name, { binding, owner, peer,
-            rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } });
+          made.push([name, { binding, owner, peer,
+            rule: { fields: protocol.fields, optional: protocol.optional, effective: fields, when: edge.when } }]);
         }
       }
     }
+
+    // The window took the first offers of each contributor in ASCII order; what is left is taken in the host's order, which gives an offer's hint its place before its ID.
+    const rows = new Map<string, Row>(made.sort(([a, x], [b, y]) => hostOrder({ id: a, hint: hintOf(x.peer.edge.offer) }, { id: b, hint: hintOf(y.peer.edge.offer) })));
 
     if (before.declared === declared && before.owner === owner && rows.size === before.rows.size &&
         [...rows.values()].every((row, i) => row.binding === before.bindings[i])) {
@@ -1382,6 +1436,11 @@ export class ExtensionAuthority {
     return place !== undefined && PLACEMENTS[placement].hideable && this.#arrangements.get(place)?.hidden.has(offer) === true;
   }
 
+  /** The offers bound to a point, in the host's order: by the hint each gives, then by qualified ID. */
+  #inHostOrder(edges: ReadonlyMap<string, Offered>): string[] {
+    return [...edges.entries()].sort(([a, x], [b, y]) => hostOrder({ id: a, hint: hintOf(x.edge.offer) }, { id: b, hint: hintOf(y.edge.offer) })).map(([name]) => name);
+  }
+
   /** The names of a binding that is still admitted, and nothing for one that is not: the late answer of a replaced load is nobody's. */
   #describe(binding: ExtensionBinding): ExtensionNames | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
@@ -1517,7 +1576,7 @@ export class ExtensionAuthority {
     for (const point of [...this.#points.keys()].sort()) {
       const published = this.#points.get(point)!;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
-      for (const name of [...edges.keys()].sort(hostOrder)) {
+      for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
         const mismatch = this.#mismatch(peer, published);
         if (mismatch !== undefined && this.#off(name) === undefined) {
@@ -1543,7 +1602,7 @@ export class ExtensionAuthority {
       const considered = new Map<Source, LimitOffered[]>();
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
-      for (const name of [...edges.keys()].sort(hostOrder)) {
+      for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
         const contributor = nameOf(peer.source);
         const who = `${contributor} › ${said(peer.edge.offer.label)}`;
@@ -1616,7 +1675,7 @@ export class ExtensionAuthority {
       const ownerId = point.slice(0, point.indexOf('/'));
       const owner = this.#sources.get(ownerId);
       const edges = this.#edges.get(point)!;
-      for (const name of [...edges.keys()].sort(hostOrder)) {
+      for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
         const off = this.#off(name);
         waiting.push(off === undefined

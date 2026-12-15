@@ -18,9 +18,15 @@ import { labelsOf, type SlotFacts } from './slotLabels';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const catalogue = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json'), 'utf8')) as {
+  readonly reservedOwners: readonly string[];
+  readonly offerOrder: { readonly min: number; readonly max: number; readonly default: number };
   readonly placements: ReadonlyArray<{
     readonly placement: string;
     readonly kind: string;
+    readonly hostPoint?: { readonly id: string; readonly protocol: string };
+    readonly facts?: Readonly<Record<string, string>>;
+    readonly optional?: readonly string[];
+    readonly result?: { readonly name: string; readonly members: Readonly<Record<string, unknown>> };
     readonly actions: readonly string[];
     readonly read: boolean;
     readonly scoped: boolean;
@@ -71,8 +77,9 @@ describe('the placement catalogue', () => {
   });
 });
 
-type Entry = (typeof PLACEMENTS)[Placement];
-const entries: readonly Entry[] = Object.values(PLACEMENTS);
+// The placements of the plugins: a point the host declares has no owner plugin to make it, and is held to what the catalogue says of it in wire.test.ts of the runtime and in extensionAuthority.host.test.ts.
+type Entry = Exclude<(typeof PLACEMENTS)[Placement], { readonly hostPoint: unknown }>;
+const entries = Object.values(PLACEMENTS).filter((entry): entry is Entry => !('hostPoint' in entry));
 
 /** The owner's point at a placement and the contributor's offers to it, in the smallest shape of the kind the placement takes. A kind that has no shape here fails tsc. */
 function pluginsAt(entry: Entry): { readonly owner: ExtensionSource; readonly peer: ExtensionSource } {
@@ -245,7 +252,56 @@ describe('the generator', () => {
   };
 
   it('reads the catalogue, and a placement added with all of its facts', () => {
-    expect(readCatalogue(added({}))).toHaveLength(catalogue.placements.length + 1);
+    expect(readCatalogue(added({})).placements).toHaveLength(catalogue.placements.length + 1);
+  });
+
+  // A host point is another entry of the same catalogue, with what an owner's placement has not: the protocol it publishes, its facts and its result, all of them or none.
+  const hostAdded = (change: Record<string, unknown>): Catalogue => {
+    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json'), 'utf8')) as Catalogue;
+    const bar = document.placements.find((entry) => entry.placement === 'status-bar')!;
+    const result = { name: 'AddedV1', members: { text: { type: 'text', max: 8 } } };
+    return { ...document, placements: [...document.placements, { ...bar, placement: 'added', hostPoint: { id: 'added', protocol: 'host/added-item@1' }, result, ...change }] };
+  };
+
+  it('reads a host point added with all of what a host point has', () => {
+    expect(readCatalogue(hostAdded({})).placements).toHaveLength(catalogue.placements.length + 1);
+  });
+
+  it.each(['hostPoint', 'facts', 'optional', 'result'])('refuses a host point that is added without its %s, and an owner\'s placement that has it', (member) => {
+    const index = catalogue.placements.length;
+    const document = hostAdded({});
+    const refused = Object.fromEntries(Object.entries(document.placements[index]).filter(([key]) => key !== member));
+    expect(() => readCatalogue({ ...document, placements: [...document.placements.slice(0, index), refused] })).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected this member`);
+    expect(() => readCatalogue(added({ [member]: document.placements[index][member] }))).toThrow(`placements.v1.json placements[${String(index)}]`);
+  });
+
+  it.each([
+    ['a kind that an owner declares', { kind: 'view', actions: [] }, 'kind', 'one of item, cell: those are the kinds of a host point'],
+    ['a point that another has', { hostPoint: { id: 'status-bar', protocol: 'host/added-item@1' } }, 'hostPoint.id', 'one host point for "status-bar"'],
+    ['a protocol that another publishes', { hostPoint: { id: 'added', protocol: 'host/status-item@1' } }, 'hostPoint.protocol', 'one host point for "host/status-item@1"'],
+    ['a protocol of another owner', { hostPoint: { id: 'added', protocol: 'owner/added-item@1' } }, 'hostPoint.protocol', 'a host/name@major protocol id'],
+    ['a protocol with no major', { hostPoint: { id: 'added', protocol: 'host/added-item' } }, 'hostPoint.protocol', 'a host/name@major protocol id'],
+    ['a fact of another type', { facts: { plugin: 'boolean' } }, 'facts.plugin', 'a fact name in camelCase with a type of string, number, list'],
+    ['an optional fact it does not have', { optional: ['absent'] }, 'optional', 'a list of distinct facts of this point'],
+    ['a result of a name that another has', { result: { name: 'ItemV1', members: { text: { type: 'text', max: 8 } } } }, 'result.name', 'one result named "ItemV1"'],
+    ['a result with no member', { result: { name: 'AddedV1', members: {} } }, 'result.members', 'a non-empty object of members'],
+    ['a member of a type there is not', { result: { name: 'AddedV1', members: { text: { type: 'date' } } } }, 'result.members.text.type', 'one of text, whole, flag, or a vocabulary'],
+    ['a vocabulary that is not the host\'s', { result: { name: 'AddedV1', members: { text: { vocabulary: 'colour' } } } }, 'result.members.text.vocabulary', 'one of icon, tone'],
+    ['a text with no bound', { result: { name: 'AddedV1', members: { text: { type: 'text' } } } }, 'result.members.text.max', 'this member'],
+    ['a whole number with bounds the wrong way round', { result: { name: 'AddedV1', members: { count: { type: 'whole', min: 9, max: 1 } } } }, 'result.members.count.min', 'a whole number from 0 to max'],
+    ['an action of a kind with no action', { kind: 'cell', actions: ['info'] }, 'actions', 'an empty list: an offer of kind cell has no action'],
+  ])('refuses a host point with %s', (_what, change, member, expected) => {
+    const index = catalogue.placements.length;
+    expect(() => readCatalogue(hostAdded(change))).toThrow(`placements.v1.json placements[${String(index)}].${member}: expected ${expected}`);
+  });
+
+  it('refuses a catalogue whose reserved owners leave the host out, whose order range does not hold its default, or that has a member it does not know', () => {
+    const document = hostAdded({}) as Catalogue & Record<string, unknown>;
+    expect(() => readCatalogue({ ...document, reservedOwners: ['visuals'] })).toThrow('placements.v1.json reservedOwners: expected a list that holds "host", the owner of every host point');
+    expect(() => readCatalogue({ ...document, reservedOwners: ['host', 'host'] })).toThrow('placements.v1.json reservedOwners: expected a list of distinct owner ids');
+    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100, default: 101 } })).toThrow('placements.v1.json offerOrder: expected whole numbers with min at most default at most max');
+    expect(() => readCatalogue({ ...document, offerOrder: { min: 0, max: 100 } })).toThrow('placements.v1.json offerOrder.default: expected this member');
+    expect(() => readCatalogue({ ...document, extra: 1 })).toThrow('placements.v1.json the document.extra: expected no such member');
   });
 
   it.each(['actions', 'read', 'scoped'])('refuses a placement that is added without its %s: a fact nobody wrote is not read as the one that holds', (member) => {

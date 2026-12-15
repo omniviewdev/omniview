@@ -79,20 +79,6 @@ describe('static admission from the actual wire decoder', () => {
     expect(a.point(point).map(b => b.offer)).toEqual(['peer0/detail']);
   });
 
-  it('uses the SDK publication without accepting an inline shadow', async () => {
-    const p: ExtensionPoint = { id: 'facts', label: 'Facts', protocol: 'visuals/utilization@1', kind: 'section', placement: 'overview-section', contract: locator };
-    const o: ExtensionOffer = { id: 'fact', label: 'Fact', protocol: p.protocol, kind: 'section', requests: ['used', 'capacity'] };
-    const e = { offer: o.id, target: 'owner/facts' };
-    const good = source('good', [], [o], [e]);
-    const shadow = source('bad', [], [{ ...o, fields: { used: 'number' }, schema: { label: 'string', value: 'string' } }], [e]);
-    const a = new ExtensionAuthority();
-    await a.replaceSources([source('owner', [p], [], []), good, shadow]);
-    const bindings = a.point(e.target);
-    expect(bindings.map(b => b.offer)).toEqual(['good/fact']);
-    const l = a.setPlacement({}, outlet({ point: e.target, placement: p.placement, context: { capacity: 3, used: 0 } }))!;
-    expect(a.beginDemand(l, bindings[0])!.input).toEqual({ capacity: 3, used: 0 });
-  });
-
   it('withdraws only the bad replacement immediately; no duplicate JSON member or changed bytes under one generation can publish', async () => {
     const a = new ExtensionAuthority();
     const sibling = source('sibling', [], [detail], [edge]);

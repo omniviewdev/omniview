@@ -1,14 +1,16 @@
-// The placement catalogue is one data file, `placements.v1.json`: every place the host draws what a plugin offers, the kind of protocol it takes, which action kinds its offers may carry, whether they may ask for the owner's read, whether its outlets have a scope key, and the
-// limits that go with it. This script writes the two tables that read it, so that nothing else keeps a list of placements, a table of caps or a test written by hand for what a placement takes:
+// The placement catalogue is one data file, `placements.v1.json`: every place the host draws what a plugin offers, the kind of protocol it takes, which action kinds its offers may carry, whether they may ask for the owner's read, whether its outlets have a scope key, the
+// limits that go with it, and, for a point the host declares itself (a host point), the protocol it publishes, the facts it supplies and the result it validates. It also names the owners the host reserves and the range of an offer's `order` hint. This script writes the two tables
+// that read it, so that nothing else keeps a list of placements, a table of caps, a published protocol or a test written by hand for what a placement takes:
 //
 //   packages/omniviewdev-runtime/src/ui/extensions/placements.ts   the runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority
-//   backend/pkg/plugin/extplace/placements_gen.go                   the Go checks of a manifest's command offers
+//   backend/pkg/plugin/extplace/placements_gen.go                   the Go checks of a manifest's host bindings and command offers
 //
 //   node scripts/gen-placements.mjs            writes both files
 //   node scripts/gen-placements.mjs --check    writes nothing; exits 1 when a file is not what the JSON says
 //
 // Both files are checked in, and a plain test (`ui-next/plugins/host/placements.test.ts`, `backend/pkg/plugin/extplace/placements_test.go`) fails when one is stale. The output is already in the style of its language's formatter, so
 // that running the formatter changes nothing.
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,40 +25,159 @@ export const OUTPUTS = Object.freeze({
 
 /** The closed vocabularies of an entry (docs: the UI placements plan, "The catalogue"). */
 const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
+/** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares. */
+const HOST_KINDS = ['item', 'cell'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
 /** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
 const ACTIONS = ['info', 'openView', 'command', 'action'];
 const CARRIES_ACTION = ['menu', 'item'];
+/** The tags of a fact a point supplies. */
+const FACT_TAGS = ['string', 'number', 'list'];
+/** What a member of a result may be: a bounded value (`type`), or a word of a vocabulary the host owns (`vocabulary`). The catalogue names a vocabulary and does not copy its words: the window checks a value against the kit's own set. */
+const RESULT_TYPES = { text: ['max'], whole: ['min', 'max'], flag: [] };
+const VOCABULARIES = { icon: 'A kit `IconName`.', tone: 'One of the kit\'s visual tones or a status role.' };
+const HOST_OWNER = 'host';
+const DOCUMENT_MEMBERS = ['schemaVersion', 'reservedOwners', 'offerOrder', 'placements'];
+const ORDER_MEMBERS = ['min', 'max', 'default'];
+/** What a host point has: all of it together, and an owner's placement none of it. */
+const HOST_MEMBERS = ['hostPoint', 'facts', 'optional', 'result'];
 const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'read', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
 const CAPS_MEMBERS = ['surface', 'contributor', 'edgeWindow'];
+const WORDS = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 function fail(at, expected) {
   throw new Error(`placements.v1.json ${at}: expected ${expected}`);
 }
 
-function closed(value, at, members) {
+/** `value` is an object with every member of `required`, any of `optional`, and no other. */
+function closed(value, at, required, optional = []) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     fail(at, 'an object');
   }
 
+  const members = [...required, ...optional];
   for (const key of Object.keys(value)) {
     if (!members.includes(key)) {
       fail(`${at}.${key}`, `no such member (the members are ${members.join(', ')})`);
     }
   }
 
-  for (const key of members) {
+  for (const key of required) {
     if (!Object.hasOwn(value, key)) {
       fail(`${at}.${key}`, 'this member');
     }
   }
 }
 
-/** The entries of a parsed catalogue, checked: closed members, closed vocabularies, one entry for each placement id, the facts of what its offers may carry and what its outlets have, whole positive caps. */
+const whole = (value, min) => Number.isSafeInteger(value) && value >= min;
+
+function distinctWords(value, at, what) {
+  if (!Array.isArray(value) || value.some((word) => typeof word !== 'string' || !WORDS.test(word)) || new Set(value).size !== value.length) {
+    fail(at, `a list of distinct ${what}`);
+  }
+}
+
+function readResult(result, at) {
+  closed(result, at, ['name', 'members']);
+  if (typeof result.name !== 'string' || !/^[A-Z][A-Za-z0-9]*$/.test(result.name)) {
+    fail(`${at}.name`, 'a type name in PascalCase');
+  }
+
+  if (typeof result.members !== 'object' || result.members === null || Array.isArray(result.members) || Object.keys(result.members).length === 0) {
+    fail(`${at}.members`, 'a non-empty object of members');
+  }
+
+  for (const [name, spec] of Object.entries(result.members)) {
+    const member = `${at}.members.${name}`;
+    if (!/^[a-z][A-Za-z0-9]*$/.test(name)) {
+      fail(member, 'a member name in camelCase');
+    }
+
+    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) {
+      fail(member, 'an object');
+    }
+
+    if (Object.hasOwn(spec, 'vocabulary')) {
+      closed(spec, member, ['vocabulary'], ['optional']);
+      if (!Object.hasOwn(VOCABULARIES, spec.vocabulary)) {
+        fail(`${member}.vocabulary`, `one of ${Object.keys(VOCABULARIES).join(', ')}`);
+      }
+    } else {
+      if (!Object.hasOwn(RESULT_TYPES, spec.type)) {
+        fail(`${member}.type`, `one of ${Object.keys(RESULT_TYPES).join(', ')}, or a vocabulary`);
+      }
+
+      closed(spec, member, ['type', ...RESULT_TYPES[spec.type]], ['optional']);
+      if (RESULT_TYPES[spec.type].includes('max') && !whole(spec.max, 1)) {
+        fail(`${member}.max`, 'a whole number of at least 1');
+      }
+
+      if (RESULT_TYPES[spec.type].includes('min') && (!whole(spec.min, 0) || spec.min > spec.max)) {
+        fail(`${member}.min`, 'a whole number from 0 to max');
+      }
+    }
+
+    if (spec.optional !== undefined && spec.optional !== true) {
+      fail(`${member}.optional`, 'true, or to be omitted');
+    }
+  }
+}
+
+function readHostPoint(entry, at, hosts) {
+  closed(entry.hostPoint, `${at}.hostPoint`, ['id', 'protocol']);
+  const { id, protocol } = entry.hostPoint;
+  if (typeof id !== 'string' || !WORDS.test(id)) {
+    fail(`${at}.hostPoint.id`, 'a lower-case id of words joined by hyphens');
+  }
+
+  if (typeof protocol !== 'string' || !new RegExp(`^${HOST_OWNER}/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[1-9][0-9]{0,8}$`).test(protocol)) {
+    fail(`${at}.hostPoint.protocol`, `a ${HOST_OWNER}/name@major protocol id`);
+  }
+
+  if (hosts.ids.has(id)) {
+    fail(`${at}.hostPoint.id`, `one host point for "${id}"`);
+  }
+
+  if (hosts.protocols.has(protocol)) {
+    fail(`${at}.hostPoint.protocol`, `one host point for "${protocol}"`);
+  }
+
+  hosts.ids.add(id);
+  hosts.protocols.add(protocol);
+
+  if (!Object.hasOwn(entry, 'facts') || typeof entry.facts !== 'object' || entry.facts === null || Array.isArray(entry.facts)) {
+    fail(`${at}.facts`, 'an object of facts');
+  }
+
+  for (const [name, tag] of Object.entries(entry.facts)) {
+    if (!/^[a-z][A-Za-z0-9]*$/.test(name) || !FACT_TAGS.includes(tag)) {
+      fail(`${at}.facts.${name}`, `a fact name in camelCase with a type of ${FACT_TAGS.join(', ')}`);
+    }
+  }
+
+  if (!Array.isArray(entry.optional) || new Set(entry.optional).size !== entry.optional.length || entry.optional.some((name) => !Object.hasOwn(entry.facts, name))) {
+    fail(`${at}.optional`, 'a list of distinct facts of this point');
+  }
+
+  readResult(entry.result, `${at}.result`);
+}
+
+/** The catalogue of a parsed document, checked: closed members, closed vocabularies, one entry for each placement id, the facts of what its offers may carry and what its outlets have, whole positive caps, and all of what a host point has or none of it. */
 export function readCatalogue(document) {
-  closed(document, 'the document', ['schemaVersion', 'placements']);
+  closed(document, 'the document', DOCUMENT_MEMBERS);
   if (document.schemaVersion !== 1) {
     fail('schemaVersion', '1');
+  }
+
+  distinctWords(document.reservedOwners, 'reservedOwners', 'owner ids');
+  if (!document.reservedOwners.includes(HOST_OWNER)) {
+    fail('reservedOwners', `a list that holds "${HOST_OWNER}", the owner of every host point`);
+  }
+
+  closed(document.offerOrder, 'offerOrder', ORDER_MEMBERS);
+  const { min, max, default: standard } = document.offerOrder;
+  if (!whole(min, 0) || !whole(max, min) || !whole(standard, min) || standard > max) {
+    fail('offerOrder', 'whole numbers with min at most default at most max');
   }
 
   if (!Array.isArray(document.placements) || document.placements.length === 0) {
@@ -64,10 +185,13 @@ export function readCatalogue(document) {
   }
 
   const seen = new Set();
-  return document.placements.map((entry, index) => {
+  const hosts = { ids: new Set(), protocols: new Set() };
+  const results = new Set();
+  const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
-    closed(entry, at, ENTRY_MEMBERS);
-    if (typeof entry.placement !== 'string' || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(entry.placement)) {
+    const host = typeof entry === 'object' && entry !== null && HOST_MEMBERS.some((key) => Object.hasOwn(entry, key));
+    closed(entry, at, host ? [...ENTRY_MEMBERS, ...HOST_MEMBERS] : ENTRY_MEMBERS);
+    if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
 
@@ -78,6 +202,19 @@ export function readCatalogue(document) {
     seen.add(entry.placement);
     if (!KINDS.includes(entry.kind)) {
       fail(`${at}.kind`, `one of ${KINDS.join(', ')}`);
+    }
+
+    if (HOST_KINDS.includes(entry.kind) !== host) {
+      fail(`${at}.${host ? 'kind' : HOST_MEMBERS[0]}`, host ? `one of ${HOST_KINDS.join(', ')}: those are the kinds of a host point` : `no such member: only a host point takes an offer of kind ${entry.kind}`);
+    }
+
+    if (host) {
+      readHostPoint(entry, at, hosts);
+      if (results.has(entry.result.name)) {
+        fail(`${at}.result.name`, `one result named "${entry.result.name}"`);
+      }
+
+      results.add(entry.result.name);
     }
 
     if (!Array.isArray(entry.actions) || entry.actions.some((action) => !ACTIONS.includes(action)) || new Set(entry.actions).size !== entry.actions.length) {
@@ -117,6 +254,7 @@ export function readCatalogue(document) {
 
     return entry;
   });
+  return { reservedOwners: document.reservedOwners, offerOrder: document.offerOrder, placements };
 }
 
 const HEADER = 'Generated by scripts/gen-placements.mjs from placements.v1.json. Do not edit: change the JSON and run `node scripts/gen-placements.mjs`.';
@@ -127,30 +265,88 @@ const pascal = (id) => {
   return word[0].toUpperCase() + word.slice(1);
 };
 
-/** The kinds the catalogue uses, in the order they first appear. */
+/** The words of a point's id as its name: `status-bar` is "Status bar". */
+const nameOf = (id) => {
+  const words = id.replace(/-/g, ' ');
+  return words[0].toUpperCase() + words.slice(1);
+};
+
+const isHost = (entry) => Object.hasOwn(entry, 'hostPoint');
+
+/** The kinds the entries take, in the order they first appear. */
 const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
 
 const strings = (values) => values.map((value) => `'${value}'`).join(', ');
 
-/** The TypeScript of the catalogue: the frozen table, the types derived from it and the lookups the decoder and the authority use. */
-export function renderTypeScript(entries) {
-  const table = entries.map((entry) => [
-    `  '${entry.placement}': Object.freeze({`,
-    `    placement: '${entry.placement}',`,
-    `    kind: '${entry.kind}',`,
-    `    actions: Object.freeze([${strings(entry.actions)}] as const),`,
-    `    read: ${entry.read},`,
-    `    scoped: ${entry.scoped},`,
-    `    caps: Object.freeze({ surface: ${entry.caps.surface}, contributor: ${entry.caps.contributor}, edgeWindow: ${entry.caps.edgeWindow} } as const),`,
-    `    load: '${entry.load}',`,
-    `    orderable: ${entry.orderable},`,
-    `    hideable: ${entry.hideable},`,
-    '  } as const),',
-  ].join('\n')).join('\n');
+/** An entry as it is written in a table: the members in the order of the catalogue's shape, which is not the order of the file. */
+const ordered = (entry) => {
+  const { placement, kind, hostPoint, facts, optional, result, actions, read, scoped, caps, load, orderable, hideable } = entry;
+  return Object.fromEntries(Object.entries({ placement, kind, hostPoint, facts, optional, result, actions, read, scoped, caps, load, orderable, hideable }).filter(([, member]) => member !== undefined));
+};
+
+const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`);
+const scalar = (value) => (typeof value === 'string' ? `'${value}'` : String(value));
+
+/** A frozen constant: a list, or an object of scalars and lists, on one line, and an object with objects in it a member to a line, closed at `depth`. */
+function frozen(value, depth) {
+  if (Array.isArray(value)) {
+    return `Object.freeze([${value.map(scalar).join(', ')}] as const)`;
+  }
+
+  const members = Object.entries(value);
+  if (members.every(([, member]) => typeof member !== 'object' || Array.isArray(member))) {
+    return `Object.freeze({ ${members.map(([name, member]) => `${key(name)}: ${typeof member === 'object' ? frozen(member, depth) : scalar(member)}`).join(', ')} } as const)`;
+  }
+
+  const inner = '  '.repeat(depth + 1);
+  return `Object.freeze({\n${members.map(([name, member]) => `${inner}${key(name)}: ${typeof member === 'object' ? frozen(member, depth + 1) : scalar(member)},`).join('\n')}\n${'  '.repeat(depth)}} as const)`;
+}
+
+const TYPESCRIPT_OF = { text: 'string', whole: 'number', flag: 'boolean' };
+
+/** What a member of a result says of itself, for the comment above it. */
+function saying(spec) {
+  if (spec.vocabulary !== undefined) {
+    return VOCABULARIES[spec.vocabulary];
+  }
+
+  if (spec.type === 'text') {
+    return `At most ${spec.max} UTF-16 units.`;
+  }
+
+  return spec.type === 'whole' ? `A whole number from ${spec.min} to ${spec.max}.` : undefined;
+}
+
+/** The type of a result: what an offer at a host point answers. */
+function renderResult(entry) {
+  const { name, members } = entry.result;
+  const lines = Object.entries(members).map(([member, spec]) => {
+    const said = saying(spec);
+    const type = spec.vocabulary === undefined ? TYPESCRIPT_OF[spec.type] : 'string';
+    return `${said === undefined ? '' : `  /** ${said} */\n`}  readonly ${member}${spec.optional === true ? '?' : ''}: ${type};`;
+  });
+  return `/** What an offer at the \`${entry.hostPoint.id}\` point answers (\`${entry.hostPoint.protocol}\`). The bounds are the \`result\` of its entry in the catalogue, which the window checks an answer against. */
+export type ${name} = {
+${lines.join('\n')}
+};`;
+}
+
+/** The TypeScript of the catalogue: the frozen table, the protocols and points the host publishes, the types derived from them and the lookups the decoder and the authority use. */
+export function renderTypeScript(catalogue) {
+  const { reservedOwners, offerOrder, placements: entries } = catalogue;
+  const hosts = entries.filter(isHost);
+  const table = entries.map((entry) => `  '${entry.placement}': ${frozen(ordered(entry), 1)},`).join('\n');
   const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
+  const ownerKinds = kindsOf(entries.filter((entry) => !isHost(entry)));
+  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': ${frozen({ id: entry.hostPoint.protocol, published: true, kind: entry.kind, fields: entry.facts, optional: entry.optional }, 1)},`).join('\n');
+  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: Object.freeze({ owner: '${HOST_OWNER}', id: '${entry.hostPoint.id}', label: '${nameOf(entry.hostPoint.id)}', protocol: PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], placement: '${entry.placement}' } as const),`).join('\n');
+  const results = hosts.map(renderResult).join('\n\n');
+  // The build of this catalogue, whatever the formatting of the file it is read from: the generation of the host's own source.
+  const generation = createHash('sha256').update(JSON.stringify(catalogue)).digest('hex').slice(0, 16);
   return `// ${HEADER}
 
 // Every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry (\`actions\`), whether they may ask for the owner's declared read (\`read\`), whether an outlet there has a scope key (\`scoped\`) and the limits that go with it.
+// A point the host declares itself also has the protocol it publishes (\`hostPoint\`), the facts it supplies (\`facts\`, \`optional\`) and the result it validates (\`result\`).
 // The runtime's builders and wire decoder, the packager (through the decoder) and the host's extension authority read it from here, and the Go checks read the same file as placements_gen.go: no other code keeps a list of placements, a table of caps or a test of what a placement takes.
 
 export const PLACEMENTS = Object.freeze({
@@ -183,31 +379,101 @@ ${byKind}
 export function isPlacementOf<K extends PlacementKind>(kind: K, value: unknown): value is PlacementOf<K> {
   return PLACEMENTS_BY_KIND[kind].some((placement) => placement === value);
 }
+
+/** The kinds of protocol a plugin may define for the points it declares: those of the placements that are not host points. */
+export const OWNER_KINDS = Object.freeze([${strings(ownerKinds)}] as const);
+
+/** The owner of every point the host declares. */
+export const HOST_OWNER = '${HOST_OWNER}';
+
+/** The generation of the host's own source: names this build of the catalogue, and is fixed for as long as the window runs. */
+export const HOST_GENERATION = '${generation}';
+
+/** The owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one. */
+export const RESERVED_OWNERS = Object.freeze([${strings(reservedOwners)}] as const);
+
+/** Whether \`owner\` is one the host keeps to itself. */
+export function isReservedOwner(owner: string): boolean {
+  return RESERVED_OWNERS.some((reserved) => reserved === owner);
+}
+
+/** The range of an offer's \`order\` hint at a host point, and what an offer that gives none has. */
+export const OFFER_ORDER = Object.freeze({ min: ${offerOrder.min}, max: ${offerOrder.max}, default: ${offerOrder.default} } as const);
+
+/** The protocols the host publishes, by id: an offer names one and carries no definition of its own, so the catalogue is the definition. */
+export const PUBLISHED_PROTOCOLS = Object.freeze({
+${protocols}
+} as const);
+
+/** A protocol the host publishes. */
+export type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLISHED_PROTOCOLS];
+
+/** The protocol the host publishes under \`id\`, and nothing for any other name. */
+export function publishedProtocol(id: string): PublishedProtocol | undefined {
+  return Object.prototype.hasOwnProperty.call(PUBLISHED_PROTOCOLS, id) ? PUBLISHED_PROTOCOLS[id as keyof typeof PUBLISHED_PROTOCOLS] : undefined;
+}
+
+/** The points the host declares, by the name an author writes. */
+export const HOST_POINTS = Object.freeze({
+${points}
+} as const);
+
+/** A point the host declares. */
+export type HostPoint = (typeof HOST_POINTS)[keyof typeof HOST_POINTS];
+
+const HOST_POINT_BY_TARGET = new Map<string, HostPoint>(Object.values(HOST_POINTS).map((point) => [\`\${point.owner}/\${point.id}\`, point]));
+
+/** The point the host declares as an offer's binding names it (\`host/status-bar\`), and nothing for any other name. */
+export function hostPointOf(target: string): HostPoint | undefined {
+  return HOST_POINT_BY_TARGET.get(target);
+}
+
+${results}
+
+/** What an offer answers, by the protocol it is built to. */
+export type ResultOf<P extends PublishedProtocol> = { ${hosts.map((entry) => `'${entry.hostPoint.protocol}': ${entry.result.name}`).join('; ')} }[P['id']];
 `;
 }
 
 /** The Go of the catalogue, in gofmt's own layout: names are padded the way it pads them, and every composite literal sits on one line, which it leaves alone. */
-export function renderGo(entries) {
+export function renderGo(catalogue) {
+  const { reservedOwners, offerOrder, placements: entries } = catalogue;
   const kinds = kindsOf(entries);
   const loads = [...new Set(entries.map((entry) => entry.load))];
   const block = (names) => {
     const width = Math.max(...names.map(([name]) => name.length));
-    return names.map(([name, value]) => `\t${name.padEnd(width)} = "${value}"`).join('\n');
+    return names.map(([name, value]) => `\t${name.padEnd(width)} = ${typeof value === 'number' ? String(value) : `"${value}"`}`).join('\n');
   };
   const fields = (list) => {
     const width = Math.max(...list.map(([name]) => name.length));
     return list.map(([name, type]) => `\t${name.padEnd(width)} ${type}`).join('\n');
   };
   const goStrings = (values) => values.map((value) => `"${value}"`).join(', ');
-  const rows = entries.map((entry) => `\t{Placement: "${entry.placement}", Kind: "${entry.kind}", Actions: []string{${goStrings(entry.actions)}}, Read: ${entry.read}, Scoped: ${entry.scoped}, Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}, Load: "${entry.load}", Orderable: ${entry.orderable}, Hideable: ${entry.hideable}},`).join('\n');
+  const member = ([name, spec]) => [`Name: "${name}"`, spec.vocabulary === undefined ? `Type: "${spec.type}"` : `Vocabulary: "${spec.vocabulary}"`, ...(spec.type === 'whole' ? [`Min: ${spec.min}`] : []), ...(spec.max === undefined ? [] : [`Max: ${spec.max}`]), ...(spec.optional === true ? ['Optional: true'] : [])];
+  const host = (entry) => (isHost(entry)
+    ? [
+      `HostPoint: &HostPoint{ID: "${entry.hostPoint.id}", Protocol: "${entry.hostPoint.protocol}"}`,
+      `Facts: map[string]string{${Object.entries(entry.facts).map(([name, tag]) => `"${name}": "${tag}"`).join(', ')}}`,
+      `Optional: []string{${goStrings(entry.optional)}}`,
+      `Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`,
+    ]
+    : []);
+  const rows = entries.map((entry) => `\t{${[
+    `Placement: "${entry.placement}"`, `Kind: "${entry.kind}"`, ...host(entry), `Actions: []string{${goStrings(entry.actions)}}`, `Read: ${entry.read}`, `Scoped: ${entry.scoped}`,
+    `Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}`, `Load: "${entry.load}"`, `Orderable: ${entry.orderable}`, `Hideable: ${entry.hideable}`,
+  ].join(', ')}},`).join('\n');
   return `// Code generated by scripts/gen-placements.mjs from placements.v1.json; DO NOT EDIT.
 
-// Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry and the limits that go with it.
+// Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry and the limits that go with it, and, for a point the host declares itself,
+// the protocol it publishes, the facts it supplies and the result it validates. It names the owners the host reserves too.
 // The renderer reads the same file (packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json) as placements.ts, so Go keeps no list of placements of its own.
 // Change the JSON and run \`node scripts/gen-placements.mjs\`; a test fails when this file is stale.
 package extplace
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // The kinds of protocol a placement takes.
 const (
@@ -229,19 +495,68 @@ const (
 ${block(loads.map((load) => [`Load${pascal(load)}`, load]))}
 )
 
+// HostOwner is the owner of every point the host declares.
+const HostOwner = "${HOST_OWNER}"
+
+// The range of an offer's order hint at a host point, and what an offer that gives none has.
+const (
+${block([['OfferOrderMin', offerOrder.min], ['OfferOrderMax', offerOrder.max], ['OfferOrderDefault', offerOrder.default]])}
+)
+
+// reservedOwners are the owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one.
+var reservedOwners = []string{${goStrings(reservedOwners)}}
+
+// ReservedOwner reports whether an owner is one the host keeps to itself.
+func ReservedOwner(owner string) bool {
+	return slices.Contains(reservedOwners, owner)
+}
+
 // Caps are the limits of one placement: the offers it shows in all, the offers one contributor can place there, and how many of a contributor's bindings at one point are considered.
 type Caps struct {
 ${fields([['Surface', 'int'], ['Contributor', 'int'], ['EdgeWindow', 'int']])}
 }
 
+// HostPoint is the point the host declares at a placement: its id (the target of a binding is HostOwner, a slash and the id) and the protocol it publishes.
+type HostPoint struct {
+${fields([['ID', 'string'], ['Protocol', 'string']])}
+}
+
+// ResultMember is one member of what an offer at a host point answers. Type is text, whole or flag, with the bounds that go with it, and Vocabulary names a set of words the host owns (an icon, a tone) that the catalogue does not copy: one of the two is set.
+type ResultMember struct {
+${fields([['Name', 'string'], ['Type', 'string'], ['Vocabulary', 'string'], ['Min', 'int'], ['Max', 'int'], ['Optional', 'bool']])}
+}
+
+// Result is what an offer at a host point answers, as the window checks it.
+type Result struct {
+${fields([['Name', 'string'], ['Members', '[]ResultMember']])}
+}
+
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Read says whether an offer there may ask for the owner's declared read, and Scoped whether an outlet there has a scope key.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, and the Result it validates. All are nil on an owner's placement.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['Actions', '[]string'], ['Read', 'bool'], ['Scoped', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Actions', '[]string'], ['Read', 'bool'], ['Scoped', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.
 func (e Entry) Takes(action string) bool {
 	return slices.Contains(e.Actions, action)
+}
+
+// clone is the entry with nothing shared with the catalogue.
+func (e Entry) clone() Entry {
+	e.Actions = slices.Clone(e.Actions)
+	e.Optional = slices.Clone(e.Optional)
+	e.Facts = maps.Clone(e.Facts)
+	if e.HostPoint != nil {
+		point := *e.HostPoint
+		e.HostPoint = &point
+	}
+	if e.Result != nil {
+		result := *e.Result
+		result.Members = slices.Clone(result.Members)
+		e.Result = &result
+	}
+	return e
 }
 
 var catalogue = []Entry{
@@ -250,9 +565,9 @@ ${rows}
 
 // All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.
 func All() []Entry {
-	entries := slices.Clone(catalogue)
-	for i := range entries {
-		entries[i].Actions = slices.Clone(entries[i].Actions)
+	entries := make([]Entry, len(catalogue))
+	for i, entry := range catalogue {
+		entries[i] = entry.clone()
 	}
 	return entries
 }
@@ -261,8 +576,27 @@ func All() []Entry {
 func Lookup(placement string) (Entry, bool) {
 	for _, entry := range catalogue {
 		if entry.Placement == placement {
-			entry.Actions = slices.Clone(entry.Actions)
-			return entry, true
+			return entry.clone(), true
+		}
+	}
+	return Entry{}, false
+}
+
+// LookupHostPoint returns the entry of the point the host declares as an offer's binding names it (HostOwner, a slash and the id of the point), and false for any other name. Nothing the caller changes in it changes the catalogue.
+func LookupHostPoint(target string) (Entry, bool) {
+	for _, entry := range catalogue {
+		if entry.HostPoint != nil && HostOwner+"/"+entry.HostPoint.ID == target {
+			return entry.clone(), true
+		}
+	}
+	return Entry{}, false
+}
+
+// LookupProtocol returns the entry of the host point that publishes a protocol id, and false for a protocol the host does not publish. Nothing the caller changes in it changes the catalogue.
+func LookupProtocol(protocol string) (Entry, bool) {
+	for _, entry := range catalogue {
+		if entry.HostPoint != nil && entry.HostPoint.Protocol == protocol {
+			return entry.clone(), true
 		}
 	}
 	return Entry{}, false
@@ -272,8 +606,8 @@ func Lookup(placement string) (Entry, bool) {
 
 /** What each output file must hold for the catalogue file as it is on disk. */
 export function render() {
-  const entries = readCatalogue(JSON.parse(readFileSync(SOURCE, 'utf8')));
-  return { [OUTPUTS.typescript]: renderTypeScript(entries), [OUTPUTS.go]: renderGo(entries) };
+  const catalogue = readCatalogue(JSON.parse(readFileSync(SOURCE, 'utf8')));
+  return { [OUTPUTS.typescript]: renderTypeScript(catalogue), [OUTPUTS.go]: renderGo(catalogue) };
 }
 
 function main(argv) {
