@@ -153,6 +153,7 @@ func boundServiceTypes() []any {
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
 		(*resource.GraphHistoryService)(nil),
+		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
 		(*networker.ServiceWrapper)(nil),
@@ -733,9 +734,10 @@ func main() {
 	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
-	graphHistory := resource.NewGraphHistoryService(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
-		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"),
-		resource.WithAuthenticatedActionHistory(authenticatedWindows),
+	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
+		graphHistorySettings, graphIngest, log.Named("graph-history"))
+	graphHistory := resource.NewGraphHistoryService(graphHistoryAdmission, resource.WithAuthenticatedActionHistory(authenticatedWindows))
+	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)
@@ -1060,7 +1062,9 @@ func main() {
 		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager)),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		// Wails shuts services down in reverse order. The relay and resource
-		// controller settle action observations before graph history closes.
+		// controller settle action observations before graph history closes,
+		// and only the admin service closes it.
+		application.NewService(graphHistoryAdmin),
 		application.NewService(graphHistory),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,

@@ -1,4 +1,4 @@
-import { GraphHistoryClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
 import type { GraphHistoryCompactionCost } from '@omniviewdev/runtime/models';
 import { useEffect, useState } from 'react';
 
@@ -11,10 +11,10 @@ export type CompactionCostSource = () => Promise<GraphHistoryCompactionCost>;
 export type CompactionCostState = { readonly phase: 'loading' } | { readonly phase: 'failed' } | { readonly phase: 'ready'; readonly cost: GraphHistoryCompactionCost };
 
 /** The host's own reading. */
-export const hostCompactionCost: CompactionCostSource = async () => GraphHistoryClient.CompactionCost();
+export const hostCompactionCost: CompactionCostSource = async () => GraphHistoryAdminClient.CompactionCost();
 
 /** The host's own compaction of the history. */
-export const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
+export const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
 
 /** Reads the cost on mount and again whenever `serial` changes, which a window bumps when the history was compacted and its file is another size. */
 export function useCompactionCost(read: CompactionCostSource, serial: number): CompactionCostState {

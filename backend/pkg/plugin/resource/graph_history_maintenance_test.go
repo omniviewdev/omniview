@@ -135,7 +135,7 @@ func (a *activityRecord) Begin(title string) func(bool) {
 }
 
 type maintenanceRig struct {
-	service  *GraphHistoryService
+	service  *GraphHistoryAdminService
 	backend  *maintenanceBackend
 	clock    *maintenanceClock
 	activity *activityRecord
@@ -150,8 +150,8 @@ func newMaintenanceRig(t *testing.T, settings maintenanceSettings, realm invocat
 	backend := &maintenanceBackend{historyBackend: newHistoryBackend(), clock: clock, cost: 2 * time.Second}
 	activity := &activityRecord{}
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		realm, invocation.NewBoundary(nil), backend, settings, ingest, activity, logging.NewNop())
+	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		realm, invocation.NewBoundary(nil), backend, settings, ingest, logging.NewNop()), activity)
 	service.clock = clock
 	return &maintenanceRig{service: service, backend: backend, clock: clock, activity: activity, ingest: ingest}
 }
@@ -384,8 +384,8 @@ func TestGraphHistoryThatIsOffIsNotLookedAtByTheLoopAndIsLookedAtWhenItIsOn(t *t
 	backend := &maintenanceBackend{historyBackend: newHistoryBackend(), clock: clock, cost: 2 * time.Second}
 	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, logging.NewNop()), &activityRecord{})
 	service.clock = clock
 	service.startMaintenance()
 	t.Cleanup(service.stopMaintenance)
@@ -415,8 +415,8 @@ func TestGraphHistoryIsLookedAtAtOnceWhenItsSwitchIsTurnedBackOn(t *testing.T) {
 	backend := &maintenanceBackend{historyBackend: newHistoryBackend(), clock: clock, cost: 2 * time.Second}
 	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), backend, settings, ingest, logging.NewNop()), &activityRecord{})
 	service.clock = clock
 	service.startMaintenance()
 	t.Cleanup(service.stopMaintenance)

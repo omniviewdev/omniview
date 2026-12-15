@@ -1,4 +1,4 @@
-import { GraphHistoryClient, ResourceClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient, ResourceClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 // The credential service's binding is the host's own, not exported from the runtime that plugins import: it is imported by its path, as the Credentials page imports it (`shell/credentials-page/service.ts`).
@@ -98,8 +98,8 @@ export const productionApi: ConnectionsApi = {
       listener();
     }),
   history: {
-    offer: async (plugin, key) => clearOffered(await GraphHistoryClient.ListClearable(), plugin, key),
-    clear: async (plugin, key) => GraphHistoryClient.ClearHistory({ target: { pluginID: plugin, route: { connection: key } }, also: [] }),
+    offer: async (plugin, key) => clearOffered(await GraphHistoryAdminClient.ListClearable(), plugin, key),
+    clear: async (plugin, key) => GraphHistoryAdminClient.ClearHistory({ target: { pluginID: plugin, route: { connection: key } }, also: [] }),
   },
   signIn: async (plugin, key) =>
     signInThrough(

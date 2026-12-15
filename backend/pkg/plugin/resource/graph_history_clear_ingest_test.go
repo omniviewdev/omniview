@@ -79,8 +79,9 @@ func newClearReachRig(t *testing.T, root *appstate.ScopedRoot) *clearReachRig {
 	rig.ctrl.graphIngest.Store(rig.ingest)
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	rig.ingest.details = details
-	rig.service = NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
+	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, logging.NewNop())
+	rig.service, rig.admin = NewGraphHistoryService(admission), NewGraphHistoryAdminService(admission, nil)
 	return &clearReachRig{reachRig: rig, history: history, details: details}
 }
 
@@ -126,7 +127,7 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 	require.False(t, before.Clearing)
 	ctx := context.Background()
 
-	answer, err := rig.service.ClearHistory(ctx, clearRequestOf("p1", reachFull, "p1/"+reachRestricted))
+	answer, err := rig.admin.ClearHistory(ctx, clearRequestOf("p1", reachFull, "p1/"+reachRestricted))
 
 	require.NoError(t, err)
 	require.Equal(t, GraphHistoryClearing, answer.State)
@@ -158,7 +159,7 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 	settled := len(rig.history.sink.all())
 	require.Never(t, func() bool { return len(rig.history.sink.all()) != settled || rig.opened() }, 200*time.Millisecond, 5*time.Millisecond, "nothing is written into the history, and no session is opened for it, while it is being cleared")
 
-	again := rig.service.maintainClears(ctx)
+	again := rig.admin.maintainClears(ctx)
 
 	assert.False(t, again)
 	require.Len(t, rig.history.clearRequests(), 1)
@@ -204,11 +205,11 @@ func TestAListingThatWasUnderWayWhenTheChoiceWasMadeIsResetBeforeTheHistoryNames
 		}
 	}, 10*time.Second, time.Millisecond, "the listing of the pods began and waits in the history")
 	ctx := context.Background()
-	_, err := rig.service.ClearHistory(ctx, clearRequestOf("p1", reachFull))
+	_, err := rig.admin.ClearHistory(ctx, clearRequestOf("p1", reachFull))
 	require.NoError(t, err)
 
 	done := make(chan bool, 1)
-	go func() { done <- rig.service.maintainClears(ctx) }()
+	go func() { done <- rig.admin.maintainClears(ctx) }()
 
 	select {
 	case <-done:
@@ -246,7 +247,7 @@ func TestAClearingThatARestartCutHoldsTheSourcesOfItsHistoryOffUntilTheLoopHasDo
 	first := newClearReachRig(t, root)
 	first.recordFull(t)
 	first.observes(t, reachFull, "pods")
-	_, err := first.service.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
+	_, err := first.admin.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
 	require.NoError(t, err)
 
 	// The host starts again: its record says the history is being cleared, and the connection that recorded it connects.
@@ -259,7 +260,7 @@ func TestAClearingThatARestartCutHoldsTheSourcesOfItsHistoryOffUntilTheLoopHasDo
 	assert.NotEmpty(t, recording.Cleared)
 	assert.Zero(t, second.history.readCount())
 
-	assert.False(t, second.service.maintainClears(context.Background()), "the loop looks, and does it")
+	assert.False(t, second.admin.maintainClears(context.Background()), "the loop looks, and does it")
 
 	require.Len(t, second.history.clearRequests(), 1)
 	assert.Equal(t, GraphHistoryCleared, second.state(t, "env-1").State)
@@ -279,7 +280,7 @@ func TestADecisionThatPlannedBeforeTheChoiceRegistersNoSourceForTheHistoryWhenIt
 	plan, handles := held.plan, held.handles
 	held.mu.Unlock()
 	require.NotEmpty(t, plan.types)
-	_, err := rig.service.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
+	_, err := rig.admin.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return len(held.running()) == 0 }, 10*time.Second, time.Millisecond, "the choice ended every source of the history")
 
@@ -293,12 +294,12 @@ func TestRecordingTurnedOffWhileTheHistoryIsBeingClearedStaysOffWhenItIsCleared(
 	rig := newClearReachRig(t, appstate.NewTestService(t).RootDir())
 	rig.recordFull(t)
 	rig.observes(t, reachFull, "pods")
-	_, err := rig.service.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
+	_, err := rig.admin.ClearHistory(context.Background(), clearRequestOf("p1", reachFull))
 	require.NoError(t, err)
 	rig.settings.enabled.Store(false)
 	rig.ingest.SettingsChanged()
 
-	assert.False(t, rig.service.maintainClears(context.Background()))
+	assert.False(t, rig.admin.maintainClears(context.Background()))
 
 	assert.Equal(t, GraphHistoryCleared, rig.state(t, "env-1").State, "the history is cleared whatever the person did with the recording")
 	require.Never(t, rig.opened, 300*time.Millisecond, 5*time.Millisecond, "and no source starts again: the person turned the recording off")
@@ -310,10 +311,10 @@ func TestAClearingOfOneHistoryLeavesTheSourcesOfAnotherHistoryAsTheyWere(t *test
 	rig.observes(t, reachFull, "pods")
 	// A history that no connection records is the one a person clears: the record knows it from an earlier run, and nothing writes into it.
 	recordsInto(rig.details, "p1", "elsewhere", "env-other", GraphHistoryDetailsRecorded, "pods")
-	_, err := rig.service.ClearHistory(context.Background(), clearRequestOf("p1", "elsewhere"))
+	_, err := rig.admin.ClearHistory(context.Background(), clearRequestOf("p1", "elsewhere"))
 	require.NoError(t, err)
 
-	rig.service.maintainClears(context.Background())
+	rig.admin.maintainClears(context.Background())
 
 	assert.Equal(t, graphhistory.Environment("env-other"), rig.history.clearRequests()[0].Environment)
 	assert.False(t, rig.ingest.clearing("env-1"))

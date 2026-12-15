@@ -369,31 +369,54 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	}
 }
 
-// TestGraphHistoryChoicesStayDeniedToARemoteWindow pins the calls of the graph history that remove recorded history for good, or
-// stop its removal, or compact its files: only a person in a window of the host asks for them, and a view-only browser that
-// reaches the host from outside never does. The list of older details, which reads the host's own record, is allowed as the
-// connection list is.
+// TestGraphHistoryChoicesStayDeniedToARemoteWindow pins the calls of the graph history's admin service: the ones that clear recorded
+// history for good, or retry or stop a clearing, or remove older details, or keep them, or compact the files are only a person's in a
+// window of the host, and a view-only browser that reaches the host from outside never makes them. What the admin service lists, which
+// reads the host's own record (the clearings, the loss of the record, the older details) or the size of the history's file (the cost of
+// compacting), is allowed as the connection list is. The service binds these ten methods and no others, and the service that reads
+// the history binds none of them.
 func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
-	const service = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService."
+	const (
+		admin = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryAdminService."
+		reads = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService."
+	)
 	reflected := make(map[string]struct{})
 	for _, fqn := range reflectedFQNs(t) {
 		reflected[fqn] = struct{}{}
 	}
-	for name, decision := range map[string]auditgate.Decision{
+	choices := map[string]auditgate.Decision{
+		"ClearHistory":       auditgate.Deny,
+		"RetryClearing":      auditgate.Deny,
+		"StopClearing":       auditgate.Deny,
 		"Compact":            auditgate.Deny,
 		"RemoveOlderDetails": auditgate.Deny,
 		"KeepOlderDetails":   auditgate.Deny,
+		"ListClearable":      auditgate.Allow,
 		"ListOlderDetails":   auditgate.Allow,
-	} {
-		fqn := service + name
+		"RecordLoss":         auditgate.Allow,
+		"CompactionCost":     auditgate.Allow,
+	}
+	for name, decision := range choices {
+		fqn := admin + name
 		_, bound := reflected[fqn]
 		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+		_, stillThere := reflected[reads+name]
+		require.False(t, stillThere, "%s is a method of the service that reads the history: a person's choices are the admin service's", reads+name)
 		rule, ok := policy.Method(fqn)
 		require.True(t, ok, fqn)
 		require.Equal(t, decision, rule.Decision, fqn)
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.Equal(t, decision == auditgate.Allow, verdict.Allowed, fqn)
+		if decision == auditgate.Deny {
+			require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
+		}
+	}
+	for fqn := range reflected {
+		if name, ours := strings.CutPrefix(fqn, admin); ours {
+			_, pinned := choices[name]
+			require.True(t, pinned, "%s is bound and not pinned here: decide whether a remote window may call it", fqn)
+		}
 	}
 }
 

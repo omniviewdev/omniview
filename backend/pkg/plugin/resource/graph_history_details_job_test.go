@@ -98,7 +98,7 @@ func (b *removalBackend) push(steps ...removalStep) {
 // removalRig is a service over a history that removes details as scripted, a record of the details in a state root of the test, and
 // the clock the loop waits on.
 type removalRig struct {
-	service  *GraphHistoryService
+	service  *GraphHistoryAdminService
 	history  *removalBackend
 	clock    *maintenanceClock
 	activity *activityRecord
@@ -116,8 +116,8 @@ func newRemovalRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	ingest.details = details
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		realm, invocation.NewBoundary(nil), history, settings, ingest, activity, logging.NewNop())
+	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		realm, invocation.NewBoundary(nil), history, settings, ingest, logging.NewNop()), activity)
 	service.clock = clock
 	return &removalRig{service: service, history: history, clock: clock, activity: activity, ingest: ingest, details: details, root: root}
 }

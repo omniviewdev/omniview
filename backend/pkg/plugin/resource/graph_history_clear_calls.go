@@ -20,7 +20,7 @@ func graphHistoryWhole() GraphHistoryTarget {
 // listed. A connection that never recorded is not. It reads the host's record and nothing of the history, but whether the history can
 // be used now: a history that cannot be used cannot be cleared, so ClearHistory refuses it, and no connection is clearable while that
 // holds. What stands of a clearing is told as it is.
-func (s *GraphHistoryService) ListClearable(ctx context.Context) ([]GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) ListClearable(ctx context.Context) ([]GraphHistoryConnectionClear, error) {
 	var listed []GraphHistoryConnectionClear
 	err := s.serve(ctx, "graphhistory.ListClearable", graphHistoryWhole(), s.readTimeout, false,
 		func(ctx context.Context, _ *graphHistoryCall) error {
@@ -48,7 +48,7 @@ func (s *GraphHistoryService) ListClearable(ctx context.Context) ([]GraphHistory
 // recording off meanwhile has it off. The files of the history keep the bytes of what was deleted until the history is compacted.
 //
 // It answers what stands of the connection after the choice.
-func (s *GraphHistoryService) ClearHistory(ctx context.Context, request GraphHistoryClearRequest) (GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) ClearHistory(ctx context.Context, request GraphHistoryClearRequest) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
 	shown, err := validateGraphHistoryClear(request)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *GraphHistoryService) ClearHistory(ctx context.Context, request GraphHis
 // look. It chooses nothing: it names no history, claims none and deletes nothing that a person was not asked about, so a history that the
 // connection came to after the person chose to clear, or that nobody chose to clear, is as it was. A connection none of whose histories is
 // being cleared has nothing to retry. It answers what stands of the connection.
-func (s *GraphHistoryService) RetryClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) RetryClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
 	if err := validateGraphHistoryTarget(target, targetConnection); err != nil {
 		return none, err
@@ -105,7 +105,7 @@ func (s *GraphHistoryService) RetryClearing(ctx context.Context, target GraphHis
 // Then the history is open again as it is: what the clearing had deleted stays deleted, what it had not is read, and recording goes on, which the
 // record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
 // It answers what stands of the connection after the choice.
-func (s *GraphHistoryService) StopClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) StopClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
 	if err := validateGraphHistoryTarget(target, targetConnection); err != nil {
 		return none, err
@@ -125,7 +125,7 @@ func (s *GraphHistoryService) StopClearing(ctx context.Context, target GraphHist
 
 // RecordLoss says whether the host lost its record of choices and clearings, and when it found that out. It reads the host's record and nothing of
 // the history.
-func (s *GraphHistoryService) RecordLoss(ctx context.Context) (GraphHistoryRecordLoss, error) {
+func (s *GraphHistoryAdminService) RecordLoss(ctx context.Context) (GraphHistoryRecordLoss, error) {
 	var lost GraphHistoryRecordLoss
 	err := s.serve(ctx, "graphhistory.RecordLoss", graphHistoryWhole(), s.readTimeout, false,
 		func(context.Context, *graphHistoryCall) error {
@@ -167,7 +167,7 @@ func validateGraphHistoryClear(request GraphHistoryClearRequest) ([]detailsCover
 
 // clearError says what became of a choice to clear in the host's words. What the record could not write is not told: the text of a file
 // error names a path.
-func (s *GraphHistoryService) clearError(ctx context.Context, operation string, err error) error {
+func (s *GraphHistoryAdminService) clearError(ctx context.Context, operation string, err error) error {
 	switch {
 	case errors.Is(err, errClearNothing):
 		return resourcev2.NewError("NOT_FOUND", "No history of this connection is recorded.")

@@ -29,11 +29,12 @@ const (
 	reachRestricted = "conn-2"
 )
 
-// reachRig is an ingest of two connections over one history that they share, with a service that reads it.
+// reachRig is an ingest of two connections over one history that they share, with a service that reads it and the one that maintains it.
 type reachRig struct {
 	*ingestRig
 	history  *sharedHistory
 	service  *GraphHistoryService
+	admin    *GraphHistoryAdminService
 	sessions map[string]scriptedSourceOpen
 }
 
@@ -46,9 +47,12 @@ func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string
 	t.Cleanup(func() {
 		assert.Empty(t, history.sink.violations(), "every frame the ingest sent is within the bounds of the history")
 	})
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
-	return &reachRig{ingestRig: rig, history: history, service: service, sessions: make(map[string]scriptedSourceOpen)}
+	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.KindWindow), ingestAdmitAll(), history, rig.settings, rig.ingest, logging.NewNop())
+	return &reachRig{
+		ingestRig: rig, history: history, service: NewGraphHistoryService(admission), admin: NewGraphHistoryAdminService(admission, nil),
+		sessions: make(map[string]scriptedSourceOpen),
+	}
 }
 
 // session waits for the plugin to be asked for the session of a type of a connection, and returns it.
@@ -449,14 +453,14 @@ func TestOlderDetailsOfATypeAConnectionDoesNotObserveAreForTheHostWindowAndNotFo
 
 	// The host's window lists them all the same, and chooses for them: it reads only the host's record, and a person who cannot reach
 	// the system now may still want what the history holds of it removed.
-	listed, err := rig.service.ListOlderDetails(ctx)
+	listed, err := rig.admin.ListOlderDetails(ctx)
 	require.NoError(t, err)
 	// The question is the history's, so every connection to its environment is listed with it, whether or not it reads the type.
 	at := slices.IndexFunc(listed, func(entry GraphHistoryConnectionOlderDetails) bool { return entry.Connection == reachRestricted })
 	require.GreaterOrEqual(t, at, 0, "the connection that cannot read the type is listed")
 	require.Len(t, listed[at].Types, 1)
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, listed[at].Types[0].State)
-	removed, err := rig.service.RemoveOlderDetails(ctx, GraphHistoryOlderDetailsDecision{
+	removed, err := rig.admin.RemoveOlderDetails(ctx, GraphHistoryOlderDetailsDecision{
 		Target: reachTarget(reachRestricted),
 		Types:  []GraphHistoryOlderDetailsQuestion{{Type: "pods", Stopped: listed[at].Types[0].Stopped}},
 	})

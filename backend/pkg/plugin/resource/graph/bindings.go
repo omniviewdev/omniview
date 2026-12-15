@@ -117,15 +117,6 @@ func cloneBoundSet(set boundSet) boundSet {
 	return set
 }
 
-func (g *RelationshipGraph) GetBoundDeclarations(plugin string, route resource.AccessRoute, sourceType string) ([]resource.RelationshipDescriptor, DeclarationBindings, bool) {
-	set, ok := g.boundSnapshot(plugin, route, sourceType)
-	if !ok {
-		return nil, DeclarationBindings{}, false
-	}
-	copy := cloneBoundSet(*set)
-	return copy.declarations, copy.bindings, ok
-}
-
 func (g *RelationshipGraph) boundSnapshot(plugin string, route resource.AccessRoute, sourceType string) (*boundSet, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

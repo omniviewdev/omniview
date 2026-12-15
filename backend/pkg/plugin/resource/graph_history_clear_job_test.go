@@ -110,7 +110,7 @@ func (s *clearSettings) Promptness() graphhistory.Promptness { return graphhisto
 
 // clearRig is a service over a history that clears as scripted, a record in a state root of the test, and the clock the loop waits on.
 type clearRig struct {
-	service  *GraphHistoryService
+	service  *GraphHistoryAdminService
 	history  *clearBackend
 	clock    *maintenanceClock
 	activity *activityRecord
@@ -129,8 +129,8 @@ func newClearRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm i
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	ingest.details = details
-	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		realm, invocation.NewBoundary(nil), history, settings, ingest, activity, logging.NewNop())
+	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		realm, invocation.NewBoundary(nil), history, settings, ingest, logging.NewNop()), activity)
 	service.clock = clock
 	return &clearRig{service: service, history: history, clock: clock, activity: activity, ingest: ingest, details: details, root: root, settings: settings}
 }

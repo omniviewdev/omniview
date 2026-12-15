@@ -182,7 +182,7 @@ func TestBoundSelectorsCrossTargetAuthority(t *testing.T) {
 			if len(g.EdgesFrom(source.EntryKey())) != 0 {
 				t.Fatal("retired selector snapshot republished an edge")
 			}
-			if _, _, ok := g.GetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type); ok {
+			if _, ok := g.boundSnapshot(source.PluginID, source.Route, source.Reference.Address.Type); ok {
 				t.Fatal("retired declaration survived")
 			}
 		})
@@ -201,15 +201,12 @@ func TestBoundPublicationFreezesAndRetiresSnapshots(t *testing.T) {
 	values[0] = "mutated"
 	bindings.Targets[0].IdentityDimensions[0].Name = "mutated"
 	decl.Extractor.LabelSelector["fixed"] = "mutated"
-	returnedDecls, returnedBindings, _ := g.GetBoundDeclarations(source.PluginID, source.Route, source.Reference.Address.Type)
-	if returnedDecls[0].Extractor.LabelSelector["fixed"] != "before" {
+	if old.declarations[0].Extractor.LabelSelector["fixed"] != "before" {
 		t.Fatal("declaration input mutated snapshot")
 	}
-	(*returnedBindings.Targets[0].Target.Scope[0].Values)[0] = "mutated getter"
-	returnedBindings.Source.IdentityDimensions[0].Name = "mutated getter"
 	idx.OnAdd(source, json.RawMessage(`{"link":"id","account":"a"}`))
 	if len(g.EdgesFrom(source.EntryKey())) != 1 {
-		t.Fatal("binding input or getter mutated snapshot")
+		t.Fatal("binding input mutated snapshot")
 	}
 	g.SetNoDeclarations(source.PluginID, source.Route, source.Reference.Address.Type)
 	oldDecl := old.declarations[0]

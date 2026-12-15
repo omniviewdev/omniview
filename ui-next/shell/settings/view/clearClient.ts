@@ -1,4 +1,4 @@
-import { GraphHistoryClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
 import type { GraphHistoryClearRequest, GraphHistoryConnectionClear, GraphHistoryRecordLoss, GraphHistoryTarget } from '@omniviewdev/runtime/models';
 
 /** What the rows that clear a history ask of the host: which histories can be cleared and what stands of each, a person's choice to clear one, and what a person may do about a clearing that cannot go on. */
@@ -17,9 +17,9 @@ export type GraphHistoryClearClient = {
 
 /** The host's service. */
 export const hostClearClient: GraphHistoryClearClient = {
-  list: async () => GraphHistoryClient.ListClearable(),
-  clear: async (request) => GraphHistoryClient.ClearHistory(request),
-  retry: async (target) => GraphHistoryClient.RetryClearing(target),
-  stop: async (target) => GraphHistoryClient.StopClearing(target),
-  lost: async () => GraphHistoryClient.RecordLoss(),
+  list: async () => GraphHistoryAdminClient.ListClearable(),
+  clear: async (request) => GraphHistoryAdminClient.ClearHistory(request),
+  retry: async (target) => GraphHistoryAdminClient.RetryClearing(target),
+  stop: async (target) => GraphHistoryAdminClient.StopClearing(target),
+  lost: async () => GraphHistoryAdminClient.RecordLoss(),
 };
