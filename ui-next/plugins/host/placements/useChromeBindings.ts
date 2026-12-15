@@ -46,6 +46,9 @@ function afterFrames(then: () => void): () => void {
  * Once the window has painted, follows the points of the bars and the host's items until there is something to arrange; then reads the code that draws the bars, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
  * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command or a press asks; `moved` hears when the navigation is another. Plain code, so that
  * what the window carries of it is only what it says.
+ *
+ * A read that fails is said once, on the console (there is no bar to carry a mark, and no contributor to record it under: the way the item controller says what nothing records), and leaves the bars as they were. The gate then follows again, and the next change of what it
+ * follows asks for the code again, as a failed item runs again when its input changes: nothing asks at once, because that would ask for ever, and nothing waits on a timer.
  */
 function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, moved: Set<() => void>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
   let live = true;
@@ -57,31 +60,45 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
     }
   };
 
+  /** What could give a bar something to arrange: the host's items and the point of each bar. */
+  const follow = () => {
+    following.push(hostItems.subscribe(check), ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)));
+  };
+
   const check = () => {
     if (BARS.some((bar) => hasItems(authority, hostItems, bar))) {
       // Asked for once: from here the controller follows the points, and this follows nothing.
       release();
-      void import('./chrome').then((chunk) => {
-        if (live) {
-          const started = chunk.startChrome({
-            authority, layouts, hostItems, now: () => latest.current,
-            navigated: (changed) => {
-              moved.add(changed);
-              return () => {
-                moved.delete(changed);
-              };
-            },
-          });
-          stop = started.stop;
-          seat(started.bindings);
-        }
-      });
+      void import('./chrome').then(
+        (chunk) => {
+          if (live) {
+            const started = chunk.startChrome({
+              authority, layouts, hostItems, now: () => latest.current,
+              navigated: (changed) => {
+                moved.add(changed);
+                return () => {
+                  moved.delete(changed);
+                };
+              },
+            });
+            stop = started.stop;
+            seat(started.bindings);
+          }
+        },
+        (error: unknown) => {
+          // A window that went has nobody to say it to, and follows nothing.
+          if (live) {
+            console.error('[placements] the code that draws the bars could not be read', error);
+            follow();
+          }
+        },
+      );
     }
   };
 
   following.push(
     afterFrames(() => {
-      following.push(hostItems.subscribe(check), ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)));
+      follow();
       check();
     }),
   );
