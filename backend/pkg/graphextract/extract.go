@@ -37,6 +37,7 @@ type Links struct {
 type Reader struct {
 	Rules []Rule
 	Links Links
+	paths *pathSet
 }
 
 // Origins returns the origins of the edges the type may hold, sorted: those of its declarations and of its relations of links.
@@ -87,15 +88,18 @@ func (r Reader) Read(environment graphhistory.Environment, member Member, index 
 	return r.ReadDoc(environment, member, nil, index, limit)
 }
 
-// ReadDoc is [Reader.Read] for a member whose body is looked up through doc, a [Doc] of the member's Body, which the keys of its type are read through as well: a path that both ask is scanned for
-// once. A nil doc is one that is made for the member, and then no one shares it. The doc is a parameter and not a field of the member so that the caller's Doc stays on its stack.
+// ReadDoc is [Reader.Read] for a document shared with the key reader. A nil
+// document is private to this call. Walks reuse one document with [Reader.Scan].
 func (r Reader) ReadDoc(environment graphhistory.Environment, member Member, doc *Doc, index *Index, limit int) Result {
 	var result Result
 	var edges []graphhistory.Edge
-	if member.Body != nil {
+	if member.Body != nil && len(r.Rules) != 0 {
 		if doc == nil {
 			owned := NewDoc(member.Body)
 			doc = &owned
+		}
+		if doc.paths == nil && len(doc.extras) == 0 {
+			r.Scan(doc, doc.body)
 		}
 		for i := range r.Rules {
 			rule := &r.Rules[i]

@@ -45,10 +45,13 @@ func benchUpsertOf(b *testing.B, set *ingestBenchSet) {
 }
 
 func benchEdges(b *testing.B, set *ingestBenchSet) {
+	var doc graphextract.Doc
 	b.ReportAllocs()
 	for range b.N {
 		for i := range set.members {
-			if len(set.types[set.kinds[i]].reader.Read(set.environment, set.member(i), nil, maxGraphIngestEdges).Edges) < set.minEdges[i] {
+			reader := &set.types[set.kinds[i]].reader
+			reader.Scan(&doc, set.bodies[i])
+			if len(reader.ReadDoc(set.environment, set.member(i), &doc, nil, maxGraphIngestEdges).Edges) < set.minEdges[i] {
 				b.Fatal("a member of the benchmark lost an edge")
 			}
 		}
@@ -57,6 +60,7 @@ func benchEdges(b *testing.B, set *ingestBenchSet) {
 }
 
 func benchProject(b *testing.B, set *ingestBenchSet) {
+	var doc graphextract.Doc
 	b.ReportAllocs()
 	for range b.N {
 		for i := range set.members {
@@ -65,7 +69,8 @@ func benchProject(b *testing.B, set *ingestBenchSet) {
 			if !ok {
 				b.Fatal("a member of the benchmark cannot be named")
 			}
-			typ.attach(&upsert, set.environment, set.member(i), nil, set.claimed[set.kinds[i]])
+			typ.reader.Scan(&doc, set.bodies[i])
+			typ.attachDoc(&upsert, set.environment, set.member(i), &doc, nil, set.claimed[set.kinds[i]])
 			held.digest = digestOf(&upsert, changing)
 		}
 	}
@@ -103,7 +108,7 @@ const (
 	benchNamespaces      = 20
 )
 
-func newIngestBenchSet(b *testing.B) *ingestBenchSet {
+func newIngestBenchSet(b testing.TB) *ingestBenchSet {
 	b.Helper()
 	pods := ingestTestType("k8s:/pods", "namespace")
 	nodes := ingestTestType("k8s:/nodes")

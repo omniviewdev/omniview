@@ -1,7 +1,11 @@
 package resource
 
 import (
+	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
@@ -16,6 +20,12 @@ import (
 //   - pods: the same, and every pod refers to its node by name (a path that its edges read as well) and to the repository of each image it runs: the keys of the bulk of the listing.
 func BenchmarkIngestWithKeys(b *testing.B) {
 	set := newIngestBenchSet(b)
+	estate, withPods := ingestBenchKeys()
+	b.Run("estate", func(b *testing.B) { benchWithKeys(b, set, estate) })
+	b.Run("pods", func(b *testing.B) { benchWithKeys(b, set, withPods) })
+}
+
+func ingestBenchKeys() (map[string][]link.KeyField, map[string][]link.KeyField) {
 	estate := map[string][]link.KeyField{
 		"k8s:/serviceaccounts": {{Kind: link.KindAWSARN, Path: `metadata.annotations.eks\.amazonaws\.com/role-arn`, Split: "", Relationship: "uses"}},
 		"k8s:networking.k8s.io/ingresses": {
@@ -33,12 +43,56 @@ func BenchmarkIngestWithKeys(b *testing.B) {
 	for typ, fields := range estate {
 		withPods[typ] = fields
 	}
-	b.Run("estate", func(b *testing.B) { benchWithKeys(b, set, estate) })
-	b.Run("pods", func(b *testing.B) { benchWithKeys(b, set, withPods) })
+	return estate, withPods
+}
+
+func TestIngestDocMatchesGJSONOnClusterFixtures(t *testing.T) {
+	var doc graphextract.Doc
+	check := func(reader graphextract.Reader, fields []link.KeyField, body []byte) {
+		reader.Compile(fields)
+		reader.Scan(&doc, body)
+		compare := func(path string) {
+			require.Equal(t, gjson.GetBytes(body, path), doc.Get(path), "%s in %s", path, body)
+		}
+		for _, rule := range reader.Rules {
+			compare(rule.Descriptor.Extractor.FieldPath)
+			for _, scope := range rule.Descriptor.ScopeExtractors {
+				compare(scope.FieldPath)
+			}
+		}
+		for _, key := range fields {
+			compare(key.Path)
+		}
+	}
+	set := newIngestBenchSet(t)
+	estate, pods := ingestBenchKeys()
+	for i, typ := range set.kinds {
+		if i == 0 || typ != set.kinds[i-1] {
+			check(set.types[typ].reader, nil, set.bodies[i])
+			check(set.types[typ].reader, estate[typ], set.bodies[i])
+			check(set.types[typ].reader, pods[typ], set.bodies[i])
+		}
+	}
+	for typ, objects := range k8sFixtureCluster() {
+		var reader graphextract.Reader
+		for _, descriptor := range k8sFixtureRelationships(typ) {
+			if graphextract.Reads(descriptor) {
+				reader.Rules = append(reader.Rules, graphextract.NewRule(descriptor, nil))
+			}
+		}
+		for _, object := range objects {
+			body, err := json.Marshal(object.body)
+			require.NoError(t, err)
+			check(reader, nil, body)
+		}
+	}
 }
 
 func benchWithKeys(b *testing.B, set *ingestBenchSet, declared map[string][]link.KeyField) {
 	readers := make(map[string]*graphextract.KeyReader, len(declared))
+	for typ, plan := range set.types {
+		plan.reader.Compile(declared[typ])
+	}
 	for typ, fields := range declared {
 		reader, err := ingestKeys{owner: "p1", kinds: nil, fields: fields, sensitive: nil}.reader(nil)
 		if err != nil {
@@ -46,6 +100,7 @@ func benchWithKeys(b *testing.B, set *ingestBenchSet, declared map[string][]link
 		}
 		readers[typ] = reader
 	}
+	var doc graphextract.Doc
 	var marks graphextract.KeyMarks
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -56,7 +111,7 @@ func benchWithKeys(b *testing.B, set *ingestBenchSet, declared map[string][]link
 			if !ok {
 				b.Fatal("a member of the benchmark cannot be named")
 			}
-			doc := graphextract.NewDoc(set.bodies[i])
+			typ.reader.Scan(&doc, set.bodies[i])
 			typ.attachDoc(&upsert, set.environment, set.member(i), &doc, nil, set.claimed[set.kinds[i]])
 			if reader := readers[set.kinds[i]]; reader != nil {
 				upsert.Keys = reader.ReadDoc(&doc, nil, &marks)

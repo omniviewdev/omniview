@@ -369,6 +369,7 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 		t := &p.types[i]
 		t.candidate = selected[t.typ] && !t.polled
 		t.reader.Links = ingestLinksOf(byType[t.typ], p.types, byType)
+		t.reader.Compile(byType[t.typ].Keys)
 	}
 }
 

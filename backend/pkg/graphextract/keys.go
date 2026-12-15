@@ -1,6 +1,7 @@
 package graphextract
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
 	"strings"
@@ -103,6 +104,8 @@ func (m KeyMarks) Counts() []KeyCount {
 type KeyReader struct {
 	// fields are the keys the type declares, in the order it declares them, each with its kind resolved once.
 	fields []keyField
+	paths  pathSet
+	hint   int
 	// sensitive holds the kinds whose values are stored as a keyed hash, sorted.
 	sensitive []string
 	hasher    KeyHasher
@@ -124,12 +127,15 @@ func NewKeyReader(table *link.Table, fields []link.KeyField, sensitive []string,
 	if _, err := link.NewExtractor(table, fields); err != nil {
 		return nil, err
 	}
-	reader := &KeyReader{fields: make([]keyField, len(fields)), sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher}
+	var paths pathSet
+	reader := &KeyReader{fields: make([]keyField, len(fields)), paths: paths, hint: len(fields), sensitive: slices.Sorted(slices.Values(sensitive)), hasher: hasher}
 	for i, field := range fields {
+		reader.paths.add(field.Path)
 		kind, _ := table.Lookup(field.Kind)
 		reader.fields[i] = keyField{kind: kind, path: field.Path, split: 0, relationship: field.Relationship, hashed: reader.sensitiveKind(kind.Name)}
 		if field.Split != "" {
 			reader.fields[i].split = field.Split[0]
+			reader.hint++
 		}
 	}
 	return reader, nil
@@ -151,12 +157,50 @@ func (r *KeyReader) Read(body []byte, into []graphhistory.Key, marks *KeyMarks) 
 //
 // It reads as the SDK's extractor does ([link.Extractor.Extract]), and is held to it by a test that compares the two over bodies of every shape the SDK bounds.
 func (r *KeyReader) ReadDoc(doc *Doc, into []graphhistory.Key, marks *KeyMarks) []graphhistory.Key {
+	if doc.paths == nil && len(doc.extras) == 0 {
+		doc.scan(doc.body, &r.paths)
+	}
 	run := keyRun{reader: r, keys: into, start: len(into), marks: marks, field: nil}
 	for i := range r.fields {
 		run.field = &r.fields[i]
-		run.read(doc.Get(run.field.path), 0)
+		slot := doc.lookup(run.field.path)
+		switch {
+		case slot == nil:
+			run.read(doc.Get(run.field.path), 0)
+		case slot.result.Exists():
+			run.read(slot.result, 0)
+		case slot.end > 0:
+			run.raw(slot, doc.body[slot.at-1:slot.end], 0)
+		case len(slot.items) != 0:
+			run.projected(doc, slot)
+		}
 	}
 	return run.keys
+}
+
+// projected reads # matches in place. It counts the synthetic array levels
+// just as read does, without serializing the matches only to parse them again.
+func (k *keyRun) projected(doc *Doc, slot *docSlot) {
+	depth := 0
+	for _, item := range slot.items {
+		switch item.start {
+		case openArray:
+			if depth == maxKeyArrayDepth {
+				k.left(KeyNotText)
+			}
+			depth++
+		case closeArray:
+			depth--
+		case calculated:
+			if depth <= maxKeyArrayDepth {
+				k.read(doc.computed[item.end], depth)
+			}
+		default:
+			if depth <= maxKeyArrayDepth {
+				k.raw(slot, doc.body[item.start:item.end], depth)
+			}
+		}
+	}
 }
 
 // keyRun is the reading of one member.
@@ -166,6 +210,85 @@ type keyRun struct {
 	start  int
 	marks  *KeyMarks
 	field  *keyField
+}
+
+// raw avoids a second parse for ordinary strings. Copy only the text that
+// can leave the document, never the member, quotes or array surrounding it.
+func (k *keyRun) raw(slot *docSlot, raw []byte, depth int) {
+	switch raw[0] {
+	case '"':
+		if bytes.IndexByte(raw, '\\') < 0 {
+			k.plain(slot, raw[1:len(raw)-1])
+			return
+		}
+		k.text(gjson.Parse(string(raw)).Str)
+	case '[':
+		k.read(gjson.Parse(string(raw)), depth)
+	case 'n':
+	default:
+		k.left(KeyNotText)
+	}
+}
+
+// plain splits before copying, so keeping one key never keeps the rest of
+// a list. The normalizer and hasher still see every sensitive value.
+func (k *keyRun) plain(slot *docSlot, text []byte) {
+	if k.field.hashed || k.field.kind.Sensitive {
+		k.text(string(text))
+		return
+	}
+	sep := k.field.split
+	if sep == 0 {
+		k.public(slot, text)
+		return
+	}
+	for {
+		end := bytes.IndexByte(text, sep)
+		if end < 0 {
+			k.public(slot, bytes.TrimSpace(text))
+			return
+		}
+		k.public(slot, bytes.TrimSpace(text[:end]))
+		text = text[end+1:]
+	}
+}
+
+// public reuses only canonical outputs on an exact match for the same
+// field. Duplicate detection and the per-member limit always apply.
+func (k *keyRun) public(slot *docSlot, text []byte) {
+	if len(text) == 0 {
+		return
+	}
+	if len(text) > link.MaxKeyValueBytes {
+		k.left(KeyTooLong)
+		return
+	}
+	// Compare directly: converting the slice to a switch operand would
+	// copy it even on a hit.
+	if slot.previous == k.field && string(text) == slot.public {
+		k.emit(slot.public)
+		return
+	}
+	if slot.previous == k.field && string(text) == slot.second {
+		k.emit(slot.second)
+		return
+	}
+	if k.field.kind.Name == link.KindOCIRepository && k.repository(slot, text) {
+		return
+	}
+	before := len(k.keys)
+	k.add(string(text))
+	if len(k.keys) > before && k.keys[before].Value == string(text) {
+		slot.remember(k.field, k.keys[before].Value)
+	}
+}
+
+func (s *docSlot) remember(field *keyField, value string) {
+	s.second = ""
+	if s.previous == field {
+		s.second = s.public
+	}
+	s.previous, s.public = field, value
 }
 
 func (k *keyRun) read(value gjson.Result, depth int) {
@@ -213,7 +336,7 @@ func (k *keyRun) add(item string) {
 		k.left(KeyTooLong)
 		return
 	}
-	value, ok := k.field.kind.Normalize(item)
+	value, ok := k.field.normalize(item)
 	if !ok {
 		k.left(KeyUnresolved)
 		return
@@ -229,6 +352,10 @@ func (k *keyRun) add(item string) {
 		}
 		value = hashed
 	}
+	k.emit(value)
+}
+
+func (k *keyRun) emit(value string) {
 	key := graphhistory.Key{Kind: k.field.kind.Name, Value: value, Relationship: k.field.relationship}
 	if slices.Contains(k.keys[k.start:], key) {
 		return
@@ -238,10 +365,108 @@ func (k *keyRun) add(item string) {
 		return
 	}
 	if k.keys == nil {
-		k.keys = make([]graphhistory.Key, 0, len(k.reader.fields))
+		k.keys = make([]graphhistory.Key, 0, k.reader.hint)
 	}
 	k.keys = append(k.keys, key)
 }
+
+// normalize recognizes canonical ASCII names without rebuilding a string
+// or splitting it into labels. The SDK handles other spellings, including IDNA.
+func (f *keyField) normalize(item string) (string, bool) {
+	if f.kind.Name == link.KindDNSName {
+		name := strings.TrimSuffix(strings.TrimSpace(item), ".")
+		if canonicalDNS(name) {
+			return name, true
+		}
+	}
+	return f.kind.Normalize(item)
+}
+
+func canonicalDNS(name string) bool {
+	const maxName, maxLabel = 253, 63
+	if len(name) == 0 || len(name) > maxName {
+		return false
+	}
+	start, numeric := 0, true
+	for i := range len(name) {
+		c := name[i]
+		switch {
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'z' || c == '_' || c == '-':
+			numeric = false
+		case c == '.':
+			if i == start || i-start > maxLabel || name[start] == '-' || name[i-1] == '-' {
+				return false
+			}
+			start, numeric = i+1, true
+		default:
+			return false
+		}
+	}
+	return start != 0 && !numeric && len(name)-start <= maxLabel && name[start] != '-' && name[len(name)-1] != '-'
+}
+
+// repository accepts only already-qualified lower-case repositories with
+// an optional tag. Validate in place, then copy the name alone. Schemes,
+// short names, digests, ports and aliases go to the SDK.
+func (k *keyRun) repository(slot *docSlot, text []byte) bool {
+	const maxImage = 1024
+	image := bytes.TrimSpace(text)
+	if len(image) > maxImage {
+		return false
+	}
+	if colon := bytes.IndexByte(image, ':'); colon >= 0 {
+		if bytes.ContainsAny(image[colon+1:], ":/@") {
+			return false
+		}
+		image = image[:colon]
+	}
+	if slot.previous == k.field && string(image) == slot.public {
+		k.emit(slot.public)
+		return true
+	}
+	if !canonicalRepository(image) {
+		return false
+	}
+	before := len(k.keys)
+	k.emit(string(image))
+	if len(k.keys) > before {
+		slot.remember(k.field, k.keys[before].Value)
+	}
+	return true
+}
+
+func canonicalRepository(image []byte) bool {
+	slash := bytes.IndexByte(image, '/')
+	if slash < 0 {
+		return false
+	}
+	registry, path := image[:slash], image[slash+1:]
+	if bytes.IndexByte(registry, '.') < 0 || string(registry) == "index.docker.io" || string(registry) == "registry-1.docker.io" {
+		return false
+	}
+	for _, c := range registry {
+		if !lowerDigit(c) && c != '-' && c != '.' {
+			return false
+		}
+	}
+	first := true
+	for _, c := range path {
+		switch {
+		case lowerDigit(c):
+			first = false
+		case first:
+			return false
+		case c == '/':
+			first = true
+		case c != '.' && c != '_' && c != '-':
+			return false
+		}
+	}
+	return !first
+}
+
+func lowerDigit(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
 
 func (k *keyRun) left(reason KeyLeft) {
 	if k.marks != nil {

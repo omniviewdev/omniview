@@ -106,6 +106,8 @@ type ingestSource struct {
 	// makes the hash of a value of a sensitive kind, and is none when the host holds no key custody.
 	keys   *graphextract.KeyReader
 	hasher GraphKeyHasher
+	// doc is scratch for the source goroutine, released after each member.
+	doc graphextract.Doc
 	// passMarks counts the values that the pass left out of the keys of the members it projected: the goroutine of the source writes it, and reportLeftOut folds it into keyMarks.
 	passMarks graphextract.KeyMarks
 	// keyMu guards keyMarks, which the coverage of the connection reads from another goroutine, and nothing else: it is a leaf lock.
@@ -132,7 +134,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
-		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
+		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, doc: graphextract.Doc{}, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 	}
 	source.followKeys()
 	return source
@@ -836,29 +838,28 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 	return projected, true, nil
 }
 
-// ingestBodyOnce decodes the body of a member the first time it is asked for, and keeps what it found for the others: the declarations of the edges of a type and of its keys read the same body, through
-// the same [graphextract.Doc], so that the body is scanned for a path once, whichever of them asks for it.
+// ingestBodyOnce decodes a member only when needed. Both readers use the
+// source's document, filled by one scan of the decoded JSON.
 type ingestBodyOnce struct {
-	raw  []byte
 	err  error
 	read bool
-	doc  graphextract.Doc
 }
 
-func (b *ingestBodyOnce) get(c *controller, member sourceMember) ([]byte, error) {
+func (b *ingestBodyOnce) get(s *ingestSource, member sourceMember) ([]byte, error) {
 	if !b.read {
-		b.raw, b.err = c.ingestBody(member)
-		b.read = true
-		if b.err == nil {
-			b.doc = graphextract.NewDoc(b.raw)
+		raw, err := s.conn.ingest.ctrl.ingestBody(member)
+		b.read, b.err = true, err
+		if err == nil {
+			s.typ.reader.Scan(&s.doc, raw)
 		}
 	}
-	return b.raw, b.err
+	return s.doc.Body(), b.err
 }
 
 // withBody completes the upsert of a member with what its body says: the edges of the declarations of its type and the keys it declares.
 func (s *ingestSource) withBody(upsert *graphhistory.Upsert, member sourceMember) error {
 	var body ingestBodyOnce
+	defer s.doc.Clear()
 	if err := s.withEdges(upsert, member, &body); err != nil {
 		return err
 	}
@@ -876,12 +877,12 @@ func (s *ingestSource) withKeys(upsert *graphhistory.Upsert, member sourceMember
 		s.passMarks.Add("", graphextract.KeyUnread)
 		return nil
 	}
-	_, err := body.get(s.conn.ingest.ctrl, member)
+	_, err := body.get(s, member)
 	if errors.Is(err, errSourceReadLimit) {
 		return err
 	}
 	if err == nil {
-		upsert.Keys = s.keys.ReadDoc(&body.doc, nil, &s.passMarks)
+		upsert.Keys = s.keys.ReadDoc(&s.doc, nil, &s.passMarks)
 		return nil
 	}
 	s.passMarks.Add("", graphextract.KeyUnread)
@@ -910,13 +911,13 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
 		return nil
 	}
-	raw, err := body.get(s.conn.ingest.ctrl, member)
+	raw, err := body.get(s, member)
 	if errors.Is(err, errSourceReadLimit) {
 		return err
 	}
 	if err == nil {
 		read.Body = raw
-		s.cut += s.typ.attachDoc(upsert, s.env, read, &body.doc, s.conn.index, s.claimed)
+		s.cut += s.typ.attachDoc(upsert, s.env, read, &s.doc, s.conn.index, s.claimed)
 	}
 	return nil
 }

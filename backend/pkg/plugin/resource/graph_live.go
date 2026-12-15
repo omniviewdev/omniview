@@ -107,6 +107,8 @@ const (
 // liveWalk is one walk of a live graph: the declarations of the connection, the populations it has acquired, and what has been read from them so far. It is the demand of a
 // call and nothing more: the populations are the ones the frontier of the walk needs, each type in the scope it needs, and no other.
 type liveWalk struct {
+	// doc is shared by the edge, key and candidate reads of each member.
+	doc       graphextract.Doc
 	live      *GraphLive
 	request   graphquery.LiveRequest
 	pluginID  string
@@ -327,6 +329,7 @@ func compileLiveReaders(pluginID string, declarations map[string][]resourcev2.Re
 		if len(reader.Rules) == 0 && len(reader.Links.Relations) == 0 {
 			continue
 		}
+		reader.Compile(descriptor.Keys)
 		readers[descriptor.Type] = reader
 		for i := range reader.Rules {
 			if reader.Rules[i].Selecting() {
@@ -1123,9 +1126,10 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		read.Body = body
 	}
-	doc := graphextract.NewDoc(read.Body)
+	reader.Scan(&w.doc, read.Body)
+	defer w.doc.Clear()
 	if reads {
-		result := reader.ReadDoc(liveEnvironment, read, &doc, w.index, maxGraphIngestEdges)
+		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, maxGraphIngestEdges)
 		w.cut = w.cut || result.Cut > 0
 		// An edge to a type that the connection has no authority for names a resource that nothing can name.
 		edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
@@ -1135,13 +1139,13 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	}
 	if keyReader != nil && bodied {
 		// The keys are read from the body that the edges were read from, through the same lookups, as the ingest reads them.
-		if err := w.holdKeys(ref, keyReader.ReadDoc(&doc, nil, nil)); err != nil {
+		if err := w.holdKeys(ref, keyReader.ReadDoc(&w.doc, nil, nil)); err != nil {
 			return err
 		}
 	}
 	w.indexed[address] = witness
 	if bodied && w.own[header.key] != 0 {
-		w.wantCandidates(reader, w.own[header.key], read.Body)
+		w.wantCandidates(reader, w.own[header.key])
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1151,17 +1155,17 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 
 // wantCandidates finds the populations that the selectors of a member the walk reads for its own edges select in, from its body: the labels of what it selects are needed to say
 // what it selects.
-func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8, body []byte) {
+func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8) {
 	for i := range reader.Rules {
 		rule := &reader.Rules[i]
 		crossed := (sweeps&liveDown != 0 && crossesFromHolder(rule.Sense, 1)) || (sweeps&liveUp != 0 && crossesFromHolder(rule.Sense, -1))
 		if !rule.Selecting() || !w.wants(rule.Descriptor.Type) || !crossed {
 			continue
 		}
-		if reading := graphextract.Read(rule.Descriptor, body); !reading.Selecting {
+		if reading := graphextract.ReadDoc(rule.Descriptor, &w.doc); !reading.Selecting {
 			continue
 		}
-		scope, named := graphextract.TargetScope(rule.Descriptor, body)
+		scope, named := graphextract.TargetScopeDoc(rule.Descriptor, &w.doc)
 		if !named || len(scope) != len(rule.Identity) {
 			continue
 		}

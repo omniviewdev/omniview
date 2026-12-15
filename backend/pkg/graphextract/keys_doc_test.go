@@ -2,11 +2,14 @@ package graphextract_test
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -25,6 +28,7 @@ func equivalenceFields() []link.KeyField {
 		{Kind: link.KindAWSARN, Path: "a.#.#.#.#.#.v", Split: "", Relationship: ""},
 		{Kind: link.KindAWSVPCID, Path: "many", Split: " ", Relationship: "uses"},
 		{Kind: link.KindDNSName, Path: "spec.host", Split: ";", Relationship: ""},
+		{Kind: link.KindOCIRepository, Path: "spec.containers.#.image", Split: "", Relationship: "uses"},
 	}
 }
 
@@ -46,6 +50,8 @@ func equivalenceBodies() map[string]string {
 		"mixed":            `{"many":["sg-0123456789abcdef0 sg-0fedcba9876543210",3,null,"bad one",["nested"]],"metadata":{"annotations":{"role":"arn:aws:iam::111122223333:role/shop"}}}`,
 		"over the cap":     `{"many":[` + strings.Join(many, ",") + `],"spec":{"groups":"sg-0123456789abcdef0"}}`,
 		"not json":         `{"spec":`,
+		"images":           `{"spec":{"containers":[{"image":"r.example/repo/team:tag"},{"image":"r.example/repo/team:new"},{"image":"r.example/repo/team@bad"},{"image":"other.example/repo:latest"},{"image":"index.docker.io/user/image"},{"image":"docker.io/library/web"},{"image":"NGINX"},{"image":"docker.io/user//bad"}]}}`,
+		"dns labels":       `{"spec":{"host":"*.example.net;a.123;www.example.com.;-a.test;a.test-;www.example..;a._tcp;bücher.example"}}`,
 		"escapes":          `{"spec":{"host":"sh\u006fp.example.test"},"metadata":{"annotations":{"role":"arn:aws:iam::111122223333:role\/shop"}}}`,
 	}
 }
@@ -146,3 +152,149 @@ func TestKeysThatAreSensitiveAreHashedOrLeftOutThroughTheDocAsThroughTheBody(t *
 type upperHasher struct{}
 
 func (upperHasher) Hash(_, value string) (string, bool) { return "h1:" + strings.ToUpper(value), true }
+
+// docCase combines the paths from the edge, scope and key fixtures. Extra
+// sets exercise paths sharing a prefix or a value, and # and a numeric
+// index selecting the same element. Compare whole results, including the
+// raw JSON, type, offsets and the distinction between missing and null.
+type docCase struct {
+	reader graphextract.Reader
+	paths  []string
+}
+
+func docCases() []docCase {
+	groups := [][]string{
+		{"spec.owner", "spec.to", "spec.selector", "spec.podSelector", "spec.configs", "spec.envFrom", `meta.labels.acme\.test/group`, "spec.rules.#.paths.#.to|@flatten"},
+		{"owner", "owners", "rules.#.paths.#.to|@flatten", `labels.acme\.test/owner`, "meta.zone", "placement.account", "account", "ref"},
+		{"spec.nodeName", "spec.serviceAccountName", "spec.containers.#.image", "metadata.namespace", "metadata.ownerName", "metadata.ownerReferences.0.name"},
+		{"spec.defaultBackend.service.name", "metadata.namespace", `metadata.annotations.alb\.ingress\.kubernetes\.io/security-groups`, `metadata.annotations.alb\.ingress\.kubernetes\.io/certificate-arn`, "status.loadBalancer.ingress.#.hostname", "spec.rules.#.host"},
+		{`meta.annotations.example\.test/groups`, "status.certificates", "status.addresses.#.hostname", "spec.serial", "serials", "groups", "serial", "arn", "group", "token"},
+		{"spec.groups.#.names|@flatten", "spec.groups.#.names", "spec.groups.0.names", "spec.groups", "spec.config", "spec.pod", "spec.twin", "spec.other", "status.pods", "status.podNames"},
+		{"spec.volumes.0.configMap.name", "spec.template.spec.volumes.#.configMap.name", "spec.pods", "spec.nodeSelector", "spec.services", "spec.instance", "spec.token", "metadata.name", `metadata.annotations.eks\.amazonaws\.com/role-arn`},
+		{"name", "link", "target", "targetNamespace", "candidateNamespace", "selector", "uses", "a", "b", "id", "refs", "index"},
+		{"a.#.v", "a.0.v", "a.01.v", "a.#.v.#.x", "a.#.v.#.x|@flatten", "a.#.v.0.x", "a.0.v.#.x", `a.\#.v`, `a.\0.v`, `a.#.a\.b`, `a.\*.q\?`, `a.x\\y`, `a.\"`, "a.\U0001D11E"},
+		{"#.v", "0.v", "#.v.#.x", "0.v.0.x", "1.v.#.x", "#", "#.#", "a.#.#", "a.#.0"},
+		{`a.#(kind=="ReplicaSet").name`, `a.#(kind=="Deployment").name`, "a.0.name", "a.#.name", "a.#.kind", "a.#"},
+	}
+	var cases []docCase
+	for _, paths := range groups {
+		var reader graphextract.Reader
+		for _, path := range paths {
+			d := resourcev2.RelationshipDescriptor{
+				Type: resourcev2.RelUses, TargetType: "target", Direction: resourcev2.EdgeOutgoing,
+				Extractor:       &resourcev2.RelationshipExtractor{Method: resourcev2.MethodFieldPath, FieldPath: path},
+				ScopeExtractors: []resourcev2.ScopeExtractor{{Dimension: "zone", FieldPath: "meta.zone"}},
+			}
+			reader.Rules = append(reader.Rules, graphextract.NewRule(d, []string{"zone"}))
+		}
+		keys := equivalenceFields()
+		reader.Compile(keys)
+		paths = append(paths, "meta.zone")
+		for _, field := range keys {
+			paths = append(paths, field.Path)
+		}
+		cases = append(cases, docCase{reader: reader, paths: paths})
+	}
+	return cases
+}
+
+func compareDoc(t *testing.T, doc *graphextract.Doc, cases []docCase, body []byte) {
+	t.Helper()
+	for _, tc := range cases {
+		tc.reader.Scan(doc, body)
+		for _, path := range tc.paths {
+			want := gjson.GetBytes(body, path)
+			for range 2 {
+				if got := doc.Get(path); !reflect.DeepEqual(want, got) {
+					t.Fatalf("path %q in %s: got %#v; want %#v", path, body, got, want)
+				}
+			}
+		}
+	}
+}
+
+func docSamples() []string {
+	return []string{
+		`{"meta":{"zone":"a","labels":{"acme.test/group":"g9"}},"spec":{"rules":[{"paths":[{"to":"g2"},{"to":"g1"}]},{"paths":[{"to":"g1"}]}]}}`,
+		`{"rules":[{"paths":[{"to":"a"},{"to":"b"}]},{"paths":[{"to":"c"}]}],"labels":{"acme.test/owner":"g1"}}`,
+		`{"spec":{"groups":[{"names":[ "a",  "b" ]},{"names":[]},{},{"names":null},{"names":["c",["d"]]}]}}`,
+		`{"spec":{"nodeName":null,"nodeName":"wrong"},"spec":{"nodeName":"wrong","serviceAccountName":"ok"},"metadata":{"namespace":"a"}}`,
+		`{"\u0061":[{"v":null,"v":3},{"v":[ {"x":1.1e+10}, {"x":true}, {"x":{"a":1}} ]},{"v":false},{"v":[]},{"a\u002eb":"foo\"bar"}]}`,
+		`{"a":{"#":{"v":1},"0":{"v":2},"*":{"q?":3},"x\\y":4,"\"":5,"\ud834\udd1e":6}}`,
+		`{"a":[],"a":[{"v":"wrong"}],"b":{"inside":"\\","noise":"\"}]," }}`,
+		`[{"v":[{"x":"first"},{"x":7}]},{"v":[{"x":null}]},null]`,
+		`{"a":[{"name":"first","kind":"Repl\u0069caSet","kind":"Deployment"},{"kind":"Deployment","name":null},{"kind":"ReplicaSet","name":"second"}]}`,
+		`{"a":[{"kind":"Deployment"},{"name":"second","kind":"Deployment"},{"kind":0,"name":42}]}`,
+		`{"a":["[]","[null]","[{}]",{"v":"[]"}],"spec":{"groups":[{"names":[[["nested"]]]}]}}`,
+	}
+}
+
+func TestExtractDocMatchesGJSON(t *testing.T) {
+	cases := docCases()
+	var doc graphextract.Doc
+	for _, body := range equivalenceBodies() {
+		compareDoc(t, &doc, cases, []byte(body))
+	}
+	for _, body := range docSamples() {
+		compareDoc(t, &doc, cases, []byte(body))
+	}
+	// Write JSON directly to preserve duplicate keys, escapes and whitespace.
+	random := rand.New(rand.NewPCG(1234, 5678))
+	values := []string{`null`, `true`, `false`, `-3.5e2`, `"a"`, `"s\u0067"`, `""`, `{"x":"foo"}`, `[]`, `[{"x":"y"}]`, `[null, 3]`, `[[[["z"]]]]`}
+	value := func() string { return values[random.IntN(len(values))] }
+	for range 250 {
+		var items []string
+		for range random.IntN(8) {
+			items = append(items, fmt.Sprintf(`{"v":%s, "v":%s, "names":%s, "a.b":%s, "name":%s}`, value(), value(), value(), value(), value()))
+		}
+		array := "[ " + strings.Join(items, ", ") + " ]"
+		body := fmt.Sprintf(`{"a":%s,"a":%s,"spec":{"groups":%s,"host":%s},"status":{"hosts":%s},"meta":{"zone":%s}}`, value(), array, array, value(), array, value())
+		compareDoc(t, &doc, cases, []byte(body))
+		compareDoc(t, &doc, cases, []byte(array))
+	}
+}
+
+func TestExtractCanonicalKeysAcrossMembers(t *testing.T) {
+	fields := equivalenceFields()
+	sdk, err := link.NewExtractor(link.Core(), fields)
+	require.NoError(t, err)
+	keys, err := graphextract.NewKeyReader(link.Core(), fields, nil, nil)
+	require.NoError(t, err)
+	var reader graphextract.Reader
+	reader.Compile(fields)
+	var doc graphextract.Doc
+	for _, text := range []string{
+		"r.test/shop/web", "r.test/shop/web:tag", "r.test/shop/web:new", "r.test/shop/web:tag/other",
+		"r.test/shop/web:tag@bad", "r.test/shop/web:tag:other", "r.test/shop/web:" + strings.Repeat("x", 1024),
+		"localhost:5000/web", "localhost:5000/web:tag", "r.test//bad", "quay.io/ab/_.12", "nginx",
+		"example.test", "example.test", "a.-web.test", "a.test-", "www.ü.test", "a..test", "a.123",
+	} {
+		body := []byte(fmt.Sprintf(`{"spec":{"containers":[{"image":%q}],"host":%q}}`, text, text))
+		reader.Scan(&doc, body)
+		drops := make(map[string]int)
+		want := sdk.Extract(body, nil, func(drop link.Drop) { drops[drop.Kind+"|"+string(drop.Reason)]++ })
+		var marks graphextract.KeyMarks
+		got := keys.ReadDoc(&doc, nil, &marks)
+		doc.Clear()
+		clear(body)
+		require.Len(t, got, len(want), text)
+		for i, key := range want {
+			require.Equal(t, graphhistory.Key{Kind: key.Kind, Value: key.Value, Relationship: key.Relationship}, got[i], text)
+		}
+		require.Equal(t, marksOf(drops).Counts(), marks.Counts(), text)
+	}
+}
+
+func FuzzExtractDoc(f *testing.F) {
+	for _, sample := range docSamples() {
+		f.Add([]byte(sample))
+	}
+	cases := docCases()
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if !gjson.ValidBytes(body) {
+			t.Skip()
+		}
+		var doc graphextract.Doc
+		compareDoc(t, &doc, cases, body)
+	})
+}
