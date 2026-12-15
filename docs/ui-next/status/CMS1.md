@@ -11,7 +11,7 @@
 
 - 2026-12-14: finished the tests of the page source hook and of `useDiagnostics`, the README section and the Go CI set; built the plugin and the host; seeded `cms1-demo` on kind-kind; shots in browser server mode and in the native app (the Reveal confirmation cannot be approved in server mode); opened plugin PR #402. Next: host docs PR, merge the plugin PR, pin bump and the Pods check.
 
-- 2026-12-14: plugin PR #402 merged (squash `8c425cbd7193ed793ab0ff9d9b84d592eff52ea3`, CI green: Go build and vet, Go lint, Go test (race), UI checks; the first UI run failed on a copy-confirmation timer that outlived its card, fixed in the PR with a test). Pin PR #1172 bumps `KUBERNETES_PLUGIN_REF` to it (`pin.mjs` ok) and supersedes #1168; the "UI next Pods cluster check" run on that branch (49442357571) succeeded.
+- 2026-12-14: plugin PR #402 merged (squash `8c425cbd7193ed793ab0ff9d9b84d592eff52ea3`, CI green: Go build and vet, Go lint, Go test (race), UI checks; the first UI run failed on a copy-confirmation timer that outlived its card, fixed in the PR with a test). Pin PR #1172 bumped `KUBERNETES_PLUGIN_REF` to it (`pin.mjs` ok; merged as `a6825f578`) and superseded #1168; the "UI next Pods cluster check" run on that branch (49442357571) succeeded. Every check of #1172 passed except `Go checks`, which failed twice on `TestHostLaunchesPluginsThroughOneClientWithAutoMTLS`: `scripts/links/estate-eks-small/plugin.go:144` (L0, #1161) builds a go-plugin client and the test allows one. The same test fails on `origin/main` 9bef28536 when run locally, so the pin PR was merged with the owner's `--admin` squash and the failure is not this row's.
 
 ## Findings that changed the plan
 
