@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 func profileTestConnection(id, endpoint string) types.Connection {

@@ -1,6 +1,6 @@
 package resource
 
-import "github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+import "github.com/omniviewdev/omniview/backend/pkg/graphquery"
 
 // GraphHistoryClearState says what stands of the clearing of the history a connection records into. A person chooses to clear a
 // history, which deletes everything recorded in it for good, and the host does it a few rows at a time, so that recording is never
@@ -53,7 +53,7 @@ type GraphHistoryConnectionClear struct {
 	// not begun has deleted nothing, and stopping it leaves the history as it was.
 	Begun bool `json:"begun"`
 	// Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
-	Finished graphhistory.Instant `json:"finished"`
+	Finished graphquery.Instant `json:"finished"`
 	// Failure says why a clearing that is not finished stopped, and is empty when it did not.
 	Failure GraphHistoryRemovalFailure `json:"failure,omitempty"`
 	// Stoppable is true when a person may stop the clearing: it has failed several looks in a row, or its last look found the history unavailable,
@@ -78,7 +78,7 @@ type GraphHistoryConnectionClear struct {
 // connections share than the ones the person was told of, so that nothing is deleted of a connection that was not named.
 type GraphHistoryClearRequest struct {
 	// Target names the connection. A connection is required, and a resource is not allowed.
-	Target GraphHistoryTarget `json:"target"`
+	Target graphquery.Target `json:"target"`
 	// Also are the other connections that were shown as sharing the history: every one that has it, and no other.
 	Also []GraphHistoryCoveredConnection `json:"also"`
 }
@@ -89,5 +89,5 @@ type GraphHistoryClearRequest struct {
 // wants a history cleared chooses it again.
 type GraphHistoryRecordLoss struct {
 	// Unreadable is the instant the host found the record unreadable and began a new one. It is empty when it never did.
-	Unreadable graphhistory.Instant `json:"unreadable"`
+	Unreadable graphquery.Instant `json:"unreadable"`
 }

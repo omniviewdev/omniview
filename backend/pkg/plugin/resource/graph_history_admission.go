@@ -7,10 +7,10 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -21,10 +21,6 @@ const (
 	graphHistoryReadTimeout = 5 * time.Second
 	// graphHistoryStatementTimeout is the deadline of a statement, which may scan more than a read does.
 	graphHistoryStatementTimeout = 10 * time.Second
-	// maxGraphHistoryCalls is the number of calls that run at once. A call over it waits for a slot for at most
-	// graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work behind the
-	// history's few readers.
-	maxGraphHistoryCalls = 16
 	// graphHistorySlotWait is how long a call over the limit waits for a slot before it is refused. Windows that read
 	// together (the signal of a change reaches every open graph at once) hold the slots for the length of a read, which
 	// is a few tens of milliseconds, so a wait of a quarter of a second lets the reads of one burst follow each other
@@ -34,15 +30,13 @@ const (
 )
 
 // GraphHistoryAdmission is what the services of the graph history stand on, and share: how a call is admitted, the one
-// pool of slots that bounds the calls that run at once, the deadlines of a read and of a statement, whether the history
-// can serve the connection a call names, and what a window is told when it cannot. The service that reads the history
-// ([GraphHistoryService]) and the service that a person maintains it with ([GraphHistoryAdminService]) are built over
-// one, so a window that asks both draws on the same slots. It is not a Wails service: nothing a window can call is
-// on it.
+// pool of slots that bounds the calls that run at once, and the deadlines of a read and of a statement. The service that
+// reads the graph ([GraphQueryService]) and the service that a person maintains the history with
+// ([GraphHistoryAdminService]) are built over one, so a window that asks both draws on the same slots. It is not a Wails
+// service: nothing a window can call is on it.
 type GraphHistoryAdmission struct {
 	realm             invocation.ContextScope
 	boundary          *invocation.Boundary
-	backend           graphhistory.Backend
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error
 	settings          GraphHistorySettings
 	ingest            *GraphIngest
@@ -50,37 +44,75 @@ type GraphHistoryAdmission struct {
 	log               logging.Logger
 	readTimeout       time.Duration
 	statementTimeout  time.Duration
-	slots             chan struct{}
+	// slots is the pool of the calls that run at once, whoever makes them: [access.CallPool] of them. A call over it waits
+	// for a slot for at most graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work
+	// behind the history's few readers. One principal runs no more than its kind may of them ([access.CallLimit]), and the
+	// principals that are not the person's own run no more than [access.GuestPool] of them together, so that neither one caller
+	// that loops, nor many pages of a browser that each loop, hold the pool: the person's own windows always have the other half.
+	slots chan struct{}
+	calls *access.Calls
+	// noWait is a wait that is over, kept so that a call allocates none.
+	noWait <-chan time.Time
 }
 
-// NewGraphHistoryAdmission returns what the services of the graph history stand on, over a backend. The validate
-// function checks a reference against the catalog and the authority of its route, and is called for every resource a
-// read returns, so it must not ask the plugin each time: the host passes [GraphIngest.ValidateReference], which checks
-// it against the binding of the route. The settings say whether recording is on for a connection, and the ingest, which
-// may be nil, says what is recorded of it.
+// NewGraphHistoryAdmission returns what the services of the graph history stand on. The validate function checks a
+// reference against the catalog and the authority of its route, and is called for every resource a read returns, so it
+// must not ask the plugin each time: the host passes [GraphIngest.ValidateReference], which checks it against the binding
+// of the route. The settings say whether recording is on for a connection, and the ingest, which may be nil, says what is
+// recorded of it.
 func NewGraphHistoryAdmission(
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error,
 	realm invocation.ContextScope,
 	boundary *invocation.Boundary,
-	backend graphhistory.Backend,
 	settings GraphHistorySettings,
 	ingest *GraphIngest,
 	log logging.Logger,
 ) *GraphHistoryAdmission {
 	return &GraphHistoryAdmission{
-		realm: realm, boundary: boundary, backend: backend, validateReference: validateReference,
+		realm: realm, boundary: boundary, validateReference: validateReference,
 		settings: settings, ingest: ingest, clock: graphHistorySystemClock{}, log: log,
 		readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, maxGraphHistoryCalls),
+		slots: make(chan struct{}, access.CallPool), calls: access.NewCalls(hostWindowsOf(realm)), noWait: expiredWait(),
 	}
 }
 
-// graphHistoryCall is the state of one call.
+// hostWindowsOf is what the realm says of the windows the host created itself, and nil for a realm that cannot say it: no window it admits is then the person's own.
+func hostWindowsOf(realm invocation.ContextScope) invocation.HostWindows {
+	windows, _ := realm.(invocation.HostWindows)
+	return windows
+}
+
+// graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
+func graphHistoryBusy() error {
+	return apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+}
+
+// graphHistoryWait is the one wait of a call for a place and a slot together: the timer is started when the call first has to wait, and the same time is all it has
+// for both.
+type graphHistoryWait struct {
+	clock graphHistoryClock
+	delay time.Duration
+	timer <-chan time.Time
+}
+
+func (w *graphHistoryWait) expired() <-chan time.Time {
+	if w.timer == nil {
+		w.timer = w.clock.After(w.delay)
+	}
+	return w.timer
+}
+
+// expiredWait returns a wait that is over: a place that is not free is refused at once with it.
+func expiredWait() <-chan time.Time {
+	expired := make(chan time.Time)
+	close(expired)
+	return expired
+}
+
+// graphHistoryCall is the state of one call that a person's choice about the history makes.
 type graphHistoryCall struct {
 	operation string
-	target    GraphHistoryTarget
-	reach     graphHistoryReach
-	located   map[graphhistory.Ref]GraphHistoryResource
+	target    graphquery.Target
 }
 
 // details is the host's record of how it recorded the details of each type, of what a person decided about older ones,
@@ -92,13 +124,13 @@ func (s *GraphHistoryAdmission) details() *GraphHistoryDetailsRecord {
 	return s.ingest.details
 }
 
-// serve runs one call: it takes a slot, admits the target and runs the call under a deadline. A call that reads checks
-// first that the history can serve the connection it names. Whatever serve returns is in the host's words.
+// serve runs one call: it admits the target, takes a place of the principal the admission made of its caller and a slot, and runs the call
+// under a deadline. Whatever serve returns is in the host's words.
 func (s *GraphHistoryAdmission) serve(
-	ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads bool,
+	ctx context.Context, operation string, target graphquery.Target, timeout time.Duration,
 	run func(context.Context, *graphHistoryCall) error,
 ) error {
-	return s.serveWith(ctx, s.realm, operation, target, timeout, reads, true, run)
+	return s.serveWith(ctx, s.realm, operation, target, timeout, true, false, run)
 }
 
 // serveFree runs a call that answers from what the host holds in memory and waits for no plugin and no backend: it is
@@ -107,35 +139,29 @@ func (s *GraphHistoryAdmission) serve(
 // window that cannot ask to be told, or cannot let go of what it asked, has no other way to learn that the history
 // changed, and a refusal for want of a slot says nothing of the history.
 func (s *GraphHistoryAdmission) serveFree(
-	ctx context.Context, operation string, target GraphHistoryTarget, run func(context.Context, *graphHistoryCall) error,
+	ctx context.Context, operation string, target graphquery.Target, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	return s.serveWith(ctx, s.realm, operation, target, s.readTimeout, false, false, run)
 }
 
+// serveWith is serve with its two choices made by its caller: whether the call takes a slot, and whether only a window the host created itself may make it.
 func (s *GraphHistoryAdmission) serveWith(
-	ctx context.Context, realm invocation.ContextScope, operation string, target GraphHistoryTarget,
-	timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error,
+	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target,
+	timeout time.Duration, slotted, hostOnly bool, run func(context.Context, *graphHistoryCall) error,
 ) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
-	err := s.serveAdmitted(ctx, realm, operation, target, timeout, reads, slotted, run)
+	err := s.serveAdmitted(ctx, realm, operation, target, timeout, slotted, hostOnly, run)
 	end(&err)
 	return err
 }
 
 func (s *GraphHistoryAdmission) serveAdmitted(
-	ctx context.Context, realm invocation.ContextScope, operation string, target GraphHistoryTarget,
-	timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error,
+	ctx context.Context, realm invocation.ContextScope, operation string, target graphquery.Target,
+	timeout time.Duration, slotted, hostOnly bool, run func(context.Context, *graphHistoryCall) error,
 ) error {
-	if slotted {
-		release, err := s.takeSlot(ctx, timeout)
-		if err != nil {
-			return err
-		}
-		defer release()
-	}
 	if realm != nil {
 		ctx = realm.Context(ctx)
 	}
@@ -143,18 +169,48 @@ func (s *GraphHistoryAdmission) serveAdmitted(
 	if err != nil {
 		return err
 	}
+	if hostOnly {
+		if err = requireHostWindow(ctx, realm); err != nil {
+			finishResource(ctx, &err)
+			return err
+		}
+	}
+	// The slot is taken for a call that was admitted, so that a target that is refused takes none, and for the principal the admission made of the caller.
+	if slotted {
+		release, slotErr := s.takeSlot(ctx, principalOf(ctx), timeout)
+		if slotErr != nil {
+			finishResource(ctx, &slotErr)
+			return slotErr
+		}
+		defer release()
+	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	err = s.runCall(runCtx, operation, target, reads, run)
+	err = run(runCtx, &graphHistoryCall{operation: operation, target: target})
 	finishResource(ctx, &err)
 	return err
 }
 
-// takeSlot takes one of the slots of the calls that run at once, and answers what gives it back. A call over the limit
-// waits for a slot for at most graphHistorySlotWait, never past the deadline it is to run under, and ends with its own
-// context; it is refused when no slot was let go in that time.
-func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, timeout time.Duration) (func(), error) {
-	release := func() { <-s.slots }
+// takeSlot takes a place of the principal, which holds it to the calls its kind may run at once, and one of the slots of the calls that run at once, and answers what
+// gives both back. A call over either limit waits for a call to end for at most graphHistorySlotWait, the same time for both, never past the deadline it is to run
+// under, and ends with its own context; it is refused when none ended in that time.
+func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, principal invocation.Principal, timeout time.Duration) (func(), error) {
+	wait := &graphHistoryWait{clock: s.clock, delay: min(graphHistorySlotWait, timeout), timer: nil}
+	// The timer of the wait is started only for a call that has to wait: a place that is free is taken without it.
+	place, err := s.calls.Take(ctx, principal, s.noWait)
+	if errors.Is(err, access.ErrBusy) {
+		place, err = s.calls.Take(ctx, principal, wait.expired())
+	}
+	if errors.Is(err, access.ErrBusy) {
+		return nil, graphHistoryBusy()
+	}
+	if err != nil {
+		return nil, err
+	}
+	release := func() {
+		<-s.slots
+		place()
+	}
 	select {
 	case s.slots <- struct{}{}:
 		return release, nil
@@ -163,54 +219,20 @@ func (s *GraphHistoryAdmission) takeSlot(ctx context.Context, timeout time.Durat
 	select {
 	case s.slots <- struct{}{}:
 		return release, nil
-	case <-s.clock.After(min(graphHistorySlotWait, timeout)):
-		return nil, apperror.ForResource(
-			resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+	case <-wait.expired():
+		place()
+		return nil, graphHistoryBusy()
 	case <-ctx.Done():
+		place()
 		return nil, ctx.Err()
 	}
-}
-
-func (s *GraphHistoryAdmission) runCall(
-	ctx context.Context, operation string, target GraphHistoryTarget, reads bool,
-	run func(context.Context, *graphHistoryCall) error,
-) error {
-	if reads {
-		if err := s.available(ctx, target); err != nil {
-			return s.backendError(ctx, operation, err)
-		}
-	}
-	return run(ctx, &graphHistoryCall{
-		operation: operation, target: target, located: make(map[graphhistory.Ref]GraphHistoryResource),
-		reach: graphHistoryReach{Environment: "", Allow: nil, Locate: nil},
-	})
-}
-
-// available says whether the history can serve the connection of a call: the history must be on, it must be open, and
-// recording must be on for a connection the call names. Info says the same, so a window that asked first is never
-// refused. A history that is off is not asked anything, so that its files are left alone.
-func (s *GraphHistoryAdmission) available(ctx context.Context, target GraphHistoryTarget) error {
-	if !s.settings.Active() {
-		return graphhistory.Unavailable(graphhistory.ReasonOff)
-	}
-	info, err := s.backend.Info(ctx)
-	if err != nil {
-		return err
-	}
-	if !info.Available {
-		return graphhistory.Unavailable(info.Reason)
-	}
-	if target.Route.Connection != "" && !s.settings.Enabled(target.PluginID, target.Route.Connection) {
-		return graphhistory.Unavailable(graphhistory.ReasonOff)
-	}
-	return nil
 }
 
 // admitTarget admits what a call names, as the graph service admits the root of a read: a resource is admitted and
 // checked against its route's catalog and authority, and a connection, or nothing at all, is admitted as a target
 // without an object. Only a window of the host may ask.
 func (s *GraphHistoryAdmission) admitTarget(
-	ctx context.Context, operation string, target GraphHistoryTarget,
+	ctx context.Context, operation string, target graphquery.Target,
 ) (context.Context, error) {
 	if target.Reference != nil {
 		return s.admitReference(ctx, operation, target.PluginID, target.Route, *target.Reference)
@@ -256,6 +278,12 @@ func (s *GraphHistoryAdmission) checkReference(
 	return s.validateReference(admitted, pluginID, route, reference)
 }
 
+// admitLocation is what the hub asks to admit a resource of an answer again: the same admission a resource of a call gets.
+func (s *GraphHistoryAdmission) admitLocation(ctx context.Context, operation string, location graphquery.Location) error {
+	_, err := s.admitReference(ctx, operation, location.PluginID, location.Route, location.Reference)
+	return err
+}
+
 // requireWindow refuses a caller that is not a window of the host that owns the call.
 func requireWindow(ctx context.Context) error {
 	request, admitted := invocation.FromContext(ctx)
@@ -265,23 +293,23 @@ func requireWindow(ctx context.Context) error {
 	return nil
 }
 
-// backendError turns what the history or the reach computation returned into the host's words. Only the error classes
-// of the seam are told apart, and none of the text of an error reaches a window: a file error names a path.
-func (s *GraphHistoryAdmission) backendError(ctx context.Context, operation string, err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+// requireHostWindow refuses a caller that is not a window the host created itself: the person's own, never a page of a browser or a session of the audit gateway.
+// Only the realm that saw the host create the window can say it is one ([invocation.WindowRealm.HostWindow]), and it says it of the principals it issued: the call
+// is asked of the realm the service stands on, so that a realm made elsewhere cannot give a window that the service takes for the host's, and a service that stands on
+// no realm that can say it takes none.
+func requireHostWindow(ctx context.Context, realm invocation.ContextScope) error {
+	if err := requireWindow(ctx); err != nil {
 		return err
-	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
-		return resourcev2.NewError("UNAVAILABLE", "Graph history is not available.")
-	case errors.Is(err, graphhistory.ErrInvalid):
-		return resourcev2.NewError("INVALID_REQUEST", "The graph history request is not valid.")
-	case errors.Is(err, graphhistory.ErrNotFound):
-		return resourcev2.NewError("NOT_FOUND", "No history was found for this request.")
-	case errors.Is(err, graphhistory.ErrLimit):
-		return resourcev2.NewError("RESOURCE_LIMIT", "The graph history request is over a limit.")
 	}
-	s.log.Warnw(ctx, "graph history failed", "operation", operation, "errorClass", telemetryutil.ErrorClass(err))
-	return resourcev2.NewError("INTERNAL", "Graph history could not complete the request.")
+	if windows := hostWindowsOf(realm); windows == nil || !windows.HostWindow(principalOf(ctx)) {
+		return resourcev2.NewError("FORBIDDEN", "The history is kept by the host's own windows only.")
+	}
+	return nil
+}
+
+// principalOf names the caller of an admitted call. The context of a call that no request admitted has none, which is the zero principal: it is the principal of the
+// host's own loops, which ask the hub only about the history as a whole and so name no connection to reach.
+func principalOf(ctx context.Context) invocation.Principal {
+	request, _ := invocation.FromContext(ctx)
+	return request.Principal()
 }

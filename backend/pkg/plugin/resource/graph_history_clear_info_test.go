@@ -34,7 +34,7 @@ func TestAConnectionWithTwoHistoriesOfWhichAnotherConnectionClearsOneIsReadFromT
 	one := rig.ingest.recording("p1", "conn-1")
 	assert.True(t, one.Environment, "it has a history that is open, and a page reads it")
 	assert.False(t, one.Clearing, "so it is not said to be cleared: a page would read nothing from it for as long as the clearing of the other history lasts, which a paused one never ends")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(0)), one.Cleared, "and the instant of the choice is told as it always was, for a page to drop what it holds of the history")
+	assert.Equal(t, boundInstantOf(detailsAt(0)), one.Cleared, "and the instant of the choice is told as it always was, for a page to drop what it holds of the history")
 
 	require.NoError(t, details.claimClear("p1", "conn-3", coversOf("p1/conn-1"), detailsAt(1)))
 

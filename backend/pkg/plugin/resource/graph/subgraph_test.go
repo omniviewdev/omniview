@@ -3,6 +3,8 @@ package graph
 import (
 	"fmt"
 	"testing"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // deploymentGraph builds Deployment -> ReplicaSet -> 3 Pods, all on one Node,
@@ -120,17 +122,17 @@ func TestGetSubgraph_DepthZeroAndCaps(t *testing.T) {
 func TestGetSubgraph_Truncates(t *testing.T) {
 	g := NewRelationshipGraph()
 	worker := node("k8s", "c1", "core::v1::Node", "", "busy")
-	for i := range maxSubgraphNodes + 20 {
+	for i := range graphquery.MaxNeighbourhoodNodes + 20 {
 		pod := node("k8s", "c1", "core::v1::Pod", "default", fmt.Sprintf("p%d", i))
 		g.AddEdge(GraphEdge{Source: pod, Target: worker, Type: RelRunsOn})
 	}
 
 	sg := g.GetSubgraph(worker, 1, 0)
 
-	if !sg.Truncated || len(sg.Nodes) != maxSubgraphNodes {
-		t.Fatalf("want %d nodes and truncated, got %d (truncated=%v)", maxSubgraphNodes, len(sg.Nodes), sg.Truncated)
+	if !sg.Truncated || len(sg.Nodes) != graphquery.MaxNeighbourhoodNodes {
+		t.Fatalf("want %d nodes and truncated, got %d (truncated=%v)", graphquery.MaxNeighbourhoodNodes, len(sg.Nodes), sg.Truncated)
 	}
-	if len(sg.Edges) != maxSubgraphNodes-1 {
+	if len(sg.Edges) != graphquery.MaxNeighbourhoodNodes-1 {
 		t.Fatalf("want one edge per included Pod, got %d", len(sg.Edges))
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -24,17 +25,17 @@ func TestGraphHistoryAConnectionThatWasObservingReadsNothingOnceItIsStoppedOrCan
 			rig.recordFull(t)
 			rig.observes(t, reachFull, "pods")
 			ctx := context.Background()
-			_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+			_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 			require.NoError(t, err, "the pods are read while the connection observes them")
 			asked := rig.history.readCount()
 
 			end(rig)
 
 			assert.False(t, rig.reaches(reachFull, "pods"), "a connection that ended observes nothing")
-			_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+			_, err = rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 			require.Error(t, err)
 			assert.Contains(t, []string{"UNAVAILABLE", "NOT_FOUND"}, codeOf(t, err))
-			_, err = rig.service.History(ctx, GraphHistoryRequest{Target: reachPod(reachFull, "pod-1")})
+			_, err = rig.service.History(ctx, graphquery.HistoryRequest{Target: reachPod(reachFull, "pod-1")})
 			require.Error(t, err)
 			assert.Equal(t, asked, rig.history.readCount(), "and none of it reaches the history")
 		})
@@ -46,7 +47,7 @@ func TestGraphHistoryTheEnvironmentOfAReadIsTheOneOfTheKindItIsAbout(t *testing.
 		{typ: "nodes", environment: "env-2", units: []string{""}},
 		{typ: "pods", environment: "env-1", units: []string{""}},
 	}
-	about := func(typ string) GraphHistoryTarget {
+	about := func(typ string) graphquery.Target {
 		target := reachPod(reachFull, "x-1")
 		target.Reference.Address.Type = typ
 		return target

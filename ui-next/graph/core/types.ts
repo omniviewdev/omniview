@@ -39,7 +39,7 @@ import type { ZoneMode } from './time';
 
 // ---- What the model asks of the host ----
 
-/** The reads of the graph history, as the runtime's `GraphHistoryClient` offers them: each answers a promise that can be cancelled. */
+/** The reads of the graph history, as the runtime's `GraphQueryClient` offers them: each answers a promise that can be cancelled. */
 export type HistoryPort = {
   readonly info: (request: GraphHistoryInfoRequest) => Cancellable<GraphHistoryInfo>;
   readonly neighbourhood: (request: GraphHistoryNeighbourhoodRequest) => Cancellable<GraphHistoryNeighbourhood>;
@@ -184,8 +184,6 @@ export type FinderView = {
   readonly type: string | undefined;
   readonly text: string;
   readonly results: FinderResults;
-  /** Whether the search includes the resources that were removed: the person's choice, else on while a name is typed. */
-  readonly includeRemoved: boolean;
 };
 
 /** What is known of when the resource the graph is centred on was removed, when the graph says it no longer exists: read apart from the graph, which says only that it is gone. `ready` with no `gone`: the history holds no end for it (its name holds another object now). */
@@ -283,8 +281,6 @@ export type UiState = {
   readonly zone: ZoneMode;
   readonly preset: RangePresetValue;
   readonly finderType: string | undefined;
-  /** The person's choice of whether the finder includes the resources that were removed; `undefined` leaves it to the page (on while a name is typed). */
-  readonly finderRemoved: boolean | undefined;
   /** The time a statement reads as of: the time the page shows (`shown`; now when it shows now), or now (`live`). */
   readonly statementAt: 'shown' | 'live';
   /** How many rows a statement is asked for: the size of the page of its result, one of the steps of `STATEMENT_SIZES`. Load more climbs them, and the person chooses among them. */

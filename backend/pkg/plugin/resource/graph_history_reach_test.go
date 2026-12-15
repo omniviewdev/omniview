@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -17,8 +18,8 @@ func ingestAdmitAll() *invocation.Boundary {
 	return invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
 }
 
-func ingestConnectionTarget() GraphHistoryTarget {
-	return GraphHistoryTarget{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}, Reference: nil}
+func ingestConnectionTarget() graphquery.Target {
+	return graphquery.Target{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}, Reference: nil}
 }
 
 func TestIngestReachNamesTheTypesOfAConnectedConnectionAndNothingElse(t *testing.T) {

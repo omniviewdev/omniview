@@ -72,6 +72,16 @@ at the cost of a time that it must set.
 
 Tested by `TestDrainWaitsForWhatIsOwedAndNoLonger` and `TestSilenceIsMeasuredFromTheLastEvent`, and by every sentence that waits for an event not to come.
 
+## The statement language does not give an expression the environment as a string: proposed
+
+**Rule.** The statement language of the seam does not expose `env`, the handle of an environment, as a string to an expression: it is an opaque value that a statement may compare and pass on, and no function,
+concatenation or conversion turns it into text. Owned by G4, which writes the language.
+
+**Why.** The hub shows a window no environment handle, and holds the cells of a row to that by comparing each string with the handles it knows: the one of the reach says the connection, and every other that the
+hub knows from the reach and from what the history tells of its environments says the empty text. A string that an expression builds from a handle, joined to another text or cut, is none the hub can know, so
+it cannot catch it. A window that writes a handle into its statement as a literal can also tell the empty text from the literal, so the protection rests on handles that cannot be guessed and on a language
+that gives none out.
+
 ## Shapes chosen where the plan names only the concept
 
 | Concept                    | Shape                                                                                                                                                  |

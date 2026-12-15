@@ -1,6 +1,7 @@
 package graphhistory_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,6 +140,47 @@ func TestAUnitIsPermittedByTheAllowListThatReadsItsTypeAndScope(t *testing.T) {
 	}
 	assert.False(t, graphhistory.Unit{Type: "pods", Scope: "namespace=default"}.Within("env-2", allow), "another environment")
 	assert.False(t, graphhistory.Unit{Type: "pods", Scope: ""}.Within("env-1", nil), "an empty list permits nothing")
+}
+
+// An allow set says of a list what the unit and the population say of it by reading it through. Every list of up to three populations over a small alphabet that holds each of the
+// cases that tell the two apart (an empty environment, type and scope, a scope that is every scope, and one that is not) is asked about every resource and unit of the alphabet.
+func TestAnAllowSetHoldsWhatTheListItWasMadeFromHolds(t *testing.T) {
+	environments := []graphhistory.Environment{"", "env-1", "env-2"}
+	types := []string{"", "pods", "secrets"}
+	scopes := []string{"", "namespace=a", "namespace=b"}
+	var universe []graphhistory.Population
+	for _, environment := range environments {
+		for _, typ := range types {
+			for _, scope := range scopes {
+				universe = append(universe, graphhistory.Population{Environment: environment, Type: typ, Scope: scope})
+			}
+		}
+	}
+	check := func(allow []graphhistory.Population) {
+		set := graphhistory.NewAllowSet(allow)
+		for _, probe := range universe {
+			ref := graphhistory.Ref{Environment: probe.Environment, Type: probe.Type, Scope: probe.Scope, Name: "n"}
+			want := slices.ContainsFunc(allow, func(population graphhistory.Population) bool { return population.Covers(ref) })
+			if set.Covers(ref) != want {
+				t.Fatalf("the list %v and the resource %v: the set says %v, the list says %v", allow, ref, !want, want)
+			}
+			unit := graphhistory.Unit{Type: probe.Type, Scope: probe.Scope}
+			if set.Within(probe.Environment, unit) != unit.Within(probe.Environment, allow) {
+				t.Fatalf("the list %v and the unit %v of %q: the set and the list disagree", allow, unit, probe.Environment)
+			}
+		}
+	}
+	check(nil)
+	for i, first := range universe {
+		check([]graphhistory.Population{first})
+		for j := i + 1; j < len(universe); j++ {
+			check([]graphhistory.Population{first, universe[j]})
+			for _, third := range universe[j+1:] {
+				check([]graphhistory.Population{first, universe[j], third})
+			}
+		}
+	}
+	assert.False(t, graphhistory.AllowSet{}.Covers(graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "n"}), "the zero value holds nothing")
 }
 
 func TestValidateUnitsRefusesWhatACoverageReadMayNotName(t *testing.T) {

@@ -3,8 +3,9 @@ package resource
 import (
 	"testing"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 func TestInventorySubscribersObserveCommittedProfilesOutsideLocks(t *testing.T) {

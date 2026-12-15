@@ -1,4 +1,4 @@
-import { GraphHistoryClient, graphHistoryFollower, ResourceClient } from '@omniviewdev/runtime/api';
+import { GraphQueryClient, graphHistoryFollower, ResourceClient } from '@omniviewdev/runtime/api';
 import { createRecordedStore, type RecordedStore } from '../shell/settings/model/recordedConnections';
 import { runtimeClient } from '../shell/settings/runtime';
 import { withCurrentAuthority } from './authority';
@@ -11,7 +11,7 @@ import { createGraphPage } from './view/GraphPage';
 
 // graph-history: remove at publication
 /** Whether this build has a graph history: the window asks once as it starts. */
-export const graphHistoryOffer = createHistoryOffer(async (request) => GraphHistoryClient.Info(request));
+export const graphHistoryOffer = createHistoryOffer(async (request) => GraphQueryClient.Info(request));
 
 /** The list of the connections whose history is recorded, made when the first Graph page opens and shared by every Graph tab of the window. */
 let recorded: RecordedStore | undefined;
@@ -25,15 +25,15 @@ export const graphPage = createGraphPage({
   history: withCurrentAuthority(
     {
       /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
-      info: (request) => GraphHistoryClient.Info(request),
-      neighbourhood: (request) => GraphHistoryClient.Neighbourhood(request),
-      changes: (request) => GraphHistoryClient.Changes(request),
-      coverage: (request) => GraphHistoryClient.Coverage(request),
-      history: (request) => GraphHistoryClient.History(request),
-      actionRuns: (request) => GraphHistoryClient.actionRuns(request),
-      find: (request) => GraphHistoryClient.Find(request),
-      statement: (request) => GraphHistoryClient.Statement(request),
-      catalog: (request) => GraphHistoryClient.Catalog(request),
+      info: (request) => GraphQueryClient.Info(request),
+      neighbourhood: (request) => GraphQueryClient.Neighbourhood(request),
+      changes: (request) => GraphQueryClient.Changes(request),
+      coverage: (request) => GraphQueryClient.Coverage(request),
+      history: (request) => GraphQueryClient.History(request),
+      actionRuns: (request) => GraphQueryClient.actionRuns(request),
+      find: (request) => GraphQueryClient.Find(request),
+      statement: (request) => GraphQueryClient.Statement(request),
+      catalog: (request) => GraphQueryClient.Catalog(request),
       /* eslint-enable @typescript-eslint/promise-function-async */
     },
     {

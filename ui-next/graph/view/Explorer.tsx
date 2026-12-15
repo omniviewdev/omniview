@@ -151,7 +151,7 @@ function More({ model, state }: PaneProps) {
   }
 }
 
-export function Results({ model, state, say }: FinderProps) {
+function Results({ model, state, say }: FinderProps) {
   const { results } = state.finder;
   const centre = state.request.resource === undefined ? '' : addressKeyOf(state.request.resource);
   switch (results.kind) {
@@ -229,9 +229,6 @@ function Finder({ model, state, say }: FinderProps) {
               <div className={styles.field}>
                 <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
               </div>
-              <Field label={FINDER.includeRemoved} layout="line">
-                <Toggle checked={finder.includeRemoved} onCheckedChange={model.setFinderRemoved} />
-              </Field>
               <Results model={model} state={state} say={say} />
             </>
           )}
@@ -241,10 +238,19 @@ function Finder({ model, state, say }: FinderProps) {
   );
 }
 
+/** The one switch of the removed resources: what the canvas draws and what the finder finds, a kind or a name alike. It stands in the Explorer whatever the view. */
+function RemovedSwitch({ model, state }: PaneProps) {
+  return (
+    <Field label={FILTERS.showRemoved} layout="line">
+      <Toggle checked={state.ui.showRemoved} onCheckedChange={model.setShowRemoved} />
+    </Field>
+  );
+}
+
 function Filters({ model, state }: PaneProps) {
   const { scene, access } = state;
   if (scene === undefined || access.kind !== 'ready') {
-    return null;
+    return <RemovedSwitch model={model} state={state} />;
   }
 
   const groups: readonly FilterListGroup[] = [
@@ -272,9 +278,7 @@ function Filters({ model, state }: PaneProps) {
             }
           }}
         />
-        <Field label={FILTERS.showRemoved} layout="line">
-          <Toggle checked={state.ui.showRemoved} onCheckedChange={model.setShowRemoved} />
-        </Field>
+        <RemovedSwitch model={model} state={state} />
       </div>
     </Disclosure>
   );
@@ -330,7 +334,7 @@ function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZ
   return (
     <div className={styles.scroll}>
       <Finder model={model} state={state} say={say} />
-      {state.request.view === 'explore' ? <Filters model={model} state={state} /> : null}
+      {state.request.view === 'explore' ? <Filters model={model} state={state} /> : <RemovedSwitch model={model} state={state} />}
       <Recorded state={state} say={say} />
     </div>
   );

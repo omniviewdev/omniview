@@ -49,16 +49,12 @@ export const CONNECTION = {
   none: 'None recorded',
 } as const;
 
-/** The label of the switch of the finder that includes the resources that were removed. */
-const INCLUDE_REMOVED = 'Include removed resources';
-
 export const FINDER = {
   kind: 'Kind',
   kindPlaceholder: 'Choose a kind',
   name: 'Find by name',
   results: 'Matching resources',
   reading: 'Reading…',
-  includeRemoved: INCLUDE_REMOVED,
   none: 'No matches',
   showMore: 'Show more',
   keepLooking: 'Keep looking',
@@ -228,7 +224,7 @@ export const HISTORY = {
     more: 'Load more actions',
     retry: 'Retry actions',
     person: 'Person',
-    agent: (label: string): string => `Agent · ${label}`,
+    agent: (label: string): string => (label === '' ? 'Agent' : `Agent · ${label}`),
     finished: (at: string): string => `Finished ${at}`,
     target: 'Target',
     affected: 'Affected',

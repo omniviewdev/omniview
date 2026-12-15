@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -25,7 +26,7 @@ func TestGraphHistoryARelistOfAScopeEndsTheReadingOfNoSourceThatDoesNotWriteIt(t
 	// a population that another source writes.
 	rig.history.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: graphhistory.Population{Environment: "env-1", Type: "pods", Scope: "namespace=other"}, Relist: graphhistory.RelistStale})
 	assert.True(t, rig.reaches(reachFull, "pods"), "the request does not name a population this connection writes")
-	_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	require.NoError(t, err)
 	assert.Len(t, rig.history.sink.of("begin", "pods"), 1, "and nothing was listed again")
 

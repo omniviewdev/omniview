@@ -27,6 +27,7 @@ export {
     HealthCondition,
     HealthStatus,
     Operation,
+    Part,
     ReadTarget,
     Record,
     RelationshipDescriptor,

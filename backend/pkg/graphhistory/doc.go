@@ -35,7 +35,8 @@
 // The host does not rest on an implementation to keep to the list for what it can check of an answer. The resource a call is about
 // is refused before the history is asked when it is outside the list, a neighbourhood answers with its root first, and the
 // resources and populations that an answer names, and the types that a catalog counts, are held to the list
-// ([StatementResult.ValidateWithin] for a statement, which also refuses an envelope that names a member twice or in two spellings):
+// ([StatementResult.ValidateWithin] for a statement, which also refuses an envelope that names a member twice, or names a member that the host reads in another case than
+// this package writes it: the names are exact, see [EnvelopeObject.MisspellsMember]):
 // an answer that names one outside it is refused as the fault of the implementation and never shown. What it cannot check rests on
 // the implementation: the text, numbers and JSON of the cells of a statement, its explain output and notices, and what a catalog
 // counts of relationships and label keys.

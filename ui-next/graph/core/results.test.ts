@@ -10,7 +10,7 @@ const NOW = '1795000000000000';
 const say = sayOf('utc', 'UTC', NOW);
 const read: Reading = { kindName: (type) => (type === 'widgets' ? 'Widget' : type), say };
 
-const ref = (kind: string, name: string, scope = 'region=checkout') => ({ env: 'e1', kind, scope, name });
+const ref = (kind: string, name: string, scope = 'region=checkout') => ({ connection: 'e1', kind, scope, name });
 const WIDGET = { id: 'n0', ref: ref('widgets', 'alpha'), valid_from: '2026-11-17T02:14:00.000000Z', labels: {}, withheld_labels: [], attrs: {} };
 const SPROCKET = { id: 'n1', ref: ref('sprockets', 'beta'), valid_from: '2026-11-17T02:14:00.000000Z', labels: {}, withheld_labels: [], attrs: {} };
 // Resources that only their place tells apart from the first, and ones with a place of several parts and of none.
@@ -28,7 +28,7 @@ const META = { as_of: '2026-11-17T03:00:00.000000Z', live: true, complete: true,
 
 /** The cells of one row of an answer over an invented graph. */
 function cells(...held: unknown[]): readonly Cell[] {
-  const envelope = readEnvelope({ version: 1, columns: held.map((_cell, index) => ({ name: `c${String(index)}`, type: 'any' })), rows: [held], graph: { nodes: [WIDGET, SPROCKET, WIDGET_SOUTH, GAMMA, DELTA], edges: [OWNS, RUNS, DECLARED, DECLARED_BACK, SPACES, ACROSS] }, meta: META });
+  const envelope = readEnvelope({ version: 2, columns: held.map((_cell, index) => ({ name: `c${String(index)}`, type: 'any' })), rows: [held], graph: { nodes: [WIDGET, SPROCKET, WIDGET_SOUTH, GAMMA, DELTA], edges: [OWNS, RUNS, DECLARED, DECLARED_BACK, SPACES, ACROSS] }, meta: META });
   return envelope?.rows[0] ?? [];
 }
 
@@ -125,7 +125,7 @@ describe('the tip of a cell', () => {
 
 describe('the sort of a column', () => {
   it('is numeric when it holds numbers and instants and missing values and nothing else, and has a value for each', () => {
-    const envelope = readEnvelope({ version: 1, columns: [{ name: 'a', type: 'any' }, { name: 'b', type: 'any' }, { name: 'c', type: 'any' }], rows: [[{ int: 2 }, { int: 2 }, null], [null, { string: 'x' }, null], [{ float: 1.5 }, null, null]], graph: { nodes: [], edges: [] }, meta: META });
+    const envelope = readEnvelope({ version: 2, columns: [{ name: 'a', type: 'any' }, { name: 'b', type: 'any' }, { name: 'c', type: 'any' }], rows: [[{ int: 2 }, { int: 2 }, null], [null, { string: 'x' }, null], [{ float: 1.5 }, null, null]], graph: { nodes: [], edges: [] }, meta: META });
     if (envelope === undefined) {
       throw new Error('The envelope is not read.');
     }
@@ -151,7 +151,7 @@ describe('the sort of a column', () => {
 
 describe('the rows of an answer', () => {
   it('are keyed by their place, which is what a row is in a table of an answer that is not edited', () => {
-    const envelope = readEnvelope({ version: 1, columns: [{ name: 'a', type: 'string' }], rows: [[{ string: 'x' }], [{ string: 'y' }]], graph: { nodes: [], edges: [] }, meta: META });
+    const envelope = readEnvelope({ version: 2, columns: [{ name: 'a', type: 'string' }], rows: [[{ string: 'x' }], [{ string: 'y' }]], graph: { nodes: [], edges: [] }, meta: META });
 
     expect(envelope === undefined ? [] : rowsOf(envelope).map((row) => row.key)).toEqual(['0', '1']);
   });
@@ -200,7 +200,7 @@ describe('the mark of a cell whose time is only a bound', () => {
   const marked = { ...WIDGET, valid_from_gap: GAP };
   const owned = { ...OWNS, valid_from: '2026-11-17T02:15:00.000000Z', valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:30:00.000000Z' };
   const row = (...held: unknown[]): readonly Cell[] =>
-    readEnvelope({ version: 1, columns: held.map((_cell, index) => ({ name: `c${String(index)}`, type: 'any' })), rows: [held], graph: { nodes: [marked, SPROCKET], edges: [owned, RUNS] }, meta: META })?.rows[0] ?? [];
+    readEnvelope({ version: 2, columns: held.map((_cell, index) => ({ name: `c${String(index)}`, type: 'any' })), rows: [held], graph: { nodes: [marked, SPROCKET], edges: [owned, RUNS] }, meta: META })?.rows[0] ?? [];
   const markOf = (held: unknown) => {
     const [cell] = row(held);
     return cell === undefined ? undefined : rangeMarkOf(cell, read);

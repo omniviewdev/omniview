@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -129,8 +130,8 @@ func newClearRig(t *testing.T, root *appstate.ScopedRoot, now time.Time, realm i
 	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
 	details := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 	ingest.details = details
-	service := NewGraphHistoryAdminService(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		realm, invocation.NewBoundary(nil), history, settings, ingest, logging.NewNop()), activity)
+	service := adminOver(NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		realm, invocation.NewBoundary(nil), settings, ingest, logging.NewNop()), history, activity)
 	service.clock = clock
 	return &clearRig{service: service, history: history, clock: clock, activity: activity, ingest: ingest, details: details, root: root, settings: settings}
 }
@@ -153,7 +154,7 @@ func clearRequestOf(plugin, connection string, also ...string) GraphHistoryClear
 		covered := coversOf(name)[0]
 		others = append(others, GraphHistoryCoveredConnection{PluginID: covered.Plugin, Connection: covered.Connection})
 	}
-	return GraphHistoryClearRequest{Target: GraphHistoryTarget{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}, Also: others}
+	return GraphHistoryClearRequest{Target: graphquery.Target{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}, Also: others}
 }
 
 // choose is the person's choice to clear the history of a connection that records alone.

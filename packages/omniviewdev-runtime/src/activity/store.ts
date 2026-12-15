@@ -43,6 +43,19 @@ function fillHostFields(record: ActivityRecord, view: ActivityRecord): ActivityR
   return next;
 }
 
+// The host tells a window of its own the label of an agent session in a snapshot and in the reply to the window's own call, and in no change: a change is sent to every window
+// and socket, and the label is what links a session to what it did. A label that was seen for a record is true of it for good, as the native fields above are, whichever frame
+// carried it and whichever frame came last.
+function keepSessionLabel(record: ActivityRecord, ...seen: (ActivityRecord | undefined)[]): ActivityRecord {
+  if (record.actor?.kind !== 'agent' || record.actor.sessionLabel !== undefined) return record;
+  for (const view of seen) {
+    if (view?.actor?.kind === 'agent' && view.actor.sessionLabel !== undefined) {
+      return { ...record, actor: { ...record.actor, sessionLabel: view.actor.sessionLabel } };
+    }
+  }
+  return record;
+}
+
 function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): ActivityRecord {
   let next = fillHostFields(current, view);
   if (current.retryEligible === undefined && view.retryEligible !== undefined) {
@@ -173,6 +186,7 @@ export class ActivityStore {
         next = frame === 'receipt' && current ? fillHostFields(record, current) : record;
         if (next.actor === undefined && current?.actor !== undefined) next = { ...next, actor: current.actor };
       }
+      next = keepSessionLabel(next, current, record);
     }
 
     if (next.action?.streaming === true || next.batchSize !== undefined) {

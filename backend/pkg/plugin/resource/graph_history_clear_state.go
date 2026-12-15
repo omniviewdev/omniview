@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
 // The rules of the record of a clearing: what the host does when a person chooses to clear the history a connection records into.
@@ -89,7 +90,7 @@ type detailsHistory struct {
 
 // valid reports whether a history read from the file is one the host could have written.
 func (h detailsHistory) valid() bool {
-	return h.Plugin != "" && graphHistoryText(h.Plugin) && h.Connection != "" && graphHistoryText(h.Connection) && h.Environment != "" && graphhistory.ValidText(string(h.Environment))
+	return h.Plugin != "" && graphquery.ValidText(h.Plugin) && h.Connection != "" && graphquery.ValidText(h.Connection) && h.Environment != "" && graphhistory.ValidText(string(h.Environment))
 }
 
 // historiesOf checks the histories a document holds and returns them.
@@ -226,7 +227,7 @@ func (c *detailsClear) valid() bool {
 		return false
 	}
 	if slices.ContainsFunc(c.Covers, func(cover detailsCover) bool {
-		return cover.Plugin == "" || !graphHistoryText(cover.Plugin) || cover.Connection == "" || !graphHistoryText(cover.Connection)
+		return cover.Plugin == "" || !graphquery.ValidText(cover.Plugin) || cover.Connection == "" || !graphquery.ValidText(cover.Connection)
 	}) {
 		return false
 	}
@@ -754,7 +755,7 @@ func (d *GraphHistoryDetailsRecord) clearViewLocked(cover detailsCover, held map
 		Failure: "", Stoppable: false, Stopping: false, Compacted: false, Gone: false, Name: "",
 	}
 	if headline != nil {
-		view.State, view.Removed, view.Finished, view.Failure, view.Stoppable = headline.State, headline.Removed, headline.Finished, headline.Failure, headline.stoppable()
+		view.State, view.Removed, view.Finished, view.Failure, view.Stoppable = headline.State, headline.Removed, graphquery.Instant(headline.Finished), headline.Failure, headline.stoppable()
 		view.Begun, view.Stopping = headline.Before != "", stopping
 		view.Compacted = headline.State != GraphHistoryClearing && compacted > instantMicros(headline.Finished)
 	}

@@ -1,0 +1,140 @@
+package graphquery
+
+import (
+	"context"
+	"hash"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Detail is how much of an action run a caller is shown. The host decides it from who the caller is and the hub applies it: what a run says of the session that
+// made it and of its parameters is for a person at a window of the host.
+type Detail int
+
+// The details of an action run.
+const (
+	// DetailTrimmed lists the same runs with an empty session label and an empty parameter hash, and with the identifier of each run replaced by a name of the hub's:
+	// a keyed digest of it, which is the same for the same run in every read of the process and which nothing else of the host shows. The identifier of a run is the
+	// identifier of the record the host keeps of it in its activity list, which says who made the run: a caller that is shown the one must not be able to join it to the other.
+	DetailTrimmed Detail = iota
+	// DetailFull lists the runs as they were recorded: with their identifier, their session label and their parameter hash.
+	DetailFull
+)
+
+// ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first. The caller may read the resource, and the incarnation is
+// required. A run that was recorded against another name of the resource is never mixed in. A clearing of the history, started or finished while the read
+// ran, ends the read without an answer. The cursor of a page is the hub's, sealed for the caller and the request it continues.
+func (h *Hub) ActionRuns(ctx context.Context, principal invocation.Principal, request HistoryRequest, detail Detail) (ActionRunsResult, error) {
+	if err := validateActionRuns(request); err != nil {
+		return ActionRunsResult{}, err
+	}
+	c, cursor, err := h.openPage(ctx, OperationActionRuns, principal, request.Target, request.Cursor, func(f *fields) *fields {
+		return f.target(&request.Target).text(string(request.From), string(request.To))
+	})
+	if err != nil {
+		return ActionRunsResult{}, err
+	}
+	reference := *request.Target.Reference
+	query := graphhistory.ActionRunsQuery{
+		Node: subject(c.reach.Environment, reference), Incarnation: *reference.Incarnation, Allow: c.reach.Allow,
+		From: graphhistory.Instant(request.From), To: graphhistory.Instant(request.To), Limit: request.Limit, Cursor: cursor,
+	}
+	if err = query.Validate(); err != nil {
+		return ActionRunsResult{}, c.words(ctx, err)
+	}
+	environments := []graphhistory.Environment{query.Node.Environment}
+	cleared := h.gate.ClearedIn(environments)
+	if h.gate.ClearingIn(query.Node.Environment) {
+		return ActionRunsResult{}, resourcev2.NewError("UNAVAILABLE", "This graph history is being cleared.")
+	}
+	out, err := h.reader.ActionRuns(ctx, query)
+	if err != nil {
+		return ActionRunsResult{}, c.words(ctx, err)
+	}
+	result, err := c.projectRuns(out, query, detail)
+	if err != nil {
+		return ActionRunsResult{}, err
+	}
+	if err = c.stillReachable(ctx, query.Node.Environment, environments, cleared); err != nil {
+		return ActionRunsResult{}, err
+	}
+	return result, nil
+}
+
+func validateActionRuns(request HistoryRequest) error {
+	if err := ValidateTarget(request.Target, TargetResource); err != nil {
+		return err
+	}
+	if uid := request.Target.Reference.Incarnation; uid == nil || *uid == "" || !ValidText(*uid) {
+		return Invalid("Action history requires a valid resource incarnation.")
+	}
+	if err := validateWindow(request.From, request.To); err != nil {
+		return err
+	}
+	return validatePage(request.Limit, MaxActionRuns, request.Cursor)
+}
+
+// stillReachable checks, when the read of the history is over, that what it read is still what the caller may read: the same incarnation is admitted, the
+// connection still reaches the same environment, the history is still on, and no clearing of it began or finished meanwhile.
+func (c *call) stillReachable(ctx context.Context, environment graphhistory.Environment, environments []graphhistory.Environment, cleared graphhistory.Instant) error {
+	reference := *c.target.Reference
+	if err := c.hub.admit(ctx, c.operation, Location{PluginID: c.target.PluginID, Route: c.target.Route, Reference: reference}); err != nil {
+		return err
+	}
+	if err := c.reachOf(ctx); err != nil {
+		return err
+	}
+	if c.reach.Environment != environment {
+		return resourcev2.NewError("RESET_REQUIRED", "The connection changed while the history was read.")
+	}
+	if !c.hub.gate.Active() || !c.hub.gate.Enabled(c.target.PluginID, c.target.Route.Connection) {
+		return c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
+	}
+	if c.hub.gate.ClearedIn(environments) != cleared || c.hub.gate.ClearingIn(environment) {
+		return resourcev2.NewError("UNAVAILABLE", "This graph history changed while it was read.")
+	}
+	return invocation.Recheck(ctx)
+}
+
+// projectRuns checks a page of runs against the query and names each run in relation to the incarnation that was asked about: the link of the run that matches
+// it, and the explicit receipt of an affected resource in preference to the requested target when both match. What a caller that is not shown the whole of a run is
+// told of it is decided here, for the page, and nowhere else.
+func (c *call) projectRuns(out graphhistory.ActionRunsResult, query graphhistory.ActionRunsQuery, detail Detail) (ActionRunsResult, error) {
+	invalid := resourcev2.NewError("INTERNAL", "Graph history returned an invalid action run page.")
+	if err := out.Validate(query); err != nil {
+		return ActionRunsResult{}, invalid
+	}
+	var names hash.Hash
+	if detail != DetailFull {
+		names = c.hub.rows.mac()
+	}
+	runs := make([]ActionRun, len(out.Runs))
+	for i := range out.Runs {
+		run := &out.Runs[i]
+		if run.PluginID != c.target.PluginID {
+			return ActionRunsResult{}, invalid
+		}
+		link := &run.Links[0]
+		for j := 1; j < len(run.Links); j++ {
+			if run.Links[j].Role == graphhistory.ActionRoleAffected {
+				link = &run.Links[j]
+			}
+		}
+		runs[i] = ActionRun{
+			RunID: "", ActionID: run.ActionID, ActorKind: run.ActorKind, SessionLabel: "", ParamsHash: "",
+			Started: Instant(run.Started), Finished: Instant(run.Finished), Outcome: run.Outcome, Role: link.Role, Disposition: link.Disposition, Incomplete: run.Incomplete,
+		}
+		if detail == DetailFull {
+			runs[i].RunID, runs[i].SessionLabel, runs[i].ParamsHash = run.RunID, run.SessionLabel, run.ParamsHash
+		} else {
+			runs[i].RunID = rowKeyOf(names, run.RunID)
+		}
+	}
+	next, err := c.sealed(out.Next)
+	if err != nil {
+		return ActionRunsResult{}, err
+	}
+	return ActionRunsResult{Runs: runs, Next: next}, nil
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -24,9 +25,9 @@ import (
 func decisionOf(plugin, connection string, types ...string) GraphHistoryOlderDetailsDecision {
 	shown := make([]GraphHistoryOlderDetailsQuestion, 0, len(types))
 	for _, typ := range types {
-		shown = append(shown, GraphHistoryOlderDetailsQuestion{Type: typ, Stopped: graphhistory.InstantOf(maintenanceNow().Add(-30 * time.Minute))})
+		shown = append(shown, GraphHistoryOlderDetailsQuestion{Type: typ, Stopped: graphquery.Instant(graphhistory.InstantOf(maintenanceNow().Add(-30 * time.Minute)))})
 	}
-	return GraphHistoryOlderDetailsDecision{Target: GraphHistoryTarget{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}, Types: shown}
+	return GraphHistoryOlderDetailsDecision{Target: graphquery.Target{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}, Types: shown}
 }
 
 func TestListOlderDetailsSaysWhatStandsOfEveryConnectionThatHasSome(t *testing.T) {

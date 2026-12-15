@@ -667,7 +667,6 @@ export type GraphHistoryOlderDetailsState = 'awaiting' | 'removing' | 'removed' 
 
 // @public
 export type GraphHistoryPopulation = {
-    readonly environment: string;
     readonly type: string;
     readonly scope: string;
 };

@@ -541,7 +541,7 @@ describe('what came of a statement', () => {
 
   it('says what an answer leaves out, under the table: the count says it was cut (`1+`, with what cut it for a tip, and no glyph beside it), what was not observed, and the statement’s own LIMIT as a token beside the count', async () => {
     const made = await inQuery();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
 
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
     const count = line.getByText('1+').closest('[data-ov-part="item"]');
@@ -619,7 +619,7 @@ describe('what came of a statement', () => {
 
   it('says the answer cannot be shown, and draws none of it, when it is not what the history says an answer is', async () => {
     const made = await inQuery();
-    await ran(made, { envelopeVersion: 1, envelope: { version: 1, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null });
+    await ran(made, { envelopeVersion: 2, envelope: { version: 2, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null });
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
@@ -1206,7 +1206,7 @@ describe('the Query view: no sentence on a main surface', () => {
   it('says no sentence under an answer that leaves things out, or in the pane that lists what is recorded and was cut', async () => {
     const made = await inQuery(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
     noProse();
-    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
     noProse();
   });
 });

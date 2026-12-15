@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -346,7 +347,7 @@ func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[popu
 	entries := make(map[detailsKey]*detailsEntry)
 	for i := range document.Connections {
 		connection := &document.Connections[i]
-		if !graphHistoryText(connection.Plugin) || connection.Plugin == "" || !graphHistoryText(connection.Connection) || connection.Connection == "" ||
+		if !graphquery.ValidText(connection.Plugin) || connection.Plugin == "" || !graphquery.ValidText(connection.Connection) || connection.Connection == "" ||
 			len(connection.Types) > graphHistoryDetailsTypes {
 			return nil, nil, nil, errDetailsRecord
 		}
@@ -408,18 +409,18 @@ func validMode(mode GraphHistoryDetails) bool {
 
 // valid reports whether an entry read from the file is one the host could have written.
 func (e *detailsEntry) valid() bool {
-	return e.Type != "" && graphHistoryText(e.Type) && graphHistoryText(e.Name) && e.Environment != "" && graphhistory.ValidText(string(e.Environment)) &&
+	return e.Type != "" && graphquery.ValidText(e.Type) && graphquery.ValidText(e.Name) && e.Environment != "" && graphhistory.ValidText(string(e.Environment)) &&
 		validMode(e.Mode) && validInstantOrNone(e.Since)
 }
 
 // valid reports whether a question read from the file is one the host could have written.
 func (q *detailsQuestion) valid() bool {
-	if q.Type == "" || !graphHistoryText(q.Type) || !graphHistoryText(q.Name) || q.Environment == "" || !graphhistory.ValidText(string(q.Environment)) ||
+	if q.Type == "" || !graphquery.ValidText(q.Type) || !graphquery.ValidText(q.Name) || q.Environment == "" || !graphhistory.ValidText(string(q.Environment)) ||
 		len(q.Covers) > graphHistoryDetailsCovers || len(q.Past) > graphHistoryDetailsPast || !validInstantOrNone(q.Probe) {
 		return false
 	}
 	if slices.ContainsFunc(q.Covers, func(c detailsCover) bool {
-		return c.Plugin == "" || !graphHistoryText(c.Plugin) || c.Connection == "" || !graphHistoryText(c.Connection)
+		return c.Plugin == "" || !graphquery.ValidText(c.Plugin) || c.Connection == "" || !graphquery.ValidText(c.Connection)
 	}) {
 		return false
 	}

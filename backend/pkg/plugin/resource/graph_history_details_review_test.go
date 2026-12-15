@@ -49,7 +49,7 @@ func TestARemovalChosenAfterATypeRecordsDetailsAgainNeverRemovesWhatWasRecordedS
 
 	rig.choose(detailsRemove, "secrets")
 
-	assert.Equal(t, graphhistory.InstantOf(again), rig.older("secrets").Before, "the instant is fixed by the choice, at the moment details were recorded again")
+	assert.Equal(t, boundInstantOf(again), rig.older("secrets").Before, "the instant is fixed by the choice, at the moment details were recorded again")
 	rig.history.push(removalStep{result: graphhistory.RedactResult{Removed: 7, More: false}})
 	rig.run(context.Background(), t, 0)
 
@@ -109,7 +109,7 @@ func TestAnotherDeclarationDuringARemovalAsksAboutWhatWasRecordedInBetweenWhenIt
 
 	asked := rig.older("secrets")
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, asked.State, "the person is asked about the details recorded in between")
-	assert.Equal(t, graphhistory.InstantOf(first.Add(2*time.Hour)), asked.Stopped)
+	assert.Equal(t, boundInstantOf(first.Add(2*time.Hour)), asked.Stopped)
 	assert.Empty(t, asked.Removed)
 	before := len(rig.history.requests())
 	rig.run(context.Background(), t, 0)
@@ -128,7 +128,7 @@ func TestTheFirstStepOfARemovalLeavesTheInstantToTheHistoryWhateverTheClockOfThe
 	requests := rig.history.requests()
 	require.Len(t, requests, 1)
 	assert.Empty(t, requests[0].Before, "the host names no instant: a clock that stepped back would leave versions that the sink stamped later")
-	assert.Equal(t, removalInstant, rig.older("secrets").Before, "the instant is the one the history named")
+	assert.Equal(t, boundInstant(removalInstant), rig.older("secrets").Before, "the instant is the one the history named")
 }
 
 func TestAStepThatNamesNoInstantIsAFailureOfTheHistoryAndFixesNothing(t *testing.T) {

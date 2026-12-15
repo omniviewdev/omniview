@@ -128,8 +128,11 @@ type statementVia struct {
 //     value: a key is not both a label of a node and one of its withheld_labels.
 //   - The instants of a node and of a relationship of the graph ("valid_from", "valid_to" and the gap that each may carry:
 //     "valid_from_gap", "valid_to_gap") are canonical instants (see "What a statement answers" in the package documentation), a
-//     gap is given only for an instant that is, and it starts at or before the instant it qualifies. An object spells these four
-//     names as written here and no other way.
+//     gap is given only for an instant that is, and it starts at or before the instant it qualifies.
+//   - The names of the members are exact. An object of the envelope names no member twice, and none of the members that the host
+//     reads (see [EnvelopeObject.MisspellsMember]) in another case than this package writes it, by any folding of case, such as
+//     "Graph", "VALID_TO" or an "edges" with a long s: the host decodes a name without regard to case and the window reads it
+//     exactly, and what one checked would not be what the other draws.
 //
 // The text of an error says which rule was broken and nothing of what the envelope holds.
 func (r StatementResult) Validate() error {
@@ -182,20 +185,22 @@ func (e *statementEnvelope) validate() error {
 	return e.validateRows()
 }
 
-// within refuses a graph that holds a resource the allow list does not, and a population that is not observed and is not in the list.
+// within refuses a graph that holds a resource the allow list does not, and a population that is not observed and is not in the list. The list is laid out once, so that
+// an answer of thousands of references is held to a list of a thousand populations in one lookup for each.
 func (e *statementEnvelope) within(allow []Population) error {
+	held := NewAllowSet(allow)
 	for _, node := range e.Graph.Nodes {
-		if !allowHolds(allow, node.Ref) {
+		if !allowHolds(held, node.Ref) {
 			return answerBroken("a node of the graph is a resource that the allow list does not hold")
 		}
 	}
 	for _, edge := range e.Graph.Edges {
-		if !allowHolds(allow, edge.SrcRef) || !allowHolds(allow, edge.DstRef) {
+		if !allowHolds(held, edge.SrcRef) || !allowHolds(held, edge.DstRef) {
 			return answerBroken("a relationship of the graph has an end that the allow list does not hold")
 		}
 	}
 	for _, population := range e.Meta.Unobserved {
-		if !(Unit{Type: population.Kind, Scope: population.Scope}).Within(Environment(population.Env), allow) {
+		if !held.Within(Environment(population.Env), Unit{Type: population.Kind, Scope: population.Scope}) {
 			return answerBroken("a population that is not observed is one that the allow list does not hold")
 		}
 	}
@@ -203,17 +208,11 @@ func (e *statementEnvelope) within(allow []Population) error {
 }
 
 // allowHolds reports whether a population of the list holds the resource a reference names. A reference that names none holds nothing.
-func allowHolds(allow []Population, ref statementRef) bool {
+func allowHolds(held AllowSet, ref statementRef) bool {
 	if ref.Env == "" || ref.Kind == "" || ref.Name == "" {
 		return false
 	}
-	resource := Ref{Environment: Environment(ref.Env), Type: ref.Kind, Scope: ref.Scope, Name: ref.Name}
-	for _, population := range allow {
-		if population.Covers(resource) {
-			return true
-		}
-	}
-	return false
+	return held.Within(Environment(ref.Env), Unit{Type: ref.Kind, Scope: ref.Scope})
 }
 
 // validateGraph refuses a node or a relationship of the graph that holds what the history does not.

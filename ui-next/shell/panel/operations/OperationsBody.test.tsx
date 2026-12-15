@@ -281,6 +281,18 @@ describe('the table', () => {
     expect(stateOf('Agent action').tip).toBe(claimed);
   });
 
+  it('draws the agent alone when the host leaves its session out, as it does for a window that is not its own', () => {
+    mount([
+      { ...task('left-out', { title: 'Left out' }), actor: { kind: 'agent' } },
+      { ...task('empty', { title: 'Empty' }), actor: { kind: 'agent', sessionLabel: '' } },
+    ]);
+
+    for (const title of ['Left out', 'Empty']) {
+      const note = within(cell(title, 'operation')).getByRole('note', { name: 'Started by Agent' });
+      expect(note.textContent, 'no separator and no word of a session that is not told').toBe('Agent');
+    }
+  });
+
   it('draws the connection\'s glyph before the name of the connection a row is about, and none in the cell of work that has no target', () => {
     mount([
       task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 2 }),

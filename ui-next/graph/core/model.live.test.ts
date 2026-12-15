@@ -11,7 +11,7 @@ const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout
 const CENTRE = address('widgets', 'w1', CHECKOUT);
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const BIGGER = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed'), node('sprockets', 's3', 1)], [edge(0, 1), edge(0, 2), edge(0, 3)]);
-const OBSERVED = [{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
+const OBSERVED = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
 const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
 const TEN_MINUTES = 10 * 60 * 1000;
 

@@ -16,7 +16,7 @@ import * as apperror$0 from "../../apperror/models.js";
 import * as derived$0 from "../../derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as graphhistory$0 from "../../graphhistory/models.js";
+import * as graphquery$0 from "../../graphquery/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as query$0 from "./query/models.js";
@@ -614,129 +614,6 @@ export class FiniteQuerySource {
 }
 
 /**
- * GraphActionRun describes a run only in relation to the requested incarnation.
- */
-export class GraphActionRun {
-    "runID": string;
-    "actionID": string;
-    "actorKind": string;
-    "sessionLabel": string;
-    "started": graphhistory$0.Instant;
-    "finished": graphhistory$0.Instant;
-    "outcome": string;
-    "role": string;
-    "disposition": string;
-    "incomplete": boolean;
-
-    /** Creates a new GraphActionRun instance. */
-    constructor($$source: Partial<GraphActionRun> = {}) {
-        if (!("runID" in $$source)) {
-            this["runID"] = "";
-        }
-        if (!("actionID" in $$source)) {
-            this["actionID"] = "";
-        }
-        if (!("actorKind" in $$source)) {
-            this["actorKind"] = "";
-        }
-        if (!("sessionLabel" in $$source)) {
-            this["sessionLabel"] = "";
-        }
-        if (!("started" in $$source)) {
-            this["started"] = "";
-        }
-        if (!("finished" in $$source)) {
-            this["finished"] = "";
-        }
-        if (!("outcome" in $$source)) {
-            this["outcome"] = "";
-        }
-        if (!("role" in $$source)) {
-            this["role"] = "";
-        }
-        if (!("disposition" in $$source)) {
-            this["disposition"] = "";
-        }
-        if (!("incomplete" in $$source)) {
-            this["incomplete"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphActionRun instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphActionRun {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new GraphActionRun($$parsedSource as Partial<GraphActionRun>);
-    }
-}
-
-/**
- * GraphActionRunsResult is a page of action runs at the requested incarnation.
- */
-export class GraphActionRunsResult {
-    "runs": GraphActionRun[];
-    "next": string;
-
-    /** Creates a new GraphActionRunsResult instance. */
-    constructor($$source: Partial<GraphActionRunsResult> = {}) {
-        if (!("runs" in $$source)) {
-            this["runs"] = [];
-        }
-        if (!("next" in $$source)) {
-            this["next"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphActionRunsResult instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphActionRunsResult {
-        const $$createField0_0 = $$createType23;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("runs" in $$parsedSource) {
-            $$parsedSource["runs"] = $$createField0_0($$parsedSource["runs"]);
-        }
-        return new GraphActionRunsResult($$parsedSource as Partial<GraphActionRunsResult>);
-    }
-}
-
-/**
- * GraphHistoryCatalogRequest asks what the history of a connection holds.
- */
-export class GraphHistoryCatalogRequest {
-    /**
-     * Target is the connection to read, or every connection the caller can reach when it names none.
-     */
-    "target": GraphHistoryTarget;
-
-    /** Creates a new GraphHistoryCatalogRequest instance. */
-    constructor($$source: Partial<GraphHistoryCatalogRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryCatalogRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryCatalogRequest {
-        const $$createField0_0 = $$createType24;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        return new GraphHistoryCatalogRequest($$parsedSource as Partial<GraphHistoryCatalogRequest>);
-    }
-}
-
-/**
  * GraphHistoryChangedPayload is what EventGraphHistoryChanged carries: which connection, and which of three things changed. Never an instant, a
  * count, a resource or a population. A window that hears it reads again what the flags name, once for however many events it heard. A payload with
  * no connection names interests that were let go of and no change (see Lost).
@@ -806,163 +683,6 @@ export class GraphHistoryChangedPayload {
 }
 
 /**
- * GraphHistoryChanges is a page of changes in order of time.
- */
-export class GraphHistoryChanges {
-    "nodes": GraphHistoryNodeChange[];
-    "edges": GraphHistoryEdgeChange[];
-
-    /**
-     * Next is the cursor of the next page, empty when this is the last.
-     */
-    "next": string;
-    "coverage": graphhistory$0.Coverage;
-    "truncation": graphhistory$0.Truncation;
-
-    /**
-     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
-     * A window that has the changes up to the Settled of an answer reads the next ones after it, from the same list of what the
-     * caller may read.
-     */
-    "settled"?: graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryChanges instance. */
-    constructor($$source: Partial<GraphHistoryChanges> = {}) {
-        if (!("nodes" in $$source)) {
-            this["nodes"] = [];
-        }
-        if (!("edges" in $$source)) {
-            this["edges"] = [];
-        }
-        if (!("next" in $$source)) {
-            this["next"] = "";
-        }
-        if (!("coverage" in $$source)) {
-            this["coverage"] = (new graphhistory$0.Coverage());
-        }
-        if (!("truncation" in $$source)) {
-            this["truncation"] = (new graphhistory$0.Truncation());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryChanges instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryChanges {
-        const $$createField0_0 = $$createType26;
-        const $$createField1_0 = $$createType28;
-        const $$createField3_0 = $$createType29;
-        const $$createField4_0 = $$createType30;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("nodes" in $$parsedSource) {
-            $$parsedSource["nodes"] = $$createField0_0($$parsedSource["nodes"]);
-        }
-        if ("edges" in $$parsedSource) {
-            $$parsedSource["edges"] = $$createField1_0($$parsedSource["edges"]);
-        }
-        if ("coverage" in $$parsedSource) {
-            $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
-        }
-        if ("truncation" in $$parsedSource) {
-            $$parsedSource["truncation"] = $$createField4_0($$parsedSource["truncation"]);
-        }
-        return new GraphHistoryChanges($$parsedSource as Partial<GraphHistoryChanges>);
-    }
-}
-
-/**
- * GraphHistoryChangesRequest asks what changed among one resource and its neighbours in a window.
- * 
- * The scope is the resource of the target and the resources around it, as a neighbourhood has them. In time, it is the
- * union of the neighbourhood as it was at the start of the window and as it was at its end. A resource that was linked
- * to the target only inside the window, and is no longer linked at its end, is in neither, so its changes may be
- * missing: a view that shows the result says so. No whole type and no whole connection is a scope.
- */
-export class GraphHistoryChangesRequest {
-    /**
-     * Target names the connection and the resource. The resource is required.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * Up and Down are how far to follow the edges around the resource, from zero to five, as a neighbourhood follows
-     * them: each edge in the sense of its relationship (see GraphHistoryNeighbourhoodRequest). Zero and zero is the
-     * resource alone.
-     */
-    "up": number;
-    "down": number;
-
-    /**
-     * Relationships limits the edges followed. Empty follows every relationship.
-     */
-    "relationships": string[];
-
-    /**
-     * From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
-     */
-    "from": graphhistory$0.Instant;
-    "to": graphhistory$0.Instant;
-
-    /**
-     * Limit is the page size: 200 when zero, at most 1000.
-     */
-    "limit": number;
-
-    /**
-     * Cursor continues a result: the next of the page before it.
-     */
-    "cursor": string;
-
-    /** Creates a new GraphHistoryChangesRequest instance. */
-    constructor($$source: Partial<GraphHistoryChangesRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("up" in $$source)) {
-            this["up"] = 0;
-        }
-        if (!("down" in $$source)) {
-            this["down"] = 0;
-        }
-        if (!("relationships" in $$source)) {
-            this["relationships"] = [];
-        }
-        if (!("from" in $$source)) {
-            this["from"] = "";
-        }
-        if (!("to" in $$source)) {
-            this["to"] = "";
-        }
-        if (!("limit" in $$source)) {
-            this["limit"] = 0;
-        }
-        if (!("cursor" in $$source)) {
-            this["cursor"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryChangesRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryChangesRequest {
-        const $$createField0_0 = $$createType24;
-        const $$createField3_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        if ("relationships" in $$parsedSource) {
-            $$parsedSource["relationships"] = $$createField3_0($$parsedSource["relationships"]);
-        }
-        return new GraphHistoryChangesRequest($$parsedSource as Partial<GraphHistoryChangesRequest>);
-    }
-}
-
-/**
  * GraphHistoryClearRequest is a person's choice to clear the history a connection records into. The connections it names are the ones
  * the person was shown as sharing that history: the choice is for the history, and the host refuses a choice about a history that other
  * connections share than the ones the person was told of, so that nothing is deleted of a connection that was not named.
@@ -971,7 +691,7 @@ export class GraphHistoryClearRequest {
     /**
      * Target names the connection. A connection is required, and a resource is not allowed.
      */
-    "target": GraphHistoryTarget;
+    "target": graphquery$0.Target;
 
     /**
      * Also are the other connections that were shown as sharing the history: every one that has it, and no other.
@@ -981,7 +701,7 @@ export class GraphHistoryClearRequest {
     /** Creates a new GraphHistoryClearRequest instance. */
     constructor($$source: Partial<GraphHistoryClearRequest> = {}) {
         if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
+            this["target"] = (new graphquery$0.Target());
         }
         if (!("also" in $$source)) {
             this["also"] = [];
@@ -994,8 +714,8 @@ export class GraphHistoryClearRequest {
      * Creates a new GraphHistoryClearRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryClearRequest {
-        const $$createField0_0 = $$createType24;
-        const $$createField1_0 = $$createType32;
+        const $$createField0_0 = $$createType22;
+        const $$createField1_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1146,7 +866,7 @@ export class GraphHistoryConnectionClear {
     /**
      * Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
      */
-    "finished": graphhistory$0.Instant;
+    "finished": graphquery$0.Instant;
 
     /**
      * Failure says why a clearing that is not finished stopped, and is empty when it did not.
@@ -1235,7 +955,7 @@ export class GraphHistoryConnectionClear {
      * Creates a new GraphHistoryConnectionClear instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionClear {
-        const $$createField5_0 = $$createType32;
+        const $$createField5_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField5_0($$parsedSource["also"]);
@@ -1276,81 +996,12 @@ export class GraphHistoryConnectionOlderDetails {
      * Creates a new GraphHistoryConnectionOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionOlderDetails {
-        const $$createField2_0 = $$createType34;
+        const $$createField2_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
         }
         return new GraphHistoryConnectionOlderDetails($$parsedSource as Partial<GraphHistoryConnectionOlderDetails>);
-    }
-}
-
-/**
- * GraphHistoryCoverageRequest asks since when, and when not, populations of a connection were observed.
- * 
- * A request that names units asks about exactly those, and the answer holds an entry for each that was ever observed,
- * however long ago. A request that names none asks to discover what is observed now: the populations of the connection
- * that are being observed or hold a resource that is live, all of them or those of one type. A population observed
- * only in the past is not found by discovery: it appears only when named. A unit the caller may not read is not found,
- * as a resource the caller may not read is not.
- */
-export class GraphHistoryCoverageRequest {
-    /**
-     * Target names the connection. A connection is required, and a resource is not allowed.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * Units are the populations to ask about, at most 256. Empty asks to discover.
-     */
-    "units": GraphHistoryUnit[];
-
-    /**
-     * Type limits discovery to one resource type. It is refused together with units.
-     */
-    "type": string;
-
-    /**
-     * From and To are the window to look for gaps in. Empty To means now.
-     */
-    "from": graphhistory$0.Instant;
-    "to": graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryCoverageRequest instance. */
-    constructor($$source: Partial<GraphHistoryCoverageRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("units" in $$source)) {
-            this["units"] = [];
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
-        }
-        if (!("from" in $$source)) {
-            this["from"] = "";
-        }
-        if (!("to" in $$source)) {
-            this["to"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryCoverageRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryCoverageRequest {
-        const $$createField0_0 = $$createType24;
-        const $$createField1_0 = $$createType36;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        if ("units" in $$parsedSource) {
-            $$parsedSource["units"] = $$createField1_0($$parsedSource["units"]);
-        }
-        return new GraphHistoryCoverageRequest($$parsedSource as Partial<GraphHistoryCoverageRequest>);
     }
 }
 
@@ -1421,717 +1072,6 @@ export enum GraphHistoryDetails {
 };
 
 /**
- * GraphHistoryEdge is a relationship between two nodes of a neighbourhood, as it was recorded. It reads from Source to
- * Target in the sense Type has, whichever end the history stored it on: for "owns", Source is the owner.
- */
-export class GraphHistoryEdge {
-    /**
-     * Source and Target are positions in Nodes.
-     */
-    "source": number;
-    "target": number;
-
-    /**
-     * Type is the relationship under which the edge was recorded.
-     */
-    "type": string;
-    "label": string;
-
-    /**
-     * From is the instant the edge began, and To the instant it ended, empty while it is current.
-     */
-    "from": graphhistory$0.Instant;
-    "to": graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryEdge instance. */
-    constructor($$source: Partial<GraphHistoryEdge> = {}) {
-        if (!("source" in $$source)) {
-            this["source"] = 0;
-        }
-        if (!("target" in $$source)) {
-            this["target"] = 0;
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("from" in $$source)) {
-            this["from"] = "";
-        }
-        if (!("to" in $$source)) {
-            this["to"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryEdge instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryEdge {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new GraphHistoryEdge($$parsedSource as Partial<GraphHistoryEdge>);
-    }
-}
-
-/**
- * GraphHistoryEdgeChange is a change of one relationship. Like [GraphHistoryEdge], it reads from Source to Target in the
- * sense Type has.
- */
-export class GraphHistoryEdgeChange {
-    "kind": graphhistory$0.ChangeKind;
-    "at": graphhistory$0.Instant;
-
-    /**
-     * AtGap is the start of the gap in which the change lies, and empty when it was seen as it happened: see
-     * [graphhistory.NodeChange.AtGap]. It is the gap of the resource that holds the relationship in the history, which is
-     * Source or Target according to the sense of the relationship.
-     */
-    "atGap": graphhistory$0.Instant;
-    "source": GraphHistoryResource;
-    "target": GraphHistoryResource;
-    "type": string;
-    "label": string;
-
-    /** Creates a new GraphHistoryEdgeChange instance. */
-    constructor($$source: Partial<GraphHistoryEdgeChange> = {}) {
-        if (!("kind" in $$source)) {
-            this["kind"] = graphhistory$0.ChangeKind.$zero;
-        }
-        if (!("at" in $$source)) {
-            this["at"] = "";
-        }
-        if (!("atGap" in $$source)) {
-            this["atGap"] = "";
-        }
-        if (!("source" in $$source)) {
-            this["source"] = (new GraphHistoryResource());
-        }
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryResource());
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryEdgeChange instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryEdgeChange {
-        const $$createField3_0 = $$createType37;
-        const $$createField4_0 = $$createType37;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("source" in $$parsedSource) {
-            $$parsedSource["source"] = $$createField3_0($$parsedSource["source"]);
-        }
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField4_0($$parsedSource["target"]);
-        }
-        return new GraphHistoryEdgeChange($$parsedSource as Partial<GraphHistoryEdgeChange>);
-    }
-}
-
-/**
- * GraphHistoryFindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
- * 
- * The read is of one type of one connection, within one scope or within every scope the caller may read. It finds the
- * resources that exist at the instant: one that was removed before it, or began after it, is not found, unless the request
- * asks for the resources that were removed too (IncludeRemoved). Each match says whether it still exists now. Something that
- * no longer exists is found as of an instant at which it did, or by asking for the removed resources.
- */
-export class GraphHistoryFindRequest {
-    /**
-     * Target names the connection. A connection is required, and a resource is not allowed.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * Type is the resource type token of the plugin's catalog. It is required.
-     */
-    "type": string;
-
-    /**
-     * Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type
-     * that the caller may read.
-     */
-    "scope": resourcev2$0.ScopeEntry[];
-
-    /**
-     * Prefix is what the name of a resource begins with, byte for byte: no wildcard and no folding of case. Empty lists the
-     * type. At most 512 bytes.
-     */
-    "prefix": string;
-
-    /**
-     * At is the instant to read, and now when empty.
-     */
-    "at": graphhistory$0.Instant;
-
-    /**
-     * Limit is the page size: 50 when zero, at most 250.
-     */
-    "limit": number;
-
-    /**
-     * Cursor continues a result: the next of the page before it.
-     */
-    "cursor": string;
-
-    /**
-     * IncludeRemoved asks for the resources that were removed before the instant as well: each is returned as its last state,
-     * with removed set. A find of a whole type, or with a short prefix, may meet the bound on the work of the read often, and
-     * its page is then short, or empty, and has a cursor: follow the cursor until it is empty, and never take an empty page
-     * for the end of the list. See graphhistory.FindQuery.
-     */
-    "includeRemoved": boolean;
-
-    /** Creates a new GraphHistoryFindRequest instance. */
-    constructor($$source: Partial<GraphHistoryFindRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
-        }
-        if (!("scope" in $$source)) {
-            this["scope"] = [];
-        }
-        if (!("prefix" in $$source)) {
-            this["prefix"] = "";
-        }
-        if (!("at" in $$source)) {
-            this["at"] = "";
-        }
-        if (!("limit" in $$source)) {
-            this["limit"] = 0;
-        }
-        if (!("cursor" in $$source)) {
-            this["cursor"] = "";
-        }
-        if (!("includeRemoved" in $$source)) {
-            this["includeRemoved"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryFindRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryFindRequest {
-        const $$createField0_0 = $$createType24;
-        const $$createField2_0 = $$createType39;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        if ("scope" in $$parsedSource) {
-            $$parsedSource["scope"] = $$createField2_0($$parsedSource["scope"]);
-        }
-        return new GraphHistoryFindRequest($$parsedSource as Partial<GraphHistoryFindRequest>);
-    }
-}
-
-/**
- * GraphHistoryInfo is what a window learns before it asks for any history.
- */
-export class GraphHistoryInfo {
-    /**
-     * Available is true when the history can be read for what the request names. When it is false, Reason says why and
-     * no other field is set.
-     */
-    "available": boolean;
-    "reason"?: graphhistory$0.Reason;
-
-    /**
-     * Version names the implementation and the layout of what it keeps.
-     */
-    "version"?: string;
-
-    /**
-     * Usage says how large the history is, in bytes.
-     */
-    "usage": graphhistory$0.Usage;
-
-    /**
-     * HistoryStart is the earliest instant the history answers for the connection the request names, and empty when the
-     * request names none or nothing has been recorded for it.
-     */
-    "historyStart": graphhistory$0.Instant;
-
-    /**
-     * Settings lists what the implementation runs with, for a person to read.
-     */
-    "settings": graphhistory$0.Setting[];
-
-    /**
-     * Promptness is how soon the history commits what the host reports: the level the person chose, as the history says it runs
-     * with it. Empty when the history does not say, which a window takes for one that cannot follow changes as they happen.
-     */
-    "promptness": graphhistory$0.Promptness;
-
-    /**
-     * NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
-     */
-    "neighbourhoodDepth": number;
-
-    /**
-     * Recording says what the host records of the connection the request names, when recording is on for it.
-     */
-    "recording"?: GraphHistoryRecording | null;
-
-    /** Creates a new GraphHistoryInfo instance. */
-    constructor($$source: Partial<GraphHistoryInfo> = {}) {
-        if (!("available" in $$source)) {
-            this["available"] = false;
-        }
-        if (!("usage" in $$source)) {
-            this["usage"] = (new graphhistory$0.Usage());
-        }
-        if (!("historyStart" in $$source)) {
-            this["historyStart"] = "";
-        }
-        if (!("settings" in $$source)) {
-            this["settings"] = [];
-        }
-        if (!("promptness" in $$source)) {
-            this["promptness"] = graphhistory$0.Promptness.$zero;
-        }
-        if (!("neighbourhoodDepth" in $$source)) {
-            this["neighbourhoodDepth"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryInfo instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryInfo {
-        const $$createField3_0 = $$createType40;
-        const $$createField5_0 = $$createType42;
-        const $$createField8_0 = $$createType44;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("usage" in $$parsedSource) {
-            $$parsedSource["usage"] = $$createField3_0($$parsedSource["usage"]);
-        }
-        if ("settings" in $$parsedSource) {
-            $$parsedSource["settings"] = $$createField5_0($$parsedSource["settings"]);
-        }
-        if ("recording" in $$parsedSource) {
-            $$parsedSource["recording"] = $$createField8_0($$parsedSource["recording"]);
-        }
-        return new GraphHistoryInfo($$parsedSource as Partial<GraphHistoryInfo>);
-    }
-}
-
-/**
- * GraphHistoryInfoRequest asks whether the history can be served. A request that names no plugin and no connection asks
- * about the history as a whole, and one that names a connection also asks whether recording is on for it.
- */
-export class GraphHistoryInfoRequest {
-    "pluginID": string;
-    "route": resourcev2$0.AccessRoute;
-
-    /** Creates a new GraphHistoryInfoRequest instance. */
-    constructor($$source: Partial<GraphHistoryInfoRequest> = {}) {
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryInfoRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryInfoRequest {
-        const $$createField1_0 = $$createType45;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
-        }
-        return new GraphHistoryInfoRequest($$parsedSource as Partial<GraphHistoryInfoRequest>);
-    }
-}
-
-/**
- * GraphHistoryMatch is one resource of a find: one that exists at the instant that was read, as it was then or, when the find
- * asked for the resources that were removed, one that did not exist then and had existed before it, as its last state. What
- * each combination of Removed and State means is set out in the documentation of graphhistory.Match.
- */
-export class GraphHistoryMatch {
-    "resource": GraphHistoryResource;
-
-    /**
-     * State says whether the resource exists now, compared with the state that was returned of it. A view offers a live link
-     * only to a resource that is live.
-     */
-    "state": graphhistory$0.NodeState;
-
-    /**
-     * Removed is true when the resource did not exist at the instant that was read. Only a find that asked for the removed
-     * resources has such a match.
-     */
-    "removed": boolean;
-
-    /**
-     * RemovedAt is when the last state of a removed resource ended, as the host noticed it: at or before the instant that was
-     * read. It is empty when Removed is false.
-     */
-    "removedAt": graphhistory$0.Instant;
-
-    /**
-     * RemovedGap says of RemovedAt what AtGap says of the instant of a change: the resource was removed some time after
-     * RemovedGap and no later than RemovedAt. It is empty when the host saw the removal, and when Removed is false.
-     */
-    "removedGap": graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryMatch instance. */
-    constructor($$source: Partial<GraphHistoryMatch> = {}) {
-        if (!("resource" in $$source)) {
-            this["resource"] = (new GraphHistoryResource());
-        }
-        if (!("state" in $$source)) {
-            this["state"] = graphhistory$0.NodeState.$zero;
-        }
-        if (!("removed" in $$source)) {
-            this["removed"] = false;
-        }
-        if (!("removedAt" in $$source)) {
-            this["removedAt"] = "";
-        }
-        if (!("removedGap" in $$source)) {
-            this["removedGap"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryMatch instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryMatch {
-        const $$createField0_0 = $$createType37;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("resource" in $$parsedSource) {
-            $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
-        }
-        return new GraphHistoryMatch($$parsedSource as Partial<GraphHistoryMatch>);
-    }
-}
-
-/**
- * GraphHistoryMatches is a page of the resources a find matched, in ascending order of scope and then name, byte for byte.
- * Its truncation names rows when the page limit cut the answer, and scan when the bound on the work of the read did. A find
- * that asked for the removed resources of a history that the retention has trimmed has beforeHistoryStart in its coverage:
- * the resources that were removed before historyStart are not found, whether or not there were any.
- */
-export class GraphHistoryMatches {
-    "matches": GraphHistoryMatch[];
-
-    /**
-     * Next is the cursor of the next page, empty when this is the last. A page may hold fewer matches than its limit, or
-     * none, and still have one, when the bound on the work of the read ended it: an empty page is not the end of the list.
-     */
-    "next": string;
-    "coverage": graphhistory$0.Coverage;
-    "truncation": graphhistory$0.Truncation;
-
-    /**
-     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
-     */
-    "settled"?: graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryMatches instance. */
-    constructor($$source: Partial<GraphHistoryMatches> = {}) {
-        if (!("matches" in $$source)) {
-            this["matches"] = [];
-        }
-        if (!("next" in $$source)) {
-            this["next"] = "";
-        }
-        if (!("coverage" in $$source)) {
-            this["coverage"] = (new graphhistory$0.Coverage());
-        }
-        if (!("truncation" in $$source)) {
-            this["truncation"] = (new graphhistory$0.Truncation());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryMatches instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryMatches {
-        const $$createField0_0 = $$createType47;
-        const $$createField2_0 = $$createType29;
-        const $$createField3_0 = $$createType30;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("matches" in $$parsedSource) {
-            $$parsedSource["matches"] = $$createField0_0($$parsedSource["matches"]);
-        }
-        if ("coverage" in $$parsedSource) {
-            $$parsedSource["coverage"] = $$createField2_0($$parsedSource["coverage"]);
-        }
-        if ("truncation" in $$parsedSource) {
-            $$parsedSource["truncation"] = $$createField3_0($$parsedSource["truncation"]);
-        }
-        return new GraphHistoryMatches($$parsedSource as Partial<GraphHistoryMatches>);
-    }
-}
-
-/**
- * GraphHistoryNeighbourhood is the resources around one resource and the edges between them. The first node is the
- * resource that was asked about.
- */
-export class GraphHistoryNeighbourhood {
-    "nodes": GraphHistoryNode[];
-    "edges": GraphHistoryEdge[];
-    "coverage": graphhistory$0.Coverage;
-    "truncation": graphhistory$0.Truncation;
-
-    /**
-     * Settled is the instant up to which this answer is complete for what the caller may read: every change the history was given at
-     * or before it had been committed before the answer was read, so an answer as of now holds all of them and nothing recorded later
-     * can add to what happened at or before it. It is the history's claim for this answer and this caller alone, never broadcast, and
-     * the instants of two answers compare only when what the caller could read was the same for both. Empty when the history cannot
-     * say; a window then claims nothing of how complete the answer is. See graphhistory.HistoryResult.Settled.
-     */
-    "settled"?: graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryNeighbourhood instance. */
-    constructor($$source: Partial<GraphHistoryNeighbourhood> = {}) {
-        if (!("nodes" in $$source)) {
-            this["nodes"] = [];
-        }
-        if (!("edges" in $$source)) {
-            this["edges"] = [];
-        }
-        if (!("coverage" in $$source)) {
-            this["coverage"] = (new graphhistory$0.Coverage());
-        }
-        if (!("truncation" in $$source)) {
-            this["truncation"] = (new graphhistory$0.Truncation());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryNeighbourhood instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryNeighbourhood {
-        const $$createField0_0 = $$createType49;
-        const $$createField1_0 = $$createType51;
-        const $$createField2_0 = $$createType29;
-        const $$createField3_0 = $$createType30;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("nodes" in $$parsedSource) {
-            $$parsedSource["nodes"] = $$createField0_0($$parsedSource["nodes"]);
-        }
-        if ("edges" in $$parsedSource) {
-            $$parsedSource["edges"] = $$createField1_0($$parsedSource["edges"]);
-        }
-        if ("coverage" in $$parsedSource) {
-            $$parsedSource["coverage"] = $$createField2_0($$parsedSource["coverage"]);
-        }
-        if ("truncation" in $$parsedSource) {
-            $$parsedSource["truncation"] = $$createField3_0($$parsedSource["truncation"]);
-        }
-        return new GraphHistoryNeighbourhood($$parsedSource as Partial<GraphHistoryNeighbourhood>);
-    }
-}
-
-/**
- * GraphHistoryNeighbourhoodRequest asks for the resources around one resource.
- */
-export class GraphHistoryNeighbourhoodRequest {
-    /**
-     * Target names the connection and the resource. The resource is required.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * At is the instant to read, and now when empty.
-     */
-    "at": graphhistory$0.Instant;
-
-    /**
-     * Up and Down are how far to follow the edges around the resource, from zero to five. Each edge is followed in the
-     * sense of its relationship, which reads from one resource to another whichever end the history stores it on: Down
-     * follows it from the resource it reads from to the one it reads to, and Up the other way. From a pod, Up reaches the
-     * resources that own it and Down the node it runs on; from a deployment, Down reaches the pods it owns.
-     */
-    "up": number;
-    "down": number;
-
-    /**
-     * Relationships limits the edges followed. Empty follows every relationship.
-     */
-    "relationships": string[];
-
-    /**
-     * MaxNodes is the most nodes the result holds, the resource included: 250 when zero, at most 250.
-     */
-    "maxNodes": number;
-
-    /** Creates a new GraphHistoryNeighbourhoodRequest instance. */
-    constructor($$source: Partial<GraphHistoryNeighbourhoodRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("at" in $$source)) {
-            this["at"] = "";
-        }
-        if (!("up" in $$source)) {
-            this["up"] = 0;
-        }
-        if (!("down" in $$source)) {
-            this["down"] = 0;
-        }
-        if (!("relationships" in $$source)) {
-            this["relationships"] = [];
-        }
-        if (!("maxNodes" in $$source)) {
-            this["maxNodes"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryNeighbourhoodRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryNeighbourhoodRequest {
-        const $$createField0_0 = $$createType24;
-        const $$createField4_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        if ("relationships" in $$parsedSource) {
-            $$parsedSource["relationships"] = $$createField4_0($$parsedSource["relationships"]);
-        }
-        return new GraphHistoryNeighbourhoodRequest($$parsedSource as Partial<GraphHistoryNeighbourhoodRequest>);
-    }
-}
-
-/**
- * GraphHistoryNode is one resource of a neighbourhood.
- */
-export class GraphHistoryNode {
-    "resource": GraphHistoryResource;
-
-    /**
-     * Depth is the distance from the resource that was asked about, in edges followed in the sense of their relationships:
-     * zero for it, negative for the resources reached by Up, positive for the ones reached by Down.
-     */
-    "depth": number;
-
-    /**
-     * State says whether the resource exists now. A view offers a live link only to a resource that is live.
-     */
-    "state": graphhistory$0.NodeState;
-
-    /**
-     * Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource is in
-     * the answer only because a relationship names it: it was never listed, or not yet listed then. A view draws it as a
-     * resource that a relationship refers to and the history has not recorded, and offers no history of it at that instant. Its
-     * State says only how the name stands now: live when something of that name exists now, removed when nothing does. See
-     * graphhistory.Node.
-     */
-    "unresolved": boolean;
-
-    /** Creates a new GraphHistoryNode instance. */
-    constructor($$source: Partial<GraphHistoryNode> = {}) {
-        if (!("resource" in $$source)) {
-            this["resource"] = (new GraphHistoryResource());
-        }
-        if (!("depth" in $$source)) {
-            this["depth"] = 0;
-        }
-        if (!("state" in $$source)) {
-            this["state"] = graphhistory$0.NodeState.$zero;
-        }
-        if (!("unresolved" in $$source)) {
-            this["unresolved"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryNode instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryNode {
-        const $$createField0_0 = $$createType37;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("resource" in $$parsedSource) {
-            $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
-        }
-        return new GraphHistoryNode($$parsedSource as Partial<GraphHistoryNode>);
-    }
-}
-
-/**
- * GraphHistoryNodeChange is a change of one resource, without its labels and attributes.
- */
-export class GraphHistoryNodeChange {
-    "kind": graphhistory$0.ChangeKind;
-    "at": graphhistory$0.Instant;
-
-    /**
-     * AtGap is the start of the gap in which the change lies, and empty when it was seen as it happened: see
-     * [graphhistory.NodeChange.AtGap].
-     */
-    "atGap": graphhistory$0.Instant;
-    "resource": GraphHistoryResource;
-
-    /** Creates a new GraphHistoryNodeChange instance. */
-    constructor($$source: Partial<GraphHistoryNodeChange> = {}) {
-        if (!("kind" in $$source)) {
-            this["kind"] = graphhistory$0.ChangeKind.$zero;
-        }
-        if (!("at" in $$source)) {
-            this["at"] = "";
-        }
-        if (!("atGap" in $$source)) {
-            this["atGap"] = "";
-        }
-        if (!("resource" in $$source)) {
-            this["resource"] = (new GraphHistoryResource());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryNodeChange instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryNodeChange {
-        const $$createField3_0 = $$createType37;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("resource" in $$parsedSource) {
-            $$parsedSource["resource"] = $$createField3_0($$parsedSource["resource"]);
-        }
-        return new GraphHistoryNodeChange($$parsedSource as Partial<GraphHistoryNodeChange>);
-    }
-}
-
-/**
  * GraphHistoryOlderDetails is what the host says of the details of one type of one connection that were recorded before the
  * plugin declared the type sensitive. The host recorded the labels and the facts of such a type until it applied the declaration,
  * and records none since; what it recorded before is still in the history, and readable there, until it is removed.
@@ -2162,18 +1102,18 @@ export class GraphHistoryOlderDetails {
      * Stopped is the instant from which the host records no details of the type, empty when it cannot say. What it recorded
      * before is what this is about.
      */
-    "stopped": graphhistory$0.Instant;
+    "stopped": graphquery$0.Instant;
 
     /**
      * Decided is the instant the person chose: to keep the details, or to remove them. It is empty while the state is awaiting.
      */
-    "decided": graphhistory$0.Instant;
+    "decided": graphquery$0.Instant;
 
     /**
      * Before is the instant a removal removes the details recorded before: the versions that began before it. It is empty until the
      * removal has begun.
      */
-    "before": graphhistory$0.Instant;
+    "before": graphquery$0.Instant;
 
     /**
      * Removed is the number of versions that have lost their details to a removal, so far or in all. A removal that finds none
@@ -2184,7 +1124,7 @@ export class GraphHistoryOlderDetails {
     /**
      * Finished is the instant a removal ended. It is empty until the state is removed.
      */
-    "finished": graphhistory$0.Instant;
+    "finished": graphquery$0.Instant;
 
     /**
      * Failure says why a removal that is not finished stopped, and is empty when it did not.
@@ -2254,7 +1194,7 @@ export class GraphHistoryOlderDetails {
      * Creates a new GraphHistoryOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetails {
-        const $$createField11_0 = $$createType32;
+        const $$createField11_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField11_0($$parsedSource["also"]);
@@ -2271,7 +1211,7 @@ export class GraphHistoryOlderDetailsDecision {
     /**
      * Target names the connection. A connection is required, and a resource is not allowed.
      */
-    "target": GraphHistoryTarget;
+    "target": graphquery$0.Target;
 
     /**
      * Types are the questions the choice is for, at least one and at most as many types as the host keeps of one connection.
@@ -2281,7 +1221,7 @@ export class GraphHistoryOlderDetailsDecision {
     /** Creates a new GraphHistoryOlderDetailsDecision instance. */
     constructor($$source: Partial<GraphHistoryOlderDetailsDecision> = {}) {
         if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
+            this["target"] = (new graphquery$0.Target());
         }
         if (!("types" in $$source)) {
             this["types"] = [];
@@ -2294,8 +1234,8 @@ export class GraphHistoryOlderDetailsDecision {
      * Creates a new GraphHistoryOlderDetailsDecision instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetailsDecision {
-        const $$createField0_0 = $$createType24;
-        const $$createField1_0 = $$createType53;
+        const $$createField0_0 = $$createType22;
+        const $$createField1_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -2321,7 +1261,7 @@ export class GraphHistoryOlderDetailsQuestion {
     /**
      * Stopped is the Stopped of the older details that were shown, empty when they said none.
      */
-    "stopped": graphhistory$0.Instant;
+    "stopped": graphquery$0.Instant;
 
     /** Creates a new GraphHistoryOlderDetailsQuestion instance. */
     constructor($$source: Partial<GraphHistoryOlderDetailsQuestion> = {}) {
@@ -2393,7 +1333,7 @@ export class GraphHistoryRecordLoss {
     /**
      * Unreadable is the instant the host found the record unreadable and began a new one. It is empty when it never did.
      */
-    "unreadable": graphhistory$0.Instant;
+    "unreadable": graphquery$0.Instant;
 
     /** Creates a new GraphHistoryRecordLoss instance. */
     constructor($$source: Partial<GraphHistoryRecordLoss> = {}) {
@@ -2460,7 +1400,7 @@ export class GraphHistoryRecordedType {
      * Creates a new GraphHistoryRecordedType instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecordedType {
-        const $$createField4_0 = $$createType54;
+        const $$createField4_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("olderDetails" in $$parsedSource) {
             $$parsedSource["olderDetails"] = $$createField4_0($$parsedSource["olderDetails"]);
@@ -2470,7 +1410,8 @@ export class GraphHistoryRecordedType {
 }
 
 /**
- * GraphHistoryRecording says what the host records of one connection whose recording is on, and what it leaves out.
+ * GraphHistoryRecording says what the host records of one connection whose recording is on, and what it leaves out. It is what the host says of its own work, and
+ * not of the graph: the graph query service adds it to the answer of Info for the connection the request names.
  */
 export class GraphHistoryRecording {
     /**
@@ -2490,7 +1431,7 @@ export class GraphHistoryRecording {
      * the host kept a record of it. A window that reads it compares it with what it read before: a different instant says that what the
      * window holds of the history is gone, and that the history is what the connection records from then on.
      */
-    "cleared": graphhistory$0.Instant;
+    "cleared": graphquery$0.Instant;
 
     /**
      * Clearing is true while a person's choice to clear the history the connection records into is waiting or being done and the connection has no
@@ -2539,7 +1480,7 @@ export class GraphHistoryRecording {
      * Creates a new GraphHistoryRecording instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecording {
-        const $$createField4_0 = $$createType56;
+        const $$createField4_0 = $$createType31;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
@@ -2587,253 +1528,7 @@ export enum GraphHistoryRemovalFailure {
 };
 
 /**
- * GraphHistoryRequest asks for versions or action runs of one resource, newest first.
- */
-export class GraphHistoryRequest {
-    /**
-     * Target names the connection and the resource. Action runs require an exact incarnation.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty
-     * for now. For action runs the window applies to the time the run finished.
-     */
-    "from": graphhistory$0.Instant;
-    "to": graphhistory$0.Instant;
-
-    /**
-     * Limit is the page size: 50 when zero, at most 500 versions or 200 action runs.
-     */
-    "limit": number;
-
-    /**
-     * Cursor continues a result: the next of the page before it.
-     */
-    "cursor": string;
-
-    /** Creates a new GraphHistoryRequest instance. */
-    constructor($$source: Partial<GraphHistoryRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("from" in $$source)) {
-            this["from"] = "";
-        }
-        if (!("to" in $$source)) {
-            this["to"] = "";
-        }
-        if (!("limit" in $$source)) {
-            this["limit"] = 0;
-        }
-        if (!("cursor" in $$source)) {
-            this["cursor"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryRequest {
-        const $$createField0_0 = $$createType24;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        return new GraphHistoryRequest($$parsedSource as Partial<GraphHistoryRequest>);
-    }
-}
-
-/**
- * GraphHistoryResource names a recorded resource the way the host names every resource, for one of the caller's
- * connections. A resource of the history carries the current authority of its connection, so a view can open it live
- * when it still exists.
- * 
- * The service names every resource it returns this way, and adds the key of its address to each.
- */
-export class GraphHistoryResource {
-    "pluginID": string;
-    "route": resourcev2$0.AccessRoute;
-    "reference": resourcev2$0.ResourceReference;
-
-    /**
-     * AddressKey is the host's canonical key of the address of the resource, the value a live record of the same resource
-     * carries as its address key. A window draws the visual the host assigns to this very resource from it
-     * (`resourceVisualKey`), and compares resources by it; it never builds one. It is computed from the address that the
-     * resource has now, with the current authority of its connection, for a resource that no longer exists as for one that
-     * does: the host keeps no visual for a resource that is gone, so a window that asks for it is answered with the default
-     * of its type, and a view that opens it live may find nothing. Whether to open it is for the view to decide, from the
-     * state the answer gave.
-     */
-    "addressKey": string;
-
-    /** Creates a new GraphHistoryResource instance. */
-    constructor($$source: Partial<GraphHistoryResource> = {}) {
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-        if (!("reference" in $$source)) {
-            this["reference"] = (new resourcev2$0.ResourceReference());
-        }
-        if (!("addressKey" in $$source)) {
-            this["addressKey"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryResource instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryResource {
-        const $$createField1_0 = $$createType45;
-        const $$createField2_0 = $$createType18;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
-        }
-        if ("reference" in $$parsedSource) {
-            $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
-        }
-        return new GraphHistoryResource($$parsedSource as Partial<GraphHistoryResource>);
-    }
-}
-
-/**
- * GraphHistoryStatementRequest asks for one read-only statement to be run over what the caller may read.
- */
-export class GraphHistoryStatementRequest {
-    /**
-     * Target is the connection to read, or every connection the caller can reach when it names none.
-     */
-    "target": GraphHistoryTarget;
-
-    /**
-     * Text is the statement, at most 16 KiB.
-     */
-    "text": string;
-
-    /**
-     * Params are the parameters of the statement, a JSON object of at most 16 KiB, opaque to the host.
-     */
-    "params": json$0.RawMessage;
-
-    /**
-     * At is the instant the statement reads as of, and now when empty. It is a parameter of the request: the host never edits the
-     * text of a statement to apply it. A statement whose text says AS OF reads as of that instant instead.
-     */
-    "at": graphhistory$0.Instant;
-
-    /**
-     * Explain asks for the plan of the statement instead of its rows.
-     */
-    "explain": boolean;
-
-    /**
-     * MaxRows bounds the rows: 1000 when zero, at most 10000.
-     */
-    "maxRows": number;
-
-    /** Creates a new GraphHistoryStatementRequest instance. */
-    constructor($$source: Partial<GraphHistoryStatementRequest> = {}) {
-        if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
-        }
-        if (!("text" in $$source)) {
-            this["text"] = "";
-        }
-        if (!("params" in $$source)) {
-            this["params"] = null;
-        }
-        if (!("at" in $$source)) {
-            this["at"] = "";
-        }
-        if (!("explain" in $$source)) {
-            this["explain"] = false;
-        }
-        if (!("maxRows" in $$source)) {
-            this["maxRows"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryStatementRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryStatementRequest {
-        const $$createField0_0 = $$createType24;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
-        }
-        return new GraphHistoryStatementRequest($$parsedSource as Partial<GraphHistoryStatementRequest>);
-    }
-}
-
-/**
- * GraphHistoryStatementResult is the answer to a statement: the envelope of its result, or the diagnostic of its
- * refusal, and never both.
- */
-export class GraphHistoryStatementResult {
-    /**
-     * EnvelopeVersion is the version of the envelope. A window rejects a version it does not know. It is zero when the
-     * statement was refused.
-     */
-    "envelopeVersion": number;
-
-    /**
-     * Envelope is the JSON document of the result, null when the statement was refused.
-     */
-    "envelope": json$0.RawMessage;
-
-    /**
-     * Diagnostic says what is wrong with a statement that was refused, and where. It is null when the statement ran.
-     * A statement refused without a diagnostic is not a result: it is the host's error for an invalid request. A
-     * diagnostic describes the statement the caller wrote and holds nothing else, so a window may show it beside the text.
-     */
-    "diagnostic": graphhistory$0.Diagnostic | null;
-
-    /**
-     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
-     */
-    "settled"?: graphhistory$0.Instant;
-
-    /** Creates a new GraphHistoryStatementResult instance. */
-    constructor($$source: Partial<GraphHistoryStatementResult> = {}) {
-        if (!("envelopeVersion" in $$source)) {
-            this["envelopeVersion"] = 0;
-        }
-        if (!("envelope" in $$source)) {
-            this["envelope"] = null;
-        }
-        if (!("diagnostic" in $$source)) {
-            this["diagnostic"] = null;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryStatementResult instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryStatementResult {
-        const $$createField2_0 = $$createType58;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("diagnostic" in $$parsedSource) {
-            $$parsedSource["diagnostic"] = $$createField2_0($$parsedSource["diagnostic"]);
-        }
-        return new GraphHistoryStatementResult($$parsedSource as Partial<GraphHistoryStatementResult>);
-    }
-}
-
-/**
- * GraphHistorySubscribeRequest says what a window asks to be told of, and by which page load: see [GraphHistoryService.Subscribe].
+ * GraphHistorySubscribeRequest says what a window asks to be told of, and by which page load: see [GraphQueryService.Subscribe].
  */
 export class GraphHistorySubscribeRequest {
     /**
@@ -2842,7 +1537,7 @@ export class GraphHistorySubscribeRequest {
      * route is decoded as a route of the host, which has a connection, so `route: { connection: "" }` is refused as an invalid request before the
      * call is made, as it is for [GraphHistoryInfoRequest].
      */
-    "target": GraphHistoryTarget;
+    "target": graphquery$0.Target;
 
     /**
      * Data says that the window reads the history of the connection, and so wants to hear when what a read returns changed. Without it the
@@ -2865,7 +1560,7 @@ export class GraphHistorySubscribeRequest {
     /** Creates a new GraphHistorySubscribeRequest instance. */
     constructor($$source: Partial<GraphHistorySubscribeRequest> = {}) {
         if (!("target" in $$source)) {
-            this["target"] = (new GraphHistoryTarget());
+            this["target"] = (new graphquery$0.Target());
         }
         if (!("data" in $$source)) {
             this["data"] = false;
@@ -2884,55 +1579,12 @@ export class GraphHistorySubscribeRequest {
      * Creates a new GraphHistorySubscribeRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistorySubscribeRequest {
-        const $$createField0_0 = $$createType24;
+        const $$createField0_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
         }
         return new GraphHistorySubscribeRequest($$parsedSource as Partial<GraphHistorySubscribeRequest>);
-    }
-}
-
-/**
- * GraphHistoryTarget names what a call is about, in the host's terms: a plugin, one of its connections and, for a
- * call about one resource, the resource. Every field is a claim of the caller, admitted by the host before it is used.
- */
-export class GraphHistoryTarget {
-    "pluginID": string;
-    "route": resourcev2$0.AccessRoute;
-
-    /**
-     * Reference names one resource. A call that is about a connection, or about every connection the caller can reach,
-     * leaves it out.
-     */
-    "reference"?: resourcev2$0.ResourceReference | null;
-
-    /** Creates a new GraphHistoryTarget instance. */
-    constructor($$source: Partial<GraphHistoryTarget> = {}) {
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphHistoryTarget instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphHistoryTarget {
-        const $$createField1_0 = $$createType45;
-        const $$createField2_0 = $$createType59;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
-        }
-        if ("reference" in $$parsedSource) {
-            $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
-        }
-        return new GraphHistoryTarget($$parsedSource as Partial<GraphHistoryTarget>);
     }
 }
 
@@ -2993,42 +1645,94 @@ export enum GraphHistoryTypeState {
 };
 
 /**
- * GraphHistoryUnit names a population of a connection: the resources of one type in one scope.
+ * GraphQueryInfo is what a window learns before it asks for anything of the graph: what the hub says of the history, and what the host records of the connection
+ * the request names. What the host records is its own work and is not the graph's, so the hub does not say it.
  */
-export class GraphHistoryUnit {
+export class GraphQueryInfo {
     /**
-     * Type is the resource type token of the plugin's catalog.
+     * Available is true when the history can be read for what the request names. When it is false, Reason says why and no other field is set.
      */
-    "type": string;
+    "available": boolean;
+    "reason"?: graphquery$0.Reason;
 
     /**
-     * Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the
-     * type.
+     * Version names the implementation and the layout of what it keeps.
      */
-    "scope": resourcev2$0.ScopeEntry[];
+    "version"?: string;
 
-    /** Creates a new GraphHistoryUnit instance. */
-    constructor($$source: Partial<GraphHistoryUnit> = {}) {
-        if (!("type" in $$source)) {
-            this["type"] = "";
+    /**
+     * Usage says how large the history is.
+     */
+    "usage": graphquery$0.Usage;
+
+    /**
+     * HistoryStart is the earliest instant the history answers for the connection the request names, and empty when the request names none or nothing has
+     * been recorded for it.
+     */
+    "historyStart": graphquery$0.Instant;
+
+    /**
+     * Settings lists what the implementation runs with, for a person to read.
+     */
+    "settings": graphquery$0.Setting[];
+
+    /**
+     * Promptness is how soon the history commits what the host reports, as the history says it runs with it: "live" or "economy", and empty when it does not say.
+     */
+    "promptness": string;
+
+    /**
+     * NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
+     */
+    "neighbourhoodDepth": number;
+
+    /**
+     * Recording says what the host records of the connection the request names, when recording is on for it.
+     */
+    "recording"?: GraphHistoryRecording | null;
+
+    /** Creates a new GraphQueryInfo instance. */
+    constructor($$source: Partial<GraphQueryInfo> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = false;
         }
-        if (!("scope" in $$source)) {
-            this["scope"] = [];
+        if (!("usage" in $$source)) {
+            this["usage"] = (new graphquery$0.Usage());
+        }
+        if (!("historyStart" in $$source)) {
+            this["historyStart"] = "";
+        }
+        if (!("settings" in $$source)) {
+            this["settings"] = [];
+        }
+        if (!("promptness" in $$source)) {
+            this["promptness"] = "";
+        }
+        if (!("neighbourhoodDepth" in $$source)) {
+            this["neighbourhoodDepth"] = 0;
         }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new GraphHistoryUnit instance from a string or object.
+     * Creates a new GraphQueryInfo instance from a string or object.
      */
-    static createFrom($$source: any = {}): GraphHistoryUnit {
-        const $$createField1_0 = $$createType39;
+    static createFrom($$source: any = {}): GraphQueryInfo {
+        const $$createField3_0 = $$createType32;
+        const $$createField5_0 = $$createType34;
+        const $$createField8_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("scope" in $$parsedSource) {
-            $$parsedSource["scope"] = $$createField1_0($$parsedSource["scope"]);
+        if ("usage" in $$parsedSource) {
+            $$parsedSource["usage"] = $$createField3_0($$parsedSource["usage"]);
         }
-        return new GraphHistoryUnit($$parsedSource as Partial<GraphHistoryUnit>);
+        if ("settings" in $$parsedSource) {
+            $$parsedSource["settings"] = $$createField5_0($$parsedSource["settings"]);
+        }
+        if ("recording" in $$parsedSource) {
+            $$parsedSource["recording"] = $$createField8_0($$parsedSource["recording"]);
+        }
+        return new GraphQueryInfo($$parsedSource as Partial<GraphQueryInfo>);
     }
 }
 
@@ -3068,7 +1772,7 @@ export class HostConnectionMetadata {
      * Creates a new HostConnectionMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): HostConnectionMetadata {
-        const $$createField6_0 = $$createType61;
+        const $$createField6_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField6_0($$parsedSource["snapshot"]);
@@ -3097,7 +1801,7 @@ export class HostEnumerateRequest {
      * Creates a new HostEnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostEnumerateRequest {
-        const $$createField1_0 = $$createType62;
+        const $$createField1_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -3126,7 +1830,7 @@ export class HostGetRequest {
      * Creates a new HostGetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostGetRequest {
-        const $$createField1_0 = $$createType63;
+        const $$createField1_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -3198,7 +1902,7 @@ export class HostGraphObservationRequest {
      */
     static createFrom($$source: any = {}): HostGraphObservationRequest {
         const $$createField2_0 = $$createType18;
-        const $$createField3_0 = $$createType45;
+        const $$createField3_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
@@ -3251,9 +1955,9 @@ export class HostRecord {
      * Creates a new HostRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType64;
-        const $$createField4_0 = $$createType45;
-        const $$createField5_0 = $$createType66;
+        const $$createField3_0 = $$createType42;
+        const $$createField4_0 = $$createType41;
+        const $$createField5_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
@@ -3288,8 +1992,8 @@ export class HostSourcePage {
      * Creates a new HostSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourcePage {
-        const $$createField0_0 = $$createType68;
-        const $$createField1_0 = $$createType69;
+        const $$createField0_0 = $$createType46;
+        const $$createField1_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -3329,8 +2033,8 @@ export class HostSourceStateEvent {
      * Creates a new HostSourceStateEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
-        const $$createField1_0 = $$createType45;
-        const $$createField3_0 = $$createType70;
+        const $$createField1_0 = $$createType41;
+        const $$createField3_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -3362,8 +2066,8 @@ export class HostSourceStates {
      * Creates a new HostSourceStates instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStates {
-        const $$createField0_0 = $$createType45;
-        const $$createField1_0 = $$createType71;
+        const $$createField0_0 = $$createType41;
+        const $$createField1_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -3402,9 +2106,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType73;
+        const $$createField3_0 = $$createType51;
         const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType75;
+        const $$createField5_0 = $$createType53;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -3472,7 +2176,7 @@ export class HostSourceViewRequest {
      * Creates a new HostSourceViewRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceViewRequest {
-        const $$createField1_0 = $$createType76;
+        const $$createField1_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -3655,7 +2359,7 @@ export class ObservedResourceResolution {
      */
     static createFrom($$source: any = {}): ObservedResourceResolution {
         const $$createField10_0 = $$createType18;
-        const $$createField11_0 = $$createType45;
+        const $$createField11_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField10_0($$parsedSource["reference"]);
@@ -3689,8 +2393,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType78;
-        const $$createField5_0 = $$createType80;
+        const $$createField4_0 = $$createType56;
+        const $$createField5_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -3743,7 +2447,7 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType82;
+        const $$createField0_0 = $$createType60;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
@@ -3782,8 +2486,8 @@ export class ResolveReferenceRequest {
      * Creates a new ResolveReferenceRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
-        const $$createField0_0 = $$createType45;
-        const $$createField2_0 = $$createType39;
+        const $$createField0_0 = $$createType41;
+        const $$createField2_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -3820,7 +2524,7 @@ export class ResolveTargetRequest {
      * Creates a new ResolveTargetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveTargetRequest {
-        const $$createField0_0 = $$createType45;
+        const $$createField0_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -3870,8 +2574,8 @@ export class ResolvedReference {
      */
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType18;
-        const $$createField1_0 = $$createType45;
-        const $$createField6_0 = $$createType83;
+        const $$createField1_0 = $$createType41;
+        const $$createField6_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -3914,8 +2618,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType76;
-        const $$createField2_0 = $$createType83;
+        const $$createField1_0 = $$createType54;
+        const $$createField2_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -3950,7 +2654,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType85;
+        const $$createField1_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -4002,8 +2706,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType86;
-        const $$createField7_0 = $$createType88;
+        const $$createField6_0 = $$createType66;
+        const $$createField7_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -4187,70 +2891,50 @@ const $$createType18 = resourcev2$0.ResourceReference.createFrom;
 const $$createType19 = resourcev2$0.Representation.createFrom;
 const $$createType20 = query$0.ProjectedValue.createFrom;
 const $$createType21 = $Create.Map($Create.Any, $$createType20);
-const $$createType22 = GraphActionRun.createFrom;
-const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = GraphHistoryTarget.createFrom;
-const $$createType25 = GraphHistoryNodeChange.createFrom;
+const $$createType22 = graphquery$0.Target.createFrom;
+const $$createType23 = GraphHistoryCoveredConnection.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = GraphHistoryOlderDetails.createFrom;
 const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = GraphHistoryEdgeChange.createFrom;
+const $$createType27 = GraphHistoryOlderDetailsQuestion.createFrom;
 const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = graphhistory$0.Coverage.createFrom;
-const $$createType30 = graphhistory$0.Truncation.createFrom;
-const $$createType31 = GraphHistoryCoveredConnection.createFrom;
-const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = GraphHistoryOlderDetails.createFrom;
+const $$createType29 = $Create.Nullable($$createType25);
+const $$createType30 = GraphHistoryRecordedType.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = graphquery$0.Usage.createFrom;
+const $$createType33 = graphquery$0.Setting.createFrom;
 const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = GraphHistoryUnit.createFrom;
-const $$createType36 = $Create.Array($$createType35);
-const $$createType37 = GraphHistoryResource.createFrom;
-const $$createType38 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType39 = $Create.Array($$createType38);
-const $$createType40 = graphhistory$0.Usage.createFrom;
-const $$createType41 = graphhistory$0.Setting.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = GraphHistoryRecording.createFrom;
+const $$createType35 = GraphHistoryRecording.createFrom;
+const $$createType36 = $Create.Nullable($$createType35);
+const $$createType37 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
+const $$createType38 = $Create.Nullable($$createType37);
+const $$createType39 = resourcev2$0.EnumerateRequest.createFrom;
+const $$createType40 = resourcev2$0.GetRequest.createFrom;
+const $$createType41 = resourcev2$0.AccessRoute.createFrom;
+const $$createType42 = resourcev2$0.Record.createFrom;
+const $$createType43 = derived$0.Visuals.createFrom;
 const $$createType44 = $Create.Nullable($$createType43);
-const $$createType45 = resourcev2$0.AccessRoute.createFrom;
-const $$createType46 = GraphHistoryMatch.createFrom;
-const $$createType47 = $Create.Array($$createType46);
-const $$createType48 = GraphHistoryNode.createFrom;
-const $$createType49 = $Create.Array($$createType48);
-const $$createType50 = GraphHistoryEdge.createFrom;
-const $$createType51 = $Create.Array($$createType50);
-const $$createType52 = GraphHistoryOlderDetailsQuestion.createFrom;
-const $$createType53 = $Create.Array($$createType52);
-const $$createType54 = $Create.Nullable($$createType33);
-const $$createType55 = GraphHistoryRecordedType.createFrom;
-const $$createType56 = $Create.Array($$createType55);
-const $$createType57 = graphhistory$0.Diagnostic.createFrom;
-const $$createType58 = $Create.Nullable($$createType57);
-const $$createType59 = $Create.Nullable($$createType18);
-const $$createType60 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
-const $$createType61 = $Create.Nullable($$createType60);
-const $$createType62 = resourcev2$0.EnumerateRequest.createFrom;
-const $$createType63 = resourcev2$0.GetRequest.createFrom;
-const $$createType64 = resourcev2$0.Record.createFrom;
-const $$createType65 = derived$0.Visuals.createFrom;
-const $$createType66 = $Create.Nullable($$createType65);
-const $$createType67 = HostRecord.createFrom;
+const $$createType45 = HostRecord.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = SourcePageMetadata.createFrom;
+const $$createType48 = HostSourceStatus.createFrom;
+const $$createType49 = $Create.Map($Create.Any, $$createType48);
+const $$createType50 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType51 = $Create.Nullable($$createType50);
+const $$createType52 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType53 = $Create.Nullable($$createType52);
+const $$createType54 = resourcev2$0.ReadTarget.createFrom;
+const $$createType55 = ObservedResourceRankingContext.createFrom;
+const $$createType56 = $Create.Nullable($$createType55);
+const $$createType57 = ObservedResourceKindHints.createFrom;
+const $$createType58 = $Create.Map($Create.Any, $$createType57);
+const $$createType59 = ObservedResourceHit.createFrom;
+const $$createType60 = $Create.Array($$createType59);
+const $$createType61 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType62 = $Create.Array($$createType61);
+const $$createType63 = AuthorityEvidence.createFrom;
+const $$createType64 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType65 = $Create.Array($$createType64);
+const $$createType66 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType67 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType68 = $Create.Array($$createType67);
-const $$createType69 = SourcePageMetadata.createFrom;
-const $$createType70 = HostSourceStatus.createFrom;
-const $$createType71 = $Create.Map($Create.Any, $$createType70);
-const $$createType72 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType73 = $Create.Nullable($$createType72);
-const $$createType74 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType75 = $Create.Nullable($$createType74);
-const $$createType76 = resourcev2$0.ReadTarget.createFrom;
-const $$createType77 = ObservedResourceRankingContext.createFrom;
-const $$createType78 = $Create.Nullable($$createType77);
-const $$createType79 = ObservedResourceKindHints.createFrom;
-const $$createType80 = $Create.Map($Create.Any, $$createType79);
-const $$createType81 = ObservedResourceHit.createFrom;
-const $$createType82 = $Create.Array($$createType81);
-const $$createType83 = AuthorityEvidence.createFrom;
-const $$createType84 = resourcecatalog$0.PathSegment.createFrom;
-const $$createType85 = $Create.Array($$createType84);
-const $$createType86 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType87 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType88 = $Create.Array($$createType87);

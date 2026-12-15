@@ -1,4 +1,4 @@
-import { GraphHistoryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
+import { GraphQueryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { useEffect, useState } from 'react';
 import type { ListedPlugin } from '../connectionsService';
@@ -15,7 +15,7 @@ import { cancelledWith, nothingRecorded, type AccessSource, type Nothing } from 
 export type ResourcesSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphHistoryCatalog>;
 
 /** The host's own reading, cancelled with the signal. */
-export const hostResources: ResourcesSource = async (plugin, connection, signal) => cancelledWith(GraphHistoryClient.Catalog({ target: { pluginID: plugin, route: { connection } } }), signal);
+export const hostResources: ResourcesSource = async (plugin, connection, signal) => cancelledWith(GraphQueryClient.Catalog({ target: { pluginID: plugin, route: { connection } } }), signal);
 
 /** How many calls of the host the page has in flight at once: a window of many connections asks for each of them, and the host answers a few at a time. */
 export const READ_AT_ONCE = 6;

@@ -1,0 +1,232 @@
+{
+  "envelopeVersion": 2,
+  "envelope": {
+    "columns": [
+      {
+        "name": "p.name",
+        "type": "string"
+      },
+      {
+        "name": "r",
+        "type": "edge"
+      },
+      {
+        "name": "d.name",
+        "type": "string"
+      }
+    ],
+    "graph": {
+      "edges": [
+        {
+          "dst": "n1",
+          "dst_ref": {
+            "connection": "c1",
+            "kind": "nodes",
+            "scope": "",
+            "name": "node-1"
+          },
+          "id": "e0",
+          "inverse": false,
+          "label": "",
+          "sense": "forward",
+          "src": "n0",
+          "src_ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-0"
+          },
+          "type": "runs_on",
+          "valid_from": "2023-11-14T22:13:20.000005Z"
+        },
+        {
+          "dst": "n2",
+          "dst_ref": {
+            "connection": "c1",
+            "kind": "replicasets",
+            "scope": "namespace=default",
+            "name": "rs-1"
+          },
+          "id": "e1",
+          "inverse": true,
+          "label": "",
+          "sense": "inverse",
+          "src": "n0",
+          "src_ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-0"
+          },
+          "type": "owns",
+          "valid_from": "2023-11-14T22:13:20.000005Z"
+        },
+        {
+          "dst": "n1",
+          "dst_ref": {
+            "connection": "c1",
+            "kind": "nodes",
+            "scope": "",
+            "name": "node-1"
+          },
+          "id": "e2",
+          "inverse": false,
+          "label": "",
+          "sense": "forward",
+          "src": "n3",
+          "src_ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-1"
+          },
+          "type": "runs_on",
+          "valid_from": "2023-11-14T22:13:20.000005Z"
+        },
+        {
+          "dst": "n2",
+          "dst_ref": {
+            "connection": "c1",
+            "kind": "replicasets",
+            "scope": "namespace=default",
+            "name": "rs-1"
+          },
+          "id": "e3",
+          "inverse": true,
+          "label": "",
+          "sense": "inverse",
+          "src": "n3",
+          "src_ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-1"
+          },
+          "type": "owns",
+          "valid_from": "2023-11-14T22:13:20.000005Z"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "n0",
+          "labels": {
+            "rev": "4"
+          },
+          "ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-0"
+          },
+          "valid_from": "2023-11-14T22:13:23.000009Z",
+          "withheld_labels": []
+        },
+        {
+          "id": "n1",
+          "labels": {
+            "rev": "1"
+          },
+          "ref": {
+            "connection": "c1",
+            "kind": "nodes",
+            "scope": "",
+            "name": "node-1"
+          },
+          "valid_from": "2023-11-14T22:13:20.000001Z",
+          "withheld_labels": []
+        },
+        {
+          "id": "n2",
+          "labels": {
+            "rev": "1"
+          },
+          "ref": {
+            "connection": "c1",
+            "kind": "replicasets",
+            "scope": "namespace=default",
+            "name": "rs-1"
+          },
+          "valid_from": "2023-11-14T22:13:20.000003Z",
+          "withheld_labels": []
+        },
+        {
+          "id": "n3",
+          "labels": {
+            "rev": "1"
+          },
+          "ref": {
+            "connection": "c1",
+            "kind": "pods",
+            "scope": "namespace=default",
+            "name": "web-1"
+          },
+          "valid_from": "2023-11-14T22:13:20.000005Z",
+          "withheld_labels": []
+        }
+      ]
+    },
+    "meta": {
+      "as_of": "2023-11-14T22:13:25.000013Z",
+      "budgets": {
+        "max_rows": 1000
+      },
+      "complete": true,
+      "limit_reached": false,
+      "live": true,
+      "notices": [],
+      "partial": false,
+      "truncated": [],
+      "unobserved": [],
+      "unobserved_total": 0
+    },
+    "rows": [
+      [
+        {
+          "string": "web-0"
+        },
+        {
+          "edge": 0
+        },
+        {
+          "string": "node-1"
+        }
+      ],
+      [
+        {
+          "string": "web-0"
+        },
+        {
+          "edge": 1
+        },
+        {
+          "string": "rs-1"
+        }
+      ],
+      [
+        {
+          "string": "web-1"
+        },
+        {
+          "edge": 2
+        },
+        {
+          "string": "node-1"
+        }
+      ],
+      [
+        {
+          "string": "web-1"
+        },
+        {
+          "edge": 3
+        },
+        {
+          "string": "rs-1"
+        }
+      ]
+    ],
+    "version": 2
+  },
+  "diagnostic": null,
+  "settled": "1700000004000011"
+}

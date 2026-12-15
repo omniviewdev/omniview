@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 type metadataTestProvider struct {

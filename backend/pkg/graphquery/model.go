@@ -1,0 +1,545 @@
+package graphquery
+
+import (
+	"encoding/json"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Instant is a point in time as it crosses the Wails binding: the number of microseconds since 1970-01-01T00:00:00Z, written in base ten, in a string, so
+// that no 64-bit integer passes through a JavaScript number. The empty Instant means "not set": in a request it takes the default the field names (now,
+// or no bound), and in an answer it means the instant is not known or has not happened.
+type Instant string
+
+// Reason says why the history cannot be served. It is a closed set of words that a window chooses its sentence from.
+type Reason string
+
+// The reasons. They are declared together, in one block of one file, because the binding generator orders the members of an enum by where they are declared.
+const (
+	// ReasonOff means recording is off for what the call is about: the person has not turned it on.
+	ReasonOff Reason = "off"
+	// ReasonFile means the history file cannot be used.
+	ReasonFile Reason = "file"
+	// graph-history: remove at publication
+	// ReasonNotInBuild means this build of the host does not include a graph history.
+	ReasonNotInBuild Reason = "notInBuild"
+)
+
+// Usage says how large the history is, in bytes.
+type Usage struct {
+	FileBytes    int64   `json:"fileBytes"`
+	LogBytes     int64   `json:"logBytes"`
+	UsedBytes    int64   `json:"usedBytes"`
+	FreeBytes    int64   `json:"freeBytes"`
+	HistoryStart Instant `json:"historyStart"`
+}
+
+// Setting is one setting the history runs with, for a person to read.
+type Setting struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Target names what a call is about, in the host's terms: a plugin, one of its connections and, for a call about one resource, the resource. Every field is
+// a claim of the caller, admitted by the host before it is used.
+type Target struct {
+	PluginID string                 `json:"pluginID"`
+	Route    resourcev2.AccessRoute `json:"route"`
+	// Reference names one resource. A call about a connection, or about every connection the caller can reach, leaves it out.
+	Reference *resourcev2.ResourceReference `json:"reference,omitempty"`
+}
+
+// InfoRequest asks whether the history can be served. A request that names no plugin and no connection asks about the history as a whole, and one that names
+// a connection also asks whether recording is on for it.
+type InfoRequest struct {
+	PluginID string                 `json:"pluginID"`
+	Route    resourcev2.AccessRoute `json:"route"`
+}
+
+// Info is what a window learns before it asks for any history. Its Recording, which says what the host records of a connection, is the host's to say and is
+// not the hub's.
+type Info struct {
+	// Available is true when the history can be read for what the request names. When it is false, Reason says why and no other field is set.
+	Available bool   `json:"available"`
+	Reason    Reason `json:"reason,omitempty"`
+	// Version names the implementation and the layout of what it keeps.
+	Version string `json:"version,omitempty"`
+	// Usage says how large the history is.
+	Usage Usage `json:"usage"`
+	// HistoryStart is the earliest instant the history answers for the connection the request names, and empty when the request names none or nothing has
+	// been recorded for it.
+	HistoryStart Instant `json:"historyStart"`
+	// Settings lists what the implementation runs with, for a person to read.
+	Settings []Setting `json:"settings"`
+	// Promptness is how soon the history commits what the host reports, as the history says it runs with it: "live" or "economy", and empty when it does not say.
+	Promptness string `json:"promptness"`
+	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
+	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
+}
+
+// Resource is a recorded resource named the way the host names every resource: the plugin, and the subject (the route of one of the caller's connections, the
+// reference with the incarnation the history recorded of it, and the part when the answer is about one) with the current authority of its connection, so that
+// a view can open it live when it still exists. Its subject is embedded, so that the JSON stays flat.
+type Resource struct {
+	PluginID string `json:"pluginID"`
+	resourcev2.Subject
+	// AddressKey is the key of the address of the resource, the value a live record of the same resource carries. A window draws the visual the host assigns to
+	// this very resource from it and compares resources by it; it never builds one.
+	AddressKey string `json:"addressKey"`
+}
+
+// Population is the resources of one type in one scope of one connection of the caller.
+type Population struct {
+	// Connection is the connection of the caller that observes the population.
+	Connection string `json:"connection"`
+	Type       string `json:"type"`
+	// Scope is the canonical text of the identity dimensions of the population, empty for every scope of the type.
+	Scope string `json:"scope"`
+}
+
+// Cause is a bound that cut an answer.
+type Cause string
+
+// The bounds that cut an answer. They are declared together, in one block of one file.
+const (
+	// CauseDepth means a resource at the deepest level has an edge to a resource the answer lacks.
+	CauseDepth Cause = "depth"
+	// CauseNodes means the cap on nodes withheld a node.
+	CauseNodes Cause = "nodes"
+	// CauseEdges means the cap on edges withheld an edge.
+	CauseEdges Cause = "edges"
+	// CauseFanOut means a resource had more edges in a direction than the history follows.
+	CauseFanOut Cause = "fanOut"
+	// CauseRows means the cap on rows or entries of the page was reached.
+	CauseRows Cause = "rows"
+	// CauseScan means the bound on the work of the read ended it before the answer was complete.
+	CauseScan Cause = "scan"
+)
+
+// Truncation says whether a bound cut an answer, and which. An answer that is not truncated is the complete one.
+type Truncation struct {
+	Truncated bool    `json:"truncated"`
+	Causes    []Cause `json:"causes"`
+}
+
+// Coverage tells how far to trust an answer: an answer that lacks what a person expects can be empty because nothing was there, or because nobody was looking.
+type Coverage struct {
+	// Partial is true when the answer depends on populations that were not observed at the instant of the read, or throughout its window.
+	Partial bool `json:"partial"`
+	// Unobserved lists those populations, at most MaxUnobserved of them, and only populations the caller may read.
+	Unobserved []Population `json:"unobserved"`
+	// UnobservedTotal is the number of populations not observed, before the cap on Unobserved.
+	UnobservedTotal int `json:"unobservedTotal"`
+	// HistoryStart is the earliest instant from which the history answers for what the read depends on.
+	HistoryStart Instant `json:"historyStart"`
+	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the answer covers only the part from it on.
+	BeforeHistoryStart bool `json:"beforeHistoryStart"`
+}
+
+// Page is what every answer that pages or says how far to trust it carries: the cursor of the next page, how far to trust the answer, which bound cut it and
+// the instant it is complete up to. The settled instant belongs to one answer, for what the caller may read: it is never carried to a read of another list.
+type Page struct {
+	// Next is the cursor of the next page, empty when this is the last.
+	Next       string     `json:"next"`
+	Coverage   Coverage   `json:"coverage"`
+	Truncation Truncation `json:"truncation"`
+	// Settled is the instant up to which the answer is complete, and empty when the history cannot say.
+	Settled Instant `json:"settled,omitempty"`
+}
+
+// HistoryRequest asks for the versions or the action runs of one resource, newest first.
+type HistoryRequest struct {
+	// Target names the connection and the resource. Action runs require an exact incarnation.
+	Target Target `json:"target"`
+	// From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty for now. For action runs the window
+	// applies to the time the run finished.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+	// Limit is the page size: 50 when zero, at most MaxHistoryVersions versions or MaxActionRuns action runs.
+	Limit int `json:"limit"`
+	// Cursor continues an answer: the next of the page before it.
+	Cursor string `json:"cursor"`
+}
+
+// EndReason says why a version ended. A version that is still current has none.
+type EndReason string
+
+// The reasons a version ends. They are declared together, in one block of one file.
+const (
+	// EndChanged means a newer version replaced it.
+	EndChanged EndReason = "changed"
+	// EndRemoved means the source reported the resource gone.
+	EndRemoved EndReason = "removed"
+	// EndRecreated means the same name came back as another object.
+	EndRecreated EndReason = "recreated"
+	// EndAbsent means an exhaustive listing no longer named it.
+	EndAbsent EndReason = "absent"
+)
+
+// Version is one state of a resource, over the interval in which it was current.
+type Version struct {
+	// From is the instant the version began, as the history noticed it. FromGap says of From what AtGap of a change says of At.
+	From    Instant `json:"from"`
+	FromGap Instant `json:"fromGap"`
+	// To is the instant it ended, empty while it is current. ToGap says of To what FromGap says of From.
+	To    Instant `json:"to"`
+	ToGap Instant `json:"toGap"`
+	// Incarnation is the plugin's identifier of the object, empty when none was given.
+	Incarnation string `json:"incarnation"`
+	// Labels are the labels of the version whose values the history holds.
+	Labels map[string]string `json:"labels"`
+	// WithheldLabels are the keys of the labels the resource carried in this version and whose values the history does not hold: a view says that the resource
+	// has the label and that its value is not recorded. It is empty, never null, when there is none.
+	WithheldLabels []string `json:"withheldLabels"`
+	// Attributes is the recorded projection of the version, a JSON object, or empty for none.
+	Attributes json.RawMessage `json:"attributes"`
+	// EndReason says why the version ended, and is empty while it is current.
+	EndReason EndReason `json:"endReason"`
+	// SourceRevision is the plugin's revision of the version, evidence only.
+	SourceRevision string `json:"sourceRevision"`
+	// EventTime and EndEventTime are the plugin's own times for the change that began and ended the version, evidence only.
+	EventTime    Instant `json:"eventTime"`
+	EndEventTime Instant `json:"endEventTime"`
+}
+
+// HistoryResult is a page of the versions of one resource, newest first.
+type HistoryResult struct {
+	Page
+	Versions []Version `json:"versions"`
+}
+
+// ActionRun describes a run only in relation to the requested incarnation.
+type ActionRun struct {
+	// RunID names the run as a row of a list: for a window of the host that is authenticated it is the identifier of the record the host keeps of the run, and for every
+	// other caller a keyed digest of it that is the same for the same run in every read, and that names no record. It is never a key to look the run up by.
+	RunID     string `json:"runID"`
+	ActionID  string `json:"actionID"`
+	ActorKind string `json:"actorKind"`
+	// SessionLabel is the short label of the agent session that made the run, and empty for a person. It is empty for a caller that is not an authenticated
+	// window of the host.
+	SessionLabel string `json:"sessionLabel"`
+	// ParamsHash is a keyed digest of the parameters of the run. It is empty for a caller that is not an authenticated window of the host.
+	ParamsHash  string  `json:"paramsHash"`
+	Started     Instant `json:"started"`
+	Finished    Instant `json:"finished"`
+	Outcome     string  `json:"outcome"`
+	Role        string  `json:"role"`
+	Disposition string  `json:"disposition"`
+	Incomplete  bool    `json:"incomplete"`
+}
+
+// ActionRunsResult is a page of action runs at the requested incarnation, newest first.
+type ActionRunsResult struct {
+	Runs []ActionRun `json:"runs"`
+	Next string      `json:"next"`
+}
+
+// NodeState says how a resource stands now, compared with the state that was returned of it.
+type NodeState string
+
+// The states of a node. They are declared together, in one block of one file.
+const (
+	// NodeLive means the resource exists now, as the object that state is of.
+	NodeLive NodeState = "live"
+	// NodeHistorical means the name of the resource exists now as another object.
+	NodeHistorical NodeState = "historical"
+	// NodeRemoved means the resource does not exist now.
+	NodeRemoved NodeState = "removed"
+)
+
+// Sense says which way a relationship reads between the two ends of an edge, as the history stored it.
+type Sense string
+
+// The senses of a relationship. They are declared together, in one block of one file.
+const (
+	// SenseForward means the relationship reads from the end that held the edge to the other: "uses".
+	SenseForward Sense = "forward"
+	// SenseInverse means it reads from the other end to the one that held the edge: "owns", which the owned resource holds. An edge of this sense is returned
+	// with its ends swapped, so that it reads from Source to Target.
+	SenseInverse Sense = "inverse"
+	// SenseSymmetric means it reads both ways: "peers". Its ends are in the order the history stored them, and neither is the one it reads from.
+	SenseSymmetric Sense = "symmetric"
+)
+
+// Origin says where an edge came from.
+type Origin string
+
+// The origins of an edge. They are declared together, in one block of one file.
+const (
+	// OriginStored means a resource declared the edge, and the history recorded it.
+	OriginStored Origin = "stored"
+)
+
+// Via says what joined the two ends of an edge that keys made. No read of the hub returns an edge of that origin yet.
+type Via struct {
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Rule     string `json:"rule"`
+	Strength string `json:"strength"`
+}
+
+// Node is one resource of a neighbourhood.
+type Node struct {
+	Resource Resource `json:"resource"`
+	// Depth is the distance from the resource that was asked about, in edges followed in the sense of their relationships: zero for it, negative for the
+	// resources reached by Up, positive for the ones reached by Down.
+	Depth int `json:"depth"`
+	// State says whether the resource exists now. A view offers a live link only to a resource that is live.
+	State NodeState `json:"state"`
+	// Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource is in the answer only because a
+	// relationship names it.
+	Unresolved bool `json:"unresolved"`
+}
+
+// Edge is a relationship between two nodes of a neighbourhood. It reads from Source to Target in the sense Type has, whichever end the history stored it on:
+// for "owns", Source is the owner.
+type Edge struct {
+	// Source and Target are positions in Nodes.
+	Source int `json:"source"`
+	Target int `json:"target"`
+	// Type is the relationship under which the edge was recorded.
+	Type  string `json:"type"`
+	Label string `json:"label"`
+	// Sense is the sense the history stored the edge with. An edge of the inverse sense has its ends swapped; one of the symmetric sense does not.
+	Sense  Sense  `json:"sense"`
+	Origin Origin `json:"origin"`
+	// Via is set only on an edge that keys made.
+	Via *Via `json:"via,omitempty"`
+	// From is the instant the edge began, and To the instant it ended, empty while it is current.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+}
+
+// NeighbourhoodRequest asks for the resources around one resource.
+type NeighbourhoodRequest struct {
+	// Target names the connection and the resource. The resource is required.
+	Target Target `json:"target"`
+	// At is the instant to read, and now when empty.
+	At Instant `json:"at"`
+	// Up and Down are how far to follow the edges around the resource, from zero to MaxNeighbourhoodDepth. Each edge is followed in the sense of its
+	// relationship: Down follows it from the resource it reads from to the one it reads to, and Up the other way.
+	Up   int `json:"up"`
+	Down int `json:"down"`
+	// Relationships limits the edges followed. Empty follows every relationship.
+	Relationships []string `json:"relationships"`
+	// MaxNodes is the most nodes the answer holds, the resource included: MaxNeighbourhoodNodes when zero.
+	MaxNodes int `json:"maxNodes"`
+}
+
+// Neighbourhood is the resources around one resource and the edges between them. The first node is the resource that was asked about.
+type Neighbourhood struct {
+	Page
+	Nodes []Node `json:"nodes"`
+	Edges []Edge `json:"edges"`
+}
+
+// FindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
+type FindRequest struct {
+	// Target names the connection. A connection is required, and a resource is not allowed.
+	Target Target `json:"target"`
+	// Type is the resource type token of the plugin's catalog. It is required.
+	Type string `json:"type"`
+	// Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read.
+	Scope []resourcev2.ScopeEntry `json:"scope"`
+	// Prefix is what the name of a resource begins with, byte for byte: no wildcard and no folding of case. Empty lists the type.
+	Prefix string `json:"prefix"`
+	// At is the instant to read, and now when empty.
+	At Instant `json:"at"`
+	// Limit is the page size: 50 when zero, at most MaxFindResults.
+	Limit int `json:"limit"`
+	// Cursor continues an answer: the next of the page before it.
+	Cursor string `json:"cursor"`
+	// IncludeRemoved asks for the resources that were removed before the instant as well, each as its last state. A page may then be short, or empty, and have a
+	// cursor: follow the cursor until it is empty, and never take an empty page for the end of the list.
+	IncludeRemoved bool `json:"includeRemoved"`
+}
+
+// Match is one resource of a find.
+type Match struct {
+	Resource Resource `json:"resource"`
+	// State says whether the resource exists now, compared with the state that was returned of it.
+	State NodeState `json:"state"`
+	// Removed is true when the resource did not exist at the instant that was read. Only a find that asked for the removed resources has such a match.
+	Removed bool `json:"removed"`
+	// RemovedAt is when the last state of a removed resource ended, as the host noticed it. RemovedGap says of it what AtGap of a change says of At.
+	RemovedAt  Instant `json:"removedAt"`
+	RemovedGap Instant `json:"removedGap"`
+}
+
+// Matches is a page of the resources a find matched, in ascending order of scope and then name, byte for byte.
+type Matches struct {
+	Page
+	Matches []Match `json:"matches"`
+}
+
+// ChangesRequest asks what changed among one resource and its neighbours in a window.
+type ChangesRequest struct {
+	// Target names the connection and the resource. The resource is required.
+	Target Target `json:"target"`
+	// Up and Down are how far to follow the edges around the resource, as a neighbourhood follows them. Zero and zero is the resource alone.
+	Up   int `json:"up"`
+	Down int `json:"down"`
+	// Relationships limits the edges followed. Empty follows every relationship.
+	Relationships []string `json:"relationships"`
+	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+	// Limit is the page size: 200 when zero, at most MaxChangeEntries.
+	Limit int `json:"limit"`
+	// Cursor continues an answer: the next of the page before it.
+	Cursor string `json:"cursor"`
+}
+
+// ChangeKind says what happened to a resource or an edge.
+type ChangeKind string
+
+// The kinds of change. They are declared together, in one block of one file.
+const (
+	// ChangeAdded means it began to exist in the window.
+	ChangeAdded ChangeKind = "added"
+	// ChangeRemoved means it stopped existing in the window.
+	ChangeRemoved ChangeKind = "removed"
+	// ChangeModified means a resource changed in the window.
+	ChangeModified ChangeKind = "modified"
+)
+
+// NodeChange is a change of one resource, without its labels and attributes.
+type NodeChange struct {
+	Kind ChangeKind `json:"kind"`
+	At   Instant    `json:"at"`
+	// AtGap is the start of the gap in which the change lies, and empty when it was seen as it happened: the host noticed the change only at the first complete
+	// listing after a period in which the population was not observed, and it happened after AtGap and no later than At.
+	AtGap    Instant  `json:"atGap"`
+	Resource Resource `json:"resource"`
+}
+
+// EdgeChange is a change of one relationship. Like Edge, it reads from Source to Target in the sense Type has.
+type EdgeChange struct {
+	Kind ChangeKind `json:"kind"`
+	At   Instant    `json:"at"`
+	// AtGap is as NodeChange.AtGap, for the resource that holds the relationship in the history.
+	AtGap  Instant  `json:"atGap"`
+	Source Resource `json:"source"`
+	Target Resource `json:"target"`
+	Type   string   `json:"type"`
+	Label  string   `json:"label"`
+	Sense  Sense    `json:"sense"`
+	Origin Origin   `json:"origin"`
+	Via    *Via     `json:"via,omitempty"`
+}
+
+// Changes is a page of changes in order of time.
+type Changes struct {
+	Page
+	Nodes []NodeChange `json:"nodes"`
+	Edges []EdgeChange `json:"edges"`
+}
+
+// Unit names a population of a connection: the resources of one type in one scope.
+type Unit struct {
+	Type string `json:"type"`
+	// Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type.
+	Scope []resourcev2.ScopeEntry `json:"scope"`
+}
+
+// CoverageRequest asks since when, and when not, populations of a connection were observed. A request that names units asks about exactly those, and one
+// that names none asks to discover what is observed now.
+type CoverageRequest struct {
+	// Target names the connection. A connection is required, and a resource is not allowed.
+	Target Target `json:"target"`
+	// Units are the populations to ask about, at most MaxCoverageUnits. Empty asks to discover.
+	Units []Unit `json:"units"`
+	// Type limits discovery to one resource type. It is refused together with units.
+	Type string `json:"type"`
+	// From and To are the window to look for gaps in. Empty To means now.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+}
+
+// Gap is an interval in which a population was not observed, after it was first observed.
+type Gap struct {
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+}
+
+// PopulationCoverage is how well one population was observed.
+type PopulationCoverage struct {
+	Population Population `json:"population"`
+	// FirstObserved is the instant the population was first observed: the start of its history. Empty for one that never was.
+	FirstObserved Instant `json:"firstObserved"`
+	// ObservedSince is the instant observation of the population began and has gone on since, empty when it is not observed now.
+	ObservedSince Instant `json:"observedSince"`
+	// Gaps are the intervals of the window in which the population was not observed, oldest first.
+	Gaps []Gap `json:"gaps"`
+}
+
+// CoverageResult is the coverage of the populations of a connection.
+type CoverageResult struct {
+	Page
+	Populations []PopulationCoverage `json:"populations"`
+}
+
+// StatementRequest asks for one read-only statement to be run over what the caller may read.
+type StatementRequest struct {
+	// Target is the connection to read, or every connection the caller can reach when it names none.
+	Target Target `json:"target"`
+	// Text is the statement, at most MaxStatementBytes.
+	Text string `json:"text"`
+	// Params are the parameters of the statement, a JSON object of at most MaxStatementParamsBytes, opaque to the host.
+	Params json.RawMessage `json:"params"`
+	// At is the instant the statement reads as of, and now when empty. The host never edits the text of a statement to apply it.
+	At Instant `json:"at"`
+	// Explain asks for the plan of the statement instead of its rows.
+	Explain bool `json:"explain"`
+	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
+	MaxRows int `json:"maxRows"`
+}
+
+// Diagnostic says what is wrong with a statement that was refused, and where. It describes the statement the caller wrote and holds nothing else.
+type Diagnostic struct {
+	Message string `json:"message"`
+	// Line and Column count from one, and are zero when not known.
+	Line   int `json:"line"`
+	Column int `json:"column"`
+}
+
+// StatementEnvelopeVersion is the version of the envelope a window reads. It is the history's own version, 1, with one change of name: every reference to a
+// resource or a population names the connection of the caller that observes it, "connection", where the history names an environment, "env", which a window
+// is never told.
+const StatementEnvelopeVersion = 2
+
+// StatementResult is the answer to a statement: the envelope of its result, or the diagnostic of its refusal, and never both.
+type StatementResult struct {
+	// EnvelopeVersion is the version of the envelope, StatementEnvelopeVersion. A window rejects a version it does not know. It is zero when the statement was
+	// refused.
+	EnvelopeVersion int `json:"envelopeVersion"`
+	// Envelope is the JSON document of the result, null when the statement was refused.
+	Envelope json.RawMessage `json:"envelope"`
+	// Diagnostic says what is wrong with a statement that was refused, and where. It is null when the statement ran.
+	Diagnostic *Diagnostic `json:"diagnostic"`
+	// Settled is the instant up to which the answer is complete for what the caller may read.
+	Settled Instant `json:"settled,omitempty"`
+}
+
+// CatalogRequest asks what the history of a connection holds.
+type CatalogRequest struct {
+	// Target is the connection to read, or every connection the caller can reach when it names none.
+	Target Target `json:"target"`
+}
+
+// CatalogEntry is a name with how many times it occurs.
+type CatalogEntry struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// CatalogResult lists what the populations the caller may read hold now, for completion and filters.
+type CatalogResult struct {
+	Page
+	// Types are the resource types, with the number of resources of each.
+	Types []CatalogEntry `json:"types"`
+	// Relationships are the stored relationships, with the number of live edges of each.
+	Relationships []CatalogEntry `json:"relationships"`
+	// LabelKeys are the label keys, with the number of resources that hold each.
+	LabelKeys []CatalogEntry `json:"labelKeys"`
+}

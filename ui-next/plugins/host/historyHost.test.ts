@@ -362,6 +362,21 @@ describe('a read of a resource', () => {
     expect(window.asked[0]?.answer.cancelled()).toBe(true);
   });
 
+  it('hands a page the runs of actions without who made them or with what: no session label and no hash of the parameters, whatever the window was told', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    const read = handle.actionRuns?.({ reference: { ...reference(), incarnation: 'uid' } });
+    await flush();
+
+    const told = { runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: 'a1b2c3d4', paramsHash: 'a'.repeat(64), added: 'later', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false };
+    window.asked[0]?.answer.resolve({ runs: [told], next: 'later' } as never);
+
+    expect(await read).toStrictEqual({
+      runs: [{ runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: '', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false }],
+      next: 'later',
+    });
+  });
+
   it('makes no call when the signal is aborted already, and listens to a signal no longer once the call has answered', async () => {
     const window = made();
     const handle = must(window.handle());

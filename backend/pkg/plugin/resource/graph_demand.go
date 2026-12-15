@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
@@ -16,7 +17,7 @@ import (
 
 const (
 	maxGraphPopulations             = 64
-	maxGraphResultItems             = graph.MaxResultItems
+	maxGraphResultItems             = graphquery.MaxRelated
 	maxGraphResultBytes             = graph.MaxResultBytes
 	maxGraphMetadataBytes           = 128 << 20
 	maxGraphProjectionRetainedBytes = 128 << 20

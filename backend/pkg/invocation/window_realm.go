@@ -38,6 +38,19 @@ type ContextScope interface {
 	Context(context.Context) context.Context
 }
 
+// HostWindows says which principals are those of a window the host created itself. Only the realm that saw the host create a window can say it of the principal it
+// issued: a service that decides by the answer holds the realm, and no principal carries a fact that a service could take from it without the realm.
+type HostWindows interface {
+	HostWindow(Principal) bool
+}
+
+// HostWindow is true for the principal of a window that this realm saw the host create and issued a scope for, while the window is open. It is false for every other principal:
+// the principal of a browser page or of a session of the audit gateway, of a window the realm did not see created, of a window that another realm marked, of a window that has
+// closed, which a service that kept the principal may still hold, and the zero principal. It is false for a realm that is nil.
+func (r *WindowRealm) HostWindow(principal Principal) bool {
+	return r != nil && principal.kind == KindWindow && principal.window != nil && principal.window.host == r && principal.checkWindow() == nil
+}
+
 // windowEntry is what the realm holds for one window.
 type windowEntry struct {
 	scope *Scope
@@ -283,7 +296,13 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	scope := ForWindow(r.browserWindow, client, window)
+	// A native window that this realm saw the host create is the host's own. Without a creation hook (the server build) no window is.
+	var scope *Scope
+	if client == "" && r.native != nil {
+		scope = forHostWindow(r, window)
+	} else {
+		scope = ForWindow(r.browserWindow, client, window)
+	}
 	entry := &windowEntry{scope: scope, client: client, browser: nil, absent: 0}
 	if client != "" {
 		entry.browser = window

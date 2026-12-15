@@ -200,8 +200,8 @@ export class Subgraph {
     "edges": GraphEdge[];
 
     /**
-     * Truncated reports that maxSubgraphNodes was reached and some nodes and
-     * their edges were left out.
+     * Truncated reports that the most nodes a walk holds ([graphquery.MaxNeighbourhoodNodes]) was
+     * reached and some nodes and their edges were left out.
      */
     "truncated": boolean;
 

@@ -53,7 +53,19 @@ func cloneTypeTarget(target *resourcev2.TypeActionTarget) *resourcev2.TypeAction
 	return &out
 }
 
-func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Principal) Record {
+// audience says who a view of a record is made for.
+type audience uint8
+
+const (
+	// asReply is the view that answers the call of one caller: a snapshot, the end of an attachment, the record that a presentation control or a stop returns. It goes to the
+	// caller that asked and to no other, so that it may show what only that caller's own window may see.
+	asReply audience = iota
+	// asEvent is the view of a change that a subscription is sent. The application's emit delivers it to every window and every socket that listens, whichever subscription it was
+	// built for, so that it shows nothing that only a window of the host may see: a window of the host reads that in a snapshot.
+	asEvent
+)
+
+func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Principal, who audience) Record {
 	omitProposals := stored.Record.Alert != nil && s.producerUnavailableLocked(stored.Owner)
 	out := Record{
 		Record: cloneProjectedRecord(stored.Record, omitProposals), Actor: nil,
@@ -62,7 +74,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	}
 	if actor := stored.Actor; actor != nil {
 		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
-		if actor.Kind == actorAgent {
+		// The label of a session is shown to a person at a window of the host, in the reply to that window's own call, and to no other viewer and in no event: with an action
+		// run's own identifier it is what links an agent session to the resource it acted on, and a window that is not the host's is shown the runs of actions without it.
+		if who == asReply && actor.Kind == actorAgent && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
 			out.Actor.SessionLabel = actor.SessionID[:8]
 		}
 	}
@@ -83,12 +97,14 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 	return out
 }
 
+// viewChangeLocked is the change a subscription is sent as an event, in the view of the principal that subscribed: the same for every window that hears it, but for what the
+// principal alone is told of stopping a task.
 func (s *Service) viewChangeLocked(principal invocation.Principal, records []*storedRecord, removed []string) Change {
 	out := Change{Revision: s.state.Revision, Records: nil, RemovedIDs: slices.Clone(removed)}
 	if len(records) != 0 {
 		out.Records = make([]Record, len(records))
 		for i, stored := range records {
-			out.Records[i] = s.viewRecordLocked(*stored, principal)
+			out.Records[i] = s.viewRecordLocked(*stored, principal, asEvent)
 		}
 	}
 	return out

@@ -424,7 +424,7 @@ describe('what came of a statement', () => {
 
   it('is unreadable when the answer is not what the envelope says, and is never drawn as an empty table', async () => {
     const made = await run();
-    made.host.calls.statement[0]?.resolve({ envelopeVersion: 1, envelope: { version: 1, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null });
+    made.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2, columns: [{ name: 'n', type: 'node' }], rows: [[{ node: 3 }]], graph: { nodes: [], edges: [] }, meta: wireMeta() }, diagnostic: null });
     await settle();
 
     expect(snapshot(made).view).toEqual({ kind: 'unreadable' });
@@ -432,12 +432,12 @@ describe('what came of a statement', () => {
 
   it('is of a version the page does not know when the answer says so, in the answer or in the envelope', async () => {
     const answer = await run();
-    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 2 }, diagnostic: null });
+    answer.host.calls.statement[0]?.resolve({ envelopeVersion: 3, envelope: { version: 3 }, diagnostic: null });
     await settle();
-    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 2 });
+    expect(snapshot(answer).view).toEqual({ kind: 'version', version: 3 });
 
     const inside = await run();
-    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 1, envelope: { version: 3 }, diagnostic: null });
+    inside.host.calls.statement[0]?.resolve({ envelopeVersion: 2, envelope: { version: 3 }, diagnostic: null });
     await settle();
     expect(snapshot(inside).view).toEqual({ kind: 'version', version: 3 });
   });

@@ -1,5 +1,6 @@
 import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryFollower, type GraphHistoryReads } from '@omniviewdev/runtime/api';
 import type {
+  GraphActionRunsResult,
   HistoryChangeV1,
   HistoryChangesRequestV1,
   HistoryCoverageRequestV1,
@@ -18,7 +19,7 @@ import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 
-// The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphHistoryClient`,
+// The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphQueryClient`,
 // `backend/pkg/graphhistory`); this only binds it. It is the one place a plugin's page reaches the history, and what keeps a plugin to its own: no request has a member that names a plugin or a connection, and every read is made for the plugin and the
 // connection the handle was made for, whatever the request carries (a member that is not one of the request's is dropped, not passed on). A resource is named by its reference, and a reference of another provider than the plugin's is refused
 // before anything is read (`withCurrentAuthority`, which also reads with the authority that is current, as the Graph page does). The handle reads and never writes, and has no statement of the history's language: a statement is the host's.
@@ -32,7 +33,7 @@ export type HistoryOffered = () => boolean;
 
 /** What the window's history handles are made over. */
 export type HistorySource = {
-  /** The reads of the history: the runtime's `GraphHistoryClient`, as it is. */
+  /** The reads of the history: the runtime's `GraphQueryClient`, as it is. */
   readonly reads: GraphHistoryReads;
   /** What tells the window that the history of a connection changed: the runtime's follower of the host's signal, one for the window, so that every page and plugin that listens to a connection shares one interest of the window's at the host. */
   readonly changes: GraphHistoryFollower;
@@ -95,6 +96,17 @@ const COVERAGE = ['units', 'type', 'from', 'to'] as const;
 const FIND = ['scope', 'prefix', 'at', 'limit', 'cursor', 'includeRemoved'] as const;
 
 /**
+ * The runs of actions a plugin's page is given: the same runs, without who made them or with what. The window of the host is told the label of the agent session that made a run and the digest of its parameters, for a person at
+ * the window; a plugin's page is told neither, so the handle keeps the members of a run that the contract names and says no session. A member the host adds to a run later is not passed on until the contract names it.
+ */
+function untold(answer: GraphActionRunsResult): GraphActionRunsResult {
+  return {
+    runs: answer.runs.map(({ runID, actionID, actorKind, started, finished, outcome, role, disposition, incomplete }) => ({ runID, actionID, actorKind, sessionLabel: '', started, finished, outcome, role, disposition, incomplete })),
+    next: answer.next,
+  };
+}
+
+/**
  * A call of the history as a promise the page can end: its signal ends the call that was made and the promise rejects as a cancellation, whether or not the host stopped the work in time, and a signal that is aborted already makes no call.
  * Whatever the call rejects with is the page's to read (`parseAppError`).
  */
@@ -147,14 +159,14 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
   return Object.freeze({
     info,
     versions: async (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.history({ target: about(request.reference), ...pick(request, VERSIONS) }), options),
-    actionRuns: async (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => ended(() => {
+    actionRuns: async (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => untold(await ended(() => {
       const target = about(request.reference);
       if (!isText(target.reference.incarnation)) {
         throw invalid('Action history requires a valid resource incarnation.');
       }
 
       return read.actionRuns({ target, ...pick(request, VERSIONS) });
-    }, options),
+    }, options)),
     neighbourhood: async (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.neighbourhood({ target: about(request.reference), ...pick(request, NEIGHBOURHOOD) }), options),
     changes: async (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.changes({ target: about(request.reference), ...pick(request, CHANGES) }), options),
     coverage: async (request: HistoryCoverageRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.coverage({ target: { pluginID: plugin, route }, ...pick(request, COVERAGE) }), options),

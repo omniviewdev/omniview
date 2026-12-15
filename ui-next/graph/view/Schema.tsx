@@ -1,4 +1,4 @@
-import { Badge, Chip, GraphCanvas, InspectorPanel, parseInstant, ResourceChip, SearchField, Text, type GraphLegend, type IconName, type InspectorPanelProps, type InspectorPanelRow } from '@omniviewdev/kit';
+import { Badge, Chip, GraphCanvas, InspectorPanel, parseInstant, ResourceChip, Text, type GraphLegend, type IconName, type InspectorPanelProps, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { connectionVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -9,8 +9,8 @@ import { connectionName, type Say } from '../core/present';
 import { factsOf, joinsOfKind, labelKeysOf, MORE_KINDS, ringLabelsOf, type KindJoin, type SchemaKind, type SchemaMap } from '../core/schema';
 import { spanText } from '../core/time';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { ACCESS, CANVAS, CONNECTION, FINDER, relationshipSense, relationshipTitle, SCHEMA, typeStateLabel } from '../words';
-import { Recording, RecordingStatus, Results } from './Explorer';
+import { ACCESS, CANVAS, CONNECTION, relationshipSense, relationshipTitle, SCHEMA, typeStateLabel } from '../words';
+import { Recording, RecordingStatus } from './Explorer';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
 
@@ -192,8 +192,8 @@ function JoinRow({ join, state, map }: { readonly join: KindJoin; readonly state
   );
 }
 
-function KindCard({ model, state, say, kind, map }: Props & { readonly say: Say; readonly kind: SchemaKind; readonly map: SchemaMap }) {
-  const { schema, finder } = state;
+function KindCard({ model, state, kind, map }: Props & { readonly kind: SchemaKind; readonly map: SchemaMap }) {
+  const { schema } = state;
   const announce = useMaybeNotices()?.announcer.polite.announce;
   const joins = joinsOfKind(map.joins, kind.token);
   const keys = labelKeysOf(schema.labelKeys.carriers, kind.token);
@@ -252,17 +252,6 @@ function KindCard({ model, state, say, kind, map }: Props & { readonly say: Say;
           )}
         </div>
       )}
-      {finder.type === kind.token ? (
-        <div className={styles.block}>
-          <Text as="h3" variant="title">
-            {SCHEMA.kind.resources}
-          </Text>
-          <div className={styles.field}>
-            <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
-          </div>
-          <Results model={model} state={state} say={say} />
-        </div>
-      ) : null}
     </InspectorPanel>
   );
 }
@@ -272,5 +261,5 @@ export function SchemaCards({ model, state, say }: Props & { readonly say: Say }
   const { schema } = state;
   const map = schema.view.kind === 'ready' ? schema.view.map : undefined;
   const kind = map === undefined || schema.selected === undefined ? undefined : map.byToken.get(schema.selected);
-  return map === undefined || kind === undefined ? <ConnectionCard state={state} say={say} /> : <KindCard model={model} state={state} say={say} kind={kind} map={map} />;
+  return map === undefined || kind === undefined ? <ConnectionCard state={state} say={say} /> : <KindCard model={model} state={state} kind={kind} map={map} />;
 }

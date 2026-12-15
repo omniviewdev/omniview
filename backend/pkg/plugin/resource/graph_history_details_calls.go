@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -14,7 +16,7 @@ import (
 // the host's record and nothing of the history.
 func (s *GraphHistoryAdminService) ListOlderDetails(ctx context.Context) ([]GraphHistoryConnectionOlderDetails, error) {
 	var listed []GraphHistoryConnectionOlderDetails
-	err := s.serve(ctx, "graphhistory.ListOlderDetails", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, s.readTimeout, false,
+	err := s.serve(ctx, "graphhistory.ListOlderDetails", graphHistoryWhole(), s.readTimeout,
 		func(context.Context, *graphHistoryCall) error {
 			listed = s.details().listing()
 			return nil
@@ -47,10 +49,10 @@ func (s *GraphHistoryAdminService) chooseOlderDetails(ctx context.Context, opera
 	}
 	target := request.Target
 	var result GraphHistoryConnectionOlderDetails
-	err := s.serve(ctx, operation, target, s.readTimeout, false, func(ctx context.Context, call *graphHistoryCall) error {
+	err := s.serve(ctx, operation, target, s.readTimeout, func(ctx context.Context, call *graphHistoryCall) error {
 		targets := make([]detailsTarget, len(request.Types))
 		for i, shown := range request.Types {
-			targets[i] = detailsTarget{typ: shown.Type, stopped: shown.Stopped}
+			targets[i] = detailsTarget{typ: shown.Type, stopped: graphhistory.Instant(shown.Stopped)}
 		}
 		if err := s.details().decide(target.PluginID, target.Route.Connection, targets, choice, s.clock.Now()); err != nil {
 			return s.decisionError(ctx, call.operation, err)
@@ -64,15 +66,15 @@ func (s *GraphHistoryAdminService) chooseOlderDetails(ctx context.Context, opera
 
 // validateGraphHistoryDecision checks what a choice names before the boundary is asked about it.
 func validateGraphHistoryDecision(request GraphHistoryOlderDetailsDecision) error {
-	if err := validateGraphHistoryTarget(request.Target, targetConnection); err != nil {
+	if err := graphquery.ValidateTarget(request.Target, graphquery.TargetConnection); err != nil {
 		return err
 	}
 	if len(request.Types) == 0 || len(request.Types) > graphHistoryDetailsTypes {
-		return invalidGraphHistory("Name the questions the choice is for: at least one, and no more than the host keeps of one connection.")
+		return graphquery.Invalid("Name the questions the choice is for: at least one, and no more than the host keeps of one connection.")
 	}
 	for _, shown := range request.Types {
-		if shown.Type == "" || !graphHistoryText(shown.Type) || !validInstantOrNone(shown.Stopped) {
-			return invalidGraphHistory("A type must be valid text of at most 512 bytes, and its instant an instant or none.")
+		if shown.Type == "" || !graphquery.ValidText(shown.Type) || !validInstantOrNone(graphhistory.Instant(shown.Stopped)) {
+			return graphquery.Invalid("A type must be valid text of at most 512 bytes, and its instant an instant or none.")
 		}
 	}
 	return nil

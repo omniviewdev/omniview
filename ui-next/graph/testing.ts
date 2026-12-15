@@ -275,7 +275,7 @@ export const WIRE_TIME = '2026-11-17T03:00:00.000000Z';
 /** A resource of the graph of an answer to a statement. One with no `valid_from` is one that only a relationship names. */
 export const wireNode = (kind: string, name: string, scope = 'region=checkout', recorded = true) => ({
   id: `${kind}/${name}`,
-  ref: { env: 'e1', kind, scope, name },
+  ref: { connection: 'c1', kind, scope, name },
   ...(recorded ? { valid_from: '2026-11-17T02:14:00.000000Z' } : {}),
   labels: {},
   withheld_labels: [],
@@ -288,8 +288,8 @@ export const wireMeta = (over: Record<string, unknown> = {}) => ({ as_of: WIRE_T
 /** The answer to a statement, as the host passes it on: columns of `[name, type]`, rows of cells, the graph the cells name, and what the meta says. */
 export function answerRows(columns: ReadonlyArray<readonly [string, string]>, rows: ReadonlyArray<readonly unknown[]>, over: { readonly graph?: { readonly nodes: readonly unknown[]; readonly edges: readonly unknown[] }; readonly meta?: Record<string, unknown> } = {}): GraphHistoryStatementResult {
   return {
-    envelopeVersion: 1,
-    envelope: { version: 1, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
+    envelopeVersion: 2,
+    envelope: { version: 2, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
     diagnostic: null,
   };
 }

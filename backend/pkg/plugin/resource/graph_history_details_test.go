@@ -45,7 +45,7 @@ func decideAs(record *GraphHistoryDetailsRecord, plugin, connection string, type
 	for _, listed := range record.listing() {
 		if listed.PluginID == plugin && listed.Connection == connection {
 			for _, one := range listed.Types {
-				shown[one.Type] = one.Stopped
+				shown[one.Type] = graphhistory.Instant(one.Stopped)
 			}
 		}
 	}
@@ -100,7 +100,7 @@ func TestDetailsRecordAsksOnlyWhenDetailsThatWereRecordedBecomeSensitive(t *test
 		require.NotNil(t, older, name)
 		assert.Equal(t, GraphHistoryOlderDetailsAwaiting, older.State, name+": the person is asked, and nothing is removed")
 		assert.Equal(t, test.recorded, older.Recorded, name+": the question says how the details were recorded")
-		assert.Equal(t, graphhistory.InstantOf(detailsAt(10)), older.Stopped, name+": and since when the host records none")
+		assert.Equal(t, boundInstantOf(detailsAt(10)), older.Stopped, name+": and since when the host records none")
 		assert.Zero(t, older.Removed)
 		assert.Empty(t, older.Before)
 	}
@@ -163,7 +163,7 @@ func TestDetailsRecordDropsAQuestionNobodyAnsweredWhenTheTypeRecordsDetailsAgain
 	older := olderOfSecrets(record)
 	require.NotNil(t, older)
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, older.State)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(30)), older.Stopped, "the question is about the details recorded before the type became sensitive again")
+	assert.Equal(t, boundInstantOf(detailsAt(30)), older.Stopped, "the question is about the details recorded before the type became sensitive again")
 }
 
 func TestDetailsRecordKeepsWhatWasDecidedWhenTheTypeRecordsDetailsAgain(t *testing.T) {
@@ -182,7 +182,7 @@ func TestDetailsRecordKeepsWhatWasDecidedWhenTheTypeRecordsDetailsAgain(t *testi
 	older := olderOfSecrets(kept)
 	require.NotNil(t, older)
 	assert.Equal(t, GraphHistoryOlderDetailsKept, older.State, "so does what the person kept, which is still true of what was recorded before")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(11)), older.Decided)
+	assert.Equal(t, boundInstantOf(detailsAt(11)), older.Decided)
 }
 
 func TestDetailsRecordAsksAgainAfterAnAnswerAndKeepsTheAnswerInThePast(t *testing.T) {
@@ -249,14 +249,14 @@ func TestDetailsRecordAsksAboutWhatWasRecordedBetweenTwoDeclarationsWhenTheRemov
 
 	older := olderOfSecrets(record)
 	assert.Equal(t, GraphHistoryOlderDetailsRemoving, older.State, "it is the same removal")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(12)), older.Before, "and it keeps its instant: what was recorded between the declarations is not part of it, and nobody was asked about it")
+	assert.Equal(t, boundInstantOf(detailsAt(12)), older.Before, "and it keeps its instant: what was recorded between the declarations is not part of it, and nobody was asked about it")
 	assert.True(t, stepWith(record, pass, 5, false, detailsAt(31)), "a step of the removal under way is still counted into it")
 
 	require.True(t, stepWith(record, pass, 4, true, detailsAt(40)))
 	asked := olderOfSecrets(record)
 	require.NotNil(t, asked)
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, asked.State, "when the removal ends the person is asked about the details recorded in between")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(30)), asked.Stopped, "which are the ones recorded before the second declaration")
+	assert.Equal(t, boundInstantOf(detailsAt(30)), asked.Stopped, "which are the ones recorded before the second declaration")
 	assert.Empty(t, asked.Before, "and nothing of them is removed before the person chooses")
 	past := record.questions[populationKey{environment: "env-1", typ: "secrets"}].Past
 	require.Len(t, past, 1)
@@ -350,24 +350,24 @@ func TestDetailsRecordMovesAQuestionThroughItsChoices(t *testing.T) {
 	remove := newQuestion()
 	require.NoError(t, choose(remove, detailsRemove, 11))
 	assert.Equal(t, GraphHistoryOlderDetailsRemoving, olderOfSecrets(remove).State)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(11)), olderOfSecrets(remove).Decided)
+	assert.Equal(t, boundInstantOf(detailsAt(11)), olderOfSecrets(remove).Decided)
 	require.NoError(t, choose(remove, detailsRemove, 12), "a choice that already holds is applied again and changes nothing")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(11)), olderOfSecrets(remove).Decided)
+	assert.Equal(t, boundInstantOf(detailsAt(11)), olderOfSecrets(remove).Decided)
 
 	keep := newQuestion()
 	require.NoError(t, choose(keep, detailsKeep, 11))
 	assert.Equal(t, GraphHistoryOlderDetailsKept, olderOfSecrets(keep).State)
 	require.NoError(t, choose(keep, detailsKeep, 12))
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(11)), olderOfSecrets(keep).Decided)
+	assert.Equal(t, boundInstantOf(detailsAt(11)), olderOfSecrets(keep).Decided)
 
 	later := newQuestion()
 	require.NoError(t, choose(later, detailsKeep, 11))
 	require.NoError(t, choose(later, detailsRemove, 12), "a person who kept them may still remove them")
 	older := olderOfSecrets(later)
 	assert.Equal(t, GraphHistoryOlderDetailsRemoving, older.State)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(12)), older.Decided)
+	assert.Equal(t, boundInstantOf(detailsAt(12)), older.Decided)
 	assert.Equal(t, GraphHistoryDetailsRecorded, older.Recorded, "it is the same question")
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(10)), older.Stopped)
+	assert.Equal(t, boundInstantOf(detailsAt(10)), older.Stopped)
 	require.Len(t, later.questions[populationKey{environment: "env-1", typ: "secrets"}].Past, 1, "and that they kept them for a while is kept")
 
 	stopped := newQuestion()
@@ -417,8 +417,8 @@ func TestDetailsRecordRemovalIsCountedAndEndsOnlyWhenTheHistorySaysSo(t *testing
 	older := olderOfSecrets(record)
 	assert.Equal(t, GraphHistoryOlderDetailsRemoved, older.State)
 	assert.Equal(t, 1040, older.Removed)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(12)), older.Before)
-	assert.Equal(t, graphhistory.InstantOf(detailsAt(15)), older.Finished)
+	assert.Equal(t, boundInstantOf(detailsAt(12)), older.Before)
+	assert.Equal(t, boundInstantOf(detailsAt(15)), older.Finished)
 	assert.False(t, stepWith(record, pass, 1, false, detailsAt(16)), "a step after the end is not counted")
 	assert.Equal(t, 1040, olderOfSecrets(record).Removed)
 }

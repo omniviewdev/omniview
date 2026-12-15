@@ -33,8 +33,10 @@
 //
 // # Limits
 //
-// The table of limits is limits.go: the connections of one read and the calls of the graph services that one principal
-// may run at once.
+// The table of limits is limits.go: the connections of one read, the calls of the graph services that one principal may run
+// at once, and the share of the pool of calls that the guests of the host run together ([GuestPool]): the host and the
+// windows it created itself are the person's own and keep the other half whatever the pages of a browser, the plugins and
+// the agents do. [Calls] holds both, and asks the realm that saw the host create its windows which windows are its own.
 //
 // # Ports
 //

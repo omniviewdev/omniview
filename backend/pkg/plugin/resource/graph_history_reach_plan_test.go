@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -27,12 +28,12 @@ func TestGraphHistoryAConnectionWhoseCatalogChangedReadsNothingUntilItIsPlannedA
 	require.NotEmpty(t, revision, "the connection was planned from a catalog")
 
 	require.True(t, held.revisionChanged(revision+"-newer"), "a session read a catalog of another revision")
-	_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	_, err := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "the plan is outdated, and no new one has taken its place: the sources observe nothing")
 
 	rig.ingest.SettingsChanged()
 	require.Eventually(t, func() bool {
-		_, readErr := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+		_, readErr := rig.service.Find(ctx, graphquery.FindRequest{Target: reachTarget(reachFull), Type: "pods"})
 		return readErr == nil
 	}, 10*time.Second, time.Millisecond, "a plan made from the catalog takes its place, and what the sources observe is read again")
 }

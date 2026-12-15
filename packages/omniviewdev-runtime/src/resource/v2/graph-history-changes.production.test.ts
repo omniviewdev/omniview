@@ -25,7 +25,7 @@ vi.mock('@wailsio/runtime', () => ({
   },
 }));
 
-vi.mock('./graph-history-client', () => ({
+vi.mock('./graph-query-client', () => ({
   Subscribe: async (request: unknown) => {
     wails.asked.push(request);
     if (wails.refusals > 0) {

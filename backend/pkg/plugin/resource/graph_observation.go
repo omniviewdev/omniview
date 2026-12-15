@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const maxGraphObservationsPerOwner = 64
@@ -50,7 +52,8 @@ type HostGraphObservationSnapshot struct {
 }
 
 func (r HostGraphObservationRequest) operation() (string, error) {
-	if r.MaxDepth < 0 || r.MaxDepth > 5 || r.UpDepth < 0 || r.UpDepth > 5 || r.DownDepth < 0 || r.DownDepth > 5 {
+	const deepest = graphquery.MaxNeighbourhoodDepth
+	if r.MaxDepth < 0 || r.MaxDepth > deepest || r.UpDepth < 0 || r.UpDepth > deepest || r.DownDepth < 0 || r.DownDepth > deepest {
 		return "", resourcev2.NewError("INVALID_REQUEST", "Graph depth must be between zero and five.")
 	}
 	switch r.Kind {

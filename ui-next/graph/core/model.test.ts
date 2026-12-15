@@ -473,7 +473,7 @@ describe('the axis', () => {
     const range = made.model.getSnapshot().axis.range;
     const inside = BigInt(range.to) - 3_600_000_000n;
     made.host.calls.changes[0]?.resolve(changes([String(inside), String(inside + 1n)]));
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
 
     const { axis } = made.model.getSnapshot();
@@ -512,7 +512,7 @@ describe('the axis', () => {
 
   it('says there are too many gaps to draw when the coverage was cut, and draws no bands', async () => {
     const made = await drawn();
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: '' }, firstObserved: '1', observedSince: '', gaps: [] }], true));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: '' }, firstObserved: '1', observedSince: '', gaps: [] }], true));
     await settle();
 
     expect(made.model.getSnapshot().axis).toMatchObject({ coverage: 'too-many-gaps', bands: undefined });
@@ -650,7 +650,7 @@ describe('the finder', () => {
 
   it('asks the history for the resources of a chosen kind, now, and for the start of the name typed after the typing has rested', async () => {
     const made = await finding();
-    expect(made.host.calls.find.map((call) => call.request)).toEqual([{ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: false }]);
+    expect(made.host.calls.find.map((call) => call.request)).toEqual([{ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: true }]);
     made.model.setFinderText('che');
     made.model.setFinderText('chec');
     expect(made.host.calls.find).toHaveLength(1);
@@ -684,7 +684,7 @@ describe('the finder', () => {
     made.model.findMore();
     made.model.findMore();
     expect(made.host.calls.find).toHaveLength(2);
-    expect(made.host.calls.find[1]?.request).toEqual({ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: 'c1', includeRemoved: false });
+    expect(made.host.calls.find[1]?.request).toEqual({ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: 'c1', includeRemoved: true });
     expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'a' } }, { address: { id: 'b' } }], more: { kind: 'reading' } });
 
     made.host.calls.find[1]?.resolve(matches([match('widgets', 'c')]));
@@ -750,34 +750,28 @@ describe('the finder', () => {
     expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'available' }, scanCut: true });
   });
 
-  it('includes the resources that were removed once a name is typed, and not for a whole kind, until the person chooses', async () => {
+  it('finds the resources that were removed for a whole kind and for a name alike, as the one switch of the page says', async () => {
     const made = await finding();
-    expect(made.model.getSnapshot().finder.includeRemoved).toBe(false);
 
     made.model.setFinderText('c');
     made.timers.rest();
-    expect(made.model.getSnapshot().finder.includeRemoved).toBe(true);
-    expect(made.host.calls.find.map((call) => [call.request.prefix, call.request.includeRemoved])).toEqual([['', false], ['c', true]]);
 
-    made.model.setFinderText('');
-    made.timers.rest();
-    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: false });
+    expect(made.host.calls.find.map((call) => [call.request.prefix, call.request.includeRemoved])).toEqual([['', true], ['c', true]]);
   });
 
-  it('keeps the person’s choice of whether to include the removed resources over the page’s, in the tab’s memory, and searches again for it', async () => {
+  it('searches again when the one switch of the removed resources is turned, and keeps it in the tab’s memory', async () => {
     const made = await finding();
-    made.model.setFinderRemoved(true);
-    expect(made.host.calls.find.map((call) => call.request.includeRemoved)).toEqual([false, true]);
-    expect(made.memory.writes.at(-1)).toMatchObject({ finderRemoved: true });
+    made.model.setShowRemoved(false);
+    expect(made.host.calls.find.map((call) => call.request.includeRemoved)).toEqual([true, false]);
+    expect(made.memory.writes.at(-1)).toMatchObject({ showRemoved: false });
 
     made.model.setFinderText('c');
     made.timers.rest();
-    made.model.setFinderRemoved(false);
-    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: false });
-    expect(made.model.getSnapshot().finder.includeRemoved).toBe(false);
+    made.model.setShowRemoved(true);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: true });
 
     const again = world({ memory: made.memory.read() });
-    expect(again.model.getSnapshot().ui.finderRemoved).toBe(false);
+    expect(again.model.getSnapshot().ui.showRemoved).toBe(true);
   });
 
   it('keeps the list when the next page fails, says so, and asks for the same page again on retry', async () => {
@@ -1040,7 +1034,7 @@ describe('the History view', () => {
   const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
   const NEWEST = version('3000000000000000', '', { labels: { app: 'checkout', tier: 'web' } });
   const OLDER = version('1000000000000000', '3000000000000000');
-  const GAP = { population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
+  const GAP = { population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
 
   /** A page on the History view with its versions and gaps read. */
   async function listed(): Promise<World & { readonly detach: () => void }> {

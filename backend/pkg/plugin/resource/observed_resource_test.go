@@ -8,10 +8,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 const observedProjectionSchema = `{"type":"object","properties":{"name":{"type":"string"},"profile":{"type":"object","properties":{"zone":{"type":"string"}}},"opaque":{"type":"string","writeOnly":true},"hidden":{"type":"string","x-sensitive":true},"masked":{"type":"string","format":"password"},"private":{"type":"object","writeOnly":true,"properties":{"zone":{"type":"string"}}},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"}}}},"nullable":{"type":["string","null"]},"secret":{"type":"string"}},"additionalProperties":true}`

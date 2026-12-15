@@ -4,7 +4,7 @@ import { instantOfWire, readEnvelope } from './envelope';
 
 // The envelope as the seam describes it ("What a statement answers"), read into what the page draws: a fixture of an invented graph (widgets and sprockets), changed one member at a time.
 
-const ref = (kind: string, name: string, scope = 'bay=east') => ({ env: 'e1', kind, scope, name });
+const ref = (kind: string, name: string, scope = 'bay=east') => ({ connection: 'e1', kind, scope, name });
 const WIDGET = { id: 'n0', ref: ref('widgets', 'alpha'), valid_from: '2026-11-17T02:14:00.000000Z', labels: { app: 'checkout' }, withheld_labels: ['token'], attrs: {} };
 const SPROCKET = { id: 'n1', ref: ref('sprockets', 'beta'), valid_from: '2026-11-17T02:15:00.000000Z', labels: {}, withheld_labels: [], attrs: {} };
 const NAMED_ONLY = { id: 'n2', ref: ref('widgets', 'gamma'), labels: {}, withheld_labels: [], attrs: {} };
@@ -13,7 +13,7 @@ const USED_BY = { src: 'n1', dst: 'n0', src_ref: SPROCKET.ref, dst_ref: WIDGET.r
 const META = { as_of: '2026-11-17T03:00:00.000000Z', live: false, complete: true, truncated: [], cuts: [], limit_reached: false, partial: false, unobserved: [], unobserved_total: 0, budgets: { max_rows: 1000 }, notices: [] };
 
 const envelope = (over: Record<string, unknown> = {}) => ({
-  version: 1,
+  version: 2,
   columns: [{ name: 'n', type: 'node' }],
   rows: [[{ node: 0 }]],
   graph: { nodes: [WIDGET, SPROCKET, NAMED_ONLY], edges: [OWNS, USED_BY] },
@@ -117,7 +117,7 @@ describe('the envelope', () => {
 
   it.each([
     ['not an object', 'no'],
-    ['without a graph', { version: 1, columns: [], rows: [], meta: META }],
+    ['without a graph', { version: 2, columns: [], rows: [], meta: META }],
     ['with columns that are not a list', envelope({ columns: 'n' })],
     ['with a column that has no type', envelope({ columns: [{ name: 'n' }] })],
     ['with a row of another width than the columns', envelope({ rows: [[{ node: 0 }, { node: 1 }]] })],
@@ -154,11 +154,11 @@ describe('the meta', () => {
     expect(metaOf({ complete: false })?.complete).toBe(false);
     expect(metaOf({ truncated: ['rows'] })?.complete).toBe(false);
     expect(metaOf({ partial: true })?.complete).toBe(false);
-    expect(metaOf({ unobserved: [{ env: 'e1', kind: 'widgets', scope: 'bay=east' }], unobserved_total: 1 })?.complete).toBe(false);
+    expect(metaOf({ unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'bay=east' }], unobserved_total: 1 })?.complete).toBe(false);
   });
 
   it('names the bounds that cut the answer, the populations that were not observed and how many there were in all', () => {
-    expect(metaOf({ truncated: ['rows', 'scan'], limit_reached: true, partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: 'bay=east' }], unobserved_total: 4 })).toMatchObject({
+    expect(metaOf({ truncated: ['rows', 'scan'], limit_reached: true, partial: true, unobserved: [{ connection: 'e1', kind: 'widgets', scope: 'bay=east' }], unobserved_total: 4 })).toMatchObject({
       cut: ['rows', 'scan'],
       limitReached: true,
       partial: true,

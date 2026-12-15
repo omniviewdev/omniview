@@ -42,10 +42,10 @@ export type ActivitySource = {
 };
 export type TaskState = 'starting' | 'running' | 'paused' | ActionOutcome;
 
-/** Attribution supplied by the host, never by activity producers. */
+/** Attribution supplied by the host, never by activity producers. The session label of an agent is told to a window of the host's own and is absent for any other window. */
 export type ActivityActor =
   | { readonly kind: 'you' }
-  | { readonly kind: 'agent'; readonly sessionLabel: string };
+  | { readonly kind: 'agent'; readonly sessionLabel?: string | undefined };
 
 export interface ActionPin {
   id: string;

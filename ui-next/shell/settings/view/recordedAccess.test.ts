@@ -6,7 +6,7 @@ import { hostAccess, nothingRecorded } from './recordedAccess';
 // read and "can't record" otherwise. The call is cancelled when the signal aborts. Invented names (Acme, east).
 
 const { Info, cancel } = vi.hoisted(() => ({ Info: vi.fn(), cancel: vi.fn(async () => undefined) }));
-vi.mock('@omniviewdev/runtime/api', () => ({ GraphHistoryClient: { Info } }));
+vi.mock('@omniviewdev/runtime/api', () => ({ GraphQueryClient: { Info } }));
 
 beforeEach(() => {
   Info.mockReset();

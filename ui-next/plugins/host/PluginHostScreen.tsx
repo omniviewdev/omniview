@@ -1,6 +1,6 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { GraphHistoryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { GraphQueryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -80,13 +80,13 @@ function closedId(data: unknown): string | undefined {
 const historySource: HistorySource = {
   reads: {
     /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
-    info: (request) => GraphHistoryClient.Info(request),
-    neighbourhood: (request) => GraphHistoryClient.Neighbourhood(request),
-    changes: (request) => GraphHistoryClient.Changes(request),
-    coverage: (request) => GraphHistoryClient.Coverage(request),
-    history: (request) => GraphHistoryClient.History(request),
-    actionRuns: (request) => GraphHistoryClient.actionRuns(request),
-    find: (request) => GraphHistoryClient.Find(request),
+    info: (request) => GraphQueryClient.Info(request),
+    neighbourhood: (request) => GraphQueryClient.Neighbourhood(request),
+    changes: (request) => GraphQueryClient.Changes(request),
+    coverage: (request) => GraphQueryClient.Coverage(request),
+    history: (request) => GraphQueryClient.History(request),
+    actionRuns: (request) => GraphQueryClient.actionRuns(request),
+    find: (request) => GraphQueryClient.Find(request),
     /* eslint-enable @typescript-eslint/promise-function-async */
   },
   // The follower of the host's signal is made when a page first listens, so that nothing is asked of the page's globals when this file is loaded.

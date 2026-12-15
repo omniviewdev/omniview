@@ -7,8 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/stretchr/testify/require"
+
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
 type fatalTransportTestProvider struct {

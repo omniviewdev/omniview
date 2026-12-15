@@ -360,7 +360,7 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 		}
 		for _, r := range change.Records {
 			disk, ok := reader.state.Records[r.ID]
-			if !ok || !reflect.DeepEqual(reader.viewRecordLocked(disk, invocation.Principal{}), r) {
+			if !ok || !reflect.DeepEqual(reader.viewRecordLocked(disk, invocation.Principal{}, asReply), r) {
 				publishErr = fmt.Errorf("published activity differs from disk at revision %d: got %+v, want %+v", change.Revision, r, disk.Record)
 				return
 			}

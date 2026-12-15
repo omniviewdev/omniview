@@ -5,13 +5,14 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // graphHistoryWhole is the target of a call about the history as a whole, which names no connection.
-func graphHistoryWhole() GraphHistoryTarget {
-	return GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}
+func graphHistoryWhole() graphquery.Target {
+	return graphquery.Target{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}
 }
 
 // ListClearable says, for every connection the host knows a history of, whether its history is being cleared, was cleared, or neither,
@@ -22,10 +23,10 @@ func graphHistoryWhole() GraphHistoryTarget {
 // holds. What stands of a clearing is told as it is.
 func (s *GraphHistoryAdminService) ListClearable(ctx context.Context) ([]GraphHistoryConnectionClear, error) {
 	var listed []GraphHistoryConnectionClear
-	err := s.serve(ctx, "graphhistory.ListClearable", graphHistoryWhole(), s.readTimeout, false,
-		func(ctx context.Context, _ *graphHistoryCall) error {
+	err := s.serve(ctx, "graphhistory.ListClearable", graphHistoryWhole(), s.readTimeout,
+		func(ctx context.Context, call *graphHistoryCall) error {
 			listed = s.details().clearListing()
-			if s.available(ctx, graphHistoryWhole()) != nil {
+			if s.available(ctx, call.operation, graphHistoryWhole()) != nil {
 				for i := range listed {
 					listed[i].Clearable = false
 				}
@@ -56,9 +57,9 @@ func (s *GraphHistoryAdminService) ClearHistory(ctx context.Context, request Gra
 	}
 	target := request.Target
 	var result GraphHistoryConnectionClear
-	err = s.serve(ctx, "graphhistory.ClearHistory", target, s.readTimeout, false, func(ctx context.Context, call *graphHistoryCall) error {
-		if availableErr := s.available(ctx, graphHistoryWhole()); availableErr != nil {
-			return s.backendError(ctx, call.operation, availableErr)
+	err = s.serve(ctx, "graphhistory.ClearHistory", target, s.readTimeout, func(ctx context.Context, call *graphHistoryCall) error {
+		if availableErr := s.available(ctx, call.operation, graphHistoryWhole()); availableErr != nil {
+			return availableErr
 		}
 		details := s.details()
 		if details == nil {
@@ -80,13 +81,13 @@ func (s *GraphHistoryAdminService) ClearHistory(ctx context.Context, request Gra
 // look. It chooses nothing: it names no history, claims none and deletes nothing that a person was not asked about, so a history that the
 // connection came to after the person chose to clear, or that nobody chose to clear, is as it was. A connection none of whose histories is
 // being cleared has nothing to retry. It answers what stands of the connection.
-func (s *GraphHistoryAdminService) RetryClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) RetryClearing(ctx context.Context, target graphquery.Target) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
-	if err := validateGraphHistoryTarget(target, targetConnection); err != nil {
+	if err := graphquery.ValidateTarget(target, graphquery.TargetConnection); err != nil {
 		return none, err
 	}
 	var result GraphHistoryConnectionClear
-	err := s.serve(ctx, "graphhistory.RetryClearing", target, s.readTimeout, false, func(ctx context.Context, call *graphHistoryCall) error {
+	err := s.serve(ctx, "graphhistory.RetryClearing", target, s.readTimeout, func(ctx context.Context, call *graphHistoryCall) error {
 		details := s.details()
 		if !details.clearingOfConnection(target.PluginID, target.Route.Connection) {
 			return s.clearError(ctx, call.operation, errClearIdle)
@@ -105,13 +106,13 @@ func (s *GraphHistoryAdminService) RetryClearing(ctx context.Context, target Gra
 // Then the history is open again as it is: what the clearing had deleted stays deleted, what it had not is read, and recording goes on, which the
 // record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
 // It answers what stands of the connection after the choice.
-func (s *GraphHistoryAdminService) StopClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
+func (s *GraphHistoryAdminService) StopClearing(ctx context.Context, target graphquery.Target) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
-	if err := validateGraphHistoryTarget(target, targetConnection); err != nil {
+	if err := graphquery.ValidateTarget(target, graphquery.TargetConnection); err != nil {
 		return none, err
 	}
 	var result GraphHistoryConnectionClear
-	err := s.serve(ctx, "graphhistory.StopClearing", target, s.readTimeout, false, func(ctx context.Context, call *graphHistoryCall) error {
+	err := s.serve(ctx, "graphhistory.StopClearing", target, s.readTimeout, func(ctx context.Context, call *graphHistoryCall) error {
 		details := s.details()
 		if stopErr := details.claimStop(target.PluginID, target.Route.Connection); stopErr != nil {
 			return s.clearError(ctx, call.operation, stopErr)
@@ -127,9 +128,9 @@ func (s *GraphHistoryAdminService) StopClearing(ctx context.Context, target Grap
 // the history.
 func (s *GraphHistoryAdminService) RecordLoss(ctx context.Context) (GraphHistoryRecordLoss, error) {
 	var lost GraphHistoryRecordLoss
-	err := s.serve(ctx, "graphhistory.RecordLoss", graphHistoryWhole(), s.readTimeout, false,
+	err := s.serve(ctx, "graphhistory.RecordLoss", graphHistoryWhole(), s.readTimeout,
 		func(context.Context, *graphHistoryCall) error {
-			lost = GraphHistoryRecordLoss{Unreadable: s.details().unreadableSince()}
+			lost = GraphHistoryRecordLoss{Unreadable: graphquery.Instant(s.details().unreadableSince())}
 			return nil
 		})
 	return lost, err
@@ -141,26 +142,26 @@ var errClearNoRecord = errors.New("graph history: no record of clearings is kept
 // validateGraphHistoryClear checks what a choice names before the boundary is asked about it, and returns the connections that were shown as
 // sharing the history, in the order the record compares them in. A connection is named once, and is not one of those it is shared with.
 func validateGraphHistoryClear(request GraphHistoryClearRequest) ([]detailsCover, error) {
-	if err := validateGraphHistoryTarget(request.Target, targetConnection); err != nil {
+	if err := graphquery.ValidateTarget(request.Target, graphquery.TargetConnection); err != nil {
 		return nil, err
 	}
 	if len(request.Also) > graphHistoryDetailsConnections {
-		return nil, invalidGraphHistory("Name the other connections the history is shared with: no more than the host keeps.")
+		return nil, graphquery.Invalid("Name the other connections the history is shared with: no more than the host keeps.")
 	}
 	shown := make([]detailsCover, 0, len(request.Also))
 	for _, other := range request.Also {
-		if other.PluginID == "" || other.Connection == "" || !graphHistoryText(other.PluginID) || !graphHistoryText(other.Connection) {
-			return nil, invalidGraphHistory("A connection must be valid text of at most 512 bytes, with a plugin and a connection.")
+		if other.PluginID == "" || other.Connection == "" || !graphquery.ValidText(other.PluginID) || !graphquery.ValidText(other.Connection) {
+			return nil, graphquery.Invalid("A connection must be valid text of at most 512 bytes, with a plugin and a connection.")
 		}
 		cover := detailsCover{Plugin: other.PluginID, Connection: other.Connection}
 		if cover == (detailsCover{Plugin: request.Target.PluginID, Connection: request.Target.Route.Connection}) {
-			return nil, invalidGraphHistory("The history is shared with other connections than the one that clears it.")
+			return nil, graphquery.Invalid("The history is shared with other connections than the one that clears it.")
 		}
 		shown = append(shown, cover)
 	}
 	slices.SortFunc(shown, compareCovers)
 	if len(slices.Compact(slices.Clone(shown))) != len(shown) {
-		return nil, invalidGraphHistory("Name each connection the history is shared with once.")
+		return nil, graphquery.Invalid("Name each connection the history is shared with once.")
 	}
 	return shown, nil
 }

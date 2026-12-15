@@ -73,7 +73,7 @@ describe('a neighbourhood as a scene', () => {
 
 describe('a resource that was not observed', () => {
   it('is drawn as last seen, with its connections, whatever else is true of it', () => {
-    const read = neighbourhood([CENTRE, LIVE, GONE], [edge(0, 1), edge(0, 2)], { partial: true, unobservedTotal: 1, unobserved: [{ environment: 'env', type: 'sprockets', scope: 'region=checkout' }] });
+    const read = neighbourhood([CENTRE, LIVE, GONE], [edge(0, 1), edge(0, 2)], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'sprockets', scope: 'region=checkout' }] });
     const scene = sceneOf(read, options());
     const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
     expect(by.w1?.state).toBe('present');
@@ -85,7 +85,7 @@ describe('a resource that was not observed', () => {
   });
 
   it('says when the centre itself is the one that was not observed', () => {
-    const scene = sceneOf(neighbourhood([CENTRE], [], { partial: true, unobservedTotal: 1, unobserved: [{ environment: 'env', type: 'widgets', scope: '' }] }), options());
+    const scene = sceneOf(neighbourhood([CENTRE], [], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'widgets', scope: '' }] }), options());
     expect(scene.centreUnobserved).toBe(true);
   });
 });
@@ -113,7 +113,7 @@ describe('a resource that only a relationship names', () => {
   });
 
   it('is not drawn as last seen when its population was not observed either: no state was ever read of it', () => {
-    const read = neighbourhood([CENTRE, REFERRED], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ environment: 'env', type: 'sprockets', scope: 'region=checkout' }] });
+    const read = neighbourhood([CENTRE, REFERRED], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ type: 'sprockets', scope: 'region=checkout' }] });
     expect(sceneOf(read, options()).nodes.find((candidate) => candidate.label === 's-named')?.state).toBe('unknown');
   });
 });

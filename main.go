@@ -29,6 +29,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -154,7 +155,7 @@ func boundServiceTypes() []any {
 		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
-		(*resource.GraphHistoryService)(nil),
+		(*resource.GraphQueryService)(nil),
 		(*resource.GraphHistoryAdminService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
@@ -697,9 +698,11 @@ func main() {
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
+	// Only a window the realm saw the host create is shown the session of an agent that made an action, in the snapshot it is answered with: a page of a browser, and a session of
+	// the audit gateway, are not. No event carries it: the emit below reaches every window and every socket, whichever subscription the change was built for.
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
 		app.Event.Emit(topic, change)
-	})
+	}, activity.WithHostWindows(resourceUIRealm))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open activity history: %v\n", err)
 		os.Exit(1)
@@ -737,10 +740,13 @@ func main() {
 	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
-	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
+	graphHistoryAdmission := resource.NewGraphHistoryAdmission(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary,
 		graphHistorySettings, graphIngest, log.Named("graph-history"))
-	graphHistory := resource.NewGraphHistoryService(graphHistoryAdmission, resource.WithAuthenticatedActionHistory(authenticatedWindows))
-	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, resource.NewGraphHistoryActivity(activityService),
+	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
+	graphHub := resource.NewGraphHub(graphHistoryBackend, graphHistoryAdmission)
+	graphQuery := resource.NewGraphQueryService(graphHistoryAdmission, graphHub, resource.WithAuthenticatedActionHistory(authenticatedWindows))
+	graphHistoryAdmin := resource.NewGraphHistoryAdminService(graphHistoryAdmission, graphHub, graphquery.NewPresence(graphHistoryBackend), graphHistoryBackend,
+		resource.NewGraphHistoryActivity(activityService),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)
@@ -1075,7 +1081,7 @@ func main() {
 		// controller settle action observations before graph history closes,
 		// and only the admin service closes it.
 		application.NewService(graphHistoryAdmin),
-		application.NewService(graphHistory),
+		application.NewService(graphQuery),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,

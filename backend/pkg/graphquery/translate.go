@@ -1,0 +1,105 @@
+package graphquery
+
+import (
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The translation from the history's terms to the caller's. It names every environment handle the history returns in the caller's terms, or fails the call:
+// no handle reaches a window.
+
+func (c *call) populationOf(population graphhistory.Population) (Population, error) {
+	connection, err := c.connectionOf(graphhistory.Ref{Environment: population.Environment, Type: population.Type, Scope: population.Scope, Name: ""})
+	if err != nil {
+		return Population{Connection: "", Type: "", Scope: ""}, err
+	}
+	return Population{Connection: connection, Type: population.Type, Scope: population.Scope}, nil
+}
+
+func (c *call) coverageOf(in graphhistory.Coverage) (Coverage, error) {
+	unobserved := make([]Population, len(in.Unobserved))
+	for i, population := range in.Unobserved {
+		located, err := c.populationOf(population)
+		if err != nil {
+			return Coverage{}, err
+		}
+		unobserved[i] = located
+	}
+	return Coverage{
+		Partial: in.Partial, Unobserved: unobserved, UnobservedTotal: in.UnobservedTotal,
+		HistoryStart: Instant(in.HistoryStart), BeforeHistoryStart: in.BeforeHistoryStart,
+	}, nil
+}
+
+func truncationOf(in graphhistory.Truncation) Truncation {
+	causes := make([]Cause, len(in.Causes))
+	for i, cause := range in.Causes {
+		causes[i] = Cause(cause)
+	}
+	return Truncation{Truncated: in.Truncated, Causes: causes}
+}
+
+// pageOf translates what every answer that pages says: the cursor, how far to trust it, which bound cut it and what it is complete up to. The cursor the history gave is
+// sealed for the caller and the request it continues, and is never shown as it came.
+func (c *call) pageOf(next string, coverage graphhistory.Coverage, truncation graphhistory.Truncation, settled graphhistory.Instant) (Page, error) {
+	var none Page
+	covered, err := c.coverageOf(coverage)
+	if err != nil {
+		return none, err
+	}
+	sealed, err := c.sealed(next)
+	if err != nil {
+		return none, err
+	}
+	return Page{Next: sealed, Coverage: covered, Truncation: truncationOf(truncation), Settled: settledOf(settled)}, nil
+}
+
+// edgeSense is the one place that reads the sense of what the history returns as an edge: a window reads the relationship in the sense it has, and never has to
+// guess which end an "owns" reads from. A sense the history does not define is its fault.
+func edgeSense(sense graphhistory.Sense) (Sense, bool) {
+	switch sense {
+	case graphhistory.SenseForward:
+		return SenseForward, true
+	case graphhistory.SenseInverse:
+		return SenseInverse, true
+	case graphhistory.SenseSymmetric:
+		return SenseSymmetric, true
+	}
+	return "", false
+}
+
+// edgeEnds returns the ends of a link in the order its relationship reads: an edge is stored on its holder, and one of the inverse sense reads from its target to
+// its holder, so its ends are swapped. One of the symmetric sense reads both ways and keeps the ends it was stored with.
+func edgeEnds[T any](sense Sense, held, target T) (T, T) {
+	if sense == SenseInverse {
+		return target, held
+	}
+	return held, target
+}
+
+// storedLink checks the sense of a link and that no key made it, which no read of the hub asks for: what the history returns as such is its fault.
+func storedLink(link *graphhistory.Link) (Sense, error) {
+	sense, valid := edgeSense(link.Sense)
+	if !valid || link.Via != nil {
+		return "", resourcev2.NewError("INTERNAL", "Graph history returned an edge that is not one a resource declared.")
+	}
+	return sense, nil
+}
+
+func versionsOf(in []graphhistory.Version) []Version {
+	versions := make([]Version, len(in))
+	for i := range in {
+		version := &in[i]
+		withheld := version.WithheldLabels
+		if withheld == nil {
+			withheld = []string{}
+		}
+		versions[i] = Version{
+			From: Instant(version.From), FromGap: Instant(version.FromGap), To: Instant(version.To), ToGap: Instant(version.ToGap),
+			Incarnation: version.Incarnation, Labels: version.Labels, WithheldLabels: withheld, Attributes: version.Attributes,
+			EndReason: EndReason(version.EndReason), SourceRevision: version.SourceRevision,
+			EventTime: Instant(version.EventTime), EndEventTime: Instant(version.EndEventTime),
+		}
+	}
+	return versions
+}

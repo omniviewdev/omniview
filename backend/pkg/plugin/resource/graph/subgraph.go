@@ -1,11 +1,6 @@
 package graph
 
-// maxSubgraphDepth caps how many hops GetSubgraph follows in each direction.
-const maxSubgraphDepth = 5
-
-// maxSubgraphNodes caps how many nodes GetSubgraph returns, so a busy Node or
-// Namespace-wide selector cannot produce an unreadable graph.
-const maxSubgraphNodes = 250
+import "github.com/omniviewdev/omniview/backend/pkg/graphquery"
 
 // SubgraphNode is a node in a Subgraph with its distance from the root:
 // negative upstream (resources pointing at the root, such as owners and
@@ -22,18 +17,20 @@ type Subgraph struct {
 	Root  GraphNode      `json:"root"`
 	Nodes []SubgraphNode `json:"nodes"`
 	Edges []GraphEdge    `json:"edges"`
-	// Truncated reports that maxSubgraphNodes was reached and some nodes and
-	// their edges were left out.
+	// Truncated reports that the most nodes a walk holds ([graphquery.MaxNeighbourhoodNodes]) was
+	// reached and some nodes and their edges were left out.
 	Truncated bool `json:"truncated"`
 }
 
 // GetSubgraph returns the resources around ref: up to upDepth hops against
 // edge direction and downDepth hops along it. Unlike GetDependencyTree it
 // keeps every edge between the nodes it reaches, so a Node shared by many
-// Pods is linked to each of them. Depths are capped at maxSubgraphDepth.
+// Pods is linked to each of them. Depths are capped at [graphquery.MaxNeighbourhoodDepth], and the nodes at
+// [graphquery.MaxNeighbourhoodNodes], so a busy Node or Namespace-wide selector
+// cannot produce an unreadable graph.
 func (g *RelationshipGraph) GetSubgraph(ref GraphNode, upDepth, downDepth int) *Subgraph {
-	upDepth = min(max(upDepth, 0), maxSubgraphDepth)
-	downDepth = min(max(downDepth, 0), maxSubgraphDepth)
+	upDepth = min(max(upDepth, 0), graphquery.MaxNeighbourhoodDepth)
+	downDepth = min(max(downDepth, 0), graphquery.MaxNeighbourhoodDepth)
 
 	g.mu.RLock()
 	defer g.mu.RUnlock()
@@ -80,7 +77,7 @@ func (g *RelationshipGraph) GetSubgraph(ref GraphNode, upDepth, downDepth int) *
 					}
 					otherKey := other.Key()
 					if !seen[otherKey] {
-						if len(sg.Nodes) >= maxSubgraphNodes {
+						if len(sg.Nodes) >= graphquery.MaxNeighbourhoodNodes {
 							sg.Truncated = true
 							continue
 						}

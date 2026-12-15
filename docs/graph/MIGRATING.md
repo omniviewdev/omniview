@@ -236,3 +236,67 @@ The action run journal (`action-runs.db`) is kept, since it is not part of the g
 `ActionRun.Recorded`, so when the history is opened a run without one takes `Recorded := Finished`, kept below the first stamp that the sink gives afterwards: its `Finished`,
 or the clock of the history at the moment of opening when that is earlier. The order of the stamps is then still the order of the commits, and a read of the runs of populations
 holds the runs that were kept in the order they finished, before every run recorded since.
+
+## The hub (PR 4 of the phase)
+
+The read half of `GraphHistoryService` is `GraphQueryService` (`backend/pkg/plugin/resource/graph_query_service.go`) over the hub `backend/pkg/graphquery`. The hub is the
+only package that reads the seam (`graphhistory.Reader`) for a window, an agent or a plugin, and every caller kind is admitted by one path before the reach is applied.
+There is no alias and no second reader: every caller moved.
+
+- Go: `GraphHistoryService` → `GraphQueryService`; `NewGraphHistoryService` → `NewGraphQueryService` + `NewGraphHub`; `GraphHistoryTarget` → `graphquery.Target`; the
+  `GraphHistory*Request` and result types → `graphquery.*Request` and the typed results; `invocation.TrustedUI` / `invocation.ExternalAgent` → `KindWindow` / `KindAgent`;
+  `NewGraphHistoryAdmission(validate, realm, boundary, settings, ingest, log)` takes no backend; `NewGraphHistoryAdminService(admission, hub, presence, store, activity)`,
+  where `presence` is `graphquery.NewPresence(reader)`, the host's own question of whether the history holds a type of an environment (it was `Hub.Holds`, a read with no
+  principal, and is handed to the admin service alone);
+  `WithAuthenticatedActionHistory` is an option of `GraphQueryService`. The operation names are `graphquery.<Method>`; the maintenance ones stay `graphhistory.<Method>`.
+- Runtime: `GraphHistoryClient` → `GraphQueryClient` (`@omniviewdev/runtime/api`) with the same functions (`Info`, `History`, `actionRuns`, `Neighbourhood`, `Find`,
+  `Changes`, `Coverage`, `Statement`, `Catalog`, `Subscribe`, `Unsubscribe`). `GraphHistoryPopulation.environment` is removed: a population is `{type, scope}` of the
+  connection that was asked about, and no environment handle reaches a window.
+- The statement envelope is version 2: `env` is replaced by `connection` in a node's `ref`, an edge's `src_ref` and `dst_ref` and in `meta.unobserved`. There is no reader of
+  version 1; a window rejects a version it does not know.
+- The names of the members of the envelope are exact. `encoding/json`, which the host decodes the envelope with, matches a name without regard to case (and by Unicode folding: a
+  long s is an s, the sign of the kelvin a k), and a window reads a name as written. An implementation of the seam writes every member that the host reads under the name this
+  package gives it, and `StatementResult.Validate` refuses an envelope whose object names a member twice, or names one that the host reads in another case (`"Graph"`, `"VALID_TO"`,
+  a second `"KIND"` in a `via`, an `"edges"` with a long s): `graphhistory.EnvelopeObject.MisspellsMember` is the one rule, and the hub's translation applies it to the objects it
+  reads. A name that the host does not read (`id`, `attrs`) may be spelt as the implementation likes, and the keys of a label stay data.
+- A cell of a row of a statement that holds the handle of the environment of the call says the connection, and one that holds the handle of any other environment that the hub knows
+  (the reach, the horizons and the usage that `Info` tells of) says the empty text, and the statement is answered: the hub never refuses a row for a handle, which would tell a window
+  that wrote a literal into its statement that it had guessed one. The hub cannot know a text that an expression builds from a handle, so the statement language must not give an
+  expression `env` as a string (`DECISIONS.md`, owned by G4).
+- A read of versions is bounded by `MaxHistoryVersions` of `backend/pkg/graphquery/limits.go`, which is 1000: the host's own bound was 500, so a read that asked for more than
+  500 versions now gets up to 1000.
+- A statement over a remote window stays denied; `GraphQueryService.ActionRuns` is allowed to a remote window as the list without the session labels and the parameter
+  hashes, and only an authenticated host window is shown the full runs.
+- What only the person's own window may do is decided by a marker and never by being a window: the realm marks the principal of a native window it saw the host create
+  (`WithNativeWindowCreation`), and only that realm says it: `(*WindowRealm).HostWindow(principal)`, through `invocation.HostWindows`. There is no `Principal.HostWindow()` and
+  no exported `ForHostWindow`: a realm made elsewhere with a creation hook marks windows of its own, which the realm a service stands on does not take. A browser page, a
+  session of the audit gateway and every window of a realm without that hook (the server build) never carry it. Every method of `GraphHistoryAdminService` requires it of the
+  realm of the admission, and `ActionRuns` shows a session label and a parameter hash only to such a window that the transport authenticated for the call
+  (`AuthenticatedWindows.CallerCurrent`). `AdmitCaller` no longer decides either. History maintenance is therefore not offered to a window of the server build.
+- The activity list shows the label of an agent session (`Actor.sessionLabel`) only to a window of that realm: `activity.NewService(root, emit, activity.WithHostWindows(realm))`,
+  and only in a reply to that window's own call (a snapshot, an attachment, a subscription, the record that a presentation control or a stop returns). No event carries it: an
+  event reaches every window and every socket whichever subscription it was built for, so the label of a session that began after a window read its snapshot shows in that window
+  once it reads the next one. `(*WindowRealm).HostWindow` says false once the window has closed, so that a principal that a service kept does not outlive its window.
+  A page of a browser and a session of the audit gateway read the records without the label (the kind of the actor is still shown), and so cannot join the identifier of a run
+  to the session that made it. For the same reason `GraphQueryService.ActionRuns` names a run for a caller that is not shown the whole of it by a keyed digest of its identifier
+  (`ActionRun.runID`), the same for the same run in every read of the process: a row key, and no record's identifier.
+- Every cursor a window is given is the hub's own: `graphquery` seals each cursor of the seam (AES-GCM, a key that is random for the process) for the caller, the read and the request
+  it continues, and opens each it is sent. A cursor that does not open, because it was forged, or is another caller's, another read's or another request's, is refused as
+  `INVALID_REQUEST`, in the same words, before the history is asked anything: a cursor that does not open costs no read of the seam, `Info` included, and no computation of the reach.
+  A cursor is no longer the seam's text, and holds no environment handle; `graphquery.MaxCursorBytes` is the longest sealed cursor, 2,939
+  bytes, where it was the seam's 2,176. A cursor of the seam is not a cursor of the hub: none survives a restart.
+- A read of the hub names the principal it is made for, and it must be the caller that admitted the call (`FORBIDDEN` otherwise): the reach is computed from the call, so the
+  two cannot differ. `Hub.Words` answers the end of a call with the bare error of the context.
+- The shared admission of the graph services admits the target of a call before it takes a slot, and holds each principal to the calls its kind may run at once of the
+  16 slots (a person's window 8, a plugin's UI or a plugin 4, an agent 2): the numbers of `backend/pkg/access` (`CallLimit`), which `access.Calls` counts. Each page of a browser is a
+  principal of its own, so the principals that are not the person's own, which are every one but the host and a window the host created itself, run `access.GuestPool` (8) of
+  the 16 together, and the person's windows always have the other half. `access.NewCalls(hosts)` takes the realm that says which windows the host created, and counts every
+  window as a guest for a nil one.
+- The agent's `related` tool still returns the content of the resources it names as it did, and is not changed by the hub: what it returns is for G7 / AC1.
+- The limits that the live graph, the settings, the request validation of the observation and the agent's tool held for themselves are the table of `graphquery/limits.go`:
+  `graph.MaxResultItems` → `graphquery.MaxRelated`; `maxSubgraphDepth`, `maxDependencyTreeDepth`, `maxGraphHistoryDepth` and the literal 5 → `graphquery.MaxNeighbourhoodDepth`;
+  `maxSubgraphNodes` → `graphquery.MaxNeighbourhoodNodes`; the tool's `Limit: 1000` → `graphquery.DefaultRelated`. The numbers are the same.
+- The Graph page has one switch of the removed resources, "Show removed resources", for what the canvas draws and what the finder finds (the finder asks the hub with
+  `includeRemoved` as the switch says, on by default). The finder's own "Include removed resources" switch, `GraphSnapshot.finder.includeRemoved`, `setFinderRemoved` and
+  the tab memory `finderRemoved` are gone. The card of a kind has no search of its own: the finder of the Explorer lists the resources of the kind that is chosen.
+- `graphhistorytest/bench_test.go` is `backend/pkg/graphquery/bench_test.go`. Each leaf of `BenchmarkGraphRead` has the leaves `seam` and `hub`, and there is a leaf `Info/seam`.

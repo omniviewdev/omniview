@@ -1,0 +1,45 @@
+{
+  "next": "",
+  "coverage": {
+    "partial": false,
+    "unobserved": [],
+    "unobservedTotal": 0,
+    "historyStart": "1700000000000001",
+    "beforeHistoryStart": false
+  },
+  "truncation": {
+    "truncated": false,
+    "causes": []
+  },
+  "settled": "1700000004000011",
+  "types": [
+    {
+      "name": "nodes",
+      "count": 1
+    },
+    {
+      "name": "pods",
+      "count": 2
+    },
+    {
+      "name": "replicasets",
+      "count": 1
+    }
+  ],
+  "relationships": [
+    {
+      "name": "owns",
+      "count": 2
+    },
+    {
+      "name": "runs_on",
+      "count": 2
+    }
+  ],
+  "labelKeys": [
+    {
+      "name": "rev",
+      "count": 4
+    }
+  ]
+}
