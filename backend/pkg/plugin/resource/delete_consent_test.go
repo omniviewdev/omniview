@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -19,16 +20,16 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-type deleteConsentPresenter func(context.Context, actions.Confirmation) (bool, error)
+type deleteConsentApprover func(context.Context, access.Confirmation) (bool, error)
 
-func (p deleteConsentPresenter) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
+func (p deleteConsentApprover) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	return p(ctx, req)
 }
 
 func allowTestDelete(t *testing.T, ctrl *controller) *hostactivity.Service {
 	t.Helper()
 	activity := newTestActionRecorder(t, ctrl)
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		return true, nil
 	})))
 	return activity
@@ -69,7 +70,7 @@ func testNativeDeleteRefusal(t *testing.T, brokerAvailable bool) {
 	code, outcome := "UNAVAILABLE", sdkaction.OutcomeFailed
 	if brokerAvailable {
 		code, outcome = "DECLINED", sdkaction.OutcomeDenied
-		ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 			return false, nil
 		})))
 	}
@@ -143,10 +144,10 @@ func waitForDeleteConsent[T any](t *testing.T, ch <-chan T) T {
 	}
 }
 
-func holdDeleteConsent(ctrl *controller) (<-chan actions.Confirmation, chan<- struct{}) {
-	presented := make(chan actions.Confirmation, 1)
+func holdDeleteConsent(ctrl *controller) (<-chan access.Confirmation, chan<- struct{}) {
+	presented := make(chan access.Confirmation, 1)
 	approve := make(chan struct{})
-	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(ctx context.Context, req actions.Confirmation) (bool, error) {
+	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(ctx context.Context, req access.Confirmation) (bool, error) {
 		select {
 		case presented <- req:
 		case <-ctx.Done():

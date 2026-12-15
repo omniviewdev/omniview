@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 const (
@@ -23,66 +23,32 @@ const (
 	confirmationTimedOut    = "timeout"
 )
 
-// Confirmation describes one host-admitted request awaiting user consent.
-type Confirmation struct {
-	ID             string `json:"id"`
-	MCPName        string `json:"mcpName"`
-	PluginID       string `json:"pluginID"`
-	PluginName     string `json:"pluginName"`
-	ConnectionID   string `json:"connectionID"`
-	ConnectionName string `json:"connectionName"`
-	// ArgumentsJSON stays text so JavaScript cannot round numbers before display.
-	ArgumentsJSON    string            `json:"argumentsJSON"`
-	RequestedAt      time.Time         `json:"requestedAt"`
-	Kind             string            `json:"kind"`
-	CredentialID     string            `json:"credentialID"`
-	SessionID        string            `json:"sessionID"`
-	InvocationID     string            `json:"invocationID"`
-	Target           invocation.Target `json:"target"`
-	PolicyRevision   uint64            `json:"policyRevision"`
-	CatalogRevision  uint64            `json:"catalogRevision"`
-	Stage            string            `json:"stage"` // group, exact, or settings
-	Title            string            `json:"title"`
-	Message          string            `json:"message"`
-	Label            string            `json:"label"`
-	Effect           string            `json:"effect"`
-	ProviderDeclared bool              `json:"providerDeclared"`
-	DescriptorDigest string            `json:"descriptorDigest"`
-	Generation       string            `json:"generation"`
-	Incarnation      string            `json:"incarnation"`
-}
-
-// Presenter synchronously requests a decision in a private consent surface.
-// It must stop presenting when ctx ends and must not return approval on error.
-type Presenter interface {
-	Present(context.Context, Confirmation) (bool, error)
-}
-
 // Broker serializes consent prompts and limits the number of queued requests.
 type Broker struct {
-	presenter  Presenter
+	approver   access.Approver
 	admitted   chan struct{}
 	presenting chan struct{}
 	tracer     trace.Tracer
 }
 
-// NewBroker creates a broker with the supplied private presenter.
-func NewBroker(p Presenter) *Broker {
+// NewBroker creates a broker that puts every question to approver, the consent window on the desktop. A nil approver, which is what a build
+// with no native surface has, fails closed.
+func NewBroker(approver access.Approver) *Broker {
 	return &Broker{
-		presenter:  p,
+		approver:   approver,
 		admitted:   make(chan struct{}, 1+confirmationQueueLimit),
 		presenting: make(chan struct{}, 1),
 		tracer:     resourceTracer(),
 	}
 }
 
-// Ask waits for consent. Its deadline includes time waiting for the presenter.
-// A full queue or an unavailable presenter fails closed.
-func (b *Broker) Ask(ctx context.Context, req Confirmation) (bool, string) {
+// Ask waits for consent. Its deadline includes time waiting for the approver.
+// A full queue or an unavailable approver fails closed.
+func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string) {
 	if ctx.Err() != nil {
 		return false, confirmationCancelled
 	}
-	if b == nil || b.presenter == nil {
+	if b == nil || b.approver == nil {
 		return false, confirmationUnavailable
 	}
 	req.RequestedAt = time.Now()
@@ -100,7 +66,7 @@ func (b *Broker) Ask(ctx context.Context, req Confirmation) (bool, string) {
 	return reason == confirmationApproved, reason
 }
 
-func (b *Broker) wait(ctx context.Context, req *Confirmation) string {
+func (b *Broker) wait(ctx context.Context, req *access.Confirmation) string {
 	presentCtx, cancel := context.WithDeadline(ctx, req.RequestedAt.Add(confirmationTimeout))
 	defer cancel()
 
@@ -114,8 +80,8 @@ func (b *Broker) wait(ctx context.Context, req *Confirmation) string {
 	reply := make(chan string, 1)
 	go func() {
 		reason := b.present(ctx, presentCtx, req)
-		// Hold the presentation slot until Present returns, even if Ask has
-		// already timed out. An uncooperative presenter cannot pile up workers.
+		// Hold the presentation slot until Approve returns, even if Ask has
+		// already timed out. An uncooperative approver cannot pile up workers.
 		<-b.admitted
 		<-b.presenting
 		reply <- reason
@@ -132,12 +98,12 @@ func (b *Broker) wait(ctx context.Context, req *Confirmation) string {
 	}
 }
 
-func (b *Broker) present(ctx, presentCtx context.Context, req *Confirmation) string {
+func (b *Broker) present(ctx, presentCtx context.Context, req *access.Confirmation) string {
 	if stop := confirmationStopReason(ctx, presentCtx); stop != "" {
 		return stop
 	}
 	req.ID = uuid.NewString()
-	approved, err := b.presenter.Present(presentCtx, *req)
+	approved, err := b.approver.Approve(presentCtx, *req)
 	if err != nil {
 		return confirmationUnavailable
 	}
@@ -153,7 +119,7 @@ func confirmationStopReason(ctx, presentCtx context.Context) string {
 	callerDeadline, hasCallerDeadline := ctx.Deadline()
 	now := time.Now()
 	// Check the caller directly: cancellation may not have reached the
-	// presenter yet. Check the clock before accepting a reply, too.
+	// approver yet. Check the clock before accepting a reply, too.
 	if ctx.Err() != nil || (hasCallerDeadline && !now.Before(callerDeadline)) {
 		return confirmationCancelled
 	}

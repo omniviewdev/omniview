@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -239,7 +240,7 @@ func TestRunHistoryRetryLinksFirstAttemptWithoutReplay(t *testing.T) {
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 	history := newTestRunHistory()
 	hub.SetRecorder(NewRecorder(newRecorderTestService(t), nil, history))
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return false, nil })))
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return false, nil })))
 	request := pipelineGuardRequest(fixture)
 	request.Input.Map = map[string]resourcev2.Value{"replicas": {Kind: "int64", Int: "1"}}
 	provider.replyErr = resourcev2.NewError("CONFLICT", "provider refused the request")
@@ -277,7 +278,7 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 	history := newTestRunHistory()
 	hub.SetRecorder(NewRecorder(newRecorderTestService(t), nil, history))
 	startsAtConsent := make(chan int, 2)
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		startsAtConsent <- len(history.starts)
 		return false, nil
 	})))
@@ -401,7 +402,7 @@ func TestRunHistoryReservesOutcomeBeforeActivityPublication(t *testing.T) {
 			request := pipelineGuardRequest(fixture)
 			request.ExpectedDescriptor = &fixture.list[0]
 			if actor == "agent" {
-				agentCtx, agent, beginErr := NewAgentRecorder(service, history).Begin(t.Context(), Confirmation{
+				agentCtx, agent, beginErr := NewAgentRecorder(service, history).Begin(t.Context(), access.Confirmation{
 					PluginID: pipelineGuardPlugin, SessionID: agentTestSession,
 				})
 				require.NoError(t, beginErr)
@@ -497,8 +498,8 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 	history := newTestRunHistory()
 	shared := WithRunParamsKey(history)
 	recorder := NewAgentRecorder(service, shared)
-	group := Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, ArgumentsJSON: `{"force":true}`, CredentialID: "credential"}
-	_, read, err := recorder.Begin(t.Context(), Confirmation{Effect: string(sdkaction.EffectRead)})
+	group := access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession, ArgumentsJSON: `{"force":true}`, CredentialID: "credential"}
+	_, read, err := recorder.Begin(t.Context(), access.Confirmation{Effect: string(sdkaction.EffectRead)})
 	require.NoError(t, err)
 	require.Nil(t, read)
 	_, unresolved, err := recorder.Begin(t.Context(), group)
@@ -510,7 +511,7 @@ func TestRunHistoryAgentBindsOnlyExactEvidenceOnReusedGroup(t *testing.T) {
 
 	ctx, run, err := recorder.Begin(t.Context(), group)
 	require.NoError(t, err)
-	ctx, exact, err := recorder.Begin(ctx, Confirmation{PluginID: pipelineGuardPlugin, Effect: string(sdkaction.EffectWrite)})
+	ctx, exact, err := recorder.Begin(ctx, access.Confirmation{PluginID: pipelineGuardPlugin, Effect: string(sdkaction.EffectWrite)})
 	require.NoError(t, err)
 	exact.BindEvidence(ctx, pipelineGuardPlugin, request)
 	start := receiveConsentTest(t, history.starts)
@@ -558,7 +559,7 @@ func TestRunHistoryAgentFinishDuringBindPreservesFirstOutcome(t *testing.T) {
 			ends <- outcome
 		}}
 	}))
-	ctx, run, err := recorder.Begin(t.Context(), Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession})
+	ctx, run, err := recorder.Begin(t.Context(), access.Confirmation{PluginID: pipelineGuardPlugin, SessionID: agentTestSession})
 	require.NoError(t, err)
 	bound := make(chan struct{})
 	go func() {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -57,8 +58,8 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 				ID: "inspect", Scope: tc.scope, Effect: sdkaction.EffectRead,
 				Confirmation: &sdkaction.Confirmation{Title: "Inspect", Message: "Inspect the selected scope?", Label: "Continue"},
 			}
-			presented := make(chan actions.Confirmation, 1)
-			ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(ctx context.Context, confirmation actions.Confirmation) (bool, error) {
+			presented := make(chan access.Confirmation, 1)
+			ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(ctx context.Context, confirmation access.Confirmation) (bool, error) {
 				select {
 				case presented <- confirmation:
 					return true, nil

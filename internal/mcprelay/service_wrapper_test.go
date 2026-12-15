@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -47,15 +47,15 @@ func testSettingsService(t testing.TB, relay *Relay) (*ServiceWrapper, context.C
 	return &ServiceWrapper{Relay: relay, Windows: windows}, ctx
 }
 
-type settingsPresenterFunc func(context.Context, actions.Confirmation) (bool, error)
+type settingsApproverFunc func(context.Context, access.Confirmation) (bool, error)
 
-func (f settingsPresenterFunc) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
+func (f settingsApproverFunc) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	return f(ctx, req)
 }
 
 // Settings approvals are independent of any agent approval a fixture presents.
-func withSettingsApproval(p actions.Presenter) actions.Presenter {
-	return settingsPresenterFunc(func(ctx context.Context, req actions.Confirmation) (bool, error) {
+func withSettingsApproval(p access.Approver) access.Approver {
+	return settingsApproverFunc(func(ctx context.Context, req access.Confirmation) (bool, error) {
 		if (req.Stage == "settings" && strings.HasPrefix(req.MCPName, settingsConfirmationPrefix)) ||
 			(req.Stage == "credential" && req.MCPName == settingsConfirmationPrefix+"copy-credential") {
 			return true, nil
@@ -63,7 +63,7 @@ func withSettingsApproval(p actions.Presenter) actions.Presenter {
 		if p == nil {
 			return false, nil
 		}
-		return p.Present(ctx, req)
+		return p.Approve(ctx, req)
 	})
 }
 

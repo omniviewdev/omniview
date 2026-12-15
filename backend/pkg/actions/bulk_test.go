@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -117,7 +118,7 @@ func stopBulkTestHub(hub *Hub) {
 }
 
 func (f bulkTestFixture) approve() {
-	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return true, nil })))
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 }
 
 func (f bulkTestFixture) childStates(parent string) map[string]string {
@@ -163,8 +164,8 @@ func TestBulkBoundsAndAtomicAdmission(t *testing.T) {
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
 			stream := count == 50
 			f := newBulkTestFixture(t, count, stream, nil)
-			confirmations := make(chan Confirmation, count+1)
-			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, request Confirmation) (bool, error) {
+			confirmations := make(chan access.Confirmation, count+1)
+			f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, request access.Confirmation) (bool, error) {
 				confirmations <- request
 				return true, nil
 			})))
@@ -249,7 +250,7 @@ func TestBulkRejectsDifferentPinsInputsAndDuplicateAddresses(t *testing.T) {
 
 func TestBulkDispatchKeepsExactApprovedInputAndInvocation(t *testing.T) {
 	f := newBulkTestFixture(t, 2, false, nil)
-	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		f.input.Requests[1].Reference.Address.ID = "substituted"
 		*f.input.Requests[1].Reference.Incarnation = "replacement"
 		f.input.Requests[0].Input.Map["replicas"] = resourcev2.Value{Kind: "uint64", Uint: "0"}
@@ -363,7 +364,7 @@ func TestBulkRechecksWholeSetBeforeCommit(t *testing.T) {
 		}
 		return nil
 	}))
-	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		revoked.Store(true)
 		return true, nil
 	})))
@@ -377,7 +378,7 @@ func TestBulkDoesNotDispatchChangedDescriptorAfterApproval(t *testing.T) {
 	for _, duringConsent := range []bool{true, false} {
 		t.Run(fmt.Sprintf("during-consent=%t", duringConsent), func(t *testing.T) {
 			f := newBulkTestFixture(t, 3, false, nil)
-			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+			f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 				if duringConsent {
 					f.catalog.list[0].Label = "New description of the effect"
 				}
@@ -410,7 +411,7 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	f := newBulkTestFixture(t, 3, false, nil)
 	history := newMutationHistoryProbe()
 	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
-	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return false, nil })))
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return false, nil })))
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
 	requirePipelineCode(t, err, "DECLINED")
 	require.Equal(t, string(sdkaction.OutcomeDenied), parent.Task.State)
@@ -434,7 +435,7 @@ func TestBulkConfirmationAndActivityKeepUsableTitle(t *testing.T) {
 			}
 			f.input.Requests[0].ExpectedDescriptor = new(descriptor.Clone())
 			title := make(chan string, 1)
-			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, request Confirmation) (bool, error) {
+			f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, request access.Confirmation) (bool, error) {
 				title <- request.Title
 				return true, nil
 			})))
@@ -470,7 +471,7 @@ func (f bulkTestFixture) start(ctx context.Context) <-chan bulkTestResult {
 func TestBulkCallerCancellationRevokesPendingConsent(t *testing.T) {
 	f := newBulkTestFixture(t, 3, false, nil)
 	presented := make(chan struct{})
-	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(ctx context.Context, _ Confirmation) (bool, error) {
+	f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
 		close(presented)
 		<-ctx.Done()
 		return true, ctx.Err()
@@ -641,7 +642,7 @@ func TestBulkUncooperativeRefreshCannotDelayShutdown(t *testing.T) {
 		t.Run(fmt.Sprintf("after-first-dispatch=%t", afterFirstDispatch), func(t *testing.T) {
 			f := newBulkTestFixture(t, 3, false, nil)
 			var blockRefresh atomic.Bool
-			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+			f.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 				blockRefresh.Store(!afterFirstDispatch)
 				return true, nil
 			})))

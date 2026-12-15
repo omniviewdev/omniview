@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -294,7 +295,7 @@ func TestAgentRecordSpansReportStoreFailureWithoutRepeatingFinish(t *testing.T) 
 	t.Cleanup(func() { require.NoError(t, service.Shutdown()) })
 	history := newTestRunHistory()
 	recorder := NewAgentRecorder(service, history)
-	req := Confirmation{
+	req := access.Confirmation{
 		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
 		ArgumentsJSON: `{"password":"private-consent-value"}`, CredentialID: "private-agent-credential",
 	}

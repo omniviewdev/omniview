@@ -12,15 +12,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-type pipelineConsentPresenter func(context.Context, Confirmation) (bool, error)
+type pipelineConsentApprover func(context.Context, access.Confirmation) (bool, error)
 
-func (p pipelineConsentPresenter) Present(ctx context.Context, req Confirmation) (bool, error) {
+func (p pipelineConsentApprover) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	return p(ctx, req)
 }
 
@@ -58,8 +59,8 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			requireActionConsent(fixture, lane.streaming, sdkaction.EffectDestructive)
 			hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
 			service := usePipelineGuardRecorder(t, hub)
-			presented := make(chan Confirmation, 4)
-			hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, req Confirmation) (bool, error) {
+			presented := make(chan access.Confirmation, 4)
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
 				presented <- req
 				return false, nil
 			})))
@@ -114,8 +115,8 @@ func TestHumanActionConsentShowsExactReferenceAndIncarnation(t *testing.T) {
 	fixture.list[0].Scope = sdkaction.ScopeInstance
 	fixture.list[0].ParamsSchema = nil
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
-	presented := make(chan Confirmation, 1)
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, req Confirmation) (bool, error) {
+	presented := make(chan access.Confirmation, 1)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, req access.Confirmation) (bool, error) {
 		presented <- req
 		return false, nil
 	})))
@@ -168,10 +169,10 @@ func TestReadConfirmationFailsClosedWithoutActivity(t *testing.T) {
 	require.Empty(t, service.Snapshot().Records)
 }
 
-func holdActionConsent(hub *Hub) (<-chan Confirmation, chan<- struct{}) {
-	presented := make(chan Confirmation, 1)
+func holdActionConsent(hub *Hub) (<-chan access.Confirmation, chan<- struct{}) {
+	presented := make(chan access.Confirmation, 1)
 	approve := make(chan struct{})
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(ctx context.Context, req Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, req access.Confirmation) (bool, error) {
 		select {
 		case presented <- req:
 		case <-ctx.Done():
@@ -492,7 +493,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	host.source.Provider = consentOperationIDProvider{pipelineGuardProvider: provider, operationIDs: ids}
 	hub.host = host
 	ctx := invocation.NewScope(invocation.KindAgent).Context(t.Context())
-	ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, Confirmation{
+	ctx, run, err := NewAgentRecorder(service, nil).Begin(ctx, access.Confirmation{
 		PluginID: pipelineGuardPlugin, ConnectionID: request.Route.Connection, Effect: string(sdkaction.EffectDestructive),
 		SessionID: "05095e14-58ed-47ae-8174-d13de64b69f2", Target: target,
 	})

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -57,7 +58,7 @@ func newWailsDeleteOriginFixture(t *testing.T) *wailsDeleteOriginFixture {
 	})
 	f := &wailsDeleteOriginFixture{prompt: make(chan struct{}, 1), decision: make(chan bool)}
 	hub.SetRecorder(NewRecorder(activity, nil, nil))
-	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(ctx context.Context, _ Confirmation) (bool, error) {
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(ctx context.Context, _ access.Confirmation) (bool, error) {
 		f.prompt <- struct{}{}
 		select {
 		case approved := <-f.decision:

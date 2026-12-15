@@ -190,6 +190,17 @@ Expect the native host to deny a confirmation-required call when the user declin
 
 Quiet reads stay with the caller and create no Activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. A **Retry** offered in Operations starts a new user request with current discovery, access checks, and any required confirmation. It is not an automatic replay. For an unknown outcome, the user must inspect provider state before deciding whether to submit another request.
 
+## Ask through one approver
+
+This changes host code, not plugins. The question that the consent window shows and the interface that answers it moved from the `actions` package to `backend/pkg/access`, which the graph already reads from. There is no alias.
+
+| Before | After |
+| --- | --- |
+| `actions.Confirmation` | `access.Confirmation`, the same members and the same JSON |
+| `actions.Presenter` and its `Present` method | `access.Approver` and its `Approve` method |
+
+`actions.NewBroker` takes an `access.Approver`, and `consent.NewPresenter` returns one: the consent window on the desktop, and nil in a build with no native surface, where every question is refused. Nothing about who is asked, for how long or in what order changed.
+
 ## Offer actions in the next shell
 
 Replace a duplicate TypeScript command only when the host catalog offers the operation on the intended surface. Use the admitted Go descriptor for the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation.

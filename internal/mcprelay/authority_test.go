@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -235,9 +236,9 @@ func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	a, cfg, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{"input":"immutable"}`))
 	require.NoError(t, err)
-	shown, release := make(chan actions.Confirmation, 1), make(chan struct{})
+	shown, release := make(chan access.Confirmation, 1), make(chan struct{})
 	defer close(release)
-	presenter := relayPresenterFunc(func(_ context.Context, req actions.Confirmation) (bool, error) {
+	presenter := relayApproverFunc(func(_ context.Context, req access.Confirmation) (bool, error) {
 		shown <- req
 		<-release
 		return true, nil
@@ -388,7 +389,7 @@ func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
 	a, _, tool, ctx := authorityFixture(t)
 	tool.ReadOnly = true
 	a.UpdateCatalog([]ToolInfo{tool})
-	presenter := relayPresenterFunc(func(context.Context, actions.Confirmation) (bool, error) { return true, nil })
+	presenter := relayApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })
 	nativeFailure := resourcev2.NewError("CONFLICT", "raw-secret-error")
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), tools: &fakeTools{callErr: nativeFailure}}
 	var events []AuditEvent
@@ -412,7 +413,7 @@ func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
 }
 
 func TestConsentRequiresReachableWindow(t *testing.T) {
-	unavailable := actions.NewBroker(relayPresenterFunc(func(context.Context, actions.Confirmation) (bool, error) {
+	unavailable := actions.NewBroker(relayApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
 		return true, errors.New("no workspace")
 	}))
 	for _, broker := range []*actions.Broker{nil, unavailable} {

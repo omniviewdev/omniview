@@ -15,7 +15,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
@@ -217,7 +217,7 @@ func clientSetupJSON(endpoint, token string) (string, error) {
 }
 
 func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
-	err := s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	err := s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		next.Enabled = enabled
 		if !enabled || before.Enabled {
 			return settingsWithoutConfirmation(nil)
@@ -241,7 +241,7 @@ func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
 }
 
 func (s *ServiceWrapper) SetPort(port int) error {
-	err := s.updateSettings(context.Background(), func(_ *Config, next *Config) (actions.Confirmation, error) {
+	err := s.updateSettings(context.Background(), func(_ *Config, next *Config) (access.Confirmation, error) {
 		next.Port = port
 		return settingsWithoutConfirmation(nil)
 	})
@@ -257,7 +257,7 @@ func (s *ServiceWrapper) RotateToken() error {
 	if err != nil {
 		return fmt.Errorf("generate token: %w", err)
 	}
-	err = s.updateSettings(context.Background(), func(_ *Config, next *Config) (actions.Confirmation, error) {
+	err = s.updateSettings(context.Background(), func(_ *Config, next *Config) (access.Confirmation, error) {
 		next.Token = string(token)
 		return settingsWithoutConfirmation(nil)
 	})
@@ -269,7 +269,7 @@ func (s *ServiceWrapper) RotateToken() error {
 }
 
 func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block bool) error {
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		next.BlockConnectionsByDefault = block
 		if block || !before.BlockConnectionsByDefault {
 			return settingsWithoutConfirmation(nil)
@@ -286,7 +286,7 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 	if pluginID == "" {
 		return errors.New("pluginID is required")
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if !enabled {
 			next.PluginEnabled[pluginID] = false
 			return settingsWithoutConfirmation(nil)
@@ -312,7 +312,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	if override.Confirm != nil {
 		override.Confirm = new(*override.Confirm)
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if err := next.SetToolOverride(scope, mcpName, override); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
@@ -334,7 +334,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 }
 
 func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name string) error {
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
@@ -356,7 +356,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 // SaveUserPreset stores the tools that are enabled in the global scope right
 // now under name and applies it.
 func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error {
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		enabled := make([]string, 0, len(s.Relay.catalog))
 		seen := map[string]bool{}
 		for _, tool := range s.Relay.catalog {
@@ -384,24 +384,24 @@ func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error 
 }
 
 func (s *ServiceWrapper) DeleteUserPreset(ctx context.Context, name string) error {
-	return s.updateSettings(ctx, func(_ *Config, next *Config) (actions.Confirmation, error) {
+	return s.updateSettings(ctx, func(_ *Config, next *Config) (access.Confirmation, error) {
 		return settingsWithoutConfirmation(next.DeleteUserPreset(name))
 	})
 }
 
-func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, connectionID, access string) error {
-	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
-		if err := next.SetConnectionAccess(pluginID, connectionID, access); err != nil {
+func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, connectionID, level string) error {
+	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if err := next.SetConnectionAccess(pluginID, connectionID, level); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
 		old := before.connectionPolicy(pluginID, connectionID).Access
-		grant := access == AccessAllowed && old != AccessAllowed
-		unblock := old == AccessBlocked && access == AccessInherit
+		grant := level == AccessAllowed && old != AccessAllowed
+		unblock := old == AccessBlocked && level == AccessInherit
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
 		scope := Scope{PluginID: pluginID, ConnectionID: connectionID}
-		details := map[string]string{settingsBeforeKey: accessLabel(old), settingsAfterKey: accessLabel(access)}
+		details := map[string]string{settingsBeforeKey: accessLabel(old), settingsAfterKey: accessLabel(level)}
 		return settingsConfirmation("connection-access", "Allow MCP connection access",
 			"Clients may use tools permitted by your relay policy on this connection.",
 			"Allow access", scope, details), nil

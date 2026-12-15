@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 )
 
 // The fake child speaks the child's pipe protocol without a window: the test
@@ -104,7 +104,7 @@ func askFor(t *testing.T, p *presenter, id string) (bool, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	return p.Present(ctx, actions.Confirmation{ID: id, ArgumentsJSON: testArguments})
+	return p.Approve(ctx, access.Confirmation{ID: id, ArgumentsJSON: testArguments})
 }
 
 func served(t *testing.T, dir string) map[string]servedFrame {
@@ -310,7 +310,7 @@ func TestCancellingAPromptRevokesItsChildAndRemovesItsProfile(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Present(ctx, actions.Confirmation{ID: "cancelled", ArgumentsJSON: testArguments})
+		_, err := p.Approve(ctx, access.Confirmation{ID: "cancelled", ArgumentsJSON: testArguments})
 		result <- err
 	}()
 	// The child holds the prompt now. Only the parent can end it.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -176,7 +177,7 @@ type batchConsentArguments struct {
 	Targets []batchConsentTarget   `json:"targets"`
 }
 
-func bulkConfirmation(group invocation.Target, stamp Stamp, digest string, requests []resourcev2.ActionRequest) (Confirmation, error) {
+func bulkConfirmation(group invocation.Target, stamp Stamp, digest string, requests []resourcev2.ActionRequest) (access.Confirmation, error) {
 	first := requests[0]
 	targets := make([]batchConsentTarget, len(requests))
 	for i, request := range requests {
@@ -184,7 +185,7 @@ func bulkConfirmation(group invocation.Target, stamp Stamp, digest string, reque
 	}
 	arguments, err := json.Marshal(batchConsentArguments{Route: first.Route, Input: first.Input, Targets: targets})
 	if err != nil {
-		return Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The batch arguments cannot be confirmed.")
+		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The batch arguments cannot be confirmed.")
 	}
 	descriptor := first.ExpectedDescriptor
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}

@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -332,7 +333,7 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 	recordActionSnapshot(child, snapshot)
 }
 
-func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (Confirmation, []resourcev2.ActionRequest, error) {
+func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (access.Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete"}
 	incarnation := first.Reference.Incarnation
@@ -350,10 +351,10 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
-		return Confirmation{}, nil, invalidDelete("Deletion arguments cannot be confirmed.")
+		return access.Confirmation{}, nil, invalidDelete("Deletion arguments cannot be confirmed.")
 	}
 	if err = resourcev2.ValidateJSON(encoded); err != nil {
-		return Confirmation{}, nil, err
+		return access.Confirmation{}, nil, err
 	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(encoded), plan.Revision, sdkaction.EffectDestructive, text, incarnation)
 	confirmation.Stage = "resource-delete"

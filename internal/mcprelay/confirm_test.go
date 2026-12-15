@@ -8,19 +8,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/internal/appstate"
 )
 
-type relayPresenterFunc func(context.Context, actions.Confirmation) (bool, error)
+type relayApproverFunc func(context.Context, access.Confirmation) (bool, error)
 
-func (f relayPresenterFunc) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
+func (f relayApproverFunc) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	return f(ctx, req)
 }
 
 type shownConsent struct {
-	request actions.Confirmation
+	request access.Confirmation
 	ctx     context.Context
 	decide  chan bool
 }
@@ -31,7 +31,7 @@ func newControlledConsent() *controlledConsent {
 	return &controlledConsent{shown: make(chan shownConsent, 8)}
 }
 
-func (p *controlledConsent) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
+func (p *controlledConsent) Approve(ctx context.Context, req access.Confirmation) (bool, error) {
 	shown := shownConsent{request: req, ctx: ctx, decide: make(chan bool, 1)}
 	select {
 	case p.shown <- shown:

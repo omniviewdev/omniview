@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -45,7 +45,7 @@ func (failure consentError) outcome() sdkaction.Outcome {
 
 // askConsent applies the private broker decision to this admission only. The
 // authority checks the current stage, lifetime and policy again on approval.
-func (r *Relay) askConsent(ctx context.Context, req actions.Confirmation, approve func(context.Context) error) error {
+func (r *Relay) askConsent(ctx context.Context, req access.Confirmation, approve func(context.Context) error) error {
 	r.authority.Record(ctx, "consent-requested")
 	approved, reason := r.broker.Ask(ctx, req)
 	if approved {
@@ -73,7 +73,7 @@ func consentEffect(tool ToolInfo) string {
 	}
 }
 
-func setConsentText(req *actions.Confirmation, tool ToolInfo) {
+func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	req.Title = tool.Title
 	if req.Title == "" {
 		req.Title = tool.MCPName
