@@ -68,21 +68,6 @@ export type GraphHistoryInfo = {
 /** How soon the history writes what the host reports: `live` as it changes, the default, or `economy`, holding changes and writing the last state of what changed, which is smaller and later. One setting for every connection. */
 export type GraphHistoryPromptness = 'live' | 'economy' | '';
 
-/** What a window asks the host to tell it of (`GraphQueryClient.Subscribe`): the changes of one connection's history, or, naming none, the recording and the record of every connection. */
-export type GraphHistorySubscribeRequest = {
-  /**
-   * The connection. Left out by a window that follows the recording and the record of every connection: a route is decoded as a route of the host, which has a connection, so `route: { connection: '' }` is refused as an invalid request before the call is made
-   * (see `GraphHistoryInfoRequest`).
-   */
-  readonly target?: GraphHistoryTarget;
-  /** The window reads the history of the connection, so it is told when what a read returns changed. Refused without a connection. */
-  readonly data: boolean;
-  /** The page load that asks: an identifier the page made when it loaded. The host lets go of the interests of a load together. */
-  readonly load: string;
-  /** The load this one took the place of, when the page knows it. */
-  readonly replaces: string;
-};
-
 /** What the host does with one type of a connection: it follows it, or it says why not. */
 export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope' | 'incomplete';
 
@@ -670,9 +655,15 @@ export type GraphWatchRoot = {
  */
 export type GraphWatchChanges = { readonly connections?: readonly GraphWatchConnection[]; readonly root?: GraphWatchRoot };
 
-/** What a window asks the host to tell it of (`GraphQueryClient.Watch`). */
+/** The connection whose recording and record a watch follows. Naming none (both empty) follows every connection the window may read, as the Settings pages do: it never carries data. */
+export type GraphWatchState = { readonly pluginID: string; readonly connection: string };
+
+/** What a window asks the host to tell it of (`GraphQueryClient.Watch`): the changes part, the state part, or both. */
 export type GraphWatchRequest = {
-  readonly changes: GraphWatchChanges;
+  /** What the window follows of the graph. Left out by a window that follows the state alone. */
+  readonly changes?: GraphWatchChanges;
+  /** What the window follows of the history of a connection: whether it records and what the host's record says of it. */
+  readonly state?: GraphWatchState;
   /** The page load that asks: an identifier the page made when it loaded, which every watch of the page carries. The host lets go of the watches of a load together. Required. */
   readonly load: string;
   /** The load this one took the place of, when the page knows it. */

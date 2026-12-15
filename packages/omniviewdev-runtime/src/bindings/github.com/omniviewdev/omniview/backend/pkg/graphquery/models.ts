@@ -3163,6 +3163,35 @@ export class WatchRoot {
 }
 
 /**
+ * WatchState names the connection whose recording and record a watch follows. A state that names none follows every connection the caller may read, which the Settings pages
+ * do: it never carries data.
+ */
+export class WatchState {
+    "pluginID": string;
+    "connection": string;
+
+    /** Creates a new WatchState instance. */
+    constructor($$source: Partial<WatchState> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchState {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WatchState($$parsedSource as Partial<WatchState>);
+    }
+}
+
+/**
  * WatchedConnection names a connection of the caller, in the caller's terms.
  */
 export class WatchedConnection {

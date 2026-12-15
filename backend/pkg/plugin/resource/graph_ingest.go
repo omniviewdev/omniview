@@ -66,9 +66,6 @@ type GraphIngest struct {
 	details *GraphHistoryDetailsRecord
 	// noRoom is set while the history is stopped for want of disk: the service lets it record again once it has freed some.
 	noRoom atomic.Bool
-	// signals raises the signal that tells the windows that the history changed (graph_history_signals.go), and keeps the interests of the
-	// windows that asked for it.
-	signals *graphHistorySignals
 	// watches joins the ingest to the hub's registry of watches (graph_watch_feed.go): nil until the hub is built over the ingest.
 	watches atomic.Pointer[graphWatchFeed]
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
@@ -128,11 +125,6 @@ func newGraphIngest(ctrl *controller, sink graphIngestSink, settings GraphHistor
 	ingest.ending = make(map[*ingestConnection]struct{})
 	ingest.connectionLists = make(map[string]struct{})
 	ingest.removedPlugins = make(map[string]struct{})
-	ingest.signals = newGraphHistorySignals(ingest, clock, func(payload GraphHistoryChangedPayload) {
-		if ctrl != nil && ctrl.emitter != nil {
-			ctrl.emitter.Emit(EventGraphHistoryChanged, payload)
-		}
-	})
 	sink.SetEventHandler(ingest.onSinkEvent)
 	ingest.applyPromptness()
 	return ingest
@@ -146,7 +138,7 @@ func (g *GraphIngest) applyPromptness() {
 	switch {
 	case err == nil:
 		if previous := g.promptness.Swap(&level); previous == nil || *previous != level {
-			g.signals.infoChanged()
+			g.infoChanged()
 		}
 	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
 	default:
@@ -392,7 +384,6 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	g.mu.Unlock()
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
-	g.signals.stop()
 	g.closeWatches()
 	done := make(chan struct{})
 	go func() {
@@ -420,7 +411,7 @@ func (g *GraphIngest) fail(err error) {
 		g.log.Errorw(context.Background(), "graph history stopped recording", "errorClass", telemetryutil.ErrorClass(err))
 	}
 	// What Info says of every connection changes: the history is not available. The windows are told before the work of the ingest ends.
-	g.signals.infoChanged()
+	g.infoChanged()
 	g.cancel()
 }
 
@@ -456,7 +447,6 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		g.log.Warnw(context.Background(), "graph history is stopped for want of disk space", "errorClass", telemetryutil.ErrorClass(event.Err))
 		g.stateChanged()
 	case graphhistory.EventCommitted:
-		g.signals.committed(event.Populations, event.Overflow)
 		g.watchCommitted(event)
 	}
 }

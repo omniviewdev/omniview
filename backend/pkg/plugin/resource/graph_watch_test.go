@@ -160,6 +160,10 @@ type watchHostRig struct {
 	quiet    graphhistory.Environment
 	// changes counts the changes of the pod of each connection.
 	changes map[string]int
+	// details is the host's record of what the person decided about older details, which the state of a connection says part of.
+	details *GraphHistoryDetailsRecord
+	// flushes counts the settles of a test, which each take a watch of a connection of its own.
+	flushes int
 }
 
 // newWatchHostRig records the connections busy and quiet, one pod each, and builds the hub over the history. The second window may not read the connection busy: the boundary refuses
@@ -177,6 +181,8 @@ func newWatchHostRig(t *testing.T) *watchHostRig {
 		changes: make(map[string]int),
 	}
 	rig.settings.maxSize.Store(int64(1) << 30)
+	rig.details = NewGraphHistoryDetailsRecord(nil, logging.NewNop())
+	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
 	for _, connection := range []string{"busy", "quiet"} {
 		rig.ingest.connectionReady("p1", connection)
 	}
@@ -259,7 +265,7 @@ func (r *watchHostRig) changePod(t *testing.T, connection string, environment gr
 
 func watchOf(connection string, load string) GraphWatchRequest {
 	return GraphWatchRequest{
-		Changes: graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: connection, Types: nil}}, Root: nil}, Load: load, Replaces: "", Cursor: "",
+		Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: connection, Types: nil}}, Root: nil}, Load: load, Replaces: "", Cursor: "",
 	}
 }
 
@@ -390,7 +396,7 @@ func TestGraphWatchBoundsBeforeTargetAdmission(t *testing.T) {
 	for i := range connections {
 		connections[i] = graphquery.WatchConnection{PluginID: "p1", Connection: "denied"}
 	}
-	request := GraphWatchRequest{Changes: graphquery.WatchChanges{Connections: connections}, Load: "load"}
+	request := GraphWatchRequest{Changes: &graphquery.WatchChanges{Connections: connections}, Load: "load"}
 	ctx := t.Context()
 	outsider := newHistoryFixture(t, fixtureOptions{realm: invocation.NewScope(invocation.KindHost)})
 	_, err := outsider.service.Watch(ctx, request)
@@ -446,7 +452,7 @@ func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
 func TestGraphWatchEveryFiltersBoundary(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newWatchHostRig(t)
-		all := GraphWatchRequest{Load: "all"}
+		all := GraphWatchRequest{Changes: &graphquery.WatchChanges{Connections: nil, Root: nil}, Load: "all"}
 		_, err := rig.a.service.Watch(rig.a.ctx, all)
 		require.NoError(t, err)
 		watched, err := rig.b.service.Watch(rig.b.ctx, all)
@@ -460,7 +466,7 @@ func TestGraphWatchEveryFiltersBoundary(t *testing.T) {
 		assert.Empty(t, delta.Nodes)
 		assert.Equal(t, []graphquery.Skipped{{Plugin: "p1", Connection: "busy", Reason: graphquery.SkipNotPermitted}}, delta.Coverage.Skipped)
 
-		rig.ingest.watchReachChanged(ingestConnectionKey{pluginID: "p1", connection: "busy"})
+		rig.ingest.stateChangedOf(ingestConnectionKey{pluginID: "p1", connection: "busy"})
 		synctest.Wait()
 		rig.clock.advance(graphquery.WatchInterval)
 		rig.changePod(t, "busy", rig.busy)
@@ -490,7 +496,7 @@ func TestGraphWatchChargesCallPlaces(t *testing.T) {
 				occupied, limit = invocation.NewScope(invocation.KindWindow).Principal(), access.GuestPool
 			}
 			service := fixture.service
-			request := GraphWatchRequest{Load: "load"}
+			request := GraphWatchRequest{Changes: &graphquery.WatchChanges{Connections: nil, Root: nil}, Load: "load"}
 			held, err := service.Watch(ctx, request)
 			require.NoError(t, err)
 			for range limit {
@@ -552,7 +558,7 @@ func TestGraphWatchAWindowThatMayNotReadAConnectionIsRefusedItAndIsToldNothingOf
 	require.Error(t, err)
 	assert.Equal(t, "FORBIDDEN", codeOf(t, err), "the policy of the host refuses the window the connection before a watch is held")
 	_, err = rig.b.service.Watch(rig.b.ctx, GraphWatchRequest{
-		Changes: graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: "quiet", Types: nil}, {PluginID: "p1", Connection: "busy", Types: nil}}, Root: nil},
+		Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: "p1", Connection: "quiet", Types: nil}, {PluginID: "p1", Connection: "busy", Types: nil}}, Root: nil},
 		Load:    "load-b", Replaces: "", Cursor: "",
 	})
 	require.Error(t, err)
@@ -614,7 +620,7 @@ func TestGraphWatchBeforeObservationAndUnwatchWithoutASlot(t *testing.T) {
 	require.NoError(t, fixture.service.Unwatch(ctx, watched.Token), "and it can let go of what it asked")
 	assert.Len(t, fixture.service.slots, cap(fixture.service.slots))
 
-	_, err = fixture.service.Watch(ctx, GraphWatchRequest{Changes: graphquery.WatchChanges{Connections: nil, Root: nil}, Load: "", Replaces: "", Cursor: ""})
+	_, err = fixture.service.Watch(ctx, GraphWatchRequest{Changes: &graphquery.WatchChanges{Connections: nil, Root: nil}, Load: "", Replaces: "", Cursor: ""})
 	require.Error(t, err)
 	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err), "a watch of a window names the page load that takes it")
 }

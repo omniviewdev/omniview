@@ -737,6 +737,37 @@ func TestWatchStateIsToldToTheWatchesThatFollowTheConnectionAndToEveryWatchOfEve
 	assert.Equal(t, []Nudge{{Token: scoped.Token, Record: true}}, rig.log.of(scoped.Token), "a watch of every connection is told of the ones its caller may read, and of no other")
 }
 
+func TestWatchStateInterestSaysWhichConnectionsAWatchFollowsAndNothingWhenNoneDoes(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	assert.False(t, rig.hub.StateWatched())
+	assert.False(t, rig.hub.StateFollowed(rigPlugin, rigConnection), "no watch follows anything")
+	assert.Equal(t, StateInterest{All: false, Connections: nil}, rig.hub.StateInterest())
+
+	changes := rig.watchConnection(window, ctx, "load")
+	assert.False(t, rig.hub.StateWatched(), "a watch of changes follows no state")
+
+	own, err := rig.hub.Watch(ctx, window, WatchRequest{
+		Changes: nil, State: &WatchState{PluginID: rigPlugin, Connection: rigConnection}, Notify: true, Load: "a", Replaces: "", Cursor: "",
+	}, DetailTrimmed)
+	require.NoError(t, err)
+	assert.True(t, rig.hub.StateWatched())
+	assert.True(t, rig.hub.StateFollowed(rigPlugin, rigConnection))
+	assert.False(t, rig.hub.StateFollowed(rigOther, rigOtherConn), "a connection that no watch names is not followed")
+	assert.Equal(t, StateInterest{All: false, Connections: []WatchedConnection{{Plugin: rigPlugin, Connection: rigConnection}}}, rig.hub.StateInterest())
+
+	every, err := rig.hub.Watch(ctx, window, WatchRequest{Changes: nil, State: &WatchState{PluginID: "", Connection: ""}, Notify: true, Load: "b", Replaces: "", Cursor: ""}, DetailTrimmed)
+	require.NoError(t, err)
+	assert.True(t, rig.hub.StateFollowed(rigOther, rigOtherConn), "a watch of every connection follows each")
+	assert.True(t, rig.hub.StateInterest().All)
+
+	require.NoError(t, rig.hub.Unwatch(ctx, window, every.Token))
+	require.NoError(t, rig.hub.Unwatch(ctx, window, own.Token))
+	assert.False(t, rig.hub.StateWatched(), "once the last watch of state is let go nothing follows it")
+	assert.Equal(t, StateInterest{All: false, Connections: nil}, rig.hub.StateInterest())
+	_ = changes
+}
+
 func TestWatchDeltasAreNeverBuiltFromWhatTheCallerMayNotRead(t *testing.T) {
 	deltas := make([]Delta, 2)
 	for i := range deltas {

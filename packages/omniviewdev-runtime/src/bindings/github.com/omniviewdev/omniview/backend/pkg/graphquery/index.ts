@@ -64,6 +64,7 @@ export {
     WatchChanges,
     WatchConnection,
     WatchRoot,
+    WatchState,
     WatchedConnection
 } from "./models.js";
 

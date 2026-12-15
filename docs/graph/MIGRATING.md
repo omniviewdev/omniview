@@ -509,3 +509,36 @@ fails until it implements the members below.
 ### For a window
 
 - `graphquery.Origin` gains `live`, and `graphquery.Coverage` gains the optional `unread` (`graphquery.Unread`, `graphquery.UnreadReason`). Run `task bindings`.
+
+## Watches replace the history signal (G6)
+
+One registry in `backend/pkg/graphquery` decides that something a window follows moved, for a window, the host's checks and an agent alike. The window is told by one data-less event and reads
+the delta with a call. No alias is left: every caller moved.
+
+### Removed
+
+- The event `resource/graph-history/changed`, its payload `GraphHistoryChangedPayload` and `EventGraphHistoryChanged`, and the runtime's `GRAPH_HISTORY_CHANGED` (generated `ResourceGraphHistoryChanged`).
+  They are `resource/graph-watch/changed`, `graphquery.Nudge` (`EventGraphWatchChanged`) and `GRAPH_WATCH_CHANGED`. The nudge carries a token, the flags `data`, `recording` and `record`,
+  and `ended` when the watch no longer exists (`room`, `retired`). It names no plugin and no connection, and never an instant, a count, a resource or a population. A native window is told through
+  its own; the page of a browser is told by one bare event for every interval, and reads every watch it holds.
+- `GraphQueryService.Subscribe`, `Unsubscribe` and `GraphHistorySubscribeRequest`. They are `Watch`, `Unwatch` and `GraphWatchRequest{changes?, state?, load, replaces, cursor}`, and `WatchNext(token,
+  cursor)` reads what changed. A page that follows a connection takes `state: {pluginID, connection}`, with `changes: {connections: [{pluginID, connection}]}` when it reads the data; the Settings pages take
+  `state: {pluginID: "", connection: ""}` alone, which follows every connection's recording and record and never carries data. A watch of state alone takes no slot.
+- The aggregate `lost` list of the old payload, with its word `*` for more than a payload names. Each watch that the host lets go of for room is told by an `ended` nudge of its own, and an owner holds at
+  most 64.
+- The host's pump of signals and its interest registry (`graph_history_signals.go`, `graph_history_changes.go`). What a window may follow is the registry's: the reach of the caller at every read, one entry
+  for every window that follows the same thing. The digest comparison that finds the `recording` and `record` flags is `graph_watch_state.go`, and tells the registry through `Upkeep.StateChanged`.
+
+### For a window
+
+- The follower keeps its exported names (`graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`) and the three flags, so `ctx.history.onChange` and `onLive` do not
+  move. `GraphHistoryFollowerStats.interests` is `watches`, and `GraphHistoryFollowerDeps` takes `watch`, `unwatch`, `next` and `listen` in place of `subscribe` and `unsubscribe`.
+- A page that is shown again, or whose events connection came back, reads its watches with `WatchNext` from the cursor the follower holds and is told only if the delta says something changed or says a reset.
+  It used to be told everything, once. A watch that the host does not know is taken again, and its pages are told everything when it is granted. The window no longer takes its watches again when the events
+  connection comes back.
+- What a window is told is no more than before. The regression table in `graph_watch_delivery_test.go` is what the old signal told each kind of interest for each cause, read from the code before it was removed.
+  A window that follows every connection's state is told of every connection's recording and record, as an interest with no target was; the page of a browser is told less (one event with nothing in it).
+
+### For the host's proof overlay
+
+- `graphHistorySignals`, `GraphHistoryChangedPayload` and `EventGraphHistoryChanged` are gone. The registry is `graphquery.Hub.Watch`, and the host's feed of the state is `graphWatchState`.

@@ -1,31 +1,59 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEventsReconnect, type EventsLink, type EventsReconnect } from '../../eventsReconnect';
 import { createGraphHistoryFollower, type GraphHistoryFollowed, type GraphHistoryFollower, type GraphHistoryFollowerDeps, type GraphHistoryFollowOptions, type GraphHistorySignal } from './graph-history-changes';
-import type { GraphHistorySubscribeRequest } from './graph-history';
+import type { GraphWatchDelta, GraphWatchRequest } from './graph-history';
 
-// The window's follower of the host's signal, over a stand-in for the host, the page and the events connection. The host grants an interest for each `subscribe` until it is let go; the page's events are told by `told`; a turn of the event loop is `turn`, and
-// time is what `later` lets pass: the wait before an ask that was refused is made again.
+// The window's follower of the host's nudge, over a stand-in for the host, the page and the events connection. The host grants a watch for each `watch` until it is let go; the nudges are told by `told`; a turn of the event loop is `turn`, and time is what
+// `later` lets pass: the wait before an ask that was refused is made again. What a read of a watch (`WatchNext`) says is what the test gave `says`: nothing, until it does.
 
 const NORTH = { pluginID: 'acme', connectionID: 'north' };
 const SOUTH = { pluginID: 'acme', connectionID: 'south' };
 
 const settle = async (): Promise<void> => {
-  for (let step = 0; step < 6; step++) {
+  for (let step = 0; step < 16; step++) {
     await Promise.resolve();
   }
 };
 
 type Wait = { readonly task: () => void; readonly milliseconds: number; cancelled: boolean; ran: boolean };
 
+/** What a read of a watch says when nothing changed: a cursor, no change, no reset and no state. */
+const quiet = (cursor = 'cursor'): GraphWatchDelta =>
+  ({
+    cursor,
+    more: false,
+    coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
+    truncation: { truncated: false, causes: [] },
+    nodes: [],
+    edges: [],
+    keys: [],
+    runs: [],
+    state: { recording: false, record: false },
+  }) as unknown as GraphWatchDelta;
+
+/** What a read says when something changed: the flags of the state, a change of what the watch follows, or a reset. */
+const changed = (what: { readonly nodes?: number; readonly recording?: boolean; readonly record?: boolean; readonly reset?: boolean; readonly cursor?: string } = {}): GraphWatchDelta => {
+  const base = quiet(what.cursor ?? 'cursor-after');
+  return {
+    ...base,
+    nodes: Array.from({ length: what.nodes ?? 0 }, () => ({}) as unknown as GraphWatchDelta['nodes'][number]),
+    state: { recording: what.recording ?? false, record: what.record ?? false },
+    ...(what.reset === true ? { reset: { cause: 'reach', connections: [] } as GraphWatchDelta['reset'] } : {}),
+  } as GraphWatchDelta;
+};
+
 function rig(options: { readonly native?: boolean; readonly load?: string; readonly refuse?: boolean; readonly events?: EventsReconnect } = {}) {
-  const granted = new Map<string, GraphHistorySubscribeRequest>();
-  const asked: GraphHistorySubscribeRequest[] = [];
+  const granted = new Map<string, GraphWatchRequest>();
+  const asked: GraphWatchRequest[] = [];
   const released: string[] = [];
+  const reads: Array<{ readonly token: string; readonly cursor: string }> = [];
   const reported: unknown[] = [];
   let turnsRefused = false;
   let documentBroken = false;
   let counter = 0;
   let refuse = options.refuse ?? false;
+  let says: (token: string) => GraphWatchDelta | undefined = () => quiet();
+  let readsRefused = false;
   let handler: ((payload: unknown) => void) | undefined;
   let listening = 0;
   const document = { visibilityState: 'visible' as 'visible' | 'hidden', listeners: new Map<string, Set<() => void>>() };
@@ -46,20 +74,28 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     },
   });
   const deps = {
-    subscribe: async (request: GraphHistorySubscribeRequest) => {
+    watch: async (request: GraphWatchRequest) => {
       asked.push(request);
       if (refuse) {
         throw new Error('refused');
       }
 
       counter += 1;
-      const id = `interest-${String(counter)}`;
-      granted.set(id, request);
-      return id;
+      const token = `watch-${String(counter)}`;
+      granted.set(token, request);
+      return { token, cursor: `cursor-${String(counter)}` };
     },
-    unsubscribe: async (id: string) => {
-      released.push(id);
-      granted.delete(id);
+    unwatch: async (token: string) => {
+      released.push(token);
+      granted.delete(token);
+    },
+    next: async (token: string, cursor: string) => {
+      reads.push({ token, cursor });
+      if (readsRefused) {
+        throw new Error('the read was refused');
+      }
+
+      return says(token);
     },
     listen: (next: (payload: unknown) => void) => {
       listening += 1;
@@ -125,13 +161,22 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     follower,
     granted,
     asked,
-    /** What the page let go of at the host, in order: an interest the host let go of itself is none of them. */
+    /** What the page let go of at the host, in order: a watch the host let go of itself is none of them. */
     released,
+    /** What the follower read of the host, in order. */
+    reads,
     /** What the follower said through its report, in order. */
     reported,
     /** What the host's event comes to, with the name of the window that emitted it when it was not the host. */
     told: (payload: unknown, sender?: string): void => {
       handler?.(sender === undefined ? { data: payload } : { data: payload, sender });
+    },
+    /** What a read of the watch with this token says, from now on. */
+    says: (next: (token: string) => GraphWatchDelta | undefined): void => {
+      says = next;
+    },
+    refuseReads: (value: boolean): void => {
+      readsRefused = value;
     },
     /** The turns of the event loop that were asked for, run. */
     turn: (): void => {
@@ -192,10 +237,14 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
   };
 }
 
-const signal = (flags: Partial<{ data: boolean; recording: boolean; record: boolean }>, followed = NORTH): Record<string, unknown> => ({ ...followed, data: false, recording: false, record: false, ...flags });
+/** What the host tells a native window of a watch: its token and the flags of what it has to read. */
+const nudge = (flags: Partial<{ data: boolean; recording: boolean; record: boolean }>, token = 'watch-1'): Record<string, unknown> => ({ token, ...flags });
 
-/** The host's word that it let go of interests, which names no connection and says nothing changed. */
-const lost = (...interests: string[]): Record<string, unknown> => ({ pluginID: '', connectionID: '', data: false, recording: false, record: false, lost: interests });
+/** What the host tells a window of a watch it let go of, for room. */
+const ended = (token: string): Record<string, unknown> => ({ token, ended: 'room' });
+
+/** What reaches every page of a browser: a nudge with nothing in it. */
+const BARE = {};
 
 const EVERYTHING = { data: true, recording: true, record: true };
 
@@ -206,7 +255,7 @@ const heard = (): { readonly listener: (change: GraphHistorySignal) => void; rea
 
 type Following = { readonly follower: GraphHistoryFollower; readonly turn: () => void };
 
-/** Follows a connection, waits for the host to grant the interest and takes the catch-up that comes with it: what the page is told from here on is what it is told after. */
+/** Follows a connection, waits for the host to grant the watch and takes the catch-up that comes with it: what the page is told from here on is what it is told after. */
 async function follow(host: Following, target: GraphHistoryFollowed | undefined, options?: GraphHistoryFollowOptions) {
   const page = heard();
   const stop = host.follower.onChange(target, page.listener, options);
@@ -216,18 +265,19 @@ async function follow(host: Following, target: GraphHistoryFollowed | undefined,
   return { page, stop };
 }
 
-describe('the interests a window takes at the host', () => {
+describe('the watches a window takes at the host', () => {
   it('takes one for a connection however many pages follow it, one with data when a page reads, and lets go with the last page', async () => {
     const host = rig();
     const first = host.follower.onChange(NORTH, () => undefined);
     const second = host.follower.onChange(NORTH, () => undefined);
     await settle();
-    expect([...host.granted.values()].map(({ data }) => data)).toEqual([false]);
-    expect(host.asked[0]).toEqual({ target: { pluginID: 'acme', route: { connection: 'north' } }, data: false, load: 'load-1', replaces: '' });
+    expect([...host.granted.values()].map((request) => request.changes !== undefined)).toEqual([false]);
+    expect(host.asked[0]).toEqual({ state: { pluginID: 'acme', connection: 'north' }, load: 'load-1', replaces: '' });
 
     const reading = host.follower.onChange(NORTH, () => undefined, { data: true });
     await settle();
-    expect([...host.granted.values()].map(({ data }) => data), 'the interest that reads replaces the one that does not').toEqual([true]);
+    expect([...host.granted.values()].map((request) => request.changes?.connections), 'the watch that reads replaces the one that does not').toEqual([[{ pluginID: 'acme', connection: 'north' }]]);
+    expect(host.released).toEqual(['watch-1']);
 
     first();
     second();
@@ -243,12 +293,12 @@ describe('the interests a window takes at the host', () => {
     const stop = host.follower.onChange(undefined, () => undefined, { data: true });
     await settle();
     const [request] = [...host.granted.values()];
-    expect(request, 'the request names no connection, and so has no target at all').toEqual({ data: false, load: 'load-1', replaces: '' });
-    expect(JSON.stringify(request), 'a route is decoded as a route of the host, which has a connection: an empty one is refused before the call is made').not.toContain('route');
+    expect(request, 'the request names no connection and no changes').toEqual({ state: { pluginID: '', connection: '' }, load: 'load-1', replaces: '' });
+    expect(JSON.stringify(request), 'there is no part that reads data').not.toContain('changes');
     stop();
   });
 
-  it('lets go of an interest that the host grants after the page stopped', async () => {
+  it('lets go of a watch that the host grants after the page stopped', async () => {
     const host = rig();
     const stop = host.follower.onChange(NORTH, () => undefined);
     stop();
@@ -268,11 +318,11 @@ describe('the interests a window takes at the host', () => {
 
     await settle();
     expect(host.granted.size).toBe(0);
-    expect(host.follower.stats()).toEqual({ listeners: 0, interests: 0, attached: false });
+    expect(host.follower.stats()).toEqual({ listeners: 0, watches: 0, attached: false });
     expect(host.holds()).toEqual({ events: 0, document: 0, page: 0, reconnects: 0, transport: 0 });
     expect(host.waits(), 'no wait is left for an ask').toEqual([]);
 
-    // A reload: the page that is gone leaves with `pagehide`, and the one that replaces it is another load with interests of its own.
+    // A reload: the page that is gone leaves with `pagehide`, and the one that replaces it is another load with watches of its own.
     const before = rig({ load: 'load-before' });
     before.follower.onChange(NORTH, () => undefined, { data: true });
     await settle();
@@ -285,10 +335,24 @@ describe('the interests a window takes at the host', () => {
     await settle();
     expect([...after.granted.values()].map(({ load }) => load)).toEqual(['load-after']);
   });
+
+  it('lets go of every watch on pagehide, as many as it took', async () => {
+    const host = rig();
+    host.follower.onChange(NORTH, () => undefined, { data: true });
+    host.follower.onChange(SOUTH, () => undefined);
+    host.follower.onChange(undefined, () => undefined);
+    await settle();
+    expect(host.asked).toHaveLength(3);
+
+    host.pagehide();
+    await settle();
+    expect([...host.released].sort(), 'one let go of for each watch that was taken').toEqual(['watch-1', 'watch-2', 'watch-3']);
+    expect(host.follower.stats().watches).toBe(0);
+  });
 });
 
 describe('when a page is told', () => {
-  it('is told once, with everything it asked for, when the host grants its interest', async () => {
+  it('is told once, with everything it asked for, when the host grants its watch', async () => {
     const host = rig();
     const reads = heard();
     const watches = heard();
@@ -301,7 +365,7 @@ describe('when a page is told', () => {
     expect(watches.calls).toEqual([{ data: false, recording: true, record: true }]);
   });
 
-  it('is told once more, with everything, when the interest it follows with is made one with data', async () => {
+  it('is told once more, with everything, when the watch it follows with is made one with data', async () => {
     const host = rig();
     const watches = await follow(host, NORTH);
     const reads = heard();
@@ -315,28 +379,30 @@ describe('when a page is told', () => {
     host.follower.onChange(NORTH, another.listener, { data: true });
     await settle();
     host.turn();
-    expect(another.calls, 'a page that joins an interest the host already has is told nothing by that').toEqual([]);
+    expect(another.calls, 'a page that joins a watch the host already has is told nothing by that').toEqual([]);
   });
 
   it('is told once for a turn of the event loop, with the flags of everything that came meanwhile', async () => {
     const host = rig();
     const { page } = await follow(host, NORTH, { data: true });
 
-    host.told(signal({ data: true }));
-    host.told(signal({ recording: true }));
-    host.told(signal({ data: true }));
+    host.told(nudge({ data: true }));
+    host.told(nudge({ recording: true }));
+    host.told(nudge({ data: true }));
     expect(page.calls, 'nothing is told inside the event that came').toEqual([]);
     host.turn();
     expect(page.calls).toEqual([{ data: true, recording: true, record: false }]);
+    expect(host.reads, 'a nudge that names its watch is told as it came, and nothing is read for it').toEqual([]);
   });
 
   it('is told only of its own connection, and not of data it did not ask for', async () => {
     const host = rig();
     const reads = await follow(host, NORTH, { data: true });
     const watches = await follow(host, NORTH);
+    await follow(host, SOUTH, { data: true });
 
-    host.told(signal({ data: true }, SOUTH));
-    host.told(signal({ data: true, record: true }));
+    host.told(nudge({ data: true }, 'watch-2'));
+    host.told(nudge({ data: true, record: true }, 'watch-1'));
     host.turn();
     expect(reads.page.calls).toEqual([{ data: true, recording: false, record: true }]);
     expect(watches.page.calls).toEqual([{ data: false, recording: false, record: true }]);
@@ -346,54 +412,143 @@ describe('when a page is told', () => {
     const host = rig();
     const settings = await follow(host, undefined);
 
-    host.told(signal({ data: true }, SOUTH));
+    host.told(nudge({ data: true }));
     host.turn();
     expect(settings.page.calls, 'a change of data is none of its business').toEqual([]);
-    host.told(signal({ record: true }, SOUTH));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(settings.page.calls).toEqual([{ data: false, recording: false, record: true }]);
   });
 
-  it("ignores what is not the host's payload", async () => {
+  it("ignores what is not the host's payload, and a nudge of a watch that the page does not hold", async () => {
     const host = rig();
     const { page } = await follow(host, NORTH, { data: true });
 
-    for (const payload of [undefined, null, 'north', 7, {}, { pluginID: 'acme' }, { pluginID: 1, connectionID: 'north', data: true }]) host.told(payload);
+    for (const payload of [undefined, null, 'north', 7, [], { token: 1, data: true }, { token: 'watch-1', ended: 7 }, nudge({ data: true }, 'watch-99'), nudge({ data: true }, 'load-1')]) host.told(payload);
     host.turn();
     expect(page.calls).toEqual([]);
+    expect(host.reads).toEqual([]);
   });
 
-  it('is told nothing while the document is hidden, and once, with every flag it asked for, when it is shown again', async () => {
+  it('reads every watch it holds when it is told what reaches every page, and tells what each read says', async () => {
+    const host = rig();
+    const north = await follow(host, NORTH, { data: true });
+    const south = await follow(host, SOUTH);
+    const settings = await follow(host, undefined);
+    host.says((token) => (token === 'watch-1' ? changed({ nodes: 2, cursor: 'north-2' }) : token === 'watch-2' ? changed({ record: true }) : quiet('settings-2')));
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect([...host.reads].sort((a, b) => a.token.localeCompare(b.token)), 'each watch is read, from the cursor it was granted with').toEqual([
+      { token: 'watch-1', cursor: 'cursor-1' },
+      { token: 'watch-2', cursor: 'cursor-2' },
+      { token: 'watch-3', cursor: 'cursor-3' },
+    ]);
+    expect(north.page.calls, 'a change of what the watch follows is data').toEqual([{ data: true, recording: false, record: false }]);
+    expect(south.page.calls).toEqual([{ data: false, recording: false, record: true }]);
+    expect(settings.page.calls, 'a watch that has nothing since its cursor tells no page').toEqual([]);
+
+    host.says(() => quiet());
+    host.told(BARE);
+    await settle();
+    expect(host.reads.slice(3).map(({ token, cursor }) => `${token}@${cursor}`).sort(), 'the cursor of the last read is where the next begins').toEqual(['watch-1@north-2', 'watch-2@cursor-after', 'watch-3@settings-2']);
+  });
+
+  it('is told data by a reset, and tells a page that does not read data nothing of it', async () => {
+    const host = rig();
+    const reads = await follow(host, NORTH, { data: true });
+    const watches = await follow(host, NORTH);
+    host.says(() => changed({ reset: true }));
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(reads.page.calls).toEqual([{ data: true, recording: false, record: false }]);
+    expect(watches.page.calls).toEqual([]);
+  });
+
+  it('takes a watch again, and tells its pages everything, when the host does not know the one it holds', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true });
+    const lives: boolean[] = [];
+    host.follower.onLive(NORTH, (live) => lives.push(live));
+    host.says(() => undefined);
+
+    host.told(BARE);
+    await settle();
+    expect(lives, 'the watch is none of this window\u2019s any more').toEqual([true, false]);
+    expect(host.waits()).toEqual([1000]);
+    await host.later();
+    host.turn();
+    expect(lives).toEqual([true, false, true]);
+    expect(page.calls, 'and is told once, with everything, when the host grants it').toEqual([EVERYTHING]);
+    expect(host.released, 'there was nothing to let go of').toEqual([]);
+  });
+
+  it('tells a page everything when the read of its watch is refused, which is what it would read anyway', async () => {
+    const host = rig();
+    const { page } = await follow(host, NORTH, { data: true });
+    host.refuseReads(true);
+
+    host.told(BARE);
+    await settle();
+    host.turn();
+    expect(page.calls).toEqual([EVERYTHING]);
+  });
+
+  it('is told nothing while the document is hidden, reads nothing, and is told once when it is shown again', async () => {
     const host = rig();
     const reads = await follow(host, NORTH, { data: true });
     const watches = await follow(host, NORTH);
 
     host.hide();
-    host.told(signal({ data: true }));
-    host.told(signal({ record: true }));
+    host.told(nudge({ data: true }));
+    host.told(nudge({ record: true }));
+    host.told(BARE);
     host.turn();
+    await settle();
     expect(reads.page.calls).toEqual([]);
-    host.show();
-    host.turn();
-    expect(reads.page.calls, 'one catch-up for what came and for what may have been missed').toEqual([EVERYTHING]);
-    expect(watches.page.calls).toEqual([{ data: false, recording: true, record: true }]);
+    expect(host.reads, 'a page that is hidden asks the host nothing').toEqual([]);
 
+    host.says(() => changed({ nodes: 1 }));
     host.show();
+    await settle();
     host.turn();
-    expect(reads.page.calls.length, 'a document that is shown again with nothing hidden is told nothing more than once for each time it was shown').toBe(2);
+    expect(host.reads, 'one read for the watch, from its cursor').toEqual([{ token: 'watch-1', cursor: 'cursor-1' }]);
+    expect(reads.page.calls, 'one catch-up for what came and for what may have been missed').toEqual([{ data: true, recording: false, record: true }]);
+    expect(watches.page.calls).toEqual([{ data: false, recording: false, record: true }]);
   });
 
-  it('is told once, with everything, when the events connection comes back, and takes its interests again', async () => {
+  it('is told nothing when it is shown again after nothing changed', async () => {
+    const host = rig();
+    const reads = await follow(host, NORTH, { data: true });
+    host.hide();
+    host.show();
+    await settle();
+    host.turn();
+    expect(host.reads, 'the watch is read, from where it was').toEqual([{ token: 'watch-1', cursor: 'cursor-1' }]);
+    expect(reads.page.calls, 'it says nothing changed since its cursor, so no page reads again').toEqual([]);
+  });
+
+  it('is told, once, what came while the events connection was away, and keeps its watches', async () => {
     const host = rig();
     const { page } = await follow(host, NORTH, { data: true });
-    const [first] = [...host.granted.keys()];
+    host.says(() => changed({ nodes: 3, recording: true }));
 
     host.reconnect();
     await settle();
     host.turn();
-    expect(page.calls).toEqual([EVERYTHING]);
-    expect(host.granted.size, 'the interest that was held is let go and another taken').toBe(1);
-    expect([...host.granted.keys()]).not.toContain(first);
+    expect(page.calls).toEqual([{ data: true, recording: true, record: false }]);
+    expect(host.granted.size, 'the watch that was held is the watch that is kept').toBe(1);
+    expect(host.released).toEqual([]);
+    expect(host.reads).toEqual([{ token: 'watch-1', cursor: 'cursor-1' }]);
+
+    host.says(() => quiet());
+    host.reconnect();
+    await settle();
+    host.turn();
+    expect(page.calls, 'and nothing more when it was away and nothing came').toHaveLength(1);
   });
 
   it('does not let a page that throws keep the others from being told, and says what it threw', async () => {
@@ -408,7 +563,7 @@ describe('when a page is told', () => {
     host.reported.length = 0;
     page.calls.length = 0;
 
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(page.calls).toHaveLength(1);
     expect(host.reported.map(String)).toEqual(['Error: a page that throws']);
@@ -442,17 +597,17 @@ describe('when what a page is told cannot reach it', () => {
     expect(lives).toEqual([false, true]);
 
     host.refuseTurns(true);
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     expect(lives, 'a page that cannot be told draws that it is not live').toEqual([false, true, false]);
     expect(host.reported.map(String)).toEqual(['TypeError: Illegal invocation']);
 
-    host.told(signal({ record: true }));
-    host.told(signal({ recording: true }));
-    expect(host.reported, 'the failure is said once for as long as it lasts, and not for each signal').toHaveLength(1);
+    host.told(nudge({ record: true }));
+    host.told(nudge({ recording: true }));
+    expect(host.reported, 'the failure is said once for as long as it lasts, and not for each nudge').toHaveLength(1);
     expect(lives).toEqual([false, true, false]);
 
     host.refuseTurns(false);
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(lives, 'a turn that ran ends it').toEqual([false, true, false, true]);
   });
@@ -466,16 +621,16 @@ describe('when what a page is told cannot reach it', () => {
     page.calls.length = 0;
 
     host.refuseTurns(true);
-    host.told(signal({ record: true }));
-    host.told(signal({ recording: true }));
+    host.told(nudge({ record: true }));
+    host.told(nudge({ recording: true }));
     host.refuseTurns(false);
-    host.told(signal({ data: true }));
+    host.told(nudge({ data: true }));
     host.turn();
     expect(page.calls, 'everything that came while turns were refused is told together, once').toEqual([EVERYTHING]);
 
-    host.told(signal({ data: true }));
+    host.told(nudge({ data: true }));
     host.turn();
-    expect(page.calls, 'and the flag is not left set: the next signal is told').toEqual([EVERYTHING, { data: true, recording: false, record: false }]);
+    expect(page.calls, 'and the flag is not left set: the next nudge is told').toEqual([EVERYTHING, { data: true, recording: false, record: false }]);
   });
 
   it('says a failure of the telling itself once, is not live for as long as it lasts, and is told again when it passes', async () => {
@@ -489,19 +644,19 @@ describe('when what a page is told cannot reach it', () => {
     page.calls.length = 0;
 
     host.breakDocument(true);
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(lives).toEqual([false, true, false]);
     expect(host.reported.map(String)).toEqual(['Error: the document is gone']);
 
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(host.reported, 'the same failure is not said again while it lasts').toHaveLength(1);
     expect(lives, 'and the page does not flap').toEqual([false, true, false]);
     expect(page.calls).toEqual([]);
 
     host.breakDocument(false);
-    host.told(signal({ record: true }));
+    host.told(nudge({ record: true }));
     host.turn();
     expect(lives).toEqual([false, true, false, true]);
     expect(page.calls, 'what came while it lasted is told').toEqual([{ data: false, recording: false, record: true }]);
@@ -509,12 +664,12 @@ describe('when what a page is told cannot reach it', () => {
 });
 
 describe('when a page is not live', () => {
-  it('is live once the host has granted its interest and the events connection is up, and not otherwise', async () => {
+  it('is live once the host has granted its watch and the events connection is up, and not otherwise', async () => {
     const host = rig();
     const lives: boolean[] = [];
     host.follower.onChange(NORTH, () => undefined);
     host.follower.onLive(NORTH, (live) => lives.push(live));
-    expect(lives, 'not live while the host has not granted the interest').toEqual([false]);
+    expect(lives, 'not live while the host has not granted the watch').toEqual([false]);
     await settle();
     expect(lives).toEqual([false, true]);
 
@@ -534,7 +689,7 @@ describe('when a page is not live', () => {
     expect(lives).toEqual([false, true]);
   });
 
-  it('is not live when the host refuses the interest, and asks again after a wait that grows, with no events connection that comes back', async () => {
+  it('is not live when the host refuses the watch, and asks again after a wait that grows, with no events connection that comes back', async () => {
     const host = rig({ refuse: true });
     const lives: boolean[] = [];
     const page = heard();
@@ -604,7 +759,7 @@ describe('when a page is not live', () => {
     expect(host.granted.size, 'a page that is shown again takes what it could not').toBe(1);
   });
 
-  it('is not live while the interest the host holds has no data for a page that reads data, and is when the host grants one that has', async () => {
+  it('is not live while the watch the host holds has no data for a page that reads data, and is when the host grants one that has', async () => {
     const host = rig();
     const lives: boolean[] = [];
     host.follower.onChange(NORTH, () => undefined);
@@ -616,16 +771,16 @@ describe('when a page is not live', () => {
     host.follower.onChange(NORTH, () => undefined, { data: true });
     expect(lives, 'it asks for more than the host holds').toEqual([false, true, false]);
     await settle();
-    expect([...host.granted.values()].map(({ data }) => data), 'the host refused the upgrade and holds the interest it had').toEqual([false]);
+    expect([...host.granted.values()].map((request) => request.changes !== undefined), 'the host refused the upgrade and holds the watch it had').toEqual([false]);
     expect(lives, 'a refused upgrade does not leave the page believing that it is told of data').toEqual([false, true, false]);
 
     host.refuse(false);
     await host.later();
-    expect([...host.granted.values()].map(({ data }) => data)).toEqual([true]);
+    expect([...host.granted.values()].map((request) => request.changes !== undefined)).toEqual([true]);
     expect(lives).toEqual([false, true, false, true]);
   });
 
-  it('is not live while the page is away, and takes its interests again, with one catch-up, when it is shown from the back button', async () => {
+  it('is not live while the page is away, and takes its watches again, with one catch-up, when it is shown from the back button', async () => {
     const host = rig();
     const page = heard();
     const lives: boolean[] = [];
@@ -647,8 +802,8 @@ describe('when a page is not live', () => {
   });
 });
 
-describe('when the host lets go of interests for room', () => {
-  it('drops the interests the host names and no others, says that it is not live, and asks again after a wait', async () => {
+describe('when the host lets go of watches for room', () => {
+  it('drops the watches the host names and no others, says that it is not live, and asks again after a wait', async () => {
     const host = rig();
     const page = heard();
     host.follower.onChange(NORTH, page.listener, { data: true });
@@ -661,8 +816,8 @@ describe('when the host lets go of interests for room', () => {
     host.follower.onLive(SOUTH, (live) => lives.south.push(live));
     expect(lives).toEqual({ north: [true], south: [true] });
 
-    host.told(lost('interest-1'));
-    expect(lives, 'the interest the host names is gone, and the other is kept').toEqual({ north: [true, false], south: [true] });
+    host.told(ended('watch-1'));
+    expect(lives, 'the watch the host names is gone, and the other is kept').toEqual({ north: [true, false], south: [true] });
     expect(host.released, 'the host let go of it itself: there is nothing for the page to let go of').toEqual([]);
     expect(host.waits()).toEqual([1000]);
 
@@ -673,18 +828,20 @@ describe('when the host lets go of interests for room', () => {
     expect(page.calls, 'and is told once, with everything, when the host grants it').toEqual([EVERYTHING]);
   });
 
-  it('is not ended by an identifier that a window made up, or by the identifier of the load it chose', async () => {
+  it('is not ended by a token that a window made up, or by the identifier of the load it chose', async () => {
     const host = rig({ load: 'load-1' });
     await follow(host, NORTH, { data: true });
     const lives: boolean[] = [];
     host.follower.onLive(NORTH, (live) => lives.push(live));
 
-    host.told(lost('load-1', 'made-up', 'interest-99'));
+    host.told(ended('load-1'));
+    host.told(ended('made-up'));
+    host.told(ended('watch-99'));
     expect(lives).toEqual([true]);
     expect(host.waits()).toEqual([]);
   });
 
-  it('is not ended by a notice that comes after it took another interest: it drops the one the notice names', async () => {
+  it('is not ended by a notice that comes after it took another watch: it drops the one the notice names', async () => {
     const host = rig();
     const lives: boolean[] = [];
     host.follower.onChange(NORTH, () => undefined);
@@ -692,21 +849,21 @@ describe('when the host lets go of interests for room', () => {
     await settle();
     host.follower.onChange(NORTH, () => undefined, { data: true });
     await settle();
-    expect([...host.granted.keys()], 'the interest with data replaced the first').toEqual(['interest-2']);
+    expect([...host.granted.keys()], 'the watch with data replaced the first').toEqual(['watch-2']);
     expect(lives).toEqual([false, true, false, true]);
 
-    host.told(lost('interest-1'));
+    host.told(ended('watch-1'));
     expect(lives, 'the notice was on its way when the page took the second: it names the first, which is gone').toEqual([false, true, false, true]);
     expect(host.waits()).toEqual([]);
-    expect(host.follower.stats().interests).toBe(1);
+    expect(host.follower.stats().watches).toBe(1);
   });
 
-  it('drops an interest that the host names before the page has read the answer that granted it, and asks again', async () => {
+  it('drops a watch that the host names before the page has read the answer that granted it, and asks again', async () => {
     const host = rig();
     const lives: boolean[] = [];
     host.follower.onChange(NORTH, () => undefined, { data: true });
     host.follower.onLive(NORTH, (live) => lives.push(live));
-    host.told(lost('interest-1'));
+    host.told(ended('watch-1'));
     await settle();
     expect(lives, 'it was let go of before the page knew that it had it').toEqual([false]);
     expect(host.released).toEqual([]);
@@ -716,41 +873,45 @@ describe('when the host lets go of interests for room', () => {
     expect(lives).toEqual([false, true]);
   });
 
-  it('asks again for everything it holds when the host says that it let go of more than it names', async () => {
+  it('asks again for each watch the host names, each told on its own', async () => {
     const host = rig();
     await follow(host, NORTH, { data: true });
     await follow(host, SOUTH, { data: true });
     const asked = host.asked.length;
 
-    host.told(lost('*'));
-    expect(host.follower.stats().interests).toBe(0);
+    host.told(ended('watch-1'));
+    host.told(ended('watch-2'));
+    expect(host.follower.stats().watches).toBe(0);
     expect(host.waits()).toEqual([1000, 1000]);
     await host.later();
     await host.later();
     expect(host.asked).toHaveLength(asked + 2);
-    expect(host.follower.stats().interests).toBe(2);
+    expect(host.follower.stats().watches).toBe(2);
+
+    host.told({ token: 'watch-3', ended: 'retired' });
+    expect(host.follower.stats().watches, 'a watch that was told to have ended because the window was retired is dropped as well').toBe(1);
   });
 
-  it('waits longer each time the host lets go of the same interest within half a minute, and begins again once it was kept that long', async () => {
+  it('waits longer each time the host lets go of the same watch within half a minute, and begins again once it was kept that long', async () => {
     const host = rig();
     await follow(host, NORTH, { data: true });
 
-    host.told(lost('interest-1'));
+    host.told(ended('watch-1'));
     expect(host.waits(), 'the first time').toEqual([1000]);
     await host.later();
     expect(host.waits(), 'it is kept: the half minute that ends the count begins').toEqual([30_000]);
 
-    host.told(lost('interest-2'));
+    host.told(ended('watch-2'));
     expect(host.waits(), 'the second time within it, which ends that half minute').toEqual([2000]);
     await host.later();
-    host.told(lost('interest-3'));
+    host.told(ended('watch-3'));
     expect(host.waits(), 'the third').toEqual([4000]);
     await host.later();
     expect(host.waits()).toEqual([30_000]);
 
     await host.later();
     expect(host.waits(), 'it was kept for half a minute').toEqual([]);
-    host.told(lost('interest-4'));
+    host.told(ended('watch-4'));
     expect(host.waits(), 'the count began again').toEqual([1000]);
   });
 
@@ -760,7 +921,7 @@ describe('when the host lets go of interests for room', () => {
     const asked = host.asked.length;
 
     host.hide();
-    host.told(lost('interest-1'));
+    host.told(ended('watch-1'));
     expect(host.waits()).toEqual([1000]);
     await host.later();
     expect(host.asked, 'the wait ended while the page was hidden: nothing was asked').toHaveLength(asked);
@@ -768,7 +929,7 @@ describe('when the host lets go of interests for room', () => {
     host.show();
     await settle();
     expect(host.asked).toHaveLength(asked + 1);
-    expect(host.follower.stats().interests).toBe(1);
+    expect(host.follower.stats().watches).toBe(1);
   });
 
   it('is live again when the page is shown from the back button, which is a page that begins again', async () => {
@@ -777,7 +938,7 @@ describe('when the host lets go of interests for room', () => {
     const lives: boolean[] = [];
     host.follower.onLive(NORTH, (live) => lives.push(live));
 
-    host.told(lost('interest-1'));
+    host.told(ended('watch-1'));
     host.pagehide();
     expect(host.waits(), 'a page that is gone from view asks for nothing').toEqual([]);
     host.pageshow();
@@ -797,14 +958,17 @@ describe('whom the follower hears', () => {
     host.turn();
     page.calls.length = 0;
 
-    host.told(signal({ data: true }), 'main');
-    host.told(lost('interest-1'), 'a-plugin-window');
+    host.told(nudge({ data: true }), 'main');
+    host.told(ended('watch-1'), 'a-plugin-window');
+    host.told(BARE, 'a-plugin-window');
     host.turn();
+    await settle();
     expect(page.calls, 'nothing that a window emitted tells the page that anything changed').toEqual([]);
-    expect(lives, 'and nothing that a window emitted ends its interest').toEqual([false, true]);
+    expect(lives, 'and nothing that a window emitted ends its watch').toEqual([false, true]);
+    expect(host.reads, 'or has it read the host').toEqual([]);
 
-    host.told(signal({ data: true }));
-    host.told(signal({ recording: true }), '');
+    host.told(nudge({ data: true }));
+    host.told(nudge({ recording: true }), '');
     host.turn();
     expect(page.calls, 'what the host emitted has no sender').toEqual([{ data: true, recording: true, record: false }]);
   });
@@ -830,7 +994,7 @@ class FakeSocket extends EventTarget {
 describe('the events connection of a window that is served to a browser', () => {
   const eventsUrl = 'ws://127.0.0.1:9245/wails/events';
 
-  it('is live as soon as the host grants the interest, though the socket that the runtime opened at load was never seen', async () => {
+  it('is live as soon as the host grants the watch, though the socket that the runtime opened at load was never seen', async () => {
     const scope = { WebSocket: FakeSocket as unknown as typeof WebSocket, location: { href: 'http://127.0.0.1:9245/' } };
     new scope.WebSocket(eventsUrl).dispatchEvent(new Event('open'));
     const host = rig({ events: createEventsReconnect(scope) });
@@ -852,6 +1016,7 @@ describe('the events connection of a window that is served to a browser', () => 
     await settle();
     host.turn();
     page.calls.length = 0;
+    host.says(() => changed({ nodes: 1 }));
 
     const again = new scope.WebSocket(eventsUrl);
     expect(lives, 'the runtime opens another socket only when the one it had dropped').toEqual([false, true, false]);
@@ -859,7 +1024,7 @@ describe('the events connection of a window that is served to a browser', () => 
     await settle();
     host.turn();
     expect(lives).toEqual([false, true, false, true]);
-    expect(page.calls, 'and the page is told once, with everything, for what it missed while the socket was away').toEqual([EVERYTHING]);
+    expect(page.calls, 'and the page is told once, of what the read of its watch says it missed while the socket was away').toEqual([{ data: true, recording: false, record: false }]);
 
     again.dispatchEvent(new Event('close'));
     expect(lives).toEqual([false, true, false, true, false]);
@@ -885,7 +1050,7 @@ describe('the listeners', () => {
     const listener = vi.fn();
     const host = rig();
     host.follower.onChange(NORTH, listener);
-    host.told(lost('somebody-else'));
+    host.told(ended('somebody-else'));
     host.turn();
     expect(listener).not.toHaveBeenCalled();
   });

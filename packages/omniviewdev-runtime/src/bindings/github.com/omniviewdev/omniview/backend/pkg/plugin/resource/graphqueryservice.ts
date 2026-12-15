@@ -117,28 +117,6 @@ export function Statement(request: graphquery$0.StatementRequest): $CancellableP
 }
 
 /**
- * Subscribe asks to be told, through [EventGraphHistoryChanged], when something a window that shows the history of a connection reads again
- * changed. It answers an identifier to give to Unsubscribe. Nothing is recorded differently for it: the history is written as promptly whether
- * a window follows it or not, and what an interest changes is whether the host raises the signal, never what the history holds.
- * 
- * The connection is admitted as for a read of its history, so a window that may not read it cannot ask to hear of it. An interest is of one
- * window and ends when its window's scope is retired, when it is let go, or when the page load that took it is replaced; a window holds a
- * bounded number of them, and the earliest of its other page loads' are let go to make room.
- */
-export function Subscribe(request: $models.GraphHistorySubscribeRequest): $CancellablePromise<string> {
-    return $Call.ByID(4030468660, request);
-}
-
-/**
- * Unsubscribe lets go of an interest. An identifier that is none, or another window's, is no error and has no effect. It is admitted against
- * the interest's own connection, before the window is compared, so a policy that refuses the connection refuses letting go of it too; the
- * identifiers are random.
- */
-export function Unsubscribe(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2335259881, id);
-}
-
-/**
  * Unwatch lets go of a watch. A token that names none, or that another window holds, is no error and has no effect. It takes no slot, so that a window that cannot let go of what it
  * asked has no way to be refused for want of one.
  */
@@ -147,7 +125,8 @@ export function Unwatch(token: string): $CancellablePromise<void> {
 }
 
 /**
- * Watch asks to be told, through [EventGraphWatchChanged], when something the window reads of what it names changed. It answers the token of the watch, which names it in every later
+ * Watch asks to be told, through [EventGraphWatchChanged], when something the window reads of what it names changed, or, for the state part, when what the host says of the history of a
+ * connection changed. It answers the token of the watch, which names it in every later
  * call, and the cursor it begins at. The event carries nothing of what changed: the window reads that with [GraphQueryService.WatchNext], under its own principal and its reach of
  * that moment, so that a window that may not read a connection is never told anything of it, and a reach that lapsed shows in the next read. Nothing is recorded differently for it:
  * the history is written as promptly whether a window follows it or not, and what a watch changes is whether the host tells the window, never what the history holds.

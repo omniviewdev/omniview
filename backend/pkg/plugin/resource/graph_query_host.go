@@ -39,7 +39,9 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 		Live:    live,
 		Holders: holders,
 	})
-	admission.ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows})
+	if ingest := admission.ingest; ingest != nil {
+		ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows, state: newGraphWatchState(ingest, upkeep, ingest.clock)})
+	}
 	return hub
 }
 

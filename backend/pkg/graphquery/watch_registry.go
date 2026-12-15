@@ -188,6 +188,8 @@ type registry struct {
 	// listening is the number of watches held, and of those that a call is taking: a call counts its watch before the registry holds it (see reserve). At zero every input returns at
 	// once: nothing runs for a history nobody follows.
 	listening atomic.Int64
+	// stateWatches is the number of watches that follow state, which the host's feed of the state reads before it does any work: at zero nothing compares the state of any connection.
+	stateWatches atomic.Int64
 	// turns counts the times the pump ran: the cost of the watches when something wakes them often.
 	turns atomic.Uint64
 
@@ -252,7 +254,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge)) *registry {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &registry{
 		hub: hub, clock: clock, nudge: nudge, seed: maphash.MakeSeed(), manual: false,
-		listening: atomic.Int64{}, turns: atomic.Uint64{},
+		listening: atomic.Int64{}, stateWatches: atomic.Int64{}, turns: atomic.Uint64{},
 		mu: sync.Mutex{}, closed: false, pumping: false, ctx: ctx, cancel: cancel, wg: sync.WaitGroup{}, workers: sync.WaitGroup{}, wake: make(chan struct{}, 1),
 		tokens: make(map[string]*watch), held: make(map[invocation.Kind]int), owners: make(map[string]*ownerWatches), retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil,
@@ -319,6 +321,46 @@ func (u *Upkeep) StateChanged(plugin, connection string, state StateFlags) {
 		return
 	}
 	u.registry.stateChanged(access.Key{Plugin: plugin, Connection: connection}, state.bits())
+}
+
+// StateInterest says which connections the state watches follow, so that the host compares what it says of a connection only when a watch follows it.
+type StateInterest struct {
+	// All says that a watch follows the state of every connection.
+	All bool
+	// Connections are the connections that watches name, each once.
+	Connections []WatchedConnection
+}
+
+// StateWatched says whether any watch follows state. It is one atomic load, so that every hook of the host may ask it.
+func (u *Upkeep) StateWatched() bool { return u.registry.stateWatches.Load() > 0 }
+
+// StateFollowed says whether a watch follows the state of the connection: one that names it, or one that follows every connection.
+func (u *Upkeep) StateFollowed(plugin, connection string) bool {
+	r := u.registry
+	if r.stateWatches.Load() == 0 {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	index := r.conns[access.Key{Plugin: plugin, Connection: connection}]
+	return len(r.stateAll) > 0 || (index != nil && len(index.state) > 0)
+}
+
+// StateInterest lists what the state watches follow.
+func (u *Upkeep) StateInterest() StateInterest {
+	r := u.registry
+	if r.stateWatches.Load() == 0 {
+		return StateInterest{All: false, Connections: nil}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	interest := StateInterest{All: len(r.stateAll) > 0, Connections: nil}
+	for key, index := range r.conns {
+		if len(index.state) > 0 {
+			interest.Connections = append(interest.Connections, WatchedConnection{Plugin: key.Plugin, Connection: key.Connection})
+		}
+	}
+	return interest
 }
 
 // RetireOwner lets go of every watch of an owner whose scope was retired, and keeps it from taking another.
@@ -845,6 +887,7 @@ func (r *registry) indexConnectionsLocked(e *entry) {
 }
 
 func (r *registry) addStateLocked(w *watch, state *WatchState) {
+	r.stateWatches.Add(1)
 	if state.Connection == "" {
 		w.state = &stateTarget{key: access.Key{Plugin: "", Connection: ""}, global: true}
 		r.stateAll = append(r.stateAll, w)
@@ -1044,6 +1087,7 @@ func (r *registry) wakeLocked(w *watch) {
 }
 
 func (r *registry) removeStateLocked(w *watch) {
+	r.stateWatches.Add(-1)
 	if w.state.global {
 		r.stateAll = without(r.stateAll, w)
 		return

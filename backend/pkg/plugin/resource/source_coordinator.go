@@ -833,7 +833,6 @@ func (c *controller) RetireSourceOwner(owner string) {
 	}
 	c.estateInventory.Load().retireOwner(owner)
 	c.scopeWatches.retireOwner(owner)
-	c.graphIngest.Load().retireInterests(owner)
 	c.graphIngest.Load().retireWatches(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)

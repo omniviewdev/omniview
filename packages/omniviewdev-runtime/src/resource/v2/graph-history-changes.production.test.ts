@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as WailsRuntime from '@wailsio/runtime';
 
 // The follower of a page, made as the page makes it (`graphHistoryFollower`): over the platform's own functions, and not over stand-ins. Every other test of the follower hands it a `schedule` and a `delay` of its own, so none of them ran what a page runs. One of the page's
 // was `queueMicrotask` stored as a member of the dependencies and called as `deps.schedule(task)`, which a browser refuses ("Illegal invocation") because the receiver is not the page's own, and which Node's `queueMicrotask`, the one these tests would have run, does not
@@ -10,11 +11,13 @@ type HostEvent = { readonly name: string; readonly data: unknown; readonly sende
 const wails = vi.hoisted(() => ({
   handlers: [] as Array<(event: HostEvent) => void>,
   asked: [] as unknown[],
-  unsubscribed: [] as string[],
+  unwatched: [] as string[],
+  read: [] as Array<{ readonly token: string; readonly cursor: string }>,
   refusals: 0,
 }));
 
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof WailsRuntime>()),
   Events: {
     On: (_name: string, handler: (event: HostEvent) => void) => {
       wails.handlers.push(handler);
@@ -26,17 +29,31 @@ vi.mock('@wailsio/runtime', () => ({
 }));
 
 vi.mock('./graph-query-client', () => ({
-  Subscribe: async (request: unknown) => {
+  Watch: async (request: unknown) => {
     wails.asked.push(request);
     if (wails.refusals > 0) {
       wails.refusals -= 1;
       throw new Error('refused');
     }
 
-    return `interest-${String(wails.asked.length)}`;
+    return { token: `watch-${String(wails.asked.length)}`, cursor: 'cursor' };
   },
-  Unsubscribe: async (id: string) => {
-    wails.unsubscribed.push(id);
+  WatchNext: async (token: string, cursor: string) => {
+    wails.read.push({ token, cursor });
+    return {
+      cursor: 'cursor-after',
+      more: false,
+      coverage: {},
+      truncation: {},
+      nodes: [{}],
+      edges: [],
+      keys: [],
+      runs: [],
+      state: { recording: false, record: false },
+    };
+  },
+  Unwatch: async (token: string) => {
+    wails.unwatched.push(token);
   },
 }));
 
@@ -77,7 +94,8 @@ describe('the follower a page makes', () => {
     vi.resetModules();
     wails.handlers.length = 0;
     wails.asked.length = 0;
-    wails.unsubscribed.length = 0;
+    wails.unwatched.length = 0;
+    wails.read.length = 0;
     wails.refusals = 0;
     reported.mockReset();
     stops = [];
@@ -113,7 +131,7 @@ describe('the follower a page makes', () => {
     }, 'called as itself it works').not.toThrow();
   });
 
-  it('tells a page when the host grants its interest, and when the host says that something changed', async () => {
+  it('tells a page when the host grants its watch, and when the host says that something changed', async () => {
     const page = await follower();
     const told: unknown[] = [];
     const lives: boolean[] = [];
@@ -123,11 +141,49 @@ describe('the follower a page makes', () => {
     expect(lives).toEqual([false, true]);
 
     expect(wails.handlers).toHaveLength(1);
-    wails.handlers[0]?.({ name: 'resource/graph-history/changed', data: { pluginID: 'acme', connectionID: 'north', data: true, recording: false, record: false } });
+    wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: { token: 'watch-1', data: true } });
     await drain();
     expect(told, 'and told again of what the host said').toEqual([EVERYTHING, { data: true, recording: false, record: false }]);
     expect(lives).toEqual([false, true]);
     expect(reported).not.toHaveBeenCalled();
+    expect(wails.read, 'a nudge that names its watch is told as it came, and nothing is read for it').toEqual([]);
+  });
+
+  it('reads its watches when it is told what reaches every page of a browser, and tells the page what the read says', async () => {
+    const page = await follower();
+    const told: unknown[] = [];
+    stops.push(page.onChange(NORTH, heardOf(told), { data: true }));
+    await drain();
+    told.length = 0;
+
+    wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: {} });
+    await drain();
+    expect(wails.read).toEqual([{ token: 'watch-1', cursor: 'cursor' }]);
+    expect(told, 'what the read of the watch says changed is told to the page').toEqual([{ data: true, recording: false, record: false }]);
+  });
+
+  it('holds no timer and reads nothing while the page is hidden, and lets go of every watch it took when the page is hidden for good', async () => {
+    const page = await follower();
+    stops.push(page.onChange(NORTH, () => undefined, { data: true }), page.onChange({ pluginID: 'acme', connectionID: 'south' }, () => undefined), page.onChange(undefined, () => undefined));
+    await drain();
+    expect(wails.asked, 'one watch for each connection followed').toHaveLength(3);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: {} });
+      wails.handlers[0]?.({ name: 'resource/graph-watch/changed', data: { token: 'watch-1', data: true } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await drain();
+      expect(vi.getTimerCount(), 'a hidden page holds no timer').toBe(0);
+      expect(wails.read, 'and reads nothing').toEqual([]);
+
+      window.dispatchEvent(new Event('pagehide'));
+      await drain();
+      expect(wails.unwatched.toSorted(), 'every watch is let go of: as many as were taken').toEqual(['watch-1', 'watch-2', 'watch-3']);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
   });
 
   it('asks again through its own timers when the host refuses, and takes the wait back when the page stops', async () => {
@@ -144,6 +200,7 @@ describe('the follower a page makes', () => {
     await drain();
     expect(wails.asked).toHaveLength(2);
     expect(lives).toEqual([false, true]);
+    expect(vi.getTimerCount(), 'once it is granted nothing waits').toBe(0);
 
     wails.refusals = 1;
     const second = page.onChange({ pluginID: 'acme', connectionID: 'south' }, () => undefined);
@@ -160,7 +217,7 @@ describe('the follower a page makes', () => {
     await drain();
     expect(wails.asked).toHaveLength(1);
     const [request] = wails.asked as [{ readonly load: string }];
-    expect(JSON.parse(JSON.stringify(request)) as unknown).toEqual({ data: false, load: request.load, replaces: '' });
+    expect(JSON.parse(JSON.stringify(request)) as unknown).toEqual({ state: { pluginID: '', connection: '' }, load: request.load, replaces: '' });
     expect(request.load, 'the page load is named by an identifier the page made').toMatch(/^[0-9a-f-]{36}$/u);
   });
 

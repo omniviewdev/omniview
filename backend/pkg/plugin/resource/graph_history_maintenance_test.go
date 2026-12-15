@@ -328,13 +328,13 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 		"a pass whose first step only moved the start":    {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: true}, {HistoryStart: moved, Removed: 500, More: false}}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.KindWindow))
+			settings := maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}
+			rig := newMaintenanceRig(t, settings, invocation.NewScope(invocation.KindWindow))
 			t.Cleanup(func() { _ = rig.ingest.Shutdown(context.Background()) })
 			rig.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: began}
 			rig.backend.script = test.script
-			_, err := rig.ingest.signals.subscribe("window", subscribeRequest{global: true, data: false, load: "load", replaces: ""})
-			require.NoError(t, err)
-			before := rig.ingest.signals.epoch.Load()
+			state := followEveryConnection(t, rig.ingest, settings)
+			before := state.epoch.Load()
 			go func() {
 				for range 40 {
 					time.Sleep(5 * time.Millisecond)
@@ -344,7 +344,7 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 
 			rig.service.trim(context.Background())
 
-			assert.Equal(t, before+test.told, rig.ingest.signals.epoch.Load(), "what Info says of every connection changed once when the pass began and once when it ended, and for no step between")
+			assert.Equal(t, before+test.told, state.epoch.Load(), "what Info says of every connection changed once when the pass began and once when it ended, and for no step between")
 		})
 	}
 }
