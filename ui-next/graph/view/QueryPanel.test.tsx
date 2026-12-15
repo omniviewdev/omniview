@@ -619,7 +619,7 @@ describe('what came of a statement', () => {
 
   it('says the answer cannot be shown, and draws none of it, when it is not what the history says an answer is', async () => {
     const made = await inQuery();
-    await ran(made, { envelopeVersion: 2, envelope: { version: 2, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null });
+    await ran(made, { envelopeVersion: 2, envelope: { version: 2, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
@@ -627,7 +627,7 @@ describe('what came of a statement', () => {
 
   it('says the answer is of a form this version does not know, with the form', async () => {
     const made = await inQuery();
-    await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null });
+    await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null, skipped: [] });
 
     expect(result().getByText('Unknown answer form')).toBeDefined();
     expect(result().getByText(/form 7/u)).toBeDefined();
@@ -1197,7 +1197,7 @@ describe('the Query view: no sentence on a main surface', () => {
     noProse();
     await ran(made, refusal('Expected RETURN.', 2, 1), 'MATCH (n)\nRETRUN n');
     noProse();
-    await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null });
+    await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null, skipped: [] });
     noProse();
     await ran(made, answerRows([['n.name', 'string']], []), 'MATCH (n:Widget) RETURN n.name LIMIT 5');
     noProse();

@@ -45,8 +45,8 @@ export type GraphHistoryInfo = {
   readonly recording?: GraphHistoryRecording;
   /** How soon the history commits what the host reports: the level the person chose, as the history says it runs with it. Empty when the history does not say, which a window takes for one that cannot follow changes as they happen. */
   readonly promptness?: GraphHistoryPromptness;
-  /** The connections the request reached for besides the one it names and did not read, each with why. Empty when every one was read. */
-  readonly skipped?: readonly GraphHistorySkipped[];
+  /** Every connection the request asked for that was not read, the one it names included, each with why. Empty when every one was read, and for a request that names none, which reads no connection. */
+  readonly skipped: readonly GraphHistorySkipped[];
 };
 
 /** How soon the history writes what the host reports: `live` as it changes, the default, or `economy`, holding changes and writing the last state of what changed, which is smaller and later. One setting for every connection. */
@@ -304,7 +304,7 @@ export type GraphActionRunsResult = {
   readonly runs: GraphActionRun[];
   readonly next: string;
   /** The connections the read reached for and did not read, each with why. Empty when every one was read. */
-  readonly skipped?: readonly GraphHistorySkipped[];
+  readonly skipped: readonly GraphHistorySkipped[];
 };
 
 /** The resources around one resource, at one instant. */
@@ -473,8 +473,8 @@ export type GraphHistoryCoverage = {
    * it is true of it whenever the retention has deleted history, whether or not a removed resource was left out.
    */
   readonly beforeHistoryStart: boolean;
-  /** The connections the read reached for and did not read, each with why. Empty when every one was read. */
-  readonly skipped?: readonly GraphHistorySkipped[];
+  /** Every connection the read asked for that was not read, each with why. Empty when every one was read. */
+  readonly skipped: readonly GraphHistorySkipped[];
 };
 
 /**
@@ -707,8 +707,8 @@ export type GraphHistoryDiagnostic = { readonly message: string; readonly line: 
  * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.
  */
 export type GraphHistoryStatementResult =
-  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null; readonly settled?: GraphHistoryInstant; readonly skipped?: readonly GraphHistorySkipped[] }
-  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic; readonly settled?: GraphHistoryInstant; readonly skipped?: readonly GraphHistorySkipped[] };
+  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null; readonly settled?: GraphHistoryInstant; readonly skipped: readonly GraphHistorySkipped[] }
+  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic; readonly settled?: GraphHistoryInstant; readonly skipped: readonly GraphHistorySkipped[] };
 
 export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
 

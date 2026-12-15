@@ -1687,7 +1687,7 @@ export class GraphQueryInfo {
     "neighbourhoodDepth": number;
 
     /**
-     * Skipped lists the connections the request reached for besides the one it names and did not read, each with why. It is empty when every one was read, and for a request that
+     * Skipped lists every connection the request asked for that was not read, the one it names included, each with why. It is empty when every one was read, and for a request that
      * names none, which reads no connection. It is never null.
      */
     "skipped": graphquery$0.Skipped[];

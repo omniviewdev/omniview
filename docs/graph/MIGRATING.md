@@ -323,7 +323,7 @@ computed for itself, its locator and the assumption that a read has one connecti
   `Subscribe`, `Unsubscribe` and the admin service keep it too. The hub holds its own rule beneath it: every read of the hub first asks `access.Policy.Admits`, which refuses a kind that has
   no rule (`FORBIDDEN`, "Graph history is not read by this kind of caller."), and only then computes the reach. An agent reads nothing: `main.go` gives the policy no `access.WithAgents`, the
   policy refuses an agent while it has none, and `mcprelay.Authority.Reads` (a port that checked the plugin switch and the connection policy, and none of the session, the bound call or the
-  tool gates) is deleted. G7 builds the principal-aware port with `agentout`.
+  tool gates) is deleted. G7 builds the principal-aware port with `agentout`; the relay's `related` tool keeps its own path to the graph until that port exists.
 - A read of the hub is decided in this order: the call is the caller's, its kind reads a graph, the reach says whether it may read the connection (`FORBIDDEN` when it may not), the history is
   on and open and recording is on for the connection (`UNAVAILABLE`), and only then is a call that reads nothing answered from why. A caller that is refused is told nothing of the state of
   the history and costs it no read. `Info` follows the same order, with no exception for a request that names no connection: a kind that reads no graph and a caller that may not read the
@@ -333,8 +333,8 @@ computed for itself, its locator and the assumption that a read has one connecti
   it, whether a call names it or expands to it. It was checked for the connection of the request alone, and the ingest stopped the sources of the others in its own time.
 - A read names every connection of its call: the one of its target, and the ones `graphquery.WithTargets(...)` adds (no caller of the host passes any yet). A statement or a
   catalog that names no connection reads every connection the caller may read, up to the caps of `graphquery/limits.go`. `Find` and `Coverage` read each environment of the
-  reach in turn, and a page of a find goes on from one environment to the next: its cursor begins with a tag of the environment it goes on in (a keyed digest of its handle, 12 characters:
-  no handle reaches a window), and the seal binds the cursor to the call, to its `WithTargets` connections and to that tag, so a cursor cannot be moved to another environment or replayed
+  reach in turn, and a page of a find goes on from one environment to the next: its cursor begins with a tag of the environment it goes on in (a keyed digest of the call's binding and the handle, 12 characters:
+  no handle reaches a window, and two cursors of different calls never say that they go on in one environment), and the seal binds the cursor to the call, to its `WithTargets` connections and to that tag, so a cursor cannot be moved to another environment or replayed
   under another set of connections; a page that goes on in an environment the reach no longer holds is `RESET_REQUIRED`.
   `Neighbourhood`, `History`, `Changes` and the statement read the populations of every environment of the reach as one list, and `Info.historyStart` is the latest start
   among the environments reached. No read reaches the seam with an empty list, or with one over `graphhistory.MaxAllow`.

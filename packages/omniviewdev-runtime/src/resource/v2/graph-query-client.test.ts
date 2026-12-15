@@ -11,6 +11,7 @@ import * as client from './graph-query-client';
 import { Resource as GeneratedResource } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphquery/models';
 import type {
   GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCoverage,
   GraphHistoryCoverageResult,
@@ -50,10 +51,10 @@ function readsAs(value: unknown, required: readonly string[], optional: readonly
 
 const resourceKeys = keysOf<GraphHistoryResource>('pluginID', 'route', 'reference', 'addressKey');
 const populationKeys = keysOf<GraphHistoryPopulation>('type', 'scope');
-const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart');
+const coverageKeys = keysOf<GraphHistoryCoverage>('partial', 'unobserved', 'unobservedTotal', 'historyStart', 'beforeHistoryStart', 'skipped');
 
 function readsAsCoverage(coverage: unknown): void {
-  readsAs(coverage, coverageKeys, keysOf<GraphHistoryCoverage>('skipped'));
+  readsAs(coverage, coverageKeys);
   for (const population of (coverage as { unobserved: unknown[] }).unobserved) {
     readsAs(population, populationKeys, [], ['connection']);
   }
@@ -100,9 +101,9 @@ describe('what a window is sent', () => {
   });
 
   it('reads the info and the action runs as the hand-written types', () => {
-    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth'), ['reason', 'version', 'promptness', 'recording', 'skipped']);
+    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth', 'skipped'), ['reason', 'version', 'promptness', 'recording']);
     const runs = golden('actionRuns.json');
-    readsAs(runs, ['runs', 'next'], ['skipped']);
+    readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'));
     for (const run of runs.runs as unknown[]) {
       readsAs(run, keysOf<GraphActionRun>('runID', 'actionID', 'actorKind', 'sessionLabel', 'started', 'finished', 'outcome', 'role', 'disposition', 'incomplete'), [], ['paramsHash']);
     }

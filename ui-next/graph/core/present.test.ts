@@ -245,14 +245,14 @@ describe('the status line', () => {
 
   it('tells observed with no changes from nothing observed, and never says no changes for a range that was cut', async () => {
     const made = await drawn(READ);
-    made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] } });
+    made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: false, causes: [] } });
     made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
     expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'circle-check', label: 'No changes', description: 'Observed, and no changes in this range.' });
 
     const cut = await drawn(READ);
     for (let page = 0; page < 4; page += 1) {
-      cut.host.calls.changes[page]?.resolve({ nodes: [], edges: [], next: 'more', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: true, causes: ['rows'] } });
+      cut.host.calls.changes[page]?.resolve({ nodes: [], edges: [], next: 'more', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] }, truncation: { truncated: true, causes: ['rows'] } });
       await settle();
     }
 

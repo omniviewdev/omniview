@@ -311,7 +311,7 @@ func TestAFindPagesFromOneEnvironmentToTheNextAndABoundCursorCannotBeMoved(t *te
 	last := cursors[len(cursors)-1]
 	sealed := last[tagChars:]
 	for name, forged := range map[string]string{
-		"the tag of another environment": c.hub.cursors.tagOf("another-environment") + sealed,
+		"the tag of another environment": c.hub.cursors.tagOf(new(binding), "another-environment") + sealed,
 		"a tag that is not canonical":    "!" + last[1:tagChars] + sealed,
 		"no tag":                         sealed,
 		"a cursor too short for a tag":   last[:tagChars-1],
@@ -353,6 +353,33 @@ func TestACursorIsNotReplayedUnderAnotherSetOfConnectionsNorAfterTheReachChanged
 	_, err = c.hub.Find(c.ctx, c.caller, request, both)
 	require.Error(t, err)
 	assert.Equal(t, "RESET_REQUIRED", codeOf(err), "the environment the page goes on in is no longer read")
+}
+
+// The tag that names the environment a page goes on in is the call's own: two requests whose pages go on in one environment carry two tags, so that no window can tell from its
+// cursors that they do, and the same request carries the same tag.
+func TestTheCursorsOfTwoRequestsDoNotTellThatTheyGoOnInOneEnvironment(t *testing.T) {
+	c := newClusters(t).open()
+	both := WithTargets(alsoTarget("w1", ""))
+	page := func(prefix string) string {
+		found, err := c.hub.Find(c.ctx, c.caller, FindRequest{Target: clusterTarget("e1"), Type: "pods", Prefix: prefix, Limit: 1}, both)
+		require.NoError(t, err)
+		require.Greater(t, len(found.Next), tagChars, "the page goes on in the second environment")
+		return found.Next[:tagChars]
+	}
+
+	first, other, again := page(""), page("w"), page("")
+	assert.NotEqual(t, first, other, "two requests that go on in the same environment do not say so")
+	assert.Equal(t, first, again, "and the tag of one request is its own")
+}
+
+// What Info says of the connections it asked about is every one that was not read, the one it names included.
+func TestInfoSaysEveryConnectionItAskedAboutThatWasNotReadTheNamedOneIncluded(t *testing.T) {
+	c := newClusters(t).open()
+
+	info, err := c.hub.Info(c.ctx, c.caller, InfoRequest{PluginID: "kubernetes", Route: clusterTarget("gone").Route}, WithTargets(alsoTarget("w1", "")))
+
+	require.NoError(t, err)
+	assert.Equal(t, []Skipped{{Plugin: "kubernetes", Connection: "gone", Reason: SkipNotConnected}}, info.Skipped, "the one it names was not read, and the one it also asks about was")
 }
 
 // withIncarnation is the target of a resource at one incarnation of it, which is what the runs of actions are linked to.

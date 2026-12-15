@@ -41,7 +41,9 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	if tag != "" {
 		// The cursor names the environment it goes on in, whichever place it has among the ones the call reaches now. An environment that the reach no longer holds is one the
 		// page cannot go on in.
-		if position = slices.IndexFunc(environments, func(environment graphhistory.Environment) bool { return c.hub.cursors.tagOf(environment) == tag }); position < 0 {
+		if position = slices.IndexFunc(environments, func(environment graphhistory.Environment) bool {
+			return c.hub.cursors.tagOf(&c.bound, environment) == tag
+		}); position < 0 {
 			return Matches{}, connectionChanged()
 		}
 	}

@@ -19,6 +19,7 @@ const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedT
   historyStart: '1700000000000000',
   settings: [],
   neighbourhoodDepth: 2,
+  skipped: [],
   recording: { connected, environment: true, unrecordedRelationships: [], types: states.map((state, index) => ({ type: `acme::Kind${String(index)}`, state, partial: false })) },
 });
 

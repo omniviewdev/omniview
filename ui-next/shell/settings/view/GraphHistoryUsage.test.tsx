@@ -75,7 +75,7 @@ function usage(options: { readonly used: number; readonly began: number; readonl
   const whole = { fileBytes: 0, logBytes: 0, usedBytes: options.used, freeBytes: 0, historyStart: instant(options.began) };
   return async (_plugin, connection) => {
     if (connection === '') {
-      return { available: true, usage: whole, historyStart: '', settings: [], neighbourhoodDepth: 2 } satisfies GraphHistoryInfo;
+      return { available: true, usage: whole, historyStart: '', settings: [], neighbourhoodDepth: 2, skipped: [] } satisfies GraphHistoryInfo;
     }
 
     const since = options.connected?.[connection];
@@ -85,6 +85,7 @@ function usage(options: { readonly used: number; readonly began: number; readonl
       historyStart: since === undefined ? '' : instant(since),
       settings: [],
       neighbourhoodDepth: 2,
+      skipped: [],
       recording: { connected: since !== undefined, environment: since !== undefined, unrecordedRelationships: [], types: [{ type: 'acme::Sprocket', state: 'recording', partial: false }] },
     } satisfies GraphHistoryInfo;
   };
@@ -94,7 +95,7 @@ const catalogOf = (count: number, rest: { readonly truncated?: boolean; readonly
   types: [{ name: 'acme::Sprocket', count: Math.ceil(count / 2) }, { name: 'acme::Widget', count: Math.floor(count / 2) }],
   relationships: [],
   labelKeys: [],
-  coverage: { partial: rest.partial === true, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false },
+  coverage: { partial: rest.partial === true, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
   truncation: { truncated: rest.truncated === true, causes: rest.truncated === true ? ['rows'] : [] },
   settled: '',
 });

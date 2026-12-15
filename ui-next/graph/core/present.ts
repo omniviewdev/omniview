@@ -136,7 +136,7 @@ function pastBanner(state: GraphSnapshot, say: Say, at: string): Banner {
     return { ...open, tone: 'warning', icon: 'history', message: BANNER.startsAt(say.moment(start)), description: `${BANNER.pastDetail} ${BANNER.beforeStart(say.moment(start))}` };
   }
 
-  if (where.state === 'partial' || (coverage?.partial === true && coverage.unobserved.length > 0) || (coverage?.skipped ?? []).length > 0) {
+  if (where.state === 'partial' || (coverage?.partial === true && coverage.unobserved.length > 0) || (coverage !== undefined && coverage.skipped.length > 0)) {
     const kinds = coverage === undefined ? [] : [...new Set(coverage.unobserved.map((population) => state.kindName(population.type)))].sort();
     const said = kinds.length === 0 ? (where.state === 'partial' ? where.note : '') : BANNER.partial(kinds, coverage !== undefined && coverage.unobservedTotal > coverage.unobserved.length);
     const named = kinds.length === 0 ? (where.state === 'partial' && where.note !== '' ? `Not observed: ${where.note}` : undefined) : BANNER.notObserved(kinds, coverage !== undefined && coverage.unobservedTotal > coverage.unobserved.length);
@@ -340,7 +340,7 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
     const kinds = [...new Set(read.coverage.unobserved.map((population) => state.kindName(population.type)))].sort();
     const others = read.coverage.unobservedTotal > read.coverage.unobserved.length;
     marks.push({ icon: 'circle-half', tone: 'warning', label: STATUS_LINE.marks.partial(kinds, others), description: BANNER.partial(kinds, others) });
-  } else if ((read.coverage.skipped ?? []).length > 0) {
+  } else if (read.coverage.skipped.length > 0) {
     // A connection the read left out is a part of what the caller may read that the answer does not hold: it is marked as partly observed, with no kinds to name.
     marks.push({ icon: 'circle-half', tone: 'warning', label: STATUS_LINE.marks.partial([], false), description: STATUS_LINE.marks.partial([], false) });
   }

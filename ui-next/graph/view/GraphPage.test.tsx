@@ -1089,6 +1089,7 @@ describe('the Graph page: the History view', () => {
           actionRun('widget.delete', { finished: '1700000001000000', outcome: 'denied' }),
         ],
         next: '',
+        skipped: [],
       });
       await settle();
     });
@@ -1121,7 +1122,7 @@ describe('the Graph page: the History view', () => {
     const actions = within(screen.getByRole('region', { name: 'Actions' }));
     const user = userEvent.setup();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions', skipped: [] });
       await settle();
     });
     await user.click(actions.getByRole('button', { name: 'Load more actions' }));
@@ -1138,7 +1139,7 @@ describe('the Graph page: the History view', () => {
     expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('next-actions');
 
     await act(async () => {
-      made.history.calls.actionRuns[2]?.resolve({ runs: [actionRun('widget.create', { finished: '1699999999000000', started: '1699999998000000' })], next: '' });
+      made.history.calls.actionRuns[2]?.resolve({ runs: [actionRun('widget.create', { finished: '1699999999000000', started: '1699999998000000' })], next: '', skipped: [] });
       await settle();
     });
     expect(actions.getByText('widget.repair')).toBeDefined();
@@ -1151,7 +1152,7 @@ describe('the Graph page: the History view', () => {
     const actions = within(screen.getByRole('region', { name: 'Actions' }));
     const user = userEvent.setup();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions', skipped: [] });
       await settle();
     });
     await user.click(actions.getByRole('button', { name: 'Load more actions' }));

@@ -75,7 +75,7 @@ type Info struct {
 	Promptness string `json:"promptness"`
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
-	// Skipped lists the connections the request reached for besides the one it names and did not read, each with why. It is empty when every one was read, and for a request that
+	// Skipped lists every connection the request asked for that was not read, the one it names included, each with why. It is empty when every one was read, and for a request that
 	// names none, which reads no connection. It is never null.
 	Skipped []Skipped `json:"skipped"`
 }

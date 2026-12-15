@@ -102,7 +102,7 @@ function window() {
 const empty = (): GraphHistoryNeighbourhood => ({
   nodes: [],
   edges: [],
-  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false },
+  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] },
   truncation: { truncated: false, causes: [] },
 });
 
@@ -198,8 +198,8 @@ describe('withCurrentAuthority', () => {
       ...request, target: { ...request.target, reference: { ...reference, address: { ...reference.address, authority } } },
     })));
 
-    host.actionRunReads[1]?.answer.resolve({ runs: [], next: 'next-page' });
-    await expect(read).resolves.toEqual({ runs: [], next: 'next-page' });
+    host.actionRunReads[1]?.answer.resolve({ runs: [], next: 'next-page', skipped: [] });
+    await expect(read).resolves.toEqual({ runs: [], next: 'next-page', skipped: [] });
   });
 
   it('shows a second refusal as the answer, and does not ask a third time', async () => {

@@ -65,10 +65,12 @@ const (
 	tagChars = 12
 )
 
-// tagOf names an environment for the cursors of a read that spans environments: a keyed digest of its handle, with a key that is random for the process. It tells a window
-// nothing of the handle, and only this hub can make it.
-func (k *cursors) tagOf(environment graphhistory.Environment) string {
+// tagOf names an environment for the cursors of a read that spans environments: a keyed digest of the binding of the call and the handle of the environment, with a key that is
+// random for the process. The tag of one environment is another for every caller and every request, so that no two cursors say that they go on in the same one. It tells a window
+// nothing of the handle, and only this hub can make it. A cursor is held to it after it opens: the environment a page goes on in is the one whose tag it carries.
+func (k *cursors) tagOf(bound *binding, environment graphhistory.Environment) string {
 	mac := hmac.New(sha256.New, k.tagKey[:])
+	_, _ = mac.Write(bound[:])
 	_, _ = io.WriteString(mac, string(environment))
 	var sum [sha256.Size]byte
 	return cursorEncoding.EncodeToString(mac.Sum(sum[:0])[:tagBytes])
@@ -174,7 +176,7 @@ func (c *call) sealed(next string) (string, error) {
 // sealedIn turns the cursor the history returned for the page that goes on in an environment of a read that spans them into the cursor a window is given: it is the cursor
 // of the seam sealed for the tag of the environment, and written after it. The cursor of the seam is empty for a page that begins the environment.
 func (c *call) sealedIn(seam string, environment graphhistory.Environment) (string, error) {
-	tag := c.hub.cursors.tagOf(environment)
+	tag := c.hub.cursors.tagOf(&c.bound, environment)
 	bound := c.bound.at(tag)
 	sealed, err := c.hub.cursors.seal(seam, &bound)
 	if err != nil {

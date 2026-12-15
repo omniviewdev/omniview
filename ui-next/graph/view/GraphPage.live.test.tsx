@@ -253,7 +253,7 @@ describe('the Graph page, told nothing', () => {
   it('invalidates a pinned action cursor on a recording change and drops reads from before a clear', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
       await settle();
     });
 
@@ -276,8 +276,8 @@ describe('the Graph page, told nothing', () => {
     });
     expect(fresh?.cancelled()).toBe(true);
     await act(async () => {
-      fresh?.resolve({ runs: [actionRun('widget.repair')], next: 'replacement-cursor' });
-      stale?.resolve({ runs: [actionRun('widget.stale')], next: '' });
+      fresh?.resolve({ runs: [actionRun('widget.repair')], next: 'replacement-cursor', skipped: [] });
+      stale?.resolve({ runs: [actionRun('widget.stale')], next: '', skipped: [] });
       await settle();
     });
 
@@ -297,14 +297,14 @@ describe('the Graph page, told nothing', () => {
     expect(first?.cancelled()).toBe(false);
     expect(made.history.calls.actionRuns).toHaveLength(1);
     await act(async () => {
-      first?.resolve({ runs: [actionRun('widget.create')], next: '' });
+      first?.resolve({ runs: [actionRun('widget.create')], next: '', skipped: [] });
       await settle();
     });
     expect(made.history.calls.actionRuns).toHaveLength(2);
     expect(screen.getByText('widget.create')).toBeDefined();
 
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
       await settle();
     });
     expect(made.history.calls.actionRuns).toHaveLength(2);
@@ -314,7 +314,7 @@ describe('the Graph page, told nothing', () => {
   it('reaches page three under repeated data signals and refreshes the newest actions on request', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
       await settle();
     });
 
@@ -324,7 +324,7 @@ describe('the Graph page, told nothing', () => {
     await tells(made);
     expect(made.history.calls.actionRuns).toHaveLength(2);
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: 'new-cursor' });
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: 'new-cursor', skipped: [] });
       await settle();
     });
 
@@ -334,7 +334,7 @@ describe('the Graph page, told nothing', () => {
     expect(second?.cancelled()).toBe(false);
     expect(made.history.calls.actionRuns).toHaveLength(3);
     await act(async () => {
-      second?.resolve({ runs: [actionRun('widget.create', { started: '1699999998000000', finished: '1699999999000000' })], next: 'page-three' });
+      second?.resolve({ runs: [actionRun('widget.create', { started: '1699999998000000', finished: '1699999999000000' })], next: 'page-three', skipped: [] });
       await settle();
     });
 
@@ -346,7 +346,7 @@ describe('the Graph page, told nothing', () => {
     await tells(made);
     expect(third?.cancelled()).toBe(false);
     await act(async () => {
-      third?.resolve({ runs: [actionRun('widget.inspect', { started: '1699999996000000', finished: '1699999997000000' })], next: '' });
+      third?.resolve({ runs: [actionRun('widget.inspect', { started: '1699999996000000', finished: '1699999997000000' })], next: '', skipped: [] });
       await settle();
     });
 
@@ -360,7 +360,7 @@ describe('the Graph page, told nothing', () => {
     expect(refreshed?.request.cursor).toBe('');
     expect(screen.getByText('widget.inspect')).toBeDefined();
     await act(async () => {
-      refreshed?.resolve({ runs: [actionRun('widget.update')], next: '' });
+      refreshed?.resolve({ runs: [actionRun('widget.update')], next: '', skipped: [] });
       await settle();
     });
     expect(screen.getByText('widget.update')).toBeDefined();
@@ -385,8 +385,8 @@ describe('the Graph page, told nothing', () => {
     const read = made.history.calls.actionRuns[1];
     expect(read?.request.cursor).toBe('');
     await act(async () => {
-      read?.resolve({ runs: [actionRun('widget.repair')], next: '' });
-      stopped?.resolve({ runs: [actionRun('widget.stale')], next: '' });
+      read?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
+      stopped?.resolve({ runs: [actionRun('widget.stale')], next: '', skipped: [] });
       await settle();
     });
     expect(screen.getByText('widget.repair')).toBeDefined();
@@ -396,7 +396,7 @@ describe('the Graph page, told nothing', () => {
   it('keeps rows on a transient refresh failure and offers a fresh first-page retry', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
       await settle();
     });
     await tells(made);
@@ -411,7 +411,7 @@ describe('the Graph page, told nothing', () => {
     const retried = made.history.calls.actionRuns[2];
     expect(retried?.request.cursor).toBe('');
     await act(async () => {
-      retried?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      retried?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
       await settle();
     });
     expect(screen.getByText('widget.repair')).toBeDefined();
@@ -421,7 +421,7 @@ describe('the Graph page, told nothing', () => {
   it('keeps a completed empty action list while waiting for the live grant and while refreshing', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [], next: '' });
+      made.history.calls.actionRuns[0]?.resolve({ runs: [], next: '', skipped: [] });
       await settle();
     });
     await act(async () => {
@@ -445,7 +445,7 @@ describe('the Graph page, told nothing', () => {
     expect(screen.getByText('No action runs')).toBeDefined();
     expect(screen.queryByText('Reading actions')).toBeNull();
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '' });
+      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
       await settle();
     });
     expect(screen.getByText('widget.repair')).toBeDefined();

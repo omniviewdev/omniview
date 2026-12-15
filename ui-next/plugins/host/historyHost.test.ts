@@ -369,11 +369,12 @@ describe('a read of a resource', () => {
     await flush();
 
     const told = { runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: 'a1b2c3d4', paramsHash: 'a'.repeat(64), added: 'later', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false };
-    window.asked[0]?.answer.resolve({ runs: [told], next: 'later' } as never);
+    window.asked[0]?.answer.resolve({ runs: [told], next: 'later', skipped: [] } as never);
 
     expect(await read).toStrictEqual({
       runs: [{ runID: 'r1', actionID: 'restart', actorKind: 'agent', sessionLabel: '', started: '10', finished: '20', outcome: 'succeeded', role: 'target', disposition: '', incomplete: false }],
       next: 'later',
+      skipped: [],
     });
   });
 
