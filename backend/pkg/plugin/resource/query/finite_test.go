@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -107,7 +106,7 @@ func (f finiteFixture) row(t *testing.T, id string, body map[string]resourcev2.V
 
 func addFinite(t *testing.T, w *FiniteWindow, r resourcev2.Record) error {
 	t.Helper()
-	key, err := registry.CanonicalAddressKey(r.Reference.Address)
+	key, err := resourcev2.AddressKey(r.Reference.Address)
 	require.NoError(t, err)
 	return w.Add(t.Context(), key, r)
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -174,7 +173,7 @@ func TestGraphHistoryNamesEveryResourceItReturnsWithTheHostsKeyOfItsCurrentAddre
 	keyOf := func(authority, name string) string {
 		address := historyPod(name).Address
 		address.Authority = authority
-		key, keyErr := registry.CanonicalAddressKey(address)
+		key, keyErr := resourcev2.AddressKey(address)
 		require.NoError(t, keyErr)
 		return key
 	}

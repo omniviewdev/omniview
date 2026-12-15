@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -768,7 +767,7 @@ func TestObservedSearchSharedCapacityAdmitsLateRouteWithoutThrashing(t *testing.
 			records := make([]resourcev2.Record, 0, min(pageSize, end-start))
 			for i := start; i < end && i < start+pageSize; i++ {
 				record := sourceTestRecord(target.Target, resourceID(prefix, i), "")
-				address, err := registry.CanonicalAddressKey(record.Reference.Address)
+				address, err := resourcev2.AddressKey(record.Reference.Address)
 				require.NoError(t, err)
 				// Charge both connections the same so each can reach its exact share.
 				record.Reference.Incarnation = new(strings.Repeat("u", rowCost-observedSearchRowCost-2*len(address)-observedSearchNameCost(record.Reference.Address.ID)))

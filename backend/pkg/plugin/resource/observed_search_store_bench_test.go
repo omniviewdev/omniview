@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -40,7 +39,7 @@ func BenchmarkObservedSearchWindowFootprint(b *testing.B) {
 						ref := resourcev2.ResourceReference{Incarnation: new(connection + "-" + name)}
 						ref.Address.Provider, ref.Address.Type, ref.Address.ID = key.provider, key.resourceKey, name
 						ref.Address.Authority = connection
-						address, err := registry.CanonicalAddressKey(ref.Address)
+						address, err := resourcev2.AddressKey(ref.Address)
 						if err != nil {
 							b.Fatal(err)
 						}

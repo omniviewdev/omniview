@@ -12,7 +12,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	resourceregistry "github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -122,7 +121,7 @@ func ownBulkRequests(ctx context.Context, input []resourcev2.ActionRequest) ([]r
 			}
 			owned[i] = bulkRequestForReference(owned[0], request.Reference)
 		}
-		key, err := resourceregistry.CanonicalAddressKey(address)
+		key, err := resourcev2.AddressKey(address)
 		if err != nil {
 			return nil, "", err
 		}

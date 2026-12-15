@@ -12,13 +12,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func (h *harness) keyOf(i item) string {
 	h.t.Helper()
-	key, err := registry.CanonicalAddressKey(i.reference().Address)
+	key, err := resourcev2.AddressKey(i.reference().Address)
 	if err != nil {
 		h.t.Fatal(err)
 	}

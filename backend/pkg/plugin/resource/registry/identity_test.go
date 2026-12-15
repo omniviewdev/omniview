@@ -9,8 +9,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// TestCanonicalAddressKeyCollisionCorpus checks that opaque identities remain distinct in both keys and the store.
-func TestCanonicalAddressKeyCollisionCorpus(t *testing.T) {
+// TestMemoryStoreKeepsOpaqueIdentitiesApart checks that identities that differ only in opaque text stay separate
+// entries, and that an entry is keyed by the SDK's address key. The key's own bytes are pinned in the SDK's golden file.
+func TestMemoryStoreKeepsOpaqueIdentitiesApart(t *testing.T) {
 	base := resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "opaque/type", ID: "same"}
 	cases := []struct {
 		name      string
@@ -53,23 +54,17 @@ func TestCanonicalAddressKeyCollisionCorpus(t *testing.T) {
 				address.Type = tc.typeID
 			}
 			address.Scope, address.ID = tc.scope, tc.id
-			key, err := CanonicalAddressKey(address)
+			key, err := resourcev2.AddressKey(address)
 			require.NoError(t, err)
 			previous, exists := keys[key]
 			require.False(t, exists, "address collides with %s", previous)
 			keys[key] = tc.name
-			equalKey, err := CanonicalAddressKey(address)
-			require.NoError(t, err)
-			require.Equal(t, key, equalKey)
 
 			// There is no public key parser. Roundtrip the structured reference instead.
 			data, err := json.Marshal(resourcev2.ResourceReference{Address: address})
 			require.NoError(t, err)
 			var reference resourcev2.ResourceReference
 			require.NoError(t, json.Unmarshal(data, &reference))
-			roundtripKey, err := CanonicalAddressKey(reference.Address)
-			require.NoError(t, err)
-			require.Equal(t, key, roundtripKey)
 			entry := ResourceEntry{
 				PluginID: "plugin", Route: resourcev2.AccessRoute{Connection: "route"},
 				Reference: reference, Labels: map[string]string{"case": tc.name},
@@ -83,36 +78,6 @@ func TestCanonicalAddressKeyCollisionCorpus(t *testing.T) {
 		})
 	}
 	require.Len(t, keys, len(cases))
-}
-
-// TestCanonicalAddressKeyScopeOrderAndIncarnation checks canonical scope order without changing address identity.
-func TestCanonicalAddressKeyScopeOrderAndIncarnation(t *testing.T) {
-	address := resourcev2.ResourceAddress{
-		Provider: "provider", Authority: "authority", Type: "opaque/type", ID: "same",
-		Scope: []resourcev2.ScopeEntry{{Dimension: "zone", Value: "a/b"}, {Dimension: "node", Value: "雪::|"}},
-	}
-	key, err := CanonicalAddressKey(address)
-	require.NoError(t, err)
-	reordered := address
-	reordered.Scope = []resourcev2.ScopeEntry{address.Scope[1], address.Scope[0]}
-	reorderedKey, err := CanonicalAddressKey(reordered)
-	require.NoError(t, err)
-	require.Equal(t, key, reorderedKey)
-	require.Equal(t, "zone", address.Scope[0].Dimension, "key construction must not mutate the caller's scope")
-
-	for _, incarnation := range []*string{nil, new("first/::|雪"), new("second")} {
-		reference := resourcev2.ResourceReference{Address: address, Incarnation: incarnation}
-		data, marshalErr := json.Marshal(reference)
-		require.NoError(t, marshalErr)
-		var roundtrip resourcev2.ResourceReference
-		require.NoError(t, json.Unmarshal(data, &roundtrip))
-		// SDK JSON canonicalizes the scope order without changing address identity.
-		require.Equal(t, resourcev2.ResourceReference{Address: reordered, Incarnation: incarnation}, roundtrip)
-		addressKey, keyErr := CanonicalAddressKey(roundtrip.Address)
-		require.NoError(t, keyErr)
-		// Incarnation guards a reference; it is not part of logical address equality.
-		require.Equal(t, key, addressKey)
-	}
 }
 
 // TestMemoryStoreRecreationWithoutIncarnationIsNotDetected records the limit of address-only identity.

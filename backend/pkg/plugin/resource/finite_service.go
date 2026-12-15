@@ -14,7 +14,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -292,7 +291,7 @@ func validateTargetLabel(id string) error {
 }
 
 func rowIdentity(generationID, owner, targetID string, target resourcev2.ReadTarget, reference resourcev2.ResourceReference) (string, string, error) {
-	addressKey, err := registry.CanonicalAddressKey(reference.Address)
+	addressKey, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		return "", "", err
 	}

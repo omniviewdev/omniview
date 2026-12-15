@@ -8,7 +8,6 @@ import (
 	"unsafe"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"google.golang.org/protobuf/proto"
 )
@@ -517,7 +516,7 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	key, err := registry.CanonicalAddressKey(reference.Address)
+	key, err := resourcev2.AddressKey(reference.Address)
 	if err != nil {
 		return sourceMember{}, "", err
 	}

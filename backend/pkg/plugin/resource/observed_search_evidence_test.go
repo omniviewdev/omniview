@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -329,7 +328,7 @@ func TestObservedSearchReclaimedLiveCoveragePersists(t *testing.T) {
 		makeRow := func(target resourcev2.ReadTarget, n int) resourcev2.Record {
 			prefix := "pod-" + strconv.Itoa(n) + "-"
 			record := sourceTestRecord(target, prefix+strings.Repeat("x", idBytes-len(prefix)), "")
-			address, err := registry.CanonicalAddressKey(record.Reference.Address)
+			address, err := resourcev2.AddressKey(record.Reference.Address)
 			require.NoError(t, err)
 			record.Reference.Incarnation = new(strings.Repeat("u", rowCost-observedSearchRowCost-2*len(address)-observedSearchNameCost(record.Reference.Address.ID)))
 			return record

@@ -20,7 +20,7 @@ type ResourceEntry struct {
 // separate projection keys and never grant permission to merge observations.
 // Invalid addresses have no key and must not be admitted to the registry.
 func (e ResourceEntry) EntryKey() string {
-	key, err := CanonicalAddressKey(e.Reference.Address)
+	key, err := resourcev2.AddressKey(e.Reference.Address)
 	if err != nil {
 		return ""
 	}

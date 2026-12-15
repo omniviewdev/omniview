@@ -14,7 +14,7 @@ const durableFingerprintKeyVersion = "omniview.environment-fingerprint.v1"
 //
 // Authorization, consent, MCP call binding, epoch fencing and reference currency
 // keep using the host-issued authority in resourcev2.ResourceAddress and
-// registry.CanonicalAddressKey. That authority is deliberately retired when a
+// resourcev2.AddressKey. That authority is deliberately retired when a
 // connection stops, when its endpoint or credentials change, and on the first
 // catalog observation after a restart, so a grant, a pin or a captured call can
 // never be replayed against another target. DurableIdentity survives all of those

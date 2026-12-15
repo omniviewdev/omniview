@@ -3,7 +3,6 @@ package graph
 import (
 	"encoding/json"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -58,7 +57,7 @@ func (n GraphNode) Key() string {
 	if n.addressKey != "" {
 		return n.addressKey
 	}
-	key, err := registry.CanonicalAddressKey(n.Reference.Address)
+	key, err := resource.AddressKey(n.Reference.Address)
 	if err != nil {
 		panic(err)
 	}
@@ -67,7 +66,7 @@ func (n GraphNode) Key() string {
 
 // MarshalJSON supplies the host-issued key so clients never reconstruct identity.
 func (n GraphNode) MarshalJSON() ([]byte, error) {
-	key, err := registry.CanonicalAddressKey(n.Reference.Address)
+	key, err := resource.AddressKey(n.Reference.Address)
 	if err != nil {
 		return nil, err
 	}

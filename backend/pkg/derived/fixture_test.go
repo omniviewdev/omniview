@@ -6,7 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -238,7 +237,7 @@ func (h *harness) key(typ, id string, ns ...string) string {
 	if len(ns) != 0 {
 		i.ns = ns[0]
 	}
-	key, err := registry.CanonicalAddressKey(i.reference().Address)
+	key, err := resourcev2.AddressKey(i.reference().Address)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -248,7 +247,7 @@ func (h *harness) key(typ, id string, ns ...string) string {
 func (h *harness) observed(i item, previous *FactSet) Observed {
 	h.t.Helper()
 	ref := i.reference()
-	key, err := registry.CanonicalAddressKey(ref.Address)
+	key, err := resourcev2.AddressKey(ref.Address)
 	if err != nil {
 		h.t.Fatal(err)
 	}

@@ -159,7 +159,7 @@ func TestGraph_RemoveDerivedEdges_ReleasesStrings(t *testing.T) {
 	}
 }
 
-func TestGraph_CanonicalAddressKeyIgnoresScopeOrderAndRoute(t *testing.T) {
+func TestGraph_NodeKeyIgnoresScopeOrderAndRoute(t *testing.T) {
 	first := node("provider", "route/one", "opaque/type", "", "opaque/id")
 	first.Reference.Address.Scope = []resource.ScopeEntry{{Dimension: "zone", Value: "a/b"}, {Dimension: "account", Value: "雪"}}
 	second := first
