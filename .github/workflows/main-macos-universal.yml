@@ -47,7 +47,6 @@ jobs:
           version: 12.14.0
           node-version-file: "false"
           install: false
-          cache: true
 
       - name: Install dependencies
         run: |
