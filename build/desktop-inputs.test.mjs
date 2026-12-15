@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { releaseComposition } from './updater/publish-to-update-service.mjs';
 
 const helper = fileURLToPath(new URL('./desktop-inputs.mjs', import.meta.url));
 const baseUI = '@omniviewdev/base-ui';
@@ -31,7 +32,7 @@ function dispatch(cwd, overrides, env = {}) {
   });
 }
 
-test('only the selected feature branch heads qualify, even when a stale SHA remains in the same repo', t => {
+test('reject stale heads before building but publish the reviewed snapshot after branches advance', async t => {
   const cwd = workspace(t);
   function head(repository, branch) {
     const repo = join(cwd, repository);
@@ -43,7 +44,10 @@ test('only the selected feature branch heads qualify, even when a stale SHA rema
     const sha = git('commit-tree', tree, '-p', old, '-m', branch);
     git('update-ref', `refs/heads/${branch}`, sha);
     git('update-ref', 'refs/tags/previous', old);
-    return { pin: { branch, sha }, old };
+    return { pin: { branch, sha }, old, advance() {
+      const next = git('commit-tree', tree, '-p', sha, '-m', 'later work');
+      git('update-ref', `refs/heads/${branch}`, next);
+    } };
   }
   const ui = head('ui.git', 'feature/buttons');
   const sdk = head('plugin-sdk.git', 'feature/resources');
@@ -56,6 +60,12 @@ test('only the selected feature branch heads qualify, even when a stale SHA rema
   const selected = dispatch(cwd, { ui: ui.pin, sdk: sdk.pin });
   assert.equal(selected.status, 0, selected.stderr);
   assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n').sort(), [`sdk=${sdk.pin.sha}`, `ui=${ui.pin.sha}`]);
+  ui.advance();
+  sdk.advance();
+  const composition = await releaseComposition('feature-desktop', '1.0.0-feature-desktop.1.1',
+    JSON.stringify({ ui: ui.pin, sdk: sdk.pin }));
+  assert.deepEqual(composition.ui, ui.pin);
+  assert.deepEqual(composition.sdk, sdk.pin);
 });
 
 test('a push, different desktop ref or fork cannot supply a feature override', t => {

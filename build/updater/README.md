@@ -5,6 +5,8 @@ Release builds require `UPDATER_PUBLIC_KEYS` to be a non-empty JSON array of low
 
 The signed manifest records the IDE revision, compatibility baseline and dependency inputs. Stable and Nightly use the SDK pin from `go.mod` and the root Base UI pin from `pnpm-lock.yaml`. Feature builds can replace either pin with a reviewed branch and commit through the Update Portal. UI Next comes from the IDE workspace and cannot take a Base UI override. The manifest does not list dynamically installed Marketplace plugins.
 
+The feature workflow checks selected branch heads once at the start. If a branch has already moved, review its new commit and dispatch again. Later pushes do not change the running build. All platforms and the signed manifest use the same reviewed commits without changing the repository's dependency files.
+
 Run with Node.js and these environment variables:
 
 - `UPDATER_SIGNING_KEYS`: JSON array of lowercase 64-hex Ed25519 seeds. Every configured key signs the same manifest bytes; the service requires its configured public-key set to match exactly.

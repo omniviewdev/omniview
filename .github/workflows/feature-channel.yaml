@@ -28,7 +28,8 @@ jobs:
       enabled: ${{ steps.channel.outputs.enabled }}
       channel: ${{ steps.channel.outputs.channel }}
       version: ${{ steps.channel.outputs.version }}
-      overridden: ${{ (steps.sources.outputs.ui != '' || steps.sources.outputs.sdk != '') && 'true' || 'false' }}
+      ui_sha: ${{ steps.sources.outputs.ui }}
+      sdk_sha: ${{ steps.sources.outputs.sdk }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +47,7 @@ jobs:
         if: inputs.build_overrides != ''
         with:
           node-version: '26.13.0'
-      - name: Verify selected feature heads
+      - name: Verify selected commits once before building
         id: sources
         if: inputs.build_overrides != ''
         env:
@@ -117,7 +118,8 @@ jobs:
       version: ${{ needs.resolve.outputs.version }}
       channel: ${{ needs.resolve.outputs.channel }}
       ui: ${{ needs.resolve.outputs.channel == 'feature-ui-next' && 'next' || 'current' }}
-      build_overrides: ${{ inputs.build_overrides }}
+      ui_sha: ${{ needs.resolve.outputs.ui_sha }}
+      sdk_sha: ${{ needs.resolve.outputs.sdk_sha }}
       development: ${{ 'true' }}
       inject-registry-key: true
       artifact-prefix: feature-
@@ -151,12 +153,6 @@ jobs:
         with:
           name: feature-windows-binary
           path: dist
-      - name: Reject feature heads that moved during the build
-        if: inputs.build_overrides != ''
-        env:
-          BUILD_OVERRIDES: ${{ inputs.build_overrides }}
-          CHANNEL: ${{ needs.resolve.outputs.channel }}
-        run: node build/desktop-inputs.mjs resolve
       - name: Publish signed update
         shell: bash
         env:
@@ -173,7 +169,7 @@ jobs:
 
   publish-npm:
     needs: [resolve, build]
-    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.overridden == 'false'
+    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
     permissions:
       contents: read
       id-token: write

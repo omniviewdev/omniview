@@ -25,8 +25,12 @@ on:
         description: "Frontend to build: current (ui/) or next (ui-next/). Only the feature-ui-next channel passes next."
         type: string
         default: current
-      build_overrides:
-        description: "Explicit feature dispatch only: JSON of selected UI and SDK feature heads."
+      ui_sha:
+        description: "Verified Base UI revision for this feature build only."
+        type: string
+        default: ''
+      sdk_sha:
+        description: "Verified plugin SDK revision for this feature build only."
         type: string
         default: ''
 
@@ -75,48 +79,39 @@ jobs:
           node-version-file: "false"
           install: false
 
-      # Linux and Windows reuse these steps so all three targets enforce the same pins.
-      - &resolve-inputs
-        name: Verify selected feature heads
-        id: sources
-        if: inputs.build_overrides != ''
-        shell: bash
-        env:
-          BUILD_OVERRIDES: ${{ inputs.build_overrides }}
-        run: node build/desktop-inputs.mjs resolve
-
+      # All targets consume the same snapshot, even if a branch advances mid-build.
       - &checkout-sdk
         name: Checkout pinned SDK
-        if: steps.sources.outputs.sdk != ''
+        if: inputs.sdk_sha != ''
         uses: actions/checkout@v4
         with:
           repository: omniviewdev/plugin-sdk
-          ref: ${{ steps.sources.outputs.sdk }}
+          ref: ${{ inputs.sdk_sha }}
           path: .build-inputs/sdk
           persist-credentials: false
 
       - &download-ui-graph
         name: Download shared desktop workspace lock and manifests
-        if: steps.sources.outputs.ui != ''
+        if: inputs.ui_sha != ''
         uses: actions/download-artifact@v4
         with:
-          name: feature-base-ui-graph-${{ steps.sources.outputs.ui }}
+          name: feature-base-ui-graph-${{ inputs.ui_sha }}
           path: .
 
       - &download-ui
         name: Download pinned base-ui
-        if: steps.sources.outputs.ui != ''
+        if: inputs.ui_sha != ''
         uses: actions/download-artifact@v4
         with:
-          name: feature-base-ui-${{ steps.sources.outputs.ui }}
+          name: feature-base-ui-${{ inputs.ui_sha }}
           path: packages/base-ui/dist
 
       - &install-dependencies
         name: Install dependencies
         shell: bash
         env:
-          SDK_SHA: ${{ steps.sources.outputs.sdk }}
-          UI_SHA: ${{ steps.sources.outputs.ui }}
+          SDK_SHA: ${{ inputs.sdk_sha }}
+          UI_SHA: ${{ inputs.ui_sha }}
         run: |
           if [[ -n "$SDK_SHA" ]]; then
             test "$(git -C .build-inputs/sdk rev-parse HEAD)" = "$SDK_SHA"
@@ -355,7 +350,6 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - *resolve-inputs
       - *checkout-sdk
       - *download-ui-graph
       - *download-ui
@@ -441,7 +435,6 @@ jobs:
           node-version-file: "false"
           install: false
 
-      - *resolve-inputs
       - *checkout-sdk
       - *download-ui-graph
       - *download-ui
