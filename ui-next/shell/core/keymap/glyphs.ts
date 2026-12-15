@@ -1,4 +1,5 @@
 import type { Platform } from '../chords';
+import type { Keymap } from './keymap';
 
 // The one place a chord is written for a person: as glyphs in a hint, a tip or a row (`⌘⇧T`, `Ctrl+Shift+T`), as words for a screen reader, and as `aria-keyshortcuts` writes it.
 // The chords are the SDK's (`Mod+Shift+T`; `Mod` is Command on a Mac and Control elsewhere). The kit's `KeyHint` formats nothing: whoever draws one passes it the text of `chordGlyphs`.
@@ -29,6 +30,34 @@ export function chordGlyphs(chord: string, platform: Platform): string {
 export function chordName(chord: string, platform: Platform): string {
   const table = NAMES[platform];
   return partsOf(chord).map((part) => table[part] ?? part).join(' ');
+}
+
+const SHORTCUTS = new WeakMap<Keymap, Array<Map<string, string | undefined> | undefined>>();
+
+/**
+ * What a row or a tip says of a command's chord in a keymap, or `undefined` while it has none. A keymap does not change, so it is asked, and the glyphs written, once for each command: the palette lists
+ * about forty commands on every key a person types in its search.
+ */
+export function shortcutText(keymap: Keymap, command: string, platform: Platform, native: boolean, menu = false): string | undefined {
+  let variants = SHORTCUTS.get(keymap);
+  if (variants === undefined) {
+    variants = [];
+    SHORTCUTS.set(keymap, variants);
+  }
+
+  const variant = (platform === 'mac' ? 1 : 0) | (native ? 2 : 0) | (menu ? 4 : 0);
+  let held = variants[variant];
+  if (held === undefined) {
+    held = new Map();
+    variants[variant] = held;
+  }
+
+  if (!held.has(command)) {
+    const chord = keymap.chordOf(command, { platform, native, menu });
+    held.set(command, chord === undefined ? undefined : chordGlyphs(chord, platform));
+  }
+
+  return held.get(command);
 }
 
 /** The chord as `aria-keyshortcuts` writes it: `Meta+K`, `Control+K`. */

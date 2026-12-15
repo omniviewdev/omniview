@@ -389,6 +389,26 @@ describe('foreground actions in the Commands source', () => {
     }
   });
 
+  it('asks the keymap for the chord of a command once, however often the commands are listed or the search is typed in', async () => {
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: false });
+    const chordOf = vi.spyOn(bindings.getSnapshot().keymap, 'chordOf');
+    const w = fixture({ platform: 'other', bindings });
+    try {
+      await Promise.resolve();
+      for (const query of ['t', 'to', 'tog', 'togg']) {
+        w.store.setQuery(query);
+      }
+
+      w.palette.commands();
+      w.palette.commands();
+      const asked = chordOf.mock.calls.map(([id]) => id);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(new Set(asked).size).toBe(asked.length);
+    } finally {
+      w.dispose();
+    }
+  });
+
   it('filters warm palette actions without reading a new foreground projection', async () => {
     const w = fixture();
     try {

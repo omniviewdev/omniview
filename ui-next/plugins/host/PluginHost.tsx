@@ -87,8 +87,8 @@ import { ActionHostContext } from './actions/context';
 import { ListActionHeader, useActionHeader } from './actions/header';
 import { createActionHost, type ActionHost, type WindowActionHost } from './actions/host';
 import { ListActionPublication, useDetailActionPage, useListActionPage } from './actions/pages';
-import { useActionChords, useKeymapBindings } from './actions/project/chords';
-import type { KeymapBindings } from '../../shell/chords/bindings';
+import { keymapBindingsOf, useActionChords } from './actions/project/chords';
+import { installKeymap, type KeymapBindings } from '../../shell/chords/bindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -2246,7 +2246,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
-  const keymapBindings = useKeymapBindings();
+  const keymapBindings = keymapBindingsOf(window);
+  // The window's keymap is its person's bindings from the moment the window starts until it is gone: this is the one place that installs them, and the Keyboard page and the hooks only read them.
+  useLayoutEffect(() => installKeymap(window, keymapBindings), [keymapBindings]);
   const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview, keymapBindings));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.

@@ -131,7 +131,7 @@ func submenuRows(t *testing.T, wantLabel string, build func(*application.Menu)) 
 func viewRows(t *testing.T, reload bool) []menuRow {
 	t.Helper()
 	return submenuRows(t, "View", func(menu *application.Menu) {
-		addViewMenu(menu, &application.App{}, nil, reload, keymap.New(nil))
+		addViewMenu(menu, &application.App{}, nil, reload, newFollower(keymap.New(nil)))
 	})
 }
 
@@ -204,11 +204,11 @@ func TestCommandItemsOnEachOS(t *testing.T) {
 	for _, goos := range []string{"darwin", "windows", "linux"} {
 		t.Run(goos, func(t *testing.T) {
 			file := application.NewMenu()
-			addCommands(file, fileCommands(), &recordedEvents{}, goos, keymap.New(nil))
+			addCommands(file, fileCommands(), &recordedEvents{}, goos, newFollower(keymap.New(nil)))
 			assert.Equal(t, fileItems(goos), rowsOf(file))
 
 			view := application.NewMenu()
-			addCommands(view, viewCommands(), &recordedEvents{}, goos, keymap.New(nil))
+			addCommands(view, viewCommands(), &recordedEvents{}, goos, newFollower(keymap.New(nil)))
 			assert.Equal(t, viewItems(goos), rowsOf(view))
 		})
 	}
@@ -232,7 +232,7 @@ func TestCommandClickTellsEveryWindowTheCommand(t *testing.T) {
 
 func TestFileMenu(t *testing.T) {
 	rows := submenuRows(t, "File", func(menu *application.Menu) {
-		addFileMenu(menu, &recordedEvents{}, func() windowCloser { return &fakeWindow{} }, keymap.New(nil))
+		addFileMenu(menu, &recordedEvents{}, func() windowCloser { return &fakeWindow{} }, newFollower(keymap.New(nil)))
 	})
 
 	want := fileItems("darwin")
@@ -277,7 +277,7 @@ func TestAChangedBindingChangesTheAcceleratorTheLibraryReports(t *testing.T) {
 	var none *string
 	toggle := func(goos string, bound keymap.Bound) menuRow {
 		menu := application.NewMenu()
-		addCommands(menu, viewCommands(), &recordedEvents{}, goos, keymap.New(bound))
+		addCommands(menu, viewCommands(), &recordedEvents{}, goos, newFollower(keymap.New(bound)))
 		for _, row := range rowsOf(menu) {
 			if strings.HasPrefix(row.Label, "Toggle Panel") && !strings.HasPrefix(row.Label, "Toggle Panel M") && !strings.HasPrefix(row.Label, "Toggle Maximized") {
 				return row
@@ -294,15 +294,114 @@ func TestAChangedBindingChangesTheAcceleratorTheLibraryReports(t *testing.T) {
 	assert.Equal(t, menuRow{Label: "Toggle Panel"}, toggle("darwin", keymap.Bound{"host.panel.toggle": none}))
 }
 
+// itemsOf lists the items of a menu and of every submenu under it, in order.
+func itemsOf(menu *application.Menu) []*application.MenuItem {
+	var items []*application.MenuItem
+	for i := 0; menu.ItemAt(i) != nil; i++ {
+		item := menu.ItemAt(i)
+		items = append(items, item)
+		if item.IsSubmenu() {
+			items = append(items, itemsOf(item.GetSubmenu())...)
+		}
+	}
+	return items
+}
+
+// A rebind shows on the items the menu has: the same objects carry the new accelerator or label, and the menu holds no item it did not hold before.
+func TestARebindShowsOnTheItemsTheMenuHas(t *testing.T) {
+	custom := "Mod+Shift+Y"
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			follow := newFollower(keymap.New(nil))
+			menu := application.NewMenu()
+			submenu := menu.AddSubmenu("View")
+			addCommands(submenu, viewCommands(), &recordedEvents{}, goos, follow)
+			before := itemsOf(menu)
+			unchanged := rowsOf(submenu)
+
+			dropped, ok := follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
+			require.True(t, ok)
+			after := itemsOf(menu)
+			require.Len(t, after, len(before))
+			for i := range before {
+				assert.Same(t, before[i], after[i])
+			}
+
+			rows := rowsOf(submenu)
+			switch goos {
+			case "darwin":
+				assert.Equal(t, menuRow{Label: "Toggle Panel", Accelerator: rendered("Cmd+Shift+Y")}, rows[1])
+				assert.Equal(t, []string{rendered("Cmd+J")}, dropped)
+			case "windows":
+				assert.Equal(t, menuRow{Label: "Toggle Panel\tCtrl+Shift+Y"}, rows[1])
+				assert.Empty(t, dropped)
+			default:
+				assert.Equal(t, unchanged, rows)
+				assert.Empty(t, dropped)
+			}
+			assert.Equal(t, unchanged[0], rows[0], "an item the keymap did not change is left as it was")
+
+			// The same bindings again change nothing, and the defaults come back on the same items.
+			dropped, ok = follow.update(keymap.New(keymap.Bound{"host.panel.toggle": &custom}))
+			require.True(t, ok)
+			assert.Empty(t, dropped)
+			_, ok = follow.update(keymap.New(nil))
+			require.True(t, ok)
+			assert.Equal(t, unchanged, rowsOf(submenu))
+			for i, item := range itemsOf(menu) {
+				assert.Same(t, before[i], item)
+			}
+		})
+	}
+}
+
+// A chord a person takes off a command leaves its item with none. macOS cannot take a key equivalent off an item that is on screen in Wails 3.1.0 (it hands AppKit a NULL
+// string, which raises), so there the update says it changed nothing and the menu is made again; elsewhere the item loses it in place.
+func TestAClearedChordLeavesTheItemWithNone(t *testing.T) {
+	var none *string
+	follow := newFollower(keymap.New(nil))
+	menu := application.NewMenu()
+	addSettings(menu, follow, runtime.GOOS, func() {})
+	settings := menu.ItemAt(0)
+	held := rendered("CmdOrCtrl+,")
+	require.Equal(t, held, settings.GetAccelerator())
+
+	dropped, ok := follow.update(keymap.New(keymap.Bound{"host.settings.open": none}))
+	if runtime.GOOS == darwin {
+		assert.False(t, ok)
+		assert.Equal(t, held, settings.GetAccelerator())
+		return
+	}
+
+	require.True(t, ok)
+	assert.Equal(t, []string{held}, dropped)
+	assert.Empty(t, settings.GetAccelerator())
+	_, ok = follow.update(keymap.New(nil))
+	require.True(t, ok)
+	assert.Equal(t, held, settings.GetAccelerator())
+}
+
+// A chord the menu cannot express is bound by the page alone: the item binds nothing and is not refused by Wails.
+func TestAChordTheMenuCannotExpressIsLeftToThePage(t *testing.T) {
+	custom := "Mod+Insert"
+	menu := application.NewMenu()
+	addCommands(menu, viewCommands(), &recordedEvents{}, darwin, newFollower(keymap.New(keymap.Bound{"host.panel.toggle": &custom})))
+	assert.Equal(t, menuRow{Label: "Toggle Panel"}, rowsOf(menu)[1])
+
+	menu = application.NewMenu()
+	addCommands(menu, viewCommands(), &recordedEvents{}, windows, newFollower(keymap.New(keymap.Bound{"host.panel.toggle": &custom})))
+	assert.Equal(t, menuRow{Label: "Toggle Panel\tCtrl+Insert"}, rowsOf(menu)[1])
+}
+
 func TestSettingsFollowsTheKeymapOnEverySystem(t *testing.T) {
 	custom := "Mod+Alt+S"
 	for _, goos := range []string{"darwin", "windows", "linux"} {
 		menu := application.NewMenu()
-		addSettings(menu, keymap.New(nil), goos, func() {})
+		addSettings(menu, newFollower(keymap.New(nil)), goos, func() {})
 		assert.Equal(t, []menuRow{{Label: "Settings…", Accelerator: rendered("CmdOrCtrl+,")}}, rowsOf(menu), goos)
 
 		menu = application.NewMenu()
-		addSettings(menu, keymap.New(keymap.Bound{"host.settings.open": &custom}), goos, func() {})
+		addSettings(menu, newFollower(keymap.New(keymap.Bound{"host.settings.open": &custom})), goos, func() {})
 		assert.Equal(t, []menuRow{{Label: "Settings…", Accelerator: rendered("CmdOrCtrl+Alt+S")}}, rowsOf(menu), goos)
 	}
 }
@@ -316,10 +415,16 @@ func TestAcceleratorsAndTextAreWrittenAsTheLibraryAndTheMenuTakeThem(t *testing.
 		"Control+Alt+ArrowRight": "Ctrl+Alt+Right",
 		"Mod+Shift+]":            "CmdOrCtrl+Shift+]",
 		"Control+Tab":            "Ctrl+Tab",
+		"Mod+PageUp":             "CmdOrCtrl+page up",
+		"Control+Shift+PageDown": "Ctrl+Shift+page down",
 	} {
 		assert.Equal(t, want, acceleratorOf(chord), chord)
 		_ = rendered(acceleratorOf(chord))
 	}
+	// Wails has no Insert, so the menu does not bind it; the page still does, and the text a label draws is not an accelerator.
+	assert.Empty(t, acceleratorOf("Mod+Insert"))
+	assert.Equal(t, "Ctrl+Insert", textOf("Mod+Insert"))
+	assert.Equal(t, "Ctrl+PageUp", textOf("Mod+PageUp"))
 	assert.Equal(t, "Ctrl+Alt+Right", textOf("Control+Alt+ArrowRight"))
 	assert.Equal(t, "Ctrl+Shift+Tab", textOf("Control+Shift+Tab"))
 	assert.Equal(t, "Ctrl+W", textOf("Mod+W"))

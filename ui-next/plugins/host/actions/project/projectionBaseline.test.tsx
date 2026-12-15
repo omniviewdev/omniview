@@ -153,7 +153,7 @@ it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: non-men
     const foreground = [...store.items(instance), ...store.items(typeTarget)];
     const receipts = new WeakMap(foreground.map((item, index) => [item, index + 1] as const));
     const bindings = foreground.slice(0, 12).map((item, index) => ({
-      ...actionChordKey(item), chord: `Alt+Shift+${String.fromCharCode(65 + index)}`,
+      ...actionChordKey(item), chord: `Alt+Shift+${String.fromCharCode(65 + index)}`, revision: `accepted-${String(index)}`,
     }));
     const proposal = problemProposal(firing);
     if (proposal === undefined) {

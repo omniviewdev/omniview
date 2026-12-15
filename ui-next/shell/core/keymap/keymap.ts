@@ -32,7 +32,9 @@ import { DEFAULT_ROWS } from './defaults';
 // focus and opens Search elsewhere, by design). The terminal's and the editor's own key handlers (`panel/terminal/keys.ts`, `CodeEditor/runChord.ts`, `TextArea`, `LogView`) stay what they are.
 //
 // One lookup for a key. The bindings are indexed by their physical chord on the window's platform, so a key is one `Map` read however many bindings there are (and a second one for the few rows that read
-// the character a key made); a route then picks the binding of its contexts. Nothing scans the bindings but a conflict check, which a person's edit asks for.
+// the character a key made); a route then picks the binding of its contexts. Nothing scans the bindings but a conflict check, which a person's edit asks for. The last key's answer is kept by the key, the
+// character and the modifiers, and by nothing else, so a held key and the routes that ask about one press cost one lookup. The router asks first whether the key is bound at all (`binds`): a key that no binding
+// is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other.
 //
 // The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `panel/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
 // `panel/terminal/gutter/useCommandGutter.tsx`, `terminal/links/useTerminalLinks.tsx` and `terminal/links/fileProvider.ts` (the terminal); `ui-next/consent/ActionConfirm.tsx` (the consent window,
@@ -98,17 +100,38 @@ type Routed = Exclude<RouteName, 'actions'>;
 const PANE = ['left', 'right', 'up', 'down', 'next', 'previous'].map((move) => `host.panel.pane.${move}`);
 const JUMPS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `host.tab.jump.${String(n)}`);
 
+// The contexts a route asks in are arrays made once: a key is asked about by up to ten routes, and none of them makes an array or a function to do it.
+const GLOBAL: readonly Context[] = ['global'];
+const TERMINAL: readonly Context[] = ['terminal'];
+const PALETTE: readonly Context[] = ['palette'];
+const PANEL: readonly Context[] = ['panel', 'global'];
+const TABS: readonly Context[] = ['tabs'];
+const SETTINGS: readonly Context[] = ['settings'];
+const NO_STATE: RouteState = Object.freeze({});
+
+type RouteTable = {
+  readonly commands: ReadonlySet<string>;
+  /** `commands.has`, made once. */
+  readonly accepts: (command: string) => boolean;
+  readonly contexts: (state: RouteState) => readonly Context[];
+};
+
+function tableOf(commands: readonly string[], contexts: (state: RouteState) => readonly Context[]): RouteTable {
+  const held = new Set(commands);
+  return { commands: held, accepts: (command) => held.has(command), contexts };
+}
+
 /** The commands each route runs, and the contexts it asks in, in the order it asks. */
-export const ROUTES: Readonly<Record<Routed, { readonly commands: ReadonlySet<string>; readonly contexts: (state: RouteState) => readonly Context[] }>> = {
-  'terminal-clear': { commands: new Set(['host.terminal.clear']), contexts: () => ['terminal'] },
-  settings: { commands: new Set(['host.settings.open']), contexts: () => ['global'] },
-  palette: { commands: new Set(['host.search']), contexts: ({ open }) => (open === true ? ['palette'] : ['global']) },
-  slots: { commands: new Set(['host.extensions.slots']), contexts: () => ['global'] },
-  panel: { commands: new Set(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', ...PANE]), contexts: ({ inPanel }) => (inPanel === true ? ['panel', 'global'] : ['global']) },
-  regions: { commands: new Set(['host.region.next', 'host.region.previous', 'host.region.escape']), contexts: () => ['global'] },
-  tabs: { commands: new Set(['host.tab.close', 'host.tab.reopen', 'host.tab.next', 'host.tab.previous', 'host.tab.last', ...JUMPS]), contexts: () => ['tabs'] },
-  'settings-window': { commands: new Set(['host.settings.close']), contexts: () => ['settings'] },
-  'slots-escape': { commands: new Set(['host.extensions.slots.hide']), contexts: () => ['global'] },
+export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
+  'terminal-clear': tableOf(['host.terminal.clear'], () => TERMINAL),
+  settings: tableOf(['host.settings.open'], () => GLOBAL),
+  palette: tableOf(['host.search'], ({ open }) => (open === true ? PALETTE : GLOBAL)),
+  slots: tableOf(['host.extensions.slots'], () => GLOBAL),
+  panel: tableOf(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', ...PANE], ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL)),
+  regions: tableOf(['host.region.next', 'host.region.previous', 'host.region.escape'], () => GLOBAL),
+  tabs: tableOf(['host.tab.close', 'host.tab.reopen', 'host.tab.next', 'host.tab.previous', 'host.tab.last', ...JUMPS], () => TABS),
+  'settings-window': tableOf(['host.settings.close'], () => SETTINGS),
+  'slots-escape': tableOf(['host.extensions.slots.hide'], () => GLOBAL),
 };
 
 /** The commands a route of its own runs: what the `actions` route leaves to them. */
@@ -118,6 +141,7 @@ const ROUTED: ReadonlySet<string> = new Set(Object.values(ROUTES).flatMap((route
 export const isRouted = (command: string): boolean => ROUTED.has(command);
 
 const BLOCKING = new Set(['host.panel.toggle', 'host.panel.maximize']);
+const blocking = (command: string): boolean => BLOCKING.has(command);
 
 type Entry = Binding & {
   readonly platform?: Platform | undefined;
@@ -134,6 +158,8 @@ export type Keymap = {
   readonly find: (event: KeyEventLike, contexts: readonly Context[], commands?: (command: string) => boolean) => Binding | undefined;
   /** What a route answers to this key: its command, or `undefined`. */
   readonly route: (name: Routed, event: KeyEventLike, state?: RouteState) => Binding | undefined;
+  /** Whether any binding of the window, in any context, is this key: a key that nothing binds is not the router's to look at. */
+  readonly binds: (event: KeyEventLike) => boolean;
   /** Whether an open palette keeps this key from the page behind it: the tab chords and the panel's toggle and maximize. */
   readonly blocks: (event: KeyEventLike) => boolean;
   /** The chord to show for a command, in the SDK's notation, or `undefined` when it has none. */
@@ -239,11 +265,18 @@ export function createKeymap(input: KeymapInput): Keymap {
     add(entry.match === 'character' ? character : physical, resolved, entry);
   }
 
-  let last: KeyEventLike | undefined;
+  // What a key is depends on its physical key, the character it made and its modifiers, and on nothing else, so the last answer is kept by those: the several routes that ask about one press, and
+  // a key held down, cost one lookup, and no event (with its target and the tree under it) is kept alive.
+  let lastCode: string | undefined;
+  let lastKey: string | undefined;
+  let lastModifiers = -1;
   let hits: readonly Entry[] = EMPTY;
-  const find: Keymap['find'] = (event, contexts, accepts) => {
-    if (event !== last) {
-      last = event;
+  const lookup = (event: KeyEventLike): readonly Entry[] => {
+    const modifiers = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+    if (event.code !== lastCode || event.key !== lastKey || modifiers !== lastModifiers) {
+      lastCode = event.code;
+      lastKey = event.key;
+      lastModifiers = modifiers;
       const chord = physicalChord(event);
       const held = chord === undefined ? undefined : physical.get(chord);
       const letter = character.size === 0 ? undefined : physicalChord(event, true);
@@ -251,8 +284,13 @@ export function createKeymap(input: KeymapInput): Keymap {
       hits = held === undefined ? read ?? EMPTY : read === undefined ? held : [...held, ...read];
     }
 
+    return hits;
+  };
+
+  const find: Keymap['find'] = (event, contexts, accepts) => {
+    const found = lookup(event);
     for (const context of contexts) {
-      for (const hit of hits) {
+      for (const hit of found) {
         if (hit.context === context && (accepts === undefined || accepts(hit.command))) {
           return hit;
         }
@@ -292,11 +330,12 @@ export function createKeymap(input: KeymapInput): Keymap {
     platform,
     nativeWindow,
     find,
-    route: (name, event, state = {}) => {
+    route: (name, event, state = NO_STATE) => {
       const route = ROUTES[name];
-      return find(event, route.contexts(state), (command) => route.commands.has(command));
+      return find(event, route.contexts(state), route.accepts);
     },
-    blocks: (event) => find(event, ['tabs'], (command) => ROUTES.tabs.commands.has(command)) !== undefined || find(event, ['global'], (command) => BLOCKING.has(command)) !== undefined,
+    binds: (event) => lookup(event).length > 0,
+    blocks: (event) => find(event, TABS, ROUTES.tabs.accepts) !== undefined || find(event, GLOBAL, blocking) !== undefined,
     chordOf: (command, options = {}) => pick(byCommand.get(command) ?? EMPTY, options.platform ?? platform, options.native ?? nativeWindow, options.menu === true),
     defaultChordOf: (command, options = {}) => pick(defaults.get(command) ?? EMPTY, options.platform ?? platform, options.native ?? nativeWindow, options.menu === true),
     contextsOf,

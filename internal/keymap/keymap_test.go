@@ -32,7 +32,9 @@ func TestParseRefusesWhatIsNotARow(t *testing.T) {
 		"platform":  `{"version":1,"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W","platform":"linux"}]}`,
 		"window":    `{"version":1,"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W","window":"tab"}]}`,
 		"menu":      `{"version":1,"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W","menu":{"mac":"bold"}}]}`,
-		"duplicate": `{"version":1,"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W"},{"command":"host.a","context":"tabs","chord":"Mod+W"}]}`,
+		"duplicate": `{"version":1,"commands":{"host.a":"A"},"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W"},{"command":"host.a","context":"tabs","chord":"Mod+W"}]}`,
+		"title":     `{"version":1,"commands":{},"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W"}]}`,
+		"orphan":    `{"version":1,"commands":{"host.a":"A","host.b":"B"},"bindings":[{"command":"host.a","context":"tabs","chord":"Mod+W"}]}`,
 	} {
 		_, err := Parse([]byte(text))
 		require.Error(t, err, name)

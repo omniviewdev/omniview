@@ -1,10 +1,11 @@
-import { createKeymap, defaultKeymap, type Context, type Keymap } from '../core/keymap/keymap';
+import { DEFAULT_ROWS } from '../core/keymap/defaults';
+import { createKeymap, defaultKeymap, overlaps, type Context, type DefaultRow, type Keymap } from '../core/keymap/keymap';
 import {
   actionBindingsOf, actionCommand, actionContexts, commandChoicesOf, decodeDocument, EMPTY_DOCUMENT, isActionCommand, sameAction,
   withAction, withCommand, withoutAction, withoutCommand, withoutCollisions,
   type ActionEntry, type ActionIdentity, type KeymapDocument, type KeymapEntry,
 } from '../core/keymap/document';
-import { platformOf, type Platform } from '../core/chords';
+import { platformOf, resolveChord, type Platform } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../settings/hostDocument';
 
@@ -54,7 +55,7 @@ export type KeymapBindings = {
   readonly setCommand: (command: string, chord: string) => Promise<KeymapProblem | undefined>;
   /** Leaves a host command with no chord at all. */
   readonly clearCommand: (command: string) => Promise<KeymapProblem | undefined>;
-  /** Gives a host command its defaults back. */
+  /** Gives a host command its defaults back, unless another command holds one of them now (`'collision'`). */
   readonly resetCommand: (command: string) => Promise<KeymapProblem | undefined>;
   /** Every host command to its defaults, and every action without a chord. */
   readonly resetAll: () => Promise<KeymapProblem | undefined>;
@@ -69,6 +70,17 @@ type Env = { readonly platform: Platform; readonly nativeWindow: boolean };
 
 function contextsOfEntry(entry: KeymapEntry, env: Env): readonly Context[] {
   return entry.kind === 'action' ? actionContexts(entry.scope) : defaultKeymap(env.platform, env.nativeWindow).contextsOf(entry.command);
+}
+
+const SYSTEMS = ['mac', 'other'] as const;
+
+/** Whether a default row and a chord a person chose, in the contexts they chose it for, can both answer one key. Defaults that overlap one another by design (the three Escapes) are not asked. */
+function holds(row: DefaultRow, chord: string, contexts: readonly Context[]): boolean {
+  return contexts.some((context) => overlaps(row.context, context, row.chord)) &&
+    SYSTEMS.some((system) => {
+      const mine = resolveChord(row.chord, system);
+      return mine !== undefined && mine === resolveChord(chord, system);
+    });
 }
 
 function derive(document: KeymapDocument, env: Env): KeymapSnapshot {
@@ -163,7 +175,24 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
       return keymap.validate(command, keymap.contextsOf(command), chord, 'command') ?? withCommand(latest, command, chord);
     }),
     clearCommand: async (command) => edit((latest) => withCommand(latest, command, null)),
-    resetCommand: async (command) => edit((latest) => withoutCommand(latest, command)),
+    resetCommand: async (command) => edit((latest) => {
+      if (!latest.bindings.some((entry) => entry.kind === 'command' && entry.command === command)) {
+        return latest;
+      }
+
+      // The defaults come back as the defaults are, so a chord that a person gave another command since (this one was cleared, and its chord went to another) is not taken from that command.
+      const restored = DEFAULT_ROWS.filter((row) => row.command === command && (row.platform ?? env.platform) === env.platform && (row.window === undefined || (row.window === 'app') === env.nativeWindow));
+      const taken = latest.bindings.some((entry) => {
+        if (entry.chord === null || (entry.kind === 'command' && entry.command === command)) {
+          return false;
+        }
+
+        const { chord } = entry;
+        const contexts = contextsOfEntry(entry, env);
+        return restored.some((row) => holds(row, chord, contexts));
+      });
+      return taken ? 'collision' : withoutCommand(latest, command);
+    }),
     resetAll: async () => edit((latest) => (latest.bindings.length === 0 ? latest : { ...latest, bindings: [] })),
     setAction: async (identity, chord, expectedRevision) => edit((latest, keymap) => {
       const previous = actionOf(latest, identity);

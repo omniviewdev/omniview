@@ -5,7 +5,7 @@ import { createKeymap, type Keymap } from './keymap';
 // alone: `Keymap.route` for each route, asked in the contexts the route asks in. Before the keymap, the same questions were put to the literal matchers each route had (`chordOf`,
 // `panelChordOf`, `paneChordOf`, `paletteChordOf`, `settingsChordOf`, `slotsChordOf`, the inline matches of `useSettingsWindowChord` and `useRegionKeys`, and the terminal's `clear` key),
 // and the recorded rows of `golden.test.ts` are what those answered. The router's own gate is applied first, as the router does: one guard for IME, `defaultPrevented` and AltGraph,
-// and the phase rule that a capture phase and a late bubble phase take no key without Control or Command (F6 and Escape excepted).
+// and the keymap's own, which is that a key that nothing binds, with the modifiers it is pressed with, is no route's.
 
 export type GoldenKey = {
   readonly code: string;
@@ -48,14 +48,12 @@ function keymapOf({ platform, nativeWindow }: GoldenWindow): Keymap {
 
 /** The command each route answers to this key in this window: only the routes that answer are present. */
 export function drive(event: GoldenKey, window: GoldenWindow): GoldenAnswer {
-  if (ignoresChord(event)) {
+  const keymap = keymapOf(window);
+  if (ignoresChord(event) || !keymap.binds(event)) {
     return {};
   }
 
   const answer: Partial<Record<GoldenRoute, string>> = {};
-  const keymap = keymapOf(window);
-  const modified = event.ctrlKey || event.metaKey;
-  const late = event.key === 'F6' || event.key === 'Escape';
   const ask = (route: GoldenRoute, state?: { readonly inPanel?: boolean }): void => {
     const command = keymap.route(route, event, state)?.command;
     if (command !== undefined) {
@@ -63,20 +61,14 @@ export function drive(event: GoldenKey, window: GoldenWindow): GoldenAnswer {
     }
   };
 
-  if (modified) {
-    ask('terminal-clear');
-    ask('settings');
-    ask('palette');
-    ask('slots');
-    ask('panel', { inPanel: window.inPanel });
-  }
-
-  if (modified || late) {
-    ask('regions');
-    ask('tabs');
-    ask('settings-window');
-  }
-
+  ask('terminal-clear');
+  ask('settings');
+  ask('palette');
+  ask('slots');
+  ask('panel', { inPanel: window.inPanel });
+  ask('regions');
+  ask('tabs');
+  ask('settings-window');
   ask('slots-escape');
   return answer;
 }

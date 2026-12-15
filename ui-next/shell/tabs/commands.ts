@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import type { Platform } from '../core/chords';
-import { chordGlyphs } from '../core/keymap/glyphs';
+import { shortcutText } from '../core/keymap/glyphs';
 import { defaultKeymap, type Keymap } from '../core/keymap/keymap';
 import { closeSet, type CloseResult, type CloseScope, type TabId, type TabResult, type TabsStore } from '../core/tabs';
 
@@ -61,10 +61,7 @@ export type TabCommandId = 'new-right' | 'duplicate' | 'pin' | 'reload' | 'close
 
 /** The commands of the tab `id` (the menu's tab, or the one on screen for the palette), made from what is true now. */
 export function tabCommands({ tabs, platform, native, onNewTab, keymap = defaultKeymap(platform, native) }: Deps, id: TabId | null): Record<TabCommandId, TabCommand> {
-  const shortcutOf = (command: 'close' | 'reopen' | 'next' | 'previous'): string | undefined => {
-    const chord = keymap.chordOf(`host.tab.${command}`, { platform, native });
-    return chord === undefined ? undefined : chordGlyphs(chord, platform);
-  };
+  const shortcutOf = (command: 'close' | 'reopen' | 'next' | 'previous'): string | undefined => shortcutText(keymap, `host.tab.${command}`, platform, native);
 
   const state = tabs.getSnapshot();
   const tab = id === null ? undefined : state.tabs[id];

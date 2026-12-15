@@ -34,8 +34,8 @@ import {
   type TabsStore,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
-import type { KeymapBindings } from '../../shell/chords/bindings';
-import { chordGlyphs } from '../../shell/core/keymap/glyphs';
+import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
+import { chordGlyphs, shortcutText } from '../../shell/core/keymap/glyphs';
 import { defaultKeymap, type Keymap } from '../../shell/core/keymap/keymap';
 import type { TabRoute } from '../../shell/core/tabs';
 import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
@@ -44,7 +44,7 @@ import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { readKeywords } from '../contract/sidebarKeywords';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ActionHost } from './actions/host';
-import { actionChordKey, KEYMAP_PROBLEMS, projectChords, type AcceptedBinding } from './actions/project/chords';
+import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
 import { ACCEPT_PALETTE_ACTION, findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
 import { triggerAction } from './actions/run';
 import type { ActionItemV1 } from './actions/types';
@@ -689,8 +689,8 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       return command;
     }
 
-    const chord = keymap.chordOf(command.id, { platform, native, menu: command.id === 'host.window.close' });
-    return chord === undefined ? command : { ...command, shortcut: chordGlyphs(chord, platform) };
+    const shortcut = shortcutText(keymap, command.id, platform, native, command.id === 'host.window.close');
+    return shortcut === undefined ? command : { ...command, shortcut };
   });
 }
 
@@ -944,7 +944,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   let actionRows: {
     revision: number;
     readonly items: readonly ActionItemV1[];
-    readonly bindings: readonly AcceptedBinding[] | undefined;
+    readonly bindings: readonly AcceptedAction[] | undefined;
     readonly shortcuts: ReadonlyMap<ActionItemV1, string> | undefined;
     readonly scope: PaletteScope;
     readonly rows: readonly PaletteCandidate[];

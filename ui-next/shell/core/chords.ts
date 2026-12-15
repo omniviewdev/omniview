@@ -97,6 +97,9 @@ export function resolveChord(chord: string, platform: Platform): string | undefi
   return spellChord(modifiers, parsed.key, MODIFIER_NAMES, '+');
 }
 
+/** A press whose `code` says no key: a remote desktop and some input methods send none, or say `Unidentified`, and a synthetic event says `Unknown`. What the key made is all there is to read. */
+const UNKNOWN_CODES = { Unidentified: true, Unknown: true };
+
 /** The name of the physical key as a chord spells it, or `undefined` for a key that is no chord's (a modifier alone, a dead key). */
 function keyNameOf(code: string, key: string | undefined): string | undefined {
   let name: string;
@@ -104,7 +107,7 @@ function keyNameOf(code: string, key: string | undefined): string | undefined {
     name = code.slice(-1);
   } else {
     name = Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] ?? code : code;
-    if (code === '' && key !== undefined) {
+    if ((code === '' || Object.hasOwn(UNKNOWN_CODES, code)) && key !== undefined) {
       name = key === ' ' ? 'Space' : key === '+' ? 'Plus' : /^[a-z]$/.test(key) ? key.toUpperCase() : key;
     }
   }
@@ -209,8 +212,11 @@ function hostPhysicalChord(modifiers: number, key: string): boolean {
   }
 }
 
-/** What the host keeps for editing, browsers, the platform and navigation, on top of its own list. */
-function ownersPhysicalChord(modifiers: number, key: string): boolean {
+/**
+ * What the host keeps for editing, browsers, the platform and navigation, on top of its own list: with the chords the system takes before the page is asked, which are one system's each (Spotlight, the
+ * screenshots, Lock Screen and Full Screen on a Mac; the window menu of Windows).
+ */
+function ownersPhysicalChord(modifiers: number, key: string, platform: Platform): boolean {
   if (key === 'Tab' || key === 'Escape') {
     return true;
   }
@@ -221,15 +227,17 @@ function ownersPhysicalChord(modifiers: number, key: string): boolean {
       return Object.hasOwn(ACCESS_KEYS, key);
     case CONTROL:
     case META:
-      return Object.hasOwn(EDITING_KEYS, key) || (modifiers === META ? key === 'H' || key === 'M' || key === 'Q' : key === 'Y');
+      return Object.hasOwn(EDITING_KEYS, key) || (modifiers === META ? key === 'H' || key === 'M' || key === 'Q' || (platform === 'mac' && (key === 'Space' || key === '`')) : key === 'Y');
     case CONTROL | SHIFT:
       return key === '=' || key === 'Plus' || key === 'J' || key === 'ArrowLeft' || key === 'ArrowRight';
     case META | SHIFT:
-      return key === '=' || key === 'Plus' || key === 'Z';
+      return key === '=' || key === 'Plus' || key === 'Z' || (platform === 'mac' && (key === '3' || key === '4' || key === '5'));
+    case CONTROL | META:
+      return platform === 'mac' && (key === 'Q' || key === 'F');
     case CONTROL | ALT:
       return key === 'Delete';
     case ALT:
-      return key === 'F4' || key === 'F2' || key === 'ArrowLeft' || key === 'ArrowRight';
+      return key === 'F4' || key === 'F2' || key === 'ArrowLeft' || key === 'ArrowRight' || (platform === 'other' && key === 'Space');
     case ALT | META:
       return key === 'H';
     case ALT | SHIFT | META:
@@ -266,11 +274,12 @@ export function isOwnersChord(chord: string, platform: Platform): boolean {
   }
 
   const modifiers = (parsed.modifiers & MOD) === 0 ? parsed.modifiers : (parsed.modifiers & ~MOD) | (platform === 'mac' ? META : CONTROL);
-  return ownersPhysicalChord(modifiers, parsed.key);
+  return ownersPhysicalChord(modifiers, parsed.key, platform);
 }
 
 /** Mod bindings may not mask a reserved key on either platform. An action may take no chord of either list. */
-export const isReservedChord = (chord: string): boolean => onEitherPlatform(chord, (modifiers, key) => hostPhysicalChord(modifiers, key) || ownersPhysicalChord(modifiers, key));
+export const isReservedChord = (chord: string): boolean =>
+  onEitherPlatform(chord, (modifiers, key) => hostPhysicalChord(modifiers, key) || ownersPhysicalChord(modifiers, key, 'mac') || ownersPhysicalChord(modifiers, key, 'other'));
 
 /** The platform a user agent string names: the one place the shell tells a Mac from the rest. */
 export function platformOf(scope: { readonly platform?: string | undefined; readonly userAgent?: string | undefined } | undefined): Platform {

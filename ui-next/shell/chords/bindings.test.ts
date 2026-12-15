@@ -68,6 +68,37 @@ describe('what the store holds', () => {
   });
 });
 
+describe('what a reset gives back', () => {
+  it('is refused while another command holds a default of it, and is given once that chord is free', async () => {
+    const { bindings } = await memoryBindings();
+    expect(await bindings.clearCommand('host.panel.toggle')).toBeUndefined();
+    expect(await bindings.setCommand('host.panel.maximize', 'Mod+J')).toBeUndefined();
+    expect(await bindings.resetCommand('host.panel.toggle')).toBe('collision');
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBeUndefined();
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.maximize')).toBe('Mod+J');
+    expect(bindings.getSnapshot().keymap.conflict('host.panel.toggle', ['global'], 'Mod+J')?.command).toBe('host.panel.maximize');
+
+    expect(await bindings.resetCommand('host.panel.maximize')).toBeUndefined();
+    expect(await bindings.resetCommand('host.panel.toggle')).toBeUndefined();
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
+    expect(bindings.getSnapshot().commands.size).toBe(0);
+  });
+
+  it('is not refused for defaults that share a chord by design', async () => {
+    const { bindings } = await memoryBindings();
+    // Escape is the default of three commands whose contexts overlap: giving one of them back is no collision.
+    expect(await bindings.setCommand('host.region.escape', 'F9')).toBeUndefined();
+    expect(await bindings.resetCommand('host.region.escape')).toBeUndefined();
+    expect(bindings.getSnapshot().keymap.chordOf('host.region.escape')).toBe('Escape');
+  });
+
+  it('writes nothing for a command the person never changed', async () => {
+    const { bindings, host } = await memoryBindings();
+    expect(await bindings.resetCommand('host.panel.toggle')).toBeUndefined();
+    expect(host.commits()).toBe(0);
+  });
+});
+
 describe('what the store writes', () => {
   it('keeps what another window wrote first, when its own edit was made on an older revision', async () => {
     // This window has not been told (it listens to nothing): it holds revision 0 while the host holds 1.

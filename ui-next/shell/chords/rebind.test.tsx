@@ -1,12 +1,11 @@
 import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { provideKeymapBindings, useActionChords, useKeymapBindings } from '../../plugins/host/actions/project/chords';
-import { actionChordKey } from '../../plugins/host/actions/project/chords';
+import { actionChordKey, provideKeymapBindings, useActionChords } from '../../plugins/host/actions/project/chords';
 import type { ActionRunner } from '../../plugins/host/actions/run';
 import type { ActionItemV1 } from '../../plugins/host/actions/types';
 import { staticPanel } from '../panel/testing';
 import { usePanelChords } from '../panel/usePanelChords';
-import { memoryBindings } from './testing';
+import { memoryBindings, useWindowKeymap } from './testing';
 
 // A person rebinds a host command and an accepted action, through the router that exists: the command runs on the new chord and not on the old, a chord that conflicts is refused, a reset gives the
 // defaults back, a suggestion does nothing until it is accepted, and a composition or AltGr press is not a chord.
@@ -50,10 +49,9 @@ describe('a host command', () => {
   async function mounted() {
     const button = setup();
     const { bindings } = await memoryBindings({ platform: 'mac' });
-    provideKeymapBindings(window, bindings);
     const panel = staticPanel();
     renderHook(() => {
-      useKeymapBindings();
+      useWindowKeymap(bindings);
       usePanelChords(panel.store);
     });
     const open = () => panel.store.getSnapshot().open;
@@ -102,6 +100,48 @@ describe('a host command', () => {
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.maximize')).toBe('Mod+Shift+J');
   });
 
+  it('runs on a chord with no Control or Command that the person chose, and leaves a key that nothing binds alone', async () => {
+    const { bindings, open, press } = await mounted();
+    expect(await bindings.setCommand('host.panel.toggle', 'F8')).toBeUndefined();
+    expect(press({ code: 'F8', key: 'F8' })).toBe(false);
+    expect(open()).toBe(true);
+    expect(await bindings.setCommand('host.panel.toggle', 'Alt+Shift+P')).toBeUndefined();
+    expect(press({ code: 'KeyP', key: 'P', altKey: true, shiftKey: true })).toBe(false);
+    expect(open()).toBe(false);
+    expect(await bindings.setCommand('host.panel.toggle', 'Alt+]')).toBeUndefined();
+    expect(press({ code: 'BracketRight', key: ']', altKey: true })).toBe(false);
+    expect(open()).toBe(true);
+    expect(press({ code: 'F9', key: 'F9' })).toBe(true);
+    expect(press({ code: 'KeyC', key: 'c', metaKey: true })).toBe(true);
+    expect(open()).toBe(true);
+  });
+
+  it('leaves a terminal, an editor and a text field every key but the host\'s own', async () => {
+    const { bindings, open } = await mounted();
+    expect(await bindings.setCommand('host.panel.toggle', 'Control+D')).toBeUndefined();
+    const control = { code: 'KeyD', key: 'd', ctrlKey: true };
+    const terminal = document.body.appendChild(document.createElement('div'));
+    terminal.className = 'xterm';
+    const screen = terminal.appendChild(document.createElement('textarea'));
+    const field = document.body.appendChild(document.createElement('input'));
+    const editor = document.body.appendChild(document.createElement('div'));
+    editor.setAttribute('data-ov-editor-input', '');
+    const inEditor = editor.appendChild(document.createElement('button'));
+    for (const target of [screen, field, inEditor]) {
+      expect(fireEvent.keyDown(target, control)).toBe(true);
+    }
+
+    expect(open()).toBe(false);
+    // Anywhere else the chord is the shell's.
+    expect(fireEvent.keyDown(document.body.appendChild(document.createElement('button')), control)).toBe(false);
+    expect(open()).toBe(true);
+
+    // What the host keeps for itself stays the window's wherever the focus is: Toggle Panel on its own chord again, in the same field.
+    expect(await bindings.resetCommand('host.panel.toggle')).toBeUndefined();
+    expect(fireEvent.keyDown(field, { code: 'KeyJ', key: 'j', metaKey: true })).toBe(false);
+    expect(open()).toBe(false);
+  });
+
   it('is not run by a composition, an input method key or AltGr', async () => {
     const { bindings, open, press } = await mounted();
     await bindings.setCommand('host.panel.toggle', 'Mod+Shift+Y');
@@ -123,6 +163,7 @@ describe('an action suggestion', () => {
     provideKeymapBindings(window, bindings);
     const runner = runnerOf();
     renderHook(() => {
+      useWindowKeymap(bindings);
       useActionChords({ active: () => items, current: () => true, runner });
     });
     return { bindings, runner, press: () => fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true }) };

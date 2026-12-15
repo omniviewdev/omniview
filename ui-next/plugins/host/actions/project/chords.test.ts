@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryBindings, memoryHost } from '../../../../shell/chords/testing';
+import { memoryBindings, memoryHost, useWindowKeymap } from '../../../../shell/chords/testing';
 import { createActionRunner, type ActionRunner } from '../run';
 import { createActionStore } from '../store';
 import type { ActionItemV1 } from '../types';
-import { actionChordKey, projectChords, provideKeymapBindings, useActionChords, useKeymapBindings } from './chords';
+import { actionChordKey, projectChords, provideKeymapBindings, useActionChords } from './chords';
 
 const suggested = 'Mod+Alt+R';
 const custom = 'Mod+Shift+G';
@@ -132,8 +132,8 @@ describe('running a shortcut in the host', () => {
       runner,
     };
     renderHook(() => {
+      useWindowKeymap(bindings);
       useActionChords(host);
-      useKeymapBindings();
     });
     const key = actionChordKey(first);
     const button = document.body.appendChild(document.createElement('button'));
@@ -189,6 +189,7 @@ describe('running a shortcut in the host', () => {
       const key = actionChordKey(items[0]);
       const otherKey = actionChordKey(action('fixture/b'));
       renderHook(() => {
+        useWindowKeymap(bindings);
         useActionChords({ active: () => items, current: store.current, runner });
       });
       const { bindings: remote, document: remoteHeld } = await memoryBindings({ host: memory });
@@ -231,6 +232,7 @@ describe('running a shortcut in the host', () => {
     const runner = observingRunner();
     const { runAction } = runner;
     renderHook(() => {
+      useWindowKeymap(bindings);
       useActionChords({ active: () => [item], current: () => true, runner });
     });
     await bindings.setAction(actionChordKey(item), suggested, undefined);

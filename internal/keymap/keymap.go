@@ -10,6 +10,9 @@
 //   - match: "character" reads the letter a key made, not the physical key (the layout-aware chords of Search and of the Settings window).
 //   - menu: what each system's menu does with the row: "accelerator" binds it, "text" draws it after the label where the menu cannot bind it (Windows).
 //   - menuOnly: only the native menu answers it; the window leaves the key alone.
+//
+// The file also names each command in "commands": the title the Keyboard page uses where nothing else in the window knows the command (a binding that
+// conflicts with one the palette does not list). The menu keeps its own labels; Go checks that every command of a row has a title and every title a row.
 package keymap
 
 import (
@@ -73,8 +76,9 @@ var Contexts = []string{"global", "list", "detail", "panel", "terminal", "editor
 var systems = []string{systemMac, systemWindows, systemLinux}
 
 type file struct {
-	Version  int   `json:"version"`
-	Bindings []Row `json:"bindings"`
+	Version  int               `json:"version"`
+	Commands map[string]string `json:"commands"`
+	Bindings []Row             `json:"bindings"`
 }
 
 //nolint:gochecknoglobals // the embedded file is parsed once
@@ -100,6 +104,7 @@ func Parse(data []byte) ([]Row, error) {
 		return nil, fmt.Errorf("version %d is not known", parsed.Version)
 	}
 	seen := make(map[string]bool, len(parsed.Bindings))
+	titled := make(map[string]bool, len(parsed.Commands))
 	for i, row := range parsed.Bindings {
 		if err := row.validate(); err != nil {
 			return nil, fmt.Errorf("row %d (%s %s): %w", i, row.Command, row.Chord, err)
@@ -109,6 +114,15 @@ func Parse(data []byte) ([]Row, error) {
 			return nil, fmt.Errorf("row %d (%s %s) repeats an earlier row", i, row.Command, row.Chord)
 		}
 		seen[key] = true
+		if strings.TrimSpace(parsed.Commands[row.Command]) == "" {
+			return nil, fmt.Errorf("row %d (%s %s): the command has no title", i, row.Command, row.Chord)
+		}
+		titled[row.Command] = true
+	}
+	for command := range parsed.Commands {
+		if !titled[command] {
+			return nil, fmt.Errorf("command %s has a title and no row", command)
+		}
 	}
 	return parsed.Bindings, nil
 }

@@ -1,8 +1,9 @@
+import { useLayoutEffect } from 'react';
 import type { Platform } from '../core/chords';
 import { decodeDocument, EMPTY_DOCUMENT, type KeymapDocument } from '../core/keymap/document';
 import { createHostDocument, type HostDocument, type HostDocumentClient } from '../settings/hostDocument';
 import type { HostCommit, HostSnapshot } from '../settings/model/types';
-import { createKeymapBindings, KEYMAP_DOCUMENT, type KeymapBindings } from './bindings';
+import { createKeymapBindings, installKeymap, KEYMAP_DOCUMENT, type KeymapBindings } from './bindings';
 
 // Test support only: nothing in the product imports this file. A host that keeps the `keymap` category in memory and decides a commit as `internal/settings/keymap.go` does: a JSON object of version 1 with a list of bindings, whose
 // revision is the stored one plus one. A refusal reaches the window as a rejected commit with no code, as it does there, and a commit is told to every window's `onChanged` with the category it wrote to, as the host's `settings/changed` is.
@@ -98,6 +99,11 @@ export function memoryHost(initial: KeymapDocument = EMPTY_DOCUMENT): MemoryHost
       };
     },
   };
+}
+
+/** What `PluginHost` does where a window starts: the store is the window's keymap for as long as the component that calls this is mounted. */
+export function useWindowKeymap(bindings: KeymapBindings): void {
+  useLayoutEffect(() => installKeymap(window, bindings), [bindings]);
 }
 
 /** A window's store over a host in memory, read once: the host's first answer has arrived. */

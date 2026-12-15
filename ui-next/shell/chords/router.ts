@@ -1,5 +1,5 @@
 import { useEffectEvent, useLayoutEffect } from 'react';
-import { ignoresChord, platformOf, type Platform } from '../core/chords';
+import { chordFromEvent, ignoresChord, isHostChord, platformOf, type Platform } from '../core/chords';
 import type { Keymap } from '../core/keymap/keymap';
 import { isNativeWindow } from '../core/native';
 import { keymapOf } from './bindings';
@@ -122,9 +122,9 @@ function createRouter(scope: Window): Register {
         return;
       }
 
-      // Only the late window routes handle application-defined unmodified keys.
-      if (phase !== 'window-bubble' && !event.ctrlKey && !event.metaKey &&
-          (capture || (event.key !== 'F6' && event.key !== 'Escape'))) {
+      // A key that nothing in the window is bound to, with the modifiers it is pressed with, is no route's: it costs one lookup, with no path to read and no document to query.
+      const keymap = keymapOf(scope);
+      if (!keymap.binds(event)) {
         return;
       }
 
@@ -154,10 +154,12 @@ function createRouter(scope: Window): Register {
 
       const platform = platformOf(scope.navigator);
       const nativeWindow = isNativeWindow(scope);
-      const keymap = keymapOf(scope);
       const context = { target, platform, nativeWindow, keymap };
+      // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): a capture route leaves them what a person bound that is not a host chord (^D is the
+      // terminal's, whatever Toggle Panel was given). The terminal's own clear is the one route that is for them.
+      const widgetKeys = capture && withinChordTarget(target, WIDGET) && !isHostChord(chordFromEvent(event, platform) ?? '');
       for (const name of ordered) {
-        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape')) {
+        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear')) {
           continue;
         }
 

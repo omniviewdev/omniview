@@ -3,11 +3,12 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { KeymapBindings, KeymapSnapshot } from '../../../shell/chords/bindings';
 import { chordFromEvent, platformOf, type Platform } from '../../../shell/core/chords';
 import { actionCommand, actionContexts, isActionCommand } from '../../../shell/core/keymap/document';
-import { chordGlyphs } from '../../../shell/core/keymap/glyphs';
+import { DEFAULT_TITLES } from '../../../shell/core/keymap/defaults';
+import { chordGlyphs, chordName } from '../../../shell/core/keymap/glyphs';
 import type { Binding } from '../../../shell/core/keymap/keymap';
 import { useActionHost } from './context';
 import { useHostCommands, type BindableCommand } from './hostCommands';
-import { KEYMAP_PROBLEMS, useKeymapBindings } from './project/chords';
+import { KEYMAP_PROBLEMS, keymapBindingsOf } from './project/chords';
 import { projectShortcutSettings, shortcutRowID, type ActionShortcutRow } from './project/shortcutSettings';
 import type { ActionItemV1 } from './types';
 import styles from './KeyboardSettings.module.css';
@@ -70,10 +71,10 @@ function rowsOf(commands: readonly BindableCommand[], items: readonly ActionItem
   return [...commandRows, ...actionRows];
 }
 
-/** What names the binding a chord would collide with: the command's title, or the action's name and where it runs. */
+/** What names the binding a chord would collide with: the command's title (the page's, then the defaults'), or the action's name and where it runs. */
 function describe(other: Binding, rows: readonly Row[]): string {
   if (!isActionCommand(other.command)) {
-    return rows.find((row): row is CommandRow => row.kind === 'command' && row.id === other.command)?.name ?? other.command;
+    return rows.find((row): row is CommandRow => row.kind === 'command' && row.id === other.command)?.name ?? DEFAULT_TITLES[other.command] ?? other.command;
   }
 
   const owner = rows.find((row): row is ActionRow => row.kind === 'action' && actionCommand(row.key) === other.command);
@@ -231,7 +232,8 @@ function KeyRow({ row, rows, snapshot, bindings, platform, editing, onEdit, onFi
   );
 
   const reset = async (): Promise<string | undefined> => run(
-    async () => bindings.resetCommand((row as CommandRow).id), `Reset ${name}`, false, () => 'Could not reset this shortcut.',
+    async () => bindings.resetCommand((row as CommandRow).id), `Reset ${name}`, false,
+    (problem) => (problem === 'collision' ? reasonOf((row as CommandRow).fallback ?? '', 'collision') : 'Could not reset this shortcut.'),
   );
 
   const announceProblem = (problem: string | undefined): void => {
@@ -246,9 +248,9 @@ function KeyRow({ row, rows, snapshot, bindings, platform, editing, onEdit, onFi
         <span id={title}><Text variant="title">{name}</Text></span>
         {identity === undefined ? <span id={details} /> : <span id={details}><Text variant="caption" tone="muted">{identity}</Text></span>}
         {available ? null : <Text variant="caption" tone="muted">Not available</Text>}
-        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chordGlyphs(chord, platform)} spokenKeys={chordGlyphs(chord, platform)} />}
+        {chord === undefined ? <Text tone="muted">No shortcut</Text> : <KeyHint keys={chordGlyphs(chord, platform)} spokenKeys={chordName(chord, platform)} />}
         {suggestion === undefined ? null : (
-          <Text variant="caption">Suggested <KeyHint keys={chordGlyphs(suggestion, platform)} spokenKeys={chordGlyphs(suggestion, platform)} /></Text>
+          <Text variant="caption">Suggested <KeyHint keys={chordGlyphs(suggestion, platform)} spokenKeys={chordName(suggestion, platform)} /></Text>
         )}
         {suggestionProblem === undefined ? null : (
           // The disabled command already exposes this reason as its accessible description.
@@ -293,8 +295,8 @@ function KeyRow({ row, rows, snapshot, bindings, platform, editing, onEdit, onFi
 export function KeyboardSettings({ source = EMPTY_SOURCE, commands, bindings, platform }: Props) {
   const items = useSyncExternalStore(source.subscribe, source.active);
   const snapshot = useSyncExternalStore(bindings.subscribe, bindings.getSnapshot);
-  const listed = commands();
-  const all = useMemo(() => rowsOf(listed, items, snapshot), [listed, items, snapshot]);
+  // The list of commands is asked for once for each revision of what the page shows (the bindings, the actions, and the list's own source), not again on every key typed in the search.
+  const all = useMemo(() => rowsOf(commands(), items, snapshot), [commands, items, snapshot]);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | typeof LOST_EDITOR>();
   const [announcement, announce] = useState('');
@@ -395,7 +397,7 @@ export function KeyboardSettings({ source = EMPTY_SOURCE, commands, bindings, pl
 export default function WorkspaceKeyboard() {
   const source = useActionHost();
   const commands = useContextCommands();
-  const bindings = useKeymapBindings();
+  const bindings = keymapBindingsOf(window);
   return <KeyboardSettings source={source} commands={commands} bindings={bindings} platform={platformOf(globalThis.navigator)} />;
 }
 

@@ -1,9 +1,8 @@
-import { useLayoutEffect, useState } from 'react';
-import { createKeymapBindings, installKeymap, KEYMAP_DOCUMENT, type AcceptedAction, type KeymapBindings, type KeymapProblem } from '../../../../shell/chords/bindings';
+import { createKeymapBindings, KEYMAP_DOCUMENT, type AcceptedAction, type KeymapBindings, type KeymapProblem } from '../../../../shell/chords/bindings';
 import { useChordRoute } from '../../../../shell/chords/router';
 import { isReservedChord, platformOf, resolveChord, type Platform } from '../../../../shell/core/chords';
 import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
-import { isRouted } from '../../../../shell/core/keymap/keymap';
+import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
 import { isNativeWindow } from '../../../../shell/core/native';
 import { createHostDocument, runtimeHostDocumentClient } from '../../../../shell/settings/hostDocument';
 import type { ActionHost } from '../host';
@@ -14,11 +13,6 @@ import type { ActionItemV1 } from '../types';
  * Accepted action chords live in the settings category `keymap`, with the person's choices for host commands (`shell/chords/bindings.ts`). An action keeps the identity P4 gave it: never the target or its
  * evidence, which are not saved. A plugin's suggestion has no keyboard or palette presence until the person accepts it.
  */
-export type ActionChordKey = ActionIdentity;
-export type ActionChordBinding = ActionChordKey & { readonly chord: string };
-// Every rebind gets a fresh identity, even if its chord matches a previous binding.
-export type AcceptedBinding = AcceptedAction;
-export type ActionChordBindingError = KeymapProblem;
 
 /** What a person is told when an edit of a shortcut is not saved. The first four are the sentences the Action Shortcuts page already said. */
 export const KEYMAP_PROBLEMS: Readonly<Record<KeymapProblem, string>> = {
@@ -40,7 +34,7 @@ function resourceTypeOf(item: ActionItemV1): string | undefined {
   }
 }
 
-export function actionChordKey(item: ActionItemV1): ActionChordKey {
+export function actionChordKey(item: ActionItemV1): ActionIdentity {
   const resourceType = resourceTypeOf(item);
   const key = { pluginID: item.ref.target.pluginID, action: item.ref.action, scope: item.descriptor.scope };
   return resourceType === undefined ? key : { ...key, resourceType };
@@ -48,10 +42,10 @@ export function actionChordKey(item: ActionItemV1): ActionChordKey {
 
 const windowBindings = new WeakMap<Window, KeymapBindings>();
 
-/** The store `useKeymapBindings` made for a window, and what it made it for. A running window keeps its platform and its kind, so one store serves it; a test that changes either gets a store of its own. */
+/** The store `keymapBindingsOf` made for a window, and what it made it for. A running window keeps its platform and its kind, so one store serves it; a test that changes either gets a store of its own. */
 const madeBindings = new WeakMap<Window, { readonly bindings: KeymapBindings; readonly platform: 'mac' | 'other'; readonly nativeWindow: boolean }>();
 
-/** Gives the window the store it uses, instead of the one over the host's settings that `useKeymapBindings` makes: a test's, over memory. */
+/** Gives the window the store it uses, instead of the one over the host's settings that `keymapBindingsOf` makes: a test's, over memory. */
 export function provideKeymapBindings(scope: Window, bindings: KeymapBindings | undefined): void {
   if (bindings === undefined) {
     windowBindings.delete(scope);
@@ -60,35 +54,33 @@ export function provideKeymapBindings(scope: Window, bindings: KeymapBindings | 
   }
 }
 
-/** The window's one store of a person's bindings, installed as the window's keymap for as long as the host is mounted. */
-export function useKeymapBindings(): KeymapBindings {
-  const [bindings] = useState(() => {
-    const scope = window;
-    const existing = windowBindings.get(scope);
-    if (existing !== undefined) {
-      return existing;
-    }
+/**
+ * The window's one store of a person's bindings. Only asks: the window installs it as its keymap once, where it starts (`PluginHost`), so a page or a hook that reads the store never takes the keymap
+ * away from the window when it goes.
+ */
+export function keymapBindingsOf(scope: Window): KeymapBindings {
+  const existing = windowBindings.get(scope);
+  if (existing !== undefined) {
+    return existing;
+  }
 
-    const platform = platformOf(scope.navigator);
-    const nativeWindow = isNativeWindow(scope);
-    const made = madeBindings.get(scope);
-    if (made?.platform === platform && made.nativeWindow === nativeWindow) {
-      return made.bindings;
-    }
+  const platform = platformOf(scope.navigator);
+  const nativeWindow = isNativeWindow(scope);
+  const made = madeBindings.get(scope);
+  if (made?.platform === platform && made.nativeWindow === nativeWindow) {
+    return made.bindings;
+  }
 
-    const created = createKeymapBindings(createHostDocument(runtimeHostDocumentClient(), KEYMAP_DOCUMENT), { platform, nativeWindow });
-    madeBindings.set(scope, { bindings: created, platform, nativeWindow });
-    return created;
-  });
-  useLayoutEffect(() => installKeymap(window, bindings), [bindings]);
-  return bindings;
+  const created = createKeymapBindings(createHostDocument(runtimeHostDocumentClient(), KEYMAP_DOCUMENT), { platform, nativeWindow });
+  madeBindings.set(scope, { bindings: created, platform, nativeWindow });
+  return created;
 }
 
 export type ProjectedChord = { readonly item: ActionItemV1; readonly chord: string };
 
 const EMPTY_CHORDS: readonly ProjectedChord[] = Object.freeze([]);
 
-function actionFor(items: readonly ActionItemV1[], key: ActionChordKey): ActionItemV1 | undefined {
+function actionFor(items: readonly ActionItemV1[], key: ActionIdentity): ActionItemV1 | undefined {
   let found: ActionItemV1 | undefined;
   for (const item of items) {
     if (item.ref.target.pluginID !== key.pluginID || item.ref.action !== key.action ||
@@ -112,7 +104,7 @@ function actionFor(items: readonly ActionItemV1[], key: ActionChordKey): ActionI
 }
 
 /** A suggestion has no keyboard or palette presence unless the user accepted a binding. */
-export function projectChords(items: readonly ActionItemV1[], bindings: readonly ActionChordBinding[], platform: Platform): readonly ProjectedChord[] {
+export function projectChords(items: readonly ActionItemV1[], bindings: readonly AcceptedAction[], platform: Platform): readonly ProjectedChord[] {
   if (items.length === 0 || bindings.length === 0) {
     return EMPTY_CHORDS;
   }
@@ -133,14 +125,19 @@ export function projectChords(items: readonly ActionItemV1[], bindings: readonly
   return [...projected.values()].filter(one => one !== undefined);
 }
 
+const ACTION_CONTEXTS: readonly Context[] = ['list', 'detail', 'global'];
+
+/** What the `actions` route runs: an action a person accepted, and a command that has no route of its own. */
+const runsHere = (command: string): boolean => isActionCommand(command) || !isRouted(command);
+
 /**
  * The `actions` route: what the window's keymap binds that no route of its own runs. An action the person accepted a chord for runs against the foreground target at the time of the press, not a captured
  * catalog frame; a host command the person gave a chord to (one without a route of its own) runs as the palette runs it.
  */
 export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'runner'> | undefined, run?: (command: string) => void): void {
-  const bindings = useKeymapBindings();
+  const bindings = keymapBindingsOf(window);
   useChordRoute('actions', (event, { keymap }) => {
-    const hit = keymap.find(event, ['list', 'detail', 'global'], (command) => isActionCommand(command) || !isRouted(command));
+    const hit = keymap.find(event, ACTION_CONTEXTS, runsHere);
     if (hit === undefined) {
       return;
     }

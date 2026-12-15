@@ -6,6 +6,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	windowservice "github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/keymap"
 )
 
@@ -40,8 +41,11 @@ type AppMenuOptions struct {
 	Reload bool
 }
 
-// darwin is the GOOS of macOS, whose menu differs from the other platforms'.
-const darwin = "darwin"
+// The GOOS of the systems whose menus differ from the others'.
+const (
+	darwin  = "darwin"
+	windows = "windows"
+)
 
 // windowCloser is the part of a window the Close Window item needs.
 type windowCloser interface {
@@ -118,74 +122,177 @@ func textModifier(modifier string) string {
 	}
 }
 
-// keyName writes a key of the SDK's notation as Wails writes it: an arrow is Left, Right, Up or Down. Wails reads the
-// case of a named key itself.
-func keyName(key string) string {
-	if direction, ok := strings.CutPrefix(key, "Arrow"); ok {
-		return direction
+// direction writes an arrow key as the direction it points: Wails writes Left, Right, Up and Down, and reads the case of a named key itself.
+func direction(key string) string {
+	if pointed, ok := strings.CutPrefix(key, "Arrow"); ok {
+		return pointed
 	}
 	return key
 }
 
-// join writes a chord of the SDK's notation with its modifiers written as modifier writes them.
-func join(chord string, modifier func(string) string) string {
+// acceleratorKey writes a key of the SDK's notation as Wails names it in an accelerator, or says that it has no name there: Wails reads "page up" and
+// "page down" with a space, and has no Insert.
+func acceleratorKey(key string) (string, bool) {
+	switch key {
+	case "PageUp":
+		return "page up", true
+	case "PageDown":
+		return "page down", true
+	case "Insert":
+		return "", false
+	default:
+		return direction(key), true
+	}
+}
+
+// textKey writes a key as a label draws it after a tab.
+func textKey(key string) (string, bool) {
+	return direction(key), true
+}
+
+// join writes a chord of the SDK's notation with its modifiers written as modifier writes them and its key as key writes it. It writes "" for a key that
+// has no writing.
+func join(chord string, modifier func(string) string, key func(string) (string, bool)) string {
 	parts := strings.Split(chord, "+")
 	last := len(parts) - 1
+	name, ok := key(parts[last])
+	if !ok {
+		return ""
+	}
 	written := make([]string, 0, len(parts))
 	for _, part := range parts[:last] {
 		written = append(written, modifier(part))
 	}
-	return strings.Join(append(written, keyName(parts[last])), "+")
+	return strings.Join(append(written, name), "+")
 }
 
-// acceleratorOf writes a chord as the accelerator Wails takes.
+// acceleratorOf writes a chord as the accelerator Wails takes, or "" for a chord the menu cannot express: the webview still answers it and the item binds
+// none.
 func acceleratorOf(chord string) string {
-	return join(chord, acceleratorModifier)
+	return join(chord, acceleratorModifier, acceleratorKey)
 }
 
 // textOf writes a chord as the text that follows a label.
 func textOf(chord string) string {
-	return join(chord, textModifier)
+	return join(chord, textModifier, textKey)
 }
 
-// bind gives an item the accelerator the keymap binds for the command on this system, if it binds one.
-func bind(item *application.MenuItem, keys keymap.Keymap, command, goos string) {
-	if mode, chord := keys.Menu(command, goos); mode == keymap.Accelerator {
-		item.SetAccelerator(acceleratorOf(chord))
+// shown is what the keymap gives an item on a system: the accelerator it binds, or the chord drawn after its label, and neither when it gives none.
+type shown struct {
+	accelerator string
+	text        string
+}
+
+// followed is an item whose accelerator and label are what the keymap says for its command.
+type followed struct {
+	item    *application.MenuItem
+	command string
+	label   string // the label before any chord
+	goos    string
+	now     shown
+}
+
+// wanted is what the keymap gives the item now.
+func (f *followed) wanted(keys keymap.Keymap) shown {
+	var want shown
+	mode, chord := keys.Menu(f.command, f.goos)
+	switch mode {
+	case keymap.Accelerator:
+		want.accelerator = acceleratorOf(chord)
+	case keymap.Text:
+		want.text = textOf(chord)
+	case keymap.None:
 	}
+	return want
+}
+
+// show gives the item what it should show, and answers the accelerator it took from it, if one changed or went: a system may keep holding it.
+func (f *followed) show(want shown) string {
+	dropped := ""
+	if want.accelerator != f.now.accelerator {
+		if f.now.accelerator != "" {
+			dropped = f.item.GetAccelerator()
+			// Windows binds an accelerator for each window and Linux for the application, and both must let go of the old one. macOS replaces the key equivalent when the new one is set, and cannot
+			// be asked to clear one (see `update`).
+			if runtime.GOOS != darwin {
+				f.item.RemoveAccelerator()
+			}
+		}
+		if want.accelerator != "" {
+			f.item.SetAccelerator(want.accelerator)
+		}
+	}
+	label := f.label
+	if want.text != "" {
+		label += "\t" + want.text
+	}
+	if label != f.item.Label() {
+		f.item.SetLabel(label)
+	}
+	f.now = want
+	return dropped
+}
+
+// follower holds the items of the menu that follow the keymap, so that a change of bindings is shown on the items the menu has, which are never made
+// again: a rebuilt menu would leave the old items in Wails' table of items for good, and on Windows and Linux the system does not take another menu.
+type follower struct {
+	keys  keymap.Keymap
+	items []*followed
+}
+
+func newFollower(keys keymap.Keymap) *follower {
+	return &follower{keys: keys, items: nil}
+}
+
+// follow makes the item show what the keymap gives its command on goos, now and after every update.
+func (f *follower) follow(item *application.MenuItem, command, goos string) {
+	entry := &followed{item: item, command: command, label: item.Label(), goos: goos, now: shown{accelerator: "", text: ""}}
+	f.items = append(f.items, entry)
+	entry.show(entry.wanted(f.keys))
+}
+
+// update gives every item what keys says. It answers the accelerators it took from items, which the system may still hold (Windows keeps one for the
+// window and one for the application), and false, having changed nothing, when the system cannot take an accelerator off an item that is on screen: macOS can
+// replace a key equivalent and not clear it (Wails 3.1.0 hands AppKit a NULL string, which raises), so a menu that loses a chord is made again.
+func (f *follower) update(keys keymap.Keymap) ([]string, bool) {
+	wanted := make([]shown, len(f.items))
+	for i, item := range f.items {
+		wanted[i] = item.wanted(keys)
+		if runtime.GOOS == darwin && item.now.accelerator != "" && wanted[i].accelerator == "" {
+			return nil, false
+		}
+	}
+	var dropped []string
+	for i, item := range f.items {
+		if gone := item.show(wanted[i]); gone != "" {
+			dropped = append(dropped, gone)
+		}
+	}
+	return dropped, true
 }
 
 // addCommands adds an item for each row, with what the keymap gives it on goos: an accelerator, the chord drawn as text
 // where the menu cannot bind it (Windows shows what follows a tab without binding it, which macOS and GTK cannot), or nothing.
-func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, keys keymap.Keymap) {
+func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, follow *follower) {
 	for _, row := range rows {
-		mode, chord := keys.Menu(row.id, goos)
-		label := row.label
-		if mode == keymap.Text {
-			label += "\t" + textOf(chord)
-		}
-
-		item := menu.Add(label).OnClick(commandClick(row, events))
-		if mode == keymap.Accelerator {
-			item.SetAccelerator(acceleratorOf(chord))
-		}
+		follow.follow(menu.Add(row.label).OnClick(commandClick(row, events)), row.id, goos)
 	}
 }
 
 // addSettings adds the Settings… item, which opens the Settings window.
-func addSettings(menu *application.Menu, keys keymap.Keymap, goos string, openSettings func()) {
-	item := menu.Add("Settings…").OnClick(func(_ *application.Context) {
+func addSettings(menu *application.Menu, follow *follower, goos string, openSettings func()) {
+	follow.follow(menu.Add("Settings…").OnClick(func(_ *application.Context) {
 		go openSettings()
-	})
-	bind(item, keys, "host.settings.open", goos)
+	}), "host.settings.open", goos)
 }
 
 // SetupAppMenu creates and sets the application menu for Wails v3.
 // It mirrors the v2 menu structure from GetMenus/CreateViewMenu but uses
 // the v3 menu builder API. The menu is shared by every window; reload items
 // act on the focused window and fall back to mainWindow. Its accelerators are the keymap's: the defaults and
-// what a person bound. The function it returns builds the menu again for the bindings a person has now, and
-// sets it as the application's.
+// what a person bound. The function it returns shows the bindings a person has now on the items the menu has, on the
+// main thread: Wails sets a menu as the window's only on macOS, so a menu made again would leave the old accelerators,
+// and the old items, in force on Windows and Linux.
 func SetupAppMenu(
 	app *application.App,
 	mainWindow *application.WebviewWindow,
@@ -193,15 +300,41 @@ func SetupAppMenu(
 	options AppMenuOptions,
 	bound keymap.Bound,
 ) func(keymap.Bound) {
-	build := func(bound keymap.Bound) *application.Menu {
-		return buildAppMenu(app, mainWindow, openSettings, options, keymap.New(bound))
+	build := func(keys keymap.Keymap) (*application.Menu, *follower) {
+		follow := newFollower(keys)
+		return buildAppMenu(app, mainWindow, openSettings, options, follow), follow
 	}
-	app.Menu.Set(build(bound))
+	menu, follow := build(keymap.New(bound))
+	app.Menu.Set(menu)
 	return func(next keymap.Bound) {
-		menu := build(next)
+		keys := keymap.New(next)
 		application.InvokeSync(func() {
-			app.Menu.Set(menu)
+			dropped, ok := follow.update(keys)
+			if !ok {
+				menu, follow = build(keys)
+				app.Menu.Set(menu)
+				return
+			}
+
+			refreshWindows(app, menu, dropped)
 		})
+	}
+}
+
+// refreshWindows is what Windows needs once the items hold new accelerators: it drops the accelerators the application still holds for them, and sets the
+// menu again as each window's bar, which draws the items as they are and binds their accelerators for the window. The Settings window has no bar, and a
+// bar set on it would be a new one. macOS and Linux bind and draw an item's accelerator when it is set.
+func refreshWindows(app *application.App, menu *application.Menu, dropped []string) {
+	if runtime.GOOS != windows {
+		return
+	}
+	for _, accelerator := range dropped {
+		app.KeyBinding.Remove(accelerator)
+	}
+	for _, window := range app.Window.GetAll() {
+		if bar, ok := window.(*application.WebviewWindow); ok && bar.Name() != windowservice.SettingsWindowName {
+			bar.SetMenu(menu)
+		}
 	}
 }
 
@@ -210,7 +343,7 @@ func buildAppMenu(
 	mainWindow *application.WebviewWindow,
 	openSettings func(),
 	options AppMenuOptions,
-	keys keymap.Keymap,
+	follow *follower,
 ) *application.Menu {
 	menu := app.NewMenu()
 	focusedWindow := func() application.Window {
@@ -233,31 +366,30 @@ func buildAppMenu(
 			app.Menu.ShowAbout()
 		})
 		aboutMenu.AddSeparator()
-		addSettings(aboutMenu, keys, runtime.GOOS, openSettings)
+		addSettings(aboutMenu, follow, runtime.GOOS, openSettings)
 		appMenu.Prepend(aboutMenu)
-		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() }, keys)
+		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() }, follow)
 		menu.AddRole(application.EditMenu)
 		menu.AddRole(application.WindowMenu)
 	}
 	if runtime.GOOS != darwin {
 		fileMenu := menu.AddSubmenu("File")
-		addSettings(fileMenu, keys, runtime.GOOS, openSettings)
-		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, keys)
+		addSettings(fileMenu, follow, runtime.GOOS, openSettings)
+		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
 	}
 
-	addViewMenu(menu, app, focusedWindow, options.Reload, keys)
+	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
 	return menu
 }
 
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.
 // macOS has no other menu item for the window: the Window role lacks one, and the
 // page owns Cmd+W (it closes a tab), so the window chord is Cmd+Shift+W.
-func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser, keys keymap.Keymap) {
+func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser, follow *follower) {
 	fileMenu := menu.AddSubmenu("File")
-	addCommands(fileMenu, fileCommands(), events, darwin, keys)
+	addCommands(fileMenu, fileCommands(), events, darwin, follow)
 	fileMenu.AddSeparator()
-	closeWindow := fileMenu.Add("Close Window").OnClick(closeFocused(focused))
-	bind(closeWindow, keys, "host.window.close", darwin)
+	follow.follow(fileMenu.Add("Close Window").OnClick(closeFocused(focused)), "host.window.close", darwin)
 }
 
 // closeFocused returns the Close Window click handler. It calls Close on the
@@ -277,32 +409,32 @@ func addViewMenu(
 	app *application.App,
 	focusedWindow func() application.Window,
 	reload bool,
-	keys keymap.Keymap,
+	follow *follower,
 ) {
 	viewMenu := menu.AddSubmenu("View")
 
-	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS, keys)
+	addCommands(viewMenu, viewCommands(), app.Event, runtime.GOOS, follow)
 	viewMenu.AddSeparator()
 
 	if reload {
-		bind(viewMenu.Add("Reload").OnClick(func(_ *application.Context) {
+		follow.follow(viewMenu.Add("Reload").OnClick(func(_ *application.Context) {
 			focusedWindow().Reload()
-		}), keys, "host.window.reload", runtime.GOOS)
+		}), "host.window.reload", runtime.GOOS)
 	}
 
-	bind(viewMenu.Add("Force Reload").OnClick(func(_ *application.Context) {
+	follow.follow(viewMenu.Add("Force Reload").OnClick(func(_ *application.Context) {
 		focusedWindow().ForceReload()
-	}), keys, "host.window.forceReload", runtime.GOOS)
+	}), "host.window.forceReload", runtime.GOOS)
 
 	// The new shell reads no text size yet, so these three do nothing in it.
 	viewMenu.AddSeparator()
-	bind(viewMenu.Add("Zoom In").OnClick(func(_ *application.Context) {
+	follow.follow(viewMenu.Add("Zoom In").OnClick(func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomIn)
-	}), keys, "host.view.zoomIn", runtime.GOOS)
-	bind(viewMenu.Add("Zoom Out").OnClick(func(_ *application.Context) {
+	}), "host.view.zoomIn", runtime.GOOS)
+	follow.follow(viewMenu.Add("Zoom Out").OnClick(func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomOut)
-	}), keys, "host.view.zoomOut", runtime.GOOS)
-	bind(viewMenu.Add("Reset Zoom").OnClick(func(_ *application.Context) {
+	}), "host.view.zoomOut", runtime.GOOS)
+	follow.follow(viewMenu.Add("Reset Zoom").OnClick(func(_ *application.Context) {
 		focusedWindow().EmitEvent(EventZoomReset)
-	}), keys, "host.view.zoomReset", runtime.GOOS)
+	}), "host.view.zoomReset", runtime.GOOS)
 }

@@ -7,6 +7,10 @@ import { blocks, drive, type GoldenAnswer, type GoldenKey, type GoldenRoute, typ
 // answer exactly what these rows say, and every key that no row names must answer nothing. The rows are the recording: they are not changed to fit new code. `golden.driver.ts`
 // is the one place that says how the window is asked. The grid holds no Escape with a modifier: the overlay's old Escape handler never read one, so Shift+Escape and
 // Control+Escape also turned it off, which no chord of the window says.
+//
+// The rows were checked once against the matchers they record: the same table and grid, driven through `chordOf`, `panelChordOf`, `paneChordOf`, `paletteChordOf`, `settingsChordOf`, the slots
+// chord, the terminal's clear key and the inline matches of the regions, the Settings window and the overlay's Escape, as `origin/main` (fb269403a) has them: 22 of 22 tests passed, so no row
+// differs from what the window did before the keymap, apart from the Escape with a modifier that the grid leaves out.
 
 type Spec = {
   readonly route: GoldenRoute;

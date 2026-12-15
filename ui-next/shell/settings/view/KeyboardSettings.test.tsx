@@ -1,16 +1,23 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import type { PropsWithChildren } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { KeyboardSettings, KEYBOARD_REASONS } from '../../../plugins/host/actions/KeyboardSettings';
-import { actionChordKey } from '../../../plugins/host/actions/project/chords';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import WorkspaceKeyboard, { KeyboardSettings, KEYBOARD_REASONS } from '../../../plugins/host/actions/KeyboardSettings';
+import { HostCommandsContext } from '../../../plugins/host/actions/hostCommands';
+import { actionChordKey, provideKeymapBindings } from '../../../plugins/host/actions/project/chords';
 import type { ActionItemV1 } from '../../../plugins/host/actions/types';
-import { memoryBindings, memoryHost } from '../../chords/testing';
+import { keymapOf } from '../../chords/bindings';
+import { memoryBindings, memoryHost, useWindowKeymap } from '../../chords/testing';
+import { staticPanel } from '../../panel/testing';
+import { usePanelChords } from '../../panel/usePanelChords';
 import { KeyboardSettingsContext } from '../context';
 import { mount, teardown } from '../testing';
 
-afterEach(teardown);
+afterEach(() => {
+  provideKeymapBindings(window, undefined);
+  teardown();
+});
 
 function action(id: string, label: string, keybinding: string, plugin = 'example'): ActionItemV1 {
   return {
@@ -62,11 +69,49 @@ describe('the Keyboard page', () => {
     expect(page.getByRole('button', { name: 'Change shortcut', description: 'First action' })).toHaveFocus();
   });
 
+  it('leaves the window on the bindings a person chose when the page goes: another page, or Settings closed', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const { bindings } = await memoryBindings({ platform: 'other', nativeWindow: true });
+    provideKeymapBindings(window, bindings);
+    const panel = staticPanel();
+    renderHook(() => {
+      useWindowKeymap(bindings);
+      usePanelChords(panel.store);
+    });
+    const { user, unmount } = await mount({
+      wrapper: ({ children }: PropsWithChildren) => (
+        <HostCommandsContext value={() => COMMANDS}>
+          <KeyboardSettingsContext value={<WorkspaceKeyboard />}>{children}</KeyboardSettingsContext>
+        </HostCommandsContext>
+      ),
+    });
+    await user.click(screen.getByRole('treeitem', { name: 'Keyboard' }));
+    const row = group('Toggle panel');
+    await user.click(row.getByRole('button', { name: 'Change shortcut' }));
+    chord(row.getByRole('textbox', { name: 'New shortcut' }), 'y', true);
+    await user.click(row.getByRole('button', { name: 'Save shortcut' }));
+    expect(keymapOf(window).chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
+
+    await user.click(screen.getByRole('treeitem', { name: 'Editor' }));
+    expect(screen.queryByRole('region', { name: 'Keyboard' })).not.toBeInTheDocument();
+    expect(keymapOf(window).chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
+
+    unmount();
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    expect(fireEvent.keyDown(outside, { code: 'KeyJ', key: 'j', ctrlKey: true })).toBe(true);
+    expect(panel.store.getSnapshot().open).toBe(false);
+    expect(fireEvent.keyDown(outside, { code: 'KeyY', key: 'y', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(panel.store.getSnapshot().open).toBe(true);
+  });
+
   it('lists a command with its chord, changes it, and gives it back on Reset', async () => {
     const { user, bindings } = await setup([]);
     const row = group('Toggle panel');
     expect(row.getAllByText('Ctrl+J').length).toBeGreaterThan(0);
     expect(row.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+    // A screen reader is told the words of the chord, not its glyphs.
+    expect(row.getByText('Control J')).toBeInTheDocument();
     await user.click(row.getByRole('button', { name: 'Change shortcut' }));
     chord(row.getByRole('textbox', { name: 'New shortcut' }), 'y', true);
     noProse();
@@ -94,6 +139,30 @@ describe('the Keyboard page', () => {
     fireEvent.keyDown(input, { code: 'KeyJ', key: 'j', ctrlKey: true });
     await user.click(maximize.getByRole('button', { name: 'Save shortcut' }));
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.maximize')).toBe('Mod+J');
+  });
+
+  it('names a default command that the page does not list by its title, not by its id', async () => {
+    const { user } = await setup([]);
+    const row = group('Toggle panel');
+    await user.click(row.getByRole('button', { name: 'Change shortcut' }));
+    chord(row.getByRole('textbox', { name: 'New shortcut' }), 'k');
+    expect(row.getByRole('alert')).toHaveTextContent('Already assigned to Search.');
+    noProse();
+  });
+
+  it('refuses a Reset that would give back a chord another command holds now, and names that command', async () => {
+    const { user, bindings } = await setup([]);
+    await user.click(group('Toggle panel').getByRole('button', { name: 'Clear shortcut' }));
+    const maximize = group('Toggle maximized panel');
+    await user.click(maximize.getByRole('button', { name: 'Change shortcut' }));
+    chord(maximize.getByRole('textbox', { name: 'New shortcut' }), 'j');
+    await user.click(maximize.getByRole('button', { name: 'Save shortcut' }));
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.maximize')).toBe('Mod+J');
+
+    await user.click(group('Toggle panel').getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Already assigned to Toggle maximized panel.');
+    expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBeUndefined();
+    noProse();
   });
 
   it('keeps suggestions inactive, saves only an explicit acceptance, and offers a cleared suggestion without reactivating it', async () => {

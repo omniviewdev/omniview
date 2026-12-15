@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isHostChord, parseChord } from '../chords';
 import { DEFAULT_ROWS } from './defaults';
 import { chordGlyphs, chordKeys, chordName } from './glyphs';
-import { CONTEXTS, createKeymap, defaultKeymap, overlaps, type Context, type DefaultRow } from './keymap';
+import { CONTEXTS, createKeymap, defaultKeymap, overlaps, ROUTES, type Context, type DefaultRow } from './keymap';
 
 describe('the overlap of contexts', () => {
   // Rows and columns are in the order of CONTEXTS: global list detail panel terminal editor palette tabs settings. The chord is one that no one reserves.
@@ -179,6 +179,43 @@ describe('a person\'s choice', () => {
     expect(otherApp.route('terminal-clear', { ...key('KeyK'), metaKey: false, ctrlKey: true })).toBeUndefined();
     // A chord only the menu answers is the menu's: the window leaves it alone.
     expect(otherApp.find({ ...key('KeyT'), metaKey: false, ctrlKey: true, shiftKey: true }, ['global'])).toBeUndefined();
+  });
+});
+
+describe('the lookup of a key', () => {
+  const press = (code: string, key: string, over: Record<string, boolean> = {}) => ({ code, key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
+
+  it('tells keys apart that share a code and differ in a modifier or in the character they made, and gives a new event the answer of an earlier one', () => {
+    const keymap = createKeymap({ platform: 'mac', nativeWindow: true });
+    expect(keymap.route('panel', press('KeyJ', 'j', { metaKey: true }))?.command).toBe('host.panel.toggle');
+    expect(keymap.route('panel', press('KeyJ', 'j', { metaKey: true, shiftKey: true }))?.command).toBe('host.panel.maximize');
+    expect(keymap.route('panel', press('KeyJ', 'j'))).toBeUndefined();
+    expect(keymap.route('panel', press('KeyJ', 'j', { metaKey: true }))?.command).toBe('host.panel.toggle');
+    // Search reads the letter a key made: a layout that puts K on another key still finds it.
+    expect(keymap.route('palette', press('KeyV', 'k', { metaKey: true }))?.command).toBe('host.search');
+    expect(keymap.route('palette', press('KeyV', 'v', { metaKey: true }))).toBeUndefined();
+  });
+
+  it('says whether the window binds a key, with or without Control or Command, and leaves out what only the menu answers', () => {
+    const keymap = createKeymap({ platform: 'other', nativeWindow: true });
+    expect(keymap.binds(press('F6', 'F6'))).toBe(true);
+    expect(keymap.binds(press('KeyJ', 'j', { ctrlKey: true }))).toBe(true);
+    expect(keymap.binds(press('KeyC', 'c', { ctrlKey: true }))).toBe(false);
+    expect(keymap.binds(press('KeyJ', 'j'))).toBe(false);
+    expect(keymap.binds(press('KeyT', 't', { ctrlKey: true, shiftKey: true }))).toBe(false);
+    const chosen = createKeymap({ platform: 'other', nativeWindow: true, commands: new Map([['host.panel.toggle', 'F8'], ['host.panel.maximize', 'Alt+Shift+P']]) });
+    expect(chosen.binds(press('F8', 'F8'))).toBe(true);
+    expect(chosen.binds(press('KeyP', 'p', { altKey: true, shiftKey: true }))).toBe(true);
+    expect(chosen.route('panel', press('F8', 'F8'))?.command).toBe('host.panel.toggle');
+    expect(chosen.binds(press('KeyJ', 'j', { ctrlKey: true }))).toBe(false);
+  });
+
+  it('asks every route in contexts made once, whatever the state it is asked in', () => {
+    for (const [name, table] of Object.entries(ROUTES)) {
+      for (const state of [{}, { inPanel: true }, { open: true }]) {
+        expect(table.contexts(state), name).toBe(table.contexts(state));
+      }
+    }
   });
 });
 
