@@ -9,13 +9,14 @@ import (
 // is gone and that the host is closing. They are the registry's inputs ([graphquery.Upkeep]), which only the code that builds the hub holds: [NewGraphHub] hands them to the ingest,
 // and the ingest holds them from the moment the hub is built, and none before. Nothing follows a watch until the hub exists, so a notice that comes earlier tells nobody anything.
 //
-// Every one is called from a goroutine of the sink or under the locks of the ingest, as the hooks of the old signal are (graph_history_signals.go): it is non-blocking, reads nothing and
-// waits for nothing, and the ingest holds none of its locks across it that the registry could want.
+// Every one is called from a goroutine of the sink or under the locks of the ingest: it is non-blocking, reads nothing and waits for nothing, and the ingest holds none of its locks
+// across it that the registry could want. What the host says of the history of a connection, which no commit says, goes the same way through the state feed (graph_watch_state.go).
 
-// graphWatchFeed joins the ingest to the hub's registry of watches: the registry's inputs, and the windows that its nudges are told to.
+// graphWatchFeed joins the ingest to the hub's registry of watches: the registry's inputs, the feed of the state of the connections, and the windows that its nudges are told to.
 type graphWatchFeed struct {
 	upkeep  *graphquery.Upkeep
 	windows *graphWatchWindows
+	state   *graphWatchState
 }
 
 // attachWatches gives the ingest the inputs of the registry of the hub that was built over it. A host with no ingest has none to give them to, and its hub is followed by nothing.
@@ -37,14 +38,52 @@ func (g *GraphIngest) watchFeed() *graphWatchFeed {
 func (g *GraphIngest) watchCommitted(event graphhistory.Event) {
 	if feed := g.watchFeed(); feed != nil {
 		feed.upkeep.Committed(event)
+		feed.state.committed(event.Populations, event.Overflow)
 	}
 }
 
-// watchReachChanged tells the registry that what a connection observes changed: a source took a listing, a connection started or stopped, a plan changed, or the person turned its
-// recording on or off. The registry computes the reach of the watches that name it again, off the goroutine that says so, and tells those whose reach is another.
-func (g *GraphIngest) watchReachChanged(key ingestConnectionKey) {
+// stateChanged says that something the host says of every connection's history may have changed: the settings, the host's record, a plugin that stopped. It is called under any lock, and
+// does nothing when no watch follows state.
+func (g *GraphIngest) stateChanged() {
 	if feed := g.watchFeed(); feed != nil {
+		feed.state.pokeAll()
+	}
+}
+
+// stateChangedOf says that something the host says of one connection's history may have changed: what its sources observe, or what Info records of it. It is called wherever one of
+// those can change, under any lock, and does nothing when no watch follows the connection.
+func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.state.pokeConn(key)
 		feed.upkeep.ReachChanged(key.pluginID, key.connection)
+	}
+}
+
+// infoChanged says that what Info says of every connection changed at once: the size of the history after a compaction, the start of it, the promptness it runs with, its failure.
+func (g *GraphIngest) infoChanged() {
+	if feed := g.watchFeed(); feed != nil {
+		feed.state.infoChanged()
+	}
+}
+
+// maintained says that maintenance changed what a read of some populations returns, and that the watches that observe them read again.
+func (g *GraphIngest) maintained(populations ...graphhistory.Population) {
+	g.watchMaintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: populations, Environments: nil})
+}
+
+// environmentCleared says that the history of an environment was cleared, so that the first commit after it is told as the beginning of a history.
+func (g *GraphIngest) environmentCleared(environment graphhistory.Environment) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.state.environmentCleared(environment)
+		feed.upkeep.Maintained(graphquery.Maintenance{Kind: graphquery.MaintenanceCleared, Populations: nil, Environments: []graphhistory.Environment{environment}})
+	}
+}
+
+// historyMoved says that the expiry of old history changed what a read of any history returns, and where it starts.
+func (g *GraphIngest) historyMoved() {
+	if feed := g.watchFeed(); feed != nil {
+		feed.state.infoChanged()
+		feed.upkeep.Maintained(graphquery.Maintenance{Kind: graphquery.MaintenanceExpired, Populations: nil, Environments: nil})
 	}
 }
 
@@ -68,6 +107,7 @@ func (g *GraphIngest) retireWatches(owner string) {
 func (g *GraphIngest) closeWatches() {
 	if feed := g.watchFeed(); feed != nil {
 		feed.windows.close()
+		feed.state.stop()
 		feed.upkeep.Close()
 	}
 }

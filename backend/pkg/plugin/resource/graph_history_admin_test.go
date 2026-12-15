@@ -52,14 +52,12 @@ func TestGraphHistoryACompactionIsToldToTheWindowsAsAChangeOfWhatInfoSays(t *tes
 	settings := maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}
 	rig := newMaintenanceRig(t, settings, invocation.NewScope(invocation.KindWindow))
 	t.Cleanup(func() { _ = rig.ingest.Shutdown(context.Background()) })
-	_, err := rig.ingest.signals.subscribe(
-		"window", subscribeRequest{global: true, data: false, load: "load", replaces: ""})
-	require.NoError(t, err)
-	before := rig.ingest.signals.epoch.Load()
+	state := followEveryConnection(t, rig.ingest, settings)
+	before := state.epoch.Load()
 
 	require.NoError(t, rig.service.Compact(context.Background()))
 
-	assert.Equal(t, before+1, rig.ingest.signals.epoch.Load())
+	assert.Equal(t, before+1, state.epoch.Load())
 }
 
 // There is one pool of slots, as there has always been: a window whose reads hold every slot is not answered by a

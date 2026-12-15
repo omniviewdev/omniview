@@ -90,7 +90,7 @@ func (g *GraphIngest) hostRelisted() {
 // watchHostReach tells the registry of watches that what a caller may read of the host environment changed: the populations the host observes, or what decides which of them a caller
 // may read. The watches that name the host, and the watches of every connection that a caller that reads it may read, compute their reach again and are told if it is another.
 func (g *GraphIngest) watchHostReach() {
-	g.watchReachChanged(ingestConnectionKey{pluginID: access.HostPlugin, connection: access.HostConnection})
+	g.stateChangedOf(ingestConnectionKey{pluginID: access.HostPlugin, connection: access.HostConnection})
 }
 
 // liveScopes lists the scopes of a type of an environment of which the history holds a live resource, through the history's own read, a page at a time: what a run of the host left in

@@ -91,6 +91,8 @@ type Config struct {
 	// time, so it must be safe for concurrent use. The host tells the nudge to the window of the owner and to no other. A call that waits holds up the nudges of its owner and nothing
 	// else, and the hub does not wait for it when it is closed. A hub with none tells nobody: its watches are read with Next.
 	Nudge func(owner string, nudge Nudge)
+	// State reads the host's in-memory state. It is called during admission and by the host's state feed, never under the registry lock.
+	State StateReader
 	// Live walks a connection that the history holds nothing of (see [Live]). A hub with none answers a neighbourhood of such a connection as it answers every other read.
 	Live Live
 	// Holders says which types of a connection can hold the relationships into a type (see [Holders]). A hub with none says nothing of the types that a neighbourhood lacks.
@@ -123,7 +125,7 @@ func New(config Config) (*Hub, *Upkeep) {
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, gate: config.Gate, depth: config.Depth, report: config.Report,
 		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders,
 	}
-	h.watches = newRegistry(h, config.Clock, config.Nudge)
+	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	return h, &Upkeep{registry: h.watches}
 }
 

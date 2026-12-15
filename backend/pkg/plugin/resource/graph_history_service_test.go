@@ -325,8 +325,12 @@ func everyCall(ctx context.Context, f historyFixture) map[string]func() error {
 			_, err := f.service.Catalog(ctx, graphquery.CatalogRequest{Target: historyConnection()})
 			return err
 		},
-		"Subscribe": func() error {
-			_, err := f.service.Subscribe(ctx, GraphHistorySubscribeRequest{Target: historyConnection(), Data: true, Load: "load-a", Replaces: ""})
+		"Watch": func() error {
+			connection := historyConnection()
+			_, err := f.service.Watch(ctx, GraphWatchRequest{
+				Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: connection.PluginID, Connection: connection.Route.Connection, Types: nil}}, Root: nil},
+				State:   nil, Load: "load-a", Replaces: "", Cursor: "",
+			})
 			return err
 		},
 	}
@@ -394,7 +398,7 @@ func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
 	fixture.settings.inactive = true
 
 	for method, call := range everyCall(context.Background(), fixture) {
-		if method == "Subscribe" {
+		if method == "Watch" {
 			continue
 		}
 		err := call()

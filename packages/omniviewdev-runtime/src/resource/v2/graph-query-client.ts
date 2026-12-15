@@ -16,7 +16,6 @@ import type {
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
-  GraphHistorySubscribeRequest,
   GraphHistoryVersions,
   GraphWatch,
   GraphWatchDelta,
@@ -67,17 +66,10 @@ export function Statement(request: GraphHistoryStatementRequest): CancellablePro
 export function Catalog(request: GraphHistoryCatalogRequest): CancellablePromise<GraphHistoryCatalog> {
   return Call.ByName(`${service}.Catalog`, request);
 }
-/** Asks to be told, through the host's `resource/graph-history/changed` event, when something a window that shows the history of a connection reads again changed. Answers the identifier to give to `Unsubscribe`. Nothing is recorded differently for it. Most callers use `graphHistoryChanges`, which shares one interest and one listener among the pages of a window. */
-export function Subscribe(request: GraphHistorySubscribeRequest): CancellablePromise<string> {
-  return Call.ByName(`${service}.Subscribe`, request);
-}
-/** Lets go of an interest the window took. An identifier that is none, or another window's, is no error and has no effect. */
-export function Unsubscribe(id: string): CancellablePromise<void> {
-  return Call.ByName(`${service}.Unsubscribe`, id);
-}
 /**
- * Asks to be told, through the host's `resource/graph-watch/changed` event, when something the window reads of what it names changed: the populations of some connections, or the neighbourhood of one resource. Answers the token of the watch and
- * where it begins. The event carries nothing of what changed: read it with `WatchNext`. A window holds a bounded number of watches, and the earliest of its other page loads' are let go to make room, each told by an event of its own.
+ * Asks to be told, through the host's `resource/graph-watch/changed` event, when something the window reads of what it names changed: the populations of some connections, or the neighbourhood of one resource, and, for the state part, when what the host
+ * says of the recording and the record of a connection (or of every connection) changed. Answers the token of the watch and where it begins. The event carries nothing of what changed: read it with `WatchNext`. A window holds a bounded number of watches, and
+ * the earliest of its other page loads' are let go to make room, each told by an event of its own. Most callers use `graphHistoryFollower`, which shares one watch and one listener among the pages of a window.
  */
 export function Watch(request: GraphWatchRequest): CancellablePromise<GraphWatch> {
   return Call.ByName(`${service}.Watch`, request);

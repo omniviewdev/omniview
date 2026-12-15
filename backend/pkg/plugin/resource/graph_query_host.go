@@ -23,8 +23,10 @@ func NewGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 // newGraphHub is NewGraphHub over the clock the registry of watches reads and waits on: a test steps one, and the system's is used when it is nil.
 func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, policy *access.Policy, clock graphquery.Clock, live graphquery.Live) *graphquery.Hub {
 	var holders graphquery.Holders
+	var state graphquery.StateReader
 	if admission.ingest != nil {
 		holders = admission.ingest
+		state = admission.ingest.watchSnapshot
 	}
 	windows := newGraphWatchWindows(clock)
 	hub, upkeep := graphquery.New(graphquery.Config{
@@ -36,10 +38,13 @@ func newGraphHub(reader graphquery.Reader, admission *GraphHistoryAdmission, pol
 		Report:  graphQueryReporter{log: admission.log},
 		Clock:   clock,
 		Nudge:   windows.tell,
+		State:   state,
 		Live:    live,
 		Holders: holders,
 	})
-	admission.ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows})
+	if ingest := admission.ingest; ingest != nil {
+		ingest.attachWatches(&graphWatchFeed{upkeep: upkeep, windows: windows, state: newGraphWatchState(ingest, upkeep, ingest.clock)})
+	}
 	return hub
 }
 

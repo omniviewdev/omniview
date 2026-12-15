@@ -28,7 +28,7 @@ func (s soleHostWindow) HostWindow(principal invocation.Principal) bool {
 // hostWatchOf is the watch of the host's own source by a window.
 func hostWatchOf(load string) GraphWatchRequest {
 	return GraphWatchRequest{
-		Changes: graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: access.HostPlugin, Connection: access.HostConnection, Types: nil}}, Root: nil},
+		Changes: &graphquery.WatchChanges{Connections: []graphquery.WatchConnection{{PluginID: access.HostPlugin, Connection: access.HostConnection, Types: nil}}, Root: nil},
 		Load:    load, Replaces: "", Cursor: "",
 	}
 }

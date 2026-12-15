@@ -1,6 +1,9 @@
 package graphquery
 
-import "cmp"
+import (
+	"cmp"
+	"time"
+)
 
 // The nudges leave the registry here. The pump decides who is told, and never tells: it hands each nudge to the owner of the watch, and a goroutine of that owner's, which exists for
 // as long as the owner has something to tell and no longer, calls the host's emitter. A window that does not hear holds up its own nudges and no other owner's, and the pump, the
@@ -95,6 +98,9 @@ func (r *registry) send(owner string, box *outbox) {
 			r.queueLocked(w)
 			n.Data = false
 			if !n.Recording && !n.Record {
+				// Nothing left the outbox. The previous interval had already elapsed when we
+				// queued this nudge, so the retry owes no wait once the reach is current.
+				w.last = time.Time{}
 				r.mu.Unlock()
 				continue
 			}

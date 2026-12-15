@@ -285,7 +285,7 @@ func (s *ingestSource) requested() uint64 {
 // listingTaken says that the history took a listing begun when the given number of requests had been made, whether the session
 // listed everything it was asked to, and the units it was complete for, none when it was not. A listing that a request outdated
 // while it was written observes nothing: the type is listed again. A listing taken changed what the history holds of the type even when the
-// source observes what it observed, so it tells the windows that read the connection's data on its own ([GraphIngest.listed]): what a
+// source observes what it observed, so it tells the windows that read the connection's data on its own ([GraphIngest.stateChangedOf]): what a
 // comparison of the connection finds is its types and scopes, which a relist that ends as it began does not change.
 func (s *ingestSource) listingTaken(asked uint64, units []string, whole bool) {
 	s.watching.Lock()
@@ -296,7 +296,7 @@ func (s *ingestSource) listingTaken(asked uint64, units []string, whole bool) {
 	s.observed.following, s.observed.units, s.observed.whole = true, units, whole
 	s.watching.Unlock()
 	if s.conn != nil {
-		s.conn.ingest.listed(s.conn.key)
+		s.conn.ingest.stateChangedOf(s.conn.key)
 	}
 }
 

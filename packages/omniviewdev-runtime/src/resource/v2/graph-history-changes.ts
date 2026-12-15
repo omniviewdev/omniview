@@ -1,57 +1,71 @@
 import { Events } from '@wailsio/runtime';
+import { parseAppError } from '../../errors/parseAppError';
 import { observeEventsLink, onEventsReconnect, type EventsLink } from '../../eventsReconnect';
-import { Subscribe, Unsubscribe } from './graph-query-client';
-import type { GraphHistorySubscribeRequest } from './graph-history';
+import { Unwatch, Watch, WatchNext } from './graph-query-client';
+import type { GraphWatch, GraphWatchDelta, GraphWatchRequest } from './graph-history';
 
-// Live graph history: a window that shows the history of a connection reads it again when the history changed, and on no other cause. The host tells it (`resource/graph-history/changed`): the plugin, the connection and three flags, and
-// nothing of what changed, so a window that hears it reads again with its own admission and its own limits, as it does for every read. This is the window's side of that: one listener of the host's event and one interest at the host for each
-// connection a page follows, shared by every page of the window that follows it, and let go with the last of them.
+// Live graph history: a window that shows the history of a connection reads it again when the history changed, and on no other cause. The host tells it (`resource/graph-watch/changed`): a token and three flags, and nothing of what changed, so a window that
+// hears it reads again with its own admission and its own limits, as it does for every read. This is the window's side of that: one listener of the host's event and one watch at the host for each connection a page follows, shared by every page of the window that
+// follows it, and let go with the last of them. The watch follows the connection's state (recording and the record), and its data when a page reads it; the pages are told the three flags, as they always were, and read again through the normal reads.
 //
-// WHEN A PAGE IS TOLD. At most once for each turn of the event loop, with the flags of everything that came meanwhile put together. Never while the document is hidden: what comes then is not delivered, and when the document is visible again each page is told
-// ONCE, with every flag it asked for, whether or not something came (a hidden page may have been frozen and have missed the events). A page that reads again on every call it is given therefore reads once for a tab it comes back to. A page is told once
-// too, with every flag it asked for, when the host grants its interest: the host takes the state it tells a window against when it grants the interest, so what changed between the page's first read and that moment is never told otherwise.
+// WHEN A PAGE IS TOLD. At most once for each turn of the event loop, with the flags of everything that came meanwhile put together. Never while the document is hidden: what comes then is not delivered, and when the document is visible again each watch is read once
+// with the cursor the follower holds (`WatchNext`), and each page is told, once, with the flags of what came and of what the read says changed. A watch that has nothing since its cursor tells no page: a page that is shown again with nothing changed reads nothing.
+// A page is told once, with every flag it asked for, when the host grants its watch: the host takes the state it tells a window against when it grants the watch, so what changed between the page's first read and that moment is never told otherwise.
 //
-// WHEN A PAGE IS NOT LIVE. A page draws that it is not told of changes when the host has not granted what it asked (the call is under way, was refused, the interest the host holds has no data for a page that reads, or the host let go of it for room),
-// or when the page's events do not reach it: the events connection is down. The connection is the transport's own state (`observeEventsLink`); no heartbeat is invented, and a socket that the page never saw made, as the first one of a page that was
-// loaded before anything listened, is not taken for one that is down. A native window has no events socket (its events come over the native bridge), so it is as live as its interest is. A page that is not live reads when it is told that it is live
-// again, because it was told once on the way back (the catch-up above).
+// WHAT A NUDGE SAYS. A native window is told by its own, with the token of the watch and its flags, and the page is told them. The page of a browser cannot be addressed: Wails sends an event to every page, so what it hears holds no token and no flag, and says only that
+// something a page watches may have changed. The follower then reads every watch the page holds with `WatchNext`, from its cursor, and tells the page what the read says: a change, a reset, or the flags of the state. A watch the host does not know answers as an unknown
+// token does, and is taken again like one that was let go of. The cursor is the one the host gave: the one the watch was granted with, and the one of the last read. A watch that was told a flag since then holds a cursor that is behind what the pages read, so its next
+// read can tell a page something it has already read once; it never tells a page less.
 //
-// WHEN THE HOST REFUSES OR LETS GO. A refused ask is made again after a second, and after twice as long each time, up to half a minute, for as long as a page follows the connection: the host answers from what it holds in memory and refuses for want of room or when a
-// call failed, so a refusal is a state that passes, and nothing else would ask again in a window that has no events socket to bring back. A page that is hidden asks nothing, and asks when it is shown again. The host lets go of an interest when a newer page load of the
-// window needs the room, and names it (below): that is a refusal after the fact, and is answered the same way. The page drops the interest, draws that it is not live, and asks again after a wait that is a second the first time and twice as long each time the host lets go
-// again within half a minute, up to half a minute, so that two pages that are both alive take each other's room at most once for each wait and are told everything when their interests are granted, and a page that was let go of while it sat idle (a window that stayed
+// WHEN A PAGE IS NOT LIVE. A page draws that it is not told of changes when the host has not granted what it asked (the call is under way, was refused, the watch the host holds has no data for a page that reads, or the host let go of it for room), or when the page's
+// events do not reach it: the events connection is down. The connection is the transport's own state (`observeEventsLink`); no heartbeat is invented, and a socket that the page never saw made, as the first one of a page that was loaded before anything listened, is not
+// taken for one that is down. A native window has no events socket (its events come over the native bridge), so it is as live as its watch is. A page that is not live reads when it is told that it is live again, because it was told once on the way back.
+//
+// WHEN THE HOST REFUSES OR LETS GO. A refused ask is made again after a second, and after twice as long each time, up to half a minute, for as long as a page follows the connection: the host answers from what it holds in memory and refuses for want of room or when a call
+// failed, so a refusal is a state that passes, and nothing else would ask again in a window that has no events socket to bring back. A page that is hidden asks nothing, and asks when it is shown again. The host lets go of a watch when a newer page load of the window needs
+// the room, and tells that watch by its token (`ended`): that is a refusal after the fact, and is answered the same way. The page drops the watch, draws that it is not live, and asks again after a wait that is a second the first time and twice as long each time the host
+// lets go again within half a minute, up to half a minute, so that two pages that are both alive take each other's room at most once for each wait and are told everything when their watches are granted, and a page that was let go of while it sat idle (a window that stayed
 // open) is live again without anybody touching it.
 //
-// WHEN AN INTEREST ENDS. Interests are a window's at the host, and the host lets them go when the window is gone, so what a page does is to let go when it is: on `pagehide` every interest is let go, whether the page is closed, reloaded or kept for the back
-// button, and a page that is shown again from that (`pageshow`) takes them again. The identifier of a page load is made in memory when this module is loaded, which is what a page load is: nothing is kept in `sessionStorage` to say which load replaced
-// which, because what a web view does with it across a reload cannot be proved from here. A load that was reloaded without its `pagehide` being heard leaves interests that the host lets go of when a newer load of the window asks for more than its bound. The host
-// names the interests it let go of by their identifiers, which it made when it granted them and which are used once, and not the page loads, whose identifiers a page chooses: a page drops the interests it is told of and no others, so that a notice that comes after the
-// page took another interest does not end that one, and an identifier that a window made up names nothing of this page. An interest that is named before the page has read the answer to the ask that took it is dropped when the answer is read.
+// WHEN A WATCH ENDS. Watches are a window's at the host, and the host lets them go when the window is gone, so what a page does is to let go when it is: on `pagehide` every watch is let go, whether the page is closed, reloaded or kept for the back button, and a page that
+// is shown again from that (`pageshow`) takes them again. The identifier of a page load is made in memory when this module is loaded, which is what a page load is: nothing is kept in `sessionStorage` to say which load replaced which, because what a web view does with it
+// across a reload cannot be proved from here. A load that was reloaded without its `pagehide` being heard leaves watches that the host lets go of when a newer load of the window asks for more than its bound. The host names the watches it let go of by their tokens, which it
+// made when it granted them and which are used once: a page drops the watches it is told of and no others, so that a notice that comes after the page took another watch does not end that one, and a token that a window made up names nothing of this page. A watch that is named
+// before the page has read the answer to the ask that took it is dropped when the answer is read.
 //
-// WHEN A PAGE CANNOT BE TOLD. What is told is told in a turn of the event loop that the follower asks the page's platform for (`schedule`). When that cannot be asked for, or the telling fails in a way that is not a page's own, nothing can be told: every page that follows draws that
-// it is not live, and the failure is said once for as long as it lasts, to the page's global error handler (`report`), which is where the app logs what it hears. A page that is told nothing and shows nothing of it is the failure this is for. The next signal asks again, and a turn
-// that runs ends it. A page whose own listener throws is not that: it is said, and the others are told.
+// WHEN A PAGE CANNOT BE TOLD. What is told is told in a turn of the event loop that the follower asks the page's platform for (`schedule`). When that cannot be asked for, or the telling fails in a way that is not a page's own, nothing can be told: every page that follows
+// draws that it is not live, and the failure is said once for as long as it lasts, to the page's global error handler (`report`), which is where the app logs what it hears. A page that is told nothing and shows nothing of it is the failure this is for. The next nudge asks
+// again, and a turn that runs ends it. A page whose own listener throws is not that: it is said, and the others are told.
 //
 // THE PLATFORM'S FUNCTIONS. A function of the platform (`queueMicrotask`, `setTimeout`, `crypto.randomUUID`, a method of the document or of the window) is refused by the engine when it is called on an object that is not the page's own ("Illegal invocation"), and
 // `deps.schedule(task)` calls a member of `deps` on `deps`. So none is stored as a member and called through it: each is called as itself, inside a function of this module's own, where `this` is nobody's.
 //
 // WHO IS HEARD. Only what the host emitted: Wails names the window that emitted an event (`sender`), empty when the host did, and an event of this name that has a sender was emitted by a window or by a plugin's code, which says nothing of the host's history.
 
-/** The host's event, `GraphHistoryChangedPayload`. */
-export const GRAPH_HISTORY_CHANGED = 'resource/graph-history/changed';
+/** The host's event, `graphquery.Nudge`: a token and flags, or nothing at all for the pages of a browser. */
+export const GRAPH_WATCH_CHANGED = 'resource/graph-watch/changed';
 
-/** How long after a refusal, or after the host let go of an interest, the host is asked again, and the longest wait between two asks. */
+/** How long after a refusal, or after the host let go of a watch, the host is asked again, and the longest wait between two asks. */
 const RETRY_FIRST_MS = 1000;
 const RETRY_CEILING_MS = 30_000;
 
-/** How long an interest must be kept, after the host let go of one for room, before the next time the host does counts as the first again. */
+/** How long a watch must be kept, after the host let go of one for room, before the next time the host does counts as the first again. */
 const CALM_MS = RETRY_CEILING_MS;
 
-/** How many identifiers of interests the host let go of a page remembers for an ask that is not answered yet: a notice can come before the answer to the ask it is about. */
-const LOST_REMEMBERED = 256;
+/** How many watches are read at once: browser pages share eight call places at the host, and a read that waits for one is refused. */
+const READS_AT_ONCE = 2;
 
-/** What the host puts in `lost` when it let go of more interests than a signal names: any interest may be one of them. */
-const LOST_EVERYTHING = '*';
+/** How many pages of one delta a read follows before it takes the watch again. */
+const PAGES_PER_READ = 4;
+
+/** The codes of the host that say a refusal will not pass by waiting: the connection may not be read, has no history, or the window was retired. */
+const PERMANENT_CODES: ReadonlySet<string> = new Set(['FORBIDDEN', 'UNAUTHORIZED', 'NOT_FOUND', 'INVALID_REQUEST']);
+
+/** The codes that say the host is busy or cannot answer now: the read is owed to the next nudge. */
+const BUSY_CODES: ReadonlySet<string> = new Set(['RESOURCE_LIMIT', 'UNAVAILABLE']);
+
+/** How many tokens of watches the host let go of a page remembers for an ask that is not answered yet: a notice can come before the answer to the ask it is about. */
+const LOST_REMEMBERED = 256;
 
 /** What a window's listener of the host's event is given: the payload, unread, and the name of the window that emitted the event, none when the host did. */
 type HistoryEvent = { readonly data: unknown; readonly sender?: string | undefined };
@@ -78,20 +92,22 @@ export type GraphHistoryFollowOptions = {
 export type GraphHistoryFollower = {
   /**
    * Calls `listener` when the history of a connection changed, or, with no connection, when the recording or the record of any connection did (the settings of the history, which never hear `data`). Answers the function that stops it. The
-   * host is asked to tell the window once for every connection followed, whoever follows it, and stops being asked when the last page stops. The listener is called once, with every flag it asked for, when the host grants the interest.
+   * host is asked to tell the window once for every connection followed, whoever follows it, and stops being asked when the last page stops. The listener is called once, with every flag it asked for, when the host grants the watch.
    */
   readonly onChange: (target: GraphHistoryFollowed | undefined, listener: (change: GraphHistorySignal) => void, options?: GraphHistoryFollowOptions) => () => void;
-  /** Calls `listener` with whether the page is told of changes of the connection now, and each time that changes. Whether it is live is false until the host has granted the interest of a page that follows it, with data for a page that reads data. Answers the function that stops it. */
+  /** Calls `listener` with whether the page is told of changes of the connection now, and each time that changes. Whether it is live is false until the host has granted the watch of a page that follows it, with data for a page that reads data. Answers the function that stops it. */
   readonly onLive: (target: GraphHistoryFollowed | undefined, listener: (live: boolean) => void) => () => void;
 };
 
-/** What the window's listeners and interests come to: a test that follows and stops 100 times asks that it is none. */
-export type GraphHistoryFollowerStats = { readonly listeners: number; readonly interests: number; readonly attached: boolean };
+/** What the window's listeners and watches come to: a test that follows and stops 100 times asks that it is none. */
+export type GraphHistoryFollowerStats = { readonly listeners: number; readonly watches: number; readonly attached: boolean };
 
 /** What the watcher is made over: the host's calls, its event, and the parts of the page it is bound to. A test gives a stand-in for each. */
 export type GraphHistoryFollowerDeps = {
-  readonly subscribe: (request: GraphHistorySubscribeRequest) => Promise<string>;
-  readonly unsubscribe: (id: string) => Promise<void>;
+  readonly watch: (request: GraphWatchRequest) => Promise<GraphWatch>;
+  readonly unwatch: (token: string) => Promise<void>;
+  /** Reads what a watch says changed after a cursor. It resolves nothing when the host knows no such watch, as it answers a token that it does not know, and is refused for any other cause. */
+  readonly next: (token: string, cursor: string) => Promise<GraphWatchDelta | undefined>;
   /** Hears the host's event, with the name of the window that emitted it, which is none when the host did. Answers the function that stops listening. */
   readonly listen: (handler: (event: HistoryEvent) => void) => () => void;
   readonly document: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
@@ -123,22 +139,36 @@ type Listener = {
   pending: Flags | undefined;
 };
 
-type Interest = { readonly data: boolean; id?: string; dead: boolean };
+/** A watch of the host: asked for with data or without, and, once granted, its token and the cursor the follower holds for it. */
+type Held = {
+  readonly data: boolean;
+  token?: string;
+  /** Where the host is asked to read from next: the cursor the watch was granted with, and then the one of the last read. */
+  cursor: string;
+  /** Something was told to the pages, or came while the document was hidden, since the cursor: a read from it can tell what a page has already read. */
+  dirty: boolean;
+  dead: boolean;
+};
 
 type Entry = {
   readonly key: string;
   readonly target: GraphHistoryFollowed | undefined;
   readonly listeners: Set<Listener>;
   readonly watchers: Set<(live: boolean) => void>;
-  /** The interest the host granted. */
-  interest: Interest | undefined;
-  /** The interest that was asked and not granted yet. */
-  taking: Interest | undefined;
-  /** How many asks in a row were refused, and how many times in a row the host let go of the interest for room; the function that cancels the next ask, which waits; and the one that ends the half minute after which the second count starts again. */
+  /** The watch the host granted. */
+  watch: Held | undefined;
+  /** The watch that was asked and not granted yet. */
+  taking: Held | undefined;
+  /** How many asks in a row were refused, and how many times in a row the host let go of the watch for room; the function that cancels the next ask, which waits; and the one that ends the half minute after which the second count starts again. */
   refusals: number;
   losses: number;
   retry: (() => void) | undefined;
   calm: (() => void) | undefined;
+  /** The host refused the watch for good (not permitted, no history, the owner retired): it is asked again only when a page asks again, or the page is shown again. */
+  refused: boolean;
+  /** A read of the watch is under way, and another was asked for while it was. */
+  reading: boolean;
+  again: boolean;
   live: boolean;
 };
 
@@ -146,24 +176,30 @@ const GLOBAL = '*';
 
 const keyOf = (target: GraphHistoryFollowed | undefined): string => (target === undefined ? GLOBAL : JSON.stringify([target.pluginID, target.connectionID]));
 
-/** What the host's payload says, or nothing when it is not a payload of the event. */
-type Read = { readonly key: string; readonly flags: Flags; readonly lost: readonly string[] };
+/** What the host's payload says: the watch it is about, empty for the nudge that reaches every page, what changed, and, for a watch that no longer exists, why. */
+type Nudge = { readonly token: string; readonly flags: Flags; readonly ended: string | undefined };
 
-function readPayload(payload: unknown): Read | undefined {
-  if (typeof payload !== 'object' || payload === null) {
+function readNudge(payload: unknown): Nudge | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     return undefined;
   }
 
-  const { pluginID, connectionID, data, recording, record, lost } = payload as Record<string, unknown>;
-  if (typeof pluginID !== 'string' || typeof connectionID !== 'string') {
+  const { token, data, recording, record, ended } = payload as Record<string, unknown>;
+  if ((token !== undefined && typeof token !== 'string') || (ended !== undefined && typeof ended !== 'string')) {
     return undefined;
   }
 
   return {
-    key: keyOf({ pluginID, connectionID }),
+    token: token ?? '',
     flags: { data: data === true, recording: recording === true, record: record === true },
-    lost: Array.isArray(lost) ? lost.filter((load): load is string => typeof load === 'string') : [],
+    ended: ended === undefined || ended === '' ? undefined : ended,
   };
+}
+
+/** What a read says changed, as the three flags a page is told: a change of what the watch follows, or a reset, is data, and the state is what it says. */
+function flagsOf(delta: GraphWatchDelta, data: boolean): Flags {
+  const changed = delta.more || delta.reset !== undefined || delta.nodes.length > 0 || delta.edges.length > 0 || delta.keys.length > 0 || delta.runs.length > 0;
+  return { data: data && changed, recording: delta.state.recording, record: delta.state.record };
 }
 
 /** What `createGraphHistoryFollower` makes: the watcher, and what it holds. */
@@ -177,15 +213,15 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
   // Whether what a page is told can reach it at all: false from the moment a turn of the event loop could not be asked for until one has run.
   let undeliverable = false;
   let linkDown = false;
-  // Interests are let go while the page is not shown (`pagehide`): a page that is hidden by the back button keeps its listeners and takes the interests again when it is shown.
+  // Watches are let go while the page is not shown (`pagehide`): a page that is hidden by the back button keeps its listeners and takes the watches again when it is shown.
   let released = false;
-  // The identifiers of interests the host said it let go of that the page holds no interest of yet: the notice can come before the answer to the ask that took it.
+  // The tokens of watches the host said it let go of that the page holds no watch of yet: the notice can come before the answer to the ask that took it.
   const lostSeen = new Set<string>();
 
   const hidden = (): boolean => deps.document.visibilityState === 'hidden';
 
-  const letGo = (id: string): void => {
-    deps.unsubscribe(id).catch(() => undefined);
+  const letGo = (token: string): void => {
+    deps.unwatch(token).catch(() => undefined);
   };
 
   const wantsData = (entry: Entry): boolean => [...entry.listeners].some((listener) => listener.data);
@@ -200,8 +236,8 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
   };
 
   const refresh = (entry: Entry): void => {
-    // The interest the host holds serves a page that reads only when it has data.
-    const granted = entry.interest?.id !== undefined && (entry.interest.data || !wantsData(entry));
+    // The watch the host holds serves a page that reads only when it has data.
+    const granted = entry.watch?.token !== undefined && (entry.watch.data || !wantsData(entry));
     const live = !released && !undeliverable && (deps.native || !linkDown) && granted;
     if (live !== entry.live) {
       entry.live = live;
@@ -222,7 +258,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
   };
 
-  /** Pages that cannot be told are not live, and say so for as long as it lasts; the failure is said once for that long, and not for every signal that comes after it. */
+  /** Pages that cannot be told are not live, and say so for as long as it lasts; the failure is said once for that long, and not for every nudge that comes after it. */
   const failedToDeliver = (error: unknown): void => {
     if (undeliverable) {
       return;
@@ -268,6 +304,27 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
   };
 
+  /** Asks the platform for a turn of the event loop that tells the pages what is pending. */
+  const schedule = (): void => {
+    if (scheduled) {
+      return;
+    }
+
+    scheduled = true;
+    let asked = false;
+    try {
+      deps.schedule(flush);
+      asked = true;
+    } catch (error) {
+      failedToDeliver(error);
+    } finally {
+      // A turn that was not asked for will never clear the flag, and nothing would be told again.
+      if (!asked) {
+        scheduled = false;
+      }
+    }
+  };
+
   const tell = (listener: Listener, flags: Flags): void => {
     const own: Flags = { data: flags.data && listener.data, recording: flags.recording, record: flags.record };
     if (!own.data && !own.recording && !own.record) {
@@ -276,20 +333,13 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
     const { pending } = listener;
     listener.pending = { data: (pending?.data ?? false) || own.data, recording: (pending?.recording ?? false) || own.recording, record: (pending?.record ?? false) || own.record };
-    if (!scheduled) {
-      scheduled = true;
-      let asked = false;
-      try {
-        deps.schedule(flush);
-        asked = true;
-      } catch (error) {
-        failedToDeliver(error);
-      } finally {
-        // A turn that was not asked for will never clear the flag, and nothing would be told again.
-        if (!asked) {
-          scheduled = false;
-        }
-      }
+    schedule();
+  };
+
+  /** Tells every page of the entry, with the flags it asked for. */
+  const tellAll = (entry: Entry, flags: Flags): void => {
+    for (const listener of entry.listeners) {
+      tell(listener, flags);
     }
   };
 
@@ -298,12 +348,6 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     for (const listener of entry.listeners) {
       listener.pending = undefined;
       tell(listener, EVERYTHING);
-    }
-  };
-
-  const catchUp = (): void => {
-    for (const entry of entries.values()) {
-      tellEverything(entry);
     }
   };
 
@@ -316,26 +360,27 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
   /** Lets go of what the host holds for the entry, now and when it is granted. */
   const abandon = (entry: Entry): void => {
-    for (const interest of [entry.interest, entry.taking]) {
-      if (interest !== undefined) {
-        interest.dead = true;
-        if (interest.id !== undefined) {
-          letGo(interest.id);
+    for (const held of [entry.watch, entry.taking]) {
+      if (held !== undefined) {
+        held.dead = true;
+        if (held.token !== undefined) {
+          letGo(held.token);
         }
       }
     }
 
-    entry.interest = undefined;
+    entry.watch = undefined;
     entry.taking = undefined;
     entry.losses = 0;
     entry.calm?.();
     entry.calm = undefined;
+    entry.refused = false;
     stopWaiting(entry);
   };
 
   /** Asks again later: after a wait that is a second the first time and twice as long each time, up to half a minute, and not while the page is hidden, when it is asked as soon as the page is shown again. Nothing is asked for a page that is gone or that nobody follows. */
   const askLater = (entry: Entry, count: 'refusals' | 'losses', ask: () => void): void => {
-    if (released || entry.listeners.size === 0 || entry.retry !== undefined) {
+    if (released || entry.listeners.size === 0 || entry.retry !== undefined || hidden()) {
       return;
     }
 
@@ -349,36 +394,41 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }, wait);
   };
 
-  /** What the host is asked: the connection the entry follows and, for the page that follows every connection, none. The request leaves `target` out for that: a route is decoded as a route of the host, which has a connection, so `route: { connection: '' }` is refused as an invalid request before the call is made. */
-  const requestFor = (entry: Entry, data: boolean): GraphHistorySubscribeRequest =>
-    entry.target === undefined
-      ? { data, load: deps.load, replaces: '' }
-      : { target: { pluginID: entry.target.pluginID, route: { connection: entry.target.connectionID } }, data, load: deps.load, replaces: '' };
+  /** What the host is asked: the state of the connection the entry follows, and its data when a page reads it. For the page that follows every connection the state names none, and there is no data. */
+  const requestFor = (entry: Entry, data: boolean): GraphWatchRequest => {
+    const { target } = entry;
+    if (target === undefined) {
+      return { state: { pluginID: '', connection: '' }, load: deps.load, replaces: '' };
+    }
 
-  /** Makes the host's interest what the page asks: one with data when a page reads, and one at all while a page follows. */
+    const state = { pluginID: target.pluginID, connection: target.connectionID };
+    return data ? { changes: { connections: [{ pluginID: target.pluginID, connection: target.connectionID }] }, state, load: deps.load, replaces: '' } : { state, load: deps.load, replaces: '' };
+  };
+
+  /** Makes the host's watch what the page asks: one with data when a page reads, and one at all while a page follows. */
   const reconcile = (entry: Entry): void => {
-    if (released || entry.listeners.size === 0) {
+    if (released || entry.listeners.size === 0 || entry.refused) {
       return;
     }
 
     const data = wantsData(entry);
-    const satisfied = (interest: Interest | undefined): boolean => interest !== undefined && (interest.data || !data);
-    if (satisfied(entry.taking) || (entry.taking === undefined && satisfied(entry.interest))) {
+    const satisfied = (held: Held | undefined): boolean => held !== undefined && (held.data || !data);
+    if (satisfied(entry.taking) || (entry.taking === undefined && satisfied(entry.watch))) {
       return;
     }
 
     entry.retry?.();
     entry.retry = undefined;
-    const next: Interest = { data, dead: false };
+    const next: Held = { data, cursor: '', dirty: false, dead: false };
     entry.taking = next;
-    deps.subscribe(requestFor(entry, data)).then(
-      (id) => {
+    deps.watch(requestFor(entry, data)).then(
+      (granted) => {
         if (next.dead || entry.taking !== next) {
-          letGo(id);
+          letGo(granted.token);
           return;
         }
 
-        if (lostSeen.delete(id)) {
+        if (lostSeen.delete(granted.token)) {
           // The host let go of it before the page read the answer, and said so: there is nothing to let go of, and it is asked for again like any other that was let go of.
           entry.taking = undefined;
           refresh(entry);
@@ -388,13 +438,14 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
           return;
         }
 
-        const previous = entry.interest;
-        next.id = id;
+        const previous = entry.watch;
+        next.token = granted.token;
+        next.cursor = granted.cursor;
         entry.taking = undefined;
-        entry.interest = next;
+        entry.watch = next;
         entry.refusals = 0;
-        if (previous?.id !== undefined) {
-          letGo(previous.id);
+        if (previous?.token !== undefined) {
+          letGo(previous.token);
         }
 
         refresh(entry);
@@ -408,17 +459,22 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
         }
 
         if (previous === undefined || (next.data && !previous.data)) {
-          // The host takes what it tells a window against when it grants the interest, so what changed since the page first read is never told otherwise.
+          // The host takes what it tells a window against when it grants the watch, so what changed since the page first read is never told otherwise.
           tellEverything(entry);
         }
       },
-      () => {
+      (error: unknown) => {
         if (entry.taking !== next) {
           return;
         }
 
         entry.taking = undefined;
         refresh(entry);
+        if (PERMANENT_CODES.has(parseAppError(error).code ?? '')) {
+          entry.refused = true;
+          return;
+        }
+
         askLater(entry, 'refusals', () => {
           reconcile(entry);
         });
@@ -426,35 +482,26 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     );
   };
 
-  /** The host let go of interests of this window for room, and names them: they are gone there, so there is nothing to let go of, and the page asks for them again after a wait that grows each time the host does it again within half a minute. */
-  const lostInterests = (ids: readonly string[]): void => {
-    const everything = ids.includes(LOST_EVERYTHING);
-    for (const id of ids) {
-      if (id !== LOST_EVERYTHING) {
-        lostSeen.add(id);
-      }
-    }
+  /** Drops the watch the host let go of, or does not know: it is gone there, so there is nothing to let go of, and the page asks for it again after a wait that grows each time the host does it again within half a minute. */
+  const lose = (entry: Entry, held: Held): void => {
+    held.dead = true;
+    entry.watch = undefined;
+    entry.calm?.();
+    entry.calm = undefined;
+    refresh(entry);
+    askLater(entry, 'losses', () => {
+      reconcile(entry);
+    });
+  };
 
+  /** The host let go of a watch of this window, and names it: it is gone there. A token that no watch of the page holds is remembered for the answer that may be on its way. */
+  const ended = (token: string): void => {
+    lostSeen.add(token);
     for (const entry of [...entries.values()]) {
-      const { interest } = entry;
-      const id = interest?.id;
-      if (interest === undefined || id === undefined) {
-        continue;
+      const held = entry.watch;
+      if (held?.token === token && lostSeen.delete(token)) {
+        lose(entry, held);
       }
-
-      const named = lostSeen.delete(id);
-      if (!everything && !named) {
-        continue;
-      }
-
-      interest.dead = true;
-      entry.interest = undefined;
-      entry.calm?.();
-      entry.calm = undefined;
-      refresh(entry);
-      askLater(entry, 'losses', () => {
-        reconcile(entry);
-      });
     }
 
     while (lostSeen.size > LOST_REMEMBERED) {
@@ -467,36 +514,177 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
   };
 
+  /**
+   * Reads what the watch of the entry says changed after the cursor the follower holds, and tells the pages what it says: a change, a reset, or a flag of the state. A read that says nothing tells nobody. It is not made while the document is hidden. A watch the host does
+   * not know is dropped like one it let go of; a read that is refused tells the pages everything, which is what they would read anyway.
+   */
+  const read = async (entry: Entry): Promise<void> => {
+    if (entry.watch?.token === undefined || released || hidden()) {
+      return;
+    }
+
+    if (entry.reading) {
+      entry.again = true;
+      return;
+    }
+
+    entry.reading = true;
+    try {
+      await readPages(entry);
+    } finally {
+      entry.reading = false;
+    }
+
+    // Cleared on every way out of a read, so that a watch that died or was lost leaves none owed.
+    const again = entry.again;
+    entry.again = false;
+    if (again) {
+      await read(entry);
+    }
+  };
+
+  /** How many reads are in flight, and the reads that wait for one to end: at most `READS_AT_ONCE` run, whatever the number of watches. */
+  let inFlight = 0;
+  const queued: Array<() => void> = [];
+  const takeTurn = async (): Promise<void> => {
+    if (inFlight < READS_AT_ONCE) {
+      inFlight += 1;
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      queued.push(resolve);
+    });
+  };
+
+  const endTurn = (): void => {
+    const next = queued.shift();
+    if (next === undefined) {
+      inFlight -= 1;
+    } else {
+      next();
+    }
+  };
+
+  /**
+   * One read of the watch: its pages, up to `PAGES_PER_READ`, are read without telling, and the page is told once at the end. A delta that is longer than that takes the watch again, which tells its pages everything when it is granted. A read that the host
+   * refuses as busy keeps the cursor and is owed to the next nudge: nothing is told and no timer is armed.
+   */
+  const readPages = async (entry: Entry): Promise<void> => {
+    const held = entry.watch;
+    if (held?.token === undefined) {
+      return;
+    }
+
+    await takeTurn();
+    try {
+      let told: Flags = { data: false, recording: false, record: false };
+      for (let page = 1; ; page++) {
+        if (released || hidden() || held.dead || entry.watch !== held || held.token === undefined) {
+          return;
+        }
+
+        const delta = await deps.next(held.token, held.cursor);
+        if (held.dead || entry.watch !== held) {
+          return;
+        }
+
+        if (delta === undefined) {
+          lose(entry, held);
+          return;
+        }
+
+        held.cursor = delta.cursor === '' ? held.cursor : delta.cursor;
+        held.dirty = delta.more;
+        const flags = flagsOf(delta, held.data);
+        told = { data: told.data || flags.data, recording: told.recording || flags.recording, record: told.record || flags.record };
+        if (!delta.more) {
+          break;
+        }
+
+        if (page >= PAGES_PER_READ) {
+          // Too long to follow: the watch is taken again, and its pages are told everything when it is granted.
+          held.dead = true;
+          letGo(held.token);
+          entry.watch = undefined;
+          refresh(entry);
+          reconcile(entry);
+          return;
+        }
+      }
+
+      tellAll(entry, told);
+    } catch (error) {
+      if (held.dead || entry.watch !== held) {
+        return;
+      }
+
+      if (!BUSY_CODES.has(parseAppError(error).code ?? '')) {
+        tellEverything(entry);
+      }
+    } finally {
+      endTurn();
+    }
+  };
+
+  /** Reads every watch, as a page that was away, or cut off, must: what it says changed is told, once, and nothing is told for a watch that says nothing. */
+  const catchUp = (): void => {
+    void Promise.all([...entries.values()].map(read)).then(schedule, schedule);
+  };
+
   const onSignal = (event: HistoryEvent): void => {
     // Only what the host emitted is heard: a window, or a plugin's code, can emit an event of this name, and Wails names the window that did.
     if (event.sender !== undefined && event.sender !== '') {
       return;
     }
 
-    const read = readPayload(event.data);
-    if (read === undefined) {
+    const nudge = readNudge(event.data);
+    if (nudge === undefined) {
       return;
     }
 
-    if (read.lost.length > 0) {
-      lostInterests(read.lost);
+    if (nudge.token === '') {
+      // The nudge that reaches every page says nothing of which watch, so each is read.
+      for (const entry of [...entries.values()]) {
+        if (entry.watch !== undefined) {
+          entry.watch.dirty = true;
+          void read(entry).then(schedule, schedule);
+        }
+      }
+
+      return;
     }
 
-    for (const key of [read.key, GLOBAL]) {
-      for (const listener of entries.get(key)?.listeners ?? []) {
-        tell(listener, read.flags);
+    if (nudge.ended !== undefined) {
+      ended(nudge.token);
+      return;
+    }
+
+    for (const entry of [...entries.values()]) {
+      if (entry.watch?.token === nudge.token) {
+        entry.watch.dirty = true;
+        tellAll(entry, nudge.flags);
       }
     }
   };
 
   const onVisibility = (): void => {
     if (hidden()) {
+      // A page that is hidden holds no timer: what waits is asked again when it is shown.
+      for (const entry of entries.values()) {
+        entry.retry?.();
+        entry.retry = undefined;
+        entry.calm?.();
+        entry.calm = undefined;
+      }
+
       return;
     }
 
     catchUp();
-    // An ask that was due while the page was hidden was not made: it is made now, by the entries that wait for nothing else.
+    // An ask that was due while the page was hidden was not made, and a refusal that was final is asked again now that the page is shown.
     for (const entry of [...entries.values()]) {
+      entry.refused = false;
       if (entry.retry === undefined) {
         reconcile(entry);
       }
@@ -511,7 +699,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }
   };
 
-  /** Takes every interest again: the page is shown again, or its events connection came back. Each page is told when its interest is granted. */
+  /** Takes every watch again: the page is shown again from the back button. Each page is told when its watch is granted. */
   const retake = (): void => {
     for (const entry of entries.values()) {
       abandon(entry);
@@ -529,7 +717,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
   const onReconnect = (): void => {
     if (!released) {
-      retake();
+      catchUp();
     }
   };
 
@@ -566,7 +754,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     const key = keyOf(target);
     let entry = entries.get(key);
     if (entry === undefined) {
-      entry = { key, target, listeners: new Set(), watchers: new Set(), interest: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, live: false };
+      entry = { key, target, listeners: new Set(), watchers: new Set(), watch: undefined, taking: undefined, refusals: 0, losses: 0, retry: undefined, calm: undefined, refused: false, reading: false, again: false, live: false };
       entries.set(key, entry);
     }
 
@@ -595,6 +783,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
       const entry = entryOf(target);
       const own: Listener = { fn: listener, data: target !== undefined && options?.data === true, pending: undefined };
       entry.listeners.add(own);
+      entry.refused = false;
       reconcile(entry);
       refresh(entry);
       return () => {
@@ -618,7 +807,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     },
     stats: () => ({
       listeners: [...entries.values()].reduce((count, entry) => count + entry.listeners.size, 0),
-      interests: [...entries.values()].reduce((count, entry) => count + (entry.interest === undefined ? 0 : 1) + (entry.taking === undefined ? 0 : 1), 0),
+      watches: [...entries.values()].reduce((count, entry) => count + (entry.watch === undefined ? 0 : 1) + (entry.taking === undefined ? 0 : 1), 0),
       attached: detach !== undefined,
     }),
   };
@@ -651,12 +840,24 @@ let page: GraphHistoryWatcher | undefined;
 /** The watcher of this page, made on the first ask: one for the window and every page and plugin in it. */
 export function graphHistoryFollower(): GraphHistoryFollower {
   page ??= createGraphHistoryFollower({
-    subscribe: async (request) => Subscribe(request),
-    unsubscribe: async (id) => {
-      await Unsubscribe(id);
+    watch: async (request) => Watch(request),
+    unwatch: async (token) => {
+      await Unwatch(token);
+    },
+    next: async (token, cursor) => {
+      try {
+        return await WatchNext(token, cursor);
+      } catch (error) {
+        // The host answers a token that it does not know, and one that another window holds, with the same words: the watch is not this window's any more.
+        if (parseAppError(error).code === 'NOT_FOUND') {
+          return undefined;
+        }
+
+        throw error;
+      }
     },
     listen: (handler) =>
-      Events.On(GRAPH_HISTORY_CHANGED, ({ data, sender }) => {
+      Events.On(GRAPH_WATCH_CHANGED, ({ data, sender }) => {
         handler({ data, sender });
       }),
     document,

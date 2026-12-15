@@ -57,6 +57,40 @@ func (r *watchRig) holdObservation() (<-chan struct{}, func()) {
 	return taken, resume
 }
 
+func TestWatchSuspendingAnUnsentNudgeDoesNotSpendItsInterval(t *testing.T) {
+	rig := newWatchRig(t, true)
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	settings, err := rig.hub.Watch(ctx, window, WatchRequest{State: &WatchState{}, Notify: true, Load: "settings"}, DetailTrimmed)
+	require.NoError(t, err)
+	registry := rig.hub.watches
+	entered, release := make(chan struct{}), make(chan struct{})
+	registry.nudge = func(owner string, n Nudge) {
+		if n.Token == settings.Token {
+			close(entered)
+			<-release
+		}
+		rig.log.add(owner, n)
+	}
+	rig.hub.StateChanged(rigPlugin, rigConnection, StateFlags{Record: true})
+	registry.step(ctx)
+	<-entered
+
+	// A commit queues a data nudge behind the state nudge. A relist suspends it before the owner can hear it.
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	registry.step(ctx)
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	close(release)
+	registry.senders.Wait()
+	assert.Empty(t, rig.log.of(watched.Token))
+
+	// The relist confirms the reach. The first real notification is due now, not one more interval later.
+	registry.step(ctx)
+	registry.workers.Wait()
+	rig.step()
+	assert.Equal(t, []Nudge{{Token: watched.Token, Data: true}}, rig.log.of(watched.Token))
+}
+
 func TestWatchSuspendsLostPopulation(t *testing.T) {
 	rig := newWatchRig(t, true)
 	window, ctx := rig.window()
@@ -679,4 +713,29 @@ func TestWatchAWindowThatNeverReadsItsResetDoesNotKeepTheWatchesThatShareItsEntr
 	delta = rig.next(reads, readsCtx, readsWatch, delta.Cursor)
 	assert.Equal(t, []string{"modified web-0"}, changedNames(delta))
 	require.NoError(t, rig.hub.watches.invariants())
+}
+
+// A relist commits its snapshot while the connection observes nothing of it, and then observes again as it did before: the reach is the same before and after, and the commit heard in
+// between was held back while the reach was being computed. It is told when the equal reach is applied (replayLocked with changed false marks every mark that was held).
+func TestWatchACommitHeardWhileTheReachIsComputedIsToldWhenTheReachComesBackEqual(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	window, ctx := rig.window()
+	watched := rig.watchConnection(window, ctx, "load")
+	registry := rig.hub.watches
+
+	taken, resume := rig.holdObservation()
+	rig.hub.ReachChanged(rigPlugin, rigConnection)
+	registry.step(ctx)
+	<-taken
+	rig.hub.Committed(graphhistory.Event{Kind: graphhistory.EventCommitted, Populations: []graphhistory.Population{rig.pods()}})
+	registry.step(ctx)
+	assert.Empty(t, rig.log.of(watched.Token), "nothing is told while the reach is unknown")
+	resume()
+	registry.workers.Wait()
+	rig.step()
+	require.Len(t, rig.log.of(watched.Token), 1, "the commit that was heard meanwhile is told when the same reach is applied")
+	delta := rig.next(window, ctx, watched, watched.Cursor)
+	assert.Nil(t, delta.Reset, "the reach did not change, so the watcher applies the delta and does not read again")
 }

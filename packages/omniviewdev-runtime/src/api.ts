@@ -10,7 +10,7 @@ export * as GraphQueryClient from './resource/v2/graph-query-client';
 export * as GraphHistoryAdminClient from './resource/v2/graph-history-admin-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';
 export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';
-export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_HISTORY_CHANGED } from './resource/v2/graph-history-changes';
+export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_WATCH_CHANGED } from './resource/v2/graph-history-changes';
 export type {
   GraphHistoryFollowed,
   GraphHistoryFollower,

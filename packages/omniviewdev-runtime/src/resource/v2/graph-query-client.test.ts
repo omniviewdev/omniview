@@ -168,7 +168,7 @@ describe('the calls of the graph query service', () => {
     transport.call.mockResolvedValue(undefined);
   });
 
-  it('calls the service by name, each read with its request and a subscription with its identifier', async () => {
+  it('calls the service by name, each read with its request', async () => {
     const request = { target: { pluginID: 'p', route: { connection: 'c' } } };
     await client.Info({ pluginID: 'p', route: { connection: 'c' } });
     await client.History(request);
@@ -179,21 +179,21 @@ describe('the calls of the graph query service', () => {
     await client.Coverage(request);
     await client.Statement({ ...request, text: 'MATCH (n) RETURN n' });
     await client.Catalog(request);
-    await client.Subscribe({ data: false, load: 'a', replaces: '' });
-    await client.Unsubscribe('id');
     expect(transport.call.mock.calls.map(([name]) => name)).toEqual(
-      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Changes', 'Coverage', 'Statement', 'Catalog', 'Subscribe', 'Unsubscribe'].map((method) => `${service}.${method}`),
+      ['Info', 'History', 'ActionRuns', 'Neighbourhood', 'Find', 'Changes', 'Coverage', 'Statement', 'Catalog'].map((method) => `${service}.${method}`),
     );
-    expect(transport.call.mock.calls[10]?.[1]).toBe('id');
   });
 
   it('takes a watch with its request, reads it with its token and a cursor, and lets go of it with its token', async () => {
-    const request = { changes: { connections: [{ pluginID: 'p', connection: 'c' }] }, load: 'a' };
+    const request = { changes: { connections: [{ pluginID: 'p', connection: 'c' }] }, state: { pluginID: 'p', connection: 'c' }, load: 'a' };
+    const stateOnly = { state: { pluginID: '', connection: '' }, load: 'a' };
     await client.Watch(request);
+    await client.Watch(stateOnly);
     await client.WatchNext('token', 'cursor');
     await client.Unwatch('token');
     expect(transport.call.mock.calls).toEqual([
       [`${service}.Watch`, request],
+      [`${service}.Watch`, stateOnly],
       [`${service}.WatchNext`, 'token', 'cursor'],
       [`${service}.Unwatch`, 'token'],
     ]);

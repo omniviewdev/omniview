@@ -76,7 +76,6 @@ func init() {
 	application.RegisterEvent[ConnectionStatusPayload](EventConnectionStatus)
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
-	application.RegisterEvent[GraphHistoryChangedPayload](EventGraphHistoryChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
 }
 

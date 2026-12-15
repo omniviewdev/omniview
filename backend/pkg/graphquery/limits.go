@@ -115,6 +115,10 @@ const (
 	MaxWatchesAllHost = MaxWatchesHost
 	// MaxWatchesAllGuests is 1,024 for each of the other kinds, plugin UIs, plugins, agent sessions and automations: 64 owners that each hold the 16 they may.
 	MaxWatchesAllGuests = MaxWatchOwners * MaxWatchesGuest
+	// A state-only registration takes no read slot. Bound concurrent snapshots before checking a connection or reading the host's record.
+	// Once admitted, state-only watches count against the same limits as data watches: 64 per window and 4,096 across all windows.
+	MaxStateAdmissionsOwner = 4
+	MaxStateAdmissions      = 64
 	// MaxReachWorkers is how many computations of the reach of an entry run at once, off the pump: each asks the host what a connection observes, which after a change asks the
 	// plugin of the connection for its catalog, for as long as pumpReadTimeout. The pump never does, so that a plugin that is slow, or one that keeps restarting, holds up nothing
 	// that is told to a watcher; a few at a time are enough, since the host shares one catalog read among the computations that wait for it.
