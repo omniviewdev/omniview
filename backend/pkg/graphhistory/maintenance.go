@@ -32,12 +32,11 @@ const (
 // Maintenance keeps the history within the size and the age the person chose, removes the details of a population when the host
 // asks, and removes everything of an environment when the person chooses to clear it. The policy of age is the host's: it decides the
 // horizon from the retention setting, paces the steps between the batches of its writers, decides when to remove details, when to clear and
-// when to compact. The policy of size of an environment is the history's own, for each environment that has a cap (see [Maintenance.SetCap]): it applies it by itself,
-// and the cap touches no other environment. The size limit of the history as a whole is still the host's, and stays so until the caps replace it: when the history is over it
-// the host asks [Maintenance.Expire] for a horizon that reaches every environment together, which is the one way that an environment that has no cap, or is within its
-// own, loses history to the size of the rest. The implementation does one bounded piece of work per call and says whether more is left.
+// when to compact. The policy of size is the history's own, one environment at a time: the host gives it the size the person allows each environment (see
+// [Maintenance.SetCap]), and it applies the cap by itself, for that environment alone. The host measures no size and asks [Maintenance.Expire] for a horizon by age
+// only, so no environment loses history to the size of another. The implementation does one bounded piece of work per call and says whether more is left.
 type Maintenance interface {
-	// Usage reports how large the history is as a whole, which is the figure that the host's own size limit is held to. It reads the headers of the files
+	// Usage reports how large the history is as a whole: the size of its files, which the cost of compacting is set against. It reads the headers of the files
 	// and no resource, so it is cheap and may be called as often as the host likes. What one environment holds against its cap is [Info.Environments].
 	Usage(ctx context.Context) (Usage, error)
 	// Expire raises the history start to the horizon of the request and deletes, in one bounded step, some of the history
@@ -150,7 +149,7 @@ type Maintenance interface {
 	// the environment is never deleted for its cap: its live versions, its relationships and keys that are current, and the coverage of its populations. An
 	// environment whose live state alone is more than its cap stays over it, and says so with [EnvironmentUsage.OverCap]. Another environment is never
 	// touched, whatever it holds, by a cap: the one thing that expires every environment together is the horizon that the host asks [Maintenance.Expire] for, by age
-	// and, until the caps replace it, by the size of the whole history. A call that sets a cap below what the environment holds begins the expiry at once, as a commit would. An expiry that a cap
+	// alone. A call that sets a cap below what the environment holds begins the expiry at once, as a commit would. An expiry that a cap
 	// made is told as [EventCommitted] tells it, with Overflow naming the environment, and says the instant it took effect in At.
 	SetCap(ctx context.Context, request CapRequest) error
 	// Compact rewrites the files to give the space of expired history back to the operating system. It holds writers
@@ -168,16 +167,15 @@ type Usage struct {
 	FileBytes int64 `json:"fileBytes"`
 	// LogBytes is the size of the files that sit beside it, such as a write-ahead log.
 	LogBytes int64 `json:"logBytes"`
-	// UsedBytes is the part of the main file that holds data. The host's size limit for the whole history bounds this figure, because the rest is
-	// reused by the next writes. It is not [EnvironmentUsage.UsedBytes], the measure of one environment that its cap bounds, which is the history's.
+	// UsedBytes is the part of the main file that holds data: the rest is reused by the next writes. It is not [EnvironmentUsage.UsedBytes], the measure of
+	// one environment that its cap bounds.
 	UsedBytes int64 `json:"usedBytes"`
 	// FreeBytes is the part that held data that expired: later writes reuse it, and only [Maintenance.Compact] gives it
 	// back to the operating system.
 	FreeBytes int64 `json:"freeBytes"`
 	// HistoryStart is the earliest instant the history answers for any environment, and empty while nothing has
 	// been recorded. It is never before the first write: a history that was never expired starts at its first write, and not
-	// at a horizon that was asked for. The host reads it to choose how much of the oldest history to delete when the history
-	// is over its own size limit, which it does until the caps of the environments replace that trim, and a start before the first write would make that delete nothing.
+	// at a horizon that was asked for. The host reads it before a pass of expiry, to tell the windows whether the pass moved it.
 	HistoryStart Instant `json:"historyStart"`
 }
 

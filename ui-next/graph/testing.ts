@@ -107,7 +107,7 @@ export const recording = (overrides: Partial<GraphHistoryRecording> = {}): Graph
 
 export const info = (overrides: Partial<GraphHistoryInfo> = {}): GraphHistoryInfo => ({
   available: true,
-  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false },
   historyStart: '1000000',
   settings: [],
   neighbourhoodDepth: 2,
@@ -116,7 +116,7 @@ export const info = (overrides: Partial<GraphHistoryInfo> = {}): GraphHistoryInf
   ...overrides,
 });
 
-export const off = (): GraphHistoryInfo => ({ available: false, reason: 'off', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '', settings: [], neighbourhoodDepth: 0, skipped: [] });
+export const off = (): GraphHistoryInfo => ({ available: false, reason: 'off', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false }, historyStart: '', settings: [], neighbourhoodDepth: 0, skipped: [] });
 
 export const version = (from: string, to = '', overrides: Partial<GraphHistoryVersion> = {}): GraphHistoryVersion => ({
   from,

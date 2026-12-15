@@ -827,7 +827,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       labelKeys: { read: carriersRead, carriers },
       selected: view.kind === 'ready' && ui.finderType !== undefined && view.map.byToken.has(ui.finderType) ? ui.finderType : undefined,
       recent: shared.recent(connectionKey(request)),
-      usedBytes: told?.usage.usedBytes,
+      // The host tells the size of the connection's history to the person's own window and says zero to every other: zero is no figure.
+      usedBytes: told === undefined || told.size.usedBytes === 0 ? undefined : told.size.usedBytes,
       updates: told?.promptness === 'live' || told?.promptness === 'economy' ? told.promptness : undefined,
     };
   };

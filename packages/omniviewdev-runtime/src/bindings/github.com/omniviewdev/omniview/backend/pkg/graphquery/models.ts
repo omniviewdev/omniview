@@ -1805,6 +1805,54 @@ export class Setting {
 }
 
 /**
+ * Size says how much the history holds of the environments that a connection reads, and how much it may hold of them: what the history measures of each, added up for
+ * the connection. The person's size limit is the cap of every environment, so a connection that reads one environment may hold that limit, and one that reads two
+ * may hold twice it. It is the connection's own: a connection that reads the same environment as another reads the same size, and no environment the connection does not read
+ * is counted.
+ */
+export class Size {
+    /**
+     * UsedBytes is what the history holds of the environments the connection reads, by the history's own measure: their versions and the details of them, their
+     * relationships, their keys and the identities of their resources. It is a measure of the recorded graph and not of a file, and it falls when history expires.
+     */
+    "usedBytes": number;
+
+    /**
+     * CapBytes is the most those environments may hold together, and zero when one of them has no cap.
+     */
+    "capBytes": number;
+
+    /**
+     * OverCap is true when one of the environments holds more than its cap and has nothing left to expire to come under it: what is left is the live state of the
+     * connection, which a cap never deletes. It is false while an expiry for a cap is still under way.
+     */
+    "overCap": boolean;
+
+    /** Creates a new Size instance. */
+    constructor($$source: Partial<Size> = {}) {
+        if (!("usedBytes" in $$source)) {
+            this["usedBytes"] = 0;
+        }
+        if (!("capBytes" in $$source)) {
+            this["capBytes"] = 0;
+        }
+        if (!("overCap" in $$source)) {
+            this["overCap"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Size instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Size {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Size($$parsedSource as Partial<Size>);
+    }
+}
+
+/**
  * SkipReason says why a read did not read a connection it was asked to: the word a window chooses its sentence from. They are the reasons of the caller's reach.
  */
 export enum SkipReason {

@@ -58,7 +58,7 @@ const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
   setting('noticed', 'toggle', 'Recording notice', 'Whether the notice that recording began was shown. Kept by the window, and not drawn on this page.', false),
   setting('neighbourhoodDepth', 'integer', 'Graph depth', 'Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.', 2),
   setting('retentionDays', 'integer', 'Retention (days)', 'Days of history kept, from 1 to 3650. Older history is deleted a little at a time.', 365),
-  setting('maxSizeMiB', 'integer', 'Size limit (MiB)', 'The most disk the history may use, from 64 to 1048576. Over it, the oldest history is deleted first, even if it is newer than the days it is kept for.', 2048),
+  setting('maxSizeMiB', 'integer', 'Limit per connection (MiB)', 'The most disk the history of one connection may use, from 64 to 1048576. Over it, the oldest history of that connection is deleted first, even if it is newer than the days it is kept for. Connections that read the same cluster or account share one history and one limit.', 2048),
   setting('promptness', 'text', 'Updates', 'How a change is recorded, and so how soon a graph can show it. Live records each change as it happens. Economy records the latest state at intervals: the history is smaller, and updates arrive later.', 'live', {
     options: [
       { value: 'live', label: 'Live', description: 'Records each change as it happens.' },
@@ -114,17 +114,14 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
       CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
     },
     GraphQueryClient: {
-      // The history holds 1.9 GiB of the 2 GiB it may, since March, so it is near its limit; c5 is not connected.
+      // The history of each connection holds 1.9 GiB of the 2 GiB it may, since March, so it is near its limit; c5 is not connected.
       Info: async (request: { readonly route: { readonly connection: string } }) => {
         const usage = { fileBytes: 0, logBytes: 0, usedBytes: 1900 * 1_048_576, freeBytes: 0, historyStart: MARCH };
         const { connection } = request.route;
-        if (connection === '') {
-          return { available: true, usage, historyStart: '', settings: [], neighbourhoodDepth: 2 };
-        }
-
         return {
           available: true,
           usage,
+          size: connection === 'c5' ? { usedBytes: 0, capBytes: 0, overCap: false } : { usedBytes: 1900 * 1_048_576, capBytes: 2048 * 1_048_576, overCap: false },
           historyStart: connection === 'c5' ? '' : MARCH,
           settings: [],
           neighbourhoodDepth: 2,
@@ -174,7 +171,7 @@ describe('the Resource history page', () => {
     // At most one banner at a time, and here none: a state is a mark.
     expect(page.querySelectorAll('[data-ov-part="notice"]').length).toBeLessThanOrEqual(1);
     // What each setting is, is a tip behind its info mark; what the page is, is its one guide.
-    expect(screen.getByRole('img', { name: 'About Size limit (MiB)' }).getAttribute('data-ov-tip')).toContain('Over it, the oldest history is deleted first');
+    expect(screen.getByRole('img', { name: 'About Limit per connection (MiB)' }).getAttribute('data-ov-tip')).toContain('Over it, the oldest history of that connection is deleted first');
     expect(screen.getByRole('img', { name: 'About Graph depth' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'About resource history' })).toHaveLength(1);
     // The disk has less free than compacting may need: red, with its mark.
@@ -231,20 +228,20 @@ describe('the Resource history page', () => {
       expect(within(rows).queryByText(label), label).toBeNull();
     }
 
-    // The history is near its limit (1.9 of 2 GiB, since March), and one connection holds most of the resources that are counted.
-    const gauge = await waitFor(() => {
-      const found = page.querySelector<HTMLElement>('[data-ov-part="usage"]');
-      expect(found).not.toBeNull();
-      return found!;
+    // The history of a connection that is connected is near its limit (1.9 of 2 GiB, since March), and says so in its row.
+    const sizes = await waitFor(() => {
+      const found = page.querySelectorAll<HTMLElement>('[data-ov-part="size"]');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
     });
-    expect(gauge).toHaveAttribute('data-ov-level', 'near');
-    expect(within(gauge).getByRole('img', { name: 'Near limit' })).toBeInTheDocument();
-    const large = await waitFor(() => {
-      const marks = page.querySelectorAll('[data-settings-part="large"]');
-      expect(marks).toHaveLength(1);
-      return marks[0] as HTMLElement;
+    expect(sizes[0]).toHaveAttribute('data-ov-level', 'near');
+    expect(within(sizes[0]).getByRole('img', { name: /^Size, 1.9 GiB \/ 2.0 GiB/ })).toBeInTheDocument();
+    const marks = await waitFor(() => {
+      const found = page.querySelectorAll('[data-settings-part="usage-mark"]');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
     });
-    expect(large.closest('li')).toHaveTextContent('Connection c1');
+    expect(marks[0]).toHaveAccessibleName('Near limit');
     // The connection that is not connected has dashes in place of its figures.
     const c5 = within(screen.getByRole('list', { name: 'Connections of acme' })).getByText('Connection c5').closest('li');
     expect(c5?.querySelector('[data-ov-part="figures"]')).toHaveTextContent('—');

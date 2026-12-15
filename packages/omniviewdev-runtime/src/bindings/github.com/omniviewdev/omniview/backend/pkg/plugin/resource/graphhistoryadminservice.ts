@@ -4,9 +4,9 @@
 /**
  * GraphHistoryAdminService is what a person does to the history, at a window of the host: clears the history a
  * connection recorded into, removes or keeps the details recorded of a type before its plugin declared it sensitive,
- * and gives the room of deleted history back to the disk. It also keeps the history within the retention and the size
- * the person set, in a loop that starts and ends with the service, and it is the one service that closes the history
- * when the host shuts down.
+ * and gives the room of deleted history back to the disk. It also keeps the history within the retention the person set,
+ * in a loop that starts and ends with the service, and it is the one service that closes the history when the host shuts
+ * down. The size the person set is the history's to keep, one environment at a time: the ingest gives it as the cap of each.
  * 
  * Only a window of the host may call it: a call from any other caller is refused before it touches the history or the
  * host's record. What it lists it reads from the host's own record, and no call of it reads a resource of the history.

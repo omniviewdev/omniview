@@ -24,6 +24,13 @@ type ingestSystemClock struct{}
 func (ingestSystemClock) Now() time.Time                             { return time.Now() }
 func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return time.After(delay) }
 
+// graphIngestSink is what the ingest asks of the history: the sink it records into, and the cap on how much the history may hold of each environment it
+// names to the sink. The cap is the person's size limit, which the history keeps for every environment by itself (see [graphhistory.Maintenance.SetCap]).
+type graphIngestSink interface {
+	graphhistory.Sink
+	SetCap(ctx context.Context, request graphhistory.CapRequest) error
+}
+
 type ingestConnectionKey struct {
 	pluginID   string
 	connection string
@@ -41,7 +48,7 @@ type ingestConnectionKey struct {
 // A GraphIngest is not a Wails service: nothing a window can call is on it.
 type GraphIngest struct {
 	ctrl     *controller
-	sink     graphhistory.Sink
+	sink     graphIngestSink
 	settings GraphHistorySettings
 	log      logging.Logger
 	clock    ingestClock
@@ -59,6 +66,9 @@ type GraphIngest struct {
 	signals *graphHistorySignals
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
+	// capMu orders the caps that the ingest gives the history: the size limit is read and given under it, so that the cap an environment ends with is the limit of the
+	// latest call, whichever call the limit changed between. It guards no other field and is held across the call into the sink, which no other lock of the ingest is.
+	capMu sync.Mutex
 	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
@@ -76,7 +86,7 @@ type GraphIngest struct {
 // NewGraphIngest returns the ingest of the controller's connections, recording into sink what settings turns on, and
 // noting in details, which may be nil, how it records the details of each type. The controller must be the host's own; it
 // is told of the ingest so that the lifecycle of a connection reaches it.
-func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger, details *GraphHistoryDetailsRecord) *GraphIngest {
+func NewGraphIngest(ctrl Controller, sink graphIngestSink, settings GraphHistorySettings, log logging.Logger, details *GraphHistoryDetailsRecord) *GraphIngest {
 	implementation, _ := ctrl.(*controller)
 	ingest := newGraphIngest(implementation, sink, settings, log, ingestSystemClock{})
 	ingest.details = details
@@ -89,7 +99,7 @@ func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHisto
 	return ingest
 }
 
-func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger, clock ingestClock) *GraphIngest {
+func newGraphIngest(ctrl *controller, sink graphIngestSink, settings GraphHistorySettings, log logging.Logger, clock ingestClock) *GraphIngest {
 	ingest := new(GraphIngest)
 	ingest.ctrl, ingest.sink, ingest.settings = ctrl, sink, settings
 	ingest.log, ingest.clock = log, clock
@@ -119,6 +129,38 @@ func (g *GraphIngest) applyPromptness() {
 	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
 	default:
 		g.log.Warnw(context.Background(), "graph history could not take its promptness", "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// capEnvironment gives the history the size the person allows the environment: the cap it keeps for it. The history expires the oldest history of an
+// environment that holds more, by itself and in bounded steps, never refuses a write for it and touches no other environment, so that the host
+// measures nothing and expires nothing for the size of the history. The limit is read inside the call, so that the cap given is the limit now.
+func (g *GraphIngest) capEnvironment(ctx context.Context, environment graphhistory.Environment) error {
+	g.capMu.Lock()
+	defer g.capMu.Unlock()
+	return g.sink.SetCap(ctx, graphhistory.CapRequest{Environment: environment, Bytes: g.settings.MaxSizeBytes()})
+}
+
+// applyCaps gives every environment that a connection has named the size the person now allows it, once each: the cap of an environment that is new to the
+// ingest is given when a connection names it ([ingestConnection.ensureEnvironments]), before anything is written into it. A history that is not there has no
+// environment to cap, and an environment that the history does not hold, because it is being cleared, is capped when a connection names it again.
+func (g *GraphIngest) applyCaps() {
+	given := make(map[graphhistory.Environment]struct{})
+	for _, held := range g.held() {
+		for _, environment := range held.environmentHandles() {
+			if _, done := given[environment]; done {
+				continue
+			}
+			given[environment] = struct{}{}
+			err := g.capEnvironment(g.ctx, environment)
+			switch {
+			case err == nil || errors.Is(err, graphhistory.ErrNotFound) || g.ctx.Err() != nil:
+			case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
+				return
+			default:
+				g.log.Warnw(g.ctx, "graph history could not take the size cap of an environment", "errorClass", telemetryutil.ErrorClass(err))
+			}
+		}
 	}
 }
 
@@ -200,14 +242,15 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
-// SettingsChanged says that the person's settings changed: the history is given the promptness the person chose, and every connection
-// decides again what it records.
+// SettingsChanged says that the person's settings changed: the history is given the promptness the person chose and the size it may hold of each
+// environment, and every connection decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
 	}
 	g.invalidateActionRuns(func(key ingestConnectionKey, _ graphhistory.Environment) bool { return !g.actionRecordingEnabled(key) })
 	g.applyPromptness()
+	g.applyCaps()
 	g.decideAgain()
 	g.stateChanged()
 	if wake := g.settingsChanged.Load(); wake != nil {

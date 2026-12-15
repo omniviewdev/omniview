@@ -439,7 +439,7 @@ func TestAClearingGivesTheLoopBackAfterItsBudgetAndGoesOnAtTheNextLook(t *testin
 
 	again := rig.run(context.Background(), t, 1)
 
-	assert.True(t, again, "the loop is given back after a minute of clearing, to keep the retention and the size limit, and comes back at once")
+	assert.True(t, again, "the loop is given back after a minute of clearing, to keep the retention, and comes back at once")
 	assert.Len(t, rig.history.clearRequests(), 2)
 	assert.Equal(t, GraphHistoryClearing, rig.state(t, "env-1").State)
 

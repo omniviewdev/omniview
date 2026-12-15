@@ -101,7 +101,7 @@ describe('what a window is sent', () => {
   });
 
   it('reads the info and the action runs as the hand-written types', () => {
-    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'historyStart', 'settings', 'neighbourhoodDepth', 'skipped'), ['reason', 'version', 'promptness', 'recording']);
+    readsAs(golden('info.json'), keysOf<GraphHistoryInfo>('available', 'usage', 'size', 'historyStart', 'settings', 'neighbourhoodDepth', 'skipped'), ['reason', 'version', 'promptness', 'recording']);
     const runs = golden('actionRuns.json');
     readsAs(runs, keysOf<GraphActionRunsResult>('runs', 'next', 'skipped'));
     for (const run of runs.runs as unknown[]) {

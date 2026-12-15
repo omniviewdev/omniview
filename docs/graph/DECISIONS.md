@@ -14,10 +14,11 @@ for the cap.
   kept by expiry, so neither counts.
 - **What never goes.** Live state: current versions, current relationships and keys, and coverage. An environment whose live state alone is over its cap
   stays over it and says so (`EnvironmentUsage.OverCap`).
-- **Other environments** are never touched by a cap. The one exception is not a cap: the host's own trim of the whole store
-  (`graph_history_maintenance.go`) reads `Usage` and asks `Expire` for one horizon that reaches every environment, so until the host retires it (PR 3 of
-  the phase) it may expire an environment that has no cap or is within its own. The per-environment cap is the history's, and the whole-store limit is the
-  host's, until then.
+- **Other environments** are never touched by a cap, and by nothing for size: the host's own trim of the whole store, which read `Usage` and asked `Expire` for one horizon
+  that reached every environment, is retired (PR 3 of the phase), and the host asks `Expire` for the horizon of the retention alone, which is by age.
+- **What the host does.** It passes the person's size limit on as the cap of each environment it names to the history, when it first names it and when the limit changes
+  (`GraphIngest.capEnvironment`), and measures and expires nothing for size. The limit is therefore per environment, and the window is told what an environment holds against
+  it (`graphquery.Info.Size`), to the person's own window alone: the size of an environment counts what is recorded of populations that a caller's reach may leave out.
 - **What readers see.** The history start of the environment moves to the horizon of the expiry before anything is deleted, so a read never sees a
   half-expired past, and a read that reaches before it says so (`Coverage.BeforeHistoryStart`).
 - **Telling.** An expiry that a cap made is an `EventCommitted` whose `Overflow` names the environment, with the instant it took effect in `At`.
@@ -30,7 +31,9 @@ Why this rule: refusing writes would make a history that stops recording when it
 first matches how the person reads history, and it is what a retention setting already does by age.
 
 Tested by the sentences that begin `cap:` (`graphhistorytest/kit_cap.go`, and `kit_reopen.go` for the cap across a reopen), by `maintenance: a clear hides` for
-`Info.Environments`, and by the mutations `mutCap*` and `mutClearListsUsage`.
+`Info.Environments`, and by the mutations `mutCap*` and `mutClearListsUsage`. The host's side is tested by `TestTheCapPathOverTheReferenceHistory`
+(`backend/pkg/plugin/resource/graph_history_cap_proof_test.go`), which drives the host's ingest and hub over a history through `proveTheCapPath`, so that a provider that a build links
+runs the same proof from a test file of its own in the package `resource`.
 
 ## `LinkVia` names one key: proposed
 

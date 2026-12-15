@@ -37,6 +37,7 @@ export {
     Resource,
     Sense,
     Setting,
+    Size,
     SkipReason,
     Skipped,
     StatementRequest,

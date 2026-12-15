@@ -15,7 +15,7 @@ beforeEach(() => {
 
 const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedType['state']>): GraphHistoryInfo => ({
   available: true,
-  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false },
   historyStart: '1700000000000000',
   settings: [],
   neighbourhoodDepth: 2,

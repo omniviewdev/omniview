@@ -23,7 +23,7 @@ export function GraphHistoryGuide() {
       <GuideRow mark={<Icon name="clock" />}>{GUIDE.usageRows.kept}</GuideRow>
       <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.usageRows.near}</GuideRow>
       <GuideRow mark={<Icon name="triangle-alert" />}>{GUIDE.usageRows.at}</GuideRow>
-      <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.usageRows.large}</GuideRow>
+      <GuideRow mark={<Icon name="triangle-alert" />}>{GUIDE.usageRows.over}</GuideRow>
       <GuideRow mark={<Icon name="database" />}>{GUIDE.usageRows.resources}</GuideRow>
       <GuideRow mark={<Icon name="history" />}>{GUIDE.usageRows.since}</GuideRow>
       <GuideNote>{GUIDE.usageRows.size}</GuideNote>

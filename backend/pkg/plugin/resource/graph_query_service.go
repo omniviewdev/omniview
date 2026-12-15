@@ -60,7 +60,11 @@ func (s *GraphQueryService) Info(ctx context.Context, request graphquery.InfoReq
 	target := graphquery.Target{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	var result GraphQueryInfo
 	err := s.read(ctx, graphquery.OperationInfo, target, graphquery.TargetOptional, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
-		info, err := s.hub.Info(ctx, principal, request)
+		var options []graphquery.Option
+		if s.ownWindow(ctx) {
+			options = append(options, graphquery.WithSize())
+		}
+		info, err := s.hub.Info(ctx, principal, request, options...)
 		if err != nil {
 			return err
 		}
@@ -101,12 +105,19 @@ func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.H
 // call ([access.Policy.AuthenticatedWindow]), and the trimmed run for any other caller, a browser page and an audit session included. Without authenticated windows
 // nobody is shown the whole.
 func (s *GraphQueryService) actionDetail(ctx context.Context) graphquery.Detail {
-	principal := principalOf(ctx)
-	window, authenticated := s.policy.AuthenticatedWindow(ctx)
-	if hosts := hostWindowsOf(s.realm); !authenticated || window != principal || hosts == nil || !hosts.HostWindow(principal) {
+	if !s.ownWindow(ctx) {
 		return graphquery.DetailTrimmed
 	}
 	return graphquery.DetailFull
+}
+
+// ownWindow says whether the caller of an admitted call is a window the host created itself that the transport authenticated for the call: the person's own, which
+// is shown what is the person's own to see, the whole of an action run and the size of the history on disk. Without authenticated windows nobody is.
+func (s *GraphQueryService) ownWindow(ctx context.Context) bool {
+	principal := principalOf(ctx)
+	window, authenticated := s.policy.AuthenticatedWindow(ctx)
+	hosts := hostWindowsOf(s.realm)
+	return authenticated && window == principal && hosts != nil && hosts.HostWindow(principal)
 }
 
 // Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. See [graphquery.Hub.Neighbourhood].

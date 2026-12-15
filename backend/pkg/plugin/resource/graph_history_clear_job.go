@@ -12,7 +12,7 @@ import (
 // The clearing of a history is work of the loop that maintains the history, as the removal of older details is, for the same reasons: the
 // history has one writer and each step of a clearing holds it, so a step never overlaps a step of the deletion of old history or of a removal
 // of details, and it is paced as they are. A person chooses it, and it takes as long as the history needs, so the loop gets itself back after
-// graphHistoryRemovalBudget and keeps the retention and the size limit while a clearing of a very large history goes on. The steps are the
+// graphHistoryRemovalBudget and keeps the retention while a clearing of a very large history goes on. The steps are the
 // deletion's: a bounded delete of rows that the history makes in one short write, graphhistory.DefaultClearRows of them as a step of the expiry
 // does, and the pause after a step is three times as long as the step took, and at least a second (graphHistoryPauseFactor and
 // graphHistoryPauseLeast).

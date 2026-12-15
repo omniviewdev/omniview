@@ -15,10 +15,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// The admin service looks after the size of the history it reads, and the ingest never does: it holds the settings that say how
-// long the history is kept and how large it may grow, and a loop that deletes what is over either, a step at a time and
-// never one step straight after another. Compacting the files is not part of the loop. It needs up to twice the disk the
-// file uses and holds writers off while it runs, so it is done only when a person asks for it.
+// The admin service looks after the age of the history it reads: it holds the setting that says how long the history is kept, and a
+// loop that deletes what is older, a step at a time and never one step straight after another. How large the history grows is not
+// its to keep: the history keeps each environment within the size the person allows it, by itself (the ingest gives it the cap, see
+// [GraphIngest.capEnvironment]). Compacting the files is not part of the loop. It needs up to twice the disk the file uses and holds
+// writers off while it runs, so it is done only when a person asks for it.
 
 const (
 	// graphHistoryFirstLook is how long after the host starts the loop first looks at the history, so that the work of
@@ -31,11 +32,6 @@ const (
 	// writers of the history are given back.
 	graphHistoryPauseLeast  = time.Second
 	graphHistoryPauseFactor = 3
-	// graphHistoryTrimShare is the share of what is recorded that is deleted, oldest first, in one pass over the size limit:
-	// the whole of it divided by this number. Another pass follows the next time the loop looks, if there is still too much.
-	graphHistoryTrimShare = 8
-	// graphHistoryKeepAtLeast is the history the size limit never deletes.
-	graphHistoryKeepAtLeast = time.Hour
 	// graphHistoryDay is the length of a day of retention.
 	graphHistoryDay = 24 * time.Hour
 	// graphHistoryCompactTimeout bounds one compaction, which grows with the size of the file.
@@ -105,7 +101,7 @@ type graphHistoryMaintenance struct {
 	wake   chan struct{}
 }
 
-// ServiceStartup starts the loop that keeps the history within the retention and the size the person set.
+// ServiceStartup starts the loop that keeps the history within the retention the person set.
 func (s *GraphHistoryAdminService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	s.startMaintenance()
 	return nil
@@ -154,7 +150,7 @@ func (s *GraphHistoryAdminService) maintain(ctx context.Context, done chan struc
 		// removal of that history before the removal takes another step.
 		clearing := s.maintainClears(ctx)
 		if s.maintainDetails(ctx) || clearing {
-			// A clearing or a removal gave the loop back after its budget: the retention and the size limit were looked at, and it goes on after the shortest pause.
+			// A clearing or a removal gave the loop back after its budget: the retention was looked at, and it goes on after the shortest pause.
 			wait = graphHistoryPauseLeast
 		}
 		// A clearing whose last look failed is tried again on its own, sooner than the next look and after longer each time it fails again (see
@@ -165,13 +161,10 @@ func (s *GraphHistoryAdminService) maintain(ctx context.Context, done chan struc
 	}
 }
 
-// trim deletes the history that is older than the retention, and, when the history uses more than the size limit, the
-// oldest part of it too. It does nothing while the history is not open.
+// trim deletes the history that is older than the retention, in every environment together. It does nothing while the history is not open.
 //
-// The size limit is the host's, and it bounds the whole history: one horizon for every environment together. The cap of an environment
-// ([graphhistory.Maintenance.SetCap]) is the history's own, which it applies by itself and the host never calls, and it touches no other environment. The host's trim stays
-// the host's until the caps of the history replace it, and until then it may still expire every environment, one that has no cap or is within its own included: that is the
-// known exception to the rule that no other environment is touched.
+// It reads the history start, which is no measure of size, to tell the windows when a pass moves it. How large an environment may grow is not decided here: the
+// history expires the oldest history of an environment that holds more than its cap, by itself and for that environment alone.
 func (s *GraphHistoryAdminService) trim(ctx context.Context) {
 	if !s.open(ctx) {
 		return
@@ -180,32 +173,8 @@ func (s *GraphHistoryAdminService) trim(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	now := s.clock.Now()
-	horizon := now.Add(-time.Duration(s.settings.RetentionDays()) * graphHistoryDay)
-	if usage.UsedBytes > s.settings.MaxSizeBytes() {
-		horizon = laterTime(horizon, sizeHorizon(usage.HistoryStart, now))
-	}
+	horizon := s.clock.Now().Add(-time.Duration(s.settings.RetentionDays()) * graphHistoryDay)
 	s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows}, usage.HistoryStart)
-}
-
-// sizeHorizon is the horizon that deletes the oldest share of what is recorded, and never reaches into the last hour.
-func sizeHorizon(start graphhistory.Instant, now time.Time) time.Time {
-	began, err := start.Time()
-	if err != nil {
-		return time.Time{}
-	}
-	horizon := began.Add(now.Sub(began) / graphHistoryTrimShare)
-	if limit := now.Add(-graphHistoryKeepAtLeast); horizon.After(limit) {
-		return limit
-	}
-	return horizon
-}
-
-func laterTime(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
-	}
-	return a
 }
 
 // expire runs a deletion step by step, with a wait after each step that grows with what the step cost. A deletion that

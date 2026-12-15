@@ -175,9 +175,8 @@ no event has come for `Quiet`, which is now measured from the last event that ca
 | `MaxHistoryVersions` | 500    | 1,000 | a page of a history holds up to a thousand versions; a request for more is `ErrInvalid` |
 | `MaxCursorBytes`     | 1,152  | 2,176 | a cursor of a find names an environment, a type, a scope key and a name                 |
 
-The history cap of 1,000 is the seam's. The host keeps its own bound at 500 in this change (`graphHistoryMaxVersions` in
-`backend/pkg/plugin/resource/graph_history_calls.go`): the Wails-bound `GraphHistoryRequest.Limit`, the generated `models.ts` and the runtime's `graph-history.ts` say 500,
-and a page of more is refused before the history is asked, as an answer of more is refused after. PR 3 of the phase raises it together with the regeneration of the binding.
+The history cap of 1,000 is the seam's, and the host's bound is the same number: a page of versions of the hub is bounded by `graphquery.MaxHistoryVersions`, which is `graphhistory.MaxHistoryVersions`
+(see "The hub"), so that no bound of the host, of a generated binding or of the runtime's types says another.
 
 New bounds: `MaxKeys` (32 for a resource), `MaxKeyValueBytes`, `MaxKeyLinkRules` (256), `MaxKeyKinds` (64 in one read), `MaxFindLabels` (16),
 `MaxPathHops` (6), `MaxPathNodes` (1,000).
@@ -223,19 +222,34 @@ New bounds: `MaxKeys` (32 for a resource), `MaxKeyValueBytes`, `MaxKeyLinkRules`
 ### Who owns size
 
 The size policy moves from the host to the history, one environment at a time. The cap of an environment (`Maintenance.SetCap`, `Info.Environments`) is the history's: it
-expires the oldest history of that environment by itself, never refuses a write and never deletes live state, and it touches no other environment. The host's trim of the
-whole store, by `Usage.UsedBytes` and one horizon for every environment (`graph_history_maintenance.go`), is still the host's, and PR 3 of the phase retires it. Until then
-it may expire every environment, one that has no cap or is within its own included, which is the known exception to "no other environment is touched". The host sets no
-cap yet, and `Info.Environments` is not shown to a window.
+expires the oldest history of that environment by itself, never refuses a write and never deletes live state, and it touches no other environment. The host keeps no
+policy of size: its trim of the whole store, by `Usage.UsedBytes` and one horizon for every environment, is gone (`sizeHorizon`, `graphHistoryTrimShare` and
+`graphHistoryKeepAtLeast` with it), and the loop of `GraphHistoryAdminService` asks `Maintenance.Expire` for the horizon of the retention alone, so that no environment loses
+history to the size of another.
+
+What the host does is pass the person's limit on. `GraphIngest` gives the history `SetCap` with the setting `graphHistory.maxSizeMiB` for each environment a connection names,
+when the connection first names it, before any session of the connection writes into it (a history that does not take the cap stops the plan, which is tried again), and again for
+every environment it knows when the person's settings change (`GraphIngest.SettingsChanged`). The history keeps the cap, and keeps to it after a restart and a new run of the host.
+Nothing in the host polls for it, and the host measures and estimates nothing.
+
+- **The limit is per environment.** `graphHistory.maxSizeMiB` was the most the history of all connections together may use; it is now the most the history of one environment
+  may hold (the setting is the same, its name is the same, a value a person set stays and means the new thing). An environment is one cluster or account, which a connection
+  reads; two connections that read one share it, and one limit. The total is therefore at most the number of environments times the limit, which the settings page shows as the
+  size of each connection against the limit and no longer as one gauge of the whole history. The setting is labelled "Limit per connection (MiB)".
+- **What a window learns.** `graphquery.Info` has a new `size` (`graphquery.Size{usedBytes, capBytes, overCap}`, the runtime's `GraphHistorySize`): what the history says it holds
+  of the environments the connection reads, added up, against the caps it keeps for them (`capBytes` is zero when one of them has none, and `overCap` says that what is left
+  is live state that the cap never deletes). It is told only to the person's own window (`WithSize`, which `GraphQueryService.Info` passes for a window the host created and the
+  transport authenticated, as for the whole of an action run) and is zero in every other answer, because the size of an environment counts what is recorded of populations the caller's
+  reach leaves out. `Info.usage` is the history's whole file, as before. The Graph page's disk line is the connection's `size.usedBytes`: it said the size of the whole history.
+- **Compacting is still the person's**, and is costed by `Usage.FileBytes`, which is the size of the file on disk.
 
 ### What a history that was recorded before does
 
 Version 2 changes what is stored (the sense of an edge, the keys, the size of an environment), and there is no migration and no dual read. The graph
 database of a history from before is set aside when the new store opens, and the history of each environment starts again from what is listed next.
-The action run journal (`action-runs.db`) is kept, since it is not part of the graph. Its rows from before have no recording stamp, and every run that a read returns carries
-`ActionRun.Recorded`, so when the history is opened a run without one takes `Recorded := Finished`, kept below the first stamp that the sink gives afterwards: its `Finished`,
-or the clock of the history at the moment of opening when that is earlier. The order of the stamps is then still the order of the commits, and a read of the runs of populations
-holds the runs that were kept in the order they finished, before every run recorded since.
+The action run journal (`action-runs.db`) is set aside with it, and the history of runs starts again too: a run that finished before is not read afterwards. Only the two people who build
+Omniview have a history today, so there is no in-place upgrade; an empty history after the update is the layout reset and no fault. Every run that a read returns carries `ActionRun.Recorded`, the
+instant the sink committed it, which the sink stamps itself.
 
 ## The hub (PR 4 of the phase)
 

@@ -35,7 +35,7 @@ export type RecordedClient = Pick<SettingsClient, 'snapshot' | 'commit' | 'onCha
 
 /**
  * What the host holds of how it records. `on` says whether the whole history is on, which is a switch of its own beside the lists: while it is off nothing is recorded, whatever they hold. `noticed` says that the profile was told that recording
- * began. `limitMiB` is the size the history may use, and is absent when the host declares none: a limit is never made up.
+ * began.
  */
 export type RecordedState = {
   readonly phase: 'loading' | 'ready' | 'failed';
@@ -46,7 +46,6 @@ export type RecordedState = {
   readonly excluded: readonly RecordedConnection[];
   readonly on: boolean;
   readonly noticed: boolean;
-  readonly limitMiB: number | undefined;
 };
 
 export type RecordedStore = {
@@ -146,17 +145,12 @@ function wasNoticed(snapshot: HostSnapshot): boolean {
   return typeof raw === 'boolean' ? raw : true;
 }
 
-function limitOf(snapshot: HostSnapshot): number | undefined {
-  const raw = valueOf(snapshot, 'maxSizeMiB');
-  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined;
-}
-
 type Held = { text: string | undefined; list: readonly RecordedConnection[] };
 
 /** The stored lists, read while something listens, and written one change at a time over what the host holds then. */
 export function createRecordedStore(client: RecordedClient): RecordedStore {
   const listeners = new Set<() => void>();
-  let state: RecordedState = { phase: 'loading', mode: 'all', chosen: NONE, excluded: NONE, on: true, noticed: true, limitMiB: undefined };
+  let state: RecordedState = { phase: 'loading', mode: 'all', chosen: NONE, excluded: NONE, on: true, noticed: true };
   // The list of the last text read, so that a read that finds a list as it was draws nothing: the same array is held.
   const held: Record<'connections' | 'excluded', Held> = { connections: { text: undefined, list: NONE }, excluded: { text: undefined, list: NONE } };
   let reads = 0;
@@ -164,7 +158,7 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
   let stops: ReadonlyArray<() => void> = [];
 
   const publish = (next: RecordedState): void => {
-    if (state.phase !== next.phase || state.mode !== next.mode || state.chosen !== next.chosen || state.excluded !== next.excluded || state.on !== next.on || state.noticed !== next.noticed || state.limitMiB !== next.limitMiB) {
+    if (state.phase !== next.phase || state.mode !== next.mode || state.chosen !== next.chosen || state.excluded !== next.excluded || state.on !== next.on || state.noticed !== next.noticed) {
       state = next;
       for (const listener of [...listeners]) {
         listener();
@@ -196,7 +190,6 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
     // The whole history is on until a person turns it off, and a host that declares no switch has none that is off.
     on: valueOf(snapshot, 'enabled') !== false,
     noticed: wasNoticed(snapshot),
-    limitMiB: limitOf(snapshot),
   });
 
   const refresh = async (): Promise<void> => {

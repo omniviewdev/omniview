@@ -26,6 +26,19 @@ export type GraphHistoryUsage = {
   readonly historyStart: GraphHistoryInstant;
 };
 
+/**
+ * How much the history holds of the environments that a connection reads, and how much it may hold of them: what the history measures of each, added up. The person's size limit is the cap of every environment, so a connection that reads one environment may hold that limit and one that reads two may hold
+ * twice it. It is told only to the person's own window, and is zero in every other answer, in an answer about no connection and for a connection that reaches nothing.
+ */
+export type GraphHistorySize = {
+  /** What the history holds of the connection's environments, by its own measure of the recorded graph (not of a file). It falls when history expires. */
+  readonly usedBytes: number;
+  /** The most those environments may hold together; zero when one of them has no cap. */
+  readonly capBytes: number;
+  /** True when what is left of an environment is live state that its cap never deletes, and it is still over the cap. */
+  readonly overCap: boolean;
+};
+
 export type GraphHistorySetting = { readonly name: string; readonly value: string };
 
 /** What a window learns before it asks for any history. */
@@ -36,6 +49,8 @@ export type GraphHistoryInfo = {
   readonly reason?: GraphHistoryReason;
   readonly version?: string;
   readonly usage: GraphHistoryUsage;
+  /** How much the history holds of the connection that was asked about, against the most it may hold. Zero for any caller but the person's own window. */
+  readonly size: GraphHistorySize;
   /** The earliest instant any recorded history reaches back to, empty when nothing is recorded. */
   readonly historyStart: GraphHistoryInstant;
   readonly settings: readonly GraphHistorySetting[];

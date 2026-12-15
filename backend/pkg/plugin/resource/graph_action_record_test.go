@@ -582,14 +582,14 @@ func waitActionSignal(t *testing.T, done <-chan struct{}) {
 // Pause after the bind has captured its observed environment but before it
 // queues. The real clock never waits; the gate makes the race deterministic.
 type graphActionBindClockGate struct {
-	graphhistory.Sink
+	graphIngestSink
 	entered, release chan struct{}
 }
 
 func (g graphActionBindClockGate) Clock() graphhistory.Instant {
 	close(g.entered)
 	<-g.release
-	return g.Sink.Clock()
+	return g.graphIngestSink.Clock()
 }
 
 func TestGraphActionBindFencesOnlyItsOwnEnvironmentAndPolicy(t *testing.T) {
@@ -625,7 +625,7 @@ func testGraphActionBindFence(t *testing.T, change func(*ingestRig), record bool
 	t.Helper()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	entered, release := make(chan struct{}), make(chan struct{})
-	gate := graphActionBindClockGate{Sink: rig.sink, entered: entered, release: release}
+	gate := graphActionBindClockGate{graphIngestSink: rig.sink, entered: entered, release: release}
 	rig.ingest = newGraphIngest(rig.ctrl, gate, rig.settings, logging.NewNop(), rig.clock)
 	rig.ctrl.graphIngest.Store(rig.ingest)
 	node, _ := actionGraphSources(t, rig)

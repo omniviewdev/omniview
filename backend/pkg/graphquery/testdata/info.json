@@ -8,6 +8,11 @@
     "freeBytes": 0,
     "historyStart": "1700000000000001"
   },
+  "size": {
+    "usedBytes": 0,
+    "capBytes": 0,
+    "overCap": false
+  },
   "historyStart": "1700000000000001",
   "settings": [],
   "promptness": "live",

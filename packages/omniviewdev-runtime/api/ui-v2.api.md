@@ -2153,7 +2153,7 @@ export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'p
 
 // Warnings were encountered during analysis:
 //
-// dist/ui-v2/resource/v2/graph-history.d.ts:279:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/resource/v2/graph-history.d.ts:293:5 - (ae-forgotten-export) The symbol "GraphHistorySkipped" needs to be exported by the entry point v2.d.ts
 
 // (No @packageDocumentation comment for this package)
 

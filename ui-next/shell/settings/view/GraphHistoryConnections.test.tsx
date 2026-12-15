@@ -59,7 +59,7 @@ const listing = (plugins: readonly ListedPlugin[]): ConnectionsClient => ({ list
 /** What the host says of one connection's recording: whether it is connected and the state of each kind it plans. */
 const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedType['state']>): GraphHistoryInfo => ({
   available: true,
-  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, size: { usedBytes: 0, capBytes: 0, overCap: false },
   historyStart: '1700000000000000',
   settings: [],
   neighbourhoodDepth: 2,
@@ -257,19 +257,19 @@ describe('a recorded connection that records nothing', () => {
     ['one that is not connected', async () => info(false, 'stopped')],
     ['one whose kinds the host has not planned yet', async () => info(true)],
     ['one the host could not be asked about', async () => Promise.reject(new Error('UNAVAILABLE'))],
-  ])('is not marked for %s, and only the recorded connection and the history as a whole are asked about', async (_name, answer) => {
+  ])('is not marked for %s, and only the recorded connection is asked about', async (_name, answer) => {
     const host = hostWith('[{"plugin":"acme","connection":"west"}]');
     const asked = vi.fn<AccessSource>(async () => answer());
     render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={asked} resources={counting()} />);
 
     await waitFor(() => {
-      expect(asked).toHaveBeenCalledTimes(2);
+      expect(asked).toHaveBeenCalledTimes(1);
     });
     await act(async () => undefined);
 
     expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
     expect(screen.queryByRole('img', { name: 'Can’t record' })).toBeNull();
-    expect(asked.mock.calls.map(([plugin, connection]) => [plugin, connection]), 'the history as a whole, which names no connection, and the one that is recorded').toEqual([['', ''], ['acme', 'west']]);
+    expect(asked.mock.calls.map(([plugin, connection]) => [plugin, connection]), 'the one that is recorded').toEqual([['acme', 'west']]);
     expect(asked).toHaveBeenCalledWith('acme', 'west', expect.any(AbortSignal));
   });
 
@@ -334,12 +334,12 @@ describe('a recorded connection that records nothing', () => {
     const { unmount } = render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={listing(PLUGINS)} access={silent} />);
 
     await waitFor(() => {
-      expect(signals).toHaveLength(2);
+      expect(signals).toHaveLength(1);
     });
-    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false]);
     unmount();
 
-    expect(signals.map((signal) => signal.aborted), 'the call about the whole history, and the one about the connection').toEqual([true, true]);
+    expect(signals.map((signal) => signal.aborted), 'the call about the connection').toEqual([true]);
   });
 
   it('cancels the batch that is waiting when the recorded set changes, and asks again for the new set', async () => {
@@ -352,7 +352,7 @@ describe('a recorded connection that records nothing', () => {
 
     render(<GraphHistoryConnections level="h3" resources={counting()} settings={host.client} connections={listing(PLUGINS)} access={silent} />);
     await waitFor(() => {
-      expect(signals).toHaveLength(2);
+      expect(signals).toHaveLength(1);
     });
 
     const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
@@ -361,11 +361,11 @@ describe('a recorded connection that records nothing', () => {
     });
     fireEvent.click(east);
 
-    // The history and West, then the history, West and East: the first batch was cancelled and the second is waiting.
+    // West, then West and East: the first batch was cancelled and the second is waiting.
     await waitFor(() => {
-      expect(signals).toHaveLength(5);
+      expect(signals).toHaveLength(3);
     });
-    expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, false, false]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false, false]);
   });
 
   it('drops the mark of a connection at once when it is switched off, with no new answer from the host', async () => {
