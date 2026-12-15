@@ -136,7 +136,7 @@ func (p *watchPosition) valid() bool {
 func (c *call) bindWatch(changes *WatchChanges) {
 	rk := reachKeyOf(c.principal)
 	f := &fields{sum: sha256.New()}
-	f.text(string(rk.kind), rk.plugin, rk.session, c.operation)
+	f.text(append(rk.facts(), c.operation)...)
 	f.count(len(c.extra))
 	for i := range c.extra {
 		f.text(c.extra[i].Provider, c.extra[i].Connection, c.extra[i].ResourceType)

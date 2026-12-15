@@ -40,6 +40,10 @@ type watchWindow struct {
 	emitted []graphquery.Nudge
 }
 
+func newWatchWindow(id uint) *watchWindow {
+	return &watchWindow{Window: nil, id: id, mu: sync.Mutex{}, told: nil, named: nil, emitted: nil}
+}
+
 func (w *watchWindow) ID() uint { return w.id }
 
 func (w *watchWindow) DispatchWailsEvent(event *application.CustomEvent) {
@@ -54,6 +58,13 @@ func (w *watchWindow) nudges() []graphquery.Nudge {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.told)
+}
+
+// emittedNudges lists what the window emitted, which is what a page is told: in order.
+func (w *watchWindow) emittedNudges() []graphquery.Nudge {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.emitted)
 }
 
 // watchPage is the page of a browser: Wails names it by a client, cannot address it, and sends what it emits to every page.
@@ -141,8 +152,11 @@ type watchHostRig struct {
 	hub     *graphquery.Hub
 	clock   *watchClock
 	a, b    *watchCaller
-	busy    graphhistory.Environment
-	quiet   graphhistory.Environment
+	// boundary and policy are what the callers of the service stand on.
+	boundary *invocation.Boundary
+	policy   *access.Policy
+	busy     graphhistory.Environment
+	quiet    graphhistory.Environment
 	// changes counts the changes of the pod of each connection.
 	changes map[string]int
 }
@@ -193,16 +207,27 @@ func newWatchHostRig(t *testing.T) *watchHostRig {
 	policy := access.New(rig.ingest)
 	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
-	caller := func(scope *invocation.Scope, id uint) *watchCaller {
-		window := &watchWindow{Window: nil, id: id, mu: sync.Mutex{}, told: nil, named: nil, emitted: nil}
-		admission := NewGraphHistoryAdmission(valid, scope, boundary, rig.settings, rig.ingest, logging.NewNop())
-		return &watchCaller{
-			service: NewGraphQueryService(admission, rig.hub, policy), ctx: context.WithValue(context.Background(), application.WindowKey, application.Window(window)),
-			scope: scope, window: window, principal: scope.Principal(),
-		}
-	}
-	rig.a, rig.b = caller(scopeA, 1), caller(scopeB, 2)
+	rig.boundary, rig.policy = boundary, policy
+	windowA, windowB := newWatchWindow(1), newWatchWindow(2)
+	rig.a, rig.b = rig.callerOf(scopeA, windowA, windowA), rig.callerOf(scopeB, windowB, windowB)
 	return rig
+}
+
+// callerOf makes a window of the host that calls the service: its own scope, and the window object that Wails puts in the context of its calls, which the recorder records what it is told
+// through.
+func (r *watchHostRig) callerOf(scope *invocation.Scope, window application.Window, recorder *watchWindow) *watchCaller {
+	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
+	admission := NewGraphHistoryAdmission(valid, scope, r.boundary, r.settings, r.ingest, logging.NewNop())
+	return &watchCaller{
+		service: NewGraphQueryService(admission, r.hub, r.policy), ctx: context.WithValue(context.Background(), application.WindowKey, window),
+		scope: scope, window: recorder, principal: scope.Principal(),
+	}
+}
+
+// page makes a caller that is the page of a browser.
+func (r *watchHostRig) page(id uint, client string) *watchCaller {
+	page := &watchPage{watchWindow: newWatchWindow(id), client: client}
+	return r.callerOf(invocation.NewScope(invocation.KindWindow), page, page.watchWindow)
 }
 
 // observed says whether a connection observes a type now.
@@ -328,6 +353,37 @@ func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatch
 	assert.Empty(t, rig.b.window.nudges(), "a window that follows nothing is told nothing of any of it")
 }
 
+func TestGraphWatchAPageOfABrowserIsToldByANudgeThatCarriesNothingAndReadsWhatItHolds(t *testing.T) {
+	rig := newWatchHostRig(t)
+	page := rig.page(3, "page-1")
+	watched, err := page.service.Watch(page.ctx, watchOf("busy", "load-p"))
+	require.NoError(t, err)
+	require.NotEmpty(t, watched.Token)
+
+	rig.changePod(t, "busy", rig.busy)
+	require.Eventually(t, func() bool { return len(page.window.emittedNudges()) >= 1 }, 30*time.Second, time.Millisecond, "the page is told")
+	emitted := page.window.emittedNudges()
+	require.Len(t, emitted, 1, "one commit, one nudge")
+	assert.Equal(t, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""}, emitted[0], "what Wails sends to every page carries no token and no flag")
+	encoded, err := json.Marshal(emitted[0])
+	require.NoError(t, err)
+	assert.JSONEq(t, `{}`, string(encoded), "nothing at all is on the wire")
+	assert.Equal(t, []string{EventGraphWatchChanged}, page.window.named)
+	assert.Empty(t, page.window.nudges(), "and nothing is dispatched to a window that Wails cannot address")
+	assert.Empty(t, rig.a.window.nudges(), "a native window is told nothing of a page's watch")
+
+	delta, err := page.service.WatchNext(page.ctx, watched.Token, watched.Cursor)
+	require.NoError(t, err, "the page reads what it holds with its own token")
+	require.NotEmpty(t, delta.Nodes)
+	assert.Equal(t, "pod-busy", delta.Nodes[0].Resource.Reference.Address.ID)
+
+	// A watch of the page that ended is told by the words of an unknown token, which is how a page that was told nothing of which watch ended learns it.
+	require.NoError(t, page.service.Unwatch(page.ctx, watched.Token))
+	_, err = page.service.WatchNext(page.ctx, watched.Token, delta.Cursor)
+	require.Error(t, err)
+	assert.Equal(t, "NOT_FOUND", codeOf(t, err))
+}
+
 func TestGraphWatchAWindowThatMayNotReadAConnectionIsRefusedItAndIsToldNothingOfIt(t *testing.T) {
 	rig := newWatchHostRig(t)
 	watched, err := rig.a.service.Watch(rig.a.ctx, watchOf("busy", "load-a"))
@@ -363,10 +419,11 @@ func TestGraphWatchAWindowThatMayNotReadAConnectionIsRefusedItAndIsToldNothingOf
 
 func TestGraphWatchTheWindowsOfTheHostAreTheOnlyCallersOfTheCalls(t *testing.T) {
 	for name, realm := range map[string]invocation.ContextScope{
-		"host":      invocation.NewScope(invocation.KindHost),
-		"plugin-ui": invocation.ForPluginUI("kubernetes", invocation.ForWindow(nil, "", nil).Principal()),
-		"plugin":    invocation.ForPlugin("kubernetes"),
-		"agent":     invocation.ForAgent("session-1"),
+		"host":       invocation.NewScope(invocation.KindHost),
+		"plugin-ui":  invocation.ForPluginUI("kubernetes", invocation.ForWindow(nil, "", nil).Principal()),
+		"plugin":     invocation.ForPlugin("kubernetes"),
+		"agent":      invocation.ForAgent("session-1"),
+		"automation": invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "kubernetes", "c1")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newHistoryFixture(t, fixtureOptions{realm: realm})
@@ -466,14 +523,15 @@ func TestGraphWatchTheNudgeIsToldToTheWindowThatHoldsTheWatchAndCarriesNothingBu
 	windows.remember(nativeScope.Principal(), native)
 	windows.remember(pageScope.Principal(), page)
 
-	nudge := graphquery.Nudge{Token: "token", Data: true, Recording: false, Record: false, Ended: ""}
+	nudge := graphquery.Nudge{Token: "token", Data: true, Recording: true, Record: true, Ended: graphquery.EndRoom}
 	windows.tell(nativeScope.Principal().Owner(), nudge)
 	windows.tell(pageScope.Principal().Owner(), nudge)
 	windows.tell("an owner that took no watch", nudge)
-	assert.Equal(t, []graphquery.Nudge{nudge}, native.nudges(), "a native window is told through its own, and the page is not told through it")
-	assert.Empty(t, native.emitted)
+	assert.Equal(t, []graphquery.Nudge{nudge}, native.nudges(), "a native window is told through its own, with the token and the flags and the end of its watch")
+	assert.Empty(t, native.emitted, "and what reaches every page is not what it is told")
 	assert.Empty(t, page.nudges(), "a page is not told through the window that Wails would dispatch to")
-	assert.Equal(t, []graphquery.Nudge{nudge}, page.emitted, "it is told by the one way that reaches it: an event, which Wails sends to every page, carrying a token that only the window that holds the watch can read anything with")
+	assert.Equal(t, []graphquery.Nudge{{Token: "", Data: false, Recording: false, Record: false, Ended: ""}}, page.emitted,
+		"it is told by the one way that reaches it: an event that Wails sends to every page, and so carries no token and no flag, whatever the nudge was for")
 
 	windows.forget(nativeScope.Principal().Owner())
 	windows.tell(nativeScope.Principal().Owner(), nudge)

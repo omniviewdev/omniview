@@ -2,6 +2,7 @@ package graphquery
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -183,6 +184,45 @@ func TestWatchAWatchThatIsBeingTakenIsCountedBeforeTheRegistryHoldsIt(t *testing
 	}, DetailTrimmed)
 	require.Error(t, err)
 	assert.Zero(t, registry.listening.Load(), "a watch that was not taken is not counted")
+}
+
+func TestWatchTwoAutomationsOfDifferentGrantsShareNoEntryAndNoCursorAndEachReadsItsOwnConnectionOnly(t *testing.T) {
+	rig := newWatchRig(t, true)
+	rig.listPods("web-0")
+	rig.settle()
+	one, oneCtx := rig.automation("grant-0001", rigPlugin, rigConnection)
+	two, twoCtx := rig.automation("grant-0002", rigOther, rigOtherConn)
+	again, againCtx := rig.automation("grant-0003", rigPlugin, rigConnection)
+	every := WatchRequest{Changes: &WatchChanges{Connections: nil, Root: nil}, State: nil, Notify: true, Load: "", Replaces: "", Cursor: ""}
+	first, err := rig.hub.Watch(oneCtx, one, every, DetailTrimmed)
+	require.NoError(t, err)
+	second, err := rig.hub.Watch(twoCtx, two, every, DetailTrimmed)
+	require.NoError(t, err)
+	third, err := rig.hub.Watch(againCtx, again, every, DetailTrimmed)
+	require.NoError(t, err)
+	require.Len(t, rig.hub.watches.entries, 2, "the connection of a grant is a fact of the reach: two grants for two connections share no entry, and two for one connection do")
+
+	registry := rig.hub.watches
+	registry.mu.Lock()
+	reads := func(token string) []graphhistory.Environment {
+		var environments []graphhistory.Environment
+		for _, population := range registry.tokens[token].entry.reach.Allow() {
+			if !slices.Contains(environments, population.Environment) {
+				environments = append(environments, population.Environment)
+			}
+		}
+		return environments
+	}
+	assert.Equal(t, []graphhistory.Environment{rig.env}, reads(first.Token), "an automation reads the connection of its grant")
+	assert.Equal(t, []graphhistory.Environment{rig.other}, reads(second.Token), "and no other: the watch that began on the same request reads what its own grant says")
+	assert.Equal(t, reads(first.Token), reads(third.Token))
+	registry.mu.Unlock()
+
+	_, err = rig.hub.Next(twoCtx, two, second.Token, first.Cursor, 0)
+	require.Error(t, err, "a cursor of one grant is refused for another")
+	assert.Equal(t, "INVALID_REQUEST", resourcev2Code(err))
+	_, err = rig.hub.Next(againCtx, again, third.Token, first.Cursor, 0)
+	require.NoError(t, err, "and continues for a grant of the same connection")
 }
 
 func TestWatchAWindowThatNeverReadsItsResetDoesNotKeepTheWatchesThatShareItsEntryNudged(t *testing.T) {

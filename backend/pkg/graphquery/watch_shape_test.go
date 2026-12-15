@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The three answers of a watch, as a window is sent them, pinned byte for byte with every member set. The runtime reads the same files as its hand-written types, so that the two
-// cannot drift.
+// The answers of a watch, as a window is sent them, pinned byte for byte with every member set, and the nudge that reaches every page, which has none. The runtime reads the same files
+// as its hand-written types, so that the two cannot drift.
 func TestEveryAnswerOfAWatchKeepsItsShape(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "resource.json"))
 	require.NoError(t, err)
@@ -44,6 +44,8 @@ func TestEveryAnswerOfAWatchKeepsItsShape(t *testing.T) {
 		"watch":      Watch{Token: "token", Cursor: "cursor"},
 		"watchDelta": delta,
 		"watchNudge": Nudge{Token: "token", Data: true, Recording: true, Record: true, Ended: EndRoom},
+		// The one that reaches every page: nothing is on the wire.
+		"watchNudgeBare": Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""},
 	} {
 		encoded, marshalErr := json.MarshalIndent(answer, "", "  ")
 		require.NoError(t, marshalErr)

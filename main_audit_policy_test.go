@@ -421,7 +421,8 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 
 // TestTheGraphReadsKeepTheirDecisionsForARemoteWindow pins the calls of the service that reads the graph. A remote inspection window reads what the
 // connections it may reach hold, as it read it before the reads moved to this service, and may read the runs of actions as the list without the session
-// labels and the parameter hashes: only an authenticated host window is shown those, which the service decides from the transport. A statement is still
+// labels and the parameter hashes: only an authenticated host window is shown those, which the service decides from the transport. The calls that watch
+// are allowed as the ones that subscribe are, and the service answers a caller that is not a window of the host with a refusal. A statement is still
 // denied: free text over the history is a person's, at a window of the host.
 func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
@@ -433,6 +434,7 @@ func TestTheGraphReadsKeepTheirDecisionsForARemoteWindow(t *testing.T) {
 	reads := map[string]auditgate.Decision{
 		"Info": auditgate.Allow, "History": auditgate.Allow, "ActionRuns": auditgate.Allow, "Neighbourhood": auditgate.Allow, "Find": auditgate.Allow,
 		"Changes": auditgate.Allow, "Coverage": auditgate.Allow, "Catalog": auditgate.Allow, "Subscribe": auditgate.Allow, "Unsubscribe": auditgate.Allow,
+		"Watch": auditgate.Allow, "WatchNext": auditgate.Allow, "Unwatch": auditgate.Allow,
 		"Statement": auditgate.Deny,
 	}
 	for name, decision := range reads {

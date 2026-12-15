@@ -24,6 +24,8 @@ func TestPermitsAgreesWithTheReachOfEveryKindOfCallerAndAsksTheHostNothing(t *te
 	var absent invocation.Principal
 	callers := map[string]invocation.Principal{
 		"host": host(), "window": window(), "plugin-ui of p1": pluginUI("p1"), "plugin of p2": plugin("p2"), "plugin with no name": plugin(""), "agent": agent(), "no caller": absent,
+		"automation of p1 a": invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal(),
+		"automation of p3 d": invocation.ForAutomation(invocation.NewGrantHandle("grant-0002", "p3", "d")).Principal(),
 	}
 	probes := []access.Key{key("p1", "a"), key("p1", "b"), key("p2", "c"), key("p1", "idle"), key("p3", "d"), key("", "")}
 	for policyName, policy := range policies {
@@ -55,4 +57,8 @@ func TestPermitsReadsTheRuleOfTheKindAndNothingTheCallerSays(t *testing.T) {
 	assert.True(t, policy.Permits(agent(), key("p1", "a")), "an agent reads what the policy for agents allows")
 	assert.False(t, policy.Permits(agent(), key("p1", "b")))
 	assert.False(t, access.New(estate()).Permits(agent(), key("p1", "a")), "and nothing while the host gave it no policy")
+	granted := invocation.ForAutomation(invocation.NewGrantHandle("grant-0001", "p1", "a")).Principal()
+	assert.True(t, policy.Permits(granted, key("p1", "a")), "an automation reads the one connection of its grant")
+	assert.False(t, policy.Permits(granted, key("p1", "b")), "and no other, though its plugin has it")
+	assert.False(t, policy.Permits(granted, key("p2", "c")))
 }

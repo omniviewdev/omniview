@@ -10,14 +10,14 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
-// EventGraphWatchChanged tells a window that a watch of its has something to read: the hub's [graphquery.Nudge], which carries the token of the watch, which of its parts have
-// something (the changes, what Info says of the connection, what the host's record says of it) and, when the watch no longer exists, why. It carries no instant, no count, no
-// resource and no population: whatever it says is nothing a window may not know, and the delta is read with [GraphQueryService.WatchNext], under the window's own principal and its
-// reach of that moment.
+// EventGraphWatchChanged tells a window that a watch of its has something to read: the hub's [graphquery.Nudge]. It carries no instant, no count, no resource and no population:
+// whatever it says is nothing a window may not know, and the delta is read with [GraphQueryService.WatchNext], under the window's own principal and its reach of that moment.
 //
-// It is told to the window that holds the watch and to no other, as far as the host can address one window: a native window is told through its own, and the page of a browser, which
-// Wails cannot address, hears it among every page, with a token that only the window that holds the watch can read anything with, since WatchNext refuses any other caller with the
-// words of an unknown token.
+// It has two shapes, by what the host can address. A native window is told through its own and by no other, with the token of the watch, which of its parts have something (the
+// changes, what Info says of the connection, what the host's record says of it) and, when the watch no longer exists, why. The page of a browser cannot be addressed: Wails sends an
+// event to every page, so what is sent there holds nothing at all, no token and no flag, and says only that something a page watches may have changed; each page then reads
+// every watch it holds with WatchNext, and a watch that ended is told by the words of an unknown token. What reaches every page is the same bare event whatever the watch, so that a
+// page learns of another's watches that something happened and nothing more.
 const EventGraphWatchChanged = "resource/graph-watch/changed"
 
 // graphWatchWindows tells the window of an owner that a watch of its has something to read, which is the hub's nudge: it is the hub's callback for it (see
@@ -68,8 +68,8 @@ func (w *graphWatchWindows) tell(owner string, nudge graphquery.Nudge) {
 	switch {
 	case window == nil:
 	case isBrowserPage(window):
-		// Wails' server mode has no window to address: an event reaches every page. The nudge holds nothing that another page could use or learn.
-		window.EmitEvent(EventGraphWatchChanged, nudge)
+		// Wails' server mode has no window to address: an event reaches every page. It carries nothing of the watch, so that no page learns of another's token or flags.
+		window.EmitEvent(EventGraphWatchChanged, graphquery.Nudge{Token: "", Data: false, Recording: false, Record: false, Ended: ""})
 	default:
 		window.DispatchWailsEvent(&application.CustomEvent{Name: EventGraphWatchChanged, Data: nudge, Sender: ""})
 	}

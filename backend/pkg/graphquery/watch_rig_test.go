@@ -427,7 +427,9 @@ func scopeOf(kind invocation.Kind, plugin string) *invocation.Scope {
 		return invocation.ForPlugin(plugin)
 	case invocation.KindAgent:
 		return invocation.ForAgent(plugin)
-	case invocation.KindHost, invocation.KindWindow, invocation.KindPluginUI, invocation.KindAutomation:
+	case invocation.KindHost, invocation.KindWindow, invocation.KindPluginUI:
+	case invocation.KindAutomation:
+		panic("an automation is made by its grant: see watchRig.automation")
 	}
 	return invocation.NewScope(kind)
 }
@@ -435,7 +437,18 @@ func scopeOf(kind invocation.Kind, plugin string) *invocation.Scope {
 // principal makes a caller of a kind with its own call context, as the boundary admits it.
 func (r *watchRig) principal(kind invocation.Kind, plugin string) (invocation.Principal, context.Context) {
 	r.t.Helper()
-	scope := scopeOf(kind, plugin)
+	return r.admitted(scopeOf(kind, plugin))
+}
+
+// automation makes the caller that the standing grant of one connection starts, with its own call context.
+func (r *watchRig) automation(id, plugin, connection string) (invocation.Principal, context.Context) {
+	r.t.Helper()
+	return r.admitted(invocation.ForAutomation(invocation.NewGrantHandle(id, plugin, connection)))
+}
+
+// admitted gives the principal of a scope the call context that the boundary admits it with.
+func (r *watchRig) admitted(scope *invocation.Scope) (invocation.Principal, context.Context) {
+	r.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
 	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationWatch, invocation.Target{
 		Provider: rigPlugin, Connection: rigConnection, ResourceType: "", Object: "", Action: "", Scope: nil,

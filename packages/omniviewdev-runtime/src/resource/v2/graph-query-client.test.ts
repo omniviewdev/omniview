@@ -144,7 +144,8 @@ describe('what a window is sent', () => {
     }
     readsAs(delta.reset, ['cause', 'connections']);
     readsAs(delta.state, ['recording', 'record']);
-    readsAs(golden('watchNudge.json'), keysOf<GraphWatchNudge>('token'), ['data', 'recording', 'record', 'ended']);
+    readsAs(golden('watchNudge.json'), [], keysOf<GraphWatchNudge>('token', 'data', 'recording', 'record', 'ended'));
+    expect(Object.keys(golden('watchNudgeBare.json')), 'the nudge that reaches every page has no token and no flag').toEqual([]);
   });
 
   it('names no environment: the envelope says its connections, and its version is 2', () => {

@@ -137,10 +137,10 @@ func (p *Policy) Admits(caller invocation.Principal) error {
 // Permits says, from the rules alone, whether a caller may read a connection. It asks the host nothing: it does not ask what the connection observes, whether it is open or whether
 // the person records it, so it costs no catalog of a plugin and answers the same for a connection that exists and one that does not. It is [Policy.Reach] turned around for one
 // connection: a caller that Permits says no to is listed as [NotPermitted] by a Reach that names the connection, and one it says yes to never is, whatever else the host says of the
-// connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents, may read no connection. It says nothing of how much of a connection is
-// read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
+// connection. A kind that reads nothing, and an agent while the host gave the policy no policy for agents, may read no connection, and an automation reads the one connection of its
+// grant. It says nothing of how much of a connection is read, which is the reach's: a caller that is permitted a connection may still read nothing of it.
 func (p *Policy) Permits(caller invocation.Principal, key Key) bool {
-	rule, err := ruleOf(caller.Kind(), caller.Plugin(), p.agents)
+	rule, err := ruleOf(caller, p.agents)
 	return err == nil && rule.permits(key)
 }
 

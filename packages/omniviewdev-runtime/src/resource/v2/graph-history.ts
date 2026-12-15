@@ -772,11 +772,15 @@ export type GraphWatchDelta = {
 export type GraphWatchEndCause = 'room' | 'retired';
 
 /**
- * What the host tells a window of a watch, with the `resource/graph-watch/changed` event: the token and which parts have something to read. It carries no data and never will: no instant, no count, no resource and no population. The window
- * reads the delta with `GraphQueryClient.WatchNext`. A flag that is false is left out.
+ * What the host tells a window of a watch, with the `resource/graph-watch/changed` event. It carries no data and never will: no instant, no count, no resource and no population. The window reads the delta with
+ * `GraphQueryClient.WatchNext`. A flag that is false is left out.
+ *
+ * A native window is told by its own: the token of the watch and which of its parts have something to read. The page of a browser cannot be addressed, and an event reaches every page: it is told a nudge with nothing in it, no token
+ * and no flag, which says only that something a page watches may have changed. Read every watch the page holds with `WatchNext`; a watch that ended answers as an unknown token does.
  */
 export type GraphWatchNudge = {
-  readonly token: string;
+  /** The watch the nudge is for. It is left out in the nudge that reaches every page. */
+  readonly token?: string;
   /** The changes part has something to read. */
   readonly data?: boolean;
   /** The state part has something to read: what `Info` says of the connection, or what the host's record says of it. */
