@@ -6,7 +6,8 @@
 //
 // It holds the one selector matcher ([Selector]) and the one label index ([Index]) that selectors are answered from. What
 // a member holds is read by [Reader.Read]; what a declaration reads from a body is read by [Read], for a caller that makes
-// its own edges of it.
+// its own edges of it. The keys a type declares are read by [KeyReader], made once for the type, for the ingest and the
+// live walk alike: both take the same keys from the same body.
 package graphextract
 
 import (

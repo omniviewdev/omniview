@@ -253,7 +253,7 @@ func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestM
 	}
 	var labels map[string]string
 	var withheld []string
-	if member.metadata != nil {
+	if member.metadata != nil && t.recorded() {
 		labels, withheld = t.graphLabels(member.metadata.Labels)
 	}
 	changing, latest := graphAttributes(member.facts, t.facts)
@@ -273,7 +273,8 @@ func appendDigestText(buf []byte, text string) []byte {
 // digestOf says what a version of a member is made of, for the upsert that projects it and the facts a change of which
 // makes a version: its identity and incarnation, its labels with their values, the keys of the labels it withholds, those
 // facts, its edges and the origins it claims. The source revision and the event time are evidence and not in it, nor are
-// the values of withheld labels and of the facts kept as last known: a change of those alone is no change.
+// the values of withheld labels and of the facts kept as last known: a change of those alone is no change. The keys the member carries are in it,
+// although a change of keys opens no version: the history is told of a change of keys with the member, so a member whose keys changed is one that is sent.
 func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 	buf := make([]byte, 0, graphIngestDigestHint)
 	buf = appendDigestText(appendDigestText(appendDigestText(buf, upsert.Scope), upsert.Name), upsert.Incarnation)
@@ -296,6 +297,11 @@ func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
 		buf = appendDigestText(appendDigestText(appendDigestText(buf, edge.Relationship), edge.Label), edge.Origin)
 		buf = appendDigestText(appendDigestText(appendDigestText(appendDigestText(buf, string(edge.Target.Environment)), edge.Target.Type), edge.Target.Scope), edge.Target.Name)
 		buf = appendDigestText(buf, string(edge.Sense))
+	}
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.Keys)))
+	for i := range upsert.Keys {
+		key := &upsert.Keys[i]
+		buf = appendDigestText(appendDigestText(appendDigestText(buf, key.Kind), key.Value), key.Relationship)
 	}
 	sum := sha256.Sum256(buf)
 	return ingestDigest(sum[:graphIngestDigestBytes])

@@ -102,6 +102,16 @@ type ingestSource struct {
 	leftOut int
 	// cut counts the edges that a pass left out because a member holds no more than maxGraphIngestEdges.
 	cut int
+	// keys reads the keys of the members of the type, and is none for a type that declares none, or whose declarations the SDK refuses to read (which a catalog it admitted does not make). hasher
+	// makes the hash of a value of a sensitive kind, and is none when the host holds no key custody.
+	keys   *graphextract.KeyReader
+	hasher GraphKeyHasher
+	// passMarks counts the values that the pass left out of the keys of the members it projected: the goroutine of the source writes it, and reportLeftOut folds it into keyMarks.
+	passMarks graphextract.KeyMarks
+	// keyMu guards keyMarks, which the coverage of the connection reads from another goroutine, and nothing else: it is a leaf lock.
+	keyMu sync.Mutex
+	// keyMarks counts the values left out of the keys of the members since the type was last listed.
+	keyMarks graphextract.KeyMarks
 }
 
 func newIngestSource(conn *ingestConnection, t ingestType, environment graphhistory.Environment, revision string, retired []string) *ingestSource {
@@ -117,13 +127,67 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		}
 	}
 	slices.Sort(claimed)
-	return &ingestSource{
+	source := &ingestSource{
 		conn: conn, typ: t, env: environment, revision: revision, origins: origins, claimed: claimed, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), relist: make(chan struct{}, 1), revisited: make(chan struct{}, 1), revisiting: sync.Mutex{}, revisits: nil, mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
 		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
-		refused: atomic.Bool{}, cut: 0,
+		refused: atomic.Bool{}, cut: 0, keys: nil, hasher: nil, passMarks: nil, keyMu: sync.Mutex{}, keyMarks: nil,
 	}
+	source.followKeys()
+	return source
+}
+
+// followKeys makes the reader of the keys the type declares, and takes what hashes the values of sensitive kinds. It runs when the source starts, before its goroutine does, so that a type is
+// read with the same declarations for as long as the source lasts: a catalog that declares them another way makes another plan and another source.
+func (s *ingestSource) followKeys() {
+	if !s.typ.keys.declared() {
+		return
+	}
+	s.hasher = s.conn.ingest.keyHasher()
+	reader, err := s.typ.keys.reader(s.hasher)
+	if err != nil {
+		s.conn.ingest.log.Warnw(s.ctx, "graph history could not read the keys a plugin declares", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+			"type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
+		return
+	}
+	s.keys = reader
+}
+
+// prepareKeys makes ready the key that hashes the values of sensitive kinds, when the type has any: it asks the custody, which never waits for a person, and is cheap once it has a key. A custody that
+// has none leaves the values withheld, and the coverage says so (see [graphextract.KeyWithheld]).
+func (s *ingestSource) prepareKeys(ctx context.Context) {
+	if s.keys != nil && s.hasher != nil && len(s.typ.keys.sensitive) > 0 {
+		s.hasher.Prepare(ctx)
+	}
+}
+
+// keyMarksNow returns what was left out of the keys of the members of the type since it was last listed.
+func (s *ingestSource) keyMarksNow() graphextract.KeyMarks {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	var marks graphextract.KeyMarks
+	marks.Merge(s.keyMarks)
+	return marks
+}
+
+// forgetKeys tells the feed of keys that the type of the connection is no longer followed, as the source ends.
+func (s *ingestSource) forgetKeys() {
+	if feed := s.keyFeed(); feed != nil {
+		feed.Forget(s.keySource())
+	}
+}
+
+// keyFeed returns the feed that the keys of the type go to, which is none unless the type declares keys and something takes them.
+func (s *ingestSource) keyFeed() graphextract.KeyFeed {
+	if !s.typ.keys.declared() {
+		return nil
+	}
+	return s.conn.ingest.keyFeed()
+}
+
+func (s *ingestSource) keySource() graphextract.KeySource {
+	return graphextract.KeySource{Plugin: s.conn.key.pluginID, Connection: s.conn.key.connection, Type: s.typ.typ}
 }
 
 // revisit says that the members the holders name select something else than they were recorded to, and are to be recorded again.
@@ -227,7 +291,7 @@ func (s *ingestSource) reasonOfStop() graphhistory.ResetReason {
 // lists. A type written whole has one population, of no scope, so a population of a scope is one that another source writes; the
 // scopes of a type written by scope are those of the last whole listing, and every scope while the source has none.
 func (s *ingestSource) covers(population graphhistory.Population) bool {
-	if population.Environment != s.env || population.Type != s.typ.typ {
+	if !s.typ.recorded() || population.Environment != s.env || population.Type != s.typ.typ {
 		return false
 	}
 	if s.typ.scopes.mode == ingestScopeWhole {
@@ -242,6 +306,10 @@ func (s *ingestSource) covers(population graphhistory.Population) bool {
 // source observed ends at once, and not when it next looks: the history no longer holds the baseline that a read of the
 // connection rests on, and a listing that is being written now is outdated too (see [ingestSource.listingTaken]).
 func (s *ingestSource) relistSoon() {
+	// What the history asks is asked of the sources that write to it.
+	if !s.typ.recorded() {
+		return
+	}
 	s.watching.Lock()
 	s.observed.asked++
 	s.observed.following, s.observed.units = false, nil
@@ -325,7 +393,8 @@ func (s *ingestSource) listedWhole() bool {
 // observing returns the scopes of its type that the source observes now, and false when it observes none: it is not following
 // from a listing that was complete, it has ended or is ending, or its connection has stopped. The list is never changed.
 func (s *ingestSource) observing() ([]string, bool) {
-	if !s.alive() || s.ctx.Err() != nil {
+	// A type that is followed for its keys alone is no history to read: nothing of it is recorded.
+	if !s.typ.recorded() || !s.alive() || s.ctx.Err() != nil {
 		return nil, false
 	}
 	s.watching.Lock()
@@ -361,6 +430,11 @@ func (s *ingestSource) run() {
 	defer g.stateChangedOf(s.conn.key)
 	defer close(s.done)
 	defer s.forgetIndex()
+	defer s.forgetKeys()
+	if s.typ.polled {
+		s.poll()
+		return
+	}
 	for {
 		interest, err := s.acquire()
 		if err == nil {
@@ -381,6 +455,12 @@ func (s *ingestSource) run() {
 		}
 	}
 }
+
+// The updates that the interest of a source asks of the session of its type: a type with a source of updates requires them, and a polled type asks for none.
+const (
+	ingestUpdatesRequired = "required"
+	ingestUpdatesNone     = "none"
+)
 
 // acquire opens the interest in the session of the type, as the host opens the interests of a connection's own policy.
 func (s *ingestSource) acquire() (*sourceInterest, error) {
@@ -414,7 +494,12 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 	if err != nil {
 		return nil, err
 	}
-	interest, err := c.sources.acquire(admitted, pluginID, target, "required")
+	// A type that has a source of updates is followed through it. One that has none is listed: its session lists the type once and ends, and is asked for no updates.
+	updates := ingestUpdatesRequired
+	if s.typ.polled {
+		updates = ingestUpdatesNone
+	}
+	interest, err := c.sources.acquire(admitted, pluginID, target, updates)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +507,9 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 		c.sources.releaseInterest(interest)
 		return nil, err
 	}
-	s.bindActionSource(catalog, interest)
+	if !s.typ.polled {
+		s.bindActionSource(catalog, interest)
+	}
 	return interest, nil
 }
 
@@ -438,6 +525,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 	changed := interest.changes()
 	ctx := invocation.HostContext(s.ctx)
 	for {
+		s.prepareKeys(ctx)
 		var next ingestPass
 		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
 			var passErr error
@@ -541,11 +629,16 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	return ingestPass{watermark: snapshot.revision(), attempt: coverage.attempt, baseline: true}, nil
 }
 
-// ingestListing writes the listing of a type to the history, a unit at a time, in parts of a bounded size.
+// ingestListing writes the listing of a type to the history, when the type is recorded, and to the feed of keys, when the type declares keys and something takes them: a unit at a time, in parts of a
+// bounded size, the same frames to both.
 type ingestListing struct {
 	source  *ingestSource
 	begun   map[string]bool
 	pending map[string][]graphhistory.Upsert
+	// feed is the feed of keys, and none when nothing takes them. keyed holds the keys of the members of the parts that are not written yet: the history owns what it is given and may repair it in place,
+	// so the feed is given copies made before.
+	feed  graphextract.KeyFeed
+	keyed map[string][]graphextract.KeyMember
 }
 
 // begin starts the listing of a unit.
@@ -554,8 +647,13 @@ func (l *ingestListing) begin(unit string) error {
 		return nil
 	}
 	s := l.source
-	if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
-		return err
+	if s.typ.recorded() {
+		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
+			return err
+		}
+	}
+	if l.feed != nil {
+		l.feed.Begin(s.keySource(), unit)
 	}
 	l.begun[unit] = true
 	s.units[unit] = true
@@ -566,6 +664,9 @@ func (l *ingestListing) add(unit string, upsert graphhistory.Upsert) error {
 	if err := l.begin(unit); err != nil {
 		return err
 	}
+	if l.feed != nil {
+		l.keyed[unit] = append(l.keyed[unit], keyMemberOf(&upsert))
+	}
 	l.pending[unit] = append(l.pending[unit], upsert)
 	if len(l.pending[unit]) < graphIngestBatch {
 		return nil
@@ -575,26 +676,46 @@ func (l *ingestListing) add(unit string, upsert graphhistory.Upsert) error {
 
 func (l *ingestListing) flush(unit string) error {
 	s := l.source
-	part := l.pending[unit]
+	part, keyed := l.pending[unit], l.keyed[unit]
 	if len(part) == 0 {
 		return nil
 	}
-	l.pending[unit] = nil
-	return s.sinkError(s.conn.ingest.sink.SnapshotPart(s.population(unit), part))
+	l.pending[unit], l.keyed[unit] = nil, nil
+	if s.typ.recorded() {
+		if err := s.sinkError(s.conn.ingest.sink.SnapshotPart(s.population(unit), part)); err != nil {
+			return err
+		}
+	}
+	if l.feed != nil {
+		l.feed.Part(s.keySource(), unit, keyed)
+	}
+	return nil
 }
 
 // end writes what is left, and closes every listing: a listing is complete only when the session's enumeration was
-// exhaustive and the units of the type are all the listing names.
+// exhaustive and the units of the type are all the listing names. The feed of keys is told when the listing was made, by the clock of the host.
 func (l *ingestListing) end(complete bool) error {
+	s := l.source
+	listed := s.conn.ingest.clock.Now()
 	for _, unit := range slices.Sorted(maps.Keys(l.begun)) {
 		if err := l.flush(unit); err != nil {
 			return err
 		}
-		if err := l.source.sinkError(l.source.conn.ingest.sink.EndSnapshot(l.source.population(unit), complete)); err != nil {
-			return err
+		if s.typ.recorded() {
+			if err := s.sinkError(s.conn.ingest.sink.EndSnapshot(s.population(unit), complete)); err != nil {
+				return err
+			}
+		}
+		if l.feed != nil {
+			l.feed.End(s.keySource(), unit, complete, listed)
 		}
 	}
 	return nil
+}
+
+// keyMemberOf is a member as the feed of keys is told of it, with a copy of the keys it carries.
+func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
+	return graphextract.KeyMember{Scope: upsert.Scope, Name: upsert.Name, Keys: slices.Clone(upsert.Keys)}
 }
 
 // list writes the whole type to the history as a snapshot. The listing is complete only when the session says its
@@ -607,7 +728,11 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 	if s.typ.indexed() {
 		s.conn.index.Begin(s.typ.typ)
 	}
-	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert)}
+	s.keyMu.Lock()
+	s.keyMarks = nil
+	s.keyMu.Unlock()
+	s.passMarks = nil
+	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert), feed: s.keyFeed(), keyed: make(map[string][]graphextract.KeyMember)}
 	next := make(map[string]ingestMember, len(s.members))
 	complete := exhaustive && s.typ.scopes.mode != ingestScopeMember
 	uncertain := false
@@ -698,7 +823,7 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 	if s.typ.candidate {
 		s.conn.index.Put(graphextract.Candidate{Type: s.typ.typ, Scope: upsert.Scope, Name: upsert.Name, Labels: member.labels()})
 	}
-	if err := s.withEdges(&upsert, member); err != nil {
+	if err := s.withBody(&upsert, member); err != nil {
 		return none, false, err
 	}
 	held.digest = digestOf(&upsert, changing)
@@ -711,10 +836,57 @@ func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, erro
 	return projected, true, nil
 }
 
+// ingestBodyOnce decodes the body of a member the first time it is asked for, and keeps what it found for the others: the declarations of the edges of a type and of its keys read the same body.
+type ingestBodyOnce struct {
+	raw  []byte
+	err  error
+	read bool
+}
+
+func (b *ingestBodyOnce) get(c *controller, member sourceMember) ([]byte, error) {
+	if !b.read {
+		b.raw, b.err = c.ingestBody(member)
+		b.read = true
+	}
+	return b.raw, b.err
+}
+
+// withBody completes the upsert of a member with what its body says: the edges of the declarations of its type and the keys it declares.
+func (s *ingestSource) withBody(upsert *graphhistory.Upsert, member sourceMember) error {
+	var body ingestBodyOnce
+	if err := s.withEdges(upsert, member, &body); err != nil {
+		return err
+	}
+	return s.withKeys(upsert, member, &body)
+}
+
+// withKeys completes the upsert of a member with the keys its type declares, read from its body: the complete set, as the history takes it, so that a member that holds none ends the keys it had. A member
+// whose body the session does not hold whole has none read, and the pass counts it: its keys end until the member is read whole again. A value that is no key is left out and counted, by kind and reason, and
+// no value is in the count.
+func (s *ingestSource) withKeys(upsert *graphhistory.Upsert, member sourceMember, body *ingestBodyOnce) error {
+	if s.keys == nil {
+		return nil
+	}
+	if member.header.coverage.Kind != readCoverageComplete {
+		s.passMarks.Add("", graphextract.KeyUnread)
+		return nil
+	}
+	raw, err := body.get(s.conn.ingest.ctrl, member)
+	if errors.Is(err, errSourceReadLimit) {
+		return err
+	}
+	if err == nil {
+		upsert.Keys = s.keys.Read(raw, nil, &s.passMarks)
+		return nil
+	}
+	s.passMarks.Add("", graphextract.KeyUnread)
+	return nil
+}
+
 // withEdges completes the upsert of a member with the edges of the declarations of its type, read from its body, and
 // with the origins the source claims. A member whose body the session does not hold whole claims none, and says nothing of
 // its edges.
-func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMember) error {
+func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMember, body *ingestBodyOnce) error {
 	if len(s.claimed) == 0 {
 		return nil
 	}
@@ -733,7 +905,7 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 		s.cut += s.typ.attach(upsert, s.env, read, s.conn.index, s.claimed)
 		return nil
 	}
-	raw, err := s.conn.ingest.ctrl.ingestBody(member)
+	raw, err := body.get(s.conn.ingest.ctrl, member)
 	if errors.Is(err, errSourceReadLimit) {
 		return err
 	}
@@ -746,6 +918,16 @@ func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMembe
 
 // reportLeftOut says, once for a pass, how many members it could not name to the history, and how many edges it left out.
 func (s *ingestSource) reportLeftOut() {
+	if len(s.passMarks) > 0 {
+		for _, count := range s.passMarks.Counts() {
+			s.conn.ingest.log.Warnw(s.ctx, "graph history left out values that a plugin declares as keys", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+				"type", s.typ.typ, "kind", count.Kind, "reason", string(count.Reason), "count", count.Count)
+		}
+		s.keyMu.Lock()
+		s.keyMarks.Merge(s.passMarks)
+		s.keyMu.Unlock()
+		s.passMarks = nil
+	}
 	if s.cut > 0 {
 		s.conn.ingest.log.Warnw(s.ctx, "graph history cut the edges of resources that hold more than it records", "pluginID", s.conn.key.pluginID,
 			"connectionID", s.conn.key.connection, "type", s.typ.typ, "count", s.cut, "limit", maxGraphIngestEdges)
@@ -787,13 +969,43 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 		return err
 	}
 	s.collectRemoves(removed, updates)
+	feed := s.keyFeed()
 	for _, unit := range slices.Sorted(maps.Keys(updates)) {
 		update := updates[unit]
-		if err = s.sinkError(s.conn.ingest.sink.Update(s.population(unit), update.upserts, update.removes)); err != nil {
-			return err
+		var upserted []graphextract.KeyMember
+		var gone []graphextract.KeyGone
+		if feed != nil {
+			// The history owns what it is given and may repair it in place, so the feed is given copies made before.
+			upserted, gone = keyMembersOf(update.upserts), keyGoneOf(update.removes)
+		}
+		if s.typ.recorded() {
+			if err = s.sinkError(s.conn.ingest.sink.Update(s.population(unit), update.upserts, update.removes)); err != nil {
+				return err
+			}
+		}
+		if feed != nil {
+			feed.Update(s.keySource(), unit, upserted, gone)
 		}
 	}
 	return nil
+}
+
+// keyMembersOf lists the members of a frame as the feed of keys is told of them.
+func keyMembersOf(upserts []graphhistory.Upsert) []graphextract.KeyMember {
+	members := make([]graphextract.KeyMember, 0, len(upserts))
+	for i := range upserts {
+		members = append(members, keyMemberOf(&upserts[i]))
+	}
+	return members
+}
+
+// keyGoneOf lists the removals of a frame as the feed of keys is told of them.
+func keyGoneOf(removes []graphhistory.Remove) []graphextract.KeyGone {
+	gone := make([]graphextract.KeyGone, 0, len(removes))
+	for _, remove := range removes {
+		gone = append(gone, graphextract.KeyGone{Scope: remove.Scope, Name: remove.Name})
+	}
+	return gone
 }
 
 func updateOf(updates map[string]*ingestUpdate, unit string) *ingestUpdate {
@@ -904,18 +1116,30 @@ func (s *ingestSource) sinkError(err error) error {
 	return err
 }
 
+// resetUnits tells the history, when the type is recorded, and the feed of keys, when the type declares keys and something takes them, that the source stopped observing every unit it wrote, and why.
+// A reset ends coverage and no fact: the resources are still the last state that was seen.
+func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
+	feed := s.keyFeed()
+	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
+		if s.typ.recorded() {
+			if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
+				s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
+			}
+		}
+		if feed != nil {
+			feed.Reset(s.keySource(), unit, reason)
+		}
+	}
+	clear(s.units)
+}
+
 // reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a
 // reset ends coverage and no fact, and the resources are still the last state that was seen. The index of the connection no longer
 // answers from them (see [ingestSource.uncover]), before the history is told, so that no selector claims what it selects from
 // members that may be gone.
 func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 	s.uncover()
-	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
-		if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
-			s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
-		}
-	}
-	clear(s.units)
+	s.resetUnits(reason)
 	s.baseline, s.attempt, s.watermark = false, "", sourceReadWatermark{epoch: "", revision: 0}
 	// A plugin that replaces its native client ends the sessions that followed the old one: the next read of the history takes the
 	// binding of the route from the plugin again, which is when the host sees the new client. The binding goes before the source says

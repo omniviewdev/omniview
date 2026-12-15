@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -82,6 +83,9 @@ type ingestSink struct {
 	// [graphhistory.Upsert] says.
 	live   map[string]string
 	opened map[string]int
+
+	// ruleSets are the sets of rules that join keys that the ingest gave the history, in order.
+	ruleSets [][]graphhistory.KeyLinkRule
 }
 
 func newIngestSink() *ingestSink {
@@ -218,7 +222,25 @@ func (s *ingestSink) EnsureEnvironment(_ context.Context, spec graphhistory.Envi
 	return "env-1", nil
 }
 
-func (s *ingestSink) SetKeyLinkRules(context.Context, []graphhistory.KeyLinkRule) error { return nil }
+func (s *ingestSink) SetKeyLinkRules(_ context.Context, rules []graphhistory.KeyLinkRule) error {
+	if err := graphhistory.ValidateKeyLinkRules(rules); err != nil {
+		s.mu.Lock()
+		s.broken = append(s.broken, "rules: "+err.Error())
+		s.mu.Unlock()
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ruleSets = append(s.ruleSets, slices.Clone(rules))
+	return nil
+}
+
+// ruleCalls lists the sets of rules that the ingest gave the history, in order.
+func (s *ingestSink) ruleCalls() [][]graphhistory.KeyLinkRule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.ruleSets)
+}
 
 func (s *ingestSink) RecordActionRun(ctx context.Context, run graphhistory.ActionRun) error {
 	s.mu.Lock()
@@ -402,6 +424,10 @@ type ingestProvider struct {
 	// refuse, when set, is asked before a session is opened: an error it returns is what the plugin answers the host, as it
 	// does for a credential that cannot read what a session lists.
 	refuse func(resourcev2.SourceOpenRequest) error
+	// keys are the keys the plugin declares for each type, keyKinds the kinds it adds, and polled the types it adds that have no source of updates and opt in to being recorded from their lists.
+	keys     map[string][]link.KeyField
+	keyKinds []link.KindSpec
+	polled   []string
 }
 
 func (p *ingestProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
@@ -425,6 +451,14 @@ func (p *ingestProvider) refusing(refuse func(resourcev2.SourceOpenRequest) erro
 
 func (p *ingestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
 	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions, resourcev2.FeatureRelationships}}, nil
+}
+
+// declareKeys sets what the plugin declares of keys: the keys of each type, the kinds it adds and the keys of its connections. The catalog is another revision, so that a connection that is connected
+// plans again.
+func (p *ingestProvider) declareKeys(revision string, keys map[string][]link.KeyField, kinds []link.KindSpec, connection []link.ConnectionKey) {
+	p.mu.Lock()
+	p.revision, p.keys, p.keyKinds, p.connectionKeys = revision, keys, kinds, connection
+	p.mu.Unlock()
 }
 
 func (p *ingestProvider) set(revision string, declarations map[string][]resourcev2.RelationshipDescriptor) {
@@ -456,6 +490,8 @@ type ingestRig struct {
 	clock    *ingestFakeClock
 	ingest   *GraphIngest
 	opens    map[string]scriptedSourceOpen
+	// logs is what the ingest logged.
+	logs *logtest.RecordingSink
 }
 
 func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
@@ -489,7 +525,20 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 			}
 		}
 		pods.Capabilities[len(pods.Capabilities)-1].Scope = scope
+		pods.Keys, nodes.Keys = rig.provider.keys["pods"], rig.provider.keys["nodes"]
 		catalog.Types = []resourcev2.ResourceType{pods, nodes}
+		for _, typ := range rig.provider.polled {
+			// A polled type has no source of updates: its capabilities are the canonical ones, which list it, and it opts in to being recorded from its lists.
+			listed := canonicalTestCatalog("p1", typ).Types[0]
+			listed.DefaultRepresentation, listed.Environment = "native", ingestTestEnvironment("uid-1")
+			listed.Facts = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}
+			listed.History, listed.Keys = &resourcev2.HistoryPolicy{RecordListings: true}, rig.provider.keys[typ]
+			if declared, found := rig.provider.history[typ]; found {
+				listed.History = declared
+			}
+			catalog.Types = append(catalog.Types, listed)
+		}
+		catalog.KeyKinds = rig.provider.keyKinds
 		return catalog, nil
 	}
 	base.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
@@ -514,7 +563,9 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 		engine.Stop()
 	})
 	rig.settings.enabled.Store(true)
-	rig.ingest = newGraphIngest(ctrl, rig.sink, rig.settings, logging.NewNop(), rig.clock)
+	var logger logging.Logger
+	rig.logs, logger = recordingLogger()
+	rig.ingest = newGraphIngest(ctrl, rig.sink, rig.settings, logger, rig.clock)
 	ctrl.graphIngest.Store(rig.ingest)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -238,6 +238,35 @@ the connections. Decided here, in the order a reader meets them:
 | Instant of a commit        | `Event.At`; not a commit of frames (rules, cap expiry) says Overflow and `At`                                                                          |
 | Size cap                   | `CapRequest{Environment, Bytes}` and `EnvironmentUsage{Environment, UsedBytes, CapBytes, OverCap}` in `Info.Environments`                              |
 
+## Keys are read by the host, hashed by kind, and joined by rules the host derives: decided (G5b)
+
+The host reads the keys a plugin declares (`ResourceType.Keys`, `Catalog.KeyKinds`, `Catalog.ConnectionKeys`) with the SDK's extractor, from the same decoded body that the edge rules read, and
+gives the history the complete set of keys of each member with the member. A value that is no key is not sent; it is counted by kind and reason (`unresolved`, `notText`, `tooLong`, `overCap`,
+`withheld`, `unread`) and the count is all that is logged or reported (`GraphIngest.KeyCoverage`). No value is ever logged, returned in an error or used in a name.
+
+- **Sensitive kinds are stored as a keyed hash.** A kind that the SDK's table marks sensitive, and no other, is stored as `h1:` plus the hex of HMAC-SHA-256 over the kind and the value, under a key that
+  belongs to the installation, is kept by the credential custody and never leaves the host. A hash is compared only within one kind. While the custody has no key (it is locked, unavailable or
+  damaged) the host never prompts for it and never sends the plain value: the keys of the kind are withheld and the coverage says so. A plugin cannot make a kind sensitive or not sensitive
+  against the host's table, and a type whose history policy is sensitive still records its keys, because the hash is by kind and not by type.
+- **A plugin declares kinds only in its own namespace, and core kinds.** The host refuses a catalog whose kinds are not named under the id the host registered the plugin by (the catalog's own
+  `Provider` is the plugin's word and is not trusted for it), or whose reference names a relationship that is neither a core one nor the plugin's own.
+- **The rules are derived, never declared.** The host derives the rules that join keys from the admitted catalogs and sends the history the set only when it is not the one in force; a connection that
+  plans again with the same catalog tells no one. A reference rule exists for each kind and relationship that some type of a plugin refers to (at most 32 for one plugin); a rule of holders for each exclusive
+  kind that more than one type holds, or that a connection holds, because two connections may reach one thing; a pair rule from the SDK's table only when one holder (a type or a connection) holds both
+  kinds. "Admission refuses a rule that would join through a kind the plugin does not hold" is read as: no rule is derived from anything but the validated declarations, a kind that a plugin adds is its
+  own and joins its own resources only, a pair needs one holder of both kinds, and a kind that two catalogs declare with another cardinality is used by no rule.
+- **Nothing warms on a timer, and weak links are off.** Weak links are followed only when a reader asks for them.
+- **Types that bear keys are followed for them even while recording is off**, when something listens (`GraphIngest.SetKeyFeed`): such a type is a source that tells the feed and writes nothing to
+  the history, and is no history for a connection to read. The feed (`graphextract.KeyFeed`) has no implementation yet; the live index is its first.
+
+## A type with no source of updates is polled: decided (G5b)
+
+A type that advertises no update source, lists once and opts in with `HistoryPolicy.RecordListings` (or declares keys), is listed when its connection connects, and again only when something asks
+(`ingestSource.listAgain`). The host never lists it on a timer and never again on its own after a failure. Each list is a snapshot session that is let go when it is read: it is written as a snapshot
+(complete only when the plugin said its enumeration was exhaustive) and ends with the units reset as stopped, so that the time until the next list is a gap in which the history claims nothing and a
+change that the next list first sees is dated to the gap. A list that fails or is cut closes nothing: no resource is recorded as deleted because it is missing from a list that did not finish, and what the
+history holds stays as the last whole list saw it. A polled type is never a holder of the selector or an action source.
+
 ## Not done in this change
 
 The seam carries no field for the direction of a catalog entry: the `inverse` column of the

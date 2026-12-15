@@ -65,6 +65,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/diskspace"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/keyhash"
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -731,6 +732,11 @@ func main() {
 	// cannot say whether a version ever held details, so only this can.
 	graphDetails := resource.NewGraphHistoryDetailsRecord(stateDir.RootDir(), log.Named("graph-history"))
 	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"), graphDetails)
+	// The values of the keys of a sensitive kind are stored as a keyed hash, with a key of the instance's custody that is made when the first such value is asked for: nothing touches the custody before.
+	graphKeyCustody, _ := credentialCustody(profile.Descriptor, stateDir.RootDir())
+	graphKeys := keyhash.New(graphKeyCustody, stateDir.RootDir())
+	defer graphKeys.Close()
+	graphIngest.SetKeyHasher(graphKeys)
 	var actionHistory actions.RunHistory
 	if graphHistoryErr == nil && graphhistory.InBuild() {
 		actionHistory = actions.WithRunParamsKey(graphIngest)
