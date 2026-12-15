@@ -51,6 +51,8 @@ export type TextAreaProps = {
  * Escape to put the applied value back. The field takes no undo or redo (`FormControl/useRefuseHistory.ts`). Enter is a line break, Tab leaves the field (every control is a Tab stop), and a paste keeps its text:
  * the field neither trims it nor cuts it, and the line breaks at its end are the clipboard's own, with line endings turned to LF (`FormControl/pasteExactly.ts`). It is controlled and changes nothing itself. Props are closed: no `className`, no `style`; `data-*`
  * passes through to the root.
+ * @category Inputs
+ * @icon wrap-text
  */
 export function TextArea({
   value,

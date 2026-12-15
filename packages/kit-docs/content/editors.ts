@@ -2,7 +2,6 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   ThemeGallery: {
-    category: 'Editors',
     summary: 'Preview a theme across a small workspace, including text, tools, resource states and command surfaces.',
     guidance: [
       'Pass a complete palette from the theme catalog or compiler. A draft can be previewed before its contrast checks pass.',
@@ -11,7 +10,6 @@ export const entries = {
     ],
   },
   CodeEditor: {
-    category: 'Editors',
     summary: 'Read and edit YAML, JSON, plain text or a language of your own with keyboard navigation, optional local schema assistance, completion from what the caller has in memory and the caller’s own problem markers.',
     guidance: [
       'Give the editor an accessible label and a container with a defined height.',
@@ -26,7 +24,6 @@ export const entries = {
     ],
   },
   DiffEditor: {
-    category: 'Editors',
     summary: 'Review changes between two YAML or JSON documents in split or inline layout.',
     guidance: [
       'Give the comparison an accessible label and a container with a defined height.',
@@ -35,7 +32,6 @@ export const entries = {
     ],
   },
   EditorWorkspace: {
-    category: 'Editors',
     summary: 'Share one toolbar and draft across source, form, and review views.',
     guidance: [
       'Control the selected view and draft in the caller. Pass the same URI and draft to the source and editable comparison.',

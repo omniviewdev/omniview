@@ -27,6 +27,7 @@ export type ViewFrameProps = {
  * Build a large view with this, not with a scrolling page: put the title, the actions and the tabs in `header` and `tabs`, the active section in `children`. A section that is itself a
  * virtualized table sets `fill` and lets the table scroll; a section that is a document leaves `fill` off and the frame scrolls it. Never nest a second scroller around a section.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Page structure
  */
 export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...rest }: ViewFrameProps) {
   const body = useRef<HTMLDivElement>(null);

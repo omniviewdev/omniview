@@ -28,6 +28,8 @@ export type ChangeListProps = HistoryListFrame & DataAttributes & (ChangeListRea
  * Page Down about one screen; Enter or Space chooses the row, and Enter on a gap asks the caller to move its time to the start of the gap. Command-C copies
  * the row under the focus as one line of text. Every row is named in full: the words it draws, in the order it draws them, and the ones it keeps for its tip. Nothing here offers to open a thing
  * that was removed. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Logs & history
+ * @icon git-branch
  */
 export function ChangeList(props: ChangeListProps) {
   return <TimelineList variant="changes" list={props} />;

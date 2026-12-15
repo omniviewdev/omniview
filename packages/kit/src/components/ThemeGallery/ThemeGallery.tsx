@@ -12,7 +12,10 @@ export type ThemeGalleryProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-/** A self-contained theme preview for the editor, examples, and headless capture. It never registers a theme or edits window paint. */
+/**
+ * A self-contained theme preview for the editor, examples, and headless capture. It never registers a theme or edits window paint.
+ * @category Theming
+ */
 export function ThemeGallery({ definition, label = 'Theme gallery', ...rest }: ThemeGalleryProps) {
   const id = `preview:${encodeURIComponent(useId())}`;
   const paint = useMemo(() => galleryPaint(id, definition), [id, definition]);

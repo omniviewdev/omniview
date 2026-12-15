@@ -93,6 +93,8 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
  * else: no provenance, no legend, no sentence. It is the last lane of its pane, 33 px high with its separator, and its text starts on
  * the table's first-cell rail. A selection adds "N selected", "Clear selection" and its commands to the same lane, which keeps its height and, while it holds a selection, its one
  * line. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Tables & lists
+ * @icon panel-bottom
  */
 export function CollectionFooter({ shown, total, noun, plural, withoutCount, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
   const chosen = selection !== undefined && selection.count > 0 ? selection : undefined;

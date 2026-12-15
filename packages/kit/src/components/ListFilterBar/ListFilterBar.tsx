@@ -591,7 +591,10 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
   );
 }
 
-/** One search lane and one nonmodal panel for any number of independently expanded filters. */
+/**
+ * One search lane and one nonmodal panel for any number of independently expanded filters.
+ * @category Filters
+ */
 export function ListFilterBar(props: ListFilterBarProps) {
   'use no memo';
   // Re-render the triggers so each guarded selection read sees the current policy.

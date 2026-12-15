@@ -24,6 +24,8 @@ export type FileButtonProps = {
  * A button that opens the system file picker: a `Button` over a hidden file input. It is one Tab stop and reads like any button; the picker
  * opens from its click, whatever made the click. The same file can be picked twice in a row. Props are closed: no `className`, no `style`;
  * `data-*` passes through to the button.
+ * @category Actions
+ * @icon hard-drive
  */
 export function FileButton({ children, accept, multiple, icon, busy, disabledReason, onFiles, ...rest }: FileButtonProps) {
   const input = useRef<HTMLInputElement | null>(null);

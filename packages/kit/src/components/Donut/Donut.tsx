@@ -50,6 +50,8 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
  * track, with a figure and a muted word in the middle. It is one image named by `label`, the figure and each part's words, figure and share (whole percents that add up to 100); each
  * arc's tip says the same, and the key repeats every part as text, so no part is told by colour alone. A part of zero has no arc and keeps its item of the key; parts that add up to
  * nothing draw the empty track. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Charts & metrics
+ * @icon circle
  */
 export function Donut({ label, parts, center, centerNote, size = 128, legend, ...rest }: DonutProps) {
   // The figure of a part is the same words in the donut's name, in its arc's tip and in the key.

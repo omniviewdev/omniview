@@ -21,6 +21,8 @@ export function countText(value: number, atLeast = false): string {
  * text high, square for one figure, a quiet overlay with a subtle edge, the figures of a table), so that a count is known at a glance and no part draws its own. It sits after the words it counts and is
  * centred on their line, so the words and the figures share one baseline; the words before it keep the space that separates them, so that the whole reads "Containers 3". It holds the number and
  * nothing else: what is counted is the words before it. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Chips & badges
+ * @icon square
  */
 export function Count({ value, atLeast, ...rest }: CountProps) {
   return (

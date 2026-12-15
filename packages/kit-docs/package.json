@@ -4,13 +4,15 @@
   "type": "module",
   "scripts": {
     "prepare:docs": "pnpm --filter @omniviewdev/kit build && node scripts/generate.ts",
+    "test": "node --test \"scripts/*.test.ts\"",
     "dev": "pnpm prepare:docs && vite --base ./",
-    "build": "pnpm prepare:docs && tsc --noEmit && vite build --base ./ && storybook build --disable-telemetry -o dist/storybook",
+    "build": "pnpm prepare:docs && pnpm test && tsc --noEmit && vite build --base ./ && node scripts/routes.ts && node scripts/thumbnails.ts && storybook build --disable-telemetry -o dist/storybook",
     "preview": "vite preview",
     "storybook": "pnpm prepare:docs && storybook dev --disable-telemetry -p 6006"
   },
   "dependencies": {
     "@omniviewdev/kit": "workspace:*",
+    "minisearch": "7.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -20,6 +22,7 @@
     "@types/prismjs": "1.26.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "playwright": "1.64.1",
     "postcss": "8.5.32",
     "postcss-value-parser": "4.2.0",
     "prismjs": "1.30.0",

@@ -6,7 +6,6 @@ import { entries as overlays } from './overlays.ts';
 import { entries as primitives } from './primitives.ts';
 
 export type Guide = {
-  category: string;
   summary: string;
   guidance: readonly string[];
 };

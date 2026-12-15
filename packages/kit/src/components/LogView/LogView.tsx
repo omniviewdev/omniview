@@ -101,6 +101,7 @@ const OPENING_SAID_MS = 1000;
  * render a line. It follows the end of the log until the reader scrolls up, and says how to get back. It shows where it is (starting, streaming, paused,
  * ended, failed with its cause) and what it dropped. The list is one tab stop; the arrows, Page, Home and End move the active line, and the find field
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Logs & history
  */
 export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, ...rest }: LogViewProps) {
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that

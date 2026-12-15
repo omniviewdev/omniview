@@ -18,6 +18,8 @@ export type WorkspaceToolbarProps = {
  * with its end group at the end. A surface has one lane; mode selectors, search and view switches live in it, and it carries no count
  * text (the footer's count is the one). It has no margin of its own: the gap under it belongs to the view that holds it. Props are
  * closed: no `className`, no `style`; `data-*` passes through.
+ * @category Page structure
+ * @icon settings-2
  */
 export function WorkspaceToolbar({ label, children, end, endSizing, ...rest }: WorkspaceToolbarProps) {
   return (

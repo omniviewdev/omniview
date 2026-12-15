@@ -30,6 +30,8 @@ export type IdentityCellProps = {
  * its parent gives it, and when that is short the text gives way, never a mark or the lead. In a `DataTable` it is the cell of the `fit: 'id'`
  * column: `lead` is the lead's width and its 8 px gap (24 for a 16 px lead), `trail` is 16 for a mark (12 px and a 4 px gap), and a detail
  * line makes the table `lines={2}`. It is pure: no state, no effect. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Tables & lists
+ * @icon fingerprint
  */
 export function IdentityCell({ name, to, lead, marks, detail, ...rest }: IdentityCellProps) {
   const text = (

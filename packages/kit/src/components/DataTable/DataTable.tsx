@@ -97,6 +97,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
  * The `layout` also chooses which of the declared columns are drawn and in what order; a column that is not drawn never mounts, and the
  * row model still has it, so a table sorted by a column the person hid stays in that order. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
+ * @category Tables & lists
  */
 export function DataTable<TRow>({
   label,

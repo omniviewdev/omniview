@@ -25,7 +25,11 @@ export type FacetLabelProps = {
   readonly visual?: FacetVisual | undefined;
 } & DataAttributes;
 
-/** A facet or choice name in running text. Its container decides whether the name wraps or ellipsizes. */
+/**
+ * A facet or choice name in running text. Its container decides whether the name wraps or ellipsizes.
+ * @category Filters
+ * @icon bookmark
+ */
 export function FacetLabel({ children, visual, ...rest }: FacetLabelProps) {
   const state = visual !== undefined && 'role' in visual && hasStatusGlyph(children) ? visual : undefined;
   return (

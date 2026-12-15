@@ -136,6 +136,8 @@ function Lines({ node, depth, shared }: LinesProps) {
  * way (closed to begin with); the toggles are Tab stops, and the tree remembers what was opened and closed when its rows change. Where the tree is narrow the cells of a line stand under its name instead of beside it. The list is not a
  * tree widget: nothing in it is selected, so what the slots hold stays in the Tab order and the list has no keys of its own. A long name is cut in the middle and read whole. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
+ * @category Tables & lists
+ * @icon folder-tree
  */
 export function PathTree({ label, columns = NO_COLUMNS, rows, ...rest }: PathTreeProps): ReactElement | null {
   const base = useId();

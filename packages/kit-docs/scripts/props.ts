@@ -118,7 +118,21 @@ function signatureGroups(
   });
 }
 
-export function readProps(kit: string, parts: readonly string[]): Record<string, PropGroup[]> {
+/** What the JSDoc of a part's main export says of where the part is listed and how it is drawn there. */
+export type PartTags = {
+  /** `@category <Name>`. */
+  category?: string | undefined;
+  /** `@icon <name>`: the name of a glyph of Kit, as written; empty for a tag that has none. */
+  icon?: string | undefined;
+};
+
+export type PartSource = {
+  propGroups: Record<string, PropGroup[]>;
+  /** The tags of each part's main export: `<Part>`, else `<Part>Host`, else `use<Part>`. */
+  tags: Record<string, PartTags>;
+};
+
+export function readProps(kit: string, parts: readonly string[]): PartSource {
   const formatHost: ts.FormatDiagnosticsHost = {
     ...ts.sys,
     getCanonicalFileName: (file) => file,
@@ -145,6 +159,7 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
     .map((symbol) => [symbol.name, resolveAlias(checker, symbol)]));
   const requested = new Set(parts);
   const result: Record<string, PropGroup[]> = Object.fromEntries(parts.map((part) => [part, []]));
+  const tags: Record<string, PartTags> = {};
 
   for (const statement of root.statements) {
     if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.moduleSpecifier
@@ -162,6 +177,14 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
         })
         : []
       : checker.getExportsOfModule(module);
+    const mainName = [part, `${part}Host`, `use${part}`].find((name) => publicExports.some((exported) => exported.name === name));
+    const main = publicExports.find((exported) => exported.name === mainName);
+    const jsDocTags = main ? resolveAlias(checker, main).getJsDocTags(checker) : [];
+    const tagText = (tagName: string) => {
+      const tag = jsDocTags.find(({ name }) => name === tagName);
+      return tag ? ts.displayPartsToString(tag.text).trim() : undefined;
+    };
+    tags[part] ??= { category: tagText('category') || undefined, icon: tagText('icon') };
     for (const exported of publicExports) {
       const symbol = resolveAlias(checker, exported);
       if (publicNames.get(exported.name) !== symbol || !(symbol.flags & ts.SymbolFlags.Value)
@@ -182,5 +205,5 @@ export function readProps(kit: string, parts: readonly string[]): Record<string,
       }
     }
   }
-  return result;
+  return { propGroups: result, tags };
 }

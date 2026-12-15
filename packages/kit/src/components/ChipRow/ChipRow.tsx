@@ -38,6 +38,7 @@ export function chipRowRun(items: ReadonlyArray<Pick<ChipRowItem, 'label' | 'chr
  * into the `+N`. The row is as tall as a line of text, so it fits a cell of a 24 px table row, it takes the width its cell gives, and it does not clip: the ring of a focused chip is drawn in the cell's own padding, so it is whole.
  * It measures its items once (all of them are drawn for that, before the first paint) and again when their sizes go stale: a font that arrives after the first layout, a size of text that changes, the words of an item that change. It reads the
  * width of its box with a `ResizeObserver`; a box that has no width (an engine with no layout) shows every item. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * @category Chips & badges
  */
 export function ChipRow({ items, ...rest }: ChipRowProps) {
   // What the measure is of: the items and their words, and how many times their sizes went stale.

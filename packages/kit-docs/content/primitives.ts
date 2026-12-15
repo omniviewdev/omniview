@@ -2,7 +2,6 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   AccessChip: {
-    category: 'Primitives',
     summary: 'Show how a file, a mount or a handle is opened as a small bordered chip: RO with a lock, WO or RW.',
     guidance: [
       'Pass the mode only. The code, the lock and the words are the part’s: read access alone is muted and drawn with a lock, and a thing that can be written is in the plain text colour. It is a small Chip with the control edge.',
@@ -11,7 +10,6 @@ export const entries = {
     ],
   },
   Count: {
-    category: 'Primitives',
     summary: 'A number in the one small box the kit uses for how many: after a tab label, in a filter, in a heading, in a menu.',
     guidance: [
       'Put it after the words it counts. Tabs, Chip, SectionCard, Disclosure, FilterList, the facets of PagedPicker and Menu entries draw it for their count prop, so use that prop there and use Count only where a part has none.',
@@ -19,7 +17,6 @@ export const entries = {
     ],
   },
   Badge: {
-    category: 'Primitives',
     summary: 'A mark with a name and no text: a glyph, a number or both, for a state a page would otherwise say in a sentence.',
     guidance: [
       'Use it where a state is a glyph and a few words are all it needs: not observed, recorded by name only, sensitive, partial, cut (a number with a plus), live, starting. Pass label, which is the accessible name and the first line of the tip, and detail, one sentence more for the tip and the description. The page draws neither: the words are one hover or one Tab away, never on the surface.',
@@ -31,7 +28,6 @@ export const entries = {
     ],
   },
   Chip: {
-    category: 'Primitives',
     summary: 'A compact label with an optional count and tone. It can be static, actionable, or removable.',
     guidance: [
       'Use a static chip for a label or tally. Keep zero when it is a real count, and name the state in text rather than relying on tone.',
@@ -42,7 +38,6 @@ export const entries = {
     ],
   },
   ChipRow: {
-    category: 'Primitives',
     summary: 'A row of chips in one line: each keeps its width, and the ones that do not fit become a +N chip that lists the rest.',
     guidance: [
       'Pass items, each with a stable key, the node to draw (a ResourceChip, or a run of text) and its label in words. The row is as tall as a line of text and takes the width of its cell.',
@@ -51,7 +46,6 @@ export const entries = {
     ],
   },
   FacetLabel: {
-    category: 'Primitives',
     summary: 'Pair a filter field or choice with an optional glyph without changing its text or its matching rules.',
     guidance: [
       'Keep the full label as text. Give a field an identity glyph and an optional kit tone; use a semantic status role for a choice that denotes a state.',
@@ -61,7 +55,6 @@ export const entries = {
     ],
   },
   Icon: {
-    category: 'Primitives',
     summary: 'A decorative SVG from Kit’s glyph registry, available at 12, 16, and 20 pixels.',
     guidance: [
       'Use the default 16-pixel glyph beside text, 12 pixels for small details, and 20 pixels for a toolbar button glyph.',
@@ -70,7 +63,6 @@ export const entries = {
     ],
   },
   KindLabel: {
-    category: 'Primitives',
     summary: 'The kind of a thing in a cell or a line: a small glyph and one compact word, with the whole name as the tip.',
     guidance: [
       'Use it for the kind of each row of a column (File, Dir, Pipe, Socket), where the glyph helps the eye find the row. Use FacetLabel instead for the name of a field or a choice in running text, which is not the kind of a thing.',
@@ -80,7 +72,6 @@ export const entries = {
     ],
   },
   Markdown: {
-    category: 'Primitives',
     summary: 'Display a Markdown document with theme typography, tables, task lists, footnotes, and copyable code.',
     guidance: [
       'Pass Markdown as `source`. Supply `label` when the document needs a named region.',
@@ -89,7 +80,6 @@ export const entries = {
     ],
   },
   MiddleEllipsis: {
-    category: 'Primitives',
     summary: 'Fits a name in a narrow space while preserving the distinguishing suffix of a long name.',
     guidance: [
       'Place it in a width-constrained cell or row and pass the full name. Names shorter than 13 characters truncate at the end instead.',
@@ -98,7 +88,6 @@ export const entries = {
     ],
   },
   MissingValue: {
-    category: 'Primitives',
     summary: 'A muted em dash for a value that is missing or does not apply.',
     guidance: [
       'Use it for absent data, not for zero or a real boolean value. It fits the surrounding text size and line height.',
@@ -107,7 +96,6 @@ export const entries = {
     ],
   },
   Rating: {
-    category: 'Primitives',
     summary: 'Show a read-only score on a five-star scale, optionally with the total number of ratings.',
     guidance: [
       'Use compact for a list, header for a detail header, summary for an aggregate, and stars for an individual rating.',
@@ -116,7 +104,6 @@ export const entries = {
     ],
   },
   ResourceChip: {
-    category: 'Primitives',
     summary: 'A reference to a thing as a small bordered chip: the glyph of its kind and its name, a link when it has a page.',
     guidance: [
       'Pass the name as text, the kind in words as kind (read before the name and the start of the tip, so the kind is never the glyph alone) and the kind’s glyph as icon. type and visual are the keys of the window’s visual store: a glyph a person chose for the type or the thing wins over icon.',
@@ -126,7 +113,6 @@ export const entries = {
     ],
   },
   Stack: {
-    category: 'Primitives',
     summary: 'A flex container for arranging children in a column or row using Kit spacing.',
     guidance: [
       'Use the default column for vertical flow or direction="row" for horizontal flow.',
@@ -135,7 +121,6 @@ export const entries = {
     ],
   },
   Status: {
-    category: 'Primitives',
     summary: 'Pairs the platform’s state word with a consistent glyph for its semantic role.',
     guidance: [
       'Keep the platform’s original label. Map the state to a Kit role instead of supplying a custom glyph.',
@@ -145,7 +130,6 @@ export const entries = {
     ],
   },
   StatusSummary: {
-    category: 'Primitives',
     summary: 'A compact overview of related statuses, values, and facts that wraps when needed.',
     guidance: [
       'Give the group a descriptive label, such as Orders API status. Supply items in reading order; an empty array renders nothing.',
@@ -155,7 +139,6 @@ export const entries = {
     ],
   },
   TagList: {
-    category: 'Primitives',
     summary: 'A labeled group of wrapping metadata tags, with optional values and a disclosure for longer lists.',
     guidance: [
       'Use a descriptive group label, such as Labels or Annotations. Omit value for a key-only tag. Tags are text, not buttons.',
@@ -164,7 +147,6 @@ export const entries = {
     ],
   },
   Text: {
-    category: 'Primitives',
     summary: 'Renders text in Kit’s heading, title, body, or caption style without tying visual size to document structure.',
     guidance: [
       'Use variant for visual hierarchy and as for semantics. Choose h1–h4 according to the document outline, not the desired font size.',
@@ -172,7 +154,6 @@ export const entries = {
     ],
   },
   Line: {
-    category: 'Primitives',
     summary: 'One line of parts side by side whose words are not all one size, standing on one baseline.',
     guidance: [
       'Use it for a title and the muted fragment after it, a stage and its state, or a name and its version: words of 13 and 12 px that must read as one line. Every part with words stands on one baseline; a glyph or a tile is centred on the line.',
@@ -181,7 +162,6 @@ export const entries = {
     ],
   },
   Avatar: {
-    category: 'Primitives',
     summary: 'A small fixed-size box that stands for someone or something: initials, a glyph, or a picture.',
     guidance: [
       'Pass name; the initials and, without color, a tint from four hues come from it, so one name looks the same everywhere. Use color for a solid data-palette fill.',
@@ -191,7 +171,6 @@ export const entries = {
     ],
   },
   Disclosure: {
-    category: 'Layout',
     summary: 'A heading with one full-width trigger over a body that is mounted only while open.',
     guidance: [
       'Give it a title and optional muted meta, such as a count. Use level 3 below a page section and 4 below that; the look is the same.',
@@ -200,7 +179,6 @@ export const entries = {
     ],
   },
   ToolHeader: {
-    category: 'Layout',
     summary: 'The compact header of a side tool: a title and a cluster of icon buttons.',
     guidance: [
       'Name the region with label. The title is one line and clips with an ellipsis.',

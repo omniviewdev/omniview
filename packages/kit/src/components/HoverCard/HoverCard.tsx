@@ -60,6 +60,8 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
  * closes the card and returns it. The tooltip host is plain text and cannot hold a link or a button; this is its interactive sibling.
  *
  * A second host in one window throws, as a second tooltip host does: the whole point is one popup.
+ * @category Overlays
+ * @icon pin
  */
 export function HoverCardHost({ render, children }: HoverCardHostProps): ReactElement {
   const popover = useRef<HTMLDivElement>(null);

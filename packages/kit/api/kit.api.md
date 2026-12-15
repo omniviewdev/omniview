@@ -3746,7 +3746,7 @@ export type SearchFieldProps = {
 // @public
 export function searchWords(query: string): string[];
 
-// @public (undocumented)
+// @public
 export function SecretInput(input: SecretInputProps): JSX.Element;
 
 // Warning: (ae-forgotten-export) The symbol "SecretInputBase" needs to be exported by the entry point index.d.ts

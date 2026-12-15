@@ -1,0 +1,8 @@
+/* The border is the page's; the bands inside are the swatch's own theme. */
+.theme-swatch { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--ov-border-control); border-radius: var(--ov-radius-mark); overflow: hidden; }
+.theme-swatch > span { display: flex; width: 36px; height: 14px; }
+.theme-swatch i { flex: 1 1 0; }
+.theme-swatch i:nth-child(1) { background: var(--ov-bg-window); }
+.theme-swatch i:nth-child(2) { background: var(--ov-bg-island); }
+.theme-swatch i:nth-child(3) { background: var(--ov-accent); }
+.theme-swatch i:nth-child(4) { background: var(--ov-fg); }

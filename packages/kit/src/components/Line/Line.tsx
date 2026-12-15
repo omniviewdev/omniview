@@ -22,6 +22,8 @@ export type LineProps = {
  * taller, and a part taller than the line (an 18 px chip) stands out of it evenly. Each part is as wide as it needs; when the room is short
  * the short parts keep theirs and a long one gives way (with its own ellipsis). Props are closed: no `className`, no `style`; `data-*`
  * passes through.
+ * @category Layout
+ * @icon minus
  */
 export function Line({ as = 'span', gap, children, ...rest }: LineProps) {
   const Element = as;
