@@ -101,7 +101,7 @@ no trailing newline, and an invalid address has no key. The SDK keeps the golden
 | none                                            | `resourcev2.Part` and `resourcev2.Subject` (SDK, v0.44.0)    |
 
 Nothing stored changes, since the bytes are the same: a key that a store wrote before is the key it computes now, and no history, pin, selection, layout or action run needs a
-migration or a reset. The host pins plugin SDK v0.46.0, and `devsdk.FloorVersion` is `v0.46.0` with it, so a development workspace admits plugins from v0.46.0 on.
+migration or a reset. The host pins plugin SDK v0.46.1, and `devsdk.FloorVersion` is `v0.46.1` with it, so a development workspace admits plugins from v0.46.1 on.
 
 ## Removed services
 
@@ -476,5 +476,5 @@ fails until it implements the members below.
 
 ### For the host
 
-- The host's SDK is v0.46.0, which has `pkg/link` (the key kinds, the declarations and `linktest`). The bindings of the runtime gain the two `Feature` members that the SDK added (`actionPreview`, `linkKeys`) and nothing else.
+- The host's SDK is v0.46.1, which has `pkg/link` (the key kinds, the declarations and `linktest`). The bindings of the runtime gain the two `Feature` members that the SDK added (`actionPreview`, `linkKeys`) and nothing else.
 - The hub and the window read no new member yet: the hub's reads pass `Links: false` and no `Beyond`, as before.

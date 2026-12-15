@@ -24,13 +24,13 @@ hosts:
     channel: feature-ui-next
     ref: feature/ui-next
     commit: cc4ef4617
-    plugin_sdk: v0.46.0
+    plugin_sdk: v0.46.1
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
     commit: cc4ef4617
-    plugin_sdk: v0.46.0
+    plugin_sdk: v0.46.1
     blocks: [host-release]
 
 # Each plugin has a row for its latest published version and one for its branch head.
